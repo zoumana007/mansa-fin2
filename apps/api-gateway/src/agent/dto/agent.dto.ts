@@ -6,6 +6,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsTimeZone,
   IsUUID,
   Length,
   Matches,
@@ -125,6 +126,19 @@ export class CreateCashLimitRuleDto {
   @ApiProperty({ pattern: "^[1-9][0-9]*$" })
   @Matches(/^[1-9][0-9]*$/)
   maximumAmount!: string;
+
+  @IsOptional()
+  @Matches(/^[1-9][0-9]*$/)
+  dailyAmountLimit?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  dailyCountLimit?: number;
+
+  @ApiProperty({ example: "Africa/Abidjan" })
+  @IsTimeZone()
+  timeZone!: string;
 
   @ApiProperty()
   @IsISO8601()

@@ -523,6 +523,9 @@ model CashLimitRule {
   ruleVersion              Int                           @map("rule_version")
   minimumAmount            BigInt                        @default(1) @map("minimum_amount") @db.BigInt
   maximumAmount            BigInt                        @map("maximum_amount") @db.BigInt
+  dailyAmountLimit         BigInt?                       @map("daily_amount_limit") @db.BigInt
+  dailyCountLimit          Int?                          @map("daily_count_limit")
+  timeZone                 String                        @default("UTC") @map("time_zone") @db.VarChar(100)
   effectiveFrom            DateTime                      @map("effective_from") @db.Timestamptz(6)
   effectiveTo              DateTime?                     @map("effective_to") @db.Timestamptz(6)
   reason                   String                        @db.VarChar(500)
@@ -535,10 +538,32 @@ model CashLimitRule {
   cashDeposits             CashDeposit[]
   withdrawalAuthorizations CashWithdrawalAuthorization[]
   cashWithdrawals          CashWithdrawal[]
+  counters                 CashLimitCounter[]
 
   @@unique([operationType, countryCode, currencyCode, environment, ruleVersion])
   @@index([operationType, countryCode, currencyCode, environment, status, effectiveFrom])
   @@map("cash_limit_rules")
+}
+
+model CashLimitCounter {
+  id             String               @id @default(uuid()) @db.Uuid
+  limitRuleId    String               @map("limit_rule_id") @db.Uuid
+  walletId       String               @map("wallet_id") @db.Uuid
+  operationType  CashFeeOperationType @map("operation_type")
+  countryCode    String               @map("country_code") @db.Char(2)
+  currencyCode   String               @map("currency_code") @db.Char(3)
+  environment    String               @db.VarChar(30)
+  windowDate     DateTime             @map("window_date") @db.Date
+  consumedAmount BigInt               @default(0) @map("consumed_amount") @db.BigInt
+  consumedCount  Int                  @default(0) @map("consumed_count")
+  createdAt      DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  limitRule      CashLimitRule        @relation(fields: [limitRuleId], references: [id], onDelete: Restrict)
+  wallet         Wallet               @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@unique([walletId, operationType, countryCode, currencyCode, environment, windowDate])
+  @@index([walletId, windowDate])
+  @@map("cash_limit_counters")
 }
 
 model CashAgentFloatAccount {
@@ -869,6 +894,7 @@ model Wallet {
   cashDeposits             CashDeposit[]
   withdrawalAuthorizations CashWithdrawalAuthorization[]
   cashWithdrawals          CashWithdrawal[]
+  cashLimitCounters        CashLimitCounter[]
   outgoingPayments         Payment[]                     @relation("PaymentPayerWallet")
   incomingPayments         Payment[]                     @relation("PaymentPayeeWallet")
   sentTransfers            Transfer[]

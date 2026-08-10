@@ -27,6 +27,7 @@ import type {
 } from "./dto/agent.dto.js";
 import { canTransitionCashAgent } from "./agent-policy.js";
 import { calculateCashFee } from "./cash-fee-policy.js";
+import { consumeCashDailyLimit } from "./cash-limit-counter.js";
 import { isCashAmountWithinLimit } from "./cash-limit-policy.js";
 import { buildCashOperationNotification } from "./cash-notification.js";
 import { isCashReceiptVerificationCode, serializeCashReceipt } from "./cash-receipt.js";
@@ -249,6 +250,8 @@ export class AgentService {
     const effectiveTo = input.effectiveTo === undefined ? null : new Date(input.effectiveTo);
     const minimumAmount = BigInt(input.minimumAmount);
     const maximumAmount = BigInt(input.maximumAmount);
+    const dailyAmountLimit =
+      input.dailyAmountLimit === undefined ? null : BigInt(input.dailyAmountLimit);
     if (
       Number.isNaN(effectiveFrom.valueOf()) ||
       (effectiveTo !== null && Number.isNaN(effectiveTo.valueOf()))
@@ -258,6 +261,8 @@ export class AgentService {
       throw new BadRequestException("Limit rule end date must be after its start date");
     if (minimumAmount > maximumAmount)
       throw new BadRequestException("Minimum amount cannot exceed maximum amount");
+    if (dailyAmountLimit !== null && maximumAmount > dailyAmountLimit)
+      throw new BadRequestException("Maximum amount cannot exceed the daily amount limit");
 
     return this.prisma.$transaction(
       async (database) => {
@@ -279,6 +284,9 @@ export class AgentService {
             environment: input.environment,
             minimumAmount,
             maximumAmount,
+            dailyAmountLimit,
+            dailyCountLimit: input.dailyCountLimit ?? null,
+            timeZone: input.timeZone,
             effectiveFrom,
             effectiveTo,
             reason: input.reason,
@@ -378,11 +386,14 @@ export class AgentService {
     return rule;
   }
 
-  private serializeLimitRule<T extends { minimumAmount: bigint; maximumAmount: bigint }>(rule: T) {
+  private serializeLimitRule<
+    T extends { minimumAmount: bigint; maximumAmount: bigint; dailyAmountLimit: bigint | null },
+  >(rule: T) {
     return {
       ...rule,
       minimumAmount: rule.minimumAmount.toString(),
       maximumAmount: rule.maximumAmount.toString(),
+      dailyAmountLimit: rule.dailyAmountLimit?.toString() ?? null,
     };
   }
 
@@ -820,6 +831,7 @@ export class AgentService {
           const fee = calculateCashFee(BigInt(input.amount), feeRule);
           if (fee.feeAmount >= fee.amount)
             throw new BadRequestException("Cash deposit fee must be lower than its amount");
+          await consumeCashDailyLimit(database, limitRule, wallet.id, BigInt(input.amount));
           const balances = await database.ledgerEntry.groupBy({
             by: ["direction"],
             where: { accountId: float.ledgerAccountId, status: "POSTED" },
@@ -1176,7 +1188,13 @@ export class AgentService {
       async (database) => {
         const authorization = await database.cashWithdrawalAuthorization.findUnique({
           where: { tokenHash },
-          include: { withdrawal: true, cashAgent: true, customerWallet: true, feeRule: true },
+          include: {
+            withdrawal: true,
+            cashAgent: true,
+            customerWallet: true,
+            feeRule: true,
+            limitRule: true,
+          },
         });
         if (authorization === null)
           throw new BadRequestException("Invalid withdrawal authorization");
@@ -1220,6 +1238,14 @@ export class AgentService {
           throw new BadRequestException("Insufficient customer balance");
         if (authorization.feeRule === null || authorization.feeRuleVersion === null)
           throw new BadRequestException("Withdrawal authorization has no fee snapshot");
+        if (authorization.limitRule === null || authorization.limitRuleVersion === null)
+          throw new BadRequestException("Withdrawal authorization has no limit snapshot");
+        await consumeCashDailyLimit(
+          database,
+          authorization.limitRule,
+          authorization.customerWalletId,
+          authorization.amount,
+        );
         const consumed = await database.cashWithdrawalAuthorization.updateMany({
           where: { id: authorization.id, status: "ACTIVE", expiresAt: { gt: new Date() } },
           data: { status: "CONSUMED", consumedAt: new Date() },

@@ -9,6 +9,7 @@ import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "../src/app.module.js";
 import { PrismaService } from "../src/database/prisma.service.js";
+import { consumeCashDailyLimit } from "../src/agent/cash-limit-counter.js";
 
 interface AuthResult {
   accessToken: string;
@@ -234,6 +235,46 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
         },
       }),
     ]);
+
+    const cashLimitRule = await prisma.cashLimitRule.create({
+      data: {
+        publicReference: `lim_pilot_${suffix}`,
+        operationType: "DEPOSIT",
+        status: "ACTIVE",
+        countryCode: "ML",
+        currencyCode: "XOF",
+        environment: "test",
+        ruleVersion: 1,
+        minimumAmount: 1n,
+        maximumAmount: 100n,
+        dailyAmountLimit: 100n,
+        dailyCountLimit: 2,
+        timeZone: "Africa/Bamako",
+        effectiveFrom: new Date(Date.now() - 60_000),
+        reason: "Isolated concurrency test",
+        createdByUserId: sender.userId,
+        approvedByUserId: recipient.userId,
+        approvedAt: new Date(),
+      },
+    });
+    const concurrentConsumptions = await Promise.allSettled([
+      prisma.$transaction((database) =>
+        consumeCashDailyLimit(database, cashLimitRule, senderWallet.id, 80n),
+      ),
+      prisma.$transaction((database) =>
+        consumeCashDailyLimit(database, cashLimitRule, senderWallet.id, 80n),
+      ),
+    ]);
+    assert.equal(
+      concurrentConsumptions.filter((result) => result.status === "fulfilled").length,
+      1,
+    );
+    assert.equal(concurrentConsumptions.filter((result) => result.status === "rejected").length, 1);
+    const dailyCounter = await prisma.cashLimitCounter.findFirstOrThrow({
+      where: { walletId: senderWallet.id, operationType: "DEPOSIT" },
+    });
+    assert.equal(dailyCounter.consumedAmount, 80n);
+    assert.equal(dailyCounter.consumedCount, 1);
 
     const fundingAccount = await request<LedgerAccountResult>(
       baseUrl,
