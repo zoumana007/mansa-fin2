@@ -4,9 +4,17 @@ import {
   canUseQrPayment,
   createQrPaymentIdempotencyKey,
   MansaApiError,
+  normalizeMerchantQrPayload,
   payMerchantQr,
   resolveMerchantQr,
 } from "../src/api/qr-payment";
+
+void test("QR scanner accepts only bounded Mansa merchant payloads", () => {
+  const valid = `mqr_${"a".repeat(120)}`;
+  assert.equal(normalizeMerchantQrPayload(`  ${valid}\n`), valid);
+  assert.equal(normalizeMerchantQrPayload("https://malicious.test/qr"), null);
+  assert.equal(normalizeMerchantQrPayload(`mqr_${"a".repeat(4000)}`), null);
+});
 
 void test("QR payment is unavailable offline or without an authenticated session", () => {
   assert.equal(canUseQrPayment("offline", true), false);

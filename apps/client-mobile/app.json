@@ -6,7 +6,15 @@
     "orientation": "portrait",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
-    "plugins": ["expo-secure-store"],
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autoriser Mansa à utiliser la caméra pour scanner un QR de paiement."
+        }
+      ]
+    ],
     "scheme": "mansa",
     "ios": {
       "supportsTablet": false,

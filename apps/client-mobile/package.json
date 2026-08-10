@@ -17,6 +17,7 @@
   "dependencies": {
     "@mansa/mobile-ui": "workspace:*",
     "expo": "57.0.0",
+    "expo-camera": "catalog:",
     "expo-crypto": "catalog:",
     "expo-secure-store": "catalog:",
     "expo-status-bar": "~57.0.0",

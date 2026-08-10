@@ -4,12 +4,14 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   canUseQrPayment,
   createQrPaymentIdempotencyKey,
+  normalizeMerchantQrPayload,
   payMerchantQr,
   resolveMerchantQr,
 } from "../api/qr-payment";
 import type { CompletedQrPayment, ResolvedMerchantQr } from "../api/qr-payment";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { QrScanner } from "../components/QrScanner";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
@@ -18,6 +20,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   const [completed, setCompleted] = useState<CompletedQrPayment | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [loading, setLoading] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   if (session === null)
@@ -29,17 +32,24 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
     setCompleted(null);
     setIdempotencyKey("");
     setError(null);
+    setScanning(false);
   };
 
-  const resolve = async () => {
+  const resolve = async (candidate = qrPayload) => {
     if (!canUseQrPayment(connectionState, true)) {
       setError("Un paiement QR doit être validé en ligne par Mansa.");
       return;
     }
+    const normalized = normalizeMerchantQrPayload(candidate);
+    if (normalized === null) {
+      setError("Ce code n’est pas un QR de paiement commerçant Mansa valide.");
+      return;
+    }
     setLoading(true);
     setError(null);
+    setQrPayload(normalized);
     try {
-      const result = await resolveMerchantQr(session.apiBaseUrl, session.accessToken, qrPayload);
+      const result = await resolveMerchantQr(session.apiBaseUrl, session.accessToken, normalized);
       setResolved(result);
       setIdempotencyKey(createQrPaymentIdempotencyKey());
     } catch (caught) {
@@ -77,6 +87,18 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   };
 
   if (loading) return <ContentState message="Validation sécurisée par Mansa…" state="loading" />;
+  if (scanning)
+    return (
+      <QrScanner
+        onCancel={() => {
+          setScanning(false);
+        }}
+        onScanned={(payload) => {
+          setScanning(false);
+          void resolve(payload);
+        }}
+      />
+    );
   if (completed !== null)
     return (
       <View style={styles.container}>
@@ -104,8 +126,20 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
       {resolved === null ? (
         <>
           <Text style={styles.body}>
-            Collez le contenu reçu du scanner. Mansa vérifiera sa signature et son expiration.
+            Scannez le QR présenté par le commerçant. Mansa vérifiera sa signature et son expiration
+            avant toute confirmation.
           </Text>
+          <ActionButton
+            accessibilityHint="Ouvre la caméra pour scanner un QR commerçant"
+            disabled={connectionState !== "online"}
+            onPress={() => {
+              setError(null);
+              setScanning(true);
+            }}
+          >
+            Scanner un QR
+          </ActionButton>
+          <Text style={styles.label}>Saisie de secours</Text>
           <TextInput
             accessibilityLabel="Contenu du QR commerçant"
             autoCapitalize="none"
@@ -118,7 +152,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
           />
           <ActionButton
             accessibilityHint="Vérifie le QR auprès de Mansa"
-            onPress={() => void resolve()}
+            onPress={() => void resolve(qrPayload)}
           >
             Vérifier le QR
           </ActionButton>

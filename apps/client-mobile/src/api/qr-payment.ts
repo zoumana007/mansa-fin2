@@ -19,6 +19,13 @@ export interface CompletedQrPayment {
 
 type Fetcher = typeof fetch;
 
+export function normalizeMerchantQrPayload(value: string): string | null {
+  const normalized = value.trim();
+  return normalized.startsWith("mqr_") && normalized.length >= 100 && normalized.length <= 4000
+    ? normalized
+    : null;
+}
+
 export function canUseQrPayment(connectionState: string, hasSession: boolean): boolean {
   return connectionState === "online" && hasSession;
 }
