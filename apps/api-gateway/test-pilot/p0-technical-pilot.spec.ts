@@ -36,6 +36,17 @@ interface BalanceResult {
   accountingBalance: string;
 }
 
+interface MerchantQrResult {
+  qrReference: string;
+  qrPayload: string;
+}
+
+interface QrPaymentResult {
+  id: string;
+  status: string;
+  receiptReference: string;
+}
+
 async function request<T>(
   baseUrl: string,
   path: string,
@@ -47,6 +58,12 @@ async function request<T>(
   assert.equal(response.status, expectedStatus, `${options.method ?? "GET"} ${path}: ${body}`);
   const payload: unknown = JSON.parse(body);
   return payload as T;
+}
+
+async function rawRequest(baseUrl: string, path: string, options: RequestInit) {
+  const response = await fetch(`${baseUrl}${path}`, options);
+  const payload: unknown = await response.json();
+  return { status: response.status, payload };
 }
 
 function jsonRequest(method: string, body: unknown, accessToken?: string): RequestInit {
@@ -167,7 +184,12 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
         ],
         `SENDER_${suffix}`,
       ),
-      grantPermissions(prisma, recipient.userId, selfPermissions, `RECIPIENT_${suffix}`),
+      grantPermissions(
+        prisma,
+        recipient.userId,
+        [...selfPermissions, "merchant.qr.create", "merchant.qr.read", "merchant.qr.cancel"],
+        `RECIPIENT_${suffix}`,
+      ),
     ]);
 
     await Promise.all([
@@ -444,6 +466,114 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
     ]);
     assert.equal(senderBalance.accountingBalance, "750");
     assert.equal(recipientBalance.accountingBalance, "250");
+
+    await prisma.merchantProfile.create({
+      data: {
+        publicReference: `mrc_pilot_${suffix}`,
+        ownerUserId: recipient.userId,
+        settlementWalletId: recipientWallet.id,
+        status: "ACTIVE",
+        kybStatus: "APPROVED",
+        tradeName: "Commerce Pilote",
+        legalName: "Commerce Pilote Mansa",
+        categoryCode: "PILOT",
+        countryCode: "ML",
+        currencyCode: "XOF",
+        environment: "test",
+        activatedAt: new Date(),
+      },
+    });
+    const qr = await request<MerchantQrResult>(
+      baseUrl,
+      "/v1/merchants/me/qr/dynamic",
+      jsonRequest(
+        "POST",
+        {
+          amount: "100",
+          transactionReference: `pilot-qr-${suffix}`,
+          expirationSeconds: 300,
+        },
+        recipient.accessToken,
+      ),
+      201,
+    );
+    const qrPaymentInput = (idempotencyKey: string) => ({
+      payerWalletId: senderWallet.id,
+      qrPayload: qr.qrPayload,
+      idempotencyKey,
+      description: "Concurrent pilot QR payment",
+    });
+    const attempts = await Promise.all([
+      rawRequest(
+        baseUrl,
+        "/v1/payments/qr",
+        jsonRequest("POST", qrPaymentInput(`pilot-qr-payment-a-${suffix}`), sender.accessToken),
+      ),
+      rawRequest(
+        baseUrl,
+        "/v1/payments/qr",
+        jsonRequest("POST", qrPaymentInput(`pilot-qr-payment-b-${suffix}`), sender.accessToken),
+      ),
+    ]);
+    assert.deepEqual(attempts.map(({ status }) => status).sort(), [201, 409]);
+    const successful = attempts.find(({ status }) => status === 201);
+    if (successful === undefined) assert.fail("One QR payment must succeed");
+    const successfulPayload = successful.payload as QrPaymentResult;
+    const successfulInput = qrPaymentInput(
+      successful === attempts[0] ? `pilot-qr-payment-a-${suffix}` : `pilot-qr-payment-b-${suffix}`,
+    );
+    const replayedQrPayment = await request<QrPaymentResult>(
+      baseUrl,
+      "/v1/payments/qr",
+      jsonRequest("POST", successfulInput, sender.accessToken),
+      201,
+    );
+    assert.equal(replayedQrPayment.id, successfulPayload.id);
+    assert.equal(replayedQrPayment.receiptReference, successfulPayload.receiptReference);
+    const persistedQr = await prisma.merchantQrCode.findUniqueOrThrow({
+      where: { publicReference: qr.qrReference },
+      include: { payment: { include: { receipt: true } } },
+    });
+    assert.equal(persistedQr.status, "CONSUMED");
+    const persistedPayment = persistedQr.payment;
+    if (persistedPayment === null) assert.fail("Consumed QR must reference a payment");
+    const persistedReceipt = persistedPayment.receipt;
+    if (persistedReceipt === null) assert.fail("QR payment must reference a receipt");
+    assert.equal(persistedPayment.status, "COMPLETED");
+    assert.equal(persistedReceipt.publicReference, successfulPayload.receiptReference);
+    assert.equal(
+      await prisma.payment.count({
+        where: { type: "QR", merchantQrCode: { publicReference: qr.qrReference } },
+      }),
+      1,
+    );
+    assert.equal(
+      await prisma.notification.count({
+        where: { correlationId: persistedQr.paymentId, source: "payment-service" },
+      }),
+      2,
+    );
+    await request<unknown>(
+      baseUrl,
+      "/v1/merchants/me/qr",
+      { headers: { authorization: `Bearer ${sender.accessToken}` } },
+      403,
+    );
+    const merchantHistory = await request<{ status: string; paymentReference: string }[]>(
+      baseUrl,
+      "/v1/merchants/me/qr",
+      { headers: { authorization: `Bearer ${recipient.accessToken}` } },
+    );
+    const historyItem = merchantHistory[0];
+    if (historyItem === undefined) assert.fail("Merchant QR history must not be empty");
+    assert.equal(historyItem.status, "CONSUMED");
+    assert.equal(historyItem.paymentReference, persistedPayment.publicReference);
+    await request<unknown>(
+      baseUrl,
+      `/v1/merchants/me/qr/${persistedQr.id}/cancel`,
+      jsonRequest("PATCH", { reason: "Must reject consumed QR" }, recipient.accessToken),
+      409,
+    );
 
     const persistedTransfer = await prisma.transfer.findUniqueOrThrow({
       where: { id: firstTransfer.id },

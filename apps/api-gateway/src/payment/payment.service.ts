@@ -44,6 +44,10 @@ function uniqueError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
+function serializationError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+}
+
 @Injectable()
 export class PaymentService {
   constructor(
@@ -186,9 +190,11 @@ export class PaymentService {
             where: { publicReference: payload.qrReference },
             include: { merchantProfile: true },
           });
+          if (qr === null) throw new BadRequestException("Invalid merchant QR");
+          if (qr.status === "CONSUMED" || qr.paymentId !== null)
+            throw new ConflictException("Merchant QR was already consumed");
           if (
-            qr?.status !== "ACTIVE" ||
-            qr.paymentId !== null ||
+            qr.status !== "ACTIVE" ||
             qr.expiresAt <= new Date() ||
             qr.merchantProfile.status !== "ACTIVE" ||
             qr.merchantProfile.kybStatus !== "APPROVED" ||
@@ -388,6 +394,8 @@ export class PaymentService {
         { isolationLevel: "Serializable" },
       );
     } catch (error) {
+      if (serializationError(error))
+        throw new ConflictException("QR payment was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
