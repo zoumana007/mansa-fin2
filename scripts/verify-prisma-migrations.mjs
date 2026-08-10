@@ -29,6 +29,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260810010000_add_cash_limit_rules/migration.sql",
   "database/prisma/migrations/20260810020000_add_cash_daily_velocity/migration.sql",
   "database/prisma/migrations/20260810030000_add_merchant_identity/migration.sql",
+  "database/prisma/migrations/20260810040000_add_merchant_permissions/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(
