@@ -68,3 +68,7 @@ export class CreateDynamicMerchantQrDto {
 export class ResolveMerchantQrDto {
   @ApiProperty() @IsString() @Length(100, 4000) qrPayload!: string;
 }
+
+export class CancelMerchantQrDto {
+  @ApiProperty() @IsString() @Length(3, 500) reason!: string;
+}

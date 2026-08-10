@@ -88,6 +88,8 @@ export class MerchantService {
       where: { publicReference: payload.qrReference },
       include: { merchantProfile: true },
     });
+    if (qr?.status === "ACTIVE" && qr.expiresAt <= new Date())
+      await this.expireDueQrCodes(qr.merchantProfileId);
     if (
       qr?.status !== "ACTIVE" ||
       qr.expiresAt <= new Date() ||
@@ -111,6 +113,101 @@ export class MerchantService {
       transactionReference: qr.transactionReference,
       expiresAt: qr.expiresAt,
     };
+  }
+
+  async listSelfQr(userId: string) {
+    const merchant = await this.prisma.merchantProfile.findUnique({
+      where: { ownerUserId: userId },
+      select: { id: true },
+    });
+    if (merchant === null) throw new NotFoundException("Merchant profile not found");
+    await this.expireDueQrCodes(merchant.id);
+    const qrCodes = await this.prisma.merchantQrCode.findMany({
+      where: { merchantProfileId: merchant.id },
+      select: {
+        id: true,
+        publicReference: true,
+        status: true,
+        amount: true,
+        currencyCode: true,
+        countryCode: true,
+        environment: true,
+        transactionReference: true,
+        expiresAt: true,
+        consumedAt: true,
+        cancelledAt: true,
+        createdAt: true,
+        payment: { select: { publicReference: true } },
+      },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return qrCodes.map((qr) => this.serializeQr(qr));
+  }
+
+  async cancelSelfQr(qrId: string, reason: string, userId: string) {
+    const merchant = await this.prisma.merchantProfile.findUnique({
+      where: { ownerUserId: userId },
+      select: { id: true },
+    });
+    if (merchant === null) throw new NotFoundException("Merchant profile not found");
+    await this.expireDueQrCodes(merchant.id);
+    return this.prisma.$transaction(async (database) => {
+      const current = await database.merchantQrCode.findFirst({
+        where: { id: qrId, merchantProfileId: merchant.id },
+      });
+      if (current === null) throw new NotFoundException("Merchant QR not found");
+      if (current.status !== "ACTIVE")
+        throw new ConflictException("Only an active merchant QR can be cancelled");
+      const cancelledAt = new Date();
+      const cancelled = await database.merchantQrCode.updateMany({
+        where: {
+          id: current.id,
+          merchantProfileId: merchant.id,
+          status: "ACTIVE",
+          paymentId: null,
+          consumedAt: null,
+          cancelledAt: null,
+          expiresAt: { gt: cancelledAt },
+        },
+        data: { status: "CANCELLED", cancelledAt },
+      });
+      if (cancelled.count !== 1)
+        throw new ConflictException("Merchant QR was modified concurrently");
+      await database.merchantAudit.create({
+        data: {
+          merchantProfileId: merchant.id,
+          actorUserId: userId,
+          action: "merchant.qr.cancel",
+          reason,
+          previousValue: { status: current.status },
+          newValue: {
+            status: "CANCELLED",
+            qrReference: current.publicReference,
+            cancelledAt: cancelledAt.toISOString(),
+          },
+        },
+      });
+      const updated = await database.merchantQrCode.findUniqueOrThrow({
+        where: { id: current.id },
+        select: {
+          id: true,
+          publicReference: true,
+          status: true,
+          amount: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
+          transactionReference: true,
+          expiresAt: true,
+          consumedAt: true,
+          cancelledAt: true,
+          createdAt: true,
+          payment: { select: { publicReference: true } },
+        },
+      });
+      return this.serializeQr(updated);
+    });
   }
 
   async createSelf(input: CreateMerchantProfileDto, userId: string) {
@@ -246,5 +343,48 @@ export class MerchantService {
       });
       return database.merchantProfile.findUniqueOrThrow({ where: { id } });
     });
+  }
+
+  private expireDueQrCodes(merchantProfileId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const expired = await database.merchantQrCode.findMany({
+        where: { merchantProfileId, status: "ACTIVE", expiresAt: { lte: new Date() } },
+        select: { id: true, publicReference: true },
+        take: 100,
+      });
+      if (expired.length === 0) return { count: 0 };
+      let count = 0;
+      for (const qr of expired) {
+        const result = await database.merchantQrCode.updateMany({
+          where: { id: qr.id, status: "ACTIVE", paymentId: null, consumedAt: null },
+          data: { status: "EXPIRED" },
+        });
+        if (result.count !== 1) continue;
+        count += 1;
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId,
+            action: "merchant.qr.expire",
+            previousValue: { status: "ACTIVE" },
+            newValue: { status: "EXPIRED", qrReference: qr.publicReference },
+          },
+        });
+      }
+      return { count };
+    });
+  }
+
+  private serializeQr<
+    T extends {
+      amount: bigint;
+      payment: { publicReference: string } | null;
+    },
+  >(qr: T) {
+    const { payment, ...details } = qr;
+    return {
+      ...details,
+      amount: qr.amount.toString(),
+      paymentReference: payment?.publicReference ?? null,
+    };
   }
 }

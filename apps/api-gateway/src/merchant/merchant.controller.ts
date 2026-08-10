@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
+  CancelMerchantQrDto,
   CreateDynamicMerchantQrDto,
   CreateMerchantProfileDto,
   ResolveMerchantQrDto,
@@ -29,6 +30,20 @@ export class MerchantController {
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrResolve)
   resolveQr(@Body() input: ResolveMerchantQrDto) {
     return this.merchants.resolveQr(input.qrPayload);
+  }
+  @Get("me/qr")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrRead)
+  listSelfQr(@Req() request: AuthenticatedRequest) {
+    return this.merchants.listSelfQr(request.authentication.userId);
+  }
+  @Patch("me/qr/:qrId/cancel")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrCancel)
+  cancelSelfQr(
+    @Param("qrId", new ParseUUIDPipe()) qrId: string,
+    @Body() input: CancelMerchantQrDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.merchants.cancelSelfQr(qrId, input.reason, request.authentication.userId);
   }
   @Get("me") @RequireSelfPermissions(MERCHANT_PERMISSIONS.selfRead) getSelf(
     @Req() request: AuthenticatedRequest,

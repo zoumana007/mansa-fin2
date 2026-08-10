@@ -8,4 +8,6 @@ export const MERCHANT_PERMISSIONS = {
   auditRead: "merchant.audit.read",
   qrCreate: "merchant.qr.create",
   qrResolve: "merchant.qr.resolve",
+  qrRead: "merchant.qr.read",
+  qrCancel: "merchant.qr.cancel",
 } as const;
