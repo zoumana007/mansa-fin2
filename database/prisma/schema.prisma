@@ -148,6 +148,10 @@ enum PaymentStatus {
   REVERSED
 }
 
+enum PaymentReceiptStatus {
+  ISSUED
+}
+
 enum MerchantStatus {
   PENDING_APPROVAL
   ACTIVE
@@ -356,6 +360,7 @@ model User {
   cashReceipts             CashReceipt[]                 @relation("CashReceiptCustomer")
   merchantProfile          MerchantProfile?              @relation("MerchantOwner")
   merchantAuditEntries     MerchantAudit[]               @relation("MerchantAuditActor")
+  paymentReceipts          PaymentReceipt[]              @relation("PaymentReceiptPayer")
 
   @@index([status])
   @@map("users")
@@ -981,6 +986,7 @@ model Payment {
   auditEntries        PaymentAudit[]
   transfer            Transfer?
   merchantQrCode      MerchantQrCode?
+  receipt             PaymentReceipt?
 
   @@unique([environment, idempotencyKey])
   @@index([payerWalletId, createdAt])
@@ -1028,6 +1034,7 @@ model MerchantProfile {
   settlementWallet   Wallet            @relation(fields: [settlementWalletId], references: [id], onDelete: Restrict)
   auditEntries       MerchantAudit[]
   qrCodes            MerchantQrCode[]
+  paymentReceipts    PaymentReceipt[]
 
   @@index([status, kybStatus, countryCode, environment])
   @@map("merchant_profiles")
@@ -1072,6 +1079,31 @@ model MerchantQrCode {
   @@index([merchantProfileId, status, expiresAt])
   @@index([environment, transactionReference])
   @@map("merchant_qr_codes")
+}
+
+model PaymentReceipt {
+  id                String               @id @default(uuid()) @db.Uuid
+  publicReference   String               @unique @map("public_reference") @db.VarChar(50)
+  verificationCode  String               @unique @map("verification_code") @db.VarChar(64)
+  paymentId         String               @unique @map("payment_id") @db.Uuid
+  merchantProfileId String               @map("merchant_profile_id") @db.Uuid
+  payerUserId       String               @map("payer_user_id") @db.Uuid
+  amount            BigInt               @db.BigInt
+  feeAmount         BigInt               @map("fee_amount") @db.BigInt
+  totalAmount       BigInt               @map("total_amount") @db.BigInt
+  currencyCode      String               @map("currency_code") @db.Char(3)
+  countryCode       String               @map("country_code") @db.Char(2)
+  environment       String               @db.VarChar(30)
+  status            PaymentReceiptStatus @default(ISSUED)
+  issuedAt          DateTime             @default(now()) @map("issued_at") @db.Timestamptz(6)
+  payment           Payment              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  merchantProfile   MerchantProfile      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  payer             User                 @relation("PaymentReceiptPayer", fields: [payerUserId], references: [id], onDelete: Restrict)
+
+  @@index([payerUserId, issuedAt])
+  @@index([merchantProfileId, issuedAt])
+  @@index([environment, issuedAt])
+  @@map("payment_receipts")
 }
 
 model KycProfile {

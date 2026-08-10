@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -12,8 +12,11 @@ import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { hashMerchantQrNonce, verifyMerchantQr } from "../merchant/merchant-qr.js";
+import { NotificationService } from "../notification/notification.service.js";
 import type { CreateInternalPaymentDto, CreateQrPaymentDto } from "./dto/payment.dto.js";
 import { hasSufficientBalance } from "./payment-policy.js";
+import { buildQrPaymentNotification } from "./payment-qr-notification.js";
+import { isPaymentReceiptVerificationCode, serializePaymentReceipt } from "./payment-receipt.js";
 
 function hashRequest(input: CreateInternalPaymentDto): string {
   return createHash("sha256")
@@ -47,6 +50,7 @@ export class PaymentService {
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
     private readonly config: ConfigService<Environment, true>,
+    private readonly notifications: NotificationService,
   ) {}
 
   async createInternal(input: CreateInternalPaymentDto, userId: string) {
@@ -173,8 +177,8 @@ export class PaymentService {
     if (payload === null || new Date(payload.expiresAt) <= new Date())
       throw new BadRequestException("Invalid or expired merchant QR");
     const hash = hashQrRequest(input, payload.qrReference);
-    const existing = await this.findIdempotent(payload.environment, input.idempotencyKey);
-    if (existing !== null) return this.resolveIdempotent(existing, hash);
+    const existing = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
+    if (existing !== null) return this.resolveQrIdempotent(existing, hash);
     try {
       return await this.prisma.$transaction(
         async (database) => {
@@ -303,6 +307,55 @@ export class PaymentService {
               completedAt: consumedAt,
             },
           });
+          const receipt = await database.paymentReceipt.create({
+            data: {
+              publicReference: `rcp_${randomUUID().replaceAll("-", "")}`,
+              verificationCode: randomBytes(32).toString("base64url"),
+              paymentId: payment.id,
+              merchantProfileId: qr.merchantProfileId,
+              payerUserId: userId,
+              amount: completed.amount,
+              feeAmount: completed.feeAmount,
+              totalAmount: completed.amount + completed.feeAmount,
+              currencyCode: completed.currencyCode,
+              countryCode: completed.countryCode,
+              environment: completed.environment,
+            },
+          });
+          await this.notifications.createWithClient(
+            database,
+            buildQrPaymentNotification({
+              audience: "PAYER",
+              recipientUserId: userId,
+              paymentId: payment.id,
+              paymentReference: payment.publicReference,
+              receiptReference: receipt.publicReference,
+              merchantReference: qr.merchantProfile.publicReference,
+              merchantTradeName: qr.merchantProfile.tradeName,
+              amount: completed.amount,
+              currencyCode: completed.currencyCode,
+              countryCode: completed.countryCode,
+              environment: completed.environment,
+            }),
+            userId,
+          );
+          await this.notifications.createWithClient(
+            database,
+            buildQrPaymentNotification({
+              audience: "MERCHANT",
+              recipientUserId: qr.merchantProfile.ownerUserId,
+              paymentId: payment.id,
+              paymentReference: payment.publicReference,
+              receiptReference: receipt.publicReference,
+              merchantReference: qr.merchantProfile.publicReference,
+              merchantTradeName: qr.merchantProfile.tradeName,
+              amount: completed.amount,
+              currencyCode: completed.currencyCode,
+              countryCode: completed.countryCode,
+              environment: completed.environment,
+            }),
+            userId,
+          );
           await Promise.all([
             database.paymentAudit.create({
               data: {
@@ -330,15 +383,15 @@ export class PaymentService {
               },
             }),
           ]);
-          return this.serialize(completed);
+          return { ...this.serialize(completed), receiptReference: receipt.publicReference };
         },
         { isolationLevel: "Serializable" },
       );
     } catch (error) {
       if (!uniqueError(error)) throw error;
-      const concurrent = await this.findIdempotent(payload.environment, input.idempotencyKey);
+      const concurrent = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
-      return this.resolveIdempotent(concurrent, hash);
+      return this.resolveQrIdempotent(concurrent, hash);
     }
   }
 
@@ -346,6 +399,49 @@ export class PaymentService {
     return this.prisma.payment
       .findMany({ where: { initiatedByUserId: userId }, orderBy: { createdAt: "desc" }, take: 100 })
       .then((items) => items.map((item) => this.serialize(item)));
+  }
+  listSelfReceipts(userId: string) {
+    return this.prisma.paymentReceipt
+      .findMany({
+        where: { OR: [{ payerUserId: userId }, { merchantProfile: { ownerUserId: userId } }] },
+        include: {
+          payment: { select: { publicReference: true, type: true, status: true } },
+          merchantProfile: { select: { publicReference: true, tradeName: true } },
+          payer: { select: { profile: { select: { firstName: true, lastName: true } } } },
+        },
+        orderBy: { issuedAt: "desc" },
+        take: 100,
+      })
+      .then((receipts) => receipts.map((receipt) => serializePaymentReceipt(receipt)));
+  }
+  async getSelfReceipt(receiptId: string, userId: string) {
+    const receipt = await this.prisma.paymentReceipt.findFirst({
+      where: {
+        id: receiptId,
+        OR: [{ payerUserId: userId }, { merchantProfile: { ownerUserId: userId } }],
+      },
+      include: {
+        payment: { select: { publicReference: true, type: true, status: true } },
+        merchantProfile: { select: { publicReference: true, tradeName: true } },
+        payer: { select: { profile: { select: { firstName: true, lastName: true } } } },
+      },
+    });
+    if (receipt === null) throw new NotFoundException("Payment receipt not found");
+    return serializePaymentReceipt(receipt);
+  }
+  async verifyReceipt(verificationCode: string) {
+    if (!isPaymentReceiptVerificationCode(verificationCode))
+      throw new NotFoundException("Payment receipt not found");
+    const receipt = await this.prisma.paymentReceipt.findUnique({
+      where: { verificationCode },
+      include: {
+        payment: { select: { publicReference: true, type: true, status: true } },
+        merchantProfile: { select: { publicReference: true, tradeName: true } },
+        payer: { select: { profile: { select: { firstName: true, lastName: true } } } },
+      },
+    });
+    if (receipt === null) throw new NotFoundException("Payment receipt not found");
+    return { verification: "VALID", receipt: serializePaymentReceipt(receipt) };
   }
   listAll() {
     return this.prisma.payment
@@ -365,6 +461,12 @@ export class PaymentService {
       where: { environment_idempotencyKey: { environment, idempotencyKey } },
     });
   }
+  private findQrIdempotent(environment: string, idempotencyKey: string) {
+    return this.prisma.payment.findUnique({
+      where: { environment_idempotencyKey: { environment, idempotencyKey } },
+      include: { receipt: { select: { publicReference: true } } },
+    });
+  }
   private resolveIdempotent<T extends { requestHash: string; amount: bigint; feeAmount: bigint }>(
     payment: T,
     hash: string,
@@ -372,6 +474,20 @@ export class PaymentService {
     if (payment.requestHash !== hash)
       throw new ConflictException("Idempotency key was already used with another request");
     return this.serialize(payment);
+  }
+  private resolveQrIdempotent<
+    T extends {
+      requestHash: string;
+      amount: bigint;
+      feeAmount: bigint;
+      receipt: { publicReference: string } | null;
+    },
+  >(payment: T, hash: string) {
+    if (payment.requestHash !== hash)
+      throw new ConflictException("Idempotency key was already used with another request");
+    if (payment.receipt === null) throw new ConflictException("QR payment receipt is unavailable");
+    const { receipt, ...details } = payment;
+    return { ...this.serialize(details), receiptReference: receipt.publicReference };
   }
   private serialize<T extends { amount: bigint; feeAmount: bigint }>(payment: T) {
     return {
