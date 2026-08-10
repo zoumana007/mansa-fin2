@@ -136,6 +136,7 @@ enum WalletVerificationLevel {
 
 enum PaymentType {
   INTERNAL
+  QR
 }
 
 enum PaymentStatus {
@@ -979,6 +980,7 @@ model Payment {
   ledgerTransaction   LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
   auditEntries        PaymentAudit[]
   transfer            Transfer?
+  merchantQrCode      MerchantQrCode?
 
   @@unique([environment, idempotencyKey])
   @@index([payerWalletId, createdAt])
@@ -1052,6 +1054,7 @@ model MerchantQrCode {
   id                   String           @id @default(uuid()) @db.Uuid
   publicReference      String           @unique @map("public_reference") @db.VarChar(50)
   merchantProfileId    String           @map("merchant_profile_id") @db.Uuid
+  paymentId            String?          @unique @map("payment_id") @db.Uuid
   status               MerchantQrStatus @default(ACTIVE)
   amount               BigInt           @db.BigInt
   currencyCode         String           @map("currency_code") @db.Char(3)
@@ -1064,6 +1067,7 @@ model MerchantQrCode {
   cancelledAt          DateTime?        @map("cancelled_at") @db.Timestamptz(6)
   createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   merchantProfile      MerchantProfile  @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  payment              Payment?         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
   @@index([merchantProfileId, status, expiresAt])
   @@index([environment, transactionReference])

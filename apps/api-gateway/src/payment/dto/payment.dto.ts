@@ -13,3 +13,10 @@ export class CreateInternalPaymentDto {
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
   @ApiProperty() @IsString() @Length(3, 500) description!: string;
 }
+
+export class CreateQrPaymentDto {
+  @ApiProperty() @IsUUID() payerWalletId!: string;
+  @ApiProperty() @IsString() @Length(100, 4000) qrPayload!: string;
+  @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
+  @ApiProperty() @IsString() @Length(3, 500) description!: string;
+}

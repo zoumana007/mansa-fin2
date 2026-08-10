@@ -6,10 +6,13 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
 
+import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
-import type { CreateInternalPaymentDto } from "./dto/payment.dto.js";
+import { hashMerchantQrNonce, verifyMerchantQr } from "../merchant/merchant-qr.js";
+import type { CreateInternalPaymentDto, CreateQrPaymentDto } from "./dto/payment.dto.js";
 import { hasSufficientBalance } from "./payment-policy.js";
 
 function hashRequest(input: CreateInternalPaymentDto): string {
@@ -28,6 +31,12 @@ function hashRequest(input: CreateInternalPaymentDto): string {
     .digest("hex");
 }
 
+function hashQrRequest(input: CreateQrPaymentDto, qrReference: string): string {
+  return createHash("sha256")
+    .update(JSON.stringify([input.payerWalletId, qrReference, input.description]))
+    .digest("hex");
+}
+
 function uniqueError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
@@ -37,6 +46,7 @@ export class PaymentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
+    private readonly config: ConfigService<Environment, true>,
   ) {}
 
   async createInternal(input: CreateInternalPaymentDto, userId: string) {
@@ -150,6 +160,183 @@ export class PaymentService {
     } catch (error) {
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
+      if (concurrent === null) throw error;
+      return this.resolveIdempotent(concurrent, hash);
+    }
+  }
+
+  async createQr(input: CreateQrPaymentDto, userId: string) {
+    const payload = verifyMerchantQr(
+      input.qrPayload,
+      this.config.get("TOKEN_HASH_SECRET", { infer: true }),
+    );
+    if (payload === null || new Date(payload.expiresAt) <= new Date())
+      throw new BadRequestException("Invalid or expired merchant QR");
+    const hash = hashQrRequest(input, payload.qrReference);
+    const existing = await this.findIdempotent(payload.environment, input.idempotencyKey);
+    if (existing !== null) return this.resolveIdempotent(existing, hash);
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const qr = await database.merchantQrCode.findUnique({
+            where: { publicReference: payload.qrReference },
+            include: { merchantProfile: true },
+          });
+          if (
+            qr?.status !== "ACTIVE" ||
+            qr.paymentId !== null ||
+            qr.expiresAt <= new Date() ||
+            qr.merchantProfile.status !== "ACTIVE" ||
+            qr.merchantProfile.kybStatus !== "APPROVED" ||
+            qr.nonceHash !== hashMerchantQrNonce(payload.nonce) ||
+            qr.amount.toString() !== payload.amount ||
+            qr.currencyCode !== payload.currencyCode ||
+            qr.countryCode !== payload.countryCode ||
+            qr.environment !== payload.environment ||
+            qr.expiresAt.toISOString() !== payload.expiresAt ||
+            qr.transactionReference !== payload.transactionReference ||
+            qr.merchantProfile.publicReference !== payload.merchantReference
+          )
+            throw new BadRequestException("Invalid, expired or consumed merchant QR");
+          const wallets = await database.wallet.findMany({
+            where: {
+              id: { in: [input.payerWalletId, qr.merchantProfile.settlementWalletId] },
+              currencyCode: qr.currencyCode,
+              countryCode: qr.countryCode,
+              environment: qr.environment,
+            },
+            select: { id: true, ownerUserId: true, status: true, ledgerAccountId: true },
+          });
+          const payer = wallets.find(({ id }) => id === input.payerWalletId);
+          const payee = wallets.find(({ id }) => id === qr.merchantProfile.settlementWalletId);
+          if (payer === undefined || payee === undefined || payer.id === payee.id)
+            throw new BadRequestException("Wallet context does not match QR payment");
+          if (payer.ownerUserId !== userId)
+            throw new ForbiddenException("Payer wallet does not belong to authenticated user");
+          if (
+            payer.status !== "ACTIVE" ||
+            (payee.status !== "ACTIVE" && payee.status !== "LIMITED")
+          )
+            throw new BadRequestException("Wallet is not available for this payment");
+          const balances = await database.ledgerEntry.groupBy({
+            by: ["direction"],
+            where: { accountId: payer.ledgerAccountId, status: "POSTED" },
+            _sum: { amount: true },
+          });
+          const total = (direction: "CREDIT" | "DEBIT") =>
+            balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+          if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), qr.amount))
+            throw new BadRequestException("Insufficient available balance");
+          const payment = await database.payment.create({
+            data: {
+              publicReference: `pay_${randomUUID().replaceAll("-", "")}`,
+              type: "QR",
+              status: "PROCESSING",
+              payerWalletId: payer.id,
+              payeeWalletId: payee.id,
+              amount: qr.amount,
+              currencyCode: qr.currencyCode,
+              countryCode: qr.countryCode,
+              environment: qr.environment,
+              idempotencyKey: input.idempotencyKey,
+              requestHash: hash,
+              description: input.description,
+              initiatedByUserId: userId,
+            },
+            select: { id: true, publicReference: true },
+          });
+          const ledgerTransaction = await this.ledger.postTransactionWithClient(
+            database,
+            {
+              journalCode: "GENERAL",
+              type: "QR_PAYMENT",
+              businessReference: payment.publicReference,
+              idempotencyKey: `payment:${input.idempotencyKey}`,
+              currencyCode: qr.currencyCode,
+              countryCode: qr.countryCode,
+              environment: qr.environment,
+              description: input.description,
+              correlationId: payment.id,
+              source: "payment-service",
+              effectiveAt: new Date().toISOString(),
+              metadata: {
+                qrReference: qr.publicReference,
+                merchantReference: qr.merchantProfile.publicReference,
+                transactionReference: qr.transactionReference,
+              },
+              entries: [
+                {
+                  accountId: payer.ledgerAccountId,
+                  direction: "DEBIT",
+                  amount: qr.amount.toString(),
+                  label: input.description,
+                },
+                {
+                  accountId: payee.ledgerAccountId,
+                  direction: "CREDIT",
+                  amount: qr.amount.toString(),
+                  label: input.description,
+                },
+              ],
+            },
+            userId,
+          );
+          if (ledgerTransaction === null)
+            throw new ConflictException("Ledger transaction could not be reloaded");
+          const consumedAt = new Date();
+          const consumed = await database.merchantQrCode.updateMany({
+            where: {
+              id: qr.id,
+              status: "ACTIVE",
+              paymentId: null,
+              consumedAt: null,
+              expiresAt: { gt: consumedAt },
+            },
+            data: { status: "CONSUMED", paymentId: payment.id, consumedAt },
+          });
+          if (consumed.count !== 1) throw new ConflictException("Merchant QR was already consumed");
+          const completed = await database.payment.update({
+            where: { id: payment.id },
+            data: {
+              status: "COMPLETED",
+              ledgerTransactionId: ledgerTransaction.id,
+              completedAt: consumedAt,
+            },
+          });
+          await Promise.all([
+            database.paymentAudit.create({
+              data: {
+                paymentId: payment.id,
+                actorUserId: userId,
+                action: "payment.qr.complete",
+                details: {
+                  ledgerTransactionId: ledgerTransaction.id,
+                  qrReference: qr.publicReference,
+                  requestHash: hash,
+                },
+              },
+            }),
+            database.merchantAudit.create({
+              data: {
+                merchantProfileId: qr.merchantProfileId,
+                actorUserId: userId,
+                action: "merchant.qr.consume",
+                previousValue: { status: "ACTIVE" },
+                newValue: {
+                  status: "CONSUMED",
+                  paymentReference: payment.publicReference,
+                  consumedAt: consumedAt.toISOString(),
+                },
+              },
+            }),
+          ]);
+          return this.serialize(completed);
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (!uniqueError(error)) throw error;
+      const concurrent = await this.findIdempotent(payload.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash);
     }

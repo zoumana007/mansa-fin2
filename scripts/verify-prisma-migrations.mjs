@@ -31,6 +31,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260810030000_add_merchant_identity/migration.sql",
   "database/prisma/migrations/20260810040000_add_merchant_permissions/migration.sql",
   "database/prisma/migrations/20260810050000_add_dynamic_merchant_qr/migration.sql",
+  "database/prisma/migrations/20260810060000_add_merchant_qr_payment/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(
@@ -80,6 +81,34 @@ const normalizeAdditiveColumns = (schemaSql, migrationSql) => {
   }
   return normalized;
 };
+
+/**
+ * Prisma emits the final enum in a diff from an empty schema, while production migrations extend
+ * an existing PostgreSQL enum with ALTER TYPE. Re-express the generated enum as those additive
+ * statements before comparing equivalent final schemas.
+ * @param {string} schemaSql
+ * @param {string} migrationSql
+ */
+const normalizeAdditiveEnums = (schemaSql, migrationSql) => {
+  let normalized = schemaSql;
+  const additions = migrationSql.matchAll(/ALTER TYPE "([^"]+)" ADD VALUE '([^']+)';/g);
+  for (const addition of additions) {
+    const statement = addition[0];
+    const enumName = addition[1];
+    const value = addition[2];
+    if (enumName === undefined || value === undefined) continue;
+    const enumDeclaration = new RegExp(`CREATE TYPE "${enumName}" AS ENUM \\(([^)]*)\\);`);
+    normalized = normalized.replace(enumDeclaration, (_declaration, values) => {
+      const previousValues = String(values)
+        .split(",")
+        .map((item) => item.trim())
+        .filter((item) => item !== `'${value}'`);
+      return `CREATE TYPE "${enumName}" AS ENUM (${previousValues.join(", ")});`;
+    });
+    normalized += `\n${statement}`;
+  }
+  return normalized;
+};
 /** @param {string} sql */
 const statements = (sql) =>
   sql
@@ -101,6 +130,6 @@ const statements = (sql) =>
 
 assert.deepEqual(
   statements(migration),
-  statements(normalizeAdditiveColumns(result.stdout, migration)),
+  statements(normalizeAdditiveEnums(normalizeAdditiveColumns(result.stdout, migration), migration)),
   "The migrations must describe exactly the current Prisma schema.",
 );
