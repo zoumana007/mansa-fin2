@@ -8,7 +8,9 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import { PaymentService } from "../payment/payment.service.js";
-import type { CreateMansaTransferDto } from "./dto/transfer.dto.js";
+import { hasSufficientBalance } from "../payment/payment-policy.js";
+import { maskFamilyName } from "../profile/profile-policy.js";
+import type { CreateMansaTransferDto, QuoteMansaTransferDto } from "./dto/transfer.dto.js";
 import { isKycEligible } from "./transfer-policy.js";
 
 function requestHash(
@@ -39,6 +41,94 @@ export class TransferService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentService,
   ) {}
+
+  async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
+    const normalizedHandle = input.recipientHandle.toLowerCase();
+    const [senderKyc, senderWallet] = await Promise.all([
+      this.prisma.kycProfile.findUnique({ where: { userId } }),
+      this.prisma.wallet.findFirst({
+        where: { id: input.senderWalletId, ownerUserId: userId },
+        select: {
+          id: true,
+          publicReference: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
+          status: true,
+          ledgerAccountId: true,
+        },
+      }),
+    ]);
+    if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
+      throw new ForbiddenException("Sender KYC approval is required");
+    if (senderWallet === null) throw new NotFoundException("Sender wallet not found");
+    if (senderWallet.status !== "ACTIVE")
+      throw new BadRequestException("Sender wallet is not active");
+
+    const [recipient, balances] = await Promise.all([
+      this.prisma.userProfile.findFirst({
+        where: { OR: [{ username: normalizedHandle }, { mansaIdentifier: normalizedHandle }] },
+        include: {
+          user: {
+            select: {
+              kycProfile: { select: { status: true, level: true, expiresAt: true } },
+              wallets: {
+                where: {
+                  currencyCode: senderWallet.currencyCode,
+                  countryCode: senderWallet.countryCode,
+                  environment: senderWallet.environment,
+                  status: { in: ["ACTIVE", "LIMITED"] },
+                },
+                select: { id: true },
+                take: 2,
+              },
+            },
+          },
+        },
+      }),
+      this.prisma.ledgerEntry.groupBy({
+        by: ["direction"],
+        where: { accountId: senderWallet.ledgerAccountId, status: "POSTED" },
+        _sum: { amount: true },
+      }),
+    ]);
+    if (recipient === null || recipient.userId === userId)
+      throw new NotFoundException("Recipient not found");
+    if (!isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt))
+      throw new BadRequestException("Recipient KYC approval is required");
+    if (recipient.user.wallets.length !== 1)
+      throw new BadRequestException("A unique compatible recipient wallet is required");
+
+    const total = (direction: "CREDIT" | "DEBIT") =>
+      balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+    const availableBalance = total("CREDIT") - total("DEBIT");
+    const amount = BigInt(input.amount);
+    const feeAmount = 0n;
+    const totalDebit = amount + feeAmount;
+    return {
+      senderWallet: {
+        id: senderWallet.id,
+        publicReference: senderWallet.publicReference,
+        availableBalance: availableBalance.toString(),
+      },
+      recipient: {
+        mansaIdentifier: recipient.mansaIdentifier,
+        username: recipient.username,
+        firstName: recipient.firstName,
+        lastNameMasked: maskFamilyName(recipient.lastName),
+        verified: true,
+        verificationLevel: recipient.user.kycProfile?.level ?? "LEVEL_0",
+      },
+      amount: amount.toString(),
+      feeAmount: feeAmount.toString(),
+      totalDebit: totalDebit.toString(),
+      currencyCode: senderWallet.currencyCode,
+      countryCode: senderWallet.countryCode,
+      environment: senderWallet.environment,
+      estimatedCompletion: "IMMEDIATE",
+      canProceed: hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit),
+    };
+  }
 
   async createMansa(input: CreateMansaTransferDto, userId: string) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
