@@ -4,15 +4,16 @@ import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { QrPaymentScreen } from "./QrPaymentScreen";
+import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
-type PaymentView = "Payer" | "Historique";
+type PaymentView = "Payer" | "Paiements" | "Transferts";
 
 export function PaymentsScreen(runtime: ClientRuntime) {
   const [view, setView] = useState<PaymentView>("Payer");
   return (
     <View style={styles.container}>
       <View style={styles.switcher}>
-        {(["Payer", "Historique"] as const).map((item) => (
+        {(["Payer", "Paiements", "Transferts"] as const).map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}
@@ -29,8 +30,10 @@ export function PaymentsScreen(runtime: ClientRuntime) {
       <View style={styles.content}>
         {view === "Payer" ? (
           <QrPaymentScreen {...runtime} />
-        ) : (
+        ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
+        ) : (
+          <TransferHistoryScreen {...runtime} />
         )}
       </View>
     </View>
