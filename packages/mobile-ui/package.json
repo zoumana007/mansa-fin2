@@ -11,6 +11,7 @@
     "./connection-banner": "./src/ConnectionBanner.tsx",
     "./connectivity": "./src/connectivity.ts",
     "./content-state": "./src/ContentState.tsx",
+    "./money": "./src/money.ts",
     "./tokens": "./src/tokens.ts"
   },
   "scripts": {
