@@ -276,6 +276,73 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
     assert.equal(dailyCounter.consumedAmount, 80n);
     assert.equal(dailyCounter.consumedCount, 1);
 
+    await assert.rejects(
+      prisma.$transaction(async (database) => {
+        await consumeCashDailyLimit(database, cashLimitRule, senderWallet.id, 10n);
+        throw new Error("Simulated downstream Ledger failure");
+      }),
+      /Simulated downstream Ledger failure/,
+    );
+    const counterAfterRollback = await prisma.cashLimitCounter.findUniqueOrThrow({
+      where: {
+        walletId_operationType_countryCode_currencyCode_environment_windowDate: {
+          walletId: senderWallet.id,
+          operationType: "DEPOSIT",
+          countryCode: "ML",
+          currencyCode: "XOF",
+          environment: "test",
+          windowDate: dailyCounter.windowDate,
+        },
+      },
+    });
+    assert.equal(counterAfterRollback.consumedAmount, 80n);
+    assert.equal(counterAfterRollback.consumedCount, 1);
+
+    const pilotCashAgent = await prisma.cashAgent.create({
+      data: {
+        publicReference: `agt_pilot_${suffix}`,
+        ownerUserId: recipient.userId,
+        status: "ACTIVE",
+        countryCode: "ML",
+        environment: "test",
+        activatedAt: new Date(),
+      },
+    });
+    const withdrawalAuthorization = await prisma.cashWithdrawalAuthorization.create({
+      data: {
+        cashAgentId: pilotCashAgent.id,
+        customerWalletId: senderWallet.id,
+        customerUserId: sender.userId,
+        tokenHash: randomUUID().replaceAll("-", "").padEnd(64, "0"),
+        amount: 10n,
+        currencyCode: "XOF",
+        countryCode: "ML",
+        environment: "test",
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const authorizationClaims = await Promise.all([
+      prisma.$transaction((database) =>
+        database.cashWithdrawalAuthorization.updateMany({
+          where: { id: withdrawalAuthorization.id, status: "ACTIVE" },
+          data: { status: "CONSUMED", consumedAt: new Date() },
+        }),
+      ),
+      prisma.$transaction((database) =>
+        database.cashWithdrawalAuthorization.updateMany({
+          where: { id: withdrawalAuthorization.id, status: "ACTIVE" },
+          data: { status: "CONSUMED", consumedAt: new Date() },
+        }),
+      ),
+    ]);
+    assert.deepEqual(authorizationClaims.map((claim) => claim.count).sort(), [0, 1]);
+    assert.equal(
+      await prisma.cashWithdrawalAuthorization.count({
+        where: { id: withdrawalAuthorization.id, status: "CONSUMED" },
+      }),
+      1,
+    );
+
     const fundingAccount = await request<LedgerAccountResult>(
       baseUrl,
       "/v1/ledger/accounts",
