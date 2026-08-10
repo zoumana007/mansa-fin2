@@ -1,0 +1,14 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+const migrationUrl = new URL(
+  "../../../database/prisma/migrations/20260810050000_add_dynamic_merchant_qr/migration.sql",
+  import.meta.url,
+);
+void test("dynamic merchant QR is unique, expiring and merchant-linked", async () => {
+  const migration = await readFile(migrationUrl, "utf8");
+  assert.match(migration, /merchant_qr_codes_transaction_reference_key/);
+  assert.match(migration, /merchant_qr_codes_nonce_hash_key/);
+  assert.match(migration, /merchant_qr_codes_values_valid/);
+  assert.match(migration, /merchant_qr_codes_merchant_profile_id_fkey/);
+});

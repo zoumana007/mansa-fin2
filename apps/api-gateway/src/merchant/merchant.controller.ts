@@ -2,7 +2,9 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
+  CreateDynamicMerchantQrDto,
   CreateMerchantProfileDto,
+  ResolveMerchantQrDto,
   ReviewMerchantKybDto,
   UpdateMerchantStatusDto,
 } from "./dto/merchant.dto.js";
@@ -17,6 +19,16 @@ export class MerchantController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.merchants.createSelf(input, request.authentication.userId);
+  }
+  @Post("me/qr/dynamic")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrCreate)
+  createDynamicQr(@Body() input: CreateDynamicMerchantQrDto, @Req() request: AuthenticatedRequest) {
+    return this.merchants.createDynamicQr(input, request.authentication.userId);
+  }
+  @Post("qr/resolve")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrResolve)
+  resolveQr(@Body() input: ResolveMerchantQrDto) {
+    return this.merchants.resolveQr(input.qrPayload);
   }
   @Get("me") @RequireSelfPermissions(MERCHANT_PERMISSIONS.selfRead) getSelf(
     @Req() request: AuthenticatedRequest,

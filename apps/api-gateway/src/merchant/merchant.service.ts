@@ -1,21 +1,117 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { ConfigService } from "@nestjs/config";
+import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type {
+  CreateDynamicMerchantQrDto,
   CreateMerchantProfileDto,
   ReviewMerchantKybDto,
   UpdateMerchantStatusDto,
 } from "./dto/merchant.dto.js";
+import { hashMerchantQrNonce, signMerchantQr, verifyMerchantQr } from "./merchant-qr.js";
 import { canTransitionMerchant } from "./merchant-policy.js";
 
 @Injectable()
 export class MerchantService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService<Environment, true>,
+  ) {}
+
+  async createDynamicQr(input: CreateDynamicMerchantQrDto, userId: string) {
+    const nonce = randomBytes(32).toString("base64url");
+    const expiresAt = new Date(Date.now() + input.expirationSeconds * 1000);
+    const { merchant, qr } = await this.prisma.$transaction(async (database) => {
+      const merchant = await database.merchantProfile.findUnique({
+        where: { ownerUserId: userId },
+      });
+      if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
+        throw new BadRequestException("Active Merchant with approved KYB is required");
+      const qr = await database.merchantQrCode.create({
+        data: {
+          publicReference: `mqr_${randomUUID().replaceAll("-", "")}`,
+          merchantProfileId: merchant.id,
+          amount: BigInt(input.amount),
+          currencyCode: merchant.currencyCode,
+          countryCode: merchant.countryCode,
+          environment: merchant.environment,
+          transactionReference: input.transactionReference,
+          nonceHash: hashMerchantQrNonce(nonce),
+          expiresAt,
+        },
+      });
+      await database.merchantAudit.create({
+        data: {
+          merchantProfileId: merchant.id,
+          actorUserId: userId,
+          action: "merchant.qr.dynamic.create",
+          newValue: {
+            qrReference: qr.publicReference,
+            transactionReference: qr.transactionReference,
+            amount: qr.amount.toString(),
+            currencyCode: qr.currencyCode,
+            expiresAt: qr.expiresAt.toISOString(),
+          },
+        },
+      });
+      return { merchant, qr };
+    });
+    const payload = {
+      version: 1 as const,
+      qrReference: qr.publicReference,
+      merchantReference: merchant.publicReference,
+      transactionReference: qr.transactionReference,
+      amount: qr.amount.toString(),
+      currencyCode: qr.currencyCode,
+      countryCode: qr.countryCode,
+      environment: qr.environment,
+      expiresAt: qr.expiresAt.toISOString(),
+      nonce,
+    };
+    return {
+      qrReference: qr.publicReference,
+      qrPayload: signMerchantQr(payload, this.config.get("TOKEN_HASH_SECRET", { infer: true })),
+      expiresAt: qr.expiresAt,
+    };
+  }
+
+  async resolveQr(token: string) {
+    const payload = verifyMerchantQr(token, this.config.get("TOKEN_HASH_SECRET", { infer: true }));
+    if (payload === null) throw new BadRequestException("Invalid merchant QR");
+    const qr = await this.prisma.merchantQrCode.findUnique({
+      where: { publicReference: payload.qrReference },
+      include: { merchantProfile: true },
+    });
+    if (
+      qr?.status !== "ACTIVE" ||
+      qr.expiresAt <= new Date() ||
+      qr.merchantProfile.status !== "ACTIVE" ||
+      qr.merchantProfile.kybStatus !== "APPROVED" ||
+      qr.nonceHash !== hashMerchantQrNonce(payload.nonce) ||
+      qr.amount.toString() !== payload.amount ||
+      qr.transactionReference !== payload.transactionReference ||
+      qr.merchantProfile.publicReference !== payload.merchantReference
+    )
+      throw new BadRequestException("Invalid or expired merchant QR");
+    return {
+      qrReference: qr.publicReference,
+      merchant: {
+        reference: qr.merchantProfile.publicReference,
+        tradeName: qr.merchantProfile.tradeName,
+        categoryCode: qr.merchantProfile.categoryCode,
+      },
+      amount: qr.amount.toString(),
+      currencyCode: qr.currencyCode,
+      transactionReference: qr.transactionReference,
+      expiresAt: qr.expiresAt,
+    };
+  }
 
   async createSelf(input: CreateMerchantProfileDto, userId: string) {
     return this.prisma.$transaction(async (database) => {

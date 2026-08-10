@@ -167,6 +167,13 @@ enum MerchantKybStatus {
   SUSPENDED
 }
 
+enum MerchantQrStatus {
+  ACTIVE
+  CONSUMED
+  CANCELLED
+  EXPIRED
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1018,6 +1025,7 @@ model MerchantProfile {
   owner              User              @relation("MerchantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   settlementWallet   Wallet            @relation(fields: [settlementWalletId], references: [id], onDelete: Restrict)
   auditEntries       MerchantAudit[]
+  qrCodes            MerchantQrCode[]
 
   @@index([status, kybStatus, countryCode, environment])
   @@map("merchant_profiles")
@@ -1038,6 +1046,28 @@ model MerchantAudit {
   @@index([merchantProfileId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("merchant_audit")
+}
+
+model MerchantQrCode {
+  id                   String           @id @default(uuid()) @db.Uuid
+  publicReference      String           @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId    String           @map("merchant_profile_id") @db.Uuid
+  status               MerchantQrStatus @default(ACTIVE)
+  amount               BigInt           @db.BigInt
+  currencyCode         String           @map("currency_code") @db.Char(3)
+  countryCode          String           @map("country_code") @db.Char(2)
+  environment          String           @db.VarChar(30)
+  transactionReference String           @unique @map("transaction_reference") @db.VarChar(100)
+  nonceHash            String           @unique @map("nonce_hash") @db.Char(64)
+  expiresAt            DateTime         @map("expires_at") @db.Timestamptz(6)
+  consumedAt           DateTime?        @map("consumed_at") @db.Timestamptz(6)
+  cancelledAt          DateTime?        @map("cancelled_at") @db.Timestamptz(6)
+  createdAt            DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchantProfile      MerchantProfile  @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+
+  @@index([merchantProfileId, status, expiresAt])
+  @@index([environment, transactionReference])
+  @@map("merchant_qr_codes")
 }
 
 model KycProfile {

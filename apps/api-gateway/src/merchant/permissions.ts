@@ -6,4 +6,6 @@ export const MERCHANT_PERMISSIONS = {
   manage: "merchant.manage",
   kybReview: "merchant.kyb.review",
   auditRead: "merchant.audit.read",
+  qrCreate: "merchant.qr.create",
+  qrResolve: "merchant.qr.resolve",
 } as const;

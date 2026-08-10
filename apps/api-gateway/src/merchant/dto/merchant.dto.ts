@@ -1,5 +1,5 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsIn, IsInt, IsString, IsUUID, Length, Matches, Min } from "class-validator";
+import { IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 
 export class CreateMerchantProfileDto {
   @ApiProperty() @IsUUID() settlementWalletId!: string;
@@ -53,4 +53,18 @@ export class UpdateMerchantStatusDto {
   status!: "ACTIVE" | "SUSPENDED" | "CLOSED";
   @ApiProperty() @IsString() @Length(3, 500) reason!: string;
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+}
+
+export class CreateDynamicMerchantQrDto {
+  @ApiProperty({ pattern: "^[1-9][0-9]*$" }) @Matches(/^[1-9][0-9]*$/) amount!: string;
+  @ApiProperty() @IsString() @Length(8, 100) transactionReference!: string;
+  @ApiProperty({ minimum: 30, maximum: 900 })
+  @IsInt()
+  @Min(30)
+  @Max(900)
+  expirationSeconds!: number;
+}
+
+export class ResolveMerchantQrDto {
+  @ApiProperty() @IsString() @Length(100, 4000) qrPayload!: string;
 }
