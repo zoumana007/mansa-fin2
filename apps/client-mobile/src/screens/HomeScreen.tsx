@@ -7,7 +7,11 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
-export function HomeScreen({ connectionState, session }: ClientRuntime) {
+export function HomeScreen({
+  connectionState,
+  onOpenNotifications,
+  session,
+}: ClientRuntime & { onOpenNotifications: () => void }) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +77,13 @@ export function HomeScreen({ connectionState, session }: ClientRuntime) {
         onPress={() => void load()}
       >
         Actualiser
+      </ActionButton>
+      <ActionButton
+        accessibilityHint="Ouvre le centre de notifications Mansa"
+        onPress={onOpenNotifications}
+        variant="secondary"
+      >
+        Voir mes notifications
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
       <Text accessibilityRole="header" style={styles.heading}>

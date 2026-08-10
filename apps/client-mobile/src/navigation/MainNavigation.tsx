@@ -3,24 +3,38 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HomeScreen } from "../screens/HomeScreen";
 import { PlaceholderScreen } from "../screens/PlaceholderScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
+import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Paiements", "Cartes", "Hub", "Profil"] as const;
 type Tab = (typeof tabs)[number];
+type ViewName = Tab | "Notifications";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
-  const [active, setActive] = useState<Tab>("Accueil");
+  const [active, setActive] = useState<ViewName>("Accueil");
   return (
     <View style={styles.container}>
       <View style={styles.content}>
         {active === "Accueil" ? (
-          <HomeScreen {...runtime} />
+          <HomeScreen
+            {...runtime}
+            onOpenNotifications={() => {
+              setActive("Notifications");
+            }}
+          />
         ) : active === "Paiements" ? (
           <PaymentsScreen {...runtime} />
         ) : active === "Profil" ? (
           <SessionScreen {...runtime} />
+        ) : active === "Notifications" ? (
+          <NotificationsScreen
+            {...runtime}
+            onBack={() => {
+              setActive("Accueil");
+            }}
+          />
         ) : (
           <PlaceholderScreen title={active} />
         )}
