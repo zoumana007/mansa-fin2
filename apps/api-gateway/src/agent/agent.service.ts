@@ -11,6 +11,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { calculateBalance } from "../ledger/ledger-policy.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { NotificationService } from "../notification/notification.service.js";
 import type {
   CloseCashRegisterDto,
   AuthorizeCashWithdrawalDto,
@@ -25,6 +26,7 @@ import type {
 } from "./dto/agent.dto.js";
 import { canTransitionCashAgent } from "./agent-policy.js";
 import { calculateCashFee } from "./cash-fee-policy.js";
+import { buildCashOperationNotification } from "./cash-notification.js";
 
 function isUniqueConstraintError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
@@ -35,6 +37,7 @@ export class AgentService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly ledger: LedgerService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async createFeeRule(input: CreateCashFeeRuleDto, actorUserId: string) {
@@ -783,6 +786,22 @@ export class AgentService {
               },
             },
           });
+          await this.notifications.createWithClient(
+            database,
+            buildCashOperationNotification({
+              operationType: "DEPOSIT",
+              operationId: completed.id,
+              publicReference: completed.publicReference,
+              recipientUserId: wallet.ownerUser.id,
+              amount: completed.amount,
+              feeAmount: completed.feeAmount,
+              customerAmount: completed.amount - completed.feeAmount,
+              currencyCode: completed.currencyCode,
+              countryCode: completed.countryCode,
+              environment: completed.environment,
+            }),
+            userId,
+          );
           return this.serializeDeposit(completed);
         },
         { isolationLevel: "Serializable" },
@@ -1091,6 +1110,22 @@ export class AgentService {
             },
           },
         });
+        await this.notifications.createWithClient(
+          database,
+          buildCashOperationNotification({
+            operationType: "WITHDRAWAL",
+            operationId: completed.id,
+            publicReference: completed.publicReference,
+            recipientUserId: authorization.customerUserId,
+            amount: completed.amount,
+            feeAmount: completed.feeAmount,
+            customerAmount: completed.amount + completed.feeAmount,
+            currencyCode: completed.currencyCode,
+            countryCode: completed.countryCode,
+            environment: completed.environment,
+          }),
+          userId,
+        );
         return this.serializeWithdrawal(completed);
       },
       { isolationLevel: "Serializable" },

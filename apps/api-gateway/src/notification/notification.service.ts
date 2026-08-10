@@ -42,59 +42,77 @@ export class NotificationService {
   constructor(private readonly prisma: PrismaService) {}
 
   async create(input: CreateNotificationDto, actorUserId: string) {
-    const expiresAt = input.expiresAt === undefined ? null : new Date(input.expiresAt);
-    if (expiresAt !== null && expiresAt <= new Date())
-      throw new BadRequestException("Notification expiry must be in the future");
     const hash = hashRequest(input);
     const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash);
     try {
-      return await this.prisma.$transaction(async (database) => {
-        const recipient = await database.user.findUnique({
-          where: { id: input.recipientUserId },
-          select: { id: true },
-        });
-        if (recipient === null) throw new NotFoundException("Notification recipient not found");
-        const notification = await database.notification.create({
-          data: {
-            publicReference: `ntf_${randomUUID().replaceAll("-", "")}`,
-            recipientUserId: input.recipientUserId,
-            type: input.type,
-            category: input.category,
-            priority: input.priority,
-            sensitivity: input.sensitivity,
-            title: input.title,
-            body: input.body,
-            locale: input.locale,
-            countryCode: input.countryCode,
-            environment: input.environment,
-            idempotencyKey: input.idempotencyKey,
-            requestHash: hash,
-            source: input.source,
-            businessReference: input.businessReference ?? null,
-            correlationId: input.correlationId ?? null,
-            ...(input.metadata === undefined
-              ? {}
-              : { metadata: input.metadata as Prisma.InputJsonValue }),
-            expiresAt,
-          },
-        });
-        await database.notificationAudit.create({
-          data: {
-            notificationId: notification.id,
-            actorUserId,
-            action: "notification.create",
-            details: { category: input.category, priority: input.priority },
-          },
-        });
-        return notification;
-      });
+      return await this.prisma.$transaction((database) =>
+        this.createWithClient(database, input, actorUserId),
+      );
     } catch (error) {
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash);
     }
+  }
+
+  async createWithClient(
+    database: Prisma.TransactionClient,
+    input: CreateNotificationDto,
+    actorUserId: string,
+  ) {
+    const expiresAt = input.expiresAt === undefined ? null : new Date(input.expiresAt);
+    if (expiresAt !== null && expiresAt <= new Date())
+      throw new BadRequestException("Notification expiry must be in the future");
+    const hash = hashRequest(input);
+    const existing = await database.notification.findUnique({
+      where: {
+        environment_idempotencyKey: {
+          environment: input.environment,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+    });
+    if (existing !== null) return this.resolveIdempotent(existing, hash);
+    const recipient = await database.user.findUnique({
+      where: { id: input.recipientUserId },
+      select: { id: true },
+    });
+    if (recipient === null) throw new NotFoundException("Notification recipient not found");
+    const notification = await database.notification.create({
+      data: {
+        publicReference: `ntf_${randomUUID().replaceAll("-", "")}`,
+        recipientUserId: input.recipientUserId,
+        type: input.type,
+        category: input.category,
+        priority: input.priority,
+        sensitivity: input.sensitivity,
+        title: input.title,
+        body: input.body,
+        locale: input.locale,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        idempotencyKey: input.idempotencyKey,
+        requestHash: hash,
+        source: input.source,
+        businessReference: input.businessReference ?? null,
+        correlationId: input.correlationId ?? null,
+        ...(input.metadata === undefined
+          ? {}
+          : { metadata: input.metadata as Prisma.InputJsonValue }),
+        expiresAt,
+      },
+    });
+    await database.notificationAudit.create({
+      data: {
+        notificationId: notification.id,
+        actorUserId,
+        action: "notification.create",
+        details: { category: input.category, priority: input.priority },
+      },
+    });
+    return notification;
   }
 
   async listSelf(userId: string) {
