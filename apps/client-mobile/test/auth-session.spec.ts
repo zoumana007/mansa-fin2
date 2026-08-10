@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { AuthApiError, login, refreshSession } from "../src/api/auth";
+import type { PersistedClientSession } from "../src/api/client-session";
+import { parseStoredSession } from "../src/api/session-record";
+
+const tokens = { accessToken: "access-one", refreshToken: "refresh-one", expiresIn: 900 };
+
+void test("login binds the authenticated session to the active main wallet", async () => {
+  const requests: { url: string; init: RequestInit | undefined }[] = [];
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requests.push({ url, init });
+    const payload =
+      requests.length === 1 ? tokens : [{ id: "wallet-main", status: "ACTIVE", type: "MAIN" }];
+    return Promise.resolve(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  }) as typeof fetch;
+
+  const session = await login(
+    "https://api.mansa.test/",
+    {
+      email: "client@mansa.test",
+      password: "NeverPersistThis123",
+      deviceIdentifier: "device-identifier-123",
+    },
+    fetcher,
+  );
+
+  assert.equal(requests[0]?.url, "https://api.mansa.test/v1/auth/login");
+  assert.equal(requests[1]?.url, "https://api.mansa.test/v1/wallets/me");
+  const walletRequest = requests[1];
+  assert.ok(walletRequest);
+  assert.equal(new Headers(walletRequest.init?.headers).get("authorization"), "Bearer access-one");
+  assert.equal(session.payerWalletId, "wallet-main");
+  assert.equal(session.apiBaseUrl, "https://api.mansa.test");
+  assert.equal("password" in session, false);
+});
+
+void test("refresh rotates both tokens and preserves the wallet binding", async () => {
+  const current: PersistedClientSession = {
+    accessToken: "access-one",
+    refreshToken: "refresh-one",
+    accessTokenExpiresAt: "2026-08-10T00:00:00.000Z",
+    apiBaseUrl: "https://api.mansa.test",
+    payerWalletId: "wallet-main",
+  };
+  let body = "";
+  const fetcher = ((_input: URL | RequestInfo, init?: RequestInit) => {
+    if (typeof init?.body !== "string") assert.fail("Refresh body must be JSON");
+    body = init.body;
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({ accessToken: "access-two", refreshToken: "refresh-two", expiresIn: 900 }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+  }) as typeof fetch;
+
+  const refreshed = await refreshSession(current, fetcher);
+  assert.deepEqual(JSON.parse(body), { refreshToken: "refresh-one" });
+  assert.equal(refreshed.accessToken, "access-two");
+  assert.equal(refreshed.refreshToken, "refresh-two");
+  assert.equal(refreshed.payerWalletId, "wallet-main");
+});
+
+void test("login revokes the new session when no active main wallet is available", async () => {
+  const bodies: string[] = [];
+  let call = 0;
+  const fetcher = ((_input: URL | RequestInfo, init?: RequestInit) => {
+    call += 1;
+    if (typeof init?.body === "string") bodies.push(init.body);
+    if (call === 1)
+      return Promise.resolve(
+        new Response(JSON.stringify(tokens), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    if (call === 2)
+      return Promise.resolve(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      );
+    return Promise.resolve(new Response(null, { status: 204 }));
+  }) as typeof fetch;
+
+  await assert.rejects(
+    login(
+      "https://api.mansa.test",
+      {
+        email: "client@mansa.test",
+        password: "NeverPersistThis123",
+        deviceIdentifier: "device-identifier-123",
+      },
+      fetcher,
+    ),
+    /Aucun wallet principal actif/,
+  );
+  assert.equal(call, 3);
+  assert.deepEqual(JSON.parse(bodies[1] ?? "{}"), { refreshToken: "refresh-one" });
+});
+
+void test("invalid credentials expose an authentication error without returning tokens", async () => {
+  const fetcher = (() =>
+    Promise.resolve(
+      new Response(JSON.stringify({ message: "Invalid credentials" }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      }),
+    )) as typeof fetch;
+  await assert.rejects(
+    login(
+      "https://api.mansa.test",
+      { email: "client@mansa.test", password: "wrong", deviceIdentifier: "device-identifier-123" },
+      fetcher,
+    ),
+    (error: unknown) => error instanceof AuthApiError && error.status === 401,
+  );
+});
+
+void test("secure session parsing rejects incomplete or corrupted records", () => {
+  assert.equal(parseStoredSession(null), null);
+  assert.equal(parseStoredSession("not-json"), null);
+  assert.equal(parseStoredSession(JSON.stringify({ accessToken: "only-one-field" })), null);
+  assert.equal(
+    parseStoredSession(
+      JSON.stringify({
+        accessToken: "access",
+        refreshToken: "refresh",
+        accessTokenExpiresAt: "2026-08-10T00:00:00.000Z",
+        apiBaseUrl: "https://api.mansa.test",
+        payerWalletId: "wallet-main",
+      }),
+    )?.payerWalletId,
+    "wallet-main",
+  );
+});

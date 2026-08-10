@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import { StyleSheet } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
@@ -6,31 +6,121 @@ import { ConnectionBanner } from "../components/ConnectionBanner";
 import { MainNavigation } from "../navigation/MainNavigation";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { colors } from "../theme/tokens";
-import type { ClientSession } from "../api/client-session";
+import type { PersistedClientSession } from "../api/client-session";
 import type { ConnectionState } from "../utils/connectivity";
+import { AuthApiError, logout, refreshSession } from "../api/auth";
+import { clearSession, loadSession, saveSession } from "../api/session-storage";
+import { ContentState } from "../components/ContentState";
+import { LoginScreen } from "../screens/LoginScreen";
 
 export function ClientApp({
+  // Expo injects public build-time variables as an untyped runtime map.
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+  apiBaseUrl = process.env.EXPO_PUBLIC_MANSA_API_URL ?? "",
   connectionState = "online",
-  session = null,
 }: {
+  apiBaseUrl?: string;
   connectionState?: ConnectionState;
-  session?: ClientSession | null;
 }) {
   const [onboardingComplete, setOnboardingComplete] = useState(false);
+  const [session, setSession] = useState<PersistedClientSession | null>(null);
+  const [restoring, setRestoring] = useState(true);
+
+  useEffect(() => {
+    void (async () => {
+      try {
+        const stored = await loadSession();
+        if (stored === null) return;
+        if (stored.apiBaseUrl !== apiBaseUrl.replace(/\/$/, "")) {
+          await clearSession();
+          return;
+        }
+        if (connectionState !== "online") {
+          setSession(stored);
+          return;
+        }
+        try {
+          const refreshed = await refreshSession(stored);
+          await saveSession(refreshed);
+          setSession(refreshed);
+        } catch (error) {
+          if (error instanceof AuthApiError && error.status === 401) await clearSession();
+          else setSession(stored);
+        }
+      } catch {
+        setSession(null);
+      } finally {
+        setRestoring(false);
+      }
+    })();
+  }, [apiBaseUrl, connectionState]);
+
+  useEffect(() => {
+    if (session === null || connectionState !== "online") return;
+    const delay = Math.max(
+      30_000,
+      new Date(session.accessTokenExpiresAt).getTime() - Date.now() - 60_000,
+    );
+    const timeout = setTimeout(() => {
+      void refreshSession(session)
+        .then(async (refreshed) => {
+          await saveSession(refreshed);
+          setSession(refreshed);
+        })
+        .catch(async (error: unknown) => {
+          if (error instanceof AuthApiError && error.status === 401) {
+            await clearSession();
+            setSession(null);
+          } else {
+            setSession((current) => (current === null ? null : { ...current }));
+          }
+        });
+    }, delay);
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [connectionState, session]);
+
+  const authenticated = async (authenticatedSession: PersistedClientSession) => {
+    await saveSession(authenticatedSession);
+    setSession(authenticatedSession);
+  };
+
+  const signOut = async () => {
+    const current = session;
+    await clearSession();
+    setSession(null);
+    if (current !== null)
+      await logout(current).catch(() => {
+        // Local tokens are already erased; remote revocation can expire server-side.
+      });
+  };
+
+  let content;
+  if (restoring) content = <ContentState message="Restauration de la session…" state="loading" />;
+  else if (!onboardingComplete)
+    content = (
+      <OnboardingScreen
+        onContinue={() => {
+          setOnboardingComplete(true);
+        }}
+      />
+    );
+  else if (apiBaseUrl.length === 0)
+    content = <ContentState message="L’URL de l’API Mansa n’est pas configurée." state="error" />;
+  else if (session === null)
+    content = <LoginScreen apiBaseUrl={apiBaseUrl} onAuthenticated={authenticated} />;
+  else
+    content = (
+      <MainNavigation connectionState={connectionState} onLogout={signOut} session={session} />
+    );
+
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="light" />
         <ConnectionBanner state={connectionState} />
-        {onboardingComplete ? (
-          <MainNavigation connectionState={connectionState} session={session} />
-        ) : (
-          <OnboardingScreen
-            onContinue={() => {
-              setOnboardingComplete(true);
-            }}
-          />
-        )}
+        {content}
       </SafeAreaView>
     </SafeAreaProvider>
   );

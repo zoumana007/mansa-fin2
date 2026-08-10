@@ -1,0 +1,132 @@
+import type { PersistedClientSession } from "./client-session";
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+  expiresIn: number;
+}
+
+interface WalletSummary {
+  id: string;
+  status: string;
+  type: string;
+}
+
+type Fetcher = typeof fetch;
+
+export class AuthApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+function endpoint(baseUrl: string, path: string): string {
+  return `${baseUrl.replace(/\/$/, "")}${path}`;
+}
+
+async function json<T>(response: Response): Promise<T> {
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "La demande d’authentification a échoué.";
+    throw new AuthApiError(message, response.status);
+  }
+  return payload as T;
+}
+
+export async function login(
+  baseUrl: string,
+  input: { email: string; password: string; deviceIdentifier: string },
+  fetcher: Fetcher = fetch,
+): Promise<PersistedClientSession> {
+  const tokens = await json<AuthTokens>(
+    await fetcher(endpoint(baseUrl, "/v1/auth/login"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: input.email,
+        password: input.password,
+        device: {
+          identifier: input.deviceIdentifier,
+          name: "Mansa Client",
+          operatingSystem: "mobile",
+          applicationVersion: "0.0.1",
+        },
+      }),
+    }),
+  );
+  try {
+    return await completeSession(baseUrl, tokens, fetcher);
+  } catch (error) {
+    await revokeTokens(baseUrl, tokens.refreshToken, fetcher).catch(() => {
+      // The short-lived access token expires server-side if revocation is temporarily unavailable.
+    });
+    throw error;
+  }
+}
+
+export async function refreshSession(
+  session: PersistedClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<PersistedClientSession> {
+  const tokens = await json<AuthTokens>(
+    await fetcher(endpoint(session.apiBaseUrl, "/v1/auth/refresh"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken: session.refreshToken }),
+    }),
+  );
+  return { ...session, ...tokens, accessTokenExpiresAt: expiresAt(tokens.expiresIn) };
+}
+
+export async function logout(
+  session: PersistedClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<void> {
+  await revokeTokens(session.apiBaseUrl, session.refreshToken, fetcher);
+}
+
+async function revokeTokens(
+  baseUrl: string,
+  refreshToken: string,
+  fetcher: Fetcher,
+): Promise<void> {
+  const response = await fetcher(endpoint(baseUrl, "/v1/auth/logout"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ refreshToken }),
+  });
+  if (!response.ok && response.status !== 401) await json<unknown>(response);
+}
+
+async function completeSession(
+  baseUrl: string,
+  tokens: AuthTokens,
+  fetcher: Fetcher,
+): Promise<PersistedClientSession> {
+  const wallets = await json<WalletSummary[]>(
+    await fetcher(endpoint(baseUrl, "/v1/wallets/me"), {
+      headers: { authorization: `Bearer ${tokens.accessToken}` },
+    }),
+  );
+  const wallet = wallets.find(
+    (candidate) => candidate.status === "ACTIVE" && candidate.type === "MAIN",
+  );
+  if (wallet === undefined) throw new Error("Aucun wallet principal actif n’est disponible.");
+  return {
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    accessTokenExpiresAt: expiresAt(tokens.expiresIn),
+    apiBaseUrl: baseUrl.replace(/\/$/, ""),
+    payerWalletId: wallet.id,
+  };
+}
+
+function expiresAt(expiresIn: number): string {
+  return new Date(Date.now() + expiresIn * 1000).toISOString();
+}

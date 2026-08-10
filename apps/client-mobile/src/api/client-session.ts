@@ -6,6 +6,11 @@ export interface ClientSession {
   payerWalletId: string;
 }
 
+export interface PersistedClientSession extends ClientSession {
+  refreshToken: string;
+  accessTokenExpiresAt: string;
+}
+
 export interface ClientRuntime {
   connectionState: ConnectionState;
   session: ClientSession | null;
