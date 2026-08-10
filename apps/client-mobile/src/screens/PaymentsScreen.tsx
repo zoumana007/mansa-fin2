@@ -3,17 +3,18 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
+import { MansaTransferScreen } from "./MansaTransferScreen";
 import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
-type PaymentView = "Payer" | "Paiements" | "Transferts";
+type PaymentView = "Payer" | "Envoyer" | "Paiements" | "Transferts";
 
 export function PaymentsScreen(runtime: ClientRuntime) {
   const [view, setView] = useState<PaymentView>("Payer");
   return (
     <View style={styles.container}>
       <View style={styles.switcher}>
-        {(["Payer", "Paiements", "Transferts"] as const).map((item) => (
+        {(["Payer", "Envoyer", "Paiements", "Transferts"] as const).map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}
@@ -30,6 +31,8 @@ export function PaymentsScreen(runtime: ClientRuntime) {
       <View style={styles.content}>
         {view === "Payer" ? (
           <QrPaymentScreen {...runtime} />
+        ) : view === "Envoyer" ? (
+          <MansaTransferScreen {...runtime} />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (

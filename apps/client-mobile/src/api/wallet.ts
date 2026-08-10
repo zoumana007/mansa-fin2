@@ -8,6 +8,14 @@ export interface WalletBalance {
   reservedBalance: string;
 }
 
+export interface ClientWalletContext {
+  id: string;
+  publicReference: string;
+  currencyCode: string;
+  countryCode: string;
+  status: string;
+}
+
 export interface WalletHistoryEntry {
   id: string;
   direction: "DEBIT" | "CREDIT";
@@ -58,6 +66,17 @@ export async function getWalletSnapshot(
     get<WalletHistoryEntry[]>(session, `${walletPath}/history`, fetcher),
   ]);
   return { balance, history };
+}
+
+export function getWalletContext(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientWalletContext> {
+  return get<ClientWalletContext>(
+    session,
+    `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}`,
+    fetcher,
+  );
 }
 
 export function formatMinorAmount(amount: string, currencyCode: string): string {

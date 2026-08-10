@@ -12,24 +12,105 @@ export interface ClientTransfer {
   createdAt: string;
 }
 
+export interface MansaTransferQuote {
+  senderWallet: { id: string; publicReference: string; availableBalance: string };
+  recipient: {
+    mansaIdentifier: string;
+    username: string;
+    firstName: string;
+    lastNameMasked: string;
+    verified: boolean;
+    verificationLevel: string;
+  };
+  amount: string;
+  feeAmount: string;
+  totalDebit: string;
+  currencyCode: string;
+  countryCode: string;
+  environment: string;
+  estimatedCompletion: string;
+  canProceed: boolean;
+}
+
 type Fetcher = typeof fetch;
 
-export async function getClientTransfers(
+async function request<T>(
   session: ClientSession,
-  fetcher: Fetcher = fetch,
-): Promise<ClientTransfer[]> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}/v1/transfers/me`, {
-    headers: { authorization: `Bearer ${session.accessToken}` },
+  path: string,
+  fetcher: Fetcher,
+  options?: { body: unknown; method: "POST" },
+): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    method: options?.method ?? "GET",
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      ...(options === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(options === undefined ? {} : { body: JSON.stringify(options.body) }),
   });
   const payload: unknown = await response.json();
   if (!response.ok) {
     const message =
       typeof payload === "object" && payload !== null && "message" in payload
         ? String(payload.message)
-        : "L’historique des transferts est indisponible.";
+        : "Le service de transfert est indisponible.";
     throw new Error(message);
   }
-  return payload as ClientTransfer[];
+  return payload as T;
+}
+
+export function getClientTransfers(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientTransfer[]> {
+  return request<ClientTransfer[]>(session, "/v1/transfers/me", fetcher);
+}
+
+export function quoteMansaTransfer(
+  session: ClientSession,
+  input: { senderWalletId: string; recipientHandle: string; amount: string },
+  fetcher: Fetcher = fetch,
+): Promise<MansaTransferQuote> {
+  return request<MansaTransferQuote>(session, "/v1/transfers/mansa/quote", fetcher, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function createMansaTransfer(
+  session: ClientSession,
+  input: {
+    senderWalletId: string;
+    recipientHandle: string;
+    amount: string;
+    currencyCode: string;
+    countryCode: string;
+    environment: string;
+    idempotencyKey: string;
+    message?: string;
+  },
+  fetcher: Fetcher = fetch,
+): Promise<ClientTransfer> {
+  return request<ClientTransfer>(session, "/v1/transfers/mansa", fetcher, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function createTransferIdempotencyKey(now = Date.now(), random = Math.random()): string {
+  return `client-transfer-${now.toString(36)}-${random.toString(36).slice(2, 14)}`;
+}
+
+export function majorAmountToMinor(amount: string, currencyCode: string): string | null {
+  const digits =
+    new Intl.NumberFormat("fr-FR", { style: "currency", currency: currencyCode }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  const normalized = amount.trim().replaceAll(" ", "").replace(",", ".");
+  const pattern = digits === 0 ? /^\d+$/ : new RegExp(`^\\d+(?:\\.\\d{1,${String(digits)}})?$`);
+  if (!pattern.test(normalized)) return null;
+  const [major = "", fraction = ""] = normalized.split(".");
+  const minor = `${major}${fraction.padEnd(digits, "0")}`.replace(/^0+(?=\d)/, "");
+  return /^0+$/.test(minor) ? null : minor;
 }
 
 export function transferStatusLabel(status: string): string {
