@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HomeScreen } from "../screens/HomeScreen";
 import { PlaceholderScreen } from "../screens/PlaceholderScreen";
-import { QrPaymentScreen } from "../screens/QrPaymentScreen";
+import { PaymentsScreen } from "../screens/PaymentsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
@@ -18,7 +18,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         {active === "Accueil" ? (
           <HomeScreen {...runtime} />
         ) : active === "Paiements" ? (
-          <QrPaymentScreen {...runtime} />
+          <PaymentsScreen {...runtime} />
         ) : active === "Profil" ? (
           <SessionScreen onLogout={runtime.onLogout} />
         ) : (
