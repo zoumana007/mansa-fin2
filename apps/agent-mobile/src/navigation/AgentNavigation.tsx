@@ -3,15 +3,16 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AgentDashboardScreen } from "../screens/AgentDashboardScreen";
 import { AgentPlaceholderScreen } from "../screens/AgentPlaceholderScreen";
+import type { AgentRuntime } from "../api/agent-session";
 const tabs = ["Accueil", "Dépôt", "Retrait", "Caisse", "Activité"] as const;
 type Tab = (typeof tabs)[number];
-export function AgentNavigation() {
+export function AgentNavigation(runtime: AgentRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<Tab>("Accueil");
   return (
     <View style={styles.container}>
       <View style={styles.content}>
         {active === "Accueil" ? (
-          <AgentDashboardScreen />
+          <AgentDashboardScreen {...runtime} />
         ) : (
           <AgentPlaceholderScreen title={active} />
         )}
