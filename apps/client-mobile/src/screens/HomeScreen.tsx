@@ -1,33 +1,110 @@
-import { StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import type { ClientRuntime } from "../api/client-session";
+import { formatMinorAmount, getWalletSnapshot } from "../api/wallet";
+import type { WalletSnapshot } from "../api/wallet";
+import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
-export function HomeScreen() {
+export function HomeScreen({ connectionState, session }: ClientRuntime) {
+  const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (session === null || connectionState !== "online") return;
+    setLoading(true);
+    setError(null);
+    try {
+      setSnapshot(await getWalletSnapshot(session));
+    } catch (caught) {
+      setSnapshot(null);
+      setError(caught instanceof Error ? caught.message : "Wallet impossible à charger.");
+    } finally {
+      setLoading(false);
+    }
+  }, [connectionState, session]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (session === null)
+    return <ContentState message="Connectez-vous pour consulter votre wallet." state="empty" />;
+  if (connectionState !== "online")
+    return (
+      <ContentState
+        message="Le solde n’est pas affiché hors ligne afin de ne pas présenter une valeur périmée."
+        state="empty"
+      />
+    );
+  if (loading && snapshot === null)
+    return <ContentState message="Chargement du wallet confirmé par Mansa…" state="loading" />;
+
   return (
-    <View style={styles.container}>
+    <ScrollView contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>
         Bonjour
       </Text>
-      <View accessibilityLabel="Solde indisponible" style={styles.card}>
-        <Text style={styles.label}>Solde principal</Text>
-        <Text style={styles.balance}>—</Text>
-        <Text style={styles.notice}>
-          Connectez-vous pour consulter les données confirmées par Mansa.
-        </Text>
-      </View>
+      {snapshot === null ? null : (
+        <View
+          accessibilityLabel={`Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`}
+          style={styles.card}
+        >
+          <Text style={styles.label}>Solde disponible</Text>
+          <Text style={styles.balance}>
+            {formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
+          </Text>
+          <Text style={styles.notice}>
+            Solde comptable :{" "}
+            {formatMinorAmount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
+          </Text>
+          {snapshot.balance.reservedBalance === "0" ? null : (
+            <Text style={styles.notice}>
+              Réservé :{" "}
+              {formatMinorAmount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
+            </Text>
+          )}
+        </View>
+      )}
+      <ActionButton
+        accessibilityHint="Recharge le solde et l’activité depuis Mansa"
+        onPress={() => void load()}
+      >
+        Actualiser
+      </ActionButton>
+      {error === null ? null : <ContentState message={error} state="error" />}
       <Text accessibilityRole="header" style={styles.heading}>
         Activité récente
       </Text>
-      <ContentState
-        message="Aucune donnée chargée. Aucun statut financier n’est simulé."
-        state="empty"
-      />
-    </View>
+      {snapshot === null && error !== null ? null : snapshot === null ||
+        snapshot.history.length === 0 ? (
+        <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />
+      ) : (
+        snapshot.history.slice(0, 10).map((entry) => (
+          <View key={entry.id} style={styles.activity}>
+            <View style={styles.activityText}>
+              <Text numberOfLines={1} style={styles.activityTitle}>
+                {entry.transaction.description || entry.label}
+              </Text>
+              <Text style={styles.notice}>
+                {new Date(entry.transaction.effectiveAt).toLocaleString()}
+              </Text>
+            </View>
+            <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+              {entry.direction === "CREDIT" ? "+" : "−"}
+              {formatMinorAmount(entry.amount, entry.currencyCode)}
+            </Text>
+          </View>
+        ))
+      )}
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, gap: spacing.lg, padding: spacing.lg },
+  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   card: {
     backgroundColor: colors.surface,
@@ -39,4 +116,17 @@ const styles = StyleSheet.create({
   balance: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   notice: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
+  activity: {
+    alignItems: "center",
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "space-between",
+    padding: spacing.md,
+  },
+  activityText: { flex: 1, gap: spacing.xs },
+  activityTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  credit: { color: colors.focus, fontSize: typography.body, fontWeight: "800" },
+  debit: { color: colors.danger, fontSize: typography.body, fontWeight: "800" },
 });

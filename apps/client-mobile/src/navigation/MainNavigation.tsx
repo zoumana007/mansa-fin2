@@ -16,7 +16,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     <View style={styles.container}>
       <View style={styles.content}>
         {active === "Accueil" ? (
-          <HomeScreen />
+          <HomeScreen {...runtime} />
         ) : active === "Paiements" ? (
           <QrPaymentScreen {...runtime} />
         ) : active === "Profil" ? (
