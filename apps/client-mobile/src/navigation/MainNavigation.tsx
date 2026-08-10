@@ -20,7 +20,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         ) : active === "Paiements" ? (
           <PaymentsScreen {...runtime} />
         ) : active === "Profil" ? (
-          <SessionScreen onLogout={runtime.onLogout} />
+          <SessionScreen {...runtime} />
         ) : (
           <PlaceholderScreen title={active} />
         )}

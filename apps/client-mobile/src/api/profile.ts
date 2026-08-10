@@ -1,0 +1,69 @@
+import type { ClientSession } from "./client-session";
+
+export interface ClientProfile {
+  id: string;
+  mansaIdentifier: string;
+  username: string;
+  firstName: string;
+  lastName: string;
+  version: number;
+}
+
+export interface ClientKycStatus {
+  countryCode: string;
+  level: string;
+  requestedLevel: string;
+  status: string;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface ClientProfileOverview {
+  profile: ClientProfile | null;
+  kyc: ClientKycStatus | null;
+}
+
+type Fetcher = typeof fetch;
+
+async function get<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    headers: { authorization: `Bearer ${session.accessToken}` },
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Le profil Mansa est indisponible.";
+    throw new Error(message);
+  }
+  return payload as T;
+}
+
+export async function getClientProfileOverview(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientProfileOverview> {
+  const [profile, kyc] = await Promise.all([
+    get<ClientProfile | null>(session, "/v1/profiles/me", fetcher),
+    get<ClientKycStatus | null>(session, "/v1/kyc/me", fetcher),
+  ]);
+  return { profile, kyc };
+}
+
+const kycLabels: Record<string, string> = {
+  NOT_STARTED: "Non démarré",
+  IN_PROGRESS: "En cours",
+  SUBMITTED: "Soumis",
+  AUTOMATIC_REVIEW: "Vérification automatique",
+  MANUAL_REVIEW: "Vérification manuelle",
+  ADDITIONAL_INFORMATION_REQUIRED: "Informations complémentaires requises",
+  APPROVED: "Approuvé",
+  REJECTED: "Refusé",
+  EXPIRED: "Expiré",
+};
+
+export function kycStatusLabel(status: string): string {
+  return kycLabels[status] ?? status;
+}
