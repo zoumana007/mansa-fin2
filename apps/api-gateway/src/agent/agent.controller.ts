@@ -17,6 +17,7 @@ import {
   ExecuteCashWithdrawalDto,
   OpenCashRegisterDto,
   CreateCashFeeRuleDto,
+  CreateCashLimitRuleDto,
   QuoteCashFeeDto,
   UpdateCashAgentStatusDto,
 } from "./dto/agent.dto.js";
@@ -174,6 +175,30 @@ export class AgentController {
   @ApiOkResponse()
   listFeeRules() {
     return this.agents.listFeeRules();
+  }
+
+  @Post("agent-limit-rules")
+  @RequirePermissions(AGENT_PERMISSIONS.limitRuleManage)
+  @ApiCreatedResponse()
+  createLimitRule(@Body() input: CreateCashLimitRuleDto, @Req() request: AuthenticatedRequest) {
+    return this.agents.createLimitRule(input, request.authentication.userId);
+  }
+
+  @Post("agent-limit-rules/:ruleId/activate")
+  @RequirePermissions(AGENT_PERMISSIONS.limitRuleApprove)
+  @ApiOkResponse()
+  activateLimitRule(
+    @Param("ruleId", new ParseUUIDPipe()) ruleId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.agents.activateLimitRule(ruleId, request.authentication.userId);
+  }
+
+  @Get("agent-limit-rules")
+  @RequirePermissions(AGENT_PERMISSIONS.limitRuleRead)
+  @ApiOkResponse()
+  listLimitRules() {
+    return this.agents.listLimitRules();
   }
 
   @Post("agent/fee-quotes")

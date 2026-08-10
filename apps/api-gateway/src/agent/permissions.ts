@@ -14,4 +14,7 @@ export const AGENT_PERMISSIONS = {
   feeRuleManage: "agent.fee_rule.manage",
   feeQuote: "agent.fee.quote",
   receiptRead: "agent.receipt.read",
+  limitRuleRead: "limits.policy.read",
+  limitRuleManage: "limits.policy.create",
+  limitRuleApprove: "limits.policy.approve",
 } as const;

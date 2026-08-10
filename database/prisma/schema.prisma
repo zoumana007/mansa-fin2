@@ -323,6 +323,8 @@ model User {
   initiatedCashWithdrawals CashWithdrawal[]              @relation("CashWithdrawalInitiator")
   createdCashFeeRules      CashFeeRule[]                 @relation("CashFeeRuleCreator")
   approvedCashFeeRules     CashFeeRule[]                 @relation("CashFeeRuleApprover")
+  createdCashLimitRules    CashLimitRule[]               @relation("CashLimitRuleCreator")
+  approvedCashLimitRules   CashLimitRule[]               @relation("CashLimitRuleApprover")
   cashReceipts             CashReceipt[]                 @relation("CashReceiptCustomer")
 
   @@index([status])
@@ -510,6 +512,35 @@ model CashFeeRule {
   @@map("cash_fee_rules")
 }
 
+model CashLimitRule {
+  id                       String                        @id @default(uuid()) @db.Uuid
+  publicReference          String                        @unique @map("public_reference") @db.VarChar(50)
+  operationType            CashFeeOperationType          @map("operation_type")
+  status                   CashFeeRuleStatus             @default(DRAFT)
+  countryCode              String                        @map("country_code") @db.Char(2)
+  currencyCode             String                        @map("currency_code") @db.Char(3)
+  environment              String                        @db.VarChar(30)
+  ruleVersion              Int                           @map("rule_version")
+  minimumAmount            BigInt                        @default(1) @map("minimum_amount") @db.BigInt
+  maximumAmount            BigInt                        @map("maximum_amount") @db.BigInt
+  effectiveFrom            DateTime                      @map("effective_from") @db.Timestamptz(6)
+  effectiveTo              DateTime?                     @map("effective_to") @db.Timestamptz(6)
+  reason                   String                        @db.VarChar(500)
+  createdByUserId          String                        @map("created_by_user_id") @db.Uuid
+  approvedByUserId         String?                       @map("approved_by_user_id") @db.Uuid
+  approvedAt               DateTime?                     @map("approved_at") @db.Timestamptz(6)
+  createdAt                DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy                User                          @relation("CashLimitRuleCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy               User?                         @relation("CashLimitRuleApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+  cashDeposits             CashDeposit[]
+  withdrawalAuthorizations CashWithdrawalAuthorization[]
+  cashWithdrawals          CashWithdrawal[]
+
+  @@unique([operationType, countryCode, currencyCode, environment, ruleVersion])
+  @@index([operationType, countryCode, currencyCode, environment, status, effectiveFrom])
+  @@map("cash_limit_rules")
+}
+
 model CashAgentFloatAccount {
   id                   String               @id @default(uuid()) @db.Uuid
   cashAgentId          String               @map("cash_agent_id") @db.Uuid
@@ -605,6 +636,8 @@ model CashDeposit {
   amount                BigInt                @db.BigInt
   feeRuleId             String?               @map("fee_rule_id") @db.Uuid
   feeRuleVersion        Int?                  @map("fee_rule_version")
+  limitRuleId           String?               @map("limit_rule_id") @db.Uuid
+  limitRuleVersion      Int?                  @map("limit_rule_version")
   feeAmount             BigInt                @default(0) @map("fee_amount") @db.BigInt
   agentCommissionAmount BigInt                @default(0) @map("agent_commission_amount") @db.BigInt
   currencyCode          String                @map("currency_code") @db.Char(3)
@@ -622,6 +655,7 @@ model CashDeposit {
   initiatedBy           User                  @relation("CashDepositInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   ledgerTransaction     LedgerTransaction?    @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
   feeRule               CashFeeRule?          @relation(fields: [feeRuleId], references: [id], onDelete: Restrict)
+  limitRule             CashLimitRule?        @relation(fields: [limitRuleId], references: [id], onDelete: Restrict)
   receipt               CashReceipt?
 
   @@unique([environment, idempotencyKey])
@@ -641,6 +675,8 @@ model CashWithdrawalAuthorization {
   amount                BigInt                        @db.BigInt
   feeRuleId             String?                       @map("fee_rule_id") @db.Uuid
   feeRuleVersion        Int?                          @map("fee_rule_version")
+  limitRuleId           String?                       @map("limit_rule_id") @db.Uuid
+  limitRuleVersion      Int?                          @map("limit_rule_version")
   feeAmount             BigInt                        @default(0) @map("fee_amount") @db.BigInt
   agentCommissionAmount BigInt                        @default(0) @map("agent_commission_amount") @db.BigInt
   currencyCode          String                        @map("currency_code") @db.Char(3)
@@ -654,6 +690,7 @@ model CashWithdrawalAuthorization {
   customer              User                          @relation("WithdrawalAuthorizationCustomer", fields: [customerUserId], references: [id], onDelete: Restrict)
   withdrawal            CashWithdrawal?
   feeRule               CashFeeRule?                  @relation(fields: [feeRuleId], references: [id], onDelete: Restrict)
+  limitRule             CashLimitRule?                @relation(fields: [limitRuleId], references: [id], onDelete: Restrict)
 
   @@index([cashAgentId, status, expiresAt])
   @@index([customerUserId, createdAt])
@@ -673,6 +710,8 @@ model CashWithdrawal {
   amount                BigInt                      @db.BigInt
   feeRuleId             String?                     @map("fee_rule_id") @db.Uuid
   feeRuleVersion        Int?                        @map("fee_rule_version")
+  limitRuleId           String?                     @map("limit_rule_id") @db.Uuid
+  limitRuleVersion      Int?                        @map("limit_rule_version")
   feeAmount             BigInt                      @default(0) @map("fee_amount") @db.BigInt
   agentCommissionAmount BigInt                      @default(0) @map("agent_commission_amount") @db.BigInt
   currencyCode          String                      @map("currency_code") @db.Char(3)
@@ -691,6 +730,7 @@ model CashWithdrawal {
   initiatedBy           User                        @relation("CashWithdrawalInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   ledgerTransaction     LedgerTransaction?          @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
   feeRule               CashFeeRule?                @relation(fields: [feeRuleId], references: [id], onDelete: Restrict)
+  limitRule             CashLimitRule?              @relation(fields: [limitRuleId], references: [id], onDelete: Restrict)
   receipt               CashReceipt?
 
   @@unique([environment, idempotencyKey])

@@ -100,6 +100,46 @@ export class QuoteCashFeeDto {
   amount!: string;
 }
 
+export class CreateCashLimitRuleDto {
+  @ApiProperty({ enum: ["DEPOSIT", "WITHDRAWAL"] })
+  @IsIn(["DEPOSIT", "WITHDRAWAL"])
+  operationType!: "DEPOSIT" | "WITHDRAWAL";
+
+  @ApiProperty({ pattern: "^[A-Z]{2}$" })
+  @Matches(/^[A-Z]{2}$/)
+  countryCode!: string;
+
+  @ApiProperty({ pattern: "^[A-Z]{3}$" })
+  @Matches(/^[A-Z]{3}$/)
+  currencyCode!: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(2, 30)
+  environment!: string;
+
+  @ApiProperty({ pattern: "^[1-9][0-9]*$" })
+  @Matches(/^[1-9][0-9]*$/)
+  minimumAmount!: string;
+
+  @ApiProperty({ pattern: "^[1-9][0-9]*$" })
+  @Matches(/^[1-9][0-9]*$/)
+  maximumAmount!: string;
+
+  @ApiProperty()
+  @IsISO8601()
+  effectiveFrom!: string;
+
+  @IsOptional()
+  @IsISO8601()
+  effectiveTo?: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(3, 500)
+  reason!: string;
+}
+
 export class CreateCashAgentDto {
   @ApiProperty()
   @IsUUID()

@@ -18,6 +18,7 @@ import type {
   CreateCashDepositDto,
   CreateCashAgentDto,
   CreateCashFeeRuleDto,
+  CreateCashLimitRuleDto,
   DeclareCashRegisterDto,
   ExecuteCashWithdrawalDto,
   OpenCashRegisterDto,
@@ -26,6 +27,7 @@ import type {
 } from "./dto/agent.dto.js";
 import { canTransitionCashAgent } from "./agent-policy.js";
 import { calculateCashFee } from "./cash-fee-policy.js";
+import { isCashAmountWithinLimit } from "./cash-limit-policy.js";
 import { buildCashOperationNotification } from "./cash-notification.js";
 import { isCashReceiptVerificationCode, serializeCashReceipt } from "./cash-receipt.js";
 
@@ -239,6 +241,148 @@ export class AgentService {
       fixedFeeAmount: rule.fixedFeeAmount.toString(),
       minimumFeeAmount: rule.minimumFeeAmount?.toString() ?? null,
       maximumFeeAmount: rule.maximumFeeAmount?.toString() ?? null,
+    };
+  }
+
+  async createLimitRule(input: CreateCashLimitRuleDto, actorUserId: string) {
+    const effectiveFrom = new Date(input.effectiveFrom);
+    const effectiveTo = input.effectiveTo === undefined ? null : new Date(input.effectiveTo);
+    const minimumAmount = BigInt(input.minimumAmount);
+    const maximumAmount = BigInt(input.maximumAmount);
+    if (
+      Number.isNaN(effectiveFrom.valueOf()) ||
+      (effectiveTo !== null && Number.isNaN(effectiveTo.valueOf()))
+    )
+      throw new BadRequestException("Limit rule dates are invalid");
+    if (effectiveTo !== null && effectiveTo <= effectiveFrom)
+      throw new BadRequestException("Limit rule end date must be after its start date");
+    if (minimumAmount > maximumAmount)
+      throw new BadRequestException("Minimum amount cannot exceed maximum amount");
+
+    return this.prisma.$transaction(
+      async (database) => {
+        const latest = await database.cashLimitRule.findFirst({
+          where: {
+            operationType: input.operationType,
+            countryCode: input.countryCode,
+            currencyCode: input.currencyCode,
+            environment: input.environment,
+          },
+          orderBy: { ruleVersion: "desc" },
+        });
+        const rule = await database.cashLimitRule.create({
+          data: {
+            publicReference: `lim_${randomUUID().replaceAll("-", "")}`,
+            operationType: input.operationType,
+            countryCode: input.countryCode,
+            currencyCode: input.currencyCode,
+            environment: input.environment,
+            minimumAmount,
+            maximumAmount,
+            effectiveFrom,
+            effectiveTo,
+            reason: input.reason,
+            ruleVersion: (latest?.ruleVersion ?? 0) + 1,
+            createdByUserId: actorUserId,
+          },
+        });
+        await database.accessAudit.create({
+          data: {
+            actorUserId,
+            action: "limits.policy.create",
+            targetType: "CashLimitRule",
+            targetId: rule.id,
+            reason: input.reason,
+            newValue: { status: rule.status, ruleVersion: rule.ruleVersion },
+          },
+        });
+        return this.serializeLimitRule(rule);
+      },
+      { isolationLevel: "Serializable" },
+    );
+  }
+
+  async activateLimitRule(ruleId: string, actorUserId: string) {
+    return this.prisma.$transaction(
+      async (database) => {
+        const rule = await database.cashLimitRule.findUnique({ where: { id: ruleId } });
+        if (rule === null) throw new NotFoundException("Cash limit rule not found");
+        if (rule.status !== "DRAFT")
+          throw new ConflictException("Only a draft limit rule can be activated");
+        if (rule.createdByUserId === actorUserId)
+          throw new BadRequestException("Limit rule approval requires a distinct user");
+        const now = new Date();
+        if (rule.effectiveFrom > now || (rule.effectiveTo !== null && rule.effectiveTo <= now))
+          throw new BadRequestException("Limit rule must be effective when it is activated");
+        await database.cashLimitRule.updateMany({
+          where: {
+            operationType: rule.operationType,
+            countryCode: rule.countryCode,
+            currencyCode: rule.currencyCode,
+            environment: rule.environment,
+            status: "ACTIVE",
+          },
+          data: { status: "RETIRED", effectiveTo: now },
+        });
+        const active = await database.cashLimitRule.update({
+          where: { id: rule.id },
+          data: { status: "ACTIVE", approvedByUserId: actorUserId, approvedAt: now },
+        });
+        await database.accessAudit.create({
+          data: {
+            actorUserId,
+            action: "limits.policy.approve",
+            targetType: "CashLimitRule",
+            targetId: rule.id,
+            reason: rule.reason,
+            previousValue: { status: rule.status },
+            newValue: { status: active.status, ruleVersion: active.ruleVersion },
+          },
+        });
+        return this.serializeLimitRule(active);
+      },
+      { isolationLevel: "Serializable" },
+    );
+  }
+
+  listLimitRules() {
+    return this.prisma.cashLimitRule
+      .findMany({ orderBy: [{ createdAt: "desc" }], take: 100 })
+      .then((rules) => rules.map((rule) => this.serializeLimitRule(rule)));
+  }
+
+  private async resolveActiveLimitRule(
+    database: Prisma.TransactionClient,
+    operationType: "DEPOSIT" | "WITHDRAWAL",
+    countryCode: string,
+    currencyCode: string,
+    environment: string,
+    amount: bigint,
+  ) {
+    const now = new Date();
+    const rule = await database.cashLimitRule.findFirst({
+      where: {
+        operationType,
+        countryCode,
+        currencyCode,
+        environment,
+        status: "ACTIVE",
+        effectiveFrom: { lte: now },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+      },
+      orderBy: { ruleVersion: "desc" },
+    });
+    if (rule === null) throw new BadRequestException("An active cash limit rule is required");
+    if (!isCashAmountWithinLimit(amount, rule))
+      throw new BadRequestException("Cash operation amount exceeds the applicable limits");
+    return rule;
+  }
+
+  private serializeLimitRule<T extends { minimumAmount: bigint; maximumAmount: bigint }>(rule: T) {
+    return {
+      ...rule,
+      minimumAmount: rule.minimumAmount.toString(),
+      maximumAmount: rule.maximumAmount.toString(),
     };
   }
 
@@ -665,6 +809,14 @@ export class AgentService {
             input.currencyCode,
             input.environment,
           );
+          const limitRule = await this.resolveActiveLimitRule(
+            database,
+            "DEPOSIT",
+            input.countryCode,
+            input.currencyCode,
+            input.environment,
+            BigInt(input.amount),
+          );
           const fee = calculateCashFee(BigInt(input.amount), feeRule);
           if (fee.feeAmount >= fee.amount)
             throw new BadRequestException("Cash deposit fee must be lower than its amount");
@@ -688,6 +840,8 @@ export class AgentService {
               amount: BigInt(input.amount),
               feeRuleId: feeRule.id,
               feeRuleVersion: feeRule.ruleVersion,
+              limitRuleId: limitRule.id,
+              limitRuleVersion: limitRule.ruleVersion,
               feeAmount: fee.feeAmount,
               agentCommissionAmount: fee.agentCommissionAmount,
               currencyCode: input.currencyCode,
@@ -952,6 +1106,14 @@ export class AgentService {
           input.currencyCode,
           input.environment,
         );
+        const limitRule = await this.resolveActiveLimitRule(
+          database,
+          "WITHDRAWAL",
+          input.countryCode,
+          input.currencyCode,
+          input.environment,
+          BigInt(input.amount),
+        );
         const fee = calculateCashFee(BigInt(input.amount), feeRule);
         if (total("CREDIT") - total("DEBIT") < fee.totalCustomerDebit)
           throw new BadRequestException("Insufficient customer balance including fees");
@@ -965,6 +1127,8 @@ export class AgentService {
             amount: BigInt(input.amount),
             feeRuleId: feeRule.id,
             feeRuleVersion: feeRule.ruleVersion,
+            limitRuleId: limitRule.id,
+            limitRuleVersion: limitRule.ruleVersion,
             feeAmount: fee.feeAmount,
             agentCommissionAmount: fee.agentCommissionAmount,
             currencyCode: input.currencyCode,
@@ -984,6 +1148,7 @@ export class AgentService {
               feeAmount: fee.feeAmount.toString(),
               agentCommissionAmount: fee.agentCommissionAmount.toString(),
               feeRuleId: feeRule.id,
+              limitRuleId: limitRule.id,
               expiresAt: authorization.expiresAt.toISOString(),
             },
           },
@@ -996,6 +1161,8 @@ export class AgentService {
           totalCustomerDebit: (authorization.amount + authorization.feeAmount).toString(),
           feeRuleId: authorization.feeRuleId,
           feeRuleVersion: authorization.feeRuleVersion,
+          limitRuleId: authorization.limitRuleId,
+          limitRuleVersion: authorization.limitRuleVersion,
           expiresAt: authorization.expiresAt,
         };
       },
@@ -1074,6 +1241,8 @@ export class AgentService {
             amount: authorization.amount,
             feeRuleId: authorization.feeRuleId,
             feeRuleVersion: authorization.feeRuleVersion,
+            limitRuleId: authorization.limitRuleId,
+            limitRuleVersion: authorization.limitRuleVersion,
             feeAmount: authorization.feeAmount,
             agentCommissionAmount: authorization.agentCommissionAmount,
             currencyCode: authorization.currencyCode,
