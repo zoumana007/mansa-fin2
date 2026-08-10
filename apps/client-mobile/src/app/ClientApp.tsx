@@ -6,16 +6,24 @@ import { ConnectionBanner } from "../components/ConnectionBanner";
 import { MainNavigation } from "../navigation/MainNavigation";
 import { OnboardingScreen } from "../screens/OnboardingScreen";
 import { colors } from "../theme/tokens";
+import type { ClientSession } from "../api/client-session";
+import type { ConnectionState } from "../utils/connectivity";
 
-export function ClientApp() {
+export function ClientApp({
+  connectionState = "online",
+  session = null,
+}: {
+  connectionState?: ConnectionState;
+  session?: ClientSession | null;
+}) {
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea}>
         <StatusBar style="light" />
-        <ConnectionBanner state="online" />
+        <ConnectionBanner state={connectionState} />
         {onboardingComplete ? (
-          <MainNavigation />
+          <MainNavigation connectionState={connectionState} session={session} />
         ) : (
           <OnboardingScreen
             onContinue={() => {

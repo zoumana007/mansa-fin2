@@ -1,0 +1,186 @@
+import { useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import type { ClientRuntime } from "../api/client-session";
+import {
+  canUseQrPayment,
+  createQrPaymentIdempotencyKey,
+  payMerchantQr,
+  resolveMerchantQr,
+} from "../api/qr-payment";
+import type { CompletedQrPayment, ResolvedMerchantQr } from "../api/qr-payment";
+import { ActionButton } from "../components/ActionButton";
+import { ContentState } from "../components/ContentState";
+import { colors, radius, spacing, typography } from "../theme/tokens";
+
+export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
+  const [qrPayload, setQrPayload] = useState("");
+  const [resolved, setResolved] = useState<ResolvedMerchantQr | null>(null);
+  const [completed, setCompleted] = useState<CompletedQrPayment | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (session === null)
+    return <ContentState message="Connectez-vous pour effectuer un paiement QR." state="empty" />;
+
+  const reset = () => {
+    setQrPayload("");
+    setResolved(null);
+    setCompleted(null);
+    setIdempotencyKey("");
+    setError(null);
+  };
+
+  const resolve = async () => {
+    if (!canUseQrPayment(connectionState, true)) {
+      setError("Un paiement QR doit être validé en ligne par Mansa.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await resolveMerchantQr(session.apiBaseUrl, session.accessToken, qrPayload);
+      setResolved(result);
+      setIdempotencyKey(createQrPaymentIdempotencyKey());
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "QR impossible à valider.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (
+      !canUseQrPayment(connectionState, true) ||
+      resolved === null ||
+      idempotencyKey.length === 0
+    ) {
+      setError("La confirmation du paiement exige une connexion active.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      setCompleted(
+        await payMerchantQr(session.apiBaseUrl, session.accessToken, {
+          payerWalletId: session.payerWalletId,
+          qrPayload,
+          idempotencyKey,
+          description: `Paiement QR ${resolved.transactionReference}`,
+        }),
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Paiement impossible à confirmer.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (loading) return <ContentState message="Validation sécurisée par Mansa…" state="loading" />;
+  if (completed !== null)
+    return (
+      <View style={styles.container}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Paiement confirmé
+        </Text>
+        <View style={styles.card}>
+          <Text style={styles.amount}>
+            {completed.amount} {completed.currencyCode}
+          </Text>
+          <Text style={styles.body}>Référence : {completed.publicReference}</Text>
+          <Text style={styles.body}>Reçu : {completed.receiptReference}</Text>
+        </View>
+        <ActionButton accessibilityHint="Prépare un nouveau paiement QR" onPress={reset}>
+          Nouveau paiement
+        </ActionButton>
+      </View>
+    );
+
+  return (
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <Text accessibilityRole="header" style={styles.title}>
+        Payer par QR
+      </Text>
+      {resolved === null ? (
+        <>
+          <Text style={styles.body}>
+            Collez le contenu reçu du scanner. Mansa vérifiera sa signature et son expiration.
+          </Text>
+          <TextInput
+            accessibilityLabel="Contenu du QR commerçant"
+            autoCapitalize="none"
+            multiline
+            onChangeText={setQrPayload}
+            placeholder="mqr_…"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={qrPayload}
+          />
+          <ActionButton
+            accessibilityHint="Vérifie le QR auprès de Mansa"
+            onPress={() => void resolve()}
+          >
+            Vérifier le QR
+          </ActionButton>
+        </>
+      ) : (
+        <>
+          <View style={styles.card}>
+            <Text style={styles.label}>Commerçant vérifié</Text>
+            <Text style={styles.heading}>{resolved.merchant.tradeName}</Text>
+            <Text style={styles.amount}>
+              {resolved.amount} {resolved.currencyCode}
+            </Text>
+            <Text style={styles.body}>Référence : {resolved.transactionReference}</Text>
+            <Text style={styles.body}>
+              Expire : {new Date(resolved.expiresAt).toLocaleString()}
+            </Text>
+          </View>
+          <Text style={styles.warning}>
+            Confirmez uniquement si le commerçant et le montant correspondent à votre achat.
+          </Text>
+          <ActionButton
+            accessibilityHint="Confirme et débite le wallet sélectionné"
+            onPress={() => void confirm()}
+          >
+            Confirmer le paiement
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Abandonne ce paiement"
+            onPress={reset}
+            variant="secondary"
+          >
+            Annuler
+          </ActionButton>
+        </>
+      )}
+      {error === null ? null : <ContentState message={error} state="error" />}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
+  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
+  label: { color: colors.textMuted, fontSize: typography.caption },
+  amount: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  warning: { color: colors.primary, fontSize: typography.body, lineHeight: 24 },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    gap: spacing.sm,
+    padding: spacing.lg,
+  },
+  input: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    minHeight: 120,
+    padding: spacing.md,
+    textAlignVertical: "top",
+  },
+});
