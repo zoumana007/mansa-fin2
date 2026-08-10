@@ -1,7 +1,11 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
-import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
+import {
+  Public,
+  RequirePermissions,
+  RequireSelfPermissions,
+} from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { AgentService } from "./agent.service.js";
 import {
@@ -102,6 +106,30 @@ export class AgentController {
   @ApiOkResponse()
   listSelfTransactions(@Req() request: AuthenticatedRequest) {
     return this.agents.listSelfTransactions(request.authentication.userId);
+  }
+
+  @Get("agent/receipts")
+  @RequireSelfPermissions(AGENT_PERMISSIONS.receiptRead)
+  @ApiOkResponse()
+  listSelfReceipts(@Req() request: AuthenticatedRequest) {
+    return this.agents.listSelfReceipts(request.authentication.userId);
+  }
+
+  @Get("agent/receipts/:receiptId")
+  @RequireSelfPermissions(AGENT_PERMISSIONS.receiptRead)
+  @ApiOkResponse()
+  getSelfReceipt(
+    @Param("receiptId", new ParseUUIDPipe()) receiptId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.agents.getSelfReceipt(receiptId, request.authentication.userId);
+  }
+
+  @Public()
+  @Get("cash-receipts/verify/:verificationCode")
+  @ApiOkResponse()
+  verifyReceipt(@Param("verificationCode") verificationCode: string) {
+    return this.agents.verifyReceipt(verificationCode);
   }
 
   @Post("agent/withdrawal-authorizations")

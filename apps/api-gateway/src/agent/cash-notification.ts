@@ -3,7 +3,8 @@ import type { CreateNotificationDto } from "../notification/dto/notification.dto
 interface CashOperationNotificationInput {
   operationType: "DEPOSIT" | "WITHDRAWAL";
   operationId: string;
-  publicReference: string;
+  operationReference: string;
+  receiptReference: string;
   recipientUserId: string;
   amount: bigint;
   feeAmount: bigint;
@@ -32,11 +33,11 @@ export function buildCashOperationNotification(
     environment: input.environment,
     idempotencyKey: `cash-${input.operationType.toLowerCase()}-notification:${input.operationId}`,
     source: "cash-agent-service",
-    businessReference: input.publicReference,
+    businessReference: input.operationReference,
     correlationId: input.operationId,
     metadata: {
       operationType: input.operationType,
-      receiptReference: input.publicReference,
+      receiptReference: input.receiptReference,
       amount: input.amount.toString(),
       feeAmount: input.feeAmount.toString(),
       customerAmount: input.customerAmount.toString(),

@@ -323,6 +323,7 @@ model User {
   initiatedCashWithdrawals CashWithdrawal[]              @relation("CashWithdrawalInitiator")
   createdCashFeeRules      CashFeeRule[]                 @relation("CashFeeRuleCreator")
   approvedCashFeeRules     CashFeeRule[]                 @relation("CashFeeRuleApprover")
+  cashReceipts             CashReceipt[]                 @relation("CashReceiptCustomer")
 
   @@index([status])
   @@map("users")
@@ -467,6 +468,7 @@ model CashAgent {
   cashDeposits             CashDeposit[]
   withdrawalAuthorizations CashWithdrawalAuthorization[]
   cashWithdrawals          CashWithdrawal[]
+  cashReceipts             CashReceipt[]
 
   @@index([status, countryCode, environment])
   @@map("cash_agents")
@@ -620,6 +622,7 @@ model CashDeposit {
   initiatedBy           User                  @relation("CashDepositInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   ledgerTransaction     LedgerTransaction?    @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
   feeRule               CashFeeRule?          @relation(fields: [feeRuleId], references: [id], onDelete: Restrict)
+  receipt               CashReceipt?
 
   @@unique([environment, idempotencyKey])
   @@index([cashAgentId, createdAt])
@@ -688,12 +691,42 @@ model CashWithdrawal {
   initiatedBy           User                        @relation("CashWithdrawalInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   ledgerTransaction     LedgerTransaction?          @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
   feeRule               CashFeeRule?                @relation(fields: [feeRuleId], references: [id], onDelete: Restrict)
+  receipt               CashReceipt?
 
   @@unique([environment, idempotencyKey])
   @@index([cashAgentId, createdAt])
   @@index([customerWalletId, createdAt])
   @@index([status, createdAt])
   @@map("cash_withdrawals")
+}
+
+model CashReceipt {
+  id                    String               @id @default(uuid()) @db.Uuid
+  publicReference       String               @unique @map("public_reference") @db.VarChar(50)
+  verificationCode      String               @unique @map("verification_code") @db.VarChar(64)
+  operationType         CashFeeOperationType @map("operation_type")
+  cashAgentId           String               @map("cash_agent_id") @db.Uuid
+  customerUserId        String               @map("customer_user_id") @db.Uuid
+  cashDepositId         String?              @unique @map("cash_deposit_id") @db.Uuid
+  cashWithdrawalId      String?              @unique @map("cash_withdrawal_id") @db.Uuid
+  amount                BigInt               @db.BigInt
+  feeAmount             BigInt               @map("fee_amount") @db.BigInt
+  agentCommissionAmount BigInt               @map("agent_commission_amount") @db.BigInt
+  customerAmount        BigInt               @map("customer_amount") @db.BigInt
+  currencyCode          String               @map("currency_code") @db.Char(3)
+  countryCode           String               @map("country_code") @db.Char(2)
+  environment           String               @db.VarChar(30)
+  status                CashOperationStatus  @default(COMPLETED)
+  issuedAt              DateTime             @default(now()) @map("issued_at") @db.Timestamptz(6)
+  cashAgent             CashAgent            @relation(fields: [cashAgentId], references: [id], onDelete: Restrict)
+  customer              User                 @relation("CashReceiptCustomer", fields: [customerUserId], references: [id], onDelete: Restrict)
+  cashDeposit           CashDeposit?         @relation(fields: [cashDepositId], references: [id], onDelete: Restrict)
+  cashWithdrawal        CashWithdrawal?      @relation(fields: [cashWithdrawalId], references: [id], onDelete: Restrict)
+
+  @@index([cashAgentId, issuedAt])
+  @@index([customerUserId, issuedAt])
+  @@index([environment, issuedAt])
+  @@map("cash_receipts")
 }
 
 model LedgerTransaction {

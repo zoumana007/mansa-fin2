@@ -7,7 +7,8 @@ void test("cash deposit notifications are private, deterministic and receipt-lin
   const notification = buildCashOperationNotification({
     operationType: "DEPOSIT",
     operationId: "2f68600d-611f-4b76-a1e6-4390cc98e67a",
-    publicReference: "dep_123",
+    operationReference: "dep_123",
+    receiptReference: "rcp_123",
     recipientUserId: "6f2448e2-f45c-4562-b943-d25254871674",
     amount: 10_000n,
     feeAmount: 100n,
@@ -26,7 +27,7 @@ void test("cash deposit notifications are private, deterministic and receipt-lin
   );
   assert.deepEqual(notification.metadata, {
     operationType: "DEPOSIT",
-    receiptReference: "dep_123",
+    receiptReference: "rcp_123",
     amount: "10000",
     feeAmount: "100",
     customerAmount: "9900",
@@ -38,7 +39,8 @@ void test("cash withdrawal notifications expose no authorization token", () => {
   const notification = buildCashOperationNotification({
     operationType: "WITHDRAWAL",
     operationId: "2f68600d-611f-4b76-a1e6-4390cc98e67a",
-    publicReference: "wdr_123",
+    operationReference: "wdr_123",
+    receiptReference: "rcp_456",
     recipientUserId: "6f2448e2-f45c-4562-b943-d25254871674",
     amount: 10_000n,
     feeAmount: 200n,

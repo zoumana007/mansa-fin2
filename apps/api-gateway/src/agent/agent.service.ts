@@ -27,6 +27,7 @@ import type {
 import { canTransitionCashAgent } from "./agent-policy.js";
 import { calculateCashFee } from "./cash-fee-policy.js";
 import { buildCashOperationNotification } from "./cash-notification.js";
+import { isCashReceiptVerificationCode, serializeCashReceipt } from "./cash-receipt.js";
 
 function isUniqueConstraintError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
@@ -786,12 +787,43 @@ export class AgentService {
               },
             },
           });
+          const receipt = await database.cashReceipt.create({
+            data: {
+              publicReference: `rcp_${randomUUID().replaceAll("-", "")}`,
+              verificationCode: randomBytes(32).toString("base64url"),
+              operationType: "DEPOSIT",
+              cashAgentId: agent.id,
+              customerUserId: wallet.ownerUser.id,
+              cashDepositId: completed.id,
+              amount: completed.amount,
+              feeAmount: completed.feeAmount,
+              agentCommissionAmount: completed.agentCommissionAmount,
+              customerAmount: completed.amount - completed.feeAmount,
+              currencyCode: completed.currencyCode,
+              countryCode: completed.countryCode,
+              environment: completed.environment,
+            },
+          });
+          await database.cashNetworkAudit.create({
+            data: {
+              cashAgentId: agent.id,
+              actorUserId: userId,
+              action: "agent.cash_receipt.issue",
+              newValue: {
+                receiptId: receipt.id,
+                receiptReference: receipt.publicReference,
+                operationType: receipt.operationType,
+                operationId: completed.id,
+              },
+            },
+          });
           await this.notifications.createWithClient(
             database,
             buildCashOperationNotification({
               operationType: "DEPOSIT",
               operationId: completed.id,
-              publicReference: completed.publicReference,
+              operationReference: completed.publicReference,
+              receiptReference: receipt.publicReference,
               recipientUserId: wallet.ownerUser.id,
               amount: completed.amount,
               feeAmount: completed.feeAmount,
@@ -839,6 +871,37 @@ export class AgentService {
       deposits: deposits.map((item) => this.serializeDeposit(item)),
       withdrawals: withdrawals.map((item) => this.serializeWithdrawal(item)),
     }));
+  }
+
+  listSelfReceipts(userId: string) {
+    return this.prisma.cashReceipt
+      .findMany({
+        where: { cashAgent: { ownerUserId: userId } },
+        include: { cashAgent: true, customer: { include: { profile: true } } },
+        orderBy: { issuedAt: "desc" },
+        take: 100,
+      })
+      .then((receipts) => receipts.map((receipt) => serializeCashReceipt(receipt)));
+  }
+
+  async getSelfReceipt(receiptId: string, userId: string) {
+    const receipt = await this.prisma.cashReceipt.findFirst({
+      where: { id: receiptId, cashAgent: { ownerUserId: userId } },
+      include: { cashAgent: true, customer: { include: { profile: true } } },
+    });
+    if (receipt === null) throw new NotFoundException("Cash receipt not found");
+    return serializeCashReceipt(receipt);
+  }
+
+  async verifyReceipt(verificationCode: string) {
+    if (!isCashReceiptVerificationCode(verificationCode))
+      throw new NotFoundException("Cash receipt not found");
+    const receipt = await this.prisma.cashReceipt.findUnique({
+      where: { verificationCode },
+      include: { cashAgent: true, customer: { include: { profile: true } } },
+    });
+    if (receipt === null) throw new NotFoundException("Cash receipt not found");
+    return { verification: "VALID", receipt: serializeCashReceipt(receipt) };
   }
 
   private serializeDeposit<
@@ -1110,12 +1173,43 @@ export class AgentService {
             },
           },
         });
+        const receipt = await database.cashReceipt.create({
+          data: {
+            publicReference: `rcp_${randomUUID().replaceAll("-", "")}`,
+            verificationCode: randomBytes(32).toString("base64url"),
+            operationType: "WITHDRAWAL",
+            cashAgentId: authorization.cashAgentId,
+            customerUserId: authorization.customerUserId,
+            cashWithdrawalId: completed.id,
+            amount: completed.amount,
+            feeAmount: completed.feeAmount,
+            agentCommissionAmount: completed.agentCommissionAmount,
+            customerAmount: completed.amount + completed.feeAmount,
+            currencyCode: completed.currencyCode,
+            countryCode: completed.countryCode,
+            environment: completed.environment,
+          },
+        });
+        await database.cashNetworkAudit.create({
+          data: {
+            cashAgentId: authorization.cashAgentId,
+            actorUserId: userId,
+            action: "agent.cash_receipt.issue",
+            newValue: {
+              receiptId: receipt.id,
+              receiptReference: receipt.publicReference,
+              operationType: receipt.operationType,
+              operationId: completed.id,
+            },
+          },
+        });
         await this.notifications.createWithClient(
           database,
           buildCashOperationNotification({
             operationType: "WITHDRAWAL",
             operationId: completed.id,
-            publicReference: completed.publicReference,
+            operationReference: completed.publicReference,
+            receiptReference: receipt.publicReference,
             recipientUserId: authorization.customerUserId,
             amount: completed.amount,
             feeAmount: completed.feeAmount,
