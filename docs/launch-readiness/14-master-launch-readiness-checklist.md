@@ -16,41 +16,11 @@ Aucun domaine ne doit être marqué `READY` sans preuve vérifiable. Une déroga
 
 ## 3. Champs obligatoires de suivi
 
-Chaque ligne doit contenir :
-
-- domaine ;
-- exigence ;
-- statut ;
-- propriétaire ;
-- approbateur ;
-- preuve attendue ;
-- lien/référence vers la preuve ;
-- dépendances ;
-- date de dernière revue ;
-- date limite ;
-- commentaire ;
-- justification si `WAIVED` ;
-- date d'expiration de la dérogation ;
-- action suivante.
+Chaque ligne doit contenir : domaine, exigence, statut, propriétaire, approbateur, preuve attendue, lien/référence vers la preuve, dépendances, date de dernière revue, date limite, commentaire, justification si `WAIVED`, date d'expiration de la dérogation et action suivante.
 
 ## 4. Règles Go/No-Go
 
-Le lancement est `NO-GO` si l'un des cas suivants reste non résolu :
-
-- activité réglementaire non clarifiée ;
-- partenaire financier critique non contracté ou non certifié pour production ;
-- flux de fonds ou safeguarding non validé ;
-- réconciliation financière critique non testée ;
-- incident sécurité P0/P1 ouvert ;
-- vulnérabilité critique non remédiée sans dérogation approuvée ;
-- procédure fraude critique non opérationnelle ;
-- support incapable de traiter les urgences ;
-- plan de crise non testé ;
-- tests terrain critiques échoués ;
-- budget/runway insuffisant ;
-- documents clients obligatoires non approuvés ;
-- absence d'un responsable pour un domaine critique ;
-- KRI majeur au-dessus du seuil sans plan accepté.
+Le lancement est `NO-GO` si l'un des cas suivants reste non résolu : activité réglementaire non clarifiée ; partenaire financier critique non contracté ou non certifié ; flux de fonds/safeguarding non validé ; réconciliation critique non testée ; incident sécurité P0/P1 ouvert ; vulnérabilité critique non remédiée sans dérogation approuvée ; fraude critique non opérationnelle ; support incapable de traiter les urgences ; plan de crise non testé ; tests terrain critiques échoués ; budget/runway insuffisant ; documents clients obligatoires non approuvés ; absence de responsable critique ; KRI majeur hors seuil sans plan accepté ; tiers critique sans propriétaire ni plan de continuité ; transfert de données non validé pour le pays ; usage IA à impact élevé non gouverné.
 
 ## 5. Matrice consolidée
 
@@ -98,7 +68,7 @@ Le lancement est `NO-GO` si l'un des cas suivants reste non résolu :
 | 40 | Accessibilité | Parcours critiques évalués | NOT_STARTED | Rapport accessibilité | Product | Direction |
 | 41 | Pilote | Population et zone pilote définies | NOT_STARTED | Plan pilote | Product/Ops | Direction |
 | 42 | Pilote | Limites/plafonds pilote validés | NOT_STARTED | Matrice limites | Risk | Direction |
-| 43 | Pilote | Rollback/kill-switch opérationnel côté gouvernance | NOT_STARTED | Procédure et responsabilité | Ops/Security | Direction |
+| 43 | Pilote | Rollback/kill-switch gouverné | NOT_STARTED | Procédure et responsabilité | Ops/Security | Direction |
 | 44 | Marketing | Budget acquisition approuvé | NOT_STARTED | Budget | Marketing/Finance | Direction |
 | 45 | Marketing | Consentement et claims validés | NOT_STARTED | Validation Legal/Compliance | Marketing | Compliance |
 | 46 | Formation | Support formé | NOT_STARTED | Registre formation | Support | Ops |
@@ -134,62 +104,30 @@ Le lancement est `NO-GO` si l'un des cas suivants reste non résolu :
 | 76 | Final | Tous les blocages critiques fermés | NOT_STARTED | Registre risques | PMO/Direction | Direction |
 | 77 | Final | Dérogations encore ouvertes revues | NOT_STARTED | Registre WAIVED | Compliance | Direction |
 | 78 | Final | Décision de lancement signée | NOT_STARTED | Décision formelle | Direction | Direction |
+| 79 | Tiers critiques | Registre de criticité et sous-traitants validé | NOT_STARTED | Registre tiers | Partner Management/Risk | Direction |
+| 80 | Tiers critiques | Concentration, continuité et réversibilité évaluées | NOT_STARTED | Analyse + exit plan | Risk/Partnerships | Direction |
+| 81 | Achats | Seuils d'engagement et séparation des validations approuvés | NOT_STARTED | Politique achats/délégations | Finance/Ops | Direction |
+| 82 | Propriété intellectuelle | Droits marque, domaines, code et contenus vérifiés | NOT_STARTED | Registre IP + contrats/licences | Legal/Brand | Direction |
+| 83 | Données transfrontalières | Hébergement, accès et transferts validés par pays | NOT_STARTED | Cartographie + analyse juridique | Privacy/Legal | Direction |
+| 84 | IA | Usages IA inventoriés, classés et gouvernés | NOT_STARTED | Registre IA + validations | Product/Risk | Direction |
+| 85 | Sécurité physique | Stocks et actifs sensibles protégés | NOT_STARTED | Procédure + inspection | Ops/Security | Direction |
+| 86 | Intégrité RH | Onboarding/offboarding fonctions sensibles validé | NOT_STARTED | Checklist + preuves | HR/Compliance | Direction |
+| 87 | Éthique | Lanceurs d'alerte, conflits d'intérêts et cadeaux encadrés | NOT_STARTED | Politique + canal d'alerte | Compliance | Direction/Board |
+| 88 | Preuves | Registre sécurisé des preuves de readiness opérationnel | NOT_STARTED | Registre de preuves | PMO/Compliance | Direction |
 
 ## 6. Processus de dérogation `WAIVED`
 
-Une dérogation doit inclure :
-
-- critère concerné ;
-- raison ;
-- risque résiduel ;
-- mesure compensatoire ;
-- propriétaire ;
-- approbateur ;
-- date d'effet ;
-- date d'expiration ;
-- événement déclenchant une réévaluation ;
-- plan de fermeture.
-
-Les domaines réglementaires, safeguarding, écarts financiers matériels, fraude critique, sécurité P0/P1 et obligations légales peuvent être non dérogeables selon juridiction et politique interne.
+Une dérogation doit inclure : critère concerné, raison, risque résiduel, mesure compensatoire, propriétaire, approbateur, date d'effet, date d'expiration, événement déclenchant une réévaluation et plan de fermeture. Les domaines réglementaires, safeguarding, écarts financiers matériels, fraude critique, sécurité P0/P1 et obligations légales peuvent être non dérogeables selon juridiction et politique interne.
 
 ## 7. Revue finale Go/No-Go
 
-Le comité final doit recevoir au minimum :
+Le comité final doit recevoir au minimum : état des 88 critères ; `BLOCKED` ; `WAIVED` ; KPIs/KRIs pilote ; incidents ; réconciliation ; fraude ; sécurité ; support ; partenaires ; tiers critiques ; transferts de données ; usages IA à risque ; budget/runway ; risques résiduels ; recommandation finale.
 
-- état des 78 critères ;
-- liste des `BLOCKED` ;
-- liste des `WAIVED` ;
-- KPIs/KRIs pilote ;
-- principaux incidents ;
-- état réconciliation ;
-- état fraude ;
-- état sécurité ;
-- état support ;
-- état partenaires ;
-- budget/runway ;
-- risques résiduels ;
-- recommandation finale.
-
-Décisions possibles :
-
-- `GO` ;
-- `GO_WITH_LIMITS` avec limites formelles ;
-- `DELAY` ;
-- `NO_GO`.
+Décisions possibles : `GO`, `GO_WITH_LIMITS`, `DELAY`, `NO_GO`.
 
 ## 8. Critères `READY` globaux
 
-MANSA ne doit être déclaré prêt au lancement que lorsque :
-
-- les preuves critiques existent ;
-- les responsabilités sont attribuées ;
-- aucun blocage critique n'est ouvert ;
-- les partenaires nécessaires sont contractuellement et opérationnellement prêts ;
-- les flux financiers ont été testés ;
-- le pilote fournit des signaux acceptables ;
-- les procédures terrain ont été testées ;
-- le budget et la continuité sont soutenables ;
-- le comité Go/No-Go a pris une décision formelle.
+MANSA ne doit être déclaré prêt que lorsque les preuves critiques existent, les responsabilités sont attribuées, aucun blocage critique n'est ouvert, les partenaires et tiers nécessaires sont prêts, les flux financiers ont été testés, les données et usages IA sensibles sont gouvernés, le pilote fournit des signaux acceptables, les procédures terrain ont été testées, le budget et la continuité sont soutenables et le comité Go/No-Go a pris une décision formelle.
 
 ## 9. Checklist de gouvernance finale
 
@@ -200,7 +138,9 @@ MANSA ne doit être déclaré prêt au lancement que lorsque :
 - [ ] Les KPIs/KRIs sont sous contrôle
 - [ ] La réconciliation est saine
 - [ ] Aucun incident P0/P1 ouvert
-- [ ] Les partenaires critiques sont prêts
+- [ ] Les partenaires et tiers critiques sont prêts
+- [ ] Les transferts de données applicables sont validés
+- [ ] Les usages IA à risque sont gouvernés
 - [ ] Le support est prêt
 - [ ] Le plan de crise a été testé
 - [ ] Le budget/runway est jugé suffisant
@@ -208,4 +148,4 @@ MANSA ne doit être déclaré prêt au lancement que lorsque :
 
 ## 10. Références internes
 
-Cette checklist consolide les documents `00` à `13` du dossier `docs/launch-readiness/`. Les documents spécialisés restent la source de détail. Cette checklist sert de couche finale de décision et de traçabilité.
+Cette checklist consolide les documents `00` à `15` du dossier `docs/launch-readiness/`. Les documents spécialisés restent la source de détail. Le document `15-controles-transversaux-entreprise.md` couvre les contrôles complémentaires détectés lors de l’audit final.
