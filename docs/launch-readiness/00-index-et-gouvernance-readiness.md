@@ -61,16 +61,36 @@ Une dérogation doit préciser : exigence, raison, risque résiduel, mesure comp
 - après lancement : revue mensuelle minimum, plus fréquente en cas d’incident ;
 - changement majeur : nouvelle revue avant activation d’un pays, partenaire ou produit réglementé.
 
-## 9. Structure documentaire cible
-La série doit contenir au minimum :
-`01-reglementation-et-readiness-pays.md`, `02-partenaires-contrats-et-sla.md`, `03-safeguarding-tresorerie-settlement.md`, `04-comptabilite-fiscalite-audit.md`, `05-gouvernance-conformite-et-assurances.md`, `06-organisation-staffing-et-separation-des-taches.md`, `07-reseau-agents-operations-terrain.md`, `08-cartes-tpe-logistique.md`, `09-support-client-et-reclamations.md`, `10-marque-ux-contenus-et-accessibilite.md`, `11-pilote-go-live-et-rollout.md`, `12-acquisition-marketing-et-consentements.md`, `13-formation-documentation-et-certification.md`, `14-tests-terrain-resilience-et-crise.md`, `15-audits-externes-et-remediations.md`, `16-kpis-kris-et-seuils.md`, `17-roadmap-readiness-par-pays.md`, `18-plan-financier-12-24-36-mois.md`, `19-matrice-couverture-readiness.md`, `20-master-launch-checklist.md`.
+## 9. Structure documentaire actuelle
+
+La série `docs/launch-readiness/` est organisée ainsi :
+
+- `00-index-et-gouvernance-readiness.md` — règles communes de preuve, statuts et gouvernance ;
+- `01-reglementation-et-readiness-pays.md` — qualification réglementaire et matrice pays ;
+- `02-partenaires-contrats-et-sla.md` — partenaires, contrats, SLA, failover et sortie ;
+- `03-safeguarding-tresorerie-settlement.md` — fonds clients, liquidité, settlement et rapprochement ;
+- `04-comptabilite-fiscalite-et-audit-financier.md` — comptabilité légale, fiscalité, clôture et audit financier ;
+- `05-gouvernance-conformite-et-controles.md` — gouvernance, AML/CFT, KYC/KYB, sanctions/PEP et contrôles ;
+- `06-assurances-organisation-et-staffing.md` — assurances, staffing, séparation des responsabilités et astreintes ;
+- `07-reseau-agents-cartes-et-tpe.md` — agents, cash/float, cartes, TPE, inventaire et maintenance ;
+- `08-support-client-marque-ux-et-contenus.md` — support, réclamations, marque, UX, accessibilité et contenus ;
+- `09-pilote-lancement-marketing-et-formation.md` — pilote, rollout, marketing, acquisition et formation ;
+- `10-tests-terrain-crise-et-audits-externes.md` — résilience terrain, gestion de crise et audits externes ;
+- `11-kpis-kris-et-pilotage-lancement.md` — KPIs/KRIs, seuils, alertes et pilotage Go/No-Go ;
+- `12-roadmap-commerciale-et-readiness-par-pays.md` — activation pays, produits, partenaires, langues et opérations locales ;
+- `13-plan-financier-12-24-36-mois.md` — budget, unit economics, scénarios, cash flow et runway ;
+- `14-master-launch-readiness-checklist.md` — matrice consolidée, preuves, propriétaires, dérogations et décision finale.
+
+La checklist `14` fait office de matrice finale de couverture de la readiness et renvoie aux documents spécialisés pour le détail.
 
 ## 10. Critères d’acceptation
 - la structure `launch-readiness` est séparée des specs produit ;
 - aucune disponibilité partenaire, licence ou autorisation n’est affirmée sans preuve ;
 - chaque exigence peut être rattachée à un owner, un statut et une preuve ;
 - le go/no-go peut être décidé sans dépendre d’informations orales ;
-- les mêmes règles s’appliquent dans chaque dépôt MANSA.
+- les mêmes règles s’appliquent dans chaque dépôt MANSA ;
+- la checklist maître référence les domaines critiques et leurs preuves ;
+- les deux dépôts conservent des contenus identiques pour cette section.
 
 ## 11. Checklist opérationnelle
 - [ ] Nommer les responsables de chaque domaine de readiness.
@@ -81,3 +101,5 @@ La série doit contenir au minimum :
 - [ ] Interdire `READY` sans preuve.
 - [ ] Documenter toute dérogation et son expiration.
 - [ ] Réévaluer avant chaque nouveau pays, partenaire ou produit.
+- [ ] Maintenir la checklist maître à jour.
+- [ ] Vérifier la synchronisation des deux dépôts avant toute revue finale.
