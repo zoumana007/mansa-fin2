@@ -120,3 +120,89 @@ Chaque domaine exige tests unitaires, intégration, contract, permissions négat
 
 ## 15. Traçabilité avec les canons existants
 Ce document doit être lu avec les canons KYC/KYB/AML, fraude, privacy, RBAC/ABAC, audit, partenaires, architecture financière, settlement/reconciliation, infrastructure/exploitation, matrice globale et production readiness. En cas de conflit, appliquer l’exigence la plus restrictive tant qu’elle reste légalement et techniquement cohérente, puis ouvrir une décision d’architecture plutôt que supprimer silencieusement un contrôle.
+
+## 16. Card Studio / Card Design Management
+Le Card Studio de MANSA Control est la couche d’administration des designs déjà compatibles avec les contraintes d’émission ; il complète le canon `docs/modules/cartes/02-card-catalog-design-acquisition-builder.md` et ne remplace ni le CardProduct, ni l’IssuerProgram, ni les validations fabricant/réseau/émetteur.
+
+Fonctions minimales :
+- créer et versionner plusieurs designs `Classic`, `Gold`, `Business`, `Junior`, éditions limitées, campagnes, pays et partenaires ;
+- gérer couleurs, dégradés, textures, motifs, artwork, logo, orientation, finition, nom commercial, recto/verso, assets officiels et previews 2D/3D ;
+- distinguer strictement `APP_RENDER`, `VIRTUAL_ISSUED_CARD` et `PHYSICAL_MANUFACTURED_CARD` ;
+- verrouiller les zones techniques : puce, marques réseau, éléments de sécurité, mentions obligatoires, bandes et safe zones ;
+- utiliser des templates fabricant/issuer/réseau versionnés avec bleed, dimensions, formats, résolutions, colorimétrie et contraintes de matière ;
+- associer un design à un programme/BIN/issuer via identifiants non sensibles, sans exposer PAN, clés, secrets ou plages BIN complètes non nécessaires.
+
+Workflow canonique : `DRAFT → PREVIEW → ISSUER_COMPLIANCE_REVIEW` lorsque requis → `APPROVED → SCHEDULED → PUBLISHED → RETIRED`. Chaque transition conserve diff, auteur, approbateur, preuves et version. Les changements critiques exigent maker-checker. Les proofs fabricant et validations dimensions/fichiers sont attachés à la version. Le rollback d’un design est prospectif : aucune modification d’asset ou de template ne réécrit une carte déjà commandée ou un snapshot historique.
+
+## 17. Personnalisation utilisateur des cartes
+Lorsqu’une offre est éligible, l’app Client peut exposer un `Card Customizer` administré par le Card Studio : `base → couleur → finition → motif/style → texte/initiales → illustration/dessin/upload si autorisé → aperçu recto/verso/3D → prix/supplément → règles → commande`.
+
+Règles non négociables :
+- l’utilisateur ne voit que les options autorisées pour `cardOfferId`, pays, plan, segment, âge/KYC, issuer program, réseau, matière et capability effectifs ;
+- l’aperçu est instantané mais reste une représentation ; la source de vérité de fabrication est le package approuvé ;
+- puce, marques réseau, éléments de sécurité, mentions réglementaires et zones techniques restent non éditables ;
+- texte, image, dessin ou upload libre passent par règles de contenu, propriété intellectuelle, antivirus/validation fichier, modération automatique et/ou manuelle selon risque ;
+- rejet et reprise sont explicites ; aucune commande n’est envoyée au fabricant tant que la personnalisation requise n’est pas approuvée ;
+- la commande conserve un `CardPersonalizationSnapshot` immuable : templateVersion, designVersion, options, artworkFinalHash, fichier fabricant/référence, pricingVersion, entitlementVersion, termsVersion, décision de modération, timestamp ;
+- le rendu d’une carte physique personnalisée ne doit jamais être promis comme identique dans Apple Pay/Google Wallet si le programme/token provider ne le permet pas.
+
+## 18. Entitlement & Subscription Engine global
+Toute capability commercialisable dans MANSA doit pouvoir être rattachée/détachée d’un plan ou d’un mode d’acquisition sans recoder chaque app tant que la capability technique existe déjà. Ceci s’applique aux cartes et personnalisations, coffres, analytics, Jini, outils Pro, API, rapports, employés, TPE et futures fonctionnalités.
+
+Modes conceptuels minimum : `FREE`, `PLAN_REQUIRED`, `ONE_TIME_PURCHASE`, `POINTS`, `FREE_OR_PAID`, `INCLUDED_QUOTA`, `USAGE_BASED`, `PROMOTION`, `INVITATION`, `CUSTOM_CONTRACT`, `UNAVAILABLE`. Les implémentations peuvent utiliser des noms techniques différents, mais aucune logique équivalente ne doit être hardcodée dans les clients.
+
+Chaque entitlement est versionné et scoped par produit/capability, pays, entité légale/tenant si pertinent, segment, plan, dates, campagne, quota, canal, device class si justifié et règles de conformité. Il peut être modifié depuis MANSA Control sous RBAC/ABAC et workflow d’approbation adapté.
+
+Séparation obligatoire :
+- `Capability Engine` : la fonction existe-t-elle et est-elle opérationnellement/légalement autorisée ?
+- `Entitlement Engine` : cet acteur y a-t-il droit et à quelles conditions commerciales ?
+- `Pricing & Commission Engine` : quel prix/frais/commission s’applique ?
+- `Subscription/Billing` : quel abonnement est actif, son cycle, renouvellement, grâce, expiration et facturation ?
+
+Une capability techniquement `ON` peut rester inaccessible faute d’entitlement. Un entitlement actif ne peut jamais contourner capability, legal gate, partner gate, sanctions, risque ou indisponibilité fournisseur.
+
+UX requise : afficher avant confirmation `Inclus`, `Disponible avec Premium`, `Débloquer pour X FCFA`, `Utiliser X MansaPoints`, `Quota restant`, `Indisponible dans votre pays` ou équivalent exact. Upgrade/downgrade, changement de plan, prorata si le modèle le prévoit, renouvellement, grâce, expiration, annulation, remboursement lorsqu’applicable et droits déjà consommés/acquis doivent avoir des règles explicites. Les quotes, entitlements et prix réellement utilisés sont snapshotés/versionnés pour l’historique.
+
+## 19. Propagation quasi immédiate des changements Admin
+Tout changement publié depuis MANSA Control concernant `ON/OFF`, visibilité, capability, entitlement, plan, prix, quota, pays, segment, campagne, disponibilité ou option de personnalisation doit être propagé sans redéploiement lorsque le client sait déjà rendre cette capacité.
+
+Architecture cible : configuration distante/versionnée + cache serveur/client contrôlé + `ETag/configVersion` + invalidation événementielle/push + refresh forcé + TTL + last-known-safe config + fallback sûr. Flux : `Admin publish → immutable config version → global event → authoritative backend apply → cache invalidation → client/web/portal refresh → effective state telemetry`.
+
+Les désactivations critiques et kill switches utilisent une voie prioritaire. Les SLO doivent distinguer :
+- `admin_publish_to_backend_effective` ;
+- `backend_effective_to_cache_invalidated` ;
+- `cache_invalidated_to_client_refresh` ;
+- `end_to_end_propagation`.
+
+Les changements normaux visent quelques secondes selon architecture et SLO. Les opérations sensibles sont toujours revérifiées côté serveur : une ancienne app, un deep link ou un cache obsolète ne peut pas recréer un droit supprimé.
+
+Offline : un appareil peut afficher un état local prudent, mais ne peut pas exécuter online une opération sensible avec une ancienne configuration. À la reconnexion ou avant effet financier, le serveur réévalue capability + entitlement + pricing + legal/partner gates. Les capacités autorisées offline doivent être explicitement listées, bornées et expirables.
+
+## 20. Contrôles utilisateur immédiats et état autoritatif
+Les actions personnelles de sécurité/contrôle doivent être appliquées immédiatement côté serveur dès acceptation de la requête et selon la sémantique réelle du provider. Cas à couvrir lorsqu’ils existent : geler/dégeler carte, paiements en ligne, sans contact, retraits ATM, paiements internationaux, merchant/category controls, révocation/suspension d’autorisation ou mandat lorsque juridiquement possible, blocage temporaire de bénéficiaire si prévu, révocation session/appareil, retrait d’un consentement facultatif et restrictions d’actions Jini.
+
+Flux : `user action → auth/step-up selon risque → idempotent request → authoritative MANSA state → provider/issuer call si requis → provider result → authorization enforcement → event/audit/notification → UI refresh`.
+
+Lorsque l’effet réel dépend de l’émetteur/processeur, MANSA ne doit pas afficher un état réseau définitivement `ACTIVE/FROZEN` avant confirmation externe. Utiliser `REQUESTED`, `PENDING`, `ACTIVE`, `FAILED` ou équivalents. Un contrôle purement MANSA peut devenir `ACTIVE` dès commit autoritatif local réussi.
+
+Server-side enforcement : ancienne app, autre appareil, deep link, appel API direct, Jini, POS/TPE ou cache ancien ne peuvent contourner un gel/blocage. Tous les points d’autorisation concernés consultent l’état autoritatif ou une projection à invalidation prioritaire.
+
+Unfreeze/réactivation doit être aussi rapide, avec authentification/risk checks proportionnés et confirmation provider si nécessaire. Aucun délai arbitraire silencieux ; cooldown/risk hold uniquement s’il est justifié, configurable et visible.
+
+## 21. Concurrence, événements, notifications et observabilité
+Race condition `freeze` versus autorisation : horodatage serveur fiable, sequence/order, idempotency key, transaction/locking ou mécanisme équivalent, état provider et audit doivent permettre d’établir ce qui a été accepté avant/après. Un gel ne promet jamais d’annuler rétroactivement une autorisation/capture déjà finalisée ; l’UX doit l’expliquer.
+
+Événements minimum versionnés : `card.freeze.requested`, `card.freeze.activated`, `card.freeze.failed`, `card.unfreeze.requested`, `card.unfreeze.activated`, `card.unfreeze.failed`, `user.control.changed`, `entitlement.changed`, `subscription.changed`, `pricing.config.published`, `capability.config.published`, `card.design.published`, `card.personalization.ordered`. Chaque événement porte correlation/causation, actor, scope, config/policy version et timestamp.
+
+Audit immuable : acteur, ancienne/nouvelle valeur, scope, pays/tenant, timestamp, device/session lorsque permis, raison, approbation, config version, provider result et evidence refs.
+
+Notifications : confirmation immédiate des changements critiques par push/in-app et éventuellement email/SMS selon politique/préférences/anti-spam. Aucune notification ne contient PAN complet, CVV, PIN ou secret. Le journal de sécurité doit rendre les changements de gel/dégel et contrôles sensibles consultables.
+
+SLO/alertes : mesurer `user_control_request_to_authoritative_state`, `authoritative_state_to_provider_state`, `admin_publish_to_effective`, divergence MANSA/provider, caches stale, entitlement incohérent, contrôle affiché actif mais non effectif, taux d’échec et propagation dépassant seuil. MANSA Control expose ces états critiques sans confondre télémétrie et source de vérité.
+
+## 22. Sécurité et tests d’acceptation complémentaires
+Sécurité : step-up auth proportionné pour actions sensibles, anti-CSRF sur web, device/session binding lorsque pertinent, rate limiting, idempotence, anti-replay, RBAC/ABAC Admin, maker-checker pour changements globaux critiques, chiffrement, secretless remote config, least privilege, tenant isolation et aucun secret monétique dans les payloads de configuration.
+
+Tests obligatoires complémentaires : Card Studio draft/publish/retire ; safe zones physiques ; versioning design ; personnalisation Free ; couleur/finitions Premium ; Admin déplace une option Premium → Free et propagation rapide ; achat unitaire ; quota ; points ; promotion expirée ; downgrade plan ; capability OFF malgré entitlement ; entitlement absent malgré capability ON ; changement pricing avec snapshot historique ; Admin ON→OFF ; kill switch ; app ancienne ; cache stale ; offline/reconnect ; freeze carte ; paiement juste après freeze ; autre appareil tente paiement ; API directe ; Jini tente action ; provider freeze pending/failure ; unfreeze ; double tap/idempotence ; race authorization/freeze ; transaction déjà autorisée avant freeze ; retrait consentement ; session revoke ; audit/events ; mesure SLO de propagation.
+
+Critère final : aucune fonctionnalité commercialisable ne doit exiger une règle tarifaire hardcodée ; aucune désactivation Admin ou utilisateur ne doit dépendre d’un simple rafraîchissement UI pour être réellement enforceable ; aucune personnalisation ne doit contourner contraintes d’émission, droits, modération, pricing, entitlement, audit ou snapshot historique.
