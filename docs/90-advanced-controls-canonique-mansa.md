@@ -246,3 +246,93 @@ Un changement de plan distingue clairement droits futurs, droits déjà consomm�
 Ajouter aux tests : publication atomique d’un bundle capability+entitlement+prix ; rollback de bundle ; kill switch pendant propagation ; décision serveur avec reasonCode ; entitlement concurrent sur dernier quota ; provider change externe après freeze ; unfreeze refusé par blocage fraude ; deux appareils modifient le même contrôle ; stale state version rejetée ; proof fabricant expiré ; purge CDN d’un asset retiré ; divergence preview/fichier fabricant ; downgrade avec quota consommé ; abonnement past-due/grace ; promotion et plan se chevauchent ; suppression future d’une option sans casser les commandes historiques.
 
 Définition de réussite : les clients peuvent être simples et dynamiques, mais les décisions sensibles restent autoritatives côté serveur ; les publications Admin sont cohérentes et atomiques ; les contrôles utilisateur ne peuvent pas affaiblir des restrictions supérieures ; les états provider sont réconciliés ; chaque commande de carte et chaque droit commercial restent reproductibles à partir de versions/snapshots immuables.
+
+## 29. MANSA Experience / Help / Action Engine — portée transverse
+L’aide contextuelle, l’explication produit et la résolution sont un moteur partagé, et non une suite de FAQ codées écran par écran. Il s’applique à Client, Commerce/Pro, Agent, TPE/POS, MANSA Control, Developer Portal, Hub/Annuaire, Jini/Jini Voice et futures surfaces. Les canons `48.3` Web Search/Help/Knowledge, `55` Support, `61` Jini, `68` Knowledge/Documentation, `74` Client, `112` Capability Control, Cards, Payments et Incident/SRE restent sources spécialisées ; ce chapitre définit leur contrat transversal commun.
+
+Une surface peut exposer `?`, `Aide`, `Un problème ?`, un statut cliquable ou un affordance équivalent. Le moteur reçoit uniquement le contexte autorisé : `surface`, `route`, `productKey`, `resourceType/resourceId`, `transactionId?`, `cardId?`, `country`, `language`, `audience`, `plan`, `capabilitySnapshot`, `entitlementSnapshot`, `appVersion`, `deviceClass` et incident public pertinent. Aucune donnée sensible non nécessaire n’est injectée dans le CMS, l’analytics ou les deep links.
+
+## 30. Help-to-Action et Universal Action Registry
+Une expérience d’aide peut composer des blocs `Hero`, `Text`, `Steps`, `FAQ`, `Timeline`, `Warning`, `Video/Animation`, `Tutorial`, `PrimaryAction`, `SecondaryAction`, `Link`, `Jini`, `Support`, `Attachment`, `Feedback`. Le contenu explique ; les actions réelles restent des commandes backend prédéfinies.
+
+`ActionDefinition` est enregistrée et versionnée dans un Universal Action Registry : `key`, `schemaVersion`, paramètres autorisés, handler, capability requise, entitlement éventuel, auth/step-up, risk/legal/compliance/provider gates, idempotence, audit policy, surfaces/pays/produits supportés, timeout et fallback. Exemples : `CARD_FREEZE`, `CARD_UNFREEZE`, `CARD_REPLACE`, `CARD_SHOW_DETAILS`, `CARD_SHOW_PIN`, `CARD_SETTINGS`, `CARD_LIMITS`, `CARD_ADD_TO_WALLET`, `OPEN_TRANSACTION`, `OPEN_DISPUTE`, `OPEN_JINI`, `OPEN_SUPPORT`.
+
+Le CMS ne peut jamais injecter une commande arbitraire, du code, une URL ouverte ou une opération financière non enregistrée. Les URL/deep links utilisent une allowlist de routes et paramètres typés, anti-open-redirect et aucune donnée secrète. Une action sensible est réévaluée côté serveur au clic ; son affichage n’est jamais une autorisation.
+
+## 31. Context, Eligibility, Reason et Next Best Action
+`Context Engine` adapte article, ordre et CTA à l’état réel : carte gelée → dégeler ; carte virtuelle → aucune livraison physique ; paiement refusé → raison et résolution pertinente ; fonction indisponible → aucune promesse trompeuse.
+
+`Eligibility Engine` vérifie avant affichage puis impérativement avant exécution : capability, legal/risk/provider gate, état ressource, plan/entitlement, quota, âge/KYC/KYB, pays, device/surface et concurrence. Une ancienne app ou un cache stale ne peut jamais contourner ces décisions.
+
+`Reason Engine` transforme les codes internes/partenaires en `reasonCode` stables, localisables et sûrs, avec `sourceSystem`, `mappingVersion`, `supportCorrelationId`, fallback générique et analytics des codes inconnus. Il ne révèle pas les seuils antifraude, règles sanctions ou détails permettant un contournement.
+
+`Next Best Action` classe uniquement des actions réellement éligibles et sûres. Une résolution proactive peut proposer `Dégeler`, `Changer de moyen`, `Réessayer`, `Contester`, `Geler et signaler` selon contexte, mais aucune action financière/sécurité irréversible n’est exécutée sans confirmation/consentement requis.
+
+## 32. Hero Media, tutoriels et simulations
+Le Hero explicatif accepte image, illustration, vidéo courte, Lottie/Rive ou format approuvé, avec variantes clair/sombre, device/ratio/langue, alt text, sous-titres/transcription, `prefers-reduced-motion`, poster/fallback statique, limites de poids/bitrate, CDN/cache/version. Une Hero lourde ne doit jamais bloquer une urgence, un freeze ou une opération financière principale.
+
+Le moteur de `Guided Tutorial/Coach Marks` peut surligner une cible, guider étape par étape, naviguer puis reprendre. Les cibles utilisent des identifiants UI stables/versionnés et déclarent `minAppVersion/maxAppVersion`; incompatibilité → fallback vers guide texte/visuel, jamais écran cassé.
+
+`Voir comment ça marche` peut ouvrir une simulation isolée utilisant données synthétiques, bannière DEMO claire et zéro écriture dans ledger/production. Les captures/animations ne doivent pas présenter comme disponible une fonction désactivée ou réglementairement non ouverte.
+
+## 33. Statuts cliquables, timelines et transaction-context help
+Les statuts `PENDING`, `PROCESSING`, `FAILED`, `REFUNDED`, `DISPUTED` ou équivalents peuvent ouvrir une explication issue de l’état autoritatif. Les timelines utilisent les événements métier réels et distinguent autorisation, capture, envoi, réception, settlement, refund ou dispute selon le produit. Aucune ETA n’est inventée : elle n’est montrée que si une source fiable/contractuelle existe, avec source/version.
+
+Depuis une transaction, `Un problème ?` préremplit les données déjà connues et autorisées : transaction ID, montant, date, merchant/bénéficiaire, canal, statut et provider refs masquées. Parcours prévus selon produit : opération non reconnue, ATM débité sans cash, double débit, remboursement manquant, virement non reçu, paiement refusé, erreur merchant/bénéficiaire. L’utilisateur ne ressaisit pas inutilement des informations déjà fiables.
+
+## 34. Jini contextuel, support et Emergency Action Center
+`Demander à Jini` transmet un `SupportContextEnvelope` minimisé et versionné. Jini lit les sources autoritatives, utilise les mêmes ActionDefinitions/Eligibility checks et ne fabrique jamais statut, tarif, disponibilité ou résultat provider. Une action sensible reste sous AI Action Firewall et politiques d’auth/confirmation existantes.
+
+Escalade : `self-service → Jini → humain → SupportCase`. Le handoff conserve résumé, contexte, diagnostics, articles/actions déjà essayés, pièces jointes autorisées et correlation IDs afin d’éviter de recommencer. `SupportCase` conserve priorité/SLA, owner, timeline `REPORTED → TRIAGED → IN_PROGRESS → WAITING_USER/PARTNER → RESOLVED/CLOSED`, communications, reopen policy, closure reason et satisfaction.
+
+Emergency Action Center prioritaire : téléphone perdu, carte perdue/volée, compte potentiellement compromis, opérations non reconnues. Il fournit des chemins natifs de secours vers révocation sessions/devices, freeze/opposition appropriée, recovery credentials et fraude/support selon politiques. Ces chemins critiques ne dépendent jamais de la disponibilité du CMS et ne sont jamais éditables en commande arbitraire par un rôle contenu.
+
+## 35. Experience & Help Manager dans MANSA Control
+MANSA Control fournit un authoring no-code contrôlé : blocs, icône, média, ordre drag/drop, langues, pays, audiences, produits, plans, segments, surfaces, app versions, dates, campagnes, capability/entitlement dependencies, variants et actions allowlistées. Preview obligatoire par iOS/Android/Web/Pro/TPE, langue/pays/plan/appVersion et scénarios de contexte simulés.
+
+Lifecycle : `DRAFT → REVIEW → APPROVED → SCHEDULED → PUBLISHED → RETIRED/ARCHIVED`. Toute version est immuable après publication ; rollback = nouvelle version prospective. Maker-checker obligatoire selon criticité légale/sécurité/pricing. Chaque objet a owner, criticité, reviewers, `lastVerifiedAt`, `nextReviewAt`, dépendances et reason de changement.
+
+Validation prépublication bloque : action supprimée/dépréciée, deep link invalide, traduction obligatoire absente, media sans fallback/alt, capability incohérente, contenu légal non approuvé, article orphelin, date expirée ou condition impossible. Une capability/action OFF masque ou dégrade automatiquement le contenu/CTA lié.
+
+## 36. Incidents, recherche, continuité et offline
+Incident Manager publie des communications ciblées par produit/partenaire/pays/région/version/segment/surface avec statuts `INVESTIGATING`, `IDENTIFIED`, `MONITORING`, `RESOLVED`, message public approuvé et alternatives sûres. Il peut être alimenté par signaux SRE mais une communication sensible garde validation humaine. Aucun détail d’architecture/vulnérabilité non nécessaire n’est exposé.
+
+Visual Status Center montre uniquement les services/incidents pertinents à l’utilisateur. Smart Search supporte synonymes, fautes et langage naturel FR/BM/autres locales, tout en minimisant requêtes sensibles. Les recherches sans résultat sont agrégées pour `Content Gap` sans devenir un journal de données privées.
+
+Les parcours d’aide et dossiers peuvent être repris cross-device après authentification via état serveur expirant ; les deep links ne portent aucun secret. Un historique d’assistance est conservé selon politique de rétention et finalité, avec suppression/anonymisation lorsque requise.
+
+Offline : seuls guides non sensibles explicitement marqués `offlineEligible` sont mis en cache avec version/TTL. Une action distante/sensible ne doit jamais être affichée comme réussie hors ligne ; à la reconnexion, état et eligibility sont réévalués.
+
+## 37. MANSA Pay et cartes dans Experience Engine
+MANSA Pay est explicitement couvert : Hero/animation, fonctionnement, sécurité, moyen de paiement/default funding source selon architecture, paiements récents, refunds, declined payment, MansaPoints/rewards si activés, conditions et aide/action contextuelle. Il reste branché sur payment orchestration/checkout/ledger existants et ne crée aucun second ledger.
+
+Chaque écran carte expose une aide contextuelle adaptée au type/statut : freeze/unfreeze, replace, card not working, foreign/currency use, details/PIN, online/contactless/international/ATM controls, lost/stolen, declined/unrecognized payment, Wallet si réellement supporté, virtual/physical/ephemeral, delivery/tracking, dispute/support. `SHOW_PIN/DETAILS` impose le step-up requis ; `ADD_TO_WALLET` n’est affiché que si programme/provider/country/device réellement compatibles.
+
+La même architecture s’applique aux virements, QR, TPE, factures, abonnements, tontines, cagnottes, investissements, crypto, crédit, assurance, Open Banking, API/Developer, Jini, agents, commerces et services publics. L’UX peut utiliser autre chose qu’un `?`, mais le contrat Context/Eligibility/Action/Audit reste identique.
+
+## 38. Accessibilité, sécurité, privacy et resilience du content plane
+Accessibilité obligatoire : lecteur d’écran, taille dynamique, contraste, navigation clavier web, zones tactiles, sous-titres/transcriptions, réduction animations, ordre de focus, langage clair et équivalent sans audio/animation.
+
+Security/privacy : RBAC/ABAC, purpose limitation, schema validation, HTML/Markdown sanitization, CSP web, anti-XSS, malware scan attachments/uploads, signed asset URLs si privées, rate limits, redaction logs, anti-open-redirect, safe deep links, tenant isolation, aucune donnée carte sensible dans CMS/analytics et aucun secret dans remote config.
+
+Le `content plane` est séparé du `transaction/control plane`. Une panne CMS/Experience n’empêche ni paiement principal, ni freeze, ni emergency path. Prévoir cache/fallback local sûr, circuit breaker, timeouts courts, media fallback et native emergency actions. Le contenu peut se dégrader ; les sources autoritatives et contrôles métier ne se dégradent jamais vers allow-by-default.
+
+## 39. Analytics, expérimentation et gouvernance
+Événements minimisés : `experience.viewed`, `help.opened`, `help.search`, `help.zero_result`, `help.feedback`, `action.presented`, `action.requested`, `action.completed/failed`, `tutorial.started/completed`, `jini.escalated`, `support.case.created`, `incident.viewed`. Ne pas y placer PAN, PIN, CVV, secrets, contenu libre sensible ou payload provider brut.
+
+Dashboard Control : self-service resolution, helpfulness, CTA conversion, abandon, temps résolution, escalation rate, top reason codes, recherches sans résultat, erreurs d’action, broken bindings, stale content, translation gaps, médias lents et impact par version/pays/surface.
+
+A/B testing uniquement sur UX/contenu non critique, cohortes stables et consent/privacy policy applicables. Ne jamais expérimenter de façon trompeuse sur prix effectifs, obligations légales, sécurité, fraude ou avertissements essentiels. Staged rollout : interne → petite cohorte → progression → généralisation avec kill switch et rollback.
+
+Command Palette Admin peut rechercher article, action, capability, entitlement, pricing, incident, traduction, produit et écran, mais les résultats/actions restent filtrés par RBAC/ABAC/purpose. QR d’assistance TPE/device encode seulement un identifiant public/opaque sûr ; toute donnée privée/action requiert auth.
+
+## 40. Modèles, API, événements, observabilité et acceptance
+Modèles conceptuels à intégrer/reutiliser : `ExperienceContent`, `ContentVersion`, `ContentBlock`, `MediaAsset`, `ActionDefinition`, `ActionBinding`, `ContextRule`, `EligibilityRule`, `ReasonMapping`, `Tutorial`, `Incident`, `SupportCase`, `Feedback`, `Experiment`, `Rollout`, `Localization`. Réutiliser les modèles existants lorsque présents plutôt que dupliquer des tables/domaines.
+
+API de lecture optimisée : résolution par contexte avec ETag/version et cache contrôlé ; API Control séparée pour authoring/review/publish. Les actions réelles appellent leurs services métier existants. Événements supplémentaires : `experience.content.published/retired`, `experience.action.binding.changed`, `experience.reason.mapping.changed`, `experience.incident.published/resolved`, `experience.tutorial.published`, avec correlation/causation/schemaVersion.
+
+Observabilité : traces `help → action → backend/provider → support case`, latence content fetch/action, ratio actions affichées mais refusées, mappings reason inconnus, stale/broken content, failed media, incident targeting et Jini escalation. Alertes si hausse brutale d’un reasonCode, binding cassé, publication problématique ou divergence entre CTA et eligibility.
+
+Tests minimum : carte gelée/dégelée et CTA adapté ; freeze provider pending/failure ; PIN step-up ; action non éligible masquée puis refusée serveur si appelée directement ; reason mapping paiement refusé ; deep link sûr ; Hero fallback/reduced motion ; tutoriel incompatible ; FR/BM fallback ; pays/plan/appVersion targeting ; capability OFF masque contenu ; incident ciblé ; timeline réelle ; dispute préremplie ; Jini contextuel et handoff humain ; attachment malware/size checks ; feedback/search typo ; offline guide ; emergency path avec CMS down ; staged rollout/rollback ; legal approval ; broken binding bloqué avant publish ; XSS/open redirect ; cross-tenant isolation ; analytics sans données sensibles ; app stale ; performance media ; outage content plane sans impact sur paiement/freeze.
+
+Définition de réussite : l’aide MANSA n’est jamais une FAQ décorative. Elle explique l’état réel, propose seulement les actions réellement permises, réutilise les moteurs métier autoritatifs, reste administrable sans recoder les contenus, résiste aux versions/caches anciens, continue en mode dégradé sûr et fournit une traçabilité complète de l’explication jusqu’à la résolution.
