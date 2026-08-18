@@ -1,3 +1,6 @@
 # 45 — Application TPE Mansa (SoftPOS & Terminaux Android)
 
-Spécification complète validée telle que fournie dans la conversation, couvrant l'activation des terminaux, les paiements (cartes, Wallet Mansa, QR, NFC, Mobile Money), paiements mixtes, remboursements, préautorisations, reçus, sécurité, administration, diagnostics, mises à jour, API, modèles, tests, règles métier et critères d'acceptation.
+> Fichier de compatibilité historique. La spécification canonique unique est désormais :
+> `docs/06-applications/45-application-tpe-mansa-softpos-et-terminaux-android.md`.
+
+Ne pas maintenir une seconde spécification fonctionnelle dans ce fichier. Toute évolution TPE/SoftPOS, y compris Brand Experience, Legal & Compliance, Privacy, Pricing, Settlement, sécurité, offline, API et tests, doit être intégrée dans le document canonique ci-dessus afin d’éviter les divergences et doublons.
