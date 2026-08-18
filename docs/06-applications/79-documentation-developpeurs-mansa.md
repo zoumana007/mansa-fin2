@@ -725,3 +725,138 @@ La Documentation Développeurs est validée lorsque :
 - les statuts API sont visibles ;
 - les rôles et permissions sont appliqués ;
 - les audits sont immuables.
+
+---
+
+# 51. Conditions API, contrats développeur et identité juridique
+
+Le Developer Portal doit intégrer le `MANSA Legal & Compliance Center` comme source de vérité juridique. Les documents applicables à une organisation développeur ou partenaire peuvent inclure :
+
+- conditions d'utilisation du Developer Portal ;
+- API Agreement / Developer Terms ;
+- Data Processing Agreement lorsque pertinent ;
+- conditions MANSA Pay/Checkout ;
+- conditions webhooks et sécurité ;
+- conditions Sandbox ;
+- conditions tarifaires et commissions ;
+- conditions de settlement/payout lorsque l'intégration le prévoit ;
+- avenants partenaires, pays ou produits ;
+- clauses de disponibilité/SLA et support ;
+- restrictions de marque, propriété intellectuelle et usage des SDK/assets.
+
+Chaque document doit identifier juridiquement les parties, le rôle réel de MANSA, les partenaires réglementés impliqués et les territoires couverts. La documentation ne doit jamais laisser croire que MANSA est banque, émetteur, assureur, prêteur, dépositaire ou autre statut si ce n'est pas exact.
+
+---
+
+# 52. Acceptance Gate avant Production
+
+Le passage Sandbox/Test vers Production ne repose pas uniquement sur la réussite technique. Le portail doit vérifier, selon produit, pays, partenaire et niveau de risque :
+
+- organisation/KYB et autorité du signataire ;
+- contrat et version applicables acceptés/signés ;
+- pricing et commissions validés ;
+- partner readiness ;
+- Legal/Compliance/Privacy/Security readiness ;
+- disclosures et notices privacy nécessaires ;
+- rétention et responsabilités data définies ;
+- processus de réclamation/support applicable ;
+- scopes API approuvés ;
+- tests de sécurité et d'intégration requis.
+
+Le `Legal Readiness Gate` et les contrôles non-waivable doivent bloquer `PRODUCTION_ACTIVE` lorsqu'ils ne sont pas satisfaits. Une simple activation Admin ne contourne pas ces hard gates.
+
+---
+
+# 53. Preuve d'acceptation et pouvoir du signataire B2B
+
+Toute acceptation contractuelle importante doit produire une preuve immuable contenant au minimum : organisation, signataire, rôle, document, version, hash, langue, pays/juridiction, date/heure, méthode, application/environnement et références probatoires nécessaires.
+
+Le portail doit supporter `Authority Verification` et `Delegation of Authority`. Une personne disposant d'un accès technique au Developer Portal n'est pas automatiquement autorisée à engager juridiquement l'entreprise. Les changements sensibles peuvent imposer maker-checker ou signature par un représentant habilité.
+
+Les secrets API, clés et signatures techniques ne doivent jamais être confondus avec la preuve juridique d'acceptation d'un contrat.
+
+---
+
+# 54. Privacy, données et consentements développeur
+
+Le Developer Portal doit fournir des notices privacy adaptées aux données réellement traitées : compte développeur, KYB, logs API, sécurité, support, facturation, analytics du portail et communications.
+
+Les consentements marketing facultatifs restent séparés des acceptations contractuelles obligatoires. Le refus d'une communication marketing ne bloque pas un accès API nécessairement autorisé par contrat. Les préférences e-mail/push/SMS/WhatsApp suivent le Privacy Preferences Center et les règles de juridiction applicables.
+
+Les intégrateurs doivent disposer d'une documentation claire sur minimisation, responsabilités controller/processor à valider par contrat, données interdites dans logs, secrets, rétention, droits des personnes, transferts et obligations de sécurité. Aucun exemple ne doit encourager l'envoi de PAN complet, CVV, PIN, secret ou données non nécessaires.
+
+---
+
+# 55. Tarification, contrat, settlement et cohérence
+
+La tarification publiée dans le portail est issue du Pricing & Commission Engine et reste reliée au contrat actif. Toute grille négociée doit être versionnée par organisation/application/pays/produit/date d'effet.
+
+Avant publication d'un changement commercial sensible, exécuter :
+
+- `Contract-to-Pricing Consistency Check` ;
+- `Contract-to-Settlement Consistency` lorsque le partenaire reçoit des settlements/payouts ;
+- vérification de la PricingVersion, des taxes/retenues configurées et du territoire ;
+- validation des disclosures tarifaires présentés au développeur.
+
+La facturation/usage historique conserve le snapshot exact du tarif et de la règle appliqués. Un avenant futur ne réécrit jamais les transactions ni factures passées.
+
+---
+
+# 56. Legal Center et accès permanent aux accords
+
+Le Developer Portal doit contenir une section permanente `Contrats & documents légaux` ou équivalent avec :
+
+- documents actifs ;
+- versions précédemment acceptées accessibles selon politique ;
+- date et statut d'acceptation ;
+- API Agreements ;
+- DPA/Privacy ;
+- pricing contractuel ;
+- avenants ;
+- SLA/support ;
+- mandats/autorisations éventuels ;
+- signataires et pouvoirs ;
+- téléchargement des documents.
+
+Les informations importantes restent aussi contextuelles près de l'action : prix, limites, scope, partenaire, disponibilité pays, conditions ou disclosure ne doivent pas être cachés uniquement dans cette section.
+
+---
+
+# 57. Changelog juridique et dépréciation API
+
+Lorsqu'une évolution API entraîne un changement contractuel, privacy, pricing, sécurité ou responsabilité :
+
+1. publier le changelog technique ;
+2. publier un résumé juridique/commercial clair ;
+3. indiquer date d'effet ;
+4. fournir Legal Diff lorsque pertinent ;
+5. notifier les organisations impactées ;
+6. exiger réacceptation si juridiquement nécessaire ;
+7. respecter période de grâce/dépréciation lorsque permise ;
+8. conserver l'ancienne preuve/version.
+
+Une dépréciation d'endpoint ne doit pas supprimer l'accès aux documents, factures, reçus ou obligations contractuelles historiques.
+
+---
+
+# 58. Tests juridiques du Developer Portal
+
+Ajouter aux critères d'acceptation :
+
+- création organisation avec signataire non autorisé ;
+- Sandbox accessible mais Production bloquée par Legal Readiness ;
+- API Agreement non accepté ;
+- contrat expiré ;
+- nouveau pricing non couvert par contrat ;
+- settlement incompatible avec avenant ;
+- refus marketing sans perte d'accès technique autorisé ;
+- nouvelle version de conditions nécessitant réacceptation ;
+- preuve d'acceptation exportable et immuable ;
+- traduction non validée ;
+- DPA/notice privacy applicable selon contexte ;
+- tentative d'activer un scope ou produit non disponible dans le pays ;
+- ancienne version API pendant période de dépréciation ;
+- produit/partenaire arrêté avec obligations historiques toujours accessibles ;
+- audit complet des publications, acceptations, signatures et changements de pricing.
+
+La plateforme développeurs n'est pas prête pour la Production si elle peut délivrer un accès réglementé sans contrat, readiness, partenaire ou conditions applicables valides.
