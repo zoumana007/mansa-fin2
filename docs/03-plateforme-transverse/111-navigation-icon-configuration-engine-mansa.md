@@ -1,12 +1,14 @@
 # Navigation & Icon Configuration Engine — MANSA
 
-## 1. Statut et objectif
+## 1. Statut, objectif et source de vérité
 
-Ce document est la source de vérité transverse pour la configurabilité des noms, labels, traductions, icônes et structures de navigation dans l’écosystème MANSA. Il complète le Design System, l’internationalisation, MANSA Control, les applications Client/Pro/Services, POS/TPE et les mécanismes de remote configuration existants sans remplacer leurs responsabilités propres.
+Ce document est la source de vérité transverse pour la configurabilité des noms, labels, traductions, icônes et structures de navigation dans l’écosystème MANSA. Il complète le Design System, l’internationalisation, MANSA Control, les applications Client/Pro/Services/Agent, POS/TPE, Hub/Annuaire, portails web et mécanismes de remote configuration existants sans remplacer leurs responsabilités propres.
 
-Objectif : permettre à MANSA Control de faire évoluer de manière sûre et auditée les éléments métier/navigation sans nouvelle publication applicative lorsque la capacité technique de la version cliente le permet, tout en préservant les identifiants techniques, la sécurité, l’accessibilité, la conformité, les analytics, les routes et les contrats API.
+Objectif : permettre à MANSA Control de faire évoluer de manière sûre, versionnée et auditée les éléments métier/navigation sans nouvelle publication applicative lorsque la version cliente sait déjà interpréter la configuration correspondante.
 
-Principe fondamental : **le nom visible et l’icône sont de la présentation ; l’identité métier interne ne change jamais**.
+Principe fondamental : **le nom visible, l’icône, l’ordre et la visibilité sont de la présentation ; l’identité métier interne ne change jamais**.
+
+Le moteur n’est jamais l’autorité métier pour le ledger, les droits financiers, l’éligibilité produit, le KYC/KYB, la conformité, les limites, le pricing ou les capabilities réglementaires : il ne fait que refléter des capacités réellement autorisées par les services métier.
 
 ---
 
@@ -21,10 +23,11 @@ Le moteur couvre au minimum :
 - MANSA Agent ;
 - POS / TPE / SoftPOS ;
 - Hub / Annuaire lorsque pertinent ;
-- portails développeurs, partenaires et surfaces web authentifiées ;
-- toute future surface qui consomme une navigation/configuration distante MANSA.
+- portails Développeurs et Partenaires ;
+- surfaces web authentifiées ;
+- toute future surface consommant la configuration distante MANSA.
 
-Chaque surface garde ses contraintes propres. Un élément peut être autorisé sur mobile Client mais interdit sur POS, ou visible sur Pro uniquement pour certains plans/pays.
+Chaque surface conserve ses contraintes propres. Un item peut être autorisé sur Client mais interdit sur POS, ou visible sur Pro uniquement pour certains plans, pays, rôles ou entitlements.
 
 ---
 
@@ -32,59 +35,26 @@ Chaque surface garde ses contraintes propres. Un élément peut être autorisé 
 
 ### 3.1 Icônes métier/navigation configurables
 
-Peuvent être configurées depuis MANSA Control, uniquement via un catalogue approuvé :
+Peuvent être configurées depuis MANSA Control, uniquement via un catalogue approuvé : Envoyer, Recevoir, Cartes, Coffres/Épargne/Objectifs, Investir, Assurance, Crédit, Tontine, Cagnotte, Voyage, Récompenses, Services, Agents, Commerce, Factures, Stock, Paiements, Transferts et autres modules métier validés.
 
-- Envoyer ;
-- Recevoir ;
-- Cartes ;
-- Coffres / Épargne / Objectifs ;
-- Investir ;
-- Assurance ;
-- Crédit ;
-- Tontine ;
-- Cagnotte ;
-- Voyage ;
-- Récompenses ;
-- Services ;
-- Agents ;
-- Commerce ;
-- Factures ;
-- Stock ;
-- Paiements ;
-- Transferts ;
-- autres modules métier validés.
+### 3.2 Icônes système/UX contrôlées par le Design System
 
-### 3.2 Icônes système/UX non arbitrairement configurables
+Ne sont pas arbitrairement remplaçables depuis l’Admin : retour, fermer, recherche, paramètres système, menu système, succès/erreur/avertissement standards, chargement, contrôles d’accessibilité, indicateurs de sécurité, confirmations critiques, icônes réglementaires ou réseau imposées.
 
-Restent sous contrôle du Design System et ne peuvent pas être remplacées librement depuis l’Admin :
-
-- retour ;
-- fermer ;
-- recherche ;
-- paramètres de base ;
-- menu système ;
-- succès/erreur/avertissement standards ;
-- chargement ;
-- contrôles d’accessibilité ;
-- indicateurs de sécurité ;
-- confirmations critiques ;
-- icônes réglementaires ou réseau imposées.
-
-Cette séparation évite une dérive visuelle, des ambiguïtés de sécurité, des dark patterns et des régressions d’accessibilité.
+Cette séparation évite les ambiguïtés de sécurité, les dark patterns, les régressions d’accessibilité et la dérive visuelle.
 
 ---
 
 ## 4. Modèle canonique `NavigationItem`
 
-Chaque élément configurable possède un identifiant technique stable. Exemple conceptuel :
-
 ```ts
 type NavigationItem = {
-  id: string;
-  key: string;
-  semanticAction?: string;
+  id: string;                  // UUID interne immuable
+  key: string;                 // ex: client.cards — immuable
+  semanticAction?: string;     // ex: OPEN_CARDS
   surface: Surface;
   section: string;
+  parentId?: string;           // hiérarchie / sous-navigation
   route: string;
   deepLink?: string;
   displayName: LocalizedText;
@@ -108,6 +78,7 @@ type NavigationItem = {
   capabilityFlags?: string[];
   appVersionMin?: string;
   appVersionMax?: string;
+  requiredClientCapabilities?: string[];
   accessibility: {
     ariaLabel?: LocalizedText;
     hint?: LocalizedText;
@@ -128,18 +99,15 @@ type NavigationItem = {
 
 ### 4.1 Champs immuables
 
-Les champs suivants ne doivent jamais être modifiés lors d’un simple renommage/rebranding :
+Un simple renommage/rebranding ne change jamais : `id`, `key`, contrats API, permissions, identifiants analytics, références ledger, identifiants de capability ni sémantique de routing interne.
 
-- `id` ;
-- `key` ;
-- contrats API ;
-- permissions ;
-- identifiants analytics ;
-- références ledger ;
-- identifiants de capability ;
-- logique de routing interne.
+Exemple : `client.savings` peut s’afficher comme « Coffres », « Épargne » ou « Objectifs » selon langue/pays/campagne, mais son identité technique reste `client.savings`.
 
-Exemple : `client.savings` peut être affiché comme « Coffres », « Épargne » ou « Objectifs » selon langue/pays/campagne, mais l’identifiant métier reste `client.savings`.
+### 4.2 Hiérarchie et structure
+
+`parentId`, `section` et `order` permettent navigation racine, sous-navigation et regroupement. Le serveur refuse : cycle parent/enfant, parent absent, profondeur supérieure à la capacité de la surface, doublon d’ordre interdit par politique ou enfant visible sous parent indisponible sans règle explicite de reparenting/fallback.
+
+Une modification de structure ne doit jamais modifier silencieusement la route métier ; elle déplace seulement la présentation d’un item déjà supporté.
 
 ---
 
@@ -147,37 +115,21 @@ Exemple : `client.savings` peut être affiché comme « Coffres », « Épargne 
 
 Le moteur est multi-langues et multi-pays.
 
-### 5.1 Fallback recommandé
-
-Ordre de résolution :
+Ordre de fallback recommandé :
 
 1. langue + pays ;
 2. langue globale ;
 3. langue par défaut du pays ;
 4. français global MANSA ;
-5. `fallback.labelKey` local embarqué.
+5. `fallback.labelKey` embarqué.
 
-### 5.2 Contraintes UX
+Contraintes : limites de caractères par surface, preview sur tailles réelles, warning/refus pour débordement, prise en charge RTL future, lecteurs d’écran, formats typographiques locaux et interdiction de traductions qui masquent la nature réelle d’une action sensible.
 
-- limites de caractères par surface ;
-- validation automatique du débordement ;
-- preview sur tailles d’écran réelles ;
-- refus ou warning pour labels trop longs ;
-- prise en charge RTL future si nécessaire ;
-- accessibilité et lecteurs d’écran ;
-- aucune traduction ne doit masquer la nature réelle d’une action sensible.
-
-### 5.3 Analytics
-
-Les analytics utilisent `item.key`/`id`, jamais le texte visible. Ainsi, un renommage n’interrompt ni les funnels ni les séries temporelles.
+Les analytics utilisent `id`/`key`, jamais le texte visible, afin qu’un renommage ne casse pas funnels ni séries temporelles.
 
 ---
 
-## 6. Icon Registry
-
-MANSA maintient un catalogue versionné d’icônes autorisées.
-
-### 6.1 Modèle conceptuel
+## 6. `Icon Registry`
 
 ```ts
 type IconAsset = {
@@ -209,140 +161,69 @@ type IconAsset = {
 };
 ```
 
-### 6.2 Upload et sécurité
+Sont interdits : emojis comme icône métier officielle, URL distante arbitraire, SVG avec script/iframe/référence externe/payload actif, asset hors limites de poids/dimensions, asset sans licence/provenance ou non approuvé.
 
-Sont interdits :
+Pipeline upload : validation MIME/signature → sanitation SVG → suppression contenu actif/références externes → contrôle dimensions/poids → rendu sandbox → contraste/accessibilité → scan sécurité → droits/licence → REVIEW si nécessaire → publication versionnée.
 
-- emoji comme icône métier officielle ;
-- URL distante arbitraire ;
-- SVG avec script, iframe, external references ou payload actif ;
-- fichier dépassant les limites de poids/dimensions ;
-- asset sans licence/provenance ;
-- contenu non approuvé ou dangereux.
-
-Pipeline upload :
-
-1. validation MIME/signature ;
-2. sanitation SVG ;
-3. suppression scripts/références externes ;
-4. contrôle dimensions/poids ;
-5. rendu sandbox ;
-6. contrôle contraste ;
-7. scan sécurité ;
-8. vérification droits/licence ;
-9. REVIEW si asset nouveau ;
-10. publication dans le registry versionné.
+La dépréciation doit conserver alias et fallback pour anciennes configs ; un asset retiré pour raison juridique/sécurité peut être neutralisé d’urgence avec fallback approuvé.
 
 ---
 
-## 7. MANSA Control — Navigation & Icon Configuration Manager
+## 7. MANSA Control — `Navigation & Icon Configuration Manager`
 
-Le portail Admin expose un espace dédié avec :
+L’Admin permet de gérer : `displayName`, `shortName`, description, traductions, icônes normal/selected/disabled, ordre, section, parent, visibilité, pays, segment, plan/entitlement, type utilisateur, campagne, dates d’effet, feature/capability flags, compatibilité version client, light/dark, preview, historique et rollback.
 
-- recherche par surface/section/item ;
-- édition `displayName`, `shortName`, description ;
-- traductions ;
-- choix icône normale/sélectionnée ;
-- ordre ;
-- section ;
-- visibilité ;
-- pays ;
-- segment ;
-- plan/entitlement ;
-- type utilisateur ;
-- campagne ;
-- dates d’effet ;
-- feature/capability flags ;
-- compatibilité version app ;
-- preview ;
-- historique ;
-- rollback.
+### 7.1 Workflow
 
-### 7.1 Workflow de publication
+`DRAFT -> REVIEW -> APPROVED -> PUBLISHED -> RETIRED`
 
-États : `DRAFT -> REVIEW -> APPROVED -> PUBLISHED -> RETIRED`.
-
-Pour changement sensible ou massif : maker-checker obligatoire.
-
-Exemples sensibles :
-
-- modification de navigation financière principale ;
-- renommage d’un produit réglementé ;
-- masquage/affichage massif par pays ;
-- changement d’icône pouvant modifier la perception d’une action ;
-- modification de plus d’un seuil configurable d’items dans une publication.
+Maker-checker obligatoire selon politique pour : navigation financière principale, renommage produit réglementé, masquage/affichage massif par pays, changement d’icône pouvant altérer la compréhension, déplacement structurel important, modification massive ou changement lié à Legal/Compliance.
 
 ### 7.2 Preview obligatoire
 
-Avant publication, preview au minimum :
+Prévisualisation au minimum : iOS, Android, tablette, web, POS/TPE si ciblé, light/dark, langue/pays choisis, largeur compacte et version cliente représentative.
 
-- iOS ;
-- Android ;
-- tablette ;
-- web ;
-- POS/TPE si ciblé ;
-- light/dark ;
-- langue/pays choisis ;
-- ancien appareil/largeur compacte lorsque pertinent.
+Le preview doit afficher aussi : item non éligible, item masqué, fallback label/icon, parent absent, ancienne version app, mode offline et conflit capability.
+
+### 7.3 Publication planifiée et concurrence
+
+Chaque draft conserve `baseRevision`. Une publication basée sur une version dépassée échoue en `409 CONFIG_REVISION_CONFLICT`. La publication planifiée enregistre auteur, approbateur, date d’effet, portée, diff, justification et hash.
+
+Rollback = nouvelle version prospective basée sur une version antérieure ; jamais suppression ou réécriture de l’historique.
 
 ---
 
 ## 8. Remote Configuration et cache
 
-### 8.1 Principe
-
-La configuration distante est signée/versionnée et consommée par les clients uniquement si :
-
-- schéma supporté ;
-- signature valide ;
-- version compatible ;
-- checksum valide ;
-- contraintes de ciblage valides ;
-- routes/icônes reconnues.
-
-### 8.2 Stratégie de cache
+Une configuration distante est appliquée seulement si : schéma supporté, signature valide, checksum valide, version compatible, ciblage valide, routes connues, icônes autorisées et capabilities supportées.
 
 Chaque client garde :
 
-1. config publiée courante valide ;
-2. dernière config connue saine (`lastKnownGood`) ;
-3. fallback embarqué dans l’application.
+1. config distante courante valide ;
+2. `lastKnownGood` ;
+3. fallback embarqué.
 
 Résolution : `remote valid -> lastKnownGood -> bundled fallback`.
 
-L’expiration du cache ne doit jamais rendre l’app inutilisable.
+Le cache utilise version/ETag, TTL contrôlé, invalidation push si supportée, refresh au démarrage/foreground avec throttling et jitter. Une expiration de cache ne doit jamais rendre l’app inutilisable.
 
-### 8.3 Invalidation
+Une config corrompue est rejetée atomiquement : aucune application partielle.
 
-- ETag/version ;
-- TTL contrôlé ;
-- invalidation push lorsque supportée ;
-- refresh au démarrage et reprise foreground avec throttling ;
-- jitter pour éviter thundering herd ;
-- rollback serveur immédiatement propagé autant que possible.
+### 8.1 Compatibilité anciennes versions
+
+Le serveur ne distribue jamais un item nécessitant une capability absente du client. `appVersionMin`, `appVersionMax` et `requiredClientCapabilities` permettent le filtrage. Les routes non supportées restent invisibles ; les icônes non supportées utilisent un fallback approuvé.
+
+### 8.2 Kill switch et rollback rapide
+
+MANSA Control peut désactiver immédiatement une version/configuration défectueuse ou un asset compromis. Le kill switch n’autorise pas l’Admin à activer un produit métier indisponible ; il ne fait que retirer ou revenir à une présentation sûre.
 
 ---
 
 ## 9. Validation serveur avant publication
 
-Le serveur doit refuser une config si :
+Refus obligatoire si : `id/key` dupliqué, parent invalide/cycle, route inconnue, deep-link invalide, conflit de route, icône non publiée/non autorisée, plage de dates incohérente, pays/segment/plan inconnu, capability impossible, label/fallback requis manquant, version client incompatible, révision obsolète, identifiant immuable modifié, permission Admin insuffisante, asset expiré juridiquement ou structure non supportée par la surface.
 
-- `id/key` dupliqué ;
-- route inconnue ;
-- deep-link invalide ;
-- conflit de route ;
-- icône non publiée/non autorisée sur la surface ;
-- plage de dates incohérente ;
-- pays/segment/plan invalide ;
-- capability impossible ;
-- label requis manquant ;
-- fallback manquant ;
-- version client ciblée incompatible ;
-- publication concurrente basée sur une révision obsolète ;
-- tentative de modifier un identifiant technique immuable ;
-- permission Admin insuffisante.
-
-Optimistic locking : chaque draft/publication transporte `baseRevision` et échoue en `409 CONFIG_REVISION_CONFLICT` si la source a changé.
+Les deep-links et routes sont choisis dans un registre/allowlist de destinations supportées ; aucune URL arbitraire ne doit pouvoir transformer le moteur en mécanisme d’open redirect.
 
 ---
 
@@ -358,32 +239,20 @@ POST   /v1/admin/navigation/drafts/:id/submit-review
 POST   /v1/admin/navigation/drafts/:id/approve
 POST   /v1/admin/navigation/drafts/:id/publish
 POST   /v1/admin/navigation/versions/:version/rollback
+POST   /v1/admin/navigation/versions/:version/disable
 GET    /v1/admin/icons
 POST   /v1/admin/icons/upload
 POST   /v1/admin/icons/:id/approve
 POST   /v1/admin/navigation/preview
 ```
 
-Les endpoints clients ne retournent que la configuration validée/compatible pour le contexte demandé ou une structure signée permettant un filtrage local sûr selon l’architecture retenue.
+Les endpoints clients retournent uniquement une configuration déjà filtrée/validée pour le contexte ou une structure signée permettant un filtrage local sûr.
 
 ---
 
 ## 11. Événements
 
-Événements recommandés :
-
-- `navigation.config.draft.created` ;
-- `navigation.config.review.requested` ;
-- `navigation.config.approved` ;
-- `navigation.config.published` ;
-- `navigation.config.rollback.requested` ;
-- `navigation.config.rolled_back` ;
-- `navigation.config.client.applied` ;
-- `navigation.config.client.fallback_used` ;
-- `navigation.config.invalid_detected` ;
-- `icon.asset.uploaded` ;
-- `icon.asset.approved` ;
-- `icon.asset.deprecated`.
+Événements minimum : `navigation.config.draft.created`, `navigation.config.review.requested`, `navigation.config.approved`, `navigation.config.published`, `navigation.config.rollback.requested`, `navigation.config.rolled_back`, `navigation.config.disabled`, `navigation.config.client.applied`, `navigation.config.client.fallback_used`, `navigation.config.invalid_detected`, `icon.asset.uploaded`, `icon.asset.approved`, `icon.asset.deprecated`, `icon.asset.blocked`.
 
 Chaque événement conserve `configVersion`, `surface`, `actorId`, `timestamp`, `correlationId` et contexte pertinent.
 
@@ -391,170 +260,95 @@ Chaque événement conserve `configVersion`, `surface`, `actorId`, `timestamp`, 
 
 ## 12. RBAC / ABAC
 
-Permissions minimales :
+Permissions minimales : `navigation.read`, `navigation.edit`, `navigation.review`, `navigation.approve`, `navigation.publish`, `navigation.rollback`, `navigation.disable`, `icon.read`, `icon.upload`, `icon.approve`, `icon.deprecate`.
 
-- `navigation.read` ;
-- `navigation.edit` ;
-- `navigation.review` ;
-- `navigation.approve` ;
-- `navigation.publish` ;
-- `navigation.rollback` ;
-- `icon.read` ;
-- `icon.upload` ;
-- `icon.approve` ;
-- `icon.deprecate`.
-
-ABAC peut limiter par pays, marque, surface, entité légale, rôle ou environnement.
-
-Principe de séparation des tâches : l’auteur d’un changement sensible ne doit pas être son unique approbateur lorsque maker-checker est requis.
+ABAC peut limiter par pays, marque, surface, entité légale, environnement et responsabilité métier. L’auteur d’un changement sensible ne doit pas être son unique approbateur lorsque maker-checker est requis.
 
 ---
 
 ## 13. Conformité et garde-fous produit
 
-La configurabilité ne doit jamais servir à :
+La configurabilité ne doit jamais servir à : masquer des frais ; camoufler une action sensible ; rendre trompeuse une action de paiement/retrait/crédit/investissement ; présenter un produit réglementé comme disponible là où il ne l’est pas ; contourner entitlement, permission, KYC/KYB, Legal/Compliance ; modifier la sémantique ledger ; transformer une promotion en information réglementaire ; masquer le vrai fournisseur d’un service réglementé.
 
-- masquer des frais ;
-- camoufler une action sensible ;
-- rendre trompeuse une action de paiement/retrait/crédit/investissement ;
-- présenter un produit réglementé comme disponible là où il ne l’est pas ;
-- contourner un entitlement, une permission ou une obligation KYC/KYB ;
-- modifier la sémantique comptable/ledger ;
-- faire passer une promotion pour une information réglementaire.
-
-Les labels réglementaires critiques peuvent être verrouillés ou nécessiter Compliance/Legal approval.
+Les labels réglementaires critiques peuvent être verrouillés ou exiger Legal/Compliance approval.
 
 ---
 
-## 14. Offline, faible réseau et anciennes versions
+## 14. Offline, faible réseau et POS/TPE
 
-### Offline
+Offline : `lastKnownGood`, puis fallback embarqué. Aucune nouvelle route distante ne devient exécutable sans support local.
 
-L’application utilise `lastKnownGood`, puis fallback embarqué. Les routes non présentes dans la version locale restent invisibles.
-
-### Ancienne version d’app
-
-Chaque config peut déclarer `appVersionMin/appVersionMax` ou capabilities requises. Un client ancien ne reçoit jamais un item qu’il ne sait pas rendre/exécuter.
-
-### Icône non supportée
-
-Le client utilise `fallback.iconId` approuvé et émet un événement de fallback.
-
-### Config corrompue
-
-La config est rejetée atomiquement : pas d’application partielle. Retour à `lastKnownGood`.
+Sur POS/TPE et appareils faibles : taille maximale de config/assets, cache borné, décodage limité, absence d’animations lourdes et fallback statique. La récupération de config ne doit pas bloquer l’encaissement.
 
 ---
 
 ## 15. Analytics et observabilité
 
-Chaque impression/clic conserve au minimum :
+Chaque impression/clic conserve au minimum : `navigationItemId`, `navigationItemKey`, `configVersion`, `surface`, `locale`, `country`, segment/plan si privacy-safe, variante et fallback utilisé.
 
-- `navigationItemId` ;
-- `navigationItemKey` ;
-- `configVersion` ;
-- `surface` ;
-- `locale` ;
-- `country` ;
-- `segment/plan` si privacy-safe ;
-- variante ;
-- fallback utilisé ou non.
-
-Métriques :
-
-- config fetch success/error ;
-- config apply success/error ;
-- fallback rate ;
-- invalid config rate ;
-- stale cache age ;
-- rendu échoué ;
-- icon asset failure ;
-- CTR/adoption par item ;
-- adoption avant/après changement ;
-- rollback count/time-to-recovery.
+Métriques : fetch/apply success-error, fallback rate, invalid config rate, stale cache age, rendu échoué, icon asset failure, CTR/adoption, adoption avant/après changement, rollback count/time-to-recovery, clients incompatibles, versions encore actives et échecs de deep-link.
 
 Les dashboards doivent permettre de corréler toute variation à la version exacte de configuration.
 
 ---
 
-## 16. Audit et versioning
+## 16. Audit, versioning et preuves
 
-Chaque publication crée un snapshot immuable incluant :
+Chaque publication crée un snapshot immuable avec : version, auteur, approbateurs, diff, raison, ticket/campagne si disponible, date de publication, date d’effet, portée, hash, statut, résultat validations, version de schéma et assets référencés.
 
-- version ;
-- auteur ;
-- approbateur(s) ;
-- diff ;
-- raison ;
-- ticket/campagne associé si disponible ;
-- date publication ;
-- date effet ;
-- portée ;
-- hash de config ;
-- statut ;
-- résultat des validations.
-
-Rollback = nouvelle version prospective basée sur une version antérieure, jamais suppression/réécriture de l’historique.
+Le journal d’audit permet de reconstruire quelle navigation exacte était servie à une surface donnée pour une date/version déterminée.
 
 ---
 
-## 17. Tests obligatoires
+## 17. Matrice de consommation par surface
 
-Couverture minimale :
+| Surface | Configurable | Contraintes supplémentaires |
+|---|---|---|
+| Client | labels, icônes métier, ordre, sections, visibilité | ne jamais casser les six espaces/navigation primaire validée sans changement produit explicite ; compatibilité app obligatoire |
+| Pro/Commerce | labels, modules, raccourcis, sections | RBAC organisation, plan, métier, site |
+| Services | catégories, services, campagnes | disponibilité réelle pays/partenaire/capability |
+| Agent | actions métier et services disponibles | droits agent, float/capabilities et conformité |
+| POS/TPE | raccourcis et modules métier autorisés | performance, faible ressource, aucune gêne encaissement |
+| MANSA Control | modules/menus selon rôle | RBAC/ABAC strict ; pas de masquage d’alertes critiques par simple config |
+| Developer/Partner | sections, docs/outils disponibles | entitlement/scopes/contrat |
 
-1. changement de nom sans changement d’ID ;
-2. changement d’icône ;
-3. selected/unselected icon ;
-4. changement de langue ;
-5. traduction manquante et fallback ;
-6. label trop long ;
-7. ordre ;
-8. masquage/affichage ;
-9. ciblage pays ;
-10. ciblage segment ;
-11. ciblage plan/entitlement ;
-12. scheduling début/fin ;
-13. rollback ;
-14. config corrompue ;
-15. absence réseau ;
-16. cache obsolète ;
-17. ancienne version app ;
-18. icône non supportée ;
-19. asset SVG malveillant ;
-20. conflit de routes ;
-21. deep-link invalide ;
-22. droits insuffisants ;
-23. maker-checker ;
-24. publication concurrente ;
-25. analytics après renommage ;
-26. préservation IDs techniques ;
-27. reduced-motion/accessibilité si l’icône/élément comporte une animation ;
-28. dark/light ;
-29. POS/TPE faible ressource ;
-30. rollback suite à hausse erreurs rendu.
+Cette matrice évite qu’une même configuration soit supposée identique sur toutes les surfaces.
 
 ---
 
-## 18. Critères d’acceptation
+## 18. Tests obligatoires
+
+Couvrir au minimum : changement de nom sans changement d’ID ; changement icône normal/selected/disabled ; langue/pays ; fallback traduction ; label trop long ; ordre ; parent/enfant ; cycle hiérarchique ; masquage/affichage ; ciblage pays/segment/plan/entitlement ; scheduling ; rollback ; kill switch ; config corrompue ; absence réseau ; cache obsolète ; ancienne version app ; capability client absente ; icône non supportée ; SVG malveillant ; asset expiré ; conflit de routes ; deep-link invalide/open redirect ; droits insuffisants ; maker-checker ; publication concurrente ; analytics après renommage ; préservation IDs ; dark/light ; accessibilité ; POS/TPE faible ressource ; retour automatique à `lastKnownGood` après hausse d’erreurs.
+
+---
+
+## 19. Critères d’acceptation
 
 Le moteur est acceptable lorsque :
 
-- un Admin autorisé peut renommer et changer l’icône d’un item métier sans release mobile pour les versions compatibles ;
+- un Admin autorisé peut renommer/changer l’icône d’un item métier sans release mobile sur versions compatibles ;
+- les six dimensions de ciblage et la hiérarchie restent déterministes ;
 - aucune modification visuelle ne change l’identité technique ;
 - toutes les configs sont versionnées, auditables et rollbackables ;
-- les clients survivent à une panne de remote config ;
-- aucune icône arbitraire dangereuse n’est distribuée ;
+- les clients survivent à une panne remote config ;
+- aucune icône/route arbitraire dangereuse n’est distribuée ;
 - l’internationalisation fonctionne avec fallback ;
-- les anciennes versions d’app ne reçoivent pas de config incompatible ;
-- le système distingue clairement icônes métier et système ;
-- les analytics restent cohérents après renommage ;
-- les règles de pays/plan/entitlement ne peuvent pas être contournées ;
-- les changements sensibles suivent maker-checker ;
+- anciennes versions et appareils faibles reçoivent uniquement ce qu’ils savent rendre ;
+- icônes métier et système restent séparées ;
+- analytics restent cohérents après renommage ;
+- pays/plan/entitlement/capability ne peuvent pas être contournés ;
+- maker-checker s’applique aux changements sensibles ;
 - une config invalide n’est jamais appliquée partiellement ;
-- la même version de configuration peut être identifiée dans logs, analytics et audit.
+- logs, analytics et audit identifient la version exacte servie.
 
 ---
 
-## 19. Règle de gouvernance transverse
+## 20. Intégration avec les documents canoniques
 
-Le `Navigation & Icon Configuration Engine` est un moteur de présentation et de distribution de configuration. Il ne devient jamais une autorité métier pour les droits financiers, le ledger, le KYC/KYB, la conformité, les limites, l’éligibilité ou le statut réglementaire d’un produit. Ces décisions restent dans leurs services métier respectifs ; la navigation ne fait que refléter une capacité réellement autorisée.
+- Le **Design System** définit les icônes système, règles visuelles, contraste, tailles et états ; ce moteur ne peut pas les contourner.
+- Le document **Internationalisation & localisation** définit les locales, fallback linguistique, formats et politique de traduction ; ce moteur consomme ces règles.
+- **MANSA Control** fournit workflow, RBAC/ABAC, maker-checker, scheduling, preview, audit et rollback.
+- Les **applications** déclarent leurs routes et `clientCapabilities` supportées ; la remote config ne peut pas créer une fonctionnalité absente du binaire.
+- Le **Capability/Feature Registry** reste l’autorité de disponibilité produit ; la navigation ne peut qu’en refléter l’état.
+
+Toute évolution future doit compléter cette source de vérité plutôt que recréer un moteur concurrent.
