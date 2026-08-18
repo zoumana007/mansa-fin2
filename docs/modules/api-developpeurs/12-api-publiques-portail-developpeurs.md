@@ -646,3 +646,205 @@ Le module est accepté lorsque :
 Toute API dépendant d’une banque, d’un opérateur Mobile Money, d’un acquéreur carte, d’un assureur, d’un courtier, d’un acteur crypto, d’un fournisseur de factures, d’un opérateur télécom ou d’une administration reste derrière un adaptateur interne.
 
 La documentation publique MANSA ne doit annoncer comme disponible que ce qui est réellement activé dans l’environnement et le pays concernés. Un exemple ou une interface technique ne vaut jamais contrat commercial ni autorisation réglementaire.
+
+## 30. Paiements marchands — architecture d’offre canonique
+
+MANSA expose trois niveaux d’intégration marchande partageant les mêmes primitives backend, le même ledger, le même moteur de capabilities, le même moteur de pricing, le même moteur fraude/risque, les mêmes webhooks, le même settlement et la même reconciliation :
+
+1. `Payment Links` pour les utilisateurs non techniques ou les intégrations minimales ;
+2. `MANSA Checkout` hébergé pour la majorité des sites web, apps, ERP et marketplaces ;
+3. `Payments API/SDK` pour les intégrations avancées et les expériences personnalisées.
+
+Aucun de ces produits ne doit créer un silo financier distinct. Ils ne sont que trois surfaces différentes devant les mêmes services transactionnels canoniques.
+
+## 31. Parcours Developer Portal complet
+
+Parcours canonique :
+
+`Créer organisation développeur -> créer Application -> choisir Sandbox -> obtenir credentials de test -> demander/obtenir scopes -> intégrer et tester -> demander Production -> revue KYB/contrat/sécurité si requise -> approbation -> credentials Production distincts -> monitoring/facturation/support`.
+
+Le portail doit fournir au minimum : `Overview`, `Applications`, `Credentials/API Keys`, `OAuth`, `Webhooks`, `API Logs`, `Usage`, `Sandbox`, `Documentation`, `Team`, `Billing/Pricing`, `Support`, limites, quotas, statut Production et capabilities actives.
+
+Les credentials Sandbox, Recette et Production sont strictement séparés. Un secret permanent ne doit jamais être embarqué dans un frontend web, une app mobile ou un dépôt public. Les credentials supportent rotation, révocation, expiration, `lastUsedAt`, scopes, restrictions IP/origine lorsque configurées et audit. Les actions sensibles du portail peuvent exiger un step-up d’authentification.
+
+Pour les intégrations serveur-à-serveur, `OAuth2/OIDC Client Credentials` est privilégié lorsqu’il convient au produit ; les API keys restent autorisées uniquement pour les cas explicitement prévus ; mTLS peut être imposé selon sensibilité ou contrat.
+
+## 32. Catégories d’API
+
+- `Public API` : documentation publiable, accès toujours authentifié et limité par scopes/capabilities.
+- `Partner API` : banques, Mobile Money, administrations, fintechs, assureurs, gros marchands et partenaires sous contrat ; exigences sécurité et gouvernance renforcées possibles.
+- `Internal API` : réservée aux services MANSA ; jamais exposée comme produit externe.
+
+La classification d’une route est une propriété de gouvernance et doit être contrôlable dans l’API Gateway.
+
+## 33. MANSA Checkout hébergé
+
+Flux canonique :
+
+`marchand crée CheckoutSession -> MANSA calcule les méthodes réellement disponibles -> client choisit -> paiement traité -> retour navigateur/app -> webhook serveur -> marchand valide la commande à partir d’un état fiable`.
+
+Le `successUrl` ou retour navigateur n’est jamais la seule preuve du paiement. La commande marchande doit s’appuyer sur le statut API et/ou un webhook signé.
+
+Une `CheckoutSession` contient notamment : `id`, `merchantId`, `applicationId`, `amountMinor`, `currency`, `merchantReference`, `customerContext` minimal, `successUrl`, `cancelUrl`, `expiresAt`, `status`, `availablePaymentMethods[]`, `pricingSnapshotId`, `capabilitySnapshotId`, `riskDecisionId`, `createdAt`.
+
+Exigences : validation stricte des URLs de retour et anti-open-redirect, idempotency key, expiration, polling raisonné, reprise après faible réseau, affichage explicite des statuts pending/failed/expired, et aucune fuite de secret marchand vers le navigateur.
+
+## 34. Payment Methods & Capability Engine
+
+Checkout et Payments API ne montrent que les rails réellement autorisés pour le contexte : pays, devise, marchand, application, environnement, contrat, partenaire prêt, niveau de risque, device/channel, plan et feature/capability flags.
+
+Exemples de méthodes possibles uniquement si activées : `MANSA_PAY`, `CARD`, `MOBILE_MONEY`, `QR`, autre rail contracté.
+
+Le `MANSA Capability & Feature Control Center` est la source centrale de vérité. Masquer un bouton dans l’UI ne suffit jamais : une requête directe à l’API doit être rejetée si la capability correspondante est désactivée.
+
+## 35. Developer & API Management dans MANSA Control
+
+MANSA Control doit fournir une vue `Developer & API Management` / `API Products` permettant de piloter par organisation/application/marchand :
+
+- produits API ;
+- méthodes de paiement ;
+- scopes ;
+- environnements ;
+- pays/devises ;
+- partenaires ;
+- limites transactionnelles ;
+- quotas/rate limits ;
+- webhooks ;
+- refunds ;
+- settlement ;
+- plans ;
+- pricing/commissions ;
+- dates d’effet.
+
+Les changements sensibles sont versionnés, audités, peuvent exiger maker-checker, supportent preview/simulation et scheduling lorsque applicable.
+
+## 36. Payments API canonique
+
+Endpoints conceptuels :
+
+- `GET /v1/payment-methods` : moyens réellement disponibles dans le contexte de l’application/marchand ;
+- `POST /v1/payments` : créer une intention/opération de paiement ;
+- `GET /v1/payments/{paymentId}` : lire statut et détails autorisés ;
+- `POST /v1/payments/{paymentId}/cancel` : annuler lorsque l’état et le rail le permettent ;
+- `POST /v1/payments/{paymentId}/capture` : uniquement si le produit utilise auth/capture ;
+- `POST /v1/payments/{paymentId}/refunds` : remboursement total ou partiel ;
+- `GET /v1/payments` : historique filtré et paginé.
+
+Toute mutation financière exige idempotence. Les réponses contiennent un `requestId`, `correlationId`, statut métier, `reasonCode` lorsque nécessaire et références opaques. Les rails externes restent derrière des adaptateurs ; aucun endpoint public ne hardcode directement un opérateur particulier.
+
+## 37. Webhooks paiements renforcés
+
+Événements marchands minimums lorsque le produit correspondant existe :
+
+- `payment.pending` ;
+- `payment.succeeded` ;
+- `payment.failed` ;
+- `payment.refunded` ;
+- `payment.partially_refunded` ;
+- `payment.reversed` ;
+- `checkout.completed` ;
+- `settlement.created` / `settlement.completed` / `settlement.failed` lorsque ces données sont exposées au marchand.
+
+Chaque événement possède `eventId`, type, timestamp, environnement, version et payload minimal. Signature forte, timestamp, fenêtre anti-replay, retries exponentiels, DLQ, logs de livraison et redelivery manuel contrôlé sont obligatoires. Le portail Sandbox permet un test de webhook. Un endpoint durablement défaillant peut être automatiquement suspendu selon politique documentée.
+
+Les événements sont `at least once` et peuvent arriver dupliqués ou, selon les dépendances, hors ordre ; le consommateur doit être idempotent et se fier à l’état métier courant.
+
+## 38. Payment Links
+
+Créables depuis MANSA Pro, Developer Portal ou un back-office autorisé. Paramètres : montant fixe ou variable selon produit, devise, description, référence marchande, expiration, nombre maximal d’utilisations, informations client minimales, branding autorisé, QR associé et état actif/révoqué/expiré.
+
+Le domaine de paiement doit être clairement officiel et protégé contre l’usurpation/phishing. Chaque lien peut être révoqué. Les analytics ne doivent pas exposer de données personnelles non nécessaires.
+
+## 39. Sandbox paiements
+
+La Sandbox simule sans argent réel : `success`, `failure`, `pending`, `timeout`, `refund`, remboursement partiel, webhook dupliqué, webhook retardé, partenaire indisponible, fraude/risk denial et chargeback simulé si le produit carte le nécessite.
+
+Elle possède des credentials et données distincts de Production, un marquage visuel explicite et un reset contrôlé. L’utilisation de credentials Sandbox contre Production ou inversement doit échouer sans ambiguïté.
+
+## 40. Accès Production
+
+La demande Production collecte au minimum identité organisation/marchand, cas d’usage, pays, domaine/app, volumes estimés, méthodes de paiement demandées, scopes, contact technique et sécurité. Selon produit et juridiction : KYB, compliance review, contrat, security review, acceptation des conditions API et grille tarifaire peuvent être requis.
+
+États : `PRODUCTION_DRAFT`, `PENDING_REVIEW`, `CHANGES_REQUIRED`, `APPROVED`, `REJECTED`, `SUSPENDED`. Un refus ou hold possède un `reasonCode` et un processus support. L’approbation n’active que les capabilities explicitement autorisées.
+
+## 41. Pricing, commissions et coût du rail
+
+La tarification marchande réutilise exclusivement le `Pricing & Commission Engine` central. Aucun pourcentage par défaut n’est hardcodé dans Checkout, Payment Links, SDK ou API.
+
+Le moteur supporte : forfait gratuit, abonnement API, prix par appel, prix par transaction, pourcentage, fixe + pourcentage, minimum/maximum, prix négocié, paliers de volume, partenaire, pays, devise, méthode de paiement, produit, plan, campagne et dates d’effet.
+
+Chaque transaction conserve un snapshot immuable comprenant au minimum la règle appliquée, frais facturés au client/marchand selon produit, coût partenaire/rail connu lorsque disponible, taxes/composantes réglementaires applicables et part MANSA. Un changement ultérieur de grille ne réécrit jamais l’historique.
+
+## 42. Ledger, payable marchand, settlement et reconciliation
+
+Un `payment.succeeded` ne signifie pas forcément que les fonds sont déjà définitivement settled chez le marchand. Le pipeline doit distinguer : paiement accepté/successful, écritures ledger, montant payable marchand, frais, remboursements/reversals, settlement batch, état du payout/settlement et reconciliation partenaire/bancaire.
+
+Le Developer Portal ou MANSA Pro montre, lorsque le rôle l’autorise : transactions, brut, frais, remboursements, net dû, settlement batches, dates et statuts. Les vues sont cohérentes avec le ledger et le module canonique de reconciliation.
+
+## 43. SDK et documentation
+
+Les SDK officiels, lorsqu’ils existent, sont générés ou alignés sur OpenAPI, versionnés sémantiquement, testés et accompagnés d’un changelog et d’une politique de dépréciation. Aucune décision de sécurité critique ne repose uniquement sur le SDK client.
+
+Guides obligatoires : `Quickstart`, `Authentication`, `Accept a payment`, `Hosted Checkout`, `Payment Links`, `Webhooks`, `Refunds`, `Errors`, `Idempotency`, `Going live`, `Sandbox`, `API versions`, `Rate limits`, `Security` et guidance de réduction du périmètre PCI sans prétendre constituer un avis de conformité définitif. Les exemples utilisent uniquement des données fictives.
+
+## 44. Sécurité et confidentialité paiements
+
+En complément du socle existant :
+
+- anti-IDOR/BOLA/BFLA sur chaque ressource ;
+- tenant isolation stricte ;
+- contrôle serveur des scopes et capabilities ;
+- tokenisation/provider abstraction pour les cartes ;
+- aucun PAN/CVV/PIN/secret dans les logs ou payloads non nécessaires ;
+- secret rotation ;
+- WAF, rate limiting, quota, anti-abus ;
+- webhook signature + replay protection ;
+- input validation et secure headers ;
+- audit immuable ;
+- anomaly detection et playbooks incident ;
+- rétention configurable et logs masqués ;
+- consentement lorsque requis.
+
+Le support peut diagnostiquer une application, ses capabilities, logs techniques et webhooks sans récupérer le secret complet du partenaire.
+
+## 45. Observabilité développeur et interne
+
+Pour chaque application : endpoint, méthode, status code, latence, request/correlation IDs, environnement, quota usage, erreurs normalisées, état des webhooks et consommation. En interne : partner/provider health, fraud/risk denials, coût/usage, settlement/reconciliation et anomalies.
+
+Les dashboards exposés au partenaire sont filtrés à son tenant et ne contiennent jamais secrets, PAN, tokens complets ni PII non nécessaires.
+
+## 46. Tests d’acceptation marchands supplémentaires
+
+Les tests suivants complètent les tests généraux :
+
+- création d’application Sandbox et rotation credentials ;
+- scope insuffisant ;
+- appel API direct malgré fonctionnalité UI masquée ;
+- idempotency duplicate avec même payload ;
+- rejet d’une même clé avec payload différent ;
+- checkout success/failure/pending/expired ;
+- retour navigateur reçu sans webhook ;
+- webhook duplicate/replay/out-of-order ;
+- endpoint webhook indisponible et retry/DLQ ;
+- refund total et partiel ;
+- méthode de paiement désactivée dans Control ;
+- pays/devise non disponible ;
+- partenaire `NOT_READY` ;
+- pricing manquant ;
+- demande Production refusée/hold ;
+- credentials Sandbox utilisés en Production ;
+- ancienne version API en dépréciation ;
+- quota/rate limit ;
+- payment succeeded mais settlement non final ;
+- cross-tenant/IDOR ;
+- absence de secrets dans logs ;
+- faible réseau, timeout, polling et reprise ;
+- failover partenaire uniquement s’il est prévu, compatible, audité et sans risque de double débit.
+
+## 47. Règle finale de disponibilité
+
+Une capacité technique dans le code ou dans un SDK ne constitue jamais une promesse commerciale. MANSA ne présente comme disponible à un marchand ou développeur que ce qui est simultanément autorisé par :
+
+`produit + pays + réglementation + contrat + partenaire + environnement + capability + pricing + risque + statut organisation/application`.
+
+Cette règle est évaluée côté serveur avant toute opération sensible.
