@@ -291,3 +291,42 @@ Ordre recommandé : support général, files et SLA, paiements/transferts, litig
 ## 26. Définition de terminé
 
 Le module est terminé lorsque la documentation, les contrats, modèles de données, workflows, files, SLA, permissions, politiques de sécurité, événements, intégrations, observabilité, administration et tests sont cohérents avec le reste de Mansa, et qu’un nouveau pays, partenaire ou type de dossier peut être ajouté sans réécrire le cœur du support.
+
+## 27. Intégration canonique MANSA Experience / Help / Action Engine
+
+Le support est la couche d’escalade humaine et de gestion de dossier du moteur transversal défini dans `docs/90-advanced-controls-canonique-mansa.md`; il ne crée ni second Help Center, ni second Action Registry, ni moteur d’éligibilité concurrent. Le parcours de référence est `self-service contextuel → Jini si autorisé → humain → SupportCase`, avec possibilité d’entrer directement dans un chemin d’urgence lorsque la sécurité l’exige.
+
+Une ouverture depuis `?`, `Aide`, `Un problème ?`, un statut cliquable, une transaction, une carte ou MANSA Pay transmet un `SupportContextEnvelope` minimisé et versionné. Il peut contenir les identifiants opaques de ressource/transaction/carte, produit, état autoritatif, pays, langue, surface, appVersion, reasonCode, actions déjà essayées, diagnostics et correlation IDs. Il ne transporte jamais PAN complet, CVV, PIN, OTP, secret, payload fournisseur brut ou donnée non nécessaire.
+
+Le support réutilise obligatoirement :
+- l’`Universal Action Registry` pour toute action déclenchable depuis une aide ou par un agent ;
+- l’`Eligibility Engine` et les gates capability/legal/risk/provider/entitlement avant affichage et avant exécution ;
+- le `Reason Engine` pour expliquer les échecs avec des codes stables/localisables sans dévoiler les règles antifraude ;
+- les sources autoritatives transactionnelles pour statut, montant, frais, disponibilité et résultat provider ;
+- le même `correlationId/causationId` de l’aide jusqu’au dossier, puis jusqu’à l’éventuelle commande métier.
+
+L’agent ne doit jamais interpréter un CTA affiché comme une autorisation. Une action est réévaluée au moment de l’exécution et peut devenir `NOT_ELIGIBLE`, `PENDING_PROVIDER`, `FAILED` ou équivalent. L’interface doit refléter le résultat réel plutôt qu’un succès optimiste.
+
+### Continuité et déduplication
+
+Lors d’une escalade, le client ne ressaisit pas ce que MANSA connaît déjà de façon fiable. Le système conserve le diagnostic, l’article consulté, les actions tentées et leurs résultats. Avant création d’un nouveau dossier, une règle de déduplication recherche les cas ouverts compatibles par utilisateur/organisation, transaction/ressource, motif et fenêtre temporelle. La fusion éventuelle reste auditable ; les dossiers juridiquement distincts ne sont pas fusionnés artificiellement. Les incidents massifs peuvent créer une relation parent/enfant ou `IncidentLink` afin d’éviter des milliers d’enquêtes indépendantes tout en conservant chaque droit individuel de réclamation.
+
+### Urgences et indépendance du content plane
+
+Les parcours téléphone perdu, carte perdue/volée, compte compromis et opérations non reconnues disposent de routes natives prioritaires indépendantes du CMS/Experience. Une panne du contenu, de la recherche ou de Jini ne doit jamais empêcher un freeze/opposition, une révocation de session ou l’ouverture d’un dossier fraude lorsque ces actions sont disponibles. Les actions critiques continuent de passer par leurs services métier autoritatifs et leurs contrôles d’authentification/risque.
+
+### Clients vulnérables, accessibilité et langues
+
+Le support doit pouvoir marquer un besoin d’accessibilité ou d’assistance renforcée sans inférer ni exposer inutilement une donnée sensible. Les parcours critiques conservent une alternative sans animation/audio, un langage simple et une escalade humaine. La langue du dossier et la langue de réponse peuvent être distinctes ; toute traduction automatique d’un contenu critique reste soumise aux règles de validation prévues par le canon i18n/localisation.
+
+## 28. Contrat opérationnel Experience-to-Support
+
+Chaque passage de l’expérience vers le support doit produire une trace exploitable : `experienceContentVersion`, `actionDefinitionVersion?`, `reasonMappingVersion?`, `effectiveConfigVersion`, `supportContextVersion`, `correlationId`, `createdAt` et source/surface. Ces références permettent de reconstruire ce qui a été montré et proposé au moment du problème sans stocker inutilement le contenu complet dans le dossier.
+
+Les pièces jointes entrantes restent en quarantaine jusqu’aux contrôles antivirus/type/taille ; les liens externes et deep links sont allowlistés. Les notes internes ne sont jamais réinjectées automatiquement dans un contenu client ou dans Jini. Les données de support utilisées pour analytics/recherche sont minimisées et séparées des données opérationnelles selon les politiques de rétention.
+
+Les SLA définissent explicitement quand l’horloge démarre, se met en pause et reprend. `PENDING_PARTNER` ne suspend un délai réglementaire que si la règle applicable le permet. Une fermeture automatique pour silence client doit respecter les obligations de traitement et les recours disponibles.
+
+Observabilité complémentaire : `self_service_resolution_rate`, `help_to_case_rate`, `jini_to_human_handoff_rate`, `duplicate_case_rate`, `action_from_support_success_rate`, `unknown_reason_rate`, `cms_degraded_support_entries`, `emergency_path_availability`, `context_handoff_loss_rate`. Une hausse anormale d’un reasonCode, d’un partenaire ou d’un article doit pouvoir ouvrir un signal Incident/Problem Management sans exposer de données personnelles dans les métriques.
+
+Tests supplémentaires obligatoires : escalade depuis carte/transaction/MANSA Pay avec contexte prérempli ; action devenue inéligible entre affichage et clic ; provider pending/failure ; conservation des correlation IDs ; déduplication ; incident massif parent/enfant ; CMS indisponible avec urgence toujours accessible ; Jini indisponible avec transfert humain ; ancienne app/cache stale ; redaction des secrets ; fichier malveillant ; traduction/fallback ; accessibilité ; rétention/suppression ; séparation multi-tenant ; SLA en attente partenaire ; reconstruction de la version d’expérience affichée.
