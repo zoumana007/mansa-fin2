@@ -751,3 +751,49 @@ Tester au minimum :
 Le Web MANSA ne doit pas être une juxtaposition de pages et d’animations. Il doit former un système cohérent où **contenu, disponibilité, aide, recherche, connaissance, Jini, SEO et capacités réelles utilisent les mêmes identifiants et les mêmes versions**.
 
 La qualité attendue est celle d’une grande plateforme : une information trouvable, explicable, actuelle, traçable, localisée, accessible et impossible à confondre avec une capacité non réellement disponible.
+
+---
+
+## 31. Intégration obligatoire au MANSA Experience / Help / Action Engine
+
+Le Help Center Web et Web Jini sont des surfaces du moteur transversal défini dans `docs/90-advanced-controls-canonique-mansa.md` ; ils ne constituent pas un second moteur d’actions. Les contenus Web réutilisent `ExperienceContent/ContentVersion/ContentBlock`, `ActionDefinition/ActionBinding`, `ContextRule`, `EligibilityRule`, `ReasonMapping`, `Localization`, `MediaAsset`, `Incident`, `Feedback` ou leurs modèles canoniques existants.
+
+Règles d’intégration :
+
+- un article peut rester purement informatif ou déclarer des blocs actionnables ; toute action réelle référence une `ActionDefinition` enregistrée dans l’Universal Action Registry ;
+- le Web public non authentifié n’expose que des actions publiques sûres (`OPEN_APP`, `OPEN_PUBLIC_STATUS`, `OPEN_SUPPORT_PUBLIC`, navigation/documentation ou équivalents) ; aucune commande financière privée n’est exécutable sans session authentifiée et décision serveur ;
+- en session authentifiée, `Context Engine` transmet seulement les identifiants et attributs nécessaires ; le navigateur, le CMS et l’analytics ne reçoivent jamais PAN, PIN, CVV, secret, token provider ou payload financier brut ;
+- un CTA n’est affiché que si la décision de présentation est compatible avec capability/pays/version ; au clic, `Eligibility Engine` réévalue toujours l’état autoritatif, y compris entitlement, quota, risk/legal/provider gates et état de ressource ;
+- les raisons affichées viennent du `Reason Engine` versionné et localisé. Aucun texte éditorial ne doit inventer la cause d’un refus ou révéler un seuil antifraude ;
+- `HelpArticle` peut être une projection/indexation publique de `ExperienceContent`, mais publication, rollback, lifecycle, ownership et audit conservent une source canonique unique ;
+- Hero, vidéo, Lottie/Rive et tutoriels suivent les règles de poids, fallback statique, accessibilité, reduced motion, version d’app et dépendances de capacité du moteur transversal ;
+- les statuts et timelines cliquables utilisent les événements/états métier réels. Une ETA n’est affichée que si une source autoritative ou contractuelle la fournit ;
+- un parcours `Un problème ?` lancé depuis une transaction authentifiée produit un `SupportContextEnvelope` minimisé afin de préremplir le dossier sans exposer ces données dans l’URL ;
+- Web Jini utilise exactement le même registre d’actions et les mêmes contrôles d’éligibilité que les autres surfaces. Le modèle peut proposer une action, jamais fabriquer son résultat ;
+- les incidents publics ciblés proviennent de l’Incident Manager canonique. Le Help Center ne maintient pas un registre d’incidents parallèle ;
+- les chemins d’urgence (compte compromis, carte perdue/volée, session à révoquer) doivent rester accessibles via une route native/authentifiée de secours même si Search, Jini, Knowledge Graph ou CMS sont indisponibles.
+
+### Contrat de résolution Web
+
+Flux canonique :
+
+```text
+? / Aide / statut / recherche
+-> resolve ExperienceContent(context)
+-> filtrage capability + publication + locale
+-> render content blocks + eligible action hints
+-> clic action
+-> server-side Eligibility recheck + auth/step-up si requis
+-> service métier autoritatif
+-> résultat / ReasonMapping
+-> audit + analytics minimisés
+-> Jini / SupportCase si non résolu
+```
+
+La réponse de résolution doit pouvoir exposer `contentVersion`, `contextVersion`, `capabilityConfigVersion`, `actionBindings[]`, `refreshAfter/etag`, `locale`, `fallbackUsed` et `incidentRefs[]` lorsque pertinent. Les paramètres secrets ou identifiants sensibles ne sont jamais sérialisés dans le HTML statique ou les URLs.
+
+### Tests supplémentaires Web
+
+Ajouter aux tests obligatoires : action binding supprimé avant publication ; CTA visible puis devenu inéligible avant clic ; app/deep link version incompatible ; Hero sans média mais fallback valide ; `prefers-reduced-motion` ; incident ciblé puis résolu ; Help/Jini indisponible avec emergency route toujours fonctionnelle ; transaction help sans données sensibles dans URL/analytics ; ReasonMapping inconnu avec fallback sûr ; session expirée avant action ; tentative open redirect ; action privée depuis page publique refusée ; même contenu rendu FR/BM avec version de traduction traçable.
+
+Critère de réussite : **le Web MANSA peut enrichir et administrer l’expérience sans jamais devenir une autorité financière ou de sécurité parallèle**. Les contenus, raisons, actions et incidents sont composables ; les décisions sensibles restent dans les services métier canoniques et sont réévaluées au moment de l’exécution.
