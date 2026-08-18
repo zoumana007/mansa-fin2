@@ -425,3 +425,104 @@ Ce document doit être lu avec :
 - les documents Capabilities/Entitlements et disponibilité produit pour l'autorité métier réelle.
 
 Aucun de ces documents ne doit réimplémenter un deuxième moteur concurrent : chacun conserve son rôle et référence le moteur transverse approprié.
+
+---
+
+# 28. Intégration obligatoire du MANSA Legal & Compliance Center
+
+Le moteur global de configuration doit consommer le canon juridique situé dans :
+
+`docs/01-gouvernance-securite/33-cadre-juridique-cgu-contrats-consentements-et-documents-legaux-de-mansa.md`
+
+et, lorsqu'il existe comme complément spécialisé, le document Legal-as-Code associé. MANSA Control ne doit pas recréer un second registre juridique : il orchestre les versions, scopes, dates d'effet et workflows issus du même référentiel.
+
+Pour chaque produit, pays, segment, plan, partenaire ou capability, la configuration effective doit pouvoir résoudre au minimum :
+
+- documents obligatoires ;
+- disclosures contextuels ;
+- consentements facultatifs ;
+- base de présentation légale validée ;
+- partenaire/fournisseur juridiquement responsable ;
+- version de conditions applicable ;
+- tarification contractuelle applicable ;
+- règle de réacceptation ;
+- période de grâce lorsque permise ;
+- état de Legal Readiness ;
+- obligations de servicing d'un produit déjà souscrit.
+
+Une configuration produit ne devient jamais `PRODUCTION_READY` uniquement parce qu'un Product Admin a activé un toggle.
+
+---
+
+# 29. Legal Readiness Gate et hard gates de publication
+
+Avant toute transition `DEVELOPMENT -> PRODUCTION`, le moteur doit interroger le `Legal Readiness Gate` et les autres hard gates applicables : Legal, Compliance, Privacy, Security, Partner, Pricing, Terms, Disclosures, Complaints Process, Data Retention, Country Eligibility et contrôles réglementaires spécifiques.
+
+Chaque gate conserve : statut, preuves, version, approbateur, date de revue, expiration éventuelle, périmètre, motif, caractère waivable/non-waivable et audit. Un contrôle `nonWaivable=true` ne peut pas être contourné par Super Admin, Product Admin ou Country Admin via une simple configuration.
+
+Les activations planifiées doivent être réévaluées au moment effectif de publication. Si un contrat expire ou si `legalReady=false` entre l'approbation et la date de lancement, l'activation est automatiquement bloquée ou basculée vers l'état sûr défini par la politique.
+
+---
+
+# 30. Documents, consentements et preuves dans MANSA Control
+
+MANSA Control doit permettre aux rôles autorisés de gérer, sans réécriture rétroactive :
+
+- document/version/langue/pays/produit/partenaire ;
+- cycle `DRAFT / REVIEW / APPROVED / PUBLISHED / RETIRED` ;
+- date d'effet, scheduling et retrait prospectif ;
+- Legal Diff et résumé des changements ;
+- traductions et langue de référence ;
+- Acceptance Gate par parcours ;
+- règles de réacceptation ;
+- consentements et retraits ;
+- preuves d'acceptation immuables ;
+- signataires B2B, Authority Verification et Delegation of Authority ;
+- Legal Hold et politique de rétention ;
+- Contract & Commercial Agreement Manager ;
+- Partner Terms Registry ;
+- Complaints Policy et dossiers de réclamation formelle ;
+- Legal Inbox, obligations, calendrier réglementaire et alertes d'expiration.
+
+Les preuves d'acceptation, signatures et snapshots historiques ne peuvent pas être modifiés par rollback de configuration. Un rollback est toujours prospectif.
+
+---
+
+# 31. Consistency checks contrat, pricing et settlement
+
+Toute publication impactant frais, commissions, partage de revenus, settlement, remboursement, chargeback, réserve, taxes ou périmètre partenaire doit déclencher :
+
+1. `Contract-to-Pricing Consistency Check` ;
+2. `Contract-to-Settlement Consistency` ;
+3. vérification de PricingVersion active et date d'effet ;
+4. validation du partenaire et du territoire ;
+5. contrôle des obligations/disclosures utilisateur ;
+6. blocage ou maker-checker renforcé si divergence.
+
+La transaction historique conserve le snapshot exact de la règle appliquée et les références de contrat/version/pricing. Aucun changement Admin futur ne réécrit l'économie historique d'une transaction.
+
+---
+
+# 32. Tests Legal-as-Code et critères additionnels
+
+Ajouter aux tests de ce moteur :
+
+- inscription avec documents obligatoires différents selon pays/âge/type de compte ;
+- refus d'un consentement marketing facultatif sans blocage du service nécessaire ;
+- activation d'un produit réglementé sans Legal Readiness ;
+- partenaire contractuellement expiré ;
+- pricing ne correspondant pas au contrat ;
+- settlement incompatible avec l'avenant actif ;
+- signataire B2B sans autorité ;
+- publication d'une nouvelle version de conditions avec réacceptation ciblée ;
+- retrait de consentement ;
+- produit arrêté avec servicing existant maintenu ;
+- Legal Hold ;
+- traduction absente ou non validée ;
+- ancienne version d'application ;
+- faible réseau/offline avec last-known-good légalement sûre ;
+- tentative de rollback modifiant une preuve historique ;
+- Terms Simulator et décision Legal-as-Code explicable ;
+- activation planifiée dont le Legal Readiness devient faux avant la date d'effet.
+
+Le moteur n'est pas validé tant qu'une configuration peut publier une capacité réglementée sans satisfaire ses hard gates, ou tant qu'une modification peut altérer rétroactivement une acceptation, une preuve, un contrat ou un snapshot tarifaire historique.
