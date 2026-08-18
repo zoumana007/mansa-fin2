@@ -422,3 +422,78 @@ Invariants : aucune capability sensible OFF ne doit être contournable ; aucun s
 - documents Pricing, Entitlements, Partner, Security, Observability et Apps — règles spécialisées.
 
 Aucun document spécialisé ne doit créer un second moteur de décision concurrent. Les surfaces consomment la décision du Capability Decision Engine et les services backend la font respecter.
+
+---
+
+## 31. Contrat d’implémentation, données et publication atomique
+
+Le Control Center doit être implémenté comme un **control plane unique** et un **data plane d’évaluation distribué**, afin d’éviter qu’une application ou un service recrée sa propre logique de disponibilité. MANSA Control configure et publie ; le Capability Decision Engine évalue ; les services métier appliquent la décision au moment utile.
+
+### 31.1 Modèles de données minimaux
+
+`CapabilityDefinition` doit conserver, directement ou par références normalisées, au minimum : `id`, `key`, `version`, `domain`, `parentCapabilityId`, `ownerProduct`, `ownerTeam`, `criticality`, `flagType`, `surfaces[]`, `dependencies[]`, `fallbackPolicy`, `offlinePolicy`, `requiresBackendEnforcement`, `defaultDecision`, `reviewAt`, `expiresAt`, `status`.
+
+`CapabilityRule` doit porter : `id`, `capabilityId`, `environment`, `countryCodes[]`, `regionCodes[]`, `surface`, `product`, `module`, `partnerIds[]`, `railIds[]`, `planIds[]`, `segmentIds[]`, `roleIds[]`, `organizationIds[]` ou `userIds[]` uniquement lorsque justifié, `minimumAppVersion`, `maximumAppVersion`, `scheduledFrom`, `scheduledUntil`, `rolloutPercent`, `cohortRef`, `visible`, `enabled`, `backendEnabled`, `newOperationsEnabled`, `servicingEnabled`, `maintenance`, `readOnly`, readiness requises, priorité, reason code, justification, owner, version et lifecycle.
+
+`CapabilityDependency` doit préciser : capability source, dépendance cible, type `REQUIRED | SOFT | FALLBACK`, condition, comportement en panne et reason code produit.
+
+`CapabilityConfigVersion` doit porter un snapshot immuable : numéro/version, hash/checksum, environnement, auteur, approbateurs, statut, date de publication, fenêtre d’effet, ticket/référence, parentVersion, rollbackFromVersion éventuel et signature/intégrité si architecture retenue.
+
+`CapabilityEvaluationRecord` ne doit être persisté que lorsque nécessaire pour audit, support, décisions sensibles ou échantillonnage observabilité ; il contient contexte minimisé, décision, reason code, version de config, matched rules, dépendances bloquantes, latence et correlation ID, sans recopier inutilement des données personnelles.
+
+### 31.2 Ordre déterministe d’évaluation
+
+L’évaluation doit suivre un ordre documenté et testable :
+
+1. valider environnement, schéma et version de config ;
+2. appliquer les hard gates sécurité/legal/compliance non-waivable ;
+3. appliquer emergency override/kill switch autorisé ;
+4. résoudre global -> pays/région -> surface -> produit/module/sous-feature -> partenaire/rail -> plan/segment/rôle -> exception organisation/utilisateur justifiée ;
+5. vérifier dépendances et readiness ;
+6. vérifier fenêtre temporelle, rollout/cohorte et compatibilité app ;
+7. calculer séparément visibilité, autorisation backend, nouvelles opérations et servicing ;
+8. produire `decision`, `reasonCode`, `decisionTrace`, `configVersion` et expiration/cache hints.
+
+Une règle plus spécifique ne peut pas contourner un hard deny non-waivable. À priorité égale, un conflit ambigu bloque la publication plutôt que de choisir silencieusement une règle.
+
+### 31.3 Publication atomique et cohérence
+
+Une configuration ne doit jamais être visible partiellement. La publication produit un snapshot immuable validé, puis bascule atomiquement la version active. Les consommateurs lisent une version cohérente identifiée par `configVersion` et checksum. Une mise à jour concurrente utilise optimistic locking/revision ; si la base a changé depuis le preview, l’Admin doit revoir le diff avant publication.
+
+Le rollback publie une **nouvelle version** fondée sur une version saine antérieure ; il ne réécrit jamais l’historique. Toute transaction ou décision sensible doit pouvoir être reliée à la version qui s’appliquait à cet instant.
+
+### 31.4 Contrat standard côté services et surfaces
+
+Chaque backend métier sensible doit utiliser une primitive commune de type `assertCapability()` / `evaluateCapability()` avant création d’une nouvelle opération. Les fronts utilisent `CapabilityGate` uniquement pour l’UX ; ils ne remplacent jamais le contrôle serveur.
+
+Contrat conceptuel :
+
+```text
+evaluate(capabilityKey, context) -> {
+  allowed,
+  visible,
+  mode,
+  reasonCode,
+  configVersion,
+  retryAfter?,
+  userMessageKey?
+}
+```
+
+Les erreurs API externes doivent être déterministes, stables et documentées, par exemple `CAPABILITY_DISABLED`, `COUNTRY_UNAVAILABLE`, `PARTNER_NOT_READY`, `PLAN_NOT_ELIGIBLE`, sans exposer les détails internes du decision trace.
+
+### 31.5 Performance, résilience et SLO
+
+Le Capability Decision Engine ne doit pas devenir un single point of failure sur chaque paiement. Les décisions fréquentes doivent pouvoir être évaluées depuis un cache serveur versionné et sûr, alimenté par publication/événements, avec revalidation adaptée à la criticité. Les SLO de propagation sont plus stricts pour `HIGH/CRITICAL` que pour contenu marketing.
+
+En cas d’indisponibilité du control plane, le data plane utilise la dernière version saine connue tant qu’elle reste valide. En cas de config absente, invalide ou impossible à vérifier, les **nouvelles opérations financières fail-safe**, tandis que le servicing légalement/opérationnellement nécessaire suit une règle explicite de continuité. Un emergency shutdown critique doit disposer d’un canal de propagation prioritaire et observé.
+
+### 31.6 Lifecycle de gouvernance obligatoire
+
+Chaque flag/capability a un owner, un type, une raison, une date de review et, pour les release flags, une expiration. Les dashboards doivent signaler flags orphelins, overrides expirés, règles jamais matchées, clés dépréciées, dépendances cassées et capabilities sans tests ou sans propriétaire.
+
+Aucun `release flag` temporaire ne doit devenir par inertie une règle métier permanente. Les business capabilities, entitlements, legal gates, partner readiness, maintenance, experiments et kill switches gardent des lifecycles distincts.
+
+### 31.7 Critères supplémentaires d’acceptation
+
+Ajouter aux tests transverses : publication atomique ; conflit de version lors d’un publish ; rollback créant une nouvelle version ; hard deny non contournable par règle utilisateur ; decision trace Admin cohérent ; API externe ne révélant pas de détail sensible ; service métier qui oublie le gate détecté par test/contract test ; control plane indisponible avec data plane sain ; dernière config saine expirée ; checksum/signature invalide ; règle orpheline ; release flag expiré ; latence d’évaluation sous charge ; propagation kill switch prioritaire ; corrélation entre transaction et `configVersion` historique.
