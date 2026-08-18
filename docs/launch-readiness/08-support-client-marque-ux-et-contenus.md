@@ -92,3 +92,41 @@ Le domaine n'est READY que si : canaux réellement opérables ; urgences testée
 - [ ] CGU/politiques/tarifs cohérents et juridiquement validés
 - [ ] Communications partenaires exactes
 - [ ] Preuves attachées au registre Launch Readiness
+
+## 16. Readiness du MANSA Experience / Help / Action Engine
+
+Le moteur transversal défini dans `docs/90-advanced-controls-canonique-mansa.md` fait partie du go/no-go produit. Il ne suffit pas que les articles soient rédigés : les contenus contextuels, Hero médias, tutoriels, reason mappings, actions allowlistées, deep links, Jini, support et incidents doivent être cohérents avec les capabilities réellement ouvertes au pays et au segment concernés.
+
+Avant ouverture d’un produit au public, vérifier au minimum :
+- tous les points `?`, `Aide`, `Un problème ?` et statuts cliquables mènent vers un contenu publié ou un fallback sûr ;
+- aucune `ActionBinding` ne référence une action supprimée, une route invalide ou une capability OFF ;
+- chaque action sensible est réévaluée côté serveur par l’Eligibility/Capability Engine et utilise le step-up requis ;
+- les reason codes principaux du produit ont un message client compréhensible, localisé et non révélateur de logique antifraude ;
+- les parcours carte, transaction et MANSA Pay préremplissent uniquement le contexte autorisé et permettent l’escalade vers Jini/humain sans ressaisie inutile ;
+- les Hero/vidéos/animations ont fallback statique, alt text, sous-titres si nécessaire et mode reduced-motion ;
+- les contenus critiques sont validés dans chaque langue annoncée, avec fallback défini et absence de chaîne brute/non traduite ;
+- les chemins téléphone perdu, carte perdue/volée, compte compromis et fraude restent utilisables lorsque CMS, recherche, média ou Jini sont indisponibles ;
+- une ancienne version d’app, un cache stale ou un appareil reconnecté ne peut pas exécuter une action devenue interdite ;
+- la publication/rollback/staged rollout des contenus a été testé sans impact sur le transaction/control plane ;
+- les analytics du Help/Action Engine sont minimisés, sans PAN/PIN/CVV/OTP/secrets ni payload fournisseur brut ;
+- la supervision détecte broken bindings, zero-result search, unknown reason codes, actions présentées mais refusées anormalement et indisponibilité des parcours d’urgence.
+
+## 17. Scénarios terrain obligatoires avant lancement
+
+Le pilote doit exécuter sur appareils réels et réseaux dégradés au moins : paiement refusé avec explication exacte ; carte gelée puis aide proposant `Dégeler` ; action devenue inéligible entre affichage et clic ; contestation préremplie depuis transaction ; ATM débité sans cash si le produit est ouvert ; remboursement en attente ; incident partenaire ciblé ; recherche avec faute et langage simple ; bascule FR/Bambara ; lecteur d’écran/réduction animations ; Jini indisponible avec handoff humain ; CMS indisponible avec Emergency Action Center toujours disponible ; offline guide puis réévaluation serveur à la reconnexion.
+
+Chaque scénario conserve preuve d’exécution, environnement, version d’app/config/contenu, pays, résultat attendu/réel, défauts ouverts et décision de readiness. Un produit n’est pas déclaré READY si un CTA critique peut promettre une action que le backend/provider ne peut pas réellement exécuter, si un message masque un état `PENDING/FAILED`, ou si une urgence dépend d’un composant éditorial non essentiel.
+
+## 18. Checklist Experience/Help/Action complémentaire
+- [ ] Universal Action Registry et handlers critiques testés
+- [ ] Context/Eligibility/Reason Engine validés sur les produits ouverts
+- [ ] Content dependencies et broken-link/binding validation actives
+- [ ] Hero média, fallback et accessibilité validés
+- [ ] FR/Bambara et locales réellement annoncées relues
+- [ ] Jini → humain conserve le contexte autorisé et les étapes déjà essayées
+- [ ] Déduplication SupportCase et incidents massifs testés
+- [ ] Emergency Action Center fonctionne sans CMS/Jini
+- [ ] Ancienne app, cache stale et reconnexion offline testés
+- [ ] Staged rollout, kill switch et rollback testés
+- [ ] Observabilité/alertes Help-to-Action actives
+- [ ] Aucun secret/donnée carte sensible dans contenus, deep links ou analytics
