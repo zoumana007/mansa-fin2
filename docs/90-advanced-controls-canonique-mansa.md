@@ -206,3 +206,43 @@ Sécurité : step-up auth proportionné pour actions sensibles, anti-CSRF sur we
 Tests obligatoires complémentaires : Card Studio draft/publish/retire ; safe zones physiques ; versioning design ; personnalisation Free ; couleur/finitions Premium ; Admin déplace une option Premium → Free et propagation rapide ; achat unitaire ; quota ; points ; promotion expirée ; downgrade plan ; capability OFF malgré entitlement ; entitlement absent malgré capability ON ; changement pricing avec snapshot historique ; Admin ON→OFF ; kill switch ; app ancienne ; cache stale ; offline/reconnect ; freeze carte ; paiement juste après freeze ; autre appareil tente paiement ; API directe ; Jini tente action ; provider freeze pending/failure ; unfreeze ; double tap/idempotence ; race authorization/freeze ; transaction déjà autorisée avant freeze ; retrait consentement ; session revoke ; audit/events ; mesure SLO de propagation.
 
 Critère final : aucune fonctionnalité commercialisable ne doit exiger une règle tarifaire hardcodée ; aucune désactivation Admin ou utilisateur ne doit dépendre d’un simple rafraîchissement UI pour être réellement enforceable ; aucune personnalisation ne doit contourner contraintes d’émission, droits, modération, pricing, entitlement, audit ou snapshot historique.
+
+## 23. Contrat de décision et ordre de précédence
+Les surfaces MANSA ne doivent pas recomposer localement une décision d’accès. Le backend expose une décision structurée, versionnée et explicable avec au minimum : `capabilityDecision`, `legalDecision`, `partnerDecision`, `riskDecision`, `entitlementDecision`, `pricingDecision`, `quotaDecision`, `effectiveConfigVersion`, `reasonCode`, `evaluatedAt` et `expiresAt/refreshAfter` lorsque pertinent.
+
+Ordre de précédence non négociable : `LEGAL/REGULATORY BLOCK` ou `SECURITY/RISK BLOCK` → `PARTNER/PROVIDER CAPABILITY` → `MANSA CAPABILITY` → `USER SECURITY CONTROL` → `ENTITLEMENT` → `QUOTA` → `PRICING/COMMERCIAL TERMS`. Un plan payant, une promotion, des points ou un override marketing ne peuvent jamais contourner un blocage plus prioritaire.
+
+Les `reasonCode` sont stables, localisables côté UX et suffisamment génériques pour ne pas révéler de logique antifraude sensible. Les décisions critiques conservent `policyVersion/configVersion` dans l’audit et, lorsqu’elles influencent une opération historique, dans le snapshot métier concerné.
+
+## 24. Publication atomique des configurations et cohérence inter-moteurs
+Une modification Admin qui touche simultanément capability, entitlement, prix, quota, campagne ou option de personnalisation doit pouvoir être publiée comme un `ConfigBundle` atomique/versionné. Le système ne doit pas exposer temporairement `Premium` avec l’ancien prix, une couleur devenue `Free` avec l’ancien entitlement, ou une capability activée avant son legal/partner gate.
+
+Chaque bundle comporte `bundleVersion`, `effectiveAt`, scopes, dépendances, validations, approbations, checksum/hash logique et statut. Avant publication : validation de schéma, validation de références, simulation par pays/plan/segment, vérification de conflits et dry-run. Après publication : activation autoritative, événement unique de bundle, invalidation des projections, puis événements dérivés idempotents si nécessaires.
+
+Le rollback est lui aussi une nouvelle version prospective et atomique ; il ne mutile ni logs ni snapshots historiques. Un kill switch critique peut superséder immédiatement un bundle actif mais doit rester audité, scoped, expirant si temporaire et réconcilié ensuite avec la configuration normale.
+
+## 25. Contrôles utilisateur : précédence, réconciliation provider et sûreté multi-device
+Un `unfreeze` ou une réactivation utilisateur ne peut jamais lever un blocage fraude, conformité, opposition définitive, carte expirée/fermée ou restriction issuer/provider qui a une priorité supérieure. L’API renvoie alors un état et un motif explicites plutôt qu’un succès trompeur.
+
+Pour les contrôles dépendant d’un issuer/provider, MANSA conserve séparément `requestedState`, `authoritativeMansaState`, `providerState`, `providerUpdatedAt`, `lastReconciliationAt`, `retryStatus` et `failureReason`. Les retries sont bornés/idempotents ; une divergence persistante ouvre une alerte/case. La réconciliation périodique ou événementielle doit détecter les changements externes réalisés directement chez le partenaire.
+
+Tous les appareils actifs d’un même utilisateur reçoivent une invalidation/notification de sécurité appropriée. Un appareil ancien qui affiche encore un bouton `Dégeler` doit être refusé côté serveur si l’état a changé. Les actions sensibles utilisent une version d’état/optimistic concurrency token afin d’éviter qu’une requête plus ancienne écrase un contrôle plus récent.
+
+## 26. Card Studio : assurance fabrication, modération et intégrité des assets
+Chaque `CardDesignVersion` physique doit référencer un `ManufacturingProfileVersion`, un `TemplateVersion`, les proofs et leurs dates d’expiration, plus les hashes des fichiers effectivement transmis. Une approbation fabricant/réseau/issuer expirée ou retirée empêche toute nouvelle commande concernée sans modifier les cartes déjà émises.
+
+Les uploads utilisateur et assets du Studio passent par quarantaine, validation MIME réelle, taille/dimensions/résolution, détection malware, stripping des métadonnées non nécessaires, hash, modération et contrôle de droits. Les décisions de modération sont versionnées ; les reviewers voient uniquement les données nécessaires. Un asset rejeté ou retiré ne doit jamais rester servi par un ancien CDN cache pour de nouvelles commandes : purge/invalidation par version obligatoire.
+
+La commande finalisée conserve le rendu de preview présenté au client, le package de fabrication réellement généré et leurs hashes/références afin de pouvoir prouver quelle version a été commandée/fabriquée. Si le renderer de preview et le renderer de fabrication divergent au-delà d’un seuil défini, la commande doit être bloquée ou revue plutôt que validée silencieusement.
+
+## 27. Subscription/Billing : cycle, quotas et droits acquis
+Les plans ont un état explicite (`TRIAL`, `ACTIVE`, `PAST_DUE`, `GRACE`, `SUSPENDED`, `CANCEL_AT_PERIOD_END`, `CANCELLED`, `EXPIRED` ou équivalents), un cycle, une période courante et des dates d’effet. Les entitlements dérivés d’un abonnement doivent être recalculables à partir de la version du plan et de l’état de facturation, sans modifier rétroactivement l’historique.
+
+Les quotas déclarent unité, fenêtre (`DAY/WEEK/MONTH/YEAR/BILLING_PERIOD/LIFETIME`), stratégie de reset, consommation, réservation éventuelle, remboursement/restitution et comportement en downgrade. Les consommations critiques utilisent réservation/commit/release ou mécanisme équivalent pour éviter le double usage concurrent.
+
+Un changement de plan distingue clairement droits futurs, droits déjà consommés, achats unitaires indépendants et avantages non révocables lorsqu’ils existent contractuellement. Les règles de prorata, crédits, remboursements, taxes et grâce viennent du Billing/Pricing Engine et sont présentées avant confirmation ; aucune app ne les invente localement.
+
+## 28. Critères supplémentaires de production
+Ajouter aux tests : publication atomique d’un bundle capability+entitlement+prix ; rollback de bundle ; kill switch pendant propagation ; décision serveur avec reasonCode ; entitlement concurrent sur dernier quota ; provider change externe après freeze ; unfreeze refusé par blocage fraude ; deux appareils modifient le même contrôle ; stale state version rejetée ; proof fabricant expiré ; purge CDN d’un asset retiré ; divergence preview/fichier fabricant ; downgrade avec quota consommé ; abonnement past-due/grace ; promotion et plan se chevauchent ; suppression future d’une option sans casser les commandes historiques.
+
+Définition de réussite : les clients peuvent être simples et dynamiques, mais les décisions sensibles restent autoritatives côté serveur ; les publications Admin sont cohérentes et atomiques ; les contrôles utilisateur ne peuvent pas affaiblir des restrictions supérieures ; les états provider sont réconciliés ; chaque commande de carte et chaque droit commercial restent reproductibles à partir de versions/snapshots immuables.
