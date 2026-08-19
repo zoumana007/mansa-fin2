@@ -8,7 +8,9 @@
 > - `93-mansa-hub-commerce-local-adressage-livraison-et-onboarding-canonique.md` pour MANSA Hub, achat local, livraison, adressage et onboarding métier ;
 > - `93-registre-supersession-cartographies-et-surfaces-legacy-mansa.md` pour la reclassification des anciennes apps/portails ;
 > - `94-mansa-control-operating-model-entitlements-pricing-canonique.md` pour MANSA Control, entitlements, bundles et pricing ;
-> - `95-contrats-surfaces-mansa-pro-pay-services-et-reclassification-legacy.md` pour les contrats canoniques de surfaces MANSA Pro, MANSA Pay, MANSA Services et la migration legacy.
+> - `95-contrats-surfaces-mansa-pro-pay-services-et-reclassification-legacy.md` pour les contrats canoniques de surfaces MANSA Pro, MANSA Pay, MANSA Services et la migration legacy ;
+> - `75a-integration-recus-facturation-communications-mansa-pro.md` pour les bindings MANSA Pro vers reçus, facturation et communications partagés ;
+> - `75b-integration-site-web-canaux-numeriques-connecteurs-mansa-pro.md` pour l’intégration d’un site/e-commerce existant, API/SDK/widgets, webhooks, connecteurs, imports/exports et canaux externes sans obligation d’utiliser le mini-site MANSA.
 
 ## Cartographie courante
 
