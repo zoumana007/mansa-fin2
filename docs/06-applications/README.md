@@ -2,11 +2,13 @@
 
 > **SOURCE DE VÉRITÉ COURANTE**
 >
-> Avant de lire ou modifier les anciennes spécifications d’applications, utiliser :
+> Avant de lire ou modifier les anciennes spécifications d’applications, utiliser dans cet ordre :
 >
 > - `92-cartographie-produit-canonique-mansa-2026.md` pour la hiérarchie produit/surface ;
+> - `93-mansa-hub-commerce-local-adressage-livraison-et-onboarding-canonique.md` pour MANSA Hub, achat local, livraison, adressage et onboarding métier ;
 > - `93-registre-supersession-cartographies-et-surfaces-legacy-mansa.md` pour la reclassification des anciennes apps/portails ;
-> - les documents canoniques MANSA Control / entitlements / Hub associés pour les règles commerciales et d’administration.
+> - `94-mansa-control-operating-model-entitlements-pricing-canonique.md` pour MANSA Control, entitlements, bundles et pricing ;
+> - `95-contrats-surfaces-mansa-pro-pay-services-et-reclassification-legacy.md` pour les contrats canoniques de surfaces MANSA Pro, MANSA Pay, MANSA Services et la migration legacy.
 
 ## Cartographie courante
 
@@ -22,7 +24,7 @@
 
 Les fichiers historiques `43 Application Agent`, `44/75 Application Commerce/Commerçant`, `45/76 TPE`, `46 Admin Lite`, `49 Admin Web`, les anciennes consoles internes et les anciens portails sectoriels restent des **spécifications fonctionnelles utiles**, mais ils ne définissent plus des produits autonomes lorsqu’ils contredisent la cartographie 92.
 
-Le document `70-architecture-globale-finale-cartographie-complete-ecosysteme-mansa.md` est `SUPERSEDED_FOR_PRODUCT_TAXONOMY` : conserver ses briques architecturales utiles, mais ne pas utiliser sa liste historique de vingt applications/portails/consoles comme cartographie produit actuelle.
+Les documents historiques `70-architecture-globale-finale-cartographie-complete-ecosysteme-mansa.md`, `82-referentiel-final-et-matrice-globale-mansa.md` et `../00-fondations/01-carte-complete-des-produits-et-modules.md` sont `SUPERSEDED_FOR_PRODUCT_TAXONOMY`. Conserver leurs briques architecturales et fonctionnelles utiles, mais ne jamais utiliser leurs listes historiques comme cartographie produit actuelle.
 
 ## Règles de développement
 
@@ -33,4 +35,4 @@ Avant de créer une app, un portail ou une console, vérifier si le besoin est d
 3. un module métier/backend partagé ;
 4. une capacité pilotée par Capability/Entitlement/Pricing plutôt qu’un nouveau produit.
 
-Aucun renommage commercial ne doit modifier les `productId`, IDs métier, contrats API, références ledger, permissions ou analytics historiques.
+Aucun renommage commercial ne doit modifier les `productId`, IDs métier, contrats API, références ledger, permissions ou analytics historiques. Aucun ancien nom (`Application Agent`, `Application TPE`, `Admin Lite`, portail sectoriel, console Finance/Fraude/Data/Security/Support) ne justifie à lui seul la création d’un produit, d’un ledger ou d’un moteur commercial parallèle.
