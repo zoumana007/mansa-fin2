@@ -293,3 +293,31 @@ Toute documentation distingue :
 - `DEPLOYED` : effectivement déployé dans l’environnement déclaré.
 
 **Ne jamais transformer une spécification en affirmation de production sans preuve.**
+
+## 31. Context Snapshot, déterminisme et traçabilité de décision
+
+Chaque requête sensible ou opération financière capture un `ContextSnapshot` immuable contenant au minimum les IDs/révisions effectifs de `Country`, `Region`, `LegalEntity`, `Product`, `Organization`, `User`, `Device`, `Provider`, `RegulatoryCapability`, `DataResidencyPolicy`, `CurrencyPolicy`, `CompatibilityRule` et configuration applicable. Les changements de configuration postérieurs ne réécrivent jamais rétroactivement la décision historique.
+
+Le moteur retourne un `DecisionTrace` structuré : `decision`, `reasonCodes`, `policyVersions`, `evidenceRefs`, `effectiveAt`, `expiresAt` et corrélation. Cela permet de répondre de façon reproductible à `pourquoi cette capability était-elle active/bloquée à cet instant ?` sans dépendre d’un état courant mutable.
+
+## 32. Evidence, expiry et revalidation automatique
+
+Licences, contrats, certifications, attestations sécurité, DPIA/avis conformité, credentials, certificats, preuves de résidence et validations opérationnelles ont `validFrom`, `expiresAt`, `owner`, `scope`, `evidenceRef` et règle de revalidation. Une preuve expirée peut dégrader ou bloquer automatiquement la capability concernée selon hard gate ; aucun simple dashboard vert ne masque une evidence obsolète.
+
+Control doit produire des alertes avant expiration, relancer les owners, montrer l’impact prévu et empêcher une transition `LIVE` ou le maintien d’une capability lorsque l’autorisation déterminante n’est plus valide.
+
+## 33. Policy Conflict Resolver et fail-closed ciblé
+
+Quand deux policies se contredisent, le moteur applique une priorité explicite et documentée : sécurité/réglementaire/data sovereignty > contrat/provider > legal entity/country > produit/business > personnalisation utilisateur, sous réserve des règles de scope. Une policy moins stricte ne peut annuler un hard gate plus strict.
+
+Si le moteur ne peut pas déterminer de façon sûre une legal entity, une résidence de données, une autorisation ou l’état final d’une opération financière, il applique un **fail-closed ciblé** à la capability concernée avec message/incident explicite, sans indisponibiliser inutilement tout MANSA. Les lectures non sensibles peuvent utiliser un mode dégradé seulement si leur policy l’autorise.
+
+## 34. Global resilience, dependency failure et graceful degradation
+
+Chaque capability déclare ses dépendances critiques/non critiques et sa stratégie de dégradation. Une panne de provider SMS ne doit pas couper une consultation de solde ; une panne du provider autoritatif de paiement doit empêcher toute fausse confirmation de paiement. `DependencyHealth` calcule impact par région/pays/legal entity/produit/capability et alimente rollouts, kill switches et Operations Command Center.
+
+Les timeouts, circuit breakers, retries, queues et failovers sont configurés par type d’opération. Les retries d’écriture utilisent idempotency keys ; les états `UNKNOWN/PENDING_RECONCILIATION` sont préférés à une réussite inventée. Toute bascule cross-region respecte Data Residency et ne peut être déclenchée uniquement pour gagner en disponibilité si elle violerait une exigence de souveraineté.
+
+## 35. Tests supplémentaires de cohérence globale
+
+Ajouter aux tests obligatoires : reproduction d’une décision historique à partir d’un `ContextSnapshot`; changement de policy après transaction sans mutation rétroactive ; expiration d’une licence/provider contract désactive seulement les capabilities impactées ; conflit entre override utilisateur et hard gate ; Country Resolver avec GPS/IP/SIM contradictoires ; legal entity indéterminée fail-closed ; provider critique indisponible sans faux succès ; dépendance non critique indisponible avec dégradation autorisée ; failover interdit par data residency ; preuve expirée bloque `LIVE`; rollback de configuration restaure exactement la révision précédente et son `DecisionTrace`.
