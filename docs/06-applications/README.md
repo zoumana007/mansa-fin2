@@ -36,6 +36,44 @@ Les produits ci-dessus sont des expériences distinctes mais ne possèdent pas c
 
 Toute nouvelle feature commerce, marketplace, réservation, paiement, livraison, promotion, retour/remboursement ou intégration partenaire doit vérifier ce canon avant de créer un nouveau store, modèle ou workflow.
 
+## Canons de domaine liés au Shared Commerce Core
+
+`44-4` définit la cohérence **entre** domaines et surfaces. Les documents ci-dessous restent propriétaires du détail métier de leur domaine et doivent être lus avec lui, jamais comme des systèmes parallèles :
+
+- `../03-plateforme-transverse/110-commerce-catalogue-stock-point-de-vente-mansa.md` : catalogue, stock et opérations commerce/POS ;
+- `../03-plateforme-transverse/84-hub-annuaire-marketplace-reservations-mansa.md` : Hub, annuaire, marketplace et réservations ;
+- `../02-architecture-financiere/10-architecture-du-ledger-financier-de-mansa.md` : vérité comptable et ledger ;
+- `../03-plateforme-transverse/111-rapprochement-reglement-tresorerie-mansa.md` et `../85-partner-commissions-settlement-reconciliation-canonique.md` : settlement, rapprochement, trésorerie et obligations partenaires ;
+- `../03-plateforme-transverse/90-api-publiques-portail-developpeur-ecosysteme-partenaires-mansa.md` : contrats API, intégrations et écosystème partenaire ;
+- `../03-plateforme-transverse/98-litiges-chargebacks-reclamations-mansa.md` et `../03-plateforme-transverse/109-support-client-litiges-reclamations-mansa.md` : disputes, chargebacks, réclamations et cases ;
+- `../03-plateforme-transverse/108-notifications-multicanales-mansa.md` et `../03-plateforme-transverse/12-systeme-global-de-notifications-et-communications-de-mansa.md` : routage des communications à partir d’événements autoritatifs ;
+- `../03-plateforme-transverse/104-fraude-risque-transactionnel-mansa.md` : signaux de risque/fraude et décisions associées ;
+- `../03-plateforme-transverse/106-analytics-reporting-mansa.md` : projections analytics et reporting, jamais source transactionnelle ;
+- `../03-plateforme-transverse/91-observabilite-sre-resilience-incidents-continuite-mansa.md` : traces, SLO, incidents et continuité ;
+- `../03-plateforme-transverse/112-capability-feature-control-center-mansa.md` : capabilities/gates qui déterminent ce qu’une surface peut exposer ;
+- `44-1-extension-canonique-commerce-hub-catalogue-metier-booking-branding.md`, `44-2-extension-canonique-contenus-numeriques-marketplaces-affiliation-sourcing.md` et `44-3-extension-canonique-logistique-afrique-fulfillment-groupage-points-relais-last-mile.md` : spécialisations Commerce/Hub, marketplaces et fulfillment.
+
+### Règle de précédence
+
+Un canon de domaine peut détailler ses statuts, transitions, politiques et champs, mais il ne peut pas créer une seconde vérité concurrente pour un objet déjà possédé par un domaine du `44-4`. Toute exception réelle à la règle « une donnée métier = une source autoritative » exige une décision d’architecture explicite, la mise à jour du `44-4`, des contrats API/events, de la matrice d’ownership et des tests d’acceptation.
+
+### Contrat minimal avant développement
+
+Pour tout nouveau workflow cross-app, la conception doit identifier au minimum :
+
+1. `aggregateId` / ID métier stable et domaine propriétaire ;
+2. commande d’écriture autorisée et acteur/tenant ;
+3. état avant/après et transition valide ;
+4. clé d’idempotence et stratégie de déduplication ;
+5. événement versionné produit (`eventId`, `schemaVersion`, `correlationId`, `causationId`) ;
+6. consommateurs et read models/projections concernés ;
+7. compensation/retry/reconciliation si provider externe ou transaction distribuée ;
+8. règles RBAC/ABAC, masking et minimisation ;
+9. freshness/cache policy pour les lectures ;
+10. traces, métriques, audit et chemin Case Management en état `UNKNOWN` ou bloqué.
+
+Une feature n’est pas considérée cross-app correctement conçue si l’un des fronts devient propriétaire implicite d’un stock, order, booking, payment, refund ou settlement.
+
 ## Règle legacy
 
 Les fichiers historiques `43 Application Agent`, `44/75 Application Commerce/Commerçant`, `45/76 TPE`, `46 Admin Lite`, `49 Admin Web`, les anciennes consoles internes et les anciens portails sectoriels restent des **spécifications fonctionnelles utiles**, mais ils ne définissent plus des produits autonomes lorsqu’ils contredisent la cartographie 92.
