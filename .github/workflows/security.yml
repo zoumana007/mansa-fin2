@@ -38,16 +38,30 @@ jobs:
           tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
           allowed_env_suffixes = (".example", ".sample", ".template")
           bad_env = []
+          forbidden_key_names = {
+              "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
+              "server.key", "private.key", "client.key",
+          }
+          bad_private_keys = []
+
           for raw in tracked:
               path = Path(raw)
               name = path.name
               if name == ".env" or name.startswith(".env."):
                   if not name.endswith(allowed_env_suffixes):
                       bad_env.append(raw)
+              if name.lower() in forbidden_key_names or path.suffix.lower() in {".p12", ".pfx", ".jks"}:
+                  bad_private_keys.append(raw)
 
           if bad_env:
               print("Tracked environment files are forbidden unless they are explicit examples/templates:")
               for item in bad_env:
+                  print(f" - {item}")
+              sys.exit(1)
+
+          if bad_private_keys:
+              print("Private key/keystore-like files must not be committed to the repository:")
+              for item in bad_private_keys:
                   print(f" - {item}")
               sys.exit(1)
 
@@ -106,19 +120,48 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Detect Node dependency graph
+        id: node-project
+        shell: bash
+        run: |
+          if find . -name package.json -not -path './node_modules/*' -print -quit | grep -q .; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No Node package manifest found; dependency audit is not applicable to this documentation-only snapshot."
+          fi
+
+      - name: Require a supported lockfile
+        if: steps.node-project.outputs.present == 'true'
+        shell: bash
+        run: |
+          if [ ! -f pnpm-lock.yaml ] && [ ! -f package-lock.json ]; then
+            echo "A Node package.json is present but neither pnpm-lock.yaml nor package-lock.json is tracked."
+            echo "Deterministic dependency auditing requires a lockfile."
+            exit 1
+          fi
+
       - name: Set up Node.js
+        if: steps.node-project.outputs.present == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
 
-      - name: Enable pnpm
-        run: corepack enable && corepack install
+      - name: Audit pnpm dependencies
+        if: steps.node-project.outputs.present == 'true' && hashFiles('pnpm-lock.yaml') != ''
+        shell: bash
+        run: |
+          corepack enable
+          corepack install
+          pnpm install --frozen-lockfile
+          pnpm audit --prod --audit-level high
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Audit production dependencies
-        run: pnpm audit --prod --audit-level high
+      - name: Audit npm dependencies
+        if: steps.node-project.outputs.present == 'true' && hashFiles('package-lock.json') != '' && hashFiles('pnpm-lock.yaml') == ''
+        shell: bash
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
 
   gitguardian:
     name: GitGuardian secret scan
@@ -160,7 +203,19 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Detect pnpm project
+        id: pnpm-project
+        shell: bash
+        run: |
+          if [ -f pnpm-lock.yaml ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No pnpm lockfile found; Snyk pnpm scan is not applicable to this snapshot."
+          fi
+
       - name: Require Snyk token
+        if: steps.pnpm-project.outputs.present == 'true'
         run: |
           if [ -z "$SNYK_TOKEN" ]; then
             echo "SNYK_TOKEN must be configured as a GitHub Actions secret."
@@ -168,17 +223,21 @@ jobs:
           fi
 
       - name: Set up Node.js
+        if: steps.pnpm-project.outputs.present == 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24
 
       - name: Enable pnpm
+        if: steps.pnpm-project.outputs.present == 'true'
         run: corepack enable && corepack install
 
       - name: Install dependencies
+        if: steps.pnpm-project.outputs.present == 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Run Snyk
+        if: steps.pnpm-project.outputs.present == 'true'
         run: pnpm dlx snyk test --all-projects --severity-threshold=high
 
   zap-staging:
