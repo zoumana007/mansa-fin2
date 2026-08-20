@@ -33,21 +33,95 @@ Parcours :
 
 `Services -> Bus -> départ -> destination -> date -> voyageurs -> recherche -> résultats multi-compagnies -> sélection -> options -> voyageurs -> prix final -> paiement -> confirmation -> billet`
 
-Résultats minimum lorsque disponibles : compagnie réelle, origine/destination, départ/arrivée, durée, prix total, disponibilité/freshness, classe, amenities, bagages, conditions d'annulation, point d'embarquement et siège si capability supportée.
+Résultats minimum lorsque disponibles :
 
-Après confirmation : référence MANSA, référence provider, voyageur, itinéraire, siège/classe si applicable, QR/barcode/signature selon provider, conditions, Mansa Pass et Wallet si compatible. L'opérateur réel doit être clairement identifié.
+- compagnie réelle ;
+- origine/destination ;
+- départ/arrivée ;
+- durée ;
+- prix total ;
+- disponibilité/freshness ;
+- classe ;
+- amenities ;
+- politique bagages ;
+- conditions d'annulation ;
+- point d'embarquement ;
+- possibilité de choisir le siège si capability supportée.
+
+Après confirmation :
+
+- référence MANSA ;
+- référence provider ;
+- voyageur ;
+- itinéraire ;
+- siège/classe si applicable ;
+- QR/barcode/signature selon provider ;
+- conditions ;
+- accès Mansa Pass ;
+- Wallet si compatible.
+
+L'opérateur réel doit être clairement identifié.
 
 ## 3. Provider abstraction
 
-Interfaces logiques : `BusProvider`, `HotelProvider`, `FlightProvider`, `RailProvider`, `MobilityProvider`, `ActivityProvider`, `InsuranceTravelProvider`, `EsimTravelProvider`.
+Interfaces logiques :
 
-Les apps clientes n'appellent jamais directement un provider externe. Chaque connector déclare ses capabilities réelles : `SEARCH`, `LIVE_AVAILABILITY`, `HOLD`, `BOOK`, `SEAT_MAP`, `BAGGAGE`, `MODIFY`, `CANCEL`, `REFUND`, `WEBHOOKS`, `TICKET_QR`, `LIVE_STATUS`, `LOYALTY`, `CORPORATE_BOOKING`. Une capability absente est masquée/désactivée.
+- `BusProvider` ;
+- `HotelProvider` ;
+- `FlightProvider` ;
+- `RailProvider` ;
+- `MobilityProvider` ;
+- `ActivityProvider` ;
+- `InsuranceTravelProvider` ;
+- `EsimTravelProvider`.
+
+Les apps clientes n'appellent jamais directement un provider externe. Elles appellent les services MANSA normalisés.
+
+Chaque connector déclare ses capabilities réelles, par exemple :
+
+```text
+SEARCH
+LIVE_AVAILABILITY
+HOLD
+BOOK
+SEAT_MAP
+BAGGAGE
+MODIFY
+CANCEL
+REFUND
+WEBHOOKS
+TICKET_QR
+LIVE_STATUS
+LOYALTY
+CORPORATE_BOOKING
+```
+
+Une capability absente doit être masquée ou désactivée proprement.
 
 ## 4. Modes d'intégration partenaire
 
-1. **API directe** : API/WebSocket/webhook/fichiers avec connector normalisé.
-2. **Partner Portal MANSA** : opérateur sans API gère routes/établissements, horaires, tarifs, inventory, sièges/chambres, réservations, annulations, remboursements, fermetures, promotions et nouveautés.
-3. **Import/back-office assisté** : CSV/fichier/saisie contrôlée avec validation, idempotence, audit et statut d'import.
+MANSA supporte trois niveaux :
+
+### 4.1 API directe
+Provider API/WebSocket/webhook/fichiers, avec connector normalisé.
+
+### 4.2 Partner Portal MANSA
+Pour un opérateur sans API, le partenaire peut gérer dans le portail :
+
+- routes/établissements ;
+- horaires ;
+- tarifs ;
+- inventory ;
+- sièges/chambres ;
+- réservations ;
+- annulations ;
+- remboursements ;
+- fermetures exceptionnelles ;
+- promotions ;
+- nouveautés.
+
+### 4.3 Import / back-office assisté
+CSV/fichier/saisie contrôlée avec validation, idempotence, audit et statut d'import.
 
 La migration Portal/import -> API doit préserver le contrat fonctionnel client.
 
@@ -55,81 +129,338 @@ La migration Portal/import -> API doit préserver le contrat fonctionnel client.
 
 Entités normalisées : `InventoryItem`, `AvailabilitySnapshot`, `Hold`, `Booking`.
 
-Règles : freshness horodatée, source identifiée, holds expirables, concurrence/locking, protection overbooking, idempotence, prévention doublons, référence provider, reprise après timeout et état `UNKNOWN` quand la vérité provider n'est pas connue. MANSA ne doit jamais afficher `CONFIRMED` sur la seule base d'un état local si le provider autoritatif n'a pas confirmé.
+Règles :
+
+- freshness horodatée ;
+- source identifiée ;
+- holds expirables ;
+- concurrence/locking ;
+- protection contre overbooking ;
+- idempotence ;
+- prévention doublons ;
+- référence provider ;
+- reprise après timeout ;
+- état `UNKNOWN` quand la vérité provider n'est pas connue.
+
+MANSA ne doit jamais afficher `CONFIRMED` sur la seule base d'un état local si le provider est autoritatif et n'a pas confirmé.
 
 ## 6. Booking lifecycle
 
-États minimum : `SEARCHED`, `HELD`, `PENDING_PAYMENT`, `PAID`, `PENDING_PROVIDER`, `CONFIRMED`, `MODIFICATION_PENDING`, `CANCEL_REQUESTED`, `CANCELLED`, `REFUND_PENDING`, `REFUNDED`, `PARTIAL_REFUND`, `FAILED`, `UNKNOWN`, `EXPIRED`, `NO_SHOW`.
+États minimum :
+
+```text
+SEARCHED
+HELD
+PENDING_PAYMENT
+PAID
+PENDING_PROVIDER
+CONFIRMED
+MODIFICATION_PENDING
+CANCEL_REQUESTED
+CANCELLED
+REFUND_PENDING
+REFUNDED
+PARTIAL_REFUND
+FAILED
+UNKNOWN
+EXPIRED
+NO_SHOW
+```
 
 Chaque transition est auditable et liée aux événements provider/paiement/settlement.
 
 ## 7. Idempotence et unknown-state recovery
 
-Toute réservation/paiement/annulation/remboursement externe utilise une clé d'idempotence stable. Après timeout : ne pas recréer aveuglément ; passer `UNKNOWN`/`PENDING_PROVIDER` ; interroger le provider ou attendre son événement ; réconcilier ; notifier selon policy ; escalader après SLA.
+Toute création/réservation/paiement/annulation/remboursement externe doit utiliser une clé d'idempotence stable.
+
+En cas de timeout après soumission :
+
+1. ne pas recréer aveuglément ;
+2. placer le booking en `UNKNOWN` ou `PENDING_PROVIDER` ;
+3. interroger le provider ou attendre l'événement ;
+4. réconcilier ;
+5. notifier le client selon policy ;
+6. escalader si SLA dépassé.
 
 ## 8. Pricing snapshot
 
-Avant paiement conserver base fare/rate, taxes, fees, options, discount, commission MANSA, provider payable, FX rate/spread si applicable, devise, expiration quote et source. Le client voit le prix final avant confirmation.
+Avant paiement, conserver un snapshot :
+
+- base fare/rate ;
+- taxes ;
+- fees ;
+- options ;
+- discount ;
+- commission MANSA ;
+- provider payable ;
+- FX rate/spread si applicable ;
+- devise ;
+- expiration du quote ;
+- source.
+
+Le client voit le prix final avant confirmation.
 
 ## 9. Paiement, settlement et reconciliation
 
-Le moteur se relie aux paiements MANSA. Aucun argent réel si le provider n'est pas contractuellement et techniquement prêt. Booking/payment ont des IDs corrélés ; provider payable est séparé des revenus MANSA ; commission issue du Pricing/Commission Engine ; taxes/frais explicites ; refund lié au booking/paiement ; settlement contractuel ; reconciliation des bookings/paiements/refunds/commissions/provider statements ; breaks créent des cases.
+La réservation financière doit se relier au moteur de paiements MANSA.
+
+Règles :
+
+- aucun argent réel si le provider n'est pas contractuellement/techniquement prêt ;
+- booking et payment corrélés par identifiants stables ;
+- provider payable séparé des revenus MANSA ;
+- commission contractuelle calculée par Pricing/Commission Engine ;
+- taxes et frais explicités ;
+- remboursement lié à la réservation et au paiement ;
+- settlement par batch/transaction selon contrat ;
+- reconciliation des bookings, paiements, refunds, commissions et provider statements ;
+- breaks avec Case Management.
 
 ## 10. Annulations, modifications et remboursements
 
-Supporter fenêtre gratuite, frais d'annulation, non-remboursable, partial refund, provider cancellation, reschedule, changement voyageur si autorisé, no-show, incident majeur et compensation si contractuelle. Ne pas promettre de remboursement sans règle vérifiable.
+La policy réelle du provider fait autorité dans les limites du droit applicable.
+
+Le système doit supporter :
+
+- fenêtre gratuite ;
+- frais d'annulation ;
+- non-remboursable ;
+- partial refund ;
+- provider cancellation ;
+- reschedule ;
+- changement de voyageur si autorisé ;
+- no-show ;
+- incident majeur ;
+- compensation partenaire si contractuelle.
+
+Aucune promesse de remboursement ne doit être affichée sans règle vérifiable.
 
 ## 11. Mansa Pass et billet offline
 
-Les réservations confirmées peuvent produire billet/voucher, QR/barcode, référence, données essentielles offline, signature/anti-tamper, anti-replay lorsque MANSA valide, et Wallet mobile si supporté. Le mode offline ne transforme jamais un booking `PENDING` en `CONFIRMED`.
+Les réservations confirmées peuvent générer un artefact Mansa Pass :
+
+- billet ;
+- voucher ;
+- QR/barcode ;
+- référence ;
+- données essentielles offline ;
+- signature/anti-tamper lorsque possible ;
+- anti-replay si MANSA contrôle l'embarquement ;
+- Wallet mobile si supporté.
+
+Le mode offline ne change jamais un booking `PENDING` en `CONFIRMED`.
 
 ## 12. Boarding / validation
 
-Si partenaire autorisé : scan QR/barcode, vérification signature, statut billet, anti-replay, horodatage, audit device/operator, fallback offline contrôlé et sync ultérieure.
+Si le partenaire l'autorise, MANSA peut fournir une app/endpoint de validation :
+
+- scan QR/barcode ;
+- vérification signature ;
+- statut billet ;
+- anti-replay ;
+- horodatage ;
+- device/operator audit ;
+- fallback offline contrôlé ;
+- sync ultérieure.
 
 ## 13. Assistance voyage
 
-Favoris, trajets habituels, profils voyageurs, group booking, partage itinéraire, rappel expiration documents, check-in/departure reminders, waitlist, price alerts, support pendant voyage, timeline `Taxi -> Bus/Vol -> Hôtel -> Activité -> Retour`. Les données temps réel ne sont fiables que si source autoritative avec `updatedAt/source`.
+Fonctions possibles :
+
+- favoris ;
+- trajets habituels ;
+- profils voyageurs ;
+- réservation groupe ;
+- partage d'itinéraire ;
+- rappel expiration document ;
+- check-in/departure reminders ;
+- waitlist ;
+- price alerts ;
+- support pendant le voyage ;
+- timeline `Taxi -> Bus/Vol -> Hôtel -> Activité -> Retour`.
+
+Les données temps réel (retard, terminal, quai, annulation) ne s'affichent comme fiables que si une source autoritative existe et avec `updatedAt/source`.
 
 ## 14. Jini Travel
 
-Jini peut interpréter des demandes voyage, mais uniquement à partir des moteurs/providers MANSA ou sources autorisées. Il ne doit jamais inventer horaires, prix, place, hôtel disponible ou policy d'annulation. Réservation et paiement passent par le workflow déterministe normal avec confirmation utilisateur appropriée.
+Jini peut interpréter des demandes telles que :
+
+- « trouve un bus Bamako-Ségou demain matin » ;
+- « moins de 8 000 FCFA » ;
+- « hôtel avec annulation flexible ».
+
+Jini doit uniquement utiliser des résultats issus des moteurs/providers MANSA ou sources explicitement autorisées. Il ne doit jamais inventer :
+
+- horaire ;
+- prix ;
+- place ;
+- hôtel disponible ;
+- policy d'annulation.
+
+Réservation et paiement passent toujours par le workflow déterministe normal, avec confirmation utilisateur appropriée.
 
 ## 15. Corporate Travel
 
-MANSA Pro peut ajouter voyageurs employés, policies budget/classes, approbation manager, cost centers, limites, factures/reçus centralisés, reporting et audit.
+MANSA Pro peut ajouter :
+
+- voyageurs employés ;
+- politiques de budget ;
+- classes autorisées ;
+- approbation manager ;
+- cost centers ;
+- limites ;
+- factures/reçus centralisés ;
+- reporting ;
+- audit.
 
 ## 16. Promotions et loyalty
 
-Travel consomme le `Content Distribution Engine` et le moteur Loyalty/Promotions. Chaque offre conserve financeur, budget, conditions, dates, audience, inventory, cap, commission/revenue share, attribution et reconciliation. Points MANSA et programme partenaire coexistent uniquement selon contrat/capabilities.
+Travel consomme le `Content Distribution Engine` et le moteur Loyalty/Promotions.
+
+Une offre voyage doit conserver :
+
+- financeur ;
+- budget ;
+- conditions ;
+- dates ;
+- audience ;
+- inventory ;
+- cap ;
+- commission/revenue share ;
+- attribution ;
+- reconciliation.
+
+Les points MANSA et programmes partenaires peuvent coexister uniquement selon contrat et capabilities.
 
 ## 17. Provider routing et qualité
 
-Le router peut considérer disponibilité, prix total client, freshness, qualité, taux d'annulation, remboursements, API health, SLA, contraintes contractuelles, commission/revenue share MANSA et country/legal eligibility. Ne pas tromper le client ; placements sponsorisés disclosed lorsque requis.
+Quand plusieurs providers servent le même besoin, le router peut considérer :
+
+- disponibilité ;
+- prix total client ;
+- freshness ;
+- qualité ;
+- taux d'annulation ;
+- remboursements ;
+- API health ;
+- SLA ;
+- contractual constraints ;
+- commission/revenue share MANSA ;
+- country/legal eligibility.
+
+Le routing commercial ne doit pas tromper le client. Les contenus sponsorisés ou placements payants doivent être disclosed lorsque requis.
 
 ## 18. Search et filtres
 
-Selon vertical : destination, dates, voyageurs, budget, horaires, durée, classe, amenities, flexibilité annulation, rating de source autorisée, accessibilité, bagages, quartier/localisation, type d'hébergement/transport. Documenter pagination, cache, freshness et source.
+Filtres possibles selon vertical :
+
+- destination ;
+- dates ;
+- voyageurs ;
+- budget ;
+- horaires ;
+- durée ;
+- classe ;
+- amenities ;
+- flexibilité d'annulation ;
+- rating provenant d'une source autorisée ;
+- accessibilité ;
+- bagages ;
+- quartier/localisation ;
+- type d'hébergement/transport.
+
+Search doit documenter pagination, cache, freshness et source.
 
 ## 19. Multi-pays et multi-devises
 
-Le moteur suit Country Engine, Legal Entity Engine, Capability Engine, provider eligibility, currency/FX, langues, timezones, data residency, taxes et règles locales. Un service peut être visible dans un pays et indisponible dans un autre selon contrat/policy.
+Le moteur suit :
+
+- Country Engine ;
+- Legal Entity Engine ;
+- Capability Engine ;
+- provider eligibility ;
+- currency/FX ;
+- langues ;
+- timezones ;
+- données et résidence ;
+- taxes/règles locales.
+
+Une route ou un hôtel peut être visible dans un pays et indisponible dans un autre selon contrat/policy.
 
 ## 20. Sécurité et données
 
-PII minimisée, encryption transit/at-rest, RBAC/ABAC partenaires, secrets provider uniquement serveur/Vault, anti-abuse, rate limiting, audit, secure webhooks, signed callbacks, protection documents voyage, consentements/retention et isolation tenant.
+Minimum :
+
+- PII minimisée ;
+- encryption transit/at-rest ;
+- RBAC/ABAC côté partenaires ;
+- secrets provider uniquement serveur/Vault ;
+- anti-abuse ;
+- rate limiting ;
+- audit ;
+- secure webhooks ;
+- signed callbacks ;
+- protection des documents voyage ;
+- consentements et retention ;
+- isolation tenant.
 
 ## 21. Observabilité
 
-Mesurer search latency, provider latency, availability freshness, hold success, booking success, payment-to-confirmation latency, unknown-state count, cancellation/refund SLA, reconciliation breaks, provider uptime, webhook lag, duplicate prevention events.
+Métriques :
+
+- search latency ;
+- provider latency ;
+- availability freshness ;
+- hold success ;
+- booking success ;
+- payment-to-confirmation latency ;
+- unknown-state count ;
+- cancellation/refund SLA ;
+- reconciliation breaks ;
+- provider uptime ;
+- webhook lag ;
+- duplicate prevention events.
 
 ## 22. Acceptance tests
 
-Recherche Bus multi-provider ; compagnie sans API gère inventory via Partner Portal ; import CSV audité ; hold expiry ; concurrence sans overbooking ; duplicate booking idempotent ; timeout provider -> `UNKNOWN`, pas faux `CONFIRMED` ; paiement réussi/provider rejeté -> compensation/reconciliation ; cancellation/refund complet et partiel ; provider cancellation ; billet offline non mutable ; QR anti-replay si MANSA valide ; Jini n'invente pas ; live status périmé affiche freshness warning ; country capability masque service interdit ; FX snapshot ; commission/provider payable réconciliés ; promotion expirée disparaît ; provider remplacé sans refaire l'app si contrat normalisé.
+Minimum :
+
+- recherche Bus multi-provider ;
+- compagnie sans API gère horaires/prix/inventory via Partner Portal ;
+- import CSV validé et audité ;
+- hold expire et libère l'inventory ;
+- concurrent booking ne surbooke pas ;
+- duplicate booking reste idempotent ;
+- timeout provider -> `UNKNOWN`, pas faux `CONFIRMED` ;
+- paiement réussi/provider rejeté -> workflow compensation/reconciliation ;
+- cancellation/refund complet ;
+- partial refund ;
+- provider cancellation ;
+- offline ticket lisible mais non mutable ;
+- QR anti-replay lorsque MANSA valide ;
+- Jini n'invente pas de voyage ;
+- live status périmé montre freshness warning ;
+- country capability masque un service interdit ;
+- multi-currency affiche snapshot FX ;
+- commission et provider payable se réconcilient ;
+- promotion expirée disparaît automatiquement ;
+- provider retiré n'oblige pas à refaire l'app si le contrat normalisé existe.
 
 ## 23. Économie partenaire
 
-Le modèle commercial est contractuel : revenue share, commission par réservation/client, hybride, zéro frais fixe, setup fee, minimum mensuel, frais variables, marketing sponsorisé. Aucune API n'est présumée gratuite. Aucune commission MANSA n'est présumée acquise sans contrat.
+Le modèle commercial est contractuel. MANSA peut négocier :
+
+- revenue share ;
+- commission par réservation ;
+- commission par client ;
+- modèle hybride ;
+- zéro frais fixe ;
+- setup fee ;
+- minimum mensuel ;
+- frais variables ;
+- marketing sponsorisé.
+
+Aucune API n'est présumée gratuite. Aucune commission MANSA n'est présumée acquise sans contrat.
 
 ## 24. Statuts de réalisation
 
