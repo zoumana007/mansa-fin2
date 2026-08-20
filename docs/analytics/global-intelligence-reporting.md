@@ -139,3 +139,41 @@ If upstream data is delayed, incomplete or below the configured quality threshol
 Global Intelligence MUST consume Customer Operations metrics through governed definitions, including cases per 1,000 users, backlog, SLA breach rate, MTTR, reopen rate, auto-resolution rate, partner delay and root-cause dimensions. It SHOULD also expose provider, reconciliation, settlement, fraud and infrastructure metrics using the same Metric Catalog/versioning rules so executive comparisons are semantically consistent across finance and operations.
 
 No dashboard, report, Jini answer or public claim may bypass the canonical metric definition, scope, data-quality and authorization layers.
+
+## 22. Deterministic metric computation contracts
+
+Each governed metric MUST define numerator, denominator, inclusion/exclusion rules, event-time field, aggregation grain, late-event policy, null handling, deduplication key, timezone/calendar, source-system priority and rounding. A result MUST be reproducible from a metric version plus an immutable source snapshot or a versioned query/semantic contract.
+
+Normalized comparisons MUST expose denominator size and confidence/quality context. MANSA MUST suppress, bucket or clearly qualify ratios based on tiny populations, zero/near-zero denominators or privacy-sensitive segments; percentage changes from zero MUST NOT be rendered as ordinary finite growth.
+
+Cohort membership and marketing attribution MUST be deterministic and versioned. Attribution windows, first/last/multi-touch rules, organic treatment and cross-device identity policy MUST be explicit so ROAS, CAC and campaign revenue can be reproduced.
+
+## 23. Finance close, revenue recognition and FX controls
+
+Financial reporting MUST distinguish transaction occurrence, authorization, settlement, accounting recognition and cash movement dates. Finalized revenue/CA requires the applicable ledger, fee, refund/chargeback, provider settlement and reconciliation conditions defined by Finance policy; TPV MUST NOT be counted as MANSA revenue.
+
+Revenue recognition rules MUST prevent double counting when one economic event appears in multiple product/provider feeds. Reversals, refunds, chargebacks, rebates, taxes collected on behalf of authorities, pass-through provider fees and intercompany flows MUST have explicit treatment.
+
+For multi-currency reporting, retain original amount/currency, functional/reporting currency, FX source, rate timestamp/date, conversion method and any realized/unrealized FX distinction required by Finance. Re-running a closed period under a new FX policy MUST produce a restatement/version rather than silently rewriting the original approved report.
+
+## 24. Event time, lateness, backfills and schema drift
+
+Analytics MUST distinguish `occurredAt/eventTime` from `ingestedAt/processedAt`. Pipelines SHOULD define watermarks and acceptable lateness per source. Late-arriving events MAY update LIVE/ESTIMATED views, but FINALIZED periods require controlled reopen/restatement policy.
+
+Backfills, replays and source corrections MUST be idempotent, scoped, auditable and tagged with reason/operator/system version. They MUST NOT duplicate revenue, users, transactions, cases or public metrics. Schema drift or semantic source changes MUST trigger validation/quarantine rather than silently corrupting canonical metrics.
+
+## 25. Publication privacy and inference resistance
+
+Public/partner/regulator outputs MUST apply audience-specific minimum aggregation thresholds, suppression/bucketing where needed and controls against differencing attacks or repeated narrow queries that could infer protected internal/customer data. Public dimensions and filters are allowlisted separately from internal analytics dimensions.
+
+Recipient authorization MUST be re-evaluated at delivery/export time for scheduled reports, data-room access and share links. Revoked recipients MUST NOT continue receiving future reports merely because an old schedule exists. Export/share links SHOULD expire, be revocable and be audited.
+
+## 26. Data lifecycle and reproducibility
+
+Metric sources, report snapshots, exports and public evidence MUST have retention policies aligned with accounting, regulatory, contractual and privacy requirements. Deletion/anonymization requests MUST be executed where applicable without destroying records that MANSA is legally required to retain or silently altering finalized aggregate financial/statutory evidence.
+
+A reproducible report package SHOULD identify metric versions, query/semantic-layer version, source snapshot/watermark, timezone, FX policy, quality state, approval state and generatedAt. This is the minimum evidence needed to explain why a historical number was displayed.
+
+## 27. Additional acceptance criteria
+
+Acceptance tests MUST additionally cover: tiny-denominator normalization; division-by-zero growth; deterministic cohort membership; deterministic attribution; finance close before FINALIZED revenue; refund/chargeback restatement; duplicate provider event does not double-count CA; original/reporting currency preservation; late event behavior; idempotent backfill; schema drift quarantine; public small-segment suppression; revoked report recipient; expired share link; and reproduction of an approved historical report from its recorded contract and snapshot.
