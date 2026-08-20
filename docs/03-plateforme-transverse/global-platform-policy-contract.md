@@ -303,3 +303,31 @@ Les métriques ne doivent pas contenir des données personnelles ou secrets inut
 Les services MANSA n’ont pas à partager obligatoirement une implémentation monolithique, mais ils doivent partager ce **contrat sémantique** : mêmes concepts, reason codes, versioning, snapshots, hard-gate precedence et garanties d’audit. Toute implémentation divergente doit être explicitement documentée et prouvée compatible par contract tests.
 
 Ce document reste `SPECIFIED/DOCUMENTED` tant qu’aucune preuve de code, tests et déploiement n’établit un état supérieur.
+
+## 21. Country / Legal Entity Rebinding Contract
+
+Changer le rattachement d’un utilisateur, d’une organisation ou d’un service vers un autre pays ou une autre legal entity est une **migration gouvernée**, jamais une simple mise à jour de champ. Le workflow doit distinguer au minimum : changement de résidence, changement de pays de service, restructuration de legal entity, fusion/split d’organisation, transfert contractuel et correction d’erreur de données.
+
+Avant tout rebinding sensible, MANSA recalcule : eligibility, KYC/KYB requis, licences, contrats/consentements, data residency, taxes, devise/FX, providers, limits, ledger/settlement, open cases, disputes, devices, entitlements et obligations de conservation. Les opérations ouvertes ne sont ni déplacées ni réécrites silencieusement.
+
+Le workflow produit un `RebindingPlan` versionné avec `fromContext`, `toContext`, owner, reason, evidence, approvals, dry-run impact, blockers, data-movement plan, contract/consent actions, rollback boundary et effectiveAt. Une migration peut être partielle ou différée si certaines données doivent rester dans l’ancienne juridiction pour conservation légale.
+
+Aucun historique financier n’est muté pour faire croire qu’il appartenait historiquement à la nouvelle legal entity. Les snapshots et ledgers gardent le contexte d’origine ; la nouvelle relation contractuelle commence à sa date d’effet.
+
+## 22. Shared Regional Dependency Contract
+
+Une dépendance régionale partagée — provider, service KYC, SMS, cloud region, fraud model, market-data source, support queue ou campagne — ne doit jamais être assimilée à une activation automatique dans tous les pays de la région. Elle expose une matrice `Region x Country x LegalEntity x Capability` avec statut, contrat, evidence, residency, pricing, health et restrictions.
+
+Une panne ou révocation d’une dépendance régionale calcule son blast radius exact. Le moteur peut dégrader certains pays et en laisser d’autres actifs selon leurs providers de secours et leurs policies. Un fallback régional n’est autorisé que si la legal entity, la licence, la résidence, le pricing et la sémantique métier restent compatibles.
+
+Les changements de dépendance régionale utilisent canary/shadow lorsque sûr, compatibility tests et rollback. Les pays qui héritent d’un template régional conservent la provenance de chaque valeur et peuvent appliquer un override uniquement lorsqu’il est autorisé par la policy supérieure.
+
+## 23. Context Transition Compatibility Proof
+
+Toute transition significative de contexte — nouvelle app version, nouveau device class, nouveau provider, changement de legal entity, activation pays, migration de data region, changement de currency/settlement, nouvelle policy Control — doit produire une preuve de compatibilité avant généralisation.
+
+`CompatibilityEvidence` contient au minimum : scope, old/new revisions, test matrix, contract tests, synthetic profiles, security/regulatory checks, residency checks, offline/sync behavior, rollback test, observed metrics, known limitations, approver et expiration éventuelle.
+
+MANSA Control doit pouvoir répondre : `qu’est-ce qui change ?`, `qui est affecté ?`, `quelles policies deviennent effectives ?`, `quels appareils/versions sont incompatibles ?`, `quel est le rollback ?` et `quelles preuves autorisent ce changement ?`.
+
+Tests supplémentaires : rebinding Sénégal -> France sans altérer les snapshots historiques ; changement de legal entity avec opérations ouvertes ; obligation de conservation empêchant un déplacement physique ; provider régional actif CI mais bloqué ML ; panne régionale avec blast radius correct ; fallback refusé pour incompatibilité de résidence ; changement d’app version incompatible seulement sur une capability ; rollback restaurant exactement la révision et les décisions précédentes.
