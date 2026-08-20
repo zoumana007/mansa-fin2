@@ -190,3 +190,45 @@ Customer Health statuses MUST be derived from explicit rules over current obliga
 ## 22. Cross-domain linkage
 
 Customer Operations MUST publish governed case/obligation/SLA metrics into the Global Intelligence Metric Catalog so Group, country and product comparisons use identical definitions. Global Intelligence may aggregate operations outcomes, but detailed case/document access remains independently permissioned and cannot be inferred from dashboard access.
+
+## 23. Concurrency, idempotency and authoritative state
+
+All case/action mutations MUST support command idempotency for retried requests and events. A duplicate user upload callback, provider webhook or worker retry MUST NOT create duplicate cases, duplicate restrictions, repeated notifications or repeated financial side effects.
+
+Case updates SHOULD use optimistic concurrency/version checks or an equivalent conflict-control mechanism. If two employees or automations act on the same case, stale writes MUST be rejected or reconciled explicitly rather than silently overwriting newer evidence, ownership or resolution.
+
+Before executing a sensitive action, the workflow MUST revalidate current prerequisites and authoritative state. A provider callback received after a case was superseded, cancelled or manually resolved MUST NOT reopen/close the case blindly; source timestamp, correlation and current state are checked first.
+
+## 24. SLA business calendars and workload fairness
+
+SLA measurement MUST support policy-specific business calendars, country/legal-entity timezone, business hours, weekends and public holidays where contract/regulation requires them. Calendar/version used for a case MUST remain auditable even if future holidays or schedules change.
+
+Queue routing SHOULD consider team capacity, skill eligibility and controlled workload balancing in addition to priority. Fairness rules MUST NOT override hard jurisdiction, residency, maker-checker or competence requirements. Manual reassignment and queue bypass require reason and audit.
+
+Pause intervals, waiting-on-user/partner periods and deadline extensions MUST retain original target, revised target, reason, authorizing rule/actor and elapsed service time so SLA performance cannot be cosmetically rewritten.
+
+## 25. Complaints, disputes and challenge/correction flows
+
+Customer complaints and disputes MUST preserve a clear relationship to underlying transactions, KYC decisions, partner cases or prior support cases without erasing the original record. Cases MAY have parent/child, related-to, duplicate-of and incident relationships with cycle prevention and auditable linking.
+
+Where policy allows a customer/business to challenge or correct data or an operational outcome, MANSA MUST expose a governed correction/appeal path with evidence intake, acknowledgement, owner, SLA and outcome communication. Sensitive/regulatory decisions require the appropriate human or maker-checker review and cannot be overturned by Jini alone.
+
+## 26. Legal hold, retention and privileged access
+
+Case/evidence retention MUST be governed by country, legal entity, case type and legal/contractual requirements. Legal hold MUST prevent deletion/anonymization of covered records while recording hold scope, authority, start/end and release evidence.
+
+Exceptional `break-glass` access to highly sensitive cases/documents requires explicit authorization, purpose, expiry and enhanced audit/alerting. Break-glass access MUST NOT become a normal substitute for correct RBAC/ABAC scope.
+
+Customer 360 MUST expose freshness/source timestamps for important domain states so staff can distinguish authoritative current status from stale replicated data.
+
+## 27. Operational continuity and recovery
+
+Case state, obligation state, deadlines, ownership, evidence references and durable workflow progress MUST survive service restarts and failover. Recovery procedures MUST support replay from durable events/queues with idempotency and preserve original SLA timing rather than resetting timers after an outage.
+
+If a dependent system is unavailable, MANSA MUST use an explicit degraded state such as `PENDING_DEPENDENCY`/`UNKNOWN` rather than fabricating success. After recovery, reconciliation MUST identify commands/events whose final state is unknown and resolve them against authoritative providers before closing cases or removing restrictions.
+
+A case MUST NOT auto-close solely because a retry job completed; closure requires the domain's trusted proof condition. Disaster-recovery tests SHOULD verify no loss of timeline, ownership, evidence, notification deduplication or SLA history.
+
+## 28. Additional acceptance criteria
+
+Acceptance tests MUST additionally cover: duplicate webhook idempotency; stale concurrent employee update; stale partner callback; prerequisite changed before sensitive action; country holiday/business-calendar SLA; pause/resume duration integrity; capacity routing without residency bypass; complaint linked to original case; customer correction/challenge path; legal hold blocking deletion; audited break-glass access; stale Customer 360 source warning; service restart preserving SLA/owner; replay without duplicate case/action; degraded dependency state; unknown provider outcome reconciliation; and prevention of auto-close without trusted proof.
