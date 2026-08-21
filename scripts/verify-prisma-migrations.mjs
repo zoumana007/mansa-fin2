@@ -34,6 +34,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260810060000_add_merchant_qr_payment/migration.sql",
   "database/prisma/migrations/20260810070000_add_qr_payment_receipts/migration.sql",
   "database/prisma/migrations/20260810080000_add_merchant_qr_lifecycle/migration.sql",
+  "database/prisma/migrations/20260821010000_add_agent_access_entitlement/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(

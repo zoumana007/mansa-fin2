@@ -422,6 +422,15 @@ export class AgentService {
               statusReason: input.reason,
             },
           });
+          await transaction.entitlementGrant.create({
+            data: {
+              userId: input.ownerUserId,
+              code: "agent.access",
+              countryCode: input.countryCode,
+              environment: input.environment,
+              reason: "Cash Agent enrollment",
+            },
+          });
           const ledgerAccount = await transaction.ledgerAccount.create({
             data: {
               publicReference: `led_acc_${randomUUID().replaceAll("-", "")}`,

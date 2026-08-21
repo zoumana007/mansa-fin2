@@ -4,6 +4,7 @@ import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import {
   Public,
   RequirePermissions,
+  RequireSelfEntitlements,
   RequireSelfPermissions,
 } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -21,7 +22,9 @@ import {
   QuoteCashFeeDto,
   UpdateCashAgentStatusDto,
 } from "./dto/agent.dto.js";
-import { AGENT_PERMISSIONS } from "./permissions.js";
+import { AGENT_ENTITLEMENTS, AGENT_PERMISSIONS } from "./permissions.js";
+
+const RequireAgentAccess = () => RequireSelfEntitlements(AGENT_ENTITLEMENTS.access);
 
 @ApiTags("cash-agent")
 @Controller("v1")
@@ -61,6 +64,7 @@ export class AgentController {
   }
 
   @Get("agent/float")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.selfFloatRead)
   @ApiOkResponse()
   getSelfFloat(@Req() request: AuthenticatedRequest) {
@@ -75,6 +79,7 @@ export class AgentController {
   }
 
   @Post("agent/cash-register/open")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.cashRegisterOpen)
   @ApiCreatedResponse()
   openCashRegister(@Body() input: OpenCashRegisterDto, @Req() request: AuthenticatedRequest) {
@@ -82,6 +87,7 @@ export class AgentController {
   }
 
   @Post("agent/cash-register/declarations")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.cashRegisterDeclare)
   @ApiCreatedResponse()
   declareCash(@Body() input: DeclareCashRegisterDto, @Req() request: AuthenticatedRequest) {
@@ -89,6 +95,7 @@ export class AgentController {
   }
 
   @Post("agent/cash-register/close")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.cashRegisterClose)
   @ApiOkResponse()
   closeCashRegister(@Body() input: CloseCashRegisterDto, @Req() request: AuthenticatedRequest) {
@@ -96,6 +103,7 @@ export class AgentController {
   }
 
   @Post("agent/deposits")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.depositCreate)
   @ApiCreatedResponse()
   createCashDeposit(@Body() input: CreateCashDepositDto, @Req() request: AuthenticatedRequest) {
@@ -103,6 +111,7 @@ export class AgentController {
   }
 
   @Get("agent/transactions")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.transactionRead)
   @ApiOkResponse()
   listSelfTransactions(@Req() request: AuthenticatedRequest) {
@@ -110,6 +119,7 @@ export class AgentController {
   }
 
   @Get("agent/receipts")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.receiptRead)
   @ApiOkResponse()
   listSelfReceipts(@Req() request: AuthenticatedRequest) {
@@ -117,6 +127,7 @@ export class AgentController {
   }
 
   @Get("agent/receipts/:receiptId")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.receiptRead)
   @ApiOkResponse()
   getSelfReceipt(
@@ -134,6 +145,7 @@ export class AgentController {
   }
 
   @Post("agent/withdrawal-authorizations")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.withdrawalAuthorize)
   @ApiCreatedResponse()
   authorizeCashWithdrawal(
@@ -144,6 +156,7 @@ export class AgentController {
   }
 
   @Post("agent/withdrawals")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.withdrawalCreate)
   @ApiCreatedResponse()
   executeCashWithdrawal(
@@ -202,6 +215,7 @@ export class AgentController {
   }
 
   @Post("agent/fee-quotes")
+  @RequireAgentAccess()
   @RequireSelfPermissions(AGENT_PERMISSIONS.feeQuote)
   @ApiCreatedResponse()
   quoteFee(@Body() input: QuoteCashFeeDto) {

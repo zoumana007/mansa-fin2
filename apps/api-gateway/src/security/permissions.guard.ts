@@ -6,10 +6,12 @@ import { PrismaService } from "../database/prisma.service.js";
 import {
   IS_PUBLIC_KEY,
   PERMISSION_SCOPE_KEY,
+  REQUIRED_ENTITLEMENTS_KEY,
   REQUIRED_PERMISSIONS_KEY,
 } from "./access.decorators.js";
 import { hasEveryPermission } from "./access-policy.js";
 import type { AuthenticatedRequest } from "./authenticated-request.js";
+import { hasActiveEntitlements } from "./entitlement-policy.js";
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -38,6 +40,11 @@ export class PermissionsGuard implements CanActivate {
       PERMISSION_SCOPE_KEY,
       [context.getHandler(), context.getClass()],
     );
+    const requiredEntitlements =
+      this.reflector.getAllAndOverride<string[] | undefined>(REQUIRED_ENTITLEMENTS_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]) ?? [];
     const now = new Date();
     const assignments = await this.prisma.roleAssignment.findMany({
       where: {
@@ -63,6 +70,33 @@ export class PermissionsGuard implements CanActivate {
       assignments.flatMap(({ role }) => role.permissions.map(({ permission }) => permission.code)),
     );
     if (!hasEveryPermission(granted, required)) throw new ForbiddenException();
+    if (requiredEntitlements.length > 0) {
+      const agent = await this.prisma.cashAgent.findUnique({ where: { ownerUserId: userId } });
+      if (agent?.status !== "ACTIVE") throw new ForbiddenException("Agent access is unavailable");
+      const grants = await this.prisma.entitlementGrant.findMany({
+        where: {
+          userId,
+          code: { in: requiredEntitlements },
+        },
+        select: {
+          code: true,
+          countryCode: true,
+          environment: true,
+          validFrom: true,
+          expiresAt: true,
+          revokedAt: true,
+        },
+      });
+      if (
+        !hasActiveEntitlements(
+          grants,
+          requiredEntitlements,
+          { countryCode: agent.countryCode, environment: agent.environment },
+          now,
+        )
+      )
+        throw new ForbiddenException("Required entitlement is missing");
+    }
     return true;
   }
 }

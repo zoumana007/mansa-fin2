@@ -18,3 +18,7 @@ export const AGENT_PERMISSIONS = {
   limitRuleManage: "limits.policy.create",
   limitRuleApprove: "limits.policy.approve",
 } as const;
+
+export const AGENT_ENTITLEMENTS = {
+  access: "agent.access",
+} as const;
