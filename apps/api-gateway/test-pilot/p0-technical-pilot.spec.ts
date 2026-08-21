@@ -423,6 +423,102 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
       201,
     );
 
+    const failedTransferKey = `pilot-transfer-rollback-${suffix}`;
+    const failedPaymentKey = `transfer:${failedTransferKey}`;
+    const failedLedgerKey = `payment:${failedPaymentKey}`;
+    const failureFunction = `pilot_fail_transfer_${suffix}`;
+    const failureTrigger = `pilot_fail_transfer_insert_${suffix}`;
+    assert.match(suffix, /^[a-f0-9]{12}$/);
+    await prisma.$executeRawUnsafe(`CREATE FUNCTION ${failureFunction}() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.idempotency_key = '${failedTransferKey}' THEN
+          RAISE EXCEPTION 'pilot injected failure after Payment and Ledger posting';
+        END IF;
+        RETURN NEW;
+      END;
+      $$ LANGUAGE plpgsql`);
+    try {
+      await prisma.$executeRawUnsafe(`CREATE TRIGGER ${failureTrigger}
+        BEFORE INSERT ON transfers
+        FOR EACH ROW EXECUTE FUNCTION ${failureFunction}()`);
+      try {
+        await request<unknown>(
+          baseUrl,
+          "/v1/transfers/mansa",
+          jsonRequest(
+            "POST",
+            {
+              senderWalletId: senderWallet.id,
+              recipientHandle: `recipient_${suffix}`,
+              amount: "125",
+              currencyCode: "XOF",
+              countryCode: "ML",
+              environment: "test",
+              idempotencyKey: failedTransferKey,
+              message: "Injected PostgreSQL rollback pilot",
+            },
+            sender.accessToken,
+          ),
+          500,
+        );
+      } finally {
+        await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS ${failureTrigger} ON transfers`);
+      }
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP FUNCTION IF EXISTS ${failureFunction}()`);
+    }
+
+    const rolledBackPayments = await prisma.payment.findMany({
+      where: { environment: "test", idempotencyKey: failedPaymentKey },
+      select: { id: true },
+    });
+    const rolledBackLedgerTransactions = await prisma.ledgerTransaction.findMany({
+      where: { environment: "test", idempotencyKey: failedLedgerKey },
+      select: { id: true },
+    });
+    assert.equal(
+      await prisma.transfer.count({
+        where: { environment: "test", idempotencyKey: failedTransferKey },
+      }),
+      0,
+    );
+    assert.equal(rolledBackPayments.length, 0);
+    assert.equal(rolledBackLedgerTransactions.length, 0);
+    assert.equal(
+      await prisma.ledgerEntry.count({
+        where: { transaction: { environment: "test", idempotencyKey: failedLedgerKey } },
+      }),
+      0,
+    );
+    assert.equal(
+      await prisma.ledgerAudit.count({
+        where: { transaction: { environment: "test", idempotencyKey: failedLedgerKey } },
+      }),
+      0,
+    );
+    assert.equal(
+      await prisma.paymentAudit.count({
+        where: { payment: { environment: "test", idempotencyKey: failedPaymentKey } },
+      }),
+      0,
+    );
+    assert.equal(
+      await prisma.transferAudit.count({
+        where: { transfer: { environment: "test", idempotencyKey: failedTransferKey } },
+      }),
+      0,
+    );
+    const [senderBalanceAfterRollback, recipientBalanceAfterRollback] = await Promise.all([
+      request<BalanceResult>(baseUrl, `/v1/wallets/me/${senderWallet.id}/balance`, {
+        headers: { authorization: `Bearer ${sender.accessToken}` },
+      }),
+      request<BalanceResult>(baseUrl, `/v1/wallets/me/${recipientWallet.id}/balance`, {
+        headers: { authorization: `Bearer ${recipient.accessToken}` },
+      }),
+    ]);
+    assert.equal(senderBalanceAfterRollback.accountingBalance, "1000");
+    assert.equal(recipientBalanceAfterRollback.accountingBalance, "0");
+
     const transferInput = {
       senderWalletId: senderWallet.id,
       recipientHandle: `recipient_${suffix}`,
@@ -577,10 +673,35 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
 
     const persistedTransfer = await prisma.transfer.findUniqueOrThrow({
       where: { id: firstTransfer.id },
-      select: { payment: { select: { ledgerTransactionId: true } } },
+      select: {
+        auditEntries: { select: { action: true } },
+        payment: {
+          select: {
+            ledgerTransactionId: true,
+            auditEntries: { select: { action: true } },
+            ledgerTransaction: { select: { auditEntries: { select: { action: true } } } },
+          },
+        },
+      },
     });
-    const ledgerTransactionId = persistedTransfer.payment?.ledgerTransactionId;
-    if (ledgerTransactionId == null) assert.fail("Transfer payment must reference the Ledger");
+    const transferPayment = persistedTransfer.payment;
+    if (transferPayment === null) assert.fail("Transfer must reference its payment");
+    const ledgerTransaction = transferPayment.ledgerTransaction;
+    if (ledgerTransaction === null) assert.fail("Transfer payment must reference the Ledger");
+    const ledgerTransactionId = transferPayment.ledgerTransactionId;
+    if (ledgerTransactionId === null) assert.fail("Transfer payment must reference the Ledger");
+    assert.deepEqual(
+      persistedTransfer.auditEntries.map(({ action }) => action),
+      ["transfer.mansa.complete"],
+    );
+    assert.deepEqual(
+      transferPayment.auditEntries.map(({ action }) => action),
+      ["payment.internal.complete"],
+    );
+    assert.deepEqual(
+      ledgerTransaction.auditEntries.map(({ action }) => action),
+      ["ledger.transaction.post"],
+    );
     const entries = await prisma.ledgerEntry.groupBy({
       by: ["direction"],
       where: { transactionId: ledgerTransactionId },
