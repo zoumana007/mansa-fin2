@@ -37,6 +37,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260821010000_add_agent_access_entitlement/migration.sql",
   "database/prisma/migrations/20260822000000_add_mansa_pay_foundation/migration.sql",
   "database/prisma/migrations/20260822010000_scope_financial_idempotency_by_actor/migration.sql",
+  "database/prisma/migrations/20260822020000_add_pay_operator_access/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(

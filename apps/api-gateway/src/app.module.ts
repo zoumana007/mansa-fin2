@@ -12,6 +12,7 @@ import { LedgerModule } from "./ledger/ledger.module.js";
 import { KycModule } from "./kyc/kyc.module.js";
 import { MerchantModule } from "./merchant/merchant.module.js";
 import { PaymentModule } from "./payment/payment.module.js";
+import { PayModule } from "./pay/pay.module.js";
 import { NotificationModule } from "./notification/notification.module.js";
 import { ProfileModule } from "./profile/profile.module.js";
 import { RbacModule } from "./rbac/rbac.module.js";
@@ -31,6 +32,7 @@ import { TransferModule } from "./transfer/transfer.module.js";
     MerchantModule,
     NotificationModule,
     PaymentModule,
+    PayModule,
     ProfileModule,
     RbacModule,
     TransferModule,
