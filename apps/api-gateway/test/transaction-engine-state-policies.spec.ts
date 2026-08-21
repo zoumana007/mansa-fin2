@@ -13,6 +13,9 @@ const allowedPaymentTransitions = new Set([
   `${PaymentStatus.PROCESSING}:${PaymentStatus.COMPLETED}`,
   `${PaymentStatus.PROCESSING}:${PaymentStatus.FAILED}`,
   `${PaymentStatus.COMPLETED}:${PaymentStatus.REVERSED}`,
+  `${PaymentStatus.UNKNOWN}:${PaymentStatus.COMPLETED}`,
+  `${PaymentStatus.UNKNOWN}:${PaymentStatus.FAILED}`,
+  `${PaymentStatus.UNKNOWN}:${PaymentStatus.REVERSED}`,
 ]);
 
 const allowedTransferTransitions = new Set([

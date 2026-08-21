@@ -146,6 +146,7 @@ enum PaymentStatus {
   FAILED
   CANCELLED
   REVERSED
+  UNKNOWN
 }
 
 enum PaymentReceiptStatus {
@@ -301,6 +302,76 @@ enum CashFeeRuleStatus {
   RETIRED
 }
 
+enum OrganizationStatus {
+  PENDING_APPROVAL
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum StoreStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum PosRegisterStatus {
+  ACTIVE
+  SUSPENDED
+  CLOSED
+}
+
+enum TerminalType {
+  ANDROID_TPE
+  SOFTPOS
+}
+
+enum TerminalStatus {
+  UNPAIRED
+  PAIRING
+  READY
+  BUSY
+  OFFLINE
+  SUSPENDED
+  MAINTENANCE
+  UPDATE_REQUIRED
+  BATTERY_LOW
+  NETWORK_DEGRADED
+  ERROR
+  RETIRED
+}
+
+enum TerminalTrustStatus {
+  UNTRUSTED
+  TRUSTED
+  QUARANTINED
+  REVOKED
+}
+
+enum TerminalBindingStatus {
+  PENDING
+  ACTIVE
+  REVOKED
+  EXPIRED
+}
+
+enum PaymentRequestStatus {
+  CREATED
+  ROUTING
+  SENT_TO_TERMINAL
+  WAITING_FOR_CUSTOMER
+  AUTHORIZING
+  PENDING
+  SUCCEEDED
+  DECLINED
+  CANCELLED
+  EXPIRED
+  REVERSED
+  REFUNDED
+  PARTIALLY_REFUNDED
+  UNKNOWN
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -362,6 +433,9 @@ model User {
   merchantAuditEntries     MerchantAudit[]               @relation("MerchantAuditActor")
   paymentReceipts          PaymentReceipt[]              @relation("PaymentReceiptPayer")
   entitlementGrants        EntitlementGrant[]
+  payFoundationAudits      PayFoundationAudit[]          @relation("PayFoundationAuditActor")
+  createdTerminalBindings  TerminalBinding[]             @relation("TerminalBindingCreator")
+  createdPaymentRequests   PaymentRequest[]              @relation("PaymentRequestCreator")
 
   @@index([status])
   @@map("users")
@@ -1010,8 +1084,10 @@ model Payment {
   transfer            Transfer?
   merchantQrCode      MerchantQrCode?
   receipt             PaymentReceipt?
+  paymentRequest      PaymentRequest?
 
   @@unique([environment, idempotencyKey])
+  @@unique([id, environment])
   @@index([payerWalletId, createdAt])
   @@index([payeeWalletId, createdAt])
   @@index([status, createdAt])
@@ -1058,9 +1134,216 @@ model MerchantProfile {
   auditEntries       MerchantAudit[]
   qrCodes            MerchantQrCode[]
   paymentReceipts    PaymentReceipt[]
+  organization       Organization?
 
   @@index([status, kybStatus, countryCode, environment])
   @@map("merchant_profiles")
+}
+
+/// Tenant opérationnel de MANSA Pay. Il reste distinct du profil marchand afin
+/// de permettre des organisations multi-sites sans modifier le socle KYB.
+model Organization {
+  id                String               @id @default(uuid()) @db.Uuid
+  publicReference   String               @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String?              @unique @map("merchant_profile_id") @db.Uuid
+  legalName         String               @map("legal_name") @db.VarChar(250)
+  displayName       String               @map("display_name") @db.VarChar(200)
+  status            OrganizationStatus   @default(PENDING_APPROVAL)
+  countryCode       String               @map("country_code") @db.Char(2)
+  defaultCurrency   String               @map("default_currency") @db.Char(3)
+  environment       String               @db.VarChar(30)
+  version           Int                  @default(1)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile?     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  stores            Store[]
+  registers         PosRegister[]
+  terminals         Terminal[]
+  terminalBindings  TerminalBinding[]
+  paymentRequests   PaymentRequest[]
+  auditEntries      PayFoundationAudit[]
+
+  @@unique([id, environment])
+  @@index([status, countryCode, environment])
+  @@map("pay_organizations")
+}
+
+model Store {
+  id              String           @id @default(uuid()) @db.Uuid
+  publicReference String           @unique @map("public_reference") @db.VarChar(50)
+  organizationId  String           @map("organization_id") @db.Uuid
+  name            String           @db.VarChar(200)
+  status          StoreStatus      @default(ACTIVE)
+  countryCode     String           @map("country_code") @db.Char(2)
+  environment     String           @db.VarChar(30)
+  timezone        String           @db.VarChar(100)
+  version         Int              @default(1)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization    Organization     @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  registers       PosRegister[]
+  paymentRequests PaymentRequest[]
+
+  @@unique([id, organizationId, environment])
+  @@unique([organizationId, environment, publicReference])
+  @@index([organizationId, status])
+  @@map("pay_stores")
+}
+
+model PosRegister {
+  id               String            @id @default(uuid()) @db.Uuid
+  publicReference  String            @unique @map("public_reference") @db.VarChar(50)
+  organizationId   String            @map("organization_id") @db.Uuid
+  storeId          String            @map("store_id") @db.Uuid
+  name             String            @db.VarChar(200)
+  status           PosRegisterStatus @default(ACTIVE)
+  environment      String            @db.VarChar(30)
+  version          Int               @default(1)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization     Organization      @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  store            Store             @relation(fields: [storeId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  terminalBindings TerminalBinding[]
+  paymentRequests  PaymentRequest[]
+
+  @@unique([id, organizationId, environment])
+  @@unique([organizationId, environment, publicReference])
+  @@index([storeId, status])
+  @@map("pay_registers")
+}
+
+model Terminal {
+  id                       String              @id @default(uuid()) @db.Uuid
+  publicReference          String              @unique @map("public_reference") @db.VarChar(50)
+  organizationId           String              @map("organization_id") @db.Uuid
+  type                     TerminalType
+  status                   TerminalStatus      @default(UNPAIRED)
+  trustStatus              TerminalTrustStatus @default(UNTRUSTED) @map("trust_status")
+  serialNumberHash         String?             @unique @map("serial_number_hash") @db.Char(64)
+  capabilities             Json                @default("[]") @db.JsonB
+  environment              String              @db.VarChar(30)
+  lastHeartbeatAt          DateTime?           @map("last_heartbeat_at") @db.Timestamptz(6)
+  version                  Int                 @default(1)
+  createdAt                DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization             Organization        @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  bindings                 TerminalBinding[]
+  requestedPaymentRequests PaymentRequest[]    @relation("PaymentRequestRequestedTerminal")
+  actualPaymentRequests    PaymentRequest[]    @relation("PaymentRequestActualTerminal")
+
+  @@unique([id, organizationId, environment])
+  @@unique([organizationId, environment, publicReference])
+  @@index([organizationId, status, lastHeartbeatAt])
+  @@map("pay_terminals")
+}
+
+model TerminalBinding {
+  id              String                @id @default(uuid()) @db.Uuid
+  publicReference String                @unique @map("public_reference") @db.VarChar(50)
+  organizationId  String                @map("organization_id") @db.Uuid
+  registerId      String                @map("register_id") @db.Uuid
+  terminalId      String                @map("terminal_id") @db.Uuid
+  status          TerminalBindingStatus @default(PENDING)
+  environment     String                @db.VarChar(30)
+  validFrom       DateTime              @default(now()) @map("valid_from") @db.Timestamptz(6)
+  expiresAt       DateTime?             @map("expires_at") @db.Timestamptz(6)
+  revokedAt       DateTime?             @map("revoked_at") @db.Timestamptz(6)
+  createdByUserId String                @map("created_by_user_id") @db.Uuid
+  version         Int                   @default(1)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization    Organization          @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  register        PosRegister           @relation(fields: [registerId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  terminal        Terminal              @relation(fields: [terminalId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  createdBy       User                  @relation("TerminalBindingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  paymentRequests PaymentRequest[]
+
+  @@unique([id, organizationId, environment])
+  @@unique([id, organizationId, environment, registerId, terminalId])
+  @@index([registerId, status])
+  @@index([terminalId, status])
+  @@map("pay_terminal_bindings")
+}
+
+model PaymentRequest {
+  id                    String               @id @default(uuid()) @db.Uuid
+  publicReference       String               @unique @map("public_reference") @db.VarChar(50)
+  organizationId        String               @map("organization_id") @db.Uuid
+  storeId               String               @map("store_id") @db.Uuid
+  registerId            String               @map("register_id") @db.Uuid
+  requestedTerminalId   String?              @map("requested_terminal_id") @db.Uuid
+  actualTerminalId      String?              @map("actual_terminal_id") @db.Uuid
+  terminalBindingId     String?              @map("terminal_binding_id") @db.Uuid
+  paymentId             String?              @unique @map("payment_id") @db.Uuid
+  createdByUserId       String               @map("created_by_user_id") @db.Uuid
+  status                PaymentRequestStatus @default(CREATED)
+  amount                BigInt               @db.BigInt
+  currencyCode          String               @map("currency_code") @db.Char(3)
+  countryCode           String               @map("country_code") @db.Char(2)
+  environment           String               @db.VarChar(30)
+  idempotencyKey        String               @map("idempotency_key") @db.VarChar(150)
+  requestHash           String               @map("request_hash") @db.Char(64)
+  correlationId         String               @map("correlation_id") @db.VarChar(100)
+  saleId                String?              @map("sale_id") @db.VarChar(100)
+  orderId               String?              @map("order_id") @db.VarChar(100)
+  invoiceId             String?              @map("invoice_id") @db.VarChar(100)
+  acceptedMethods       Json                 @default("[]") @map("accepted_methods") @db.JsonB
+  pricingSnapshot       Json?                @map("pricing_snapshot") @db.JsonB
+  riskContext           Json?                @map("risk_context") @db.JsonB
+  providerId            String?              @map("provider_id") @db.VarChar(100)
+  acquirerId            String?              @map("acquirer_id") @db.VarChar(100)
+  providerReference     String?              @map("provider_reference") @db.VarChar(150)
+  routeDecisionId       String?              @map("route_decision_id") @db.VarChar(100)
+  rerouteReason         String?              @map("reroute_reason") @db.VarChar(500)
+  mansaLegalEntityId    String               @map("mansa_legal_entity_id") @db.VarChar(100)
+  merchantLegalEntityId String               @map("merchant_legal_entity_id") @db.VarChar(100)
+  expiresAt             DateTime             @map("expires_at") @db.Timestamptz(6)
+  completedAt           DateTime?            @map("completed_at") @db.Timestamptz(6)
+  failureCode           String?              @map("failure_code") @db.VarChar(100)
+  metadata              Json?
+  version               Int                  @default(1)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization          Organization         @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  store                 Store                @relation(fields: [storeId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  register              PosRegister          @relation(fields: [registerId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  requestedTerminal     Terminal?            @relation("PaymentRequestRequestedTerminal", fields: [requestedTerminalId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  actualTerminal        Terminal?            @relation("PaymentRequestActualTerminal", fields: [actualTerminalId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+  terminalBinding       TerminalBinding?     @relation(fields: [terminalBindingId, organizationId, environment, registerId, actualTerminalId], references: [id, organizationId, environment, registerId, terminalId], onDelete: Restrict)
+  payment               Payment?             @relation(fields: [paymentId, environment], references: [id, environment], onDelete: Restrict)
+  createdBy             User                 @relation("PaymentRequestCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([organizationId, environment, idempotencyKey])
+  @@unique([paymentId, environment])
+  @@index([organizationId, status, createdAt])
+  @@index([correlationId])
+  @@index([saleId])
+  @@index([orderId])
+  @@index([invoiceId])
+  @@index([providerReference])
+  @@map("payment_requests")
+}
+
+model PayFoundationAudit {
+  id             String       @id @default(uuid()) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  environment    String       @db.VarChar(30)
+  actorUserId    String?      @map("actor_user_id") @db.Uuid
+  action         String       @db.VarChar(150)
+  targetType     String       @map("target_type") @db.VarChar(100)
+  targetId       String       @map("target_id") @db.Uuid
+  reason         String?      @db.VarChar(500)
+  previousValue  Json?        @map("previous_value") @db.JsonB
+  newValue       Json?        @map("new_value") @db.JsonB
+  correlationId  String?      @map("correlation_id") @db.VarChar(100)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  organization   Organization @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  actor          User?        @relation("PayFoundationAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, targetType, targetId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@index([correlationId])
+  @@map("pay_foundation_audit")
 }
 
 model MerchantAudit {
