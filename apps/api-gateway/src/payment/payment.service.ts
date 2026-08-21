@@ -62,7 +62,7 @@ export class PaymentService {
       throw new BadRequestException("Payer and payee wallets must differ");
     const hash = hashRequest(input);
     const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
-    if (existing !== null) return this.resolveIdempotent(existing, hash);
+    if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
     try {
       return await this.prisma.$transaction(
         async (database) => {
@@ -169,7 +169,7 @@ export class PaymentService {
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
-      return this.resolveIdempotent(concurrent, hash);
+      return this.resolveIdempotent(concurrent, hash, userId);
     }
   }
 
@@ -182,7 +182,7 @@ export class PaymentService {
       throw new BadRequestException("Invalid or expired merchant QR");
     const hash = hashQrRequest(input, payload.qrReference);
     const existing = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
-    if (existing !== null) return this.resolveQrIdempotent(existing, hash);
+    if (existing !== null) return this.resolveQrIdempotent(existing, hash, userId);
     try {
       return await this.prisma.$transaction(
         async (database) => {
@@ -399,7 +399,7 @@ export class PaymentService {
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
-      return this.resolveQrIdempotent(concurrent, hash);
+      return this.resolveQrIdempotent(concurrent, hash, userId);
     }
   }
 
@@ -475,10 +475,15 @@ export class PaymentService {
       include: { receipt: { select: { publicReference: true } } },
     });
   }
-  private resolveIdempotent<T extends { requestHash: string; amount: bigint; feeAmount: bigint }>(
-    payment: T,
-    hash: string,
-  ) {
+  private resolveIdempotent<
+    T extends {
+      requestHash: string;
+      amount: bigint;
+      feeAmount: bigint;
+      initiatedByUserId: string;
+    },
+  >(payment: T, hash: string, userId: string) {
+    if (payment.initiatedByUserId !== userId) throw new NotFoundException("Payment not found");
     if (payment.requestHash !== hash)
       throw new ConflictException("Idempotency key was already used with another request");
     return this.serialize(payment);
@@ -488,9 +493,11 @@ export class PaymentService {
       requestHash: string;
       amount: bigint;
       feeAmount: bigint;
+      initiatedByUserId: string;
       receipt: { publicReference: string } | null;
     },
-  >(payment: T, hash: string) {
+  >(payment: T, hash: string, userId: string) {
+    if (payment.initiatedByUserId !== userId) throw new NotFoundException("Payment not found");
     if (payment.requestHash !== hash)
       throw new ConflictException("Idempotency key was already used with another request");
     if (payment.receipt === null) throw new ConflictException("QR payment receipt is unavailable");

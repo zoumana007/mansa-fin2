@@ -143,7 +143,7 @@ export class TransferService {
       message: input.message,
     });
     const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
-    if (existing !== null) return this.resolveIdempotent(existing, hash);
+    if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
     const senderKyc = await this.prisma.kycProfile.findUnique({ where: { userId } });
     if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
@@ -227,7 +227,7 @@ export class TransferService {
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
-      return this.resolveIdempotent(concurrent, hash);
+      return this.resolveIdempotent(concurrent, hash, userId);
     }
   }
 
@@ -254,10 +254,10 @@ export class TransferService {
       where: { environment_idempotencyKey: { environment, idempotencyKey } },
     });
   }
-  private resolveIdempotent<T extends { requestHash: string; amount: bigint }>(
-    transfer: T,
-    hash: string,
-  ) {
+  private resolveIdempotent<
+    T extends { requestHash: string; amount: bigint; initiatedByUserId: string },
+  >(transfer: T, hash: string, userId: string) {
+    if (transfer.initiatedByUserId !== userId) throw new NotFoundException("Transfer not found");
     if (transfer.requestHash !== hash)
       throw new ConflictException("Idempotency key was already used with another request");
     return this.serialize(transfer);
