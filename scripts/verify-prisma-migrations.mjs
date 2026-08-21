@@ -36,6 +36,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260810080000_add_merchant_qr_lifecycle/migration.sql",
   "database/prisma/migrations/20260821010000_add_agent_access_entitlement/migration.sql",
   "database/prisma/migrations/20260822000000_add_mansa_pay_foundation/migration.sql",
+  "database/prisma/migrations/20260822010000_scope_financial_idempotency_by_actor/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(
@@ -114,8 +115,8 @@ const normalizeAdditiveEnums = (schemaSql, migrationSql) => {
   return normalized;
 };
 /** @param {string} sql */
-const statements = (sql) =>
-  sql
+const statements = (sql) => {
+  const normalized = sql
     .replaceAll(/-- PrismaUnsupportedStart[\s\S]*?-- PrismaUnsupportedEnd/g, "")
     .split("\n")
     .filter((line) => !line.trimStart().startsWith("--"))
@@ -128,9 +129,24 @@ const statements = (sql) =>
         .trim(),
     )
     .filter(Boolean)
+    .filter((statement) => statement !== "BEGIN" && statement !== "COMMIT")
     .filter((statement) => !statement.startsWith('INSERT INTO "permissions"'))
     .filter((statement) => !statement.startsWith('INSERT INTO "ledger_journals"'))
     .sort();
+  const droppedIndexes = new Set(
+    normalized
+      .map((statement) => /^DROP INDEX "([^"]+)"$/.exec(statement)?.[1])
+      .filter((indexName) => indexName !== undefined),
+  );
+  return normalized.filter((statement) => {
+    const createdIndex = /^CREATE (?:UNIQUE )?INDEX "([^"]+)"/.exec(statement)?.[1];
+    const droppedIndex = /^DROP INDEX "([^"]+)"$/.exec(statement)?.[1];
+    return (
+      droppedIndex === undefined &&
+      (createdIndex === undefined || !droppedIndexes.has(createdIndex))
+    );
+  });
+};
 
 assert.deepEqual(
   statements(migration),

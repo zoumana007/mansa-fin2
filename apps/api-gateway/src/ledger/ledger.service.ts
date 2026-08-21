@@ -31,6 +31,10 @@ function isUniqueConstraintError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
+function isSerializationError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+}
+
 @Injectable()
 export class LedgerService {
   constructor(private readonly prisma: PrismaService) {}
@@ -125,7 +129,11 @@ export class LedgerService {
       );
     }
     const hash = requestHash(input);
-    const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
+    const existing = await this.findIdempotent(
+      input.environment,
+      actorUserId,
+      input.idempotencyKey,
+    );
     if (existing !== null) return this.resolveIdempotent(existing, hash);
 
     try {
@@ -135,8 +143,14 @@ export class LedgerService {
       );
       return transaction;
     } catch (error) {
+      if (isSerializationError(error))
+        throw new ConflictException("Ledger transaction was modified concurrently; retry safely");
       if (!isUniqueConstraintError(error)) throw error;
-      const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
+      const concurrent = await this.findIdempotent(
+        input.environment,
+        actorUserId,
+        input.idempotencyKey,
+      );
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash);
     }
@@ -234,9 +248,15 @@ export class LedgerService {
     return transaction;
   }
 
-  private findIdempotent(environment: string, idempotencyKey: string) {
+  private findIdempotent(environment: string, createdByUserId: string, idempotencyKey: string) {
     return this.prisma.ledgerTransaction.findUnique({
-      where: { environment_idempotencyKey: { environment, idempotencyKey } },
+      where: {
+        environment_createdByUserId_idempotencyKey: {
+          environment,
+          createdByUserId,
+          idempotencyKey,
+        },
+      },
       include: { entries: { orderBy: { sequence: "asc" } } },
     });
   }

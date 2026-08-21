@@ -956,7 +956,7 @@ model LedgerTransaction {
   cashDeposit       CashDeposit?
   cashWithdrawal    CashWithdrawal?
 
-  @@unique([environment, idempotencyKey])
+  @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
   @@index([correlationId])
   @@index([status, createdAt])
@@ -1086,7 +1086,7 @@ model Payment {
   receipt             PaymentReceipt?
   paymentRequest      PaymentRequest?
 
-  @@unique([environment, idempotencyKey])
+  @@unique([environment, initiatedByUserId, idempotencyKey])
   @@unique([id, environment])
   @@index([payerWalletId, createdAt])
   @@index([payeeWalletId, createdAt])
@@ -1508,7 +1508,7 @@ model Transfer {
   initiatedBy       User            @relation("TransferInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   auditEntries      TransferAudit[]
 
-  @@unique([environment, idempotencyKey])
+  @@unique([environment, initiatedByUserId, idempotencyKey])
   @@index([initiatedByUserId, createdAt])
   @@index([recipientUserId, createdAt])
   @@index([status, createdAt])

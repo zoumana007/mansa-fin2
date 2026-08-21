@@ -62,7 +62,7 @@ export class PaymentService {
     if (input.payerWalletId === input.payeeWalletId)
       throw new BadRequestException("Payer and payee wallets must differ");
     const hash = hashRequest(input);
-    const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
+    const existing = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
     try {
       return await this.prisma.$transaction(
@@ -73,7 +73,7 @@ export class PaymentService {
       if (serializationError(error))
         throw new ConflictException("Payment was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
-      const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
+      const concurrent = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash, userId);
     }
@@ -89,8 +89,9 @@ export class PaymentService {
       throw new BadRequestException("Payer and payee wallets must differ");
     const existing = await database.payment.findUnique({
       where: {
-        environment_idempotencyKey: {
+        environment_initiatedByUserId_idempotencyKey: {
           environment: input.environment,
+          initiatedByUserId: userId,
           idempotencyKey: input.idempotencyKey,
         },
       },
@@ -200,7 +201,7 @@ export class PaymentService {
     if (payload === null || new Date(payload.expiresAt) <= new Date())
       throw new BadRequestException("Invalid or expired merchant QR");
     const hash = hashQrRequest(input, payload.qrReference);
-    const existing = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
+    const existing = await this.findQrIdempotent(payload.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveQrIdempotent(existing, hash, userId);
     try {
       return await this.prisma.$transaction(
@@ -416,7 +417,11 @@ export class PaymentService {
       if (serializationError(error))
         throw new ConflictException("QR payment was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
-      const concurrent = await this.findQrIdempotent(payload.environment, input.idempotencyKey);
+      const concurrent = await this.findQrIdempotent(
+        payload.environment,
+        userId,
+        input.idempotencyKey,
+      );
       if (concurrent === null) throw error;
       return this.resolveQrIdempotent(concurrent, hash, userId);
     }
@@ -483,14 +488,26 @@ export class PaymentService {
     if (item === null) throw new NotFoundException("Payment not found");
     return this.serialize(item);
   }
-  private findIdempotent(environment: string, idempotencyKey: string) {
+  private findIdempotent(environment: string, initiatedByUserId: string, idempotencyKey: string) {
     return this.prisma.payment.findUnique({
-      where: { environment_idempotencyKey: { environment, idempotencyKey } },
+      where: {
+        environment_initiatedByUserId_idempotencyKey: {
+          environment,
+          initiatedByUserId,
+          idempotencyKey,
+        },
+      },
     });
   }
-  private findQrIdempotent(environment: string, idempotencyKey: string) {
+  private findQrIdempotent(environment: string, initiatedByUserId: string, idempotencyKey: string) {
     return this.prisma.payment.findUnique({
-      where: { environment_idempotencyKey: { environment, idempotencyKey } },
+      where: {
+        environment_initiatedByUserId_idempotencyKey: {
+          environment,
+          initiatedByUserId,
+          idempotencyKey,
+        },
+      },
       include: { receipt: { select: { publicReference: true } } },
     });
   }

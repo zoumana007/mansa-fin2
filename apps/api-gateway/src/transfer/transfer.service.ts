@@ -146,7 +146,7 @@ export class TransferService {
       idempotencyKey: input.idempotencyKey,
       message: input.message,
     });
-    const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
+    const existing = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
     try {
@@ -239,7 +239,7 @@ export class TransferService {
       if (serializationError(error))
         throw new ConflictException("Transfer was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
-      const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
+      const concurrent = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash, userId);
     }
@@ -263,9 +263,15 @@ export class TransferService {
     if (item === null) throw new NotFoundException("Transfer not found");
     return this.serialize(item);
   }
-  private findIdempotent(environment: string, idempotencyKey: string) {
+  private findIdempotent(environment: string, initiatedByUserId: string, idempotencyKey: string) {
     return this.prisma.transfer.findUnique({
-      where: { environment_idempotencyKey: { environment, idempotencyKey } },
+      where: {
+        environment_initiatedByUserId_idempotencyKey: {
+          environment,
+          initiatedByUserId,
+          idempotencyKey,
+        },
+      },
     });
   }
   private resolveIdempotent<
