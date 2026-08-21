@@ -1,39 +1,43 @@
-import { describe, expect, it } from "vitest";
+import assert from "node:assert/strict";
+import test from "node:test";
 import {
   getTransactionHelpReasons,
   mapPaymentTypeToTransactionKind,
 } from "../src/utils/transaction-experience";
 
-describe("transaction experience", () => {
-  it("keeps card help contextual and ends with a generic fallback", () => {
-    const reasons = getTransactionHelpReasons("CARD");
+void test("card help remains contextual and keeps generic fallback last", () => {
+  const reasons = getTransactionHelpReasons("CARD");
+  const codes = reasons.map((reason) => reason.code);
 
-    expect(reasons.map((reason) => reason.code)).toContain("CARD_HELP");
-    expect(reasons.map((reason) => reason.code)).toContain("REFUND_NOT_RECEIVED");
-    expect(reasons.map((reason) => reason.code)).toContain("BLOCK_MERCHANT");
-    expect(reasons.at(-1)?.code).toBe("OTHER");
-  });
+  assert.ok(codes.includes("CARD_HELP"));
+  assert.ok(codes.includes("REFUND_NOT_RECEIVED"));
+  assert.ok(codes.includes("BLOCK_MERCHANT"));
+  assert.equal(reasons.at(-1)?.code, "OTHER");
+});
 
-  it("uses cash-specific reasons for agent withdrawals", () => {
-    const reasons = getTransactionHelpReasons("CASH_AGENT_OUT");
+void test("agent withdrawal exposes cash-specific dispute reasons", () => {
+  const codes = getTransactionHelpReasons("CASH_AGENT_OUT").map((reason) => reason.code);
 
-    expect(reasons.map((reason) => reason.code)).toContain("CASH_NOT_RECEIVED");
-    expect(reasons.map((reason) => reason.code)).toContain("AGENT_DISPUTE");
-    expect(reasons.map((reason) => reason.code)).not.toContain("BLOCK_MERCHANT");
-  });
+  assert.ok(codes.includes("CASH_NOT_RECEIVED"));
+  assert.ok(codes.includes("AGENT_DISPUTE"));
+  assert.ok(!codes.includes("BLOCK_MERCHANT"));
+});
 
-  it("uses public-sector reference help only for public-sector payments", () => {
-    expect(getTransactionHelpReasons("PUBLIC_SECTOR").map((reason) => reason.code)).toContain(
-      "PUBLIC_REFERENCE_ISSUE",
-    );
-    expect(getTransactionHelpReasons("QR").map((reason) => reason.code)).not.toContain(
-      "PUBLIC_REFERENCE_ISSUE",
-    );
-  });
+void test("public-sector references stay scoped to public-sector payments", () => {
+  assert.ok(
+    getTransactionHelpReasons("PUBLIC_SECTOR")
+      .map((reason) => reason.code)
+      .includes("PUBLIC_REFERENCE_ISSUE"),
+  );
+  assert.ok(
+    !getTransactionHelpReasons("QR")
+      .map((reason) => reason.code)
+      .includes("PUBLIC_REFERENCE_ISSUE"),
+  );
+});
 
-  it("maps current API payment types without widening sensitive capabilities", () => {
-    expect(mapPaymentTypeToTransactionKind("QR")).toBe("QR");
-    expect(mapPaymentTypeToTransactionKind("INTERNAL")).toBe("MANSA_TRANSFER");
-    expect(mapPaymentTypeToTransactionKind("cash_agent_out")).toBe("CASH_AGENT_OUT");
-  });
+void test("current API payment types map without widening sensitive capabilities", () => {
+  assert.equal(mapPaymentTypeToTransactionKind("QR"), "QR");
+  assert.equal(mapPaymentTypeToTransactionKind("INTERNAL"), "MANSA_TRANSFER");
+  assert.equal(mapPaymentTypeToTransactionKind("cash_agent_out"), "CASH_AGENT_OUT");
 });
