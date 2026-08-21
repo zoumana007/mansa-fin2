@@ -1,0 +1,140 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { ConflictException } from "@nestjs/common";
+
+import { TransferService } from "../src/transfer/transfer.service.js";
+
+const input = {
+  senderWalletId: "00000000-0000-4000-8000-000000000001",
+  recipientHandle: "recipient",
+  amount: "1000",
+  currencyCode: "XOF",
+  countryCode: "ML",
+  environment: "test",
+  idempotencyKey: "atomic-transfer",
+  message: "Test atomique",
+} as const;
+
+const recipient = {
+  userId: "recipient-user-id",
+  mansaIdentifier: "@recipient",
+  user: {
+    kycProfile: { status: "APPROVED", expiresAt: null },
+    wallets: [{ id: "00000000-0000-4000-8000-000000000002" }],
+  },
+};
+
+function createHarness(options: { failAudit?: boolean; serializationFailure?: boolean } = {}) {
+  let committedPayment = false;
+  let committedTransfer: Record<string, unknown> | null = null;
+  let transactionClient: object | undefined;
+  let paymentClient: object | undefined;
+  let paymentCalls = 0;
+
+  const database = {
+    kycProfile: {
+      findUnique: () => Promise.resolve({ status: "APPROVED", expiresAt: null }),
+    },
+    userProfile: {
+      findFirst: () => Promise.resolve(recipient),
+    },
+    transfer: {
+      create: ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({
+          id: "transfer-id",
+          feeAmount: 0n,
+          createdAt: new Date("2026-08-21T12:00:00.000Z"),
+          ...data,
+        }),
+    },
+    transferAudit: {
+      create: () =>
+        options.failAudit
+          ? Promise.reject(new Error("transfer audit unavailable"))
+          : Promise.resolve({ id: "audit-id" }),
+    },
+  };
+  const prisma = {
+    transfer: {
+      findUnique: () => Promise.resolve(committedTransfer),
+    },
+    $transaction: async (
+      operation: (client: typeof database) => Promise<unknown>,
+      config: unknown,
+    ) => {
+      assert.deepEqual(config, { isolationLevel: "Serializable" });
+      if (options.serializationFailure) {
+        const error = new Error("serialization conflict");
+        Object.assign(error, { code: "P2034" });
+        throw error;
+      }
+      transactionClient = database;
+      const result = await operation(database);
+      committedPayment = true;
+      committedTransfer = result as Record<string, unknown>;
+      return result;
+    },
+  };
+  const payments = {
+    createInternalWithClient: (client: object) => {
+      paymentCalls += 1;
+      paymentClient = client;
+      return Promise.resolve({ id: "payment-id" });
+    },
+  };
+
+  return {
+    service: new TransferService(prisma as never, payments as never),
+    state: () => ({
+      committedPayment,
+      committedTransfer,
+      paymentCalls,
+      paymentClient,
+      transactionClient,
+    }),
+  };
+}
+
+void test("Transfer delegates Payment posting to the same serializable transaction client", async () => {
+  const harness = createHarness();
+
+  const transfer = await harness.service.createMansa(input, "sender-user-id");
+
+  assert.equal(transfer.id, "transfer-id");
+  assert.equal(harness.state().committedPayment, true);
+  assert.equal(harness.state().paymentCalls, 1);
+  assert.equal(harness.state().paymentClient, harness.state().transactionClient);
+});
+
+void test("a transfer audit failure rejects the enclosing transaction callback", async () => {
+  const harness = createHarness({ failAudit: true });
+
+  await assert.rejects(
+    harness.service.createMansa(input, "sender-user-id"),
+    /transfer audit unavailable/,
+  );
+
+  assert.equal(harness.state().committedPayment, false);
+  assert.equal(harness.state().committedTransfer, null);
+  assert.equal(harness.state().paymentClient, harness.state().transactionClient);
+});
+
+void test("an idempotent replay returns the committed transfer without reposting Payment", async () => {
+  const harness = createHarness();
+
+  const first = await harness.service.createMansa(input, "sender-user-id");
+  const second = await harness.service.createMansa(input, "sender-user-id");
+
+  assert.deepEqual(second, first);
+  assert.equal(harness.state().paymentCalls, 1);
+});
+
+void test("a serialization conflict asks the caller to retry safely", async () => {
+  const harness = createHarness({ serializationFailure: true });
+
+  await assert.rejects(
+    harness.service.createMansa(input, "sender-user-id"),
+    (error: unknown) =>
+      error instanceof ConflictException && error.message.includes("retry safely"),
+  );
+});

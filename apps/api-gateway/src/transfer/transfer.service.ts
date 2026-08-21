@@ -35,6 +35,10 @@ function uniqueError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
+function serializationError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+}
+
 @Injectable()
 export class TransferService {
   constructor(
@@ -145,85 +149,95 @@ export class TransferService {
     const existing = await this.findIdempotent(input.environment, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
-    const senderKyc = await this.prisma.kycProfile.findUnique({ where: { userId } });
-    if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
-      throw new ForbiddenException("Sender KYC approval is required");
-
-    const recipient = await this.prisma.userProfile.findFirst({
-      where: { OR: [{ username: normalizedHandle }, { mansaIdentifier: normalizedHandle }] },
-      include: {
-        user: {
-          select: {
-            kycProfile: { select: { status: true, expiresAt: true } },
-            wallets: {
-              where: {
-                currencyCode: input.currencyCode,
-                countryCode: input.countryCode,
-                environment: input.environment,
-                status: { in: ["ACTIVE", "LIMITED"] },
-              },
-              select: { id: true },
-              take: 2,
-            },
-          },
-        },
-      },
-    });
-    if (recipient === null || recipient.userId === userId)
-      throw new NotFoundException("Recipient not found");
-    if (!isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt))
-      throw new BadRequestException("Recipient KYC approval is required");
-    const [recipientWallet] = recipient.user.wallets;
-    if (recipient.user.wallets.length !== 1 || recipientWallet === undefined)
-      throw new BadRequestException("A unique compatible recipient wallet is required");
-
-    const payment = await this.payments.createInternal(
-      {
-        payerWalletId: input.senderWalletId,
-        payeeWalletId: recipientWallet.id,
-        amount: input.amount,
-        currencyCode: input.currencyCode,
-        countryCode: input.countryCode,
-        environment: input.environment,
-        idempotencyKey: `transfer:${input.idempotencyKey}`,
-        description: input.message ?? `Transfert vers ${recipient.mansaIdentifier}`,
-      },
-      userId,
-    );
-
     try {
-      const transfer = await this.prisma.$transaction(async (database) => {
-        const created = await database.transfer.create({
-          data: {
-            publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
-            status: "COMPLETED",
-            paymentId: payment.id,
-            senderWalletId: input.senderWalletId,
-            recipientUserId: recipient.userId,
-            recipientHandle: normalizedHandle,
-            amount: BigInt(input.amount),
-            currencyCode: input.currencyCode,
-            countryCode: input.countryCode,
-            environment: input.environment,
-            idempotencyKey: input.idempotencyKey,
-            requestHash: hash,
-            message: input.message ?? null,
-            initiatedByUserId: userId,
-            completedAt: new Date(),
-          },
-        });
-        await database.transferAudit.create({
-          data: {
-            transferId: created.id,
-            actorUserId: userId,
-            action: "transfer.mansa.complete",
-            details: { paymentId: payment.id, recipientUserId: recipient.userId },
-          },
-        });
-        return created;
-      });
+      const transfer = await this.prisma.$transaction(
+        async (database) => {
+          const [senderKyc, recipient] = await Promise.all([
+            database.kycProfile.findUnique({ where: { userId } }),
+            database.userProfile.findFirst({
+              where: {
+                OR: [{ username: normalizedHandle }, { mansaIdentifier: normalizedHandle }],
+              },
+              include: {
+                user: {
+                  select: {
+                    kycProfile: { select: { status: true, expiresAt: true } },
+                    wallets: {
+                      where: {
+                        currencyCode: input.currencyCode,
+                        countryCode: input.countryCode,
+                        environment: input.environment,
+                        status: { in: ["ACTIVE", "LIMITED"] },
+                      },
+                      select: { id: true },
+                      take: 2,
+                    },
+                  },
+                },
+              },
+            }),
+          ]);
+          if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
+            throw new ForbiddenException("Sender KYC approval is required");
+          if (recipient === null || recipient.userId === userId)
+            throw new NotFoundException("Recipient not found");
+          if (
+            !isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt)
+          )
+            throw new BadRequestException("Recipient KYC approval is required");
+          const [recipientWallet] = recipient.user.wallets;
+          if (recipient.user.wallets.length !== 1 || recipientWallet === undefined)
+            throw new BadRequestException("A unique compatible recipient wallet is required");
+
+          const payment = await this.payments.createInternalWithClient(
+            database,
+            {
+              payerWalletId: input.senderWalletId,
+              payeeWalletId: recipientWallet.id,
+              amount: input.amount,
+              currencyCode: input.currencyCode,
+              countryCode: input.countryCode,
+              environment: input.environment,
+              idempotencyKey: `transfer:${input.idempotencyKey}`,
+              description: input.message ?? `Transfert vers ${recipient.mansaIdentifier}`,
+            },
+            userId,
+          );
+          const created = await database.transfer.create({
+            data: {
+              publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
+              status: "COMPLETED",
+              paymentId: payment.id,
+              senderWalletId: input.senderWalletId,
+              recipientUserId: recipient.userId,
+              recipientHandle: normalizedHandle,
+              amount: BigInt(input.amount),
+              currencyCode: input.currencyCode,
+              countryCode: input.countryCode,
+              environment: input.environment,
+              idempotencyKey: input.idempotencyKey,
+              requestHash: hash,
+              message: input.message ?? null,
+              initiatedByUserId: userId,
+              completedAt: new Date(),
+            },
+          });
+          await database.transferAudit.create({
+            data: {
+              transferId: created.id,
+              actorUserId: userId,
+              action: "transfer.mansa.complete",
+              details: { paymentId: payment.id, recipientUserId: recipient.userId },
+            },
+          });
+          return created;
+        },
+        { isolationLevel: "Serializable" },
+      );
       return this.serialize(transfer);
     } catch (error) {
+      if (serializationError(error))
+        throw new ConflictException("Transfer was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
       if (concurrent === null) throw error;

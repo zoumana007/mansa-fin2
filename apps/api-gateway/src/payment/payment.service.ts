@@ -10,6 +10,7 @@ import { ConfigService } from "@nestjs/config";
 
 import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { hashMerchantQrNonce, verifyMerchantQr } from "../merchant/merchant-qr.js";
 import { NotificationService } from "../notification/notification.service.js";
@@ -65,112 +66,130 @@ export class PaymentService {
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
     try {
       return await this.prisma.$transaction(
-        async (database) => {
-          const wallets = await database.wallet.findMany({
-            where: {
-              id: { in: [input.payerWalletId, input.payeeWalletId] },
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-            },
-            select: { id: true, ownerUserId: true, status: true, ledgerAccountId: true },
-          });
-          const payer = wallets.find(({ id }) => id === input.payerWalletId);
-          const payee = wallets.find(({ id }) => id === input.payeeWalletId);
-          if (payer === undefined || payee === undefined)
-            throw new BadRequestException("Wallet context does not match payment");
-          if (payer.ownerUserId !== userId)
-            throw new ForbiddenException("Payer wallet does not belong to authenticated user");
-          if (
-            payer.status !== "ACTIVE" ||
-            (payee.status !== "ACTIVE" && payee.status !== "LIMITED")
-          )
-            throw new BadRequestException("Wallet is not available for this payment");
-          const balances = await database.ledgerEntry.groupBy({
-            by: ["direction"],
-            where: { accountId: payer.ledgerAccountId, status: "POSTED" },
-            _sum: { amount: true },
-          });
-          const total = (direction: "CREDIT" | "DEBIT") =>
-            balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-          if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), BigInt(input.amount)))
-            throw new BadRequestException("Insufficient available balance");
-          const payment = await database.payment.create({
-            data: {
-              publicReference: `pay_${randomUUID().replaceAll("-", "")}`,
-              status: "PROCESSING",
-              payerWalletId: payer.id,
-              payeeWalletId: payee.id,
-              amount: BigInt(input.amount),
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-              idempotencyKey: input.idempotencyKey,
-              requestHash: hash,
-              description: input.description,
-              initiatedByUserId: userId,
-            },
-            select: { id: true, publicReference: true },
-          });
-          const ledgerTransaction = await this.ledger.postTransactionWithClient(
-            database,
-            {
-              journalCode: "GENERAL",
-              type: "INTERNAL_PAYMENT",
-              businessReference: payment.publicReference,
-              idempotencyKey: `payment:${input.idempotencyKey}`,
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-              description: input.description,
-              correlationId: payment.id,
-              source: "payment-service",
-              effectiveAt: new Date().toISOString(),
-              entries: [
-                {
-                  accountId: payer.ledgerAccountId,
-                  direction: "DEBIT",
-                  amount: input.amount,
-                  label: input.description,
-                },
-                {
-                  accountId: payee.ledgerAccountId,
-                  direction: "CREDIT",
-                  amount: input.amount,
-                  label: input.description,
-                },
-              ],
-            },
-            userId,
-          );
-          if (ledgerTransaction === null)
-            throw new ConflictException("Ledger transaction could not be reloaded");
-          const completed = await database.payment.update({
-            where: { id: payment.id },
-            data: {
-              status: "COMPLETED",
-              ledgerTransactionId: ledgerTransaction.id,
-              completedAt: new Date(),
-            },
-          });
-          await database.paymentAudit.create({
-            data: {
-              paymentId: payment.id,
-              actorUserId: userId,
-              action: "payment.internal.complete",
-              details: { ledgerTransactionId: ledgerTransaction.id, requestHash: hash },
-            },
-          });
-          return this.serialize(completed);
-        },
+        (database) => this.createInternalWithClient(database, input, userId, hash),
         { isolationLevel: "Serializable" },
       );
     } catch (error) {
+      if (serializationError(error))
+        throw new ConflictException("Payment was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, input.idempotencyKey);
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash, userId);
     }
+  }
+
+  async createInternalWithClient(
+    database: Prisma.TransactionClient,
+    input: CreateInternalPaymentDto,
+    userId: string,
+    hash = hashRequest(input),
+  ) {
+    if (input.payerWalletId === input.payeeWalletId)
+      throw new BadRequestException("Payer and payee wallets must differ");
+    const existing = await database.payment.findUnique({
+      where: {
+        environment_idempotencyKey: {
+          environment: input.environment,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+    });
+    if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
+
+    const wallets = await database.wallet.findMany({
+      where: {
+        id: { in: [input.payerWalletId, input.payeeWalletId] },
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+      },
+      select: { id: true, ownerUserId: true, status: true, ledgerAccountId: true },
+    });
+    const payer = wallets.find(({ id }) => id === input.payerWalletId);
+    const payee = wallets.find(({ id }) => id === input.payeeWalletId);
+    if (payer === undefined || payee === undefined)
+      throw new BadRequestException("Wallet context does not match payment");
+    if (payer.ownerUserId !== userId)
+      throw new ForbiddenException("Payer wallet does not belong to authenticated user");
+    if (payer.status !== "ACTIVE" || (payee.status !== "ACTIVE" && payee.status !== "LIMITED"))
+      throw new BadRequestException("Wallet is not available for this payment");
+    const balances = await database.ledgerEntry.groupBy({
+      by: ["direction"],
+      where: { accountId: payer.ledgerAccountId, status: "POSTED" },
+      _sum: { amount: true },
+    });
+    const total = (direction: "CREDIT" | "DEBIT") =>
+      balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+    if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), BigInt(input.amount)))
+      throw new BadRequestException("Insufficient available balance");
+    const payment = await database.payment.create({
+      data: {
+        publicReference: `pay_${randomUUID().replaceAll("-", "")}`,
+        status: "PROCESSING",
+        payerWalletId: payer.id,
+        payeeWalletId: payee.id,
+        amount: BigInt(input.amount),
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        idempotencyKey: input.idempotencyKey,
+        requestHash: hash,
+        description: input.description,
+        initiatedByUserId: userId,
+      },
+      select: { id: true, publicReference: true },
+    });
+    const ledgerTransaction = await this.ledger.postTransactionWithClient(
+      database,
+      {
+        journalCode: "GENERAL",
+        type: "INTERNAL_PAYMENT",
+        businessReference: payment.publicReference,
+        idempotencyKey: `payment:${input.idempotencyKey}`,
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        description: input.description,
+        correlationId: payment.id,
+        source: "payment-service",
+        effectiveAt: new Date().toISOString(),
+        entries: [
+          {
+            accountId: payer.ledgerAccountId,
+            direction: "DEBIT",
+            amount: input.amount,
+            label: input.description,
+          },
+          {
+            accountId: payee.ledgerAccountId,
+            direction: "CREDIT",
+            amount: input.amount,
+            label: input.description,
+          },
+        ],
+      },
+      userId,
+    );
+    if (ledgerTransaction === null)
+      throw new ConflictException("Ledger transaction could not be reloaded");
+    const completed = await database.payment.update({
+      where: { id: payment.id },
+      data: {
+        status: "COMPLETED",
+        ledgerTransactionId: ledgerTransaction.id,
+        completedAt: new Date(),
+      },
+    });
+    await database.paymentAudit.create({
+      data: {
+        paymentId: payment.id,
+        actorUserId: userId,
+        action: "payment.internal.complete",
+        details: { ledgerTransactionId: ledgerTransaction.id, requestHash: hash },
+      },
+    });
+    return this.serialize(completed);
   }
 
   async createQr(input: CreateQrPaymentDto, userId: string) {
