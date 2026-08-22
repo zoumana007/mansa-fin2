@@ -185,7 +185,7 @@ L’écriture de 250 FCFA est un mouvement monétaire réel. Si une campagne att
 L’utilisateur peut définir ou recevoir par policy un seuil de sécurité compatible avec le document 91 :
 
 ```text
-ne pas exécuter l’automatisation si available_after < protected_floor
+ne pas exécuter l’automatisation si disponible_after < protected_floor
 ```
 
 Le calcul utilise le solde disponible autoritatif, après fonds réservés, holds, transactions en cours et limites applicables. Une automatisation d’épargne ne doit jamais créer un découvert artificiel ni provoquer volontairement l’échec d’un paiement prioritaire déjà autorisé.
