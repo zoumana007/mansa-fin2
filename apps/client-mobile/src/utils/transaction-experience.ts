@@ -16,6 +16,15 @@ export type TransactionKind =
 
 export type EvidenceKind = "RECEIPT" | "PHOTO" | "DOCUMENT";
 
+export type SupportResolutionAction =
+  | "SHOW_INFORMATION"
+  | "OPEN_DISPUTE"
+  | "ESCALATE_SUPPORT"
+  | "REQUEST_REFUND_TRACE"
+  | "REQUEST_TRANSFER_TRACE"
+  | "REQUEST_AGENT_REVIEW"
+  | "REQUEST_MERCHANT_BLOCK";
+
 export interface TransactionHelpReason {
   code: string;
   label: string;
@@ -23,6 +32,14 @@ export interface TransactionHelpReason {
   evidence: EvidenceKind[];
   severity: "INFO" | "SUPPORT" | "DISPUTE" | "FRAUD";
   canBlockMerchant: boolean;
+}
+
+export interface GuidedSupportFlow {
+  reasonCode: string;
+  evidenceKinds: EvidenceKind[];
+  resolutionAction: SupportResolutionAction;
+  requiresServerAuthorization: boolean;
+  createsAuditableCase: boolean;
 }
 
 export interface TransactionDetailModel {
@@ -246,7 +263,7 @@ export function getHelpReasons(kind: TransactionKind): TransactionHelpReason[] {
           severity: "DISPUTE",
           canBlockMerchant: false,
         },
-        ...merchantReasons(),
+        ...merchantReasons().filter((reason) => !reason.canBlockMerchant),
         other,
       ];
     case "MOBILE_MONEY":
@@ -357,5 +374,31 @@ export function getHelpReasons(kind: TransactionKind): TransactionHelpReason[] {
 }
 
 export function canOfferMerchantBlocking(kind: TransactionKind): boolean {
-  return kind === "CARD" || kind === "TPE" || kind === "QR" || kind === "RECURRING";
+  return kind === "CARD" || kind === "TPE" || kind === "RECURRING";
+}
+
+function supportResolutionAction(reason: TransactionHelpReason): SupportResolutionAction {
+  if (reason.canBlockMerchant) return "REQUEST_MERCHANT_BLOCK";
+  if (reason.code === "REFUND_MISSING") return "REQUEST_REFUND_TRACE";
+  if (reason.code === "RECIPIENT_NOT_CREDITED" || reason.code === "TRANSFER_PENDING_FAILED") {
+    return "REQUEST_TRANSFER_TRACE";
+  }
+  if (reason.code === "CASH_NOT_RECEIVED" || reason.code === "AGENT_DISPUTE") {
+    return "REQUEST_AGENT_REVIEW";
+  }
+  if (reason.severity === "DISPUTE" || reason.severity === "FRAUD") return "OPEN_DISPUTE";
+  if (reason.severity === "INFO") return "SHOW_INFORMATION";
+  return "ESCALATE_SUPPORT";
+}
+
+export function getGuidedSupportFlow(reason: TransactionHelpReason): GuidedSupportFlow {
+  const resolutionAction = supportResolutionAction(reason);
+  return {
+    reasonCode: reason.code,
+    evidenceKinds: [...reason.evidence],
+    resolutionAction,
+    requiresServerAuthorization:
+      resolutionAction === "OPEN_DISPUTE" || resolutionAction === "REQUEST_MERCHANT_BLOCK",
+    createsAuditableCase: resolutionAction !== "SHOW_INFORMATION",
+  };
 }

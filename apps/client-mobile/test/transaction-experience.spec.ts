@@ -4,6 +4,7 @@ import type { ClientPayment } from "../src/api/payments";
 import {
   buildTransactionDetail,
   canOfferMerchantBlocking,
+  getGuidedSupportFlow,
   getHelpReasons,
   inferTransactionKind,
 } from "../src/utils/transaction-experience";
@@ -93,8 +94,33 @@ void test("contextual help exposes structured auditable reasons by rail", () => 
 void test("merchant blocking is offered only on technically plausible merchant rails", () => {
   assert.equal(canOfferMerchantBlocking("CARD"), true);
   assert.equal(canOfferMerchantBlocking("TPE"), true);
-  assert.equal(canOfferMerchantBlocking("QR"), true);
+  assert.equal(canOfferMerchantBlocking("QR"), false);
   assert.equal(canOfferMerchantBlocking("CASH_OUT"), false);
   assert.equal(canOfferMerchantBlocking("MANSA_TRANSFER"), false);
   assert.equal(canOfferMerchantBlocking("GOVERNMENT"), false);
+});
+
+void test("sensitive support actions require server authorization and remain auditable", () => {
+  const block = getHelpReasons("CARD").find((reason) => reason.canBlockMerchant);
+  const dispute = getHelpReasons("QR").find((reason) => reason.code === "WRONG_AMOUNT");
+  const info = getHelpReasons("UNKNOWN").find((reason) => reason.code === "OTHER");
+
+  assert.ok(block);
+  assert.ok(dispute);
+  assert.ok(info);
+  assert.equal(getGuidedSupportFlow(block).resolutionAction, "REQUEST_MERCHANT_BLOCK");
+  assert.equal(getGuidedSupportFlow(block).requiresServerAuthorization, true);
+  assert.equal(getGuidedSupportFlow(dispute).requiresServerAuthorization, true);
+  assert.equal(getGuidedSupportFlow(dispute).createsAuditableCase, true);
+  assert.equal(getGuidedSupportFlow(info).createsAuditableCase, false);
+});
+
+void test("guided support exposes structured evidence without mutating payments", () => {
+  const refund = getHelpReasons("CARD").find((reason) => reason.code === "REFUND_MISSING");
+  const cash = getHelpReasons("CASH_OUT").find((reason) => reason.code === "CASH_NOT_RECEIVED");
+
+  assert.ok(refund);
+  assert.ok(cash);
+  assert.ok(getGuidedSupportFlow(refund).evidenceKinds.includes("RECEIPT"));
+  assert.ok(getGuidedSupportFlow(cash).evidenceKinds.includes("PHOTO"));
 });
