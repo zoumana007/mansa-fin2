@@ -369,6 +369,55 @@ export class PayAccessService {
     );
   }
 
+  async requireActiveSession(
+    database: Prisma.TransactionClient | PrismaService,
+    sessionId: string,
+    organizationId: string,
+    environment: string,
+    userId: string,
+  ) {
+    const now = new Date();
+    const session = await database.operatorSession.findFirst({
+      where: {
+        id: sessionId,
+        organizationId,
+        environment,
+        status: "ACTIVE",
+        expiresAt: { gt: now },
+        member: {
+          userId,
+          status: "ACTIVE",
+          revokedAt: null,
+          validFrom: { lte: now },
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          organization: { status: "ACTIVE" },
+        },
+        register: { status: "ACTIVE", store: { status: "ACTIVE" } },
+      },
+      include: {
+        member: { include: { storeScopes: { select: { storeId: true } } } },
+        register: true,
+        terminalBinding: { include: { terminal: true } },
+      },
+    });
+    if (session === null) throw new NotFoundException("Operator session not found");
+    if (
+      session.member.scopeType !== "ORGANIZATION" &&
+      !canAccessStore(session.member.storeScopes, session.storeId)
+    )
+      throw new NotFoundException("Operator session not found");
+    if (
+      session.terminalBinding !== null &&
+      (session.terminalBinding.status !== "ACTIVE" ||
+        session.terminalBinding.revokedAt !== null ||
+        (session.terminalBinding.expiresAt !== null && session.terminalBinding.expiresAt <= now) ||
+        session.terminalBinding.terminal.trustStatus !== "TRUSTED" ||
+        session.terminalBinding.terminal.status !== "READY")
+    )
+      throw new NotFoundException("Operator session not found");
+    return session;
+  }
+
   private async activeMemberships(
     database: Prisma.TransactionClient | PrismaService,
     organizationId: string,

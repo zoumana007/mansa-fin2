@@ -372,6 +372,19 @@ enum PaymentRequestStatus {
   UNKNOWN
 }
 
+enum PayAcceptedMethod {
+  MANSA_QR
+  CARD_CONTACTLESS
+  CARD_CHIP
+  MOBILE_MONEY
+}
+
+enum PayOperatingContextStatus {
+  ACTIVE
+  SUSPENDED
+  RETIRED
+}
+
 enum OrganizationMemberStatus {
   ACTIVE
   SUSPENDED
@@ -1170,19 +1183,19 @@ model MerchantProfile {
 /// Tenant opérationnel de MANSA Pay. Il reste distinct du profil marchand afin
 /// de permettre des organisations multi-sites sans modifier le socle KYB.
 model Organization {
-  id                String               @id @default(uuid()) @db.Uuid
-  publicReference   String               @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId String?              @unique @map("merchant_profile_id") @db.Uuid
-  legalName         String               @map("legal_name") @db.VarChar(250)
-  displayName       String               @map("display_name") @db.VarChar(200)
-  status            OrganizationStatus   @default(PENDING_APPROVAL)
-  countryCode       String               @map("country_code") @db.Char(2)
-  defaultCurrency   String               @map("default_currency") @db.Char(3)
-  environment       String               @db.VarChar(30)
-  version           Int                  @default(1)
-  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile   MerchantProfile?     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  id                String                @id @default(uuid()) @db.Uuid
+  publicReference   String                @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String?               @unique @map("merchant_profile_id") @db.Uuid
+  legalName         String                @map("legal_name") @db.VarChar(250)
+  displayName       String                @map("display_name") @db.VarChar(200)
+  status            OrganizationStatus    @default(PENDING_APPROVAL)
+  countryCode       String                @map("country_code") @db.Char(2)
+  defaultCurrency   String                @map("default_currency") @db.Char(3)
+  environment       String                @db.VarChar(30)
+  version           Int                   @default(1)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile?      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
   stores            Store[]
   registers         PosRegister[]
   terminals         Terminal[]
@@ -1191,6 +1204,7 @@ model Organization {
   auditEntries      PayFoundationAudit[]
   members           OrganizationMember[]
   operatorSessions  OperatorSession[]
+  operatingContexts PayOperatingContext[]
 
   @@unique([id, environment])
   @@index([status, countryCode, environment])
@@ -1311,6 +1325,8 @@ model PaymentRequest {
   terminalBindingId     String?              @map("terminal_binding_id") @db.Uuid
   paymentId             String?              @unique @map("payment_id") @db.Uuid
   createdByUserId       String               @map("created_by_user_id") @db.Uuid
+  operatorSessionId     String?              @map("operator_session_id") @db.Uuid
+  operatingContextId    String?              @map("operating_context_id") @db.Uuid
   status                PaymentRequestStatus @default(CREATED)
   amount                BigInt               @db.BigInt
   currencyCode          String               @map("currency_code") @db.Char(3)
@@ -1347,6 +1363,8 @@ model PaymentRequest {
   terminalBinding       TerminalBinding?     @relation(fields: [terminalBindingId, organizationId, environment, registerId, actualTerminalId], references: [id, organizationId, environment, registerId, terminalId], onDelete: Restrict)
   payment               Payment?             @relation(fields: [paymentId, environment], references: [id, environment], onDelete: Restrict)
   createdBy             User                 @relation("PaymentRequestCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  operatorSession       OperatorSession?     @relation(fields: [operatorSessionId, organizationId, environment, registerId, storeId], references: [id, organizationId, environment, registerId, storeId], onDelete: Restrict)
+  operatingContext      PayOperatingContext? @relation(fields: [operatingContextId, organizationId, environment, countryCode, currencyCode, mansaLegalEntityId, merchantLegalEntityId], references: [id, organizationId, environment, countryCode, currencyCode, mansaLegalEntityId, merchantLegalEntityId], onDelete: Restrict)
 
   @@unique([organizationId, environment, idempotencyKey])
   @@unique([paymentId, environment])
@@ -1356,6 +1374,8 @@ model PaymentRequest {
   @@index([orderId])
   @@index([invoiceId])
   @@index([providerReference])
+  @@index([operatorSessionId, createdAt])
+  @@index([operatingContextId])
   @@map("payment_requests")
 }
 
@@ -1379,6 +1399,31 @@ model PayFoundationAudit {
   @@index([actorUserId, createdAt])
   @@index([correlationId])
   @@map("pay_foundation_audit")
+}
+
+model PayOperatingContext {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  organizationId        String                    @map("organization_id") @db.Uuid
+  countryCode           String                    @map("country_code") @db.Char(2)
+  currencyCode          String                    @map("currency_code") @db.Char(3)
+  environment           String                    @db.VarChar(30)
+  mansaLegalEntityId    String                    @map("mansa_legal_entity_id") @db.VarChar(100)
+  merchantLegalEntityId String                    @map("merchant_legal_entity_id") @db.VarChar(100)
+  allowedPaymentMethods PayAcceptedMethod[]       @map("allowed_payment_methods")
+  status                PayOperatingContextStatus @default(ACTIVE)
+  policyVersion         Int                       @map("policy_version")
+  effectiveFrom         DateTime                  @map("effective_from") @db.Timestamptz(6)
+  effectiveTo           DateTime?                 @map("effective_to") @db.Timestamptz(6)
+  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization          Organization              @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  paymentRequests       PaymentRequest[]
+
+  @@unique([id, organizationId, environment])
+  @@unique([id, organizationId, environment, countryCode, currencyCode, mansaLegalEntityId, merchantLegalEntityId])
+  @@unique([organizationId, countryCode, currencyCode, environment, policyVersion])
+  @@index([organizationId, countryCode, currencyCode, environment, status])
+  @@map("pay_operating_contexts")
 }
 
 model OrganizationMember {
@@ -1445,7 +1490,10 @@ model OperatorSession {
   register          PosRegister           @relation(fields: [registerId, organizationId, environment, storeId], references: [id, organizationId, environment, storeId], onDelete: Restrict)
   store             Store                 @relation(fields: [storeId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
   terminalBinding   TerminalBinding?      @relation(fields: [terminalBindingId, organizationId, environment, registerId], references: [id, organizationId, environment, registerId], onDelete: Restrict)
+  paymentRequests   PaymentRequest[]
 
+  @@unique([id, organizationId, environment])
+  @@unique([id, organizationId, environment, registerId, storeId])
   @@index([memberId, status, expiresAt])
   @@index([registerId, status, expiresAt])
   @@map("pay_operator_sessions")
