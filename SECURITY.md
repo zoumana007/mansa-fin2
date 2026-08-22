@@ -26,12 +26,12 @@ Le signalement doit contenir uniquement les informations nécessaires à la repr
 1. GitGuardian : détection de secrets et identifiants exposés.
 2. Snyk : dépendances, vulnérabilités et composants tiers.
 3. Semgrep : analyse statique du code et règles OWASP/TypeScript.
-4. Tests du dépôt : `pnpm check`, tests unitaires, intégration, migrations et tests de politiques d’accès.
+4. Tests du dépôt : qualité, tests unitaires, intégration, migrations et tests de politiques d’accès.
 
 ### Avant merge et déploiement
 
 5. `/ultrareview` lorsqu’il est disponible dans l’environnement Codex/revue utilisé par l’équipe. Cette revue complète les scanners mais ne les remplace pas.
-6. `pnpm build`.
+6. Build complet du projet.
 7. Snyk, Semgrep et audit des dépendances doivent être verts, sous réserve des règles d’acceptation de risque approuvées.
 8. Vérifier explicitement authentification, autorisation, RBAC, isolation multi-tenant, idempotence et flux financiers concernés par le changement.
 

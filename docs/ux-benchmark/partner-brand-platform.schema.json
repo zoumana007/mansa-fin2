@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mansa.example/schemas/partner-brand-platform.schema.json",
+  "title": "MANSA Partner & Brand Platform Configuration",
+  "description": "Normative data contract for data-driven partner, brand, offer, reward, attribution and campaign configuration. No commercial rate, partner availability or partner credential is hardcoded here.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "catalogueVersion", "brands", "offers", "baseRewardRules", "partnerBoostRules", "commercialModels"],
+  "properties": {
+    "schemaVersion": {"type": "string", "minLength": 1},
+    "catalogueVersion": {"type": "string", "minLength": 1},
+    "publishedAt": {"type": ["string", "null"], "format": "date-time"},
+    "countryScope": {"type": "array", "items": {"$ref": "#/$defs/countryCode"}, "uniqueItems": true},
+    "minimumClientSchemaVersion": {"type": ["string", "null"]},
+    "brands": {"type": "array", "items": {"$ref": "#/$defs/brand"}},
+    "offers": {"type": "array", "items": {"$ref": "#/$defs/offer"}},
+    "baseRewardRules": {"type": "array", "items": {"$ref": "#/$defs/baseRewardRule"}},
+    "partnerBoostRules": {"type": "array", "items": {"$ref": "#/$defs/partnerBoostRule"}},
+    "commercialModels": {"type": "array", "items": {"$ref": "#/$defs/commercialModel"}},
+    "featureFlags": {"type": "object", "additionalProperties": {"type": "boolean"}},
+    "killSwitches": {"type": "object", "additionalProperties": {"type": "boolean"}}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1, "maxLength": 128},
+    "countryCode": {"type": "string", "pattern": "^[A-Z]{2}$"},
+    "currencyCode": {"type": "string", "pattern": "^[A-Z]{3}$"},
+    "localizedText": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["locale", "value"],
+      "properties": {
+        "locale": {"type": "string", "minLength": 2, "maxLength": 16},
+        "value": {"type": "string", "minLength": 1, "maxLength": 20000}
+      }
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "uri", "authorizationStatus"],
+      "properties": {
+        "type": {"enum": ["LOGO", "LOGO_DARK", "LOGO_LIGHT", "HERO", "CARD_IMAGE", "GALLERY_IMAGE", "ICON", "LEGAL_MARK"]},
+        "uri": {"type": "string", "format": "uri"},
+        "sha256": {"type": ["string", "null"], "pattern": "^[A-Fa-f0-9]{64}$"},
+        "authorizationStatus": {"enum": ["APPROVED", "PENDING", "REJECTED", "EXPIRED"]},
+        "authorizationReference": {"type": ["string", "null"], "maxLength": 256},
+        "expiresAt": {"type": ["string", "null"], "format": "date-time"}
+      }
+    },
+    "brand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "canonicalName", "displayName", "sourceType", "partnerStatus", "availabilityStatus", "countryCodes", "categoryIds", "localizedBio", "assets"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "canonicalName": {"type": "string", "minLength": 1, "maxLength": 200},
+        "displayName": {"type": "string", "minLength": 1, "maxLength": 200},
+        "sourceType": {"enum": ["MANSA_DIRECT", "PARTNER_NETWORK", "MANSA_MERCHANT", "BANK_OR_CARD_PARTNER", "TRAVEL_PARTNER", "OTHER_APPROVED_SOURCE"]},
+        "sourceId": {"type": ["string", "null"]},
+        "partnerStatus": {"enum": ["PROSPECT", "DUE_DILIGENCE", "CONTRACTED", "ACTIVE", "PAUSED", "ENDED", "REJECTED"]},
+        "availabilityStatus": {"enum": ["AVAILABLE", "LIMITED", "UNAVAILABLE", "SUSPENDED"]},
+        "countryCodes": {"type": "array", "items": {"$ref": "#/$defs/countryCode"}, "uniqueItems": true},
+        "regionCodes": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+        "categoryIds": {"type": "array", "items": {"$ref": "#/$defs/id"}, "uniqueItems": true},
+        "channels": {"type": "array", "items": {"enum": ["ONLINE", "IN_STORE"]}, "uniqueItems": true},
+        "localizedBio": {"type": "array", "items": {"$ref": "#/$defs/localizedText"}, "minItems": 1},
+        "localizedDescription": {"type": "array", "items": {"$ref": "#/$defs/localizedText"}},
+        "assets": {"type": "array", "items": {"$ref": "#/$defs/asset"}},
+        "fallbackIdentity": {"enum": ["OFFICIAL_ASSET", "INITIALS_AND_CATEGORY_ICON"]},
+        "allowedDomains": {"type": "array", "items": {"type": "string", "format": "hostname"}, "uniqueItems": true},
+        "emergencyDisabled": {"type": "boolean", "default": false}
+      }
+    },
+    "baseRewardRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "countryCodes", "formula", "status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "integer", "minimum": 1},
+        "countryCodes": {"type": "array", "items": {"$ref": "#/$defs/countryCode"}, "minItems": 1},
+        "currencyCodes": {"type": "array", "items": {"$ref": "#/$defs/currencyCode"}},
+        "planIds": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "formula": {"enum": ["POINTS_PER_AMOUNT", "FIXED_POINTS", "MULTIPLIER", "NONE"]},
+        "parameters": {"type": "object", "additionalProperties": {"type": ["number", "integer", "string", "boolean", "null"]}},
+        "minimumAmount": {"type": ["number", "null"], "minimum": 0},
+        "maximumAmount": {"type": ["number", "null"], "minimum": 0},
+        "capPerPeriod": {"type": ["number", "null"], "minimum": 0},
+        "status": {"enum": ["DRAFT", "APPROVED", "ACTIVE", "PAUSED", "EXPIRED", "ARCHIVED"]}
+      }
+    },
+    "partnerBoostRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "formula", "stackingPolicy", "fundingSource", "status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "integer", "minimum": 1},
+        "formula": {"enum": ["POINTS_PER_AMOUNT", "MULTIPLIER", "BONUS_POINTS", "CASHBACK_PERCENT", "CASHBACK_FIXED", "DISCOUNT_PERCENT", "DISCOUNT_FIXED", "HYBRID"]},
+        "parameters": {"type": "object", "additionalProperties": {"type": ["number", "integer", "string", "boolean", "null"]}},
+        "stackingPolicy": {"enum": ["BASE_ONLY", "BOOST_ONLY", "BASE_PLUS_BOOST", "HIGHEST_ONLY", "CUSTOM_POLICY"]},
+        "fundingSource": {"enum": ["PARTNER", "MANSA", "COFUNDED", "NETWORK", "OTHER_CONTRACTUAL"]},
+        "countryCodes": {"type": "array", "items": {"$ref": "#/$defs/countryCode"}},
+        "planIds": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "minimumAmount": {"type": ["number", "null"], "minimum": 0},
+        "maximumReward": {"type": ["number", "null"], "minimum": 0},
+        "usageLimitPerUser": {"type": ["integer", "null"], "minimum": 1},
+        "status": {"enum": ["DRAFT", "APPROVED", "ACTIVE", "PAUSED", "EXPIRED", "ARCHIVED"]}
+      }
+    },
+    "commercialModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "version", "models", "currency", "status"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "version": {"type": "integer", "minimum": 1},
+        "models": {"type": "array", "items": {"enum": ["ATTRIBUTED_SALE_COMMISSION", "CPA", "SPONSORED_CAMPAIGN", "PREMIUM_PLACEMENT", "PARTNER_FUNDED_REWARD", "COFUNDED_REWARD", "FIXED_CAMPAIGN_FEE", "REVENUE_SHARE"]}, "minItems": 1, "uniqueItems": true},
+        "currency": {"$ref": "#/$defs/currencyCode"},
+        "partnerRevenue": {"type": ["number", "null"]},
+        "mansaRevenue": {"type": ["number", "null"]},
+        "partnerRewardFunding": {"type": ["number", "null"]},
+        "mansaRewardFunding": {"type": ["number", "null"]},
+        "networkOrAggregatorCommission": {"type": ["number", "null"]},
+        "taxAmount": {"type": ["number", "null"]},
+        "otherCost": {"type": ["number", "null"]},
+        "status": {"enum": ["DRAFT", "APPROVED", "ACTIVE", "PAUSED", "EXPIRED", "ARCHIVED"]}
+      }
+    },
+    "attributionPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "windowSeconds", "allowedDomains", "idempotencyRequired"],
+      "properties": {
+        "mode": {"enum": ["PARTNER_API", "WEBHOOK", "PARTNER_NETWORK", "RECONCILIATION_FILE", "AUTHORIZED_TRANSACTION_MATCHING", "MANUAL_APPROVED"]},
+        "windowSeconds": {"type": "integer", "minimum": 1},
+        "allowedDomains": {"type": "array", "items": {"type": "string", "format": "hostname"}, "minItems": 1, "uniqueItems": true},
+        "nonceRequired": {"type": "boolean", "default": true},
+        "idempotencyRequired": {"const": true},
+        "replayProtectionRequired": {"type": "boolean", "default": true},
+        "reconciliationRequired": {"type": "boolean", "default": true}
+      }
+    },
+    "offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "brandId", "sourceType", "title", "summary", "availability", "countryCodes", "status", "rewardBoostRuleId", "commercialModelId", "attributionPolicy", "startAt", "endAt"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "brandId": {"$ref": "#/$defs/id"},
+        "sourceType": {"enum": ["MANSA_DIRECT", "PARTNER_NETWORK", "MANSA_MERCHANT", "BANK_OR_CARD_PARTNER", "TRAVEL_PARTNER", "OTHER_APPROVED_SOURCE"]},
+        "sourceOfferReference": {"type": ["string", "null"]},
+        "title": {"type": "array", "items": {"$ref": "#/$defs/localizedText"}, "minItems": 1},
+        "summary": {"type": "array", "items": {"$ref": "#/$defs/localizedText"}, "minItems": 1},
+        "availability": {"enum": ["ONLINE", "IN_STORE", "BOTH"]},
+        "countryCodes": {"type": "array", "items": {"$ref": "#/$defs/countryCode"}, "minItems": 1},
+        "regionCodes": {"type": "array", "items": {"type": "string"}},
+        "categoryIds": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "eligiblePlanIds": {"type": "array", "items": {"$ref": "#/$defs/id"}},
+        "rewardBoostRuleId": {"type": ["string", "null"]},
+        "commercialModelId": {"$ref": "#/$defs/id"},
+        "attributionPolicy": {"$ref": "#/$defs/attributionPolicy"},
+        "minimumPurchase": {"type": ["number", "null"], "minimum": 0},
+        "maximumReward": {"type": ["number", "null"], "minimum": 0},
+        "eligiblePaymentMethods": {"type": "array", "items": {"type": "string"}},
+        "exclusions": {"type": "array", "items": {"$ref": "#/$defs/localizedText"}},
+        "termsVersionId": {"type": ["string", "null"]},
+        "startAt": {"type": "string", "format": "date-time"},
+        "endAt": {"type": "string", "format": "date-time"},
+        "priority": {"type": "integer", "minimum": 0, "default": 0},
+        "sponsoredPlacement": {"type": "boolean", "default": false},
+        "status": {"enum": ["DRAFT", "IN_REVIEW", "APPROVED", "SCHEDULED", "ACTIVE", "PAUSED", "EXPIRED", "ARCHIVED", "REJECTED"]},
+        "emergencyDisabled": {"type": "boolean", "default": false}
+      }
+    }
+  }
+}

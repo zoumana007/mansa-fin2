@@ -560,3 +560,82 @@ Le module est prêt lorsque :
 - les calculs financiers sont cohérents ;
 - les pipelines sont observables ;
 - les deux dépôts de spécifications sont synchronisés.
+
+## 38. Analytics canonique du MANSA Experience / Help / Action Engine
+
+Le module Analytics est la couche de mesure du moteur transversal défini dans `docs/90-advanced-controls-canonique-mansa.md`. Il ne crée ni second tracker produit ni logique parallèle de support. Les événements Experience sont normalisés, minimisés et corrélables aux événements Action/Support sans répliquer les données métier sensibles.
+
+Événements conceptuels minimum :
+
+```text
+experience.content.impression
+experience.content.opened
+experience.hero.loaded
+experience.hero.fallback_used
+experience.tutorial.started
+experience.tutorial.step_completed
+experience.tutorial.completed
+experience.tutorial.abandoned
+experience.action.impression
+experience.action.clicked
+experience.action.eligibility_denied
+experience.action.succeeded
+experience.action.pending_provider
+experience.action.failed
+experience.reason.shown
+experience.reason.unknown
+experience.search.performed
+experience.search.no_result
+experience.feedback.submitted
+experience.jini.handoff
+experience.human.handoff
+experience.incident.shown
+experience.emergency_path.used
+experience.content.error
+```
+
+Chaque événement porte uniquement les dimensions nécessaires : `eventId`, `occurredAt`, `surface`, `productKey`, `countryCode`, `locale`, `appVersion`, `contentId/contentVersion?`, `actionKey/actionVersion?`, `reasonCode?`, `incidentId?`, `experimentId/variant?`, `correlationId`, `sessionClass` et dimensions d’audience non sensibles autorisées. PAN, CVV, PIN, OTP, texte libre de conversation, payload fournisseur brut, nom complet, numéro de téléphone et identifiants directs non nécessaires sont interdits dans le flux analytique Experience.
+
+## 39. KPI Experience, résolution et friction
+
+Les KPI canoniques incluent au minimum :
+
+- `help_open_rate` : part des sessions/écrans éligibles où l’aide est ouverte ;
+- `self_service_resolution_rate` : parcours résolus sans Jini ni humain selon un signal de résolution défini ;
+- `help_to_case_rate` et `help_to_jini_rate` ;
+- `action_click_through_rate` et `action_success_rate` ;
+- `eligibility_denial_rate` par action/version/surface ;
+- `unknown_reason_rate` ;
+- `search_no_result_rate` ;
+- `tutorial_completion_rate` et abandon par étape ;
+- `hero_fallback_rate` et échecs de chargement média ;
+- `content_helpful_rate` avec taille d’échantillon ;
+- `repeat_help_within_window_rate` pour détecter les aides qui ne résolvent pas réellement ;
+- `jini_to_human_handoff_rate` ;
+- `context_handoff_loss_rate` ;
+- `emergency_path_availability` et taux d’usage ;
+- `broken_action_binding_rate` ;
+- `stale_content/config_incident_rate` ;
+- `time_to_resolution_from_help` lorsque la résolution peut être attribuée de façon fiable.
+
+Une métrique de « résolution » ne doit jamais être déduite uniquement du fait qu’un utilisateur a fermé une page. Les règles d’attribution sont versionnées, avec fenêtres temporelles, événements de succès autoritatifs et traitement explicite des abandons, retours et escalades.
+
+MANSA Control peut afficher un tableau de bord `Experience Health` par surface, produit, pays, langue, version d’app et contenu, mais uniquement avec des cohortes suffisamment agrégées pour éviter la ré-identification. Les segments très petits sont masqués ou regroupés selon la politique privacy.
+
+## 40. Expérimentation, causalité et garde-fous
+
+Les expérimentations du moteur Experience sont reliées au framework expérimental commun. L’affectation à une variante est stable et versionnée ; un utilisateur ne change pas silencieusement de variante au milieu d’un parcours critique. Les métriques primaires, secondaires et de garde-fou sont définies avant activation.
+
+A/B testing interdit ou fortement restreint sur : sécurité urgente, libellés imposés par la loi, prix réellement dus, consentements, avertissements de risque obligatoires, droits de recours, informations de fraude et toute présentation pouvant rendre une condition financière trompeuse. Les expériences autorisées portent sur hiérarchie visuelle, ordre de contenu, média pédagogique, microcopy non réglementaire et découverte de fonctionnalités, avec kill switch et rollback.
+
+Les analyses doivent distinguer corrélation et causalité. Une amélioration du `helpful_rate` ne suffit pas à conclure à une baisse réelle des incidents ; lorsqu’une décision produit dépend d’un effet causal, utiliser une méthode expérimentale ou quasi-expérimentale appropriée et documentée.
+
+## 41. Qualité, privacy, rétention et tests Experience Analytics
+
+Le pipeline Experience applique : déduplication par `eventId`, contrôle de schéma/version, timestamp serveur/client différencié, tolérance aux événements retardés, quarantaine des événements inconnus, catalogue des propriétés autorisées, redaction automatique des champs interdits, sampling seulement lorsqu’il ne casse pas les métriques critiques, et data-quality checks par version d’app.
+
+La rétention des événements bruts Experience est configurée par finalité/pays ; les agrégats peuvent avoir une rétention différente si légalement permise. Les demandes de suppression/anonymisation applicables doivent être propagées aux jeux dérivés. Les logs de debug et traces ne doivent pas devenir une voie parallèle de conservation des contenus sensibles.
+
+Tests supplémentaires obligatoires : événement dupliqué/rejoué ; ancienne version d’app ; propriété PII interdite ; contenu/action/version manquants ; `reasonCode` inconnu ; impression sans clic ; clic sans succès ; action refusée après clic ; provider pending puis succès/échec ; handoff Jini/humain ; recherche sans résultat ; Hero fallback ; tutorial abandonné ; incident ciblé ; emergency path ; A/B stable ; exclusion des contenus légaux/sécurité de l’expérimentation ; petit segment masqué ; consentement analytics selon politique ; suppression/rétention ; recalcul historique ; divergence entre événements Experience et source autoritative Action/Support.
+
+Critère final : Analytics peut expliquer où l’utilisateur rencontre une friction et si le système d’aide résout réellement le problème, sans devenir source de vérité transactionnelle, sans exposer de secrets et sans créer de profilage non autorisé.

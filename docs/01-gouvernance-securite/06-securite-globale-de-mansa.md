@@ -1,319 +1,85 @@
 # 06 — Sécurité globale de Mansa
 
-## 1. Objet du document
+## 1. Objet et autorité canonique
 
-Ce document définit les exigences de sécurité applicables à l'ensemble de l'écosystème Mansa.
+Ce document définit les exigences de sécurité applicables à l'ensemble de l'écosystème MANSA : utilisateurs, commerçants, employés, administrateurs, partenaires, API, applications mobiles/web, TPE/POS, backend, bases de données, cloud, CI/CD, documents, communications et infrastructures.
 
-Il couvre :
+Il est désormais explicitement lié au canon transverse `docs/security/MANSA-SECURITY-TRUST-ARCHITECTURE.md`. Ce canon complète le présent document et fait autorité pour les exigences transversales détaillées ; aucune exigence historique plus stricte du dépôt ne doit être supprimée ou affaiblie.
 
-- les utilisateurs ;
-- les commerçants ;
-- les administrateurs ;
-- les partenaires ;
-- les API ;
-- les applications mobiles ;
-- les applications web ;
-- les terminaux TPE ;
-- les services backend ;
-- les bases de données ;
-- les documents ;
-- les communications ;
-- les infrastructures.
+Principe directeur obligatoire : **Never trust a single actor, a single system, or a single number.** Une personne, session, machine, fournisseur, source de données, solde, dashboard ou décision automatisée ne suffit jamais seule à autoriser une action critique ou à attester une réalité financière.
 
-La sécurité doit être intégrée dès la conception ("Security by Design") et non ajoutée après le développement.
+La sécurité est Security by Design, Zero Trust et Defense in Depth.
 
----
+## 2. Contrôles transversaux obligatoires
 
-# 2. Principes fondamentaux
+Les implémentations doivent appliquer, selon le risque et le rôle : passkeys/WebAuthn, MFA adaptatif, device binding, gestion/révocation des sessions, anti-SIM-swap, récupération graduée avec cooling-off et maker-checker pour cas critiques, RBAC + ABAC, least privilege, séparation des tâches, accès privilégiés JIT, break-glass audité et backend comme autorité d'autorisation.
 
-## 2.1 Sécurité par défaut
+Les nouveaux bénéficiaires et paiements à risque doivent alimenter la protection anti-arnaque : signaux de takeover, destination signalée, montant/comportement atypique, récupération ou appareil récent, mule et usurpation de support. Les décisions normalisées sont `ALLOW`, `STEP_UP`, `DELAY`, `REVIEW`, `BLOCK`, `REJECT` et doivent être versionnées, explicables et auditées.
 
-Tout nouvel écran, API, service ou fonctionnalité est considéré comme non sécurisé tant que :
+MANSA Inbox est le canal vérifiable des communications sensibles. SMS/e-mail/push peuvent annoncer un message officiel mais ne demandent jamais PIN, passkey, CVV, mot de passe ou code de récupération. L'anti-usurpation couvre domaines, apps/APK, comptes sociaux, numéros, QR, certificats et identités partenaires.
 
-- les permissions ;
-- les validations ;
-- les contrôles d'accès ;
-- les audits ;
-- les protections contre les abus ;
+## 3. Fraude interne, contrats et intégrité financière
 
-ne sont pas définis.
+Les accès employés/admins sont surveillés contre consultation/export anormal, contournement de workflow, exceptions répétées, changements de commissions corrélés et élévations de privilèges. Les enquêtes insider sont cloisonnées.
 
-## 2.2 Principe du moindre privilège
+Toute règle de frais/commission doit pointer vers contrat, annexe, politique ou décision approuvée et conserver `ContractVersion`, `PricingRuleVersion`, `CommissionAgreement`, `EffectivePeriod`, `ApprovalRecord`, `TariffSnapshot` et `CalculationTrace` selon besoin. Une transaction conserve le snapshot tarifaire qui l'a déterminée.
 
-Chaque utilisateur, employé, commerçant ou administrateur ne dispose que des droits strictement nécessaires à sa fonction.
+Le ledger est append-only : correction par reversal/compensation/écriture corrective, jamais modification silencieuse d'une écriture finalisée. Settlement et réconciliation sont indépendants du pipeline transactionnel ; aucun dashboard seul ne constitue une preuve financière.
 
-Les privilèges temporaires doivent expirer automatiquement.
+## 4. Cartes, TPE/POS et appareils
 
-## 2.3 Défense en profondeur
+Le périmètre PCI doit être minimisé. PAN complet, PIN, clés carte et données d'authentification sensibles ne sont jamais journalisés ; tokenisation et segmentation CDE sont privilégiées.
 
-Chaque opération critique doit être protégée par plusieurs couches :
+Chaque TPE/POS possède identité cryptographique, certificat, propriétaire, version, conformité et niveau de risque. États : `PROVISIONING`, `ACTIVE`, `QUARANTINED`, `COMPROMISED`, `REVOKED`, `RETIRED`. Root/tamper, certificat expiré, app non signée ou divergence critique peuvent déclencher quarantaine. L'offline est borné par montant, durée, compteur et risque.
 
-- authentification ;
-- autorisation ;
-- validation métier ;
-- contrôle de fraude ;
-- audit ;
-- journalisation ;
-- surveillance.
+## 5. Mobile, web, API, secrets et données
 
-## 2.4 Zéro confiance
+Mobile : secure storage/keystore, aucune autorisation critique uniquement côté client, protection deep links, tokens, clipboard et builds signés ; root/jailbreak reste un signal et non une vérité unique.
 
-Aucune requête n'est considérée comme fiable uniquement parce qu'elle provient :
+Web : CSP, HSTS, cookies sécurisés, protections CSRF/XSS/session fixation/clickjacking/open redirect/injection et step-up pour actions sensibles.
 
-- d'une application Mansa ;
-- d'un TPE ;
-- d'un réseau interne ;
-- d'un partenaire.
+API : authentification, autorisation objet/tenant, validation de schéma, rate limiting/anti-abuse, idempotence financière, anti-replay, timeouts, limites de payload et audit corrélé. Webhooks : signature, timestamp, anti-replay, rotation et idempotence. Le réseau interne n'accorde aucune confiance implicite.
 
-Chaque requête est validée.
+Secrets hors code/logs/tickets ; KMS/HSM selon criticité ; rotation normale et d'urgence ; inventaire/révocation/expiration des certificats. Bases : chiffrement repos/transit, rôles séparés, accès humain exceptionnel/JIT, masquage/tokenisation, audit privilégié, backups chiffrés et données synthétiques/anonymisées hors production.
 
----
+## 6. SIEM/SOC, MANSA Control et incidents
 
-# 3. Authentification
+Les signaux IAM, fraude, WAF/API, cloud, DB, TPE, mobile, CI/CD, partenaires, support, ledger/réconciliation et accès data convergent vers corrélation centrale et détection quasi temps réel.
 
-## 3.1 Méthodes autorisées
+MANSA Control Security Command Center expose posture, alertes P0-P3, incidents, utilisateurs/appareils/partenaires à risque, certificats/secrets, contrôles, timelines, blast radius, confinement et preuves. Les réponses automatiques contrôlées peuvent révoquer une session, imposer step-up, suspendre une clé API, quarantiner un device, limiter une feature ou isoler une intégration. Les actions destructrices ou financières importantes restent gouvernées par politique et maker-checker.
 
-Mansa doit pouvoir prendre en charge :
+États incident : `DETECTED -> TRIAGED -> CONFIRMED -> CONTAINING -> CONTAINED -> ERADICATING -> RECOVERING -> MONITORING -> CLOSED -> POSTMORTEM`.
 
-- mot de passe ;
-- PIN ;
-- OTP SMS ;
-- OTP e-mail ;
-- biométrie ;
-- Passkeys/WebAuthn ;
-- authentification à deux facteurs (2FA).
+Runbooks obligatoires : account takeover, SIM-swap, phishing/usurpation MANSA, credential/key leak, ransomware, DB exfiltration, TPE compromis, partenaire compromis, anomalie ledger/réconciliation, DDoS, supply-chain compromise, insider threat et perte de région cloud.
 
-Les méthodes disponibles peuvent varier selon le pays, le rôle ou le niveau de risque.
+## 7. Résilience, supply chain et tiers
 
-## 3.2 Politique de mot de passe
+Ransomware : backups isolés/immutables selon criticité, credentials séparés, droits de suppression minimaux, copies hors domaine compromis, RPO/RTO et tests de restauration prouvés.
 
-Les mots de passe doivent respecter une politique configurable :
+Supply chain : SBOM production, dépendances verrouillées/scannées, secret scanning, SAST/DAST selon surface, provenance/signature des artefacts, branches protégées et revue obligatoire des composants critiques. Une vulnérabilité critique exploitable bloque la promotion sauf dérogation formelle, temporaire et approuvée.
 
-- longueur minimale ;
-- complexité ;
-- historique ;
-- expiration si imposée par une réglementation ;
-- vérification contre les mots de passe compromis.
+Partenaires/fournisseurs : criticité, due diligence sécurité, données accédées, localisation, sous-traitants majeurs, SLA, exigences incident, rotation secrets, preuves et plan de sortie. Toute intégration critique possède kill switch et capacité de suspension/dégradation indépendante.
 
-Ils ne doivent jamais être stockés en clair.
+## 8. Privacy, support et sécurité physique
 
-## 3.3 PIN
+Minimisation, finalité, classification, rétention/suppression contrôlée et monitoring des accès. KYC, biométrie de vérification, localisation précise, finances et dossiers fraude utilisent permissions renforcées et masquage selon rôle.
 
-Le PIN est utilisé pour les opérations sensibles sur mobile.
+Le support ne demande jamais les secrets utilisateur et ne contourne pas les contrôles par demande orale ; les changements sensibles passent par workflow sécurisé/in-app, step-up, cooling-off et/ou maker-checker selon risque.
 
-Exigences :
+La sécurité physique couvre zones sensibles, inventaire matériel, visiteurs, perte/vol, destruction des supports et inspection/tamper des équipements lorsque pertinent.
 
-- longueur configurable ;
-- stockage sécurisé ;
-- limitation des tentatives ;
-- verrouillage après plusieurs échecs.
+## 9. Audit, preuves et observabilité
 
----
+Les événements critiques sont horodatés, corrélés et protégés contre l'altération ; un opérateur ne peut modifier les logs qui l'auditent. Les preuves couvrent acteur/session/device/tenant/pays/ressource/action/motif/approbation/correlationId/temps/source et preuve d'intégrité lorsque pertinente.
 
-# 4. Gestion des sessions
+Mesures minimales : takeover, blocages, MTTD/MTTC/MTTR, MFA/step-up, récupérations suspectes, faux positifs, sessions révoquées, devices compromis, accès privilégiés, secrets/certificats expirants, vulnérabilités critiques, couverture SBOM, réussite restore tests, partenaires sans assessment valide et anomalies de réconciliation.
 
-Chaque session doit enregistrer :
+## 10. Tests et critères d'acceptation
 
-- identifiant de session ;
-- appareil ;
-- système d'exploitation ;
-- version de l'application ;
-- adresse IP si autorisée ;
-- pays ;
-- date de création ;
-- dernière activité ;
-- niveau de confiance.
+Tests obligatoires : IAM/RBAC/ABAC, bypass maker-checker, récupération/SIM-swap, replay/idempotency/race financière, nouveau bénéficiaire/takeover, mobile tamper/deep-link/secure storage, web XSS/CSRF/CSP/session, API BOLA/BFLA/injection/rate-limit, webhook signature/replay, TPE provisioning/revocation/tamper/offline, rotation/révocation secrets/certificats, ransomware restore, SBOM/signature, data-access anomaly, game days, intégrité ledger/réconciliation et pentests indépendants.
 
-Les utilisateurs doivent pouvoir consulter et révoquer leurs sessions actives.
+Pas de production critique sans authentification adaptée, autorisation serveur, device trust, audit corrélé, idempotence, ledger append-only, réconciliation indépendante, secrets hors code, certificats surveillés, backups restaurables, incident response testé, séparation des tâches, contrôles partenaires, privacy/access monitoring, supply-chain controls, runbooks et preuves de tests. MANSA ne doit jamais promettre « 100 % sécurisé » ; la validation signifie contrôles implantés, testés, observés et risque résiduel explicitement accepté.
 
----
+## 11. Référence normative
 
-# 5. Gestion des appareils
-
-Chaque appareil approuvé possède :
-
-- un identifiant unique ;
-- un niveau de confiance ;
-- un statut (actif, révoqué, suspendu) ;
-- une date d'approbation.
-
-Un nouvel appareil peut nécessiter une vérification supplémentaire avant d'accéder aux opérations sensibles.
-
----
-
-# 6. Contrôle d'accès
-
-Les autorisations sont basées sur :
-
-- le rôle (RBAC) ;
-- les attributs (ABAC) ;
-- le pays ;
-- le niveau KYC/KYB ;
-- le contexte (montant, appareil, risque).
-
-Le backend reste l'autorité unique pour les décisions d'accès.
-
----
-
-# 7. Protection des données
-
-Les données sont classées en plusieurs niveaux :
-
-- publiques ;
-- internes ;
-- confidentielles ;
-- sensibles ;
-- hautement sensibles.
-
-Les données sensibles (PIN, secrets, clés, CVV, etc.) doivent être chiffrées et ne jamais être exposées dans les journaux.
-
----
-
-# 8. Chiffrement
-
-Le système doit utiliser :
-
-- TLS pour les communications ;
-- chiffrement des données sensibles au repos ;
-- rotation des clés ;
-- gestion sécurisée des secrets.
-
-Les clés de chiffrement doivent être stockées dans un gestionnaire de secrets dédié.
-
----
-
-# 9. Protection des API
-
-Les API doivent intégrer :
-
-- authentification ;
-- autorisation ;
-- limitation de débit (rate limiting) ;
-- validation des entrées ;
-- protection contre les attaques par rejeu ;
-- journalisation.
-
-Les opérations financières doivent utiliser une clé d'idempotence.
-
----
-
-# 10. Protection contre la fraude
-
-Le système doit analyser notamment :
-
-- les connexions inhabituelles ;
-- les nouveaux appareils ;
-- les montants anormaux ;
-- les destinations inhabituelles ;
-- les tentatives répétées ;
-- les comportements automatisés.
-
-Selon le niveau de risque, une opération peut être :
-
-- autorisée ;
-- soumise à une vérification supplémentaire ;
-- retardée ;
-- refusée.
-
----
-
-# 11. Journal d'audit
-
-Toutes les actions critiques doivent être enregistrées :
-
-- connexion ;
-- déconnexion ;
-- modification des permissions ;
-- création ou suppression d'un compte ;
-- paiements ;
-- remboursements ;
-- modifications administratives ;
-- changements de configuration.
-
-Les journaux doivent être horodatés, protégés contre la modification et conservés selon la politique de rétention.
-
----
-
-# 12. Sécurité des applications mobiles
-
-Les applications doivent intégrer :
-
-- stockage sécurisé des secrets ;
-- détection de root/jailbreak si jugée nécessaire ;
-- protection contre le débogage abusif ;
-- protection contre les captures d'écran pour certains écrans ;
-- validation des certificats réseau lorsque approprié.
-
----
-
-# 13. Sécurité du portail Admin
-
-Le portail Admin exige :
-
-- authentification forte ;
-- 2FA obligatoire ;
-- réauthentification pour les actions critiques ;
-- journalisation complète ;
-- gestion fine des permissions.
-
-Les actions sensibles peuvent nécessiter une double approbation.
-
----
-
-# 14. Sécurité des TPE
-
-Les terminaux TPE doivent prévoir :
-
-- authentification des employés ;
-- identification du terminal ;
-- certificats ;
-- mises à jour sécurisées ;
-- stockage local chiffré ;
-- effacement sécurisé des données en cas de désactivation.
-
----
-
-# 15. Continuité et réponse aux incidents
-
-Une procédure de gestion des incidents doit définir :
-
-- la détection ;
-- la qualification ;
-- la notification ;
-- le confinement ;
-- la résolution ;
-- l'analyse post-incident.
-
-Les incidents critiques doivent être documentés et audités.
-
----
-
-# 16. Tests de sécurité
-
-Le projet doit prévoir :
-
-- analyses statiques ;
-- analyses dynamiques ;
-- revues de code ;
-- tests d'intrusion ;
-- vérification des dépendances ;
-- tests de permissions ;
-- tests d'élévation de privilèges.
-
----
-
-# 17. Critères d'acceptation
-
-La sécurité globale est considérée comme validée lorsque :
-
-- toutes les opérations critiques sont protégées ;
-- les permissions sont appliquées côté backend ;
-- les données sensibles sont chiffrées ;
-- les API sont sécurisées ;
-- les sessions sont maîtrisées ;
-- les appareils sont gérés ;
-- les journaux d'audit sont complets ;
-- les risques de fraude sont pris en compte ;
-- les environnements sont isolés ;
-- les procédures d'incident sont définies ;
-- les tests de sécurité sont intégrés au cycle de développement.
+Les modèles détaillés, permissions, API/events, politiques, alertes, workflows, runbooks, observabilité, tests et écrans MANSA Control sont définis dans `docs/security/MANSA-SECURITY-TRUST-ARCHITECTURE.md`. Les documents spécialisés fraude, IAM, devices, web/API, cloud, data governance, pricing/commissions, ledger/settlement/réconciliation, partenaires, support, incidents et notifications/Inbox doivent s'y conformer sans duplication inutile et sans affaiblir leurs exigences historiques.
