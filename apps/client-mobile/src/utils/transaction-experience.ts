@@ -42,7 +42,7 @@ export interface TransactionDetailModel {
   receiptReference: string | null;
   countryCode: string | null;
   payerMasked: string | null;
-  lifecycle: Array<{ label: string; at: string }>;
+  lifecycle: { label: string; at: string }[];
   flags: string[];
 }
 
@@ -58,11 +58,14 @@ export function inferTransactionKind(payment: ClientPayment): TransactionKind {
   if (contains(text, ["mobile money", "orange money", "wave", "moov money"])) return "MOBILE_MONEY";
   if (contains(text, ["cash out", "retrait agent", "withdrawal"])) return "CASH_OUT";
   if (contains(text, ["cash in", "dépôt agent", "deposit agent"])) return "CASH_IN";
-  if (contains(text, ["gouvernement", "administration", "impôt", "taxe", "amende", "public sector"])) return "GOVERNMENT";
+  if (
+    contains(text, ["gouvernement", "administration", "impôt", "taxe", "amende", "public sector"])
+  )
+    return "GOVERNMENT";
   if (contains(text, ["bank transfer", "virement bancaire", "iban"])) return "BANK_TRANSFER";
   if (payment.type === "QR") return "QR";
   if (contains(text, ["tpe", "terminal", "pos"])) return "TPE";
-  if (payment.type === "INTERNAL" || contains(text, ["mansa", "transfert"])) return "MANSA_TRANSFER";
+  if (contains(text, ["mansa", "transfert"])) return "MANSA_TRANSFER";
   if (contains(text, ["card", "carte"])) return "CARD";
   return "UNKNOWN";
 }
@@ -189,7 +192,8 @@ function merchantReasons(): TransactionHelpReason[] {
     {
       code: "BLOCK_FUTURE_MERCHANT_PAYMENTS",
       label: "Bloquer les futurs paiements à ce commerçant",
-      description: "Disponible uniquement si le rail de paiement permet un blocage sûr côté serveur.",
+      description:
+        "Disponible uniquement si le rail de paiement permet un blocage sûr côté serveur.",
       evidence: [],
       severity: "SUPPORT",
       canBlockMerchant: true,
@@ -324,7 +328,8 @@ export function getHelpReasons(kind: TransactionKind): TransactionHelpReason[] {
         {
           code: "PUBLIC_SERVICE_NOT_DELIVERED",
           label: "Service public non délivré",
-          description: "Le paiement est confirmé mais le service ou document attendu n’a pas été délivré.",
+          description:
+            "Le paiement est confirmé mais le service ou document attendu n’a pas été délivré.",
           evidence: ["RECEIPT", "DOCUMENT"],
           severity: "DISPUTE",
           canBlockMerchant: false,

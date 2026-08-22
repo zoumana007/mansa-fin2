@@ -80,7 +80,10 @@ void test("contextual help exposes structured auditable reasons by rail", () => 
   const cashCodes = getHelpReasons("CASH_OUT").map((reason) => reason.code);
   assert.ok(cashCodes.includes("CASH_NOT_RECEIVED"));
   assert.ok(cashCodes.includes("AGENT_DISPUTE"));
-  assert.equal(getHelpReasons("CASH_OUT").some((reason) => reason.canBlockMerchant), false);
+  assert.equal(
+    getHelpReasons("CASH_OUT").some((reason) => reason.canBlockMerchant),
+    false,
+  );
 
   const governmentCodes = getHelpReasons("GOVERNMENT").map((reason) => reason.code);
   assert.ok(governmentCodes.includes("WRONG_GOVERNMENT_REFERENCE"));

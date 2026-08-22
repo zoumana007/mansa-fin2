@@ -46,13 +46,13 @@ void test("percentage split is deterministic and never exceeds 100 percent", () 
     [10_000n, 5_000n, 5_000n],
   );
   assert.equal(result.remainderMinor, 0n);
-  assert.throws(
-    () => splitByPercentage(20_000n, participants, { awa: 70, moussa: 40 }),
-    /100 %/,
-  );
+  assert.throws(() => splitByPercentage(20_000n, participants, { awa: 70, moussa: 40 }), /100 %/);
 });
 
 void test("non-MANSA recipients are routed to payment link or QR", () => {
-  assert.equal(splitDeliveryMode(participants[0]!), "MANSA_REQUEST");
-  assert.equal(splitDeliveryMode(participants[1]!), "PAYMENT_LINK_QR");
+  const [mansaParticipant, externalParticipant] = participants;
+  assert.ok(mansaParticipant);
+  assert.ok(externalParticipant);
+  assert.equal(splitDeliveryMode(mansaParticipant), "MANSA_REQUEST");
+  assert.equal(splitDeliveryMode(externalParticipant), "PAYMENT_LINK_QR");
 });

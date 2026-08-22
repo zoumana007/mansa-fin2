@@ -94,6 +94,8 @@ export function splitByPercentage(
   return { totalMinor, allocations, remainderMinor: totalMinor - allocated };
 }
 
-export function splitDeliveryMode(participant: SplitParticipant): "MANSA_REQUEST" | "PAYMENT_LINK_QR" {
+export function splitDeliveryMode(
+  participant: SplitParticipant,
+): "MANSA_REQUEST" | "PAYMENT_LINK_QR" {
   return participant.isMansaUser ? "MANSA_REQUEST" : "PAYMENT_LINK_QR";
 }

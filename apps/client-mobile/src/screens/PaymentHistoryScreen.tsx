@@ -93,7 +93,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
   if (selected !== null) {
     const detail = buildTransactionDetail(selected.payment, selected.receipt ?? undefined);
     const reasons = getHelpReasons(detail.kind).filter(
-      (reason) => reason.canBlockMerchant === false || canOfferMerchantBlocking(detail.kind),
+      (reason) => !reason.canBlockMerchant || canOfferMerchantBlocking(detail.kind),
     );
 
     if (helpOpen) {
@@ -116,8 +116,8 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
             <>
               <Text style={styles.sectionTitle}>Quel est le problème ?</Text>
               <Text style={styles.body}>
-                Les choix ci-dessous sont liés à cette transaction. L’aide générale reste disponible en
-                dernier recours.
+                Les choix ci-dessous sont liés à cette transaction. L’aide générale reste disponible
+                en dernier recours.
               </Text>
               {reasons.map((reason) => (
                 <View key={reason.code} style={styles.card}>
@@ -126,7 +126,9 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                   <Text style={styles.code}>Code : {reason.code}</Text>
                   <ActionButton
                     accessibilityHint={`Ouvre le parcours ${reason.label}`}
-                    onPress={() => setHelpReason(reason)}
+                    onPress={() => {
+                      setHelpReason(reason);
+                    }}
                     variant="secondary"
                   >
                     Continuer
@@ -147,31 +149,39 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               ) : (
                 helpReason.evidence.map((evidence) => (
                   <Text key={evidence} style={styles.body}>
-                    • {evidence === "RECEIPT" ? "Reçu" : evidence === "PHOTO" ? "Photo" : "Document"}
+                    •{" "}
+                    {evidence === "RECEIPT" ? "Reçu" : evidence === "PHOTO" ? "Photo" : "Document"}
                   </Text>
                 ))
               )}
               <View style={styles.notice}>
                 <Text style={styles.noticeTitle}>Escalade sécurisée</Text>
                 <Text style={styles.body}>
-                  Le dossier conserve la référence de transaction et le motif structuré. L’envoi au support,
-                  l’ajout de pièces et toute action de blocage doivent passer par une API autorisée côté
-                  serveur. Aucune mutation sensible n’est simulée depuis le mobile.
+                  Le dossier conserve la référence de transaction et le motif structuré. L’envoi au
+                  support, l’ajout de pièces et toute action de blocage doivent passer par une API
+                  autorisée côté serveur. Aucune mutation sensible n’est simulée depuis le mobile.
                 </Text>
               </View>
               {helpReason.canBlockMerchant ? (
                 <Text style={styles.warning}>
-                  Le blocage commerçant ne sera proposé qu’après confirmation de sa disponibilité et de son
-                  autorisation côté serveur.
+                  Le blocage commerçant ne sera proposé qu’après confirmation de sa disponibilité et
+                  de son autorisation côté serveur.
                 </Text>
               ) : null}
-              <ActionButton onPress={() => setHelpReason(null)} variant="secondary">
+              <ActionButton
+                accessibilityHint="Revient à la liste des motifs d’aide"
+                onPress={() => {
+                  setHelpReason(null);
+                }}
+                variant="secondary"
+              >
                 Changer de motif
               </ActionButton>
             </View>
           )}
 
           <ActionButton
+            accessibilityHint="Ferme l’aide et revient au détail de la transaction"
             onPress={() => {
               setHelpOpen(false);
               setHelpReason(null);
@@ -267,12 +277,14 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           <Text style={styles.sectionTitle}>Gérer</Text>
           <Text style={styles.body}>
             Catégorie, notes, pièces jointes, partage de dépense, tags, confidentialité, favoris,
-            récurrence et analyses seront branchés sur des endpoints dédiés sans modifier les protections
-            de paiement existantes.
+            récurrence et analyses seront branchés sur des endpoints dédiés sans modifier les
+            protections de paiement existantes.
           </Text>
           <ActionButton
             accessibilityHint="Ouvre l’aide contextuelle pour cette transaction"
-            onPress={() => setHelpOpen(true)}
+            onPress={() => {
+              setHelpOpen(true);
+            }}
           >
             Obtenir de l’aide
           </ActionButton>
@@ -319,7 +331,11 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
       {overview === null && error !== null ? null : overview === null ||
         filteredPayments.length === 0 ? (
         <ContentState
-          message={query.trim().length > 0 ? "Aucune transaction ne correspond à la recherche." : "Aucun paiement initié depuis ce compte."}
+          message={
+            query.trim().length > 0
+              ? "Aucune transaction ne correspond à la recherche."
+              : "Aucun paiement initié depuis ce compte."
+          }
           state="empty"
         />
       ) : (
@@ -332,7 +348,9 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
             <View key={payment.id} style={styles.card}>
               <View style={styles.listHeader}>
                 <View style={styles.miniAvatar}>
-                  <Text style={styles.miniAvatarText}>{detail.title.slice(0, 1).toUpperCase()}</Text>
+                  <Text style={styles.miniAvatarText}>
+                    {detail.title.slice(0, 1).toUpperCase()}
+                  </Text>
                 </View>
                 <View style={styles.flex}>
                   <Text style={styles.heading}>{detail.title}</Text>
