@@ -33,87 +33,259 @@ export type TransactionHelpReasonCode =
   | "PUBLIC_REFERENCE_ISSUE"
   | "OTHER";
 
+export type SupportEvidenceKind = "RECEIPT" | "PHOTO" | "DOCUMENT" | "SCREENSHOT";
+export type SupportResolutionAction =
+  | "SHOW_INFORMATION"
+  | "OPEN_DISPUTE"
+  | "ESCALATE_SUPPORT"
+  | "REQUEST_REFUND_TRACE"
+  | "REQUEST_TRANSFER_TRACE"
+  | "REQUEST_AGENT_REVIEW"
+  | "REQUEST_MERCHANT_BLOCK";
+
 export interface TransactionHelpReason {
   code: TransactionHelpReasonCode;
   label: string;
   requiresEvidence?: boolean;
+  evidenceKinds?: SupportEvidenceKind[];
   destructive?: boolean;
+  resolutionAction?: SupportResolutionAction;
+}
+
+export interface GuidedSupportFlow {
+  reasonCode: TransactionHelpReasonCode;
+  evidenceKinds: SupportEvidenceKind[];
+  resolutionAction: SupportResolutionAction;
+  requiresServerAuthorization: boolean;
+  createsAuditableCase: boolean;
 }
 
 const COMMON_REASONS: TransactionHelpReason[] = [
-  { code: "UNRECOGNIZED_TRANSACTION", label: "Je ne reconnais pas cette transaction", destructive: true },
-  { code: "WRONG_AMOUNT", label: "Le montant débité est incorrect", requiresEvidence: true },
-  { code: "DUPLICATE_DEBIT", label: "J’ai été débité plusieurs fois", requiresEvidence: true },
-  { code: "WRONG_FEES", label: "Les frais ne semblent pas corrects" },
+  {
+    code: "UNRECOGNIZED_TRANSACTION",
+    label: "Je ne reconnais pas cette transaction",
+    destructive: true,
+    resolutionAction: "OPEN_DISPUTE",
+  },
+  {
+    code: "WRONG_AMOUNT",
+    label: "Le montant débité est incorrect",
+    requiresEvidence: true,
+    evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+    resolutionAction: "OPEN_DISPUTE",
+  },
+  {
+    code: "DUPLICATE_DEBIT",
+    label: "J’ai été débité plusieurs fois",
+    requiresEvidence: true,
+    evidenceKinds: ["RECEIPT", "SCREENSHOT"],
+    resolutionAction: "OPEN_DISPUTE",
+  },
+  { code: "WRONG_FEES", label: "Les frais ne semblent pas corrects", resolutionAction: "ESCALATE_SUPPORT" },
 ];
 
 const REASONS_BY_KIND: Record<TransactionKind, TransactionHelpReason[]> = {
   CARD: [
-    { code: "CARD_HELP", label: "Obtenir de l’aide avec ma carte" },
-    { code: "REFUND_NOT_RECEIVED", label: "Le commerçant m’a remboursé, mais je n’ai rien reçu", requiresEvidence: true },
+    { code: "CARD_HELP", label: "Obtenir de l’aide avec ma carte", resolutionAction: "SHOW_INFORMATION" },
+    {
+      code: "REFUND_NOT_RECEIVED",
+      label: "Le commerçant m’a remboursé, mais je n’ai rien reçu",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "DOCUMENT", "SCREENSHOT"],
+      resolutionAction: "REQUEST_REFUND_TRACE",
+    },
     ...COMMON_REASONS,
-    { code: "BLOCK_MERCHANT", label: "Bloquer les futurs paiements à ce commerçant", destructive: true },
-    { code: "GOODS_OR_SERVICES_ISSUE", label: "Problème avec un produit ou un service", requiresEvidence: true },
-    { code: "REWARDS_HELP", label: "Aide sur mes points ou récompenses" },
-    { code: "WRONG_REWARDS", label: "Le nombre de points est incorrect" },
-    { code: "AUTHORIZATION_DETAILS", label: "Voir les détails d’autorisation" },
+    {
+      code: "BLOCK_MERCHANT",
+      label: "Bloquer les futurs paiements à ce commerçant",
+      destructive: true,
+      resolutionAction: "REQUEST_MERCHANT_BLOCK",
+    },
+    {
+      code: "GOODS_OR_SERVICES_ISSUE",
+      label: "Problème avec un produit ou un service",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+      resolutionAction: "OPEN_DISPUTE",
+    },
+    { code: "REWARDS_HELP", label: "Aide sur mes points ou récompenses", resolutionAction: "ESCALATE_SUPPORT" },
+    { code: "WRONG_REWARDS", label: "Le nombre de points est incorrect", resolutionAction: "ESCALATE_SUPPORT" },
+    { code: "AUTHORIZATION_DETAILS", label: "Voir les détails d’autorisation", resolutionAction: "SHOW_INFORMATION" },
   ],
   TPE: [
-    { code: "CARD_HELP", label: "Obtenir de l’aide avec ma carte" },
-    { code: "REFUND_NOT_RECEIVED", label: "Le commerçant m’a remboursé, mais je n’ai rien reçu", requiresEvidence: true },
+    { code: "CARD_HELP", label: "Obtenir de l’aide avec ma carte", resolutionAction: "SHOW_INFORMATION" },
+    {
+      code: "REFUND_NOT_RECEIVED",
+      label: "Le commerçant m’a remboursé, mais je n’ai rien reçu",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "DOCUMENT", "SCREENSHOT"],
+      resolutionAction: "REQUEST_REFUND_TRACE",
+    },
     ...COMMON_REASONS,
-    { code: "BLOCK_MERCHANT", label: "Bloquer les futurs paiements à ce commerçant", destructive: true },
-    { code: "GOODS_OR_SERVICES_ISSUE", label: "Problème avec un produit ou un service", requiresEvidence: true },
-    { code: "AUTHORIZATION_DETAILS", label: "Voir les détails d’autorisation" },
+    {
+      code: "BLOCK_MERCHANT",
+      label: "Bloquer les futurs paiements à ce commerçant",
+      destructive: true,
+      resolutionAction: "REQUEST_MERCHANT_BLOCK",
+    },
+    {
+      code: "GOODS_OR_SERVICES_ISSUE",
+      label: "Problème avec un produit ou un service",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+      resolutionAction: "OPEN_DISPUTE",
+    },
+    { code: "AUTHORIZATION_DETAILS", label: "Voir les détails d’autorisation", resolutionAction: "SHOW_INFORMATION" },
   ],
   QR: [
-    { code: "QR_WRONG_MERCHANT", label: "J’ai payé le mauvais commerçant", requiresEvidence: true },
+    {
+      code: "QR_WRONG_MERCHANT",
+      label: "J’ai payé le mauvais commerçant",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "SCREENSHOT"],
+      resolutionAction: "OPEN_DISPUTE",
+    },
     ...COMMON_REASONS,
-    { code: "GOODS_OR_SERVICES_ISSUE", label: "Problème avec un produit ou un service", requiresEvidence: true },
+    {
+      code: "GOODS_OR_SERVICES_ISSUE",
+      label: "Problème avec un produit ou un service",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+      resolutionAction: "OPEN_DISPUTE",
+    },
   ],
   MOBILE_MONEY: [
-    { code: "MOBILE_MONEY_NOT_CREDITED", label: "Le numéro Mobile Money n’a pas été crédité" },
-    { code: "TRANSFER_PENDING_OR_FAILED", label: "Le transfert est en attente ou a échoué" },
+    {
+      code: "MOBILE_MONEY_NOT_CREDITED",
+      label: "Le numéro Mobile Money n’a pas été crédité",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
+    {
+      code: "TRANSFER_PENDING_OR_FAILED",
+      label: "Le transfert est en attente ou a échoué",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
     ...COMMON_REASONS,
   ],
   MANSA_TRANSFER: [
-    { code: "TRANSFER_NOT_CREDITED", label: "Le destinataire n’a pas reçu l’argent" },
-    { code: "TRANSFER_PENDING_OR_FAILED", label: "Le transfert est en attente ou a échoué" },
+    {
+      code: "TRANSFER_NOT_CREDITED",
+      label: "Le destinataire n’a pas reçu l’argent",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
+    {
+      code: "TRANSFER_PENDING_OR_FAILED",
+      label: "Le transfert est en attente ou a échoué",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
     ...COMMON_REASONS,
   ],
   BANK_TRANSFER: [
-    { code: "TRANSFER_NOT_CREDITED", label: "Le bénéficiaire n’a pas reçu le virement" },
-    { code: "TRANSFER_PENDING_OR_FAILED", label: "Le virement est en attente ou a échoué" },
+    {
+      code: "TRANSFER_NOT_CREDITED",
+      label: "Le bénéficiaire n’a pas reçu le virement",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
+    {
+      code: "TRANSFER_PENDING_OR_FAILED",
+      label: "Le virement est en attente ou a échoué",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
     ...COMMON_REASONS,
   ],
   CASH_AGENT_IN: [
-    { code: "AGENT_DISPUTE", label: "J’ai un problème avec l’agent", requiresEvidence: true },
-    { code: "TRANSFER_NOT_CREDITED", label: "Mon solde n’a pas été crédité" },
+    {
+      code: "AGENT_DISPUTE",
+      label: "J’ai un problème avec l’agent",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+      resolutionAction: "REQUEST_AGENT_REVIEW",
+    },
+    { code: "TRANSFER_NOT_CREDITED", label: "Mon solde n’a pas été crédité", resolutionAction: "REQUEST_TRANSFER_TRACE" },
     ...COMMON_REASONS,
   ],
   CASH_AGENT_OUT: [
-    { code: "CASH_NOT_RECEIVED", label: "Je n’ai pas reçu les espèces", requiresEvidence: true },
-    { code: "AGENT_DISPUTE", label: "J’ai un problème avec l’agent", requiresEvidence: true },
+    {
+      code: "CASH_NOT_RECEIVED",
+      label: "Je n’ai pas reçu les espèces",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+      resolutionAction: "REQUEST_AGENT_REVIEW",
+    },
+    {
+      code: "AGENT_DISPUTE",
+      label: "J’ai un problème avec l’agent",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "PHOTO", "DOCUMENT"],
+      resolutionAction: "REQUEST_AGENT_REVIEW",
+    },
     ...COMMON_REASONS,
   ],
   REFUND: [
-    { code: "REFUND_NOT_RECEIVED", label: "Le remboursement n’est pas arrivé", requiresEvidence: true },
-    { code: "WRONG_AMOUNT", label: "Le montant remboursé est incorrect", requiresEvidence: true },
+    {
+      code: "REFUND_NOT_RECEIVED",
+      label: "Le remboursement n’est pas arrivé",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "DOCUMENT", "SCREENSHOT"],
+      resolutionAction: "REQUEST_REFUND_TRACE",
+    },
+    {
+      code: "WRONG_AMOUNT",
+      label: "Le montant remboursé est incorrect",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "DOCUMENT"],
+      resolutionAction: "OPEN_DISPUTE",
+    },
   ],
   RECURRING: [
-    { code: "SUBSCRIPTION_ISSUE", label: "J’ai un problème avec cet abonnement" },
-    { code: "BLOCK_MERCHANT", label: "Bloquer les futurs paiements à ce commerçant", destructive: true },
+    { code: "SUBSCRIPTION_ISSUE", label: "J’ai un problème avec cet abonnement", resolutionAction: "ESCALATE_SUPPORT" },
+    {
+      code: "BLOCK_MERCHANT",
+      label: "Bloquer les futurs paiements à ce commerçant",
+      destructive: true,
+      resolutionAction: "REQUEST_MERCHANT_BLOCK",
+    },
     ...COMMON_REASONS,
   ],
   PUBLIC_SECTOR: [
-    { code: "PUBLIC_REFERENCE_ISSUE", label: "La référence administrative est incorrecte", requiresEvidence: true },
-    { code: "TRANSFER_PENDING_OR_FAILED", label: "Le paiement est en attente ou a échoué" },
+    {
+      code: "PUBLIC_REFERENCE_ISSUE",
+      label: "La référence administrative est incorrecte",
+      requiresEvidence: true,
+      evidenceKinds: ["RECEIPT", "DOCUMENT"],
+      resolutionAction: "OPEN_DISPUTE",
+    },
+    {
+      code: "TRANSFER_PENDING_OR_FAILED",
+      label: "Le paiement est en attente ou a échoué",
+      resolutionAction: "REQUEST_TRANSFER_TRACE",
+    },
     ...COMMON_REASONS,
   ],
 };
 
 export function getTransactionHelpReasons(kind: TransactionKind): TransactionHelpReason[] {
-  return [...REASONS_BY_KIND[kind], { code: "OTHER", label: "Aide sur un autre sujet" }];
+  return [
+    ...REASONS_BY_KIND[kind],
+    { code: "OTHER", label: "Aide sur un autre sujet", resolutionAction: "ESCALATE_SUPPORT" },
+  ];
+}
+
+export function getGuidedSupportFlow(reason: TransactionHelpReason): GuidedSupportFlow {
+  return {
+    reasonCode: reason.code,
+    evidenceKinds: reason.evidenceKinds ?? [],
+    resolutionAction: reason.resolutionAction ?? "ESCALATE_SUPPORT",
+    requiresServerAuthorization:
+      reason.destructive === true ||
+      reason.resolutionAction === "OPEN_DISPUTE" ||
+      reason.resolutionAction === "REQUEST_MERCHANT_BLOCK",
+    createsAuditableCase: reason.resolutionAction !== "SHOW_INFORMATION",
+  };
+}
+
+export function canRequestMerchantBlock(kind: TransactionKind): boolean {
+  return kind === "CARD" || kind === "TPE" || kind === "RECURRING";
 }
 
 export function mapPaymentTypeToTransactionKind(type: string): TransactionKind {
