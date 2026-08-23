@@ -1,7 +1,7 @@
 # MANSA — Client Shell, navigation, cartes, Smart Banners et Mansa+
 
 > Complément normatif de `00-revolut-pdf-traceability-master.md`, `02-rewards-brands-partners-marketplace.md` et `03-partner-brand-platform-data-driven-admin-catalogue-attribution-economics.md`.
-> Ce document capture les décisions issues des captures de benchmark récentes sans reproduire l’identité, les textes ni le layout Revolut. Les patterns observés servent uniquement de référence fonctionnelle et comportementale.
+> Ce document capture les décisions issues des captures de benchmark récentes sans reproduire l’identité, les textes ni le layout d’une autre application. Les patterns observés servent uniquement de référence fonctionnelle et comportementale.
 
 ## 1. Architecture finale de navigation Client
 
@@ -77,8 +77,10 @@ Contraintes :
 Structure cible :
 
 ```text
-[Avatar utilisateur] [Recherche universelle] [Action contextuelle] [Portefeuille/Carte]
+[Avatar utilisateur] [Recherche universelle] [Action contextuelle] [Carte]
 ```
+
+Cette structure est déjà décidée et ne doit pas être réinterprétée écran par écran. Chaque grand espace conserve ses actions supérieures prévues. **Sur Accueil, les deux accès concernés à droite sont `Analyse` puis `Carte`. `Sécurité` ne doit pas être ajouté comme nouvel accès supérieur de l’Accueil.** La sécurité reste accessible depuis Profil/Moi et les parcours contextuels déjà prévus.
 
 ### 3.1 Avatar utilisateur
 
@@ -99,10 +101,10 @@ Recherche transaction, bénéficiaire, marque, offre, facture, service, document
 
 ### 3.3 Action contextuelle
 
-Le bouton entre recherche et portefeuille change selon le contexte. Exemples :
+Le bouton entre recherche et Carte change selon le contexte. Exemples :
 
 ```text
-Accueil      -> Analyses
+Accueil      -> Analyse
 Virements    -> Nouveau transfert / calendrier selon sous-écran
 Finances     -> Patrimoine / watchlist / analyse
 Crédit       -> Simulateur / dossier
@@ -112,9 +114,11 @@ Services     -> Mes services / action propre au service
 
 La destination est déclarée via un registre de routes approuvées ; l’Admin peut sélectionner parmi des actions sûres, mais ne peut injecter une route arbitraire ou contourner des garde-fous.
 
-### 3.4 Portefeuille/Carte permanent
+### 3.4 Carte permanente
 
-Le bouton le plus à droite reste au même emplacement dans les 6 espaces. Il ouvre **Portefeuille MANSA**. Cette constance crée une mémoire musculaire et ne dépend pas du module actif.
+Le bouton le plus à droite reste au même emplacement dans les 6 espaces. Il ouvre **Portefeuille MANSA / Cartes** selon la route canonique déjà définie. Cette constance crée une mémoire musculaire et ne dépend pas du module actif.
+
+Sur `Accueil`, ce bouton est l’accès `Carte`, distinct de `Analyse`. Les deux ne doivent pas être fusionnés.
 
 ## 4. Portefeuille MANSA
 
@@ -225,8 +229,137 @@ Sous l’activité récente, afficher un carrousel `Mes cartes` : cartes princip
 
 - toucher une carte -> détail carte ;
 - toucher `Cartes` -> Portefeuille MANSA ;
-- bouton carte de l’App Bar -> même Portefeuille ;
+- bouton `Carte` de l’App Bar -> même Portefeuille ;
 - aucun doublon de logique métier, uniquement deux points d’entrée.
+
+### 5.2 Accueil > Analyse — enrichissement UX issu du benchmark
+
+`Analyse` est un écran d’intelligence financière personnelle relié aux transactions réelles. Il ne crée aucun solde parallèle et ne remplace ni `Finances` ni les modules Budget/Patrimoine. Il doit être rapide à consulter depuis l’Accueil et permettre un drill-down vers les sources de vérité.
+
+Contenu attendu selon disponibilité des données :
+
+- sélecteur de période : semaine, mois, trimestre, année, période personnalisée ;
+- dépenses totales et revenus totaux clairement distingués ;
+- comparaison avec la période précédente ou une période choisie ;
+- évolution temporelle sous forme de courbe ou barres ;
+- répartition par catégorie avec montants et pourcentages ;
+- principaux commerçants et bénéficiaires ;
+- dépenses récurrentes/abonnements détectés avec niveau de confiance ;
+- moyenne par jour/semaine/mois selon période ;
+- dépenses inhabituelles ou variations marquées, présentées comme insights et non comme certitudes ;
+- budget consommé/restant lorsque l’utilisateur a activé un budget ;
+- impact sur objectifs/coffres lorsqu’un lien existe ;
+- filtres par compte/wallet, carte, devise, pays, ville, catégorie, commerçant et type de transaction ;
+- drill-down d’un segment de graphique vers la liste exacte des transactions qui composent l’agrégat ;
+- possibilité de corriger une catégorisation sans modifier l’écriture Ledger sous-jacente.
+
+#### 5.2.1 Carte du monde analytique
+
+Lorsque les transactions possèdent une géolocalisation fiable ou un pays marchand exploitable, `Analyse` peut proposer une **carte du monde des dépenses/paiements**. Cette vue est analytique, pas décorative.
+
+Elle doit :
+
+- agréger les dépenses par pays, puis permettre le drill-down pays -> ville -> commerçant -> transaction lorsque les données existent ;
+- distinguer localisation du commerçant, pays de l’acquéreur et localisation de l’utilisateur lorsque ces notions diffèrent ;
+- ne jamais inventer une position lorsque seules des données partielles sont disponibles ;
+- afficher `Données partielles` ou une couverture géographique explicite si toutes les transactions ne sont pas localisables ;
+- permettre la vue en devise source et dans une devise d’affichage choisie ;
+- montrer le taux FX utilisé, sa source/référence et son horodatage pour les conversions d’affichage ;
+- conserver le montant et la devise d’origine dans le détail de transaction ;
+- éviter toute précision géographique inutile ou sensible ;
+- respecter les réglages de confidentialité et les règles de minimisation des données.
+
+La carte analytique dans `Analyse` ne remplace jamais le bouton `Carte` de l’App Bar, qui ouvre le Portefeuille MANSA / Cartes.
+
+#### 5.2.2 Cohérence et réconciliation
+
+Chaque agrégat affiché doit être réconciliable avec les transactions faisant autorité. Le client doit pouvoir comprendre les exclusions : opérations en attente, annulées, remboursées, retraits cash non catégorisés, transferts internes, conversions FX, frais ou opérations masquées selon filtre.
+
+Une définition versionnée doit préciser pour chaque métrique :
+
+```text
+metricKey
+metricVersion
+includedTransactionStates
+excludedTransactionTypes
+referenceCurrency?
+fxRateSource?
+calculatedAt
+sourceWatermark
+```
+
+Les montants convertis à des fins d’affichage ne modifient jamais le Ledger.
+
+#### 5.2.3 États UX obligatoires
+
+Chaque carte, graphique ou vue géographique doit traiter :
+
+```text
+LOADING_SKELETON
+READY
+EMPTY
+PARTIAL
+OFFLINE_CACHED
+STALE
+ERROR_RETRYABLE
+UNAVAILABLE_DATA
+```
+
+- `EMPTY` explique comment générer des données utiles sans pousser artificiellement à dépenser ;
+- `PARTIAL` explique quelles sources manquent ;
+- `OFFLINE_CACHED` et `STALE` affichent la dernière synchronisation ;
+- une erreur d’un widget ne doit pas rendre tout l’écran inutilisable ;
+- les filtres restent visibles et réversibles ;
+- les graphiques disposent d’une alternative textuelle accessible.
+
+#### 5.2.4 Interaction et motion
+
+- header compact/sticky au scroll si la plateforme le permet ;
+- sélecteurs de période et filtres dans bottom sheet lorsque cela améliore l’usage mobile ;
+- appui sur un segment -> détail ou panneau contextuel ;
+- retour conservant période, filtres et position de scroll ;
+- transitions courtes, sans animation décorative bloquante ;
+- haptique discret uniquement pour une action utile ;
+- reduced motion respecté ;
+- skeletons stables pour éviter les sauts de layout ;
+- lazy loading des graphiques lourds et de la carte ;
+- cache des agrégats avec watermark de fraîcheur.
+
+#### 5.2.5 Contrat API indicatif
+
+```text
+GET /client/analytics/summary?period=&accountIds=&displayCurrency=
+GET /client/analytics/timeseries?metric=&period=&filters=
+GET /client/analytics/categories?period=&filters=
+GET /client/analytics/merchants?period=&filters=
+GET /client/analytics/geography?period=&level=&filters=
+GET /client/analytics/recurring?period=&filters=
+GET /client/analytics/drilldown?aggregateId=&cursor=
+PATCH /client/transactions/:id/category
+```
+
+Toutes les routes doivent dériver l’utilisateur du contexte authentifié, appliquer contrôle objet/périmètre côté serveur et pagination bornée. Aucun identifiant fourni par le client ne doit suffire à lire les données d’un autre utilisateur ou tenant.
+
+#### 5.2.6 Événements et observabilité
+
+Événements produit possibles, sans montant sensible inutile :
+
+```text
+client_analysis_opened
+client_analysis_period_changed
+client_analysis_filter_changed
+client_analysis_chart_drilled_down
+client_analysis_geography_opened
+client_analysis_country_drilled_down
+client_analysis_recurring_opened
+client_transaction_category_corrected
+```
+
+Métriques techniques : latence par widget, taux d’erreur, fraîcheur des agrégats, retard du pipeline, cache hit ratio, erreurs FX, taux de données géographiques partielles et écart de réconciliation.
+
+### 5.3 Accueil > Carte — séparation stricte
+
+`Carte` est l’action supérieure distincte ouvrant le Portefeuille MANSA / Cartes. Elle ne doit pas être renommée en Sécurité, Analyse, Carte du monde ou autre fonction contextuelle. Toute sécurité liée aux cartes se trouve ensuite dans les écrans carte/portefeuille prévus ou dans Profil > Sécurité selon le domaine concerné.
 
 ## 6. MANSA Smart Banner
 
@@ -507,7 +640,10 @@ Aucune donnée analytique sensible ne doit contenir PAN, secret, document d’id
 | Profil accessible depuis avatar haut gauche | Avatar/photo ou initiales de la personne | Profil retiré de la barre basse |
 | Recherche persistante | Recherche universelle MANSA | Conservée dans l’App Bar |
 | Une action supérieure varie par module | Action contextuelle sûre | Route déclarative allowlistée |
-| Accès carte récurrent en haut droite | Portefeuille permanent | Même position dans 6 espaces |
+| Accueil avec analyse financière détaillée | `Accueil > Analyse` | Graphiques, périodes, catégories, marchands, récurrences et drill-down réconciliables |
+| Carte mondiale de dépenses | Vue géographique analytique dans `Analyse` | Pays -> ville -> commerçant -> transaction, données partielles explicites |
+| Accès carte récurrent en haut droite | `Carte` / Portefeuille permanent | Même position dans les 6 espaces ; distinct de `Analyse` |
+| Centre sécurité riche | Conserver l’espace Sécurité déjà défini dans Profil/Moi et parcours contextuels | Ne pas ajouter Sécurité en haut à droite de l’Accueil |
 | Portefeuille puis ajout de carte par catégorie | CardProductCatalogue dynamique | Config Admin + filtrage pays/KYC |
 | Carte aperçue sur Accueil | Carrousel `Mes cartes` après activité | Vue rapide, même source de données |
 | Bloc éditorial/promo dans plusieurs modules | MANSA Smart Banner | Composant global administrable |
@@ -517,9 +653,15 @@ Aucune donnée analytique sensible ne doit contenir PAN, secret, document d’id
 
 ## 16. Critères d’acceptation
 
-- les 6 espaces sont configurés mais protégés par un schéma de navigation sûr ;
+- les 6 espaces restent ceux définis dans ce document ;
 - le profil est accessible par avatar et utilise les initiales de la personne sans photo ;
-- le portefeuille est accessible au même emplacement dans chaque grand espace ;
+- sur Accueil, l’App Bar expose `Analyse` puis `Carte`, sans ajouter `Sécurité` comme troisième action supérieure ;
+- `Analyse` fournit périodes, dépenses/revenus, catégories, commerçants, tendances, comparaison, récurrences, budget/impact, filtres et drill-down vers les transactions ;
+- la carte du monde analytique repose sur des données transactionnelles réelles, indique les données partielles et permet un drill-down géographique lorsqu’il est justifié ;
+- les conversions d’affichage conservent devise source et taux FX horodaté ;
+- les agrégats sont réconciliables avec les transactions/ledger faisant autorité ;
+- `Carte` reste l’accès distinct au Portefeuille MANSA au même emplacement dans chaque grand espace ;
+- le centre Sécurité reste dans Profil/Moi et les parcours déjà définis ;
 - les catégories et produits cartes sont filtrés côté backend et modifiables sans nouvelle version dans le cas standard ;
 - l’Accueil affiche un aperçu cartes après activité selon configuration ;
 - les libellés de navigation se compactent au scroll sans perdre accessibilité ;
@@ -527,5 +669,5 @@ Aucune donnée analytique sensible ne doit contenir PAN, secret, document d’id
 - Mansa+ intègre marques, points, voyage et événements sans annoncer de partenaire inexistant ;
 - les billets disposent d’un lifecycle et d’un contrôle anti-double-usage ;
 - voyage et assurance utilisent des providers abstraits ;
-- toutes les actions sensibles respectent RBAC/ABAC, maker-checker, audit et conformité pays ;
+- toutes les actions sensibles respectent RBAC/ABAC, audit et conformité pays ;
 - les deux dépôts MANSA portent un contenu byte-identique de ce document.
