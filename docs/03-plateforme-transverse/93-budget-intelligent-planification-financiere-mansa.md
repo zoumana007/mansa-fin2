@@ -462,3 +462,265 @@ P1-BUD-12 — Tests de bout en bout
 ## 63. Critères d’acceptation finaux
 
 Le module est validé lorsque : un budget peut être créé ; les opérations sont catégorisées ; les catégories sont corrigibles ; les enveloppes fonctionnent ; les seuils déclenchent des alertes ; les récurrences sont détectées ; les prévisions sont calculées ; les scénarios sont simulables ; les budgets partagés respectent les permissions ; Commerce et Entreprise sont supportés ; le multi-devises est explicite ; Jini conseille sans exécuter seul ; les exports fonctionnent ; API et Webhooks sont définis ; l’offline signale l’obsolescence ; les audits sont présents ; les tests fonctionnels, sécurité, performance et résilience réussissent ; le Ledger reste la source financière de vérité.
+
+---
+
+## 64. Vue client `Accueil > Analyse`
+
+Le module alimente l’écran `Accueil > Analyse` sans modifier la navigation des six espaces. La surface client doit pouvoir afficher, selon disponibilité des données et droits :
+
+- dépenses et revenus sur une période choisie ;
+- comparaison avec la période précédente ;
+- série temporelle ;
+- catégories et sous-catégories ;
+- commerçants/bénéficiaires principaux ;
+- récurrences détectées ;
+- budget consommé, restant et rythme de consommation ;
+- objectifs/coffres impactés ;
+- dépenses inhabituelles ou variations notables ;
+- ventilation par wallet/compte/carte ;
+- ventilation géographique lorsque la qualité des données le permet ;
+- drill-down jusqu’aux transactions sources.
+
+Les vues analytiques ne doivent jamais modifier une transaction, sauf action explicite de recatégorisation ou annotation qui reste séparée de l’écriture financière.
+
+---
+
+## 65. Périodes, comparaison et filtres
+
+Périodes minimum : semaine, mois, trimestre, année et période personnalisée. Les comparaisons doivent préciser la base : période précédente, même période de l’année précédente ou période choisie.
+
+Filtres possibles :
+
+```text
+accountIds
+walletIds
+cardIds
+transactionTypes
+categories
+merchants
+countries
+cities
+currencies
+statuses
+channels
+```
+
+Le système doit conserver les filtres lors du drill-down et du retour arrière. Un filtre incompatible avec une métrique doit être désactivé ou expliqué plutôt qu’ignoré silencieusement.
+
+---
+
+## 66. Agrégats personnels et réconciliation
+
+Chaque agrégat client doit être calculé à partir des transactions autorisées du propriétaire et être réconciliable avec la source de vérité.
+
+Un résultat doit pouvoir exposer :
+
+```text
+metricKey
+metricVersion
+periodStart
+periodEnd
+sourceWatermark
+calculatedAt
+includedStates
+excludedTypes
+sourceCurrencyBreakdown
+displayCurrency?
+fxRateSetId?
+```
+
+Les opérations `PENDING`, `REVERSED`, `REFUNDED`, transferts internes ou frais peuvent nécessiter des règles distinctes. La règle d’inclusion doit être versionnée et testable.
+
+---
+
+## 67. Carte du monde analytique
+
+La carte du monde constitue une vue analytique des transactions et non un élément décoratif.
+
+Elle peut agréger par :
+
+```text
+COUNTRY
+REGION
+CITY
+MERCHANT
+```
+
+Le drill-down doit être possible uniquement si la donnée source est suffisamment fiable. Le système doit distinguer :
+
+- pays du commerçant ;
+- pays de l’acquéreur ou du prestataire de paiement ;
+- pays issu du terminal/point de vente ;
+- géolocalisation utilisateur, qui ne doit pas être utilisée comme substitut automatique à la localisation du paiement.
+
+Si l’information manque, la transaction reste dans `Localisation inconnue` ou un groupe équivalent. Aucun point précis ne doit être inventé.
+
+La surface doit afficher la couverture des données, par exemple `82 % des dépenses de cette période disposent d’un pays exploitable`, lorsque l’agrégat est partiel.
+
+---
+
+## 68. Multi-devise analytique
+
+Le montant et la devise d’origine restent intacts. Une vue consolidée peut utiliser une devise d’affichage choisie.
+
+Pour chaque conversion analytique :
+
+- taux FX identifié ;
+- source/référence du taux ;
+- timestamp ;
+- sens de conversion ;
+- politique d’arrondi ;
+- indication `conversion d’affichage`.
+
+Le taux d’affichage n’est pas nécessairement le taux historique réellement exécuté dans une transaction FX. Lorsque le coût réel de la transaction est disponible, il doit être distingué de la conversion analytique actuelle.
+
+---
+
+## 69. Marchands et enrichissement
+
+Les regroupements marchands doivent utiliser un identifiant canonique lorsque possible afin d’éviter de présenter plusieurs libellés techniques comme des commerçants différents.
+
+Le système peut associer : nom normalisé, logo autorisé, MCC/catégorie, pays, ville et groupe marchand. Les corrections manuelles doivent être traçables et ne doivent jamais permettre à un utilisateur de modifier les données financières d’un tiers.
+
+---
+
+## 70. Dépenses récurrentes et abonnements
+
+Chaque récurrence détectée doit inclure un niveau de confiance et les transactions sources ayant conduit à la détection.
+
+États possibles :
+
+```text
+CANDIDATE
+LIKELY
+CONFIRMED_BY_USER
+DISMISSED
+ENDED
+```
+
+Le client peut confirmer ou ignorer une suggestion. Une récurrence ne doit pas être transformée automatiquement en mandat de paiement, abonnement contractuel ou blocage carte.
+
+---
+
+## 71. États partiels, hors ligne et faible réseau
+
+Les vues analytiques doivent traiter indépendamment les erreurs par widget.
+
+```text
+LOADING_SKELETON
+READY
+EMPTY
+PARTIAL
+OFFLINE_CACHED
+STALE
+ERROR_RETRYABLE
+UNAVAILABLE_DATA
+```
+
+`PARTIAL` doit indiquer les sources manquantes. `STALE` et `OFFLINE_CACHED` doivent afficher `lastUpdatedAt` ou un équivalent compréhensible. Une carte ou un graphique lourd peut être chargé après les KPI essentiels afin de préserver le temps d’affichage sur réseau lent.
+
+---
+
+## 72. Confidentialité et contrôle d’accès analytique
+
+Les routes analytiques client doivent toujours dériver le propriétaire depuis la session authentifiée. Les identifiants de wallet, carte, transaction ou agrégat reçus du client sont des filtres, jamais une preuve d’autorisation.
+
+Contrôles obligatoires :
+
+- protection anti-BOLA/IDOR ;
+- isolation multi-tenant ;
+- ABAC sur comptes partagés/famille/entreprise ;
+- limitation des champs sensibles ;
+- pagination et limites de période ;
+- rate limiting ;
+- audit des exports et changements de catégorie sensibles ;
+- aucune donnée PAN/CVV/PIN/OTP dans les analytics ;
+- aucun emplacement précis inutile dans télémétrie produit.
+
+---
+
+## 73. Contrats API client complémentaires
+
+```text
+GET /client/analytics/summary
+GET /client/analytics/timeseries
+GET /client/analytics/categories
+GET /client/analytics/merchants
+GET /client/analytics/geography
+GET /client/analytics/recurring
+GET /client/analytics/drilldown
+PATCH /client/transactions/:id/category
+```
+
+Les endpoints de liste utilisent pagination/cursor. Les réponses doivent inclure `calculatedAt` et/ou `sourceWatermark` lorsque la fraîcheur n’est pas temps réel.
+
+---
+
+## 74. Cache et invalidation
+
+Les agrégats personnels peuvent être mis en cache par utilisateur, période, métrique et filtre. Le cache ne devient jamais source de vérité.
+
+Invalidation ou recalcul requis notamment après :
+
+- nouvelle transaction finalisée ;
+- remboursement/reversal ;
+- recatégorisation ;
+- ajout/retrait d’une source Open Banking ;
+- correction de marchand ;
+- correction d’un événement retardé ;
+- mise à jour d’une définition de métrique.
+
+Le cache doit empêcher les fuites entre utilisateurs/tenants.
+
+---
+
+## 75. UX graphique et accessibilité
+
+Les graphiques doivent proposer :
+
+- valeur exacte au focus/tap ;
+- alternative textuelle ;
+- labels compréhensibles ;
+- contraste suffisant ;
+- aucune information reposant uniquement sur la couleur ;
+- support lecteur d’écran ;
+- respect du réglage de réduction des animations ;
+- transitions courtes ;
+- skeletons stables ;
+- conservation de la période et des filtres après drill-down.
+
+Les filtres et sélecteurs complexes peuvent utiliser une bottom sheet mobile. Le header peut devenir compact/sticky lors du scroll sans masquer l’accès Retour ni la période courante.
+
+---
+
+## 76. Tests complémentaires d’acceptation Analyse
+
+Tester au minimum :
+
+1. somme dépenses/revenus réconciliée avec les transactions incluses ;
+2. exclusion correcte des statuts non comptabilisables ;
+3. drill-down catégorie -> transactions ;
+4. drill-down pays -> ville -> marchand lorsque données disponibles ;
+5. comportement `Localisation inconnue` ;
+6. affichage `PARTIAL` avec taux de couverture ;
+7. multi-devise avec taux source + timestamp ;
+8. changement de devise d’affichage sans modification Ledger ;
+9. détection et confirmation d’une récurrence ;
+10. correction de catégorie auditée ;
+11. utilisateur A incapable d’accéder aux agrégats de B via modification d’ID ;
+12. tenant A incapable d’accéder aux données du tenant B ;
+13. données cached/stale clairement identifiées ;
+14. faible réseau avec chargement progressif ;
+15. erreur d’un widget sans échec de tout l’écran ;
+16. export/partage respectant les règles de confidentialité ;
+17. graphiques utilisables au lecteur d’écran ;
+18. reduced motion respecté ;
+19. événements retardés recalculés sans double comptage ;
+20. écart de réconciliation détecté et observable.
+
+---
+
+## 77. Statut d’implémentation
+
+Les sections 64 à 76 décrivent des exigences **SPECIFIED/DOCUMENTED**. Elles ne doivent pas être présentées comme implémentées tant que le code, les migrations, pipelines, tests et intégrations correspondants ne sont pas réellement livrés et validés.
