@@ -1444,6 +1444,7 @@ model PayOperatingContext {
   activatedByUserId     String?                   @map("activated_by_user_id") @db.Uuid
   suspendedByUserId     String?                   @map("suspended_by_user_id") @db.Uuid
   retiredByUserId       String?                   @map("retired_by_user_id") @db.Uuid
+  lastChangeReason      String?                   @map("last_change_reason") @db.VarChar(500)
   organization          Organization              @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
   paymentRequests       PaymentRequest[]
   methodCapabilities    PayMethodCapability[]

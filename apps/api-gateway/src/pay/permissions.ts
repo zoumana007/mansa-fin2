@@ -5,4 +5,11 @@ export const PAY_PERMISSIONS = {
   paymentRequestCreate: "pay.payment_request.create",
   paymentRequestRead: "pay.payment_request.read",
   paymentRequestCancel: "pay.payment_request.cancel",
+  operatingContextRead: "pay.operating_context.read",
+  operatingContextCreate: "pay.operating_context.create",
+  operatingContextSubmit: "pay.operating_context.submit",
+  operatingContextApprove: "pay.operating_context.approve",
+  operatingContextActivate: "pay.operating_context.activate",
+  operatingContextSuspend: "pay.operating_context.suspend",
+  operatingContextRetire: "pay.operating_context.retire",
 } as const;
