@@ -36,7 +36,7 @@ CREATE INDEX "pay_pricing_rules_operating_context_id_method_status_effect_idx" O
 ALTER TABLE "pay_pricing_rules" ADD CONSTRAINT "pay_pricing_rules_organization_id_environment_fkey" FOREIGN KEY ("organization_id", "environment") REFERENCES "pay_organizations"("id", "environment") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "pay_pricing_rules" ADD CONSTRAINT "pay_pricing_rules_operating_context_id_organization_id_env_fkey" FOREIGN KEY ("operating_context_id", "organization_id", "environment") REFERENCES "pay_operating_contexts"("id", "organization_id", "environment") ON DELETE RESTRICT ON UPDATE CASCADE;
 
-INSERT INTO "permissions" ("id", "code", "description", "risk_level", "created_at") VALUES
-  (gen_random_uuid(), 'pay.pricing.manage', 'Create and submit MANSA Pay pricing rules', 'HIGH', CURRENT_TIMESTAMP),
-  (gen_random_uuid(), 'pay.pricing.approve', 'Approve, activate and retire MANSA Pay pricing rules', 'CRITICAL', CURRENT_TIMESTAMP)
+INSERT INTO "permissions" ("id", "code", "description", "critical") VALUES
+  (gen_random_uuid(), 'pay.pricing.manage', 'Create and submit MANSA Pay pricing rules', true),
+  (gen_random_uuid(), 'pay.pricing.approve', 'Approve, activate and retire MANSA Pay pricing rules', true)
 ON CONFLICT ("code") DO NOTHING;
