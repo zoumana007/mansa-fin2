@@ -14,4 +14,6 @@ export const PAY_PERMISSIONS = {
   operatingContextRetire: "pay.operating_context.retire",
   methodCapabilityManage: "pay.method_capability.manage",
   organizationEntitlementManage: "pay.organization_entitlement.manage",
+  pricingManage: "pay.pricing.manage",
+  pricingApprove: "pay.pricing.approve",
 } as const;

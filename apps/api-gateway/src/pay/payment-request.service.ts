@@ -102,6 +102,14 @@ export class PaymentRequestService {
                     },
                   },
                 },
+                pricingRules: {
+                  where: {
+                    method: { in: input.acceptedMethods },
+                    status: "ACTIVE",
+                    effectiveFrom: { lte: now },
+                    OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+                  },
+                },
               },
               take: 2,
             }),
@@ -145,6 +153,35 @@ export class PaymentRequestService {
             )
           )
             throw new ConflictException("Payment capability is not transactionally available");
+          const amount = BigInt(input.amount);
+          const pricingSnapshot = input.acceptedMethods.map((method) => {
+            const rules = operatingContext.pricingRules.filter((rule) => rule.method === method);
+            if (rules.length !== 1)
+              throw new ConflictException("Payment pricing is not transactionally available");
+            const [rule] = rules;
+            if (rule === undefined)
+              throw new ConflictException("Payment pricing is not transactionally available");
+            let feeAmount = rule.fixedFeeAmount + (amount * BigInt(rule.variableFeeBps)) / 10_000n;
+            if (rule.minimumFeeAmount !== null && feeAmount < rule.minimumFeeAmount)
+              feeAmount = rule.minimumFeeAmount;
+            if (rule.maximumFeeAmount !== null && feeAmount > rule.maximumFeeAmount)
+              feeAmount = rule.maximumFeeAmount;
+            const taxAmount = (feeAmount * BigInt(rule.taxBps)) / 10_000n;
+            return {
+              ruleId: rule.id,
+              version: rule.version,
+              method,
+              currencyCode: input.currencyCode,
+              feeAmount: feeAmount.toString(),
+              taxAmount: taxAmount.toString(),
+              totalFeeAmount: (feeAmount + taxAmount).toString(),
+              commissions: {
+                mansa: ((feeAmount * BigInt(rule.mansaCommissionBps)) / 10_000n).toString(),
+                merchant: ((feeAmount * BigInt(rule.merchantCommissionBps)) / 10_000n).toString(),
+                partner: ((feeAmount * BigInt(rule.partnerCommissionBps)) / 10_000n).toString(),
+              },
+            };
+          });
           const capabilities =
             session.terminalBinding === null ||
             !Array.isArray(session.terminalBinding.terminal.capabilities)
@@ -198,8 +235,9 @@ export class PaymentRequestService {
                   version: entitlement.version,
                 }),
               ),
+              pricingSnapshot,
               createdByUserId: userId,
-              amount: BigInt(input.amount),
+              amount,
               currencyCode: input.currencyCode,
               countryCode: input.countryCode,
               environment,

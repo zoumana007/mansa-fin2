@@ -8,6 +8,8 @@ import { PayOperatingContextController } from "./pay-operating-context.controlle
 import { PayOperatingContextService } from "./pay-operating-context.service.js";
 import { PayCapabilityController } from "./pay-capability.controller.js";
 import { PayCapabilityService } from "./pay-capability.service.js";
+import { PayPricingController } from "./pay-pricing.controller.js";
+import { PayPricingService } from "./pay-pricing.service.js";
 
 @Module({
   controllers: [
@@ -15,12 +17,14 @@ import { PayCapabilityService } from "./pay-capability.service.js";
     PaymentRequestController,
     PayOperatingContextController,
     PayCapabilityController,
+    PayPricingController,
   ],
   providers: [
     PayAccessService,
     PaymentRequestService,
     PayOperatingContextService,
     PayCapabilityService,
+    PayPricingService,
     PrismaService,
   ],
   exports: [PayAccessService],

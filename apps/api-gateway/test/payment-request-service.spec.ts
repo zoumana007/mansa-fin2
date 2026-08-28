@@ -162,6 +162,21 @@ test("create derives legal entities and methods from the active operating contex
                 entitlements: [{ id: "entitlement-a", level: "PILOT", version: 1 }],
               },
             ],
+            pricingRules: [
+              {
+                id: "pricing-a",
+                method: "MANSA_QR",
+                version: 1,
+                fixedFeeAmount: 10n,
+                variableFeeBps: 100,
+                minimumFeeAmount: null,
+                maximumFeeAmount: null,
+                taxBps: 1000,
+                mansaCommissionBps: 5000,
+                merchantCommissionBps: 2500,
+                partnerCommissionBps: 2500,
+              },
+            ],
           },
         ]),
     },
@@ -191,6 +206,18 @@ test("create derives legal entities and methods from the active operating contex
       method: "MANSA_QR",
       configurationReference: "pay-qr-ml",
       configurationVersion: 2,
+    },
+  ]);
+  assert.deepEqual(written.pricingSnapshot, [
+    {
+      ruleId: "pricing-a",
+      version: 1,
+      method: "MANSA_QR",
+      currencyCode: "XOF",
+      feeAmount: "20",
+      taxAmount: "2",
+      totalFeeAmount: "22",
+      commissions: { mansa: "10", merchant: "5", partner: "5" },
     },
   ]);
 });

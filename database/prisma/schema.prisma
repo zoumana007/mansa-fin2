@@ -401,6 +401,14 @@ enum PayOrganizationEntitlementStatus {
   RETIRED
 }
 
+enum PayPricingRuleStatus {
+  DRAFT
+  IN_REVIEW
+  APPROVED
+  ACTIVE
+  RETIRED
+}
+
 enum OrganizationMemberStatus {
   ACTIVE
   SUSPENDED
@@ -1222,6 +1230,7 @@ model Organization {
   operatorSessions  OperatorSession[]
   operatingContexts PayOperatingContext[]
   payEntitlements   PayOrganizationEntitlement[]
+  payPricingRules   PayPricingRule[]
 
   @@unique([id, environment])
   @@index([status, countryCode, environment])
@@ -1448,6 +1457,7 @@ model PayOperatingContext {
   organization          Organization              @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
   paymentRequests       PaymentRequest[]
   methodCapabilities    PayMethodCapability[]
+  pricingRules          PayPricingRule[]
 
   @@unique([id, organizationId, environment])
   @@unique([id, organizationId, environment, countryCode, currencyCode, mansaLegalEntityId, merchantLegalEntityId])
@@ -1514,6 +1524,41 @@ model PayOrganizationEntitlement {
   @@unique([organizationId, environment, methodCapabilityId, version], map: "pay_organization_entitlements_organization_id_environment_v_key")
   @@index([organizationId, environment, status, validFrom])
   @@map("pay_organization_entitlements")
+}
+
+model PayPricingRule {
+  id                    String               @id @default(uuid()) @db.Uuid
+  organizationId        String               @map("organization_id") @db.Uuid
+  operatingContextId    String               @map("operating_context_id") @db.Uuid
+  environment           String               @db.VarChar(30)
+  method                PayAcceptedMethod
+  status                PayPricingRuleStatus @default(DRAFT)
+  version               Int
+  fixedFeeAmount        BigInt               @default(0) @map("fixed_fee_amount") @db.BigInt
+  variableFeeBps        Int                  @default(0) @map("variable_fee_bps")
+  minimumFeeAmount      BigInt?              @map("minimum_fee_amount") @db.BigInt
+  maximumFeeAmount      BigInt?              @map("maximum_fee_amount") @db.BigInt
+  taxBps                Int                  @default(0) @map("tax_bps")
+  mansaCommissionBps    Int                  @default(0) @map("mansa_commission_bps")
+  merchantCommissionBps Int                  @default(0) @map("merchant_commission_bps")
+  partnerCommissionBps  Int                  @default(0) @map("partner_commission_bps")
+  effectiveFrom         DateTime             @map("effective_from") @db.Timestamptz(6)
+  effectiveTo           DateTime?            @map("effective_to") @db.Timestamptz(6)
+  idempotencyKey        String               @map("idempotency_key") @db.VarChar(150)
+  requestHash           String               @map("request_hash") @db.Char(64)
+  reason                String               @db.VarChar(500)
+  createdByUserId       String               @map("created_by_user_id") @db.Uuid
+  approvedByUserId      String?              @map("approved_by_user_id") @db.Uuid
+  activatedByUserId     String?              @map("activated_by_user_id") @db.Uuid
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  organization          Organization         @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  operatingContext      PayOperatingContext  @relation(fields: [operatingContextId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
+
+  @@unique([organizationId, environment, idempotencyKey])
+  @@unique([operatingContextId, method, version])
+  @@index([operatingContextId, method, status, effectiveFrom])
+  @@map("pay_pricing_rules")
 }
 
 model OrganizationMember {
