@@ -30,7 +30,7 @@ export function AgentLoginScreen({
       await onAuthenticated(session);
     } catch (caught) {
       setPassword("");
-      setError(caught instanceof Error ? caught.message : "Connexion Agent impossible.");
+      setError(caught instanceof Error ? caught.message : "Connexion MANSA Pro impossible.");
     } finally {
       setLoading(false);
     }
@@ -39,13 +39,13 @@ export function AgentLoginScreen({
   return (
     <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>
-        Connexion Agent
+        Connexion MANSA Pro
       </Text>
       <Text style={styles.body}>
-        Seuls les comptes rattachés à un point de service Mansa peuvent accéder aux opérations cash.
+        Vos espaces Commerce et Agent sont affichés uniquement selon vos droits actifs.
       </Text>
       <TextInput
-        accessibilityLabel="Adresse e-mail Agent"
+        accessibilityLabel="Adresse e-mail MANSA Pro"
         autoCapitalize="none"
         autoComplete="email"
         keyboardType="email-address"
@@ -67,7 +67,7 @@ export function AgentLoginScreen({
         value={password}
       />
       <ActionButton
-        accessibilityHint="Vérifie le compte et l’enrôlement Agent"
+        accessibilityHint="Vérifie le compte et résout les espaces MANSA Pro autorisés"
         disabled={loading || email.trim().length === 0 || password.length === 0}
         onPress={() => void submit()}
       >

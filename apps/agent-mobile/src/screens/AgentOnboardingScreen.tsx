@@ -4,17 +4,14 @@ export function AgentOnboardingScreen({ onContinue }: { onContinue: () => void }
   return (
     <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.brand}>
-        Mansa Agent
+        MANSA Pro
       </Text>
-      <Text style={styles.title}>Un réseau cash maîtrisé.</Text>
+      <Text style={styles.title}>Votre activité professionnelle, selon vos droits.</Text>
       <Text style={styles.body}>
-        L’accès opérationnel dépend de votre enrôlement, de votre appareil et de l’activation de
-        votre point de service.
+        L’Espace Commerce dépend de votre KYB. L’Espace Agent reste séparé et apparaît uniquement
+        lorsque l’entitlement agent.access est actif.
       </Text>
-      <ActionButton
-        accessibilityHint="Ouvre l’aperçu Agent sans activer de caisse"
-        onPress={onContinue}
-      >
+      <ActionButton accessibilityHint="Ouvre la connexion MANSA Pro" onPress={onContinue}>
         Continuer
       </ActionButton>
     </View>

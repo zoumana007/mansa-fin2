@@ -4,15 +4,49 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { AgentDashboardScreen } from "../screens/AgentDashboardScreen";
 import { AgentPlaceholderScreen } from "../screens/AgentPlaceholderScreen";
 import type { AgentRuntime } from "../api/agent-session";
-const tabs = ["Accueil", "Dépôt", "Retrait", "Caisse", "Activité"] as const;
-type Tab = (typeof tabs)[number];
+import { availableProSpaces } from "../api/agent-session";
+import { ProMerchantDashboardScreen } from "../screens/ProMerchantDashboardScreen";
+const agentTabs = ["Accueil", "Dépôt", "Retrait", "Caisse", "Activité"] as const;
+const merchantTabs = ["Accueil", "Ventes", "Catalogue", "Activité", "Plus"] as const;
+type Tab = (typeof agentTabs)[number] | (typeof merchantTabs)[number];
 export function AgentNavigation(runtime: AgentRuntime & { onLogout: () => Promise<void> }) {
+  const spaces = availableProSpaces(runtime.session);
+  const [space, setSpace] = useState<"MERCHANT" | "AGENT">(spaces[0] ?? "MERCHANT");
+  const activeSpace = spaces.includes(space) ? space : (spaces[0] ?? "MERCHANT");
   const [active, setActive] = useState<Tab>("Accueil");
+  const tabs = activeSpace === "AGENT" ? agentTabs : merchantTabs;
   return (
     <View style={styles.container}>
+      {spaces.length < 2 ? null : (
+        <View style={styles.spaces}>
+          {spaces.map((item) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: activeSpace === item }}
+              key={item}
+              onPress={() => {
+                setSpace(item);
+                setActive("Accueil");
+              }}
+              style={[styles.space, activeSpace === item && styles.selectedSpace]}
+            >
+              <Text style={styles.tabText}>
+                {item === "AGENT" ? "Espace Agent" : "Espace Commerce"}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       <View style={styles.content}>
         {active === "Accueil" ? (
-          <AgentDashboardScreen {...runtime} />
+          activeSpace === "AGENT" ? (
+            <AgentDashboardScreen {...runtime} />
+          ) : runtime.session.merchant === undefined ? null : (
+            <ProMerchantDashboardScreen
+              merchant={runtime.session.merchant}
+              onLogout={runtime.onLogout}
+            />
+          )
         ) : (
           <AgentPlaceholderScreen title={active} />
         )}
@@ -42,4 +76,13 @@ const styles = StyleSheet.create({
   tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingHorizontal: spacing.xs },
   tabText: { color: colors.textMuted, fontSize: typography.caption },
   active: { color: colors.primary, fontWeight: "800" },
+  spaces: { flexDirection: "row", gap: spacing.sm, padding: spacing.sm },
+  space: {
+    borderColor: colors.border,
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  selectedSpace: { backgroundColor: colors.surface, borderColor: colors.primary },
 });

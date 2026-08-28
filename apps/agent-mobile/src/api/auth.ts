@@ -1,4 +1,4 @@
-import type { PersistedAgentSession } from "./agent-session";
+import type { MerchantSpace, PersistedAgentSession } from "./agent-session";
 
 interface AuthTokens {
   accessToken: string;
@@ -51,7 +51,7 @@ export async function loginAgent(
         password: input.password,
         device: {
           identifier: input.deviceIdentifier,
-          name: "Mansa Agent",
+          name: "MANSA Pro",
           operatingSystem: "mobile",
           applicationVersion: "0.0.1",
         },
@@ -59,24 +59,24 @@ export async function loginAgent(
     }),
   );
   try {
-    const identity = await json<AgentFloatIdentity>(
-      await fetcher(endpoint(baseUrl, "/v1/agent/float"), {
-        headers: { authorization: `Bearer ${tokens.accessToken}` },
-      }),
-    );
-    return {
-      accessToken: tokens.accessToken,
-      refreshToken: tokens.refreshToken,
-      accessTokenExpiresAt: expiresAt(tokens.expiresIn),
-      agentId: identity.agentId,
-      apiBaseUrl: baseUrl.replace(/\/$/, ""),
-    };
+    return await completeProSession(baseUrl, tokens, fetcher);
   } catch (error) {
     await revokeAgentTokens(baseUrl, tokens.refreshToken, fetcher).catch(() => {
       // The short-lived access token expires server-side if revocation is unavailable.
     });
     throw error;
   }
+}
+
+async function resolveSpace<T>(
+  baseUrl: string,
+  path: string,
+  headers: HeadersInit,
+  fetcher: Fetcher,
+) {
+  const response = await fetcher(endpoint(baseUrl, path), { headers });
+  if (response.status === 403 || response.status === 404) return null;
+  return json<T>(response);
 }
 
 export async function refreshAgentSession(
@@ -90,7 +90,29 @@ export async function refreshAgentSession(
       body: JSON.stringify({ refreshToken: session.refreshToken }),
     }),
   );
-  return { ...session, ...tokens, accessTokenExpiresAt: expiresAt(tokens.expiresIn) };
+  return completeProSession(session.apiBaseUrl, tokens, fetcher);
+}
+
+async function completeProSession(
+  baseUrl: string,
+  tokens: AuthTokens,
+  fetcher: Fetcher,
+): Promise<PersistedAgentSession> {
+  const headers = { authorization: `Bearer ${tokens.accessToken}` };
+  const [agent, merchant] = await Promise.all([
+    resolveSpace<AgentFloatIdentity>(baseUrl, "/v1/agent/float", headers, fetcher),
+    resolveSpace<MerchantSpace>(baseUrl, "/v1/merchants/me", headers, fetcher),
+  ]);
+  if (agent === null && merchant === null)
+    throw new AgentAuthApiError("Aucun espace MANSA Pro autorisé n’est disponible.", 403);
+  return {
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    accessTokenExpiresAt: expiresAt(tokens.expiresIn),
+    ...(agent === null ? {} : { agentId: agent.agentId }),
+    ...(merchant === null ? {} : { merchant }),
+    apiBaseUrl: baseUrl.replace(/\/$/, ""),
+  };
 }
 
 export async function logoutAgent(

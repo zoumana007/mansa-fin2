@@ -1,5 +1,13 @@
 import type { PersistedAgentSession } from "./agent-session";
 
+function isMerchantSpace(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return ["id", "tradeName", "status", "kybStatus", "currencyCode"].every(
+    (field) => typeof candidate[field] === "string",
+  );
+}
+
 export function parseStoredAgentSession(value: string | null): PersistedAgentSession | null {
   if (value === null) return null;
   try {
@@ -10,9 +18,16 @@ export function parseStoredAgentSession(value: string | null): PersistedAgentSes
       !("accessToken" in parsed) ||
       !("refreshToken" in parsed) ||
       !("accessTokenExpiresAt" in parsed) ||
-      !("agentId" in parsed) ||
       !("apiBaseUrl" in parsed) ||
-      !Object.values(parsed).every((item) => typeof item === "string")
+      typeof parsed.accessToken !== "string" ||
+      typeof parsed.refreshToken !== "string" ||
+      typeof parsed.accessTokenExpiresAt !== "string" ||
+      typeof parsed.apiBaseUrl !== "string" ||
+      ("agentId" in parsed && parsed.agentId !== undefined && typeof parsed.agentId !== "string") ||
+      ("merchant" in parsed &&
+        parsed.merchant !== undefined &&
+        !isMerchantSpace(parsed.merchant)) ||
+      (!("agentId" in parsed) && !("merchant" in parsed))
     )
       return null;
     return parsed as unknown as PersistedAgentSession;

@@ -2,7 +2,7 @@
   "name": "@mansa/agent-mobile",
   "version": "0.0.0",
   "private": true,
-  "description": "Application mobile Mansa Agent",
+  "description": "Surface mobile MANSA Pro avec Espace Agent conditionnel",
   "license": "UNLICENSED",
   "main": "index.ts",
   "scripts": {

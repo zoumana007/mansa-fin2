@@ -42,7 +42,8 @@ export function AgentApp({
           await saveAgentSession(refreshed);
           setSession(refreshed);
         } catch (error) {
-          if (error instanceof AgentAuthApiError && error.status === 401) await clearAgentSession();
+          if (error instanceof AgentAuthApiError && (error.status === 401 || error.status === 403))
+            await clearAgentSession();
           else setSession(stored);
         }
       } catch {
@@ -66,7 +67,10 @@ export function AgentApp({
           setSession(refreshed);
         })
         .catch(async (error: unknown) => {
-          if (error instanceof AgentAuthApiError && error.status === 401) {
+          if (
+            error instanceof AgentAuthApiError &&
+            (error.status === 401 || error.status === 403)
+          ) {
             await clearAgentSession();
             setSession(null);
           }
