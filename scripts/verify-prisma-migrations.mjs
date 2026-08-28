@@ -39,6 +39,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260822010000_scope_financial_idempotency_by_actor/migration.sql",
   "database/prisma/migrations/20260822020000_add_pay_operator_access/migration.sql",
   "database/prisma/migrations/20260822030000_add_payment_request_api_context/migration.sql",
+  "database/prisma/migrations/20260822040000_add_pay_operating_context_control/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(
@@ -98,7 +99,9 @@ const normalizeAdditiveColumns = (schemaSql, migrationSql) => {
  */
 const normalizeAdditiveEnums = (schemaSql, migrationSql) => {
   let normalized = schemaSql;
-  const additions = migrationSql.matchAll(/ALTER TYPE "([^"]+)" ADD VALUE '([^']+)';/g);
+  const additions = migrationSql.matchAll(
+    /ALTER TYPE "([^"]+)" ADD VALUE '([^']+)'(?: (?:BEFORE|AFTER) '[^']+')?;/g,
+  );
   for (const addition of additions) {
     const statement = addition[0];
     const enumName = addition[1];
@@ -112,6 +115,32 @@ const normalizeAdditiveEnums = (schemaSql, migrationSql) => {
         .filter((item) => item !== `'${value}'`);
       return `CREATE TYPE "${enumName}" AS ENUM (${previousValues.join(", ")});`;
     });
+    normalized += `\n${statement}`;
+  }
+  return normalized;
+};
+
+/**
+ * Preserve the historical default in the generated empty-schema baseline, then append the
+ * explicit ALTER TABLE statement so both migration histories describe the same final schema.
+ * @param {string} schemaSql
+ * @param {string} migrationSql
+ */
+const normalizeAlteredDefaults = (schemaSql, migrationSql) => {
+  let normalized = schemaSql;
+  for (const match of migrationSql.matchAll(
+    /ALTER TABLE "([^"]+)" ALTER COLUMN "([^"]+)" SET DEFAULT ([^;]+);/g,
+  )) {
+    const [statement, table, column, nextDefault] = match;
+    if (table === undefined || column === undefined || nextDefault === undefined) continue;
+    const historicalDefault = new RegExp(
+      `CREATE TABLE "${table}" \\([\\s\\S]*?"${column}"[^,]* DEFAULT ([^,]+)`,
+    ).exec(migrationSql)?.[1];
+    if (historicalDefault === undefined) continue;
+    const generatedColumn = new RegExp(
+      `(CREATE TABLE "${table}" \\([\\s\\S]*?"${column}"[^,]* DEFAULT )${nextDefault}`,
+    );
+    normalized = normalized.replace(generatedColumn, `$1${historicalDefault}`);
     normalized += `\n${statement}`;
   }
   return normalized;
@@ -152,6 +181,11 @@ const statements = (sql) => {
 
 assert.deepEqual(
   statements(migration),
-  statements(normalizeAdditiveEnums(normalizeAdditiveColumns(result.stdout, migration), migration)),
+  statements(
+    normalizeAlteredDefaults(
+      normalizeAdditiveEnums(normalizeAdditiveColumns(result.stdout, migration), migration),
+      migration,
+    ),
+  ),
   "The migrations must describe exactly the current Prisma schema.",
 );

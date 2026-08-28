@@ -142,9 +142,26 @@ test("create derives legal entities and methods from the active operating contex
         Promise.resolve([
           {
             id: "context-a",
+            policyVersion: 3,
             allowedPaymentMethods: ["MANSA_QR"],
             mansaLegalEntityId: "mansa-legal-ml",
             merchantLegalEntityId: "merchant-legal-a",
+            methodCapabilities: [
+              {
+                id: "capability-a",
+                method: "MANSA_QR",
+                countryReady: true,
+                legalReady: true,
+                complianceReady: true,
+                riskReady: true,
+                pricingReady: true,
+                providerReady: true,
+                requiredTerminalCapabilities: [],
+                configurationReference: "pay-qr-ml",
+                configurationVersion: 2,
+                entitlements: [{ id: "entitlement-a", level: "PILOT", version: 1 }],
+              },
+            ],
           },
         ]),
     },
@@ -167,6 +184,71 @@ test("create derives legal entities and methods from the active operating contex
   assert.equal(written.mansaLegalEntityId, "mansa-legal-ml");
   assert.equal(written.merchantLegalEntityId, "merchant-legal-a");
   assert.equal(written.operatingContextId, "context-a");
+  assert.equal(written.operatingContextPolicyVersion, 3);
+  assert.deepEqual(written.methodCapabilitySnapshot, [
+    {
+      id: "capability-a",
+      method: "MANSA_QR",
+      configurationReference: "pay-qr-ml",
+      configurationVersion: 2,
+    },
+  ]);
+});
+
+test("create fails closed when readiness or entitlement is missing", async () => {
+  for (const entitlements of [[], [{ id: "one" }, { id: "duplicate" }]]) {
+    const database = {
+      paymentRequest: { findUnique: () => Promise.resolve(null) },
+      organization: { findFirst: () => Promise.resolve({ id: "org-a" }) },
+      store: { findFirst: () => Promise.resolve({ id: "store-a", countryCode: "ML" }) },
+      payOperatingContext: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              id: "context-a",
+              allowedPaymentMethods: ["MANSA_QR"],
+              methodCapabilities: [
+                {
+                  method: "MANSA_QR",
+                  countryReady: true,
+                  legalReady: true,
+                  complianceReady: true,
+                  riskReady: true,
+                  pricingReady: true,
+                  providerReady: true,
+                  requiredTerminalCapabilities: [],
+                  entitlements,
+                },
+              ],
+            },
+          ]),
+      },
+    };
+    const service = new PaymentRequestService(
+      {
+        $transaction: (callback: (client: typeof database) => Promise<unknown>) =>
+          callback(database),
+      } as never,
+      {
+        requireActiveSession: () =>
+          Promise.resolve({
+            ...activeSession,
+            registerId: "register-a",
+            terminalBinding: null,
+            expiresAt: new Date("2100-01-01"),
+          }),
+      } as never,
+    );
+    await assert.rejects(
+      service.create(
+        "org-a",
+        "test",
+        { ...input, expiresAt: "2099-01-01T00:00:00.000Z" },
+        "user-a",
+      ),
+      (error: unknown) => error instanceof ConflictException,
+    );
+  }
 });
 
 test("create fails closed when the operating context is absent or ambiguous", async () => {

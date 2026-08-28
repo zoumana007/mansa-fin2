@@ -87,6 +87,22 @@ export class PaymentRequestService {
                 effectiveFrom: { lte: now },
                 OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
               },
+              include: {
+                methodCapabilities: {
+                  where: { method: { in: input.acceptedMethods }, enabled: true },
+                  include: {
+                    entitlements: {
+                      where: {
+                        organizationId,
+                        environment,
+                        status: "ACTIVE",
+                        validFrom: { lte: now },
+                        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+                      },
+                    },
+                  },
+                },
+              },
               take: 2,
             }),
           ]);
@@ -105,6 +121,30 @@ export class PaymentRequestService {
             )
           )
             throw new ConflictException("Payment method is not enabled by the operating context");
+          const methodCapabilities = input.acceptedMethods.map((method) =>
+            operatingContext.methodCapabilities.find((capability) => capability.method === method),
+          );
+          const availableCapabilities = methodCapabilities.flatMap((capability) => {
+            const entitlement = capability?.entitlements[0];
+            return capability === undefined || entitlement === undefined
+              ? []
+              : [{ capability, entitlement }];
+          });
+          if (
+            availableCapabilities.length !== input.acceptedMethods.length ||
+            methodCapabilities.some(
+              (capability) =>
+                capability === undefined ||
+                !capability.countryReady ||
+                !capability.legalReady ||
+                !capability.complianceReady ||
+                !capability.riskReady ||
+                !capability.pricingReady ||
+                !capability.providerReady ||
+                capability.entitlements.length !== 1,
+            )
+          )
+            throw new ConflictException("Payment capability is not transactionally available");
           const capabilities =
             session.terminalBinding === null ||
             !Array.isArray(session.terminalBinding.terminal.capabilities)
@@ -117,6 +157,11 @@ export class PaymentRequestService {
             CARD_CHIP: "EMV_CHIP",
           } as const;
           if (
+            availableCapabilities.some(({ capability }) =>
+              capability.requiredTerminalCapabilities.some(
+                (required) => !capabilities.includes(required),
+              ),
+            ) ||
             input.acceptedMethods.some(
               (method) =>
                 method in requiredCapability &&
@@ -138,6 +183,21 @@ export class PaymentRequestService {
               terminalBindingId: session.terminalBindingId,
               operatorSessionId: session.id,
               operatingContextId: operatingContext.id,
+              operatingContextPolicyVersion: operatingContext.policyVersion,
+              methodCapabilitySnapshot: availableCapabilities.map(({ capability }) => ({
+                id: capability.id,
+                method: capability.method,
+                configurationReference: capability.configurationReference,
+                configurationVersion: capability.configurationVersion,
+              })),
+              organizationEntitlementSnapshot: availableCapabilities.map(
+                ({ capability, entitlement }) => ({
+                  capabilityId: capability.id,
+                  entitlementId: entitlement.id,
+                  level: entitlement.level,
+                  version: entitlement.version,
+                }),
+              ),
               createdByUserId: userId,
               amount: BigInt(input.amount),
               currencyCode: input.currencyCode,
