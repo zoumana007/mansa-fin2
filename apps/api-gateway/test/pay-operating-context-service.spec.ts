@@ -57,12 +57,12 @@ test("maker cannot approve or activate their own operating context", async () =>
   for (const status of ["IN_REVIEW", "APPROVED"] as const) {
     const database = {
       payOperatingContext: {
-        findFirst: () =>
-          Promise.resolve({ id: "context-a", status, createdByUserId: "maker-a" }),
+        findFirst: () => Promise.resolve({ id: "context-a", status, createdByUserId: "maker-a" }),
       },
     };
     const service = new PayOperatingContextService({
-      $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+      $transaction: (operation: (client: typeof database) => Promise<unknown>) =>
+        operation(database),
     } as never);
     const operation =
       status === "IN_REVIEW"
