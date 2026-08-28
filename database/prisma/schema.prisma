@@ -1501,6 +1501,8 @@ model PayOrganizationEntitlement {
   createdByUserId    String                           @map("created_by_user_id") @db.Uuid
   approvedByUserId   String?                          @map("approved_by_user_id") @db.Uuid
   activatedByUserId  String?                          @map("activated_by_user_id") @db.Uuid
+  idempotencyKey     String                           @map("idempotency_key") @db.VarChar(150)
+  requestHash        String                           @map("request_hash") @db.Char(64)
   version            Int                              @default(1)
   createdAt          DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1508,7 +1510,8 @@ model PayOrganizationEntitlement {
   methodCapability   PayMethodCapability              @relation(fields: [methodCapabilityId, organizationId, environment], references: [id, organizationId, environment], onDelete: Restrict)
 
   @@unique([id, organizationId, environment])
-  @@unique([organizationId, environment, methodCapabilityId, level])
+  @@unique([organizationId, environment, idempotencyKey])
+  @@unique([organizationId, environment, methodCapabilityId, version], map: "pay_organization_entitlements_organization_id_environment_v_key")
   @@index([organizationId, environment, status, validFrom])
   @@map("pay_organization_entitlements")
 }

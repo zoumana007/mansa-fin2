@@ -105,3 +105,39 @@ test("transition persists the actor and mandatory audit reason", async () => {
     lastChangeReason: "ready for independent review",
   });
 });
+
+test("activation fails closed when a readiness gate or active entitlement is missing", async () => {
+  const database = {
+    payOperatingContext: {
+      findFirst: () =>
+        Promise.resolve({
+          id: "context-a",
+          status: "APPROVED",
+          createdByUserId: "maker-a",
+          allowedPaymentMethods: ["MANSA_QR"],
+        }),
+    },
+    payMethodCapability: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            method: "MANSA_QR",
+            countryReady: true,
+            legalReady: true,
+            complianceReady: true,
+            riskReady: true,
+            pricingReady: true,
+            providerReady: false,
+            entitlements: [],
+          },
+        ]),
+    },
+  };
+  const service = new PayOperatingContextService({
+    $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+  } as never);
+  await assert.rejects(
+    service.activate("context-a", "org-a", "test", "publish", "checker-a"),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});

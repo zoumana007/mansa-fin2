@@ -6,10 +6,23 @@ import { PaymentRequestController } from "./payment-request.controller.js";
 import { PaymentRequestService } from "./payment-request.service.js";
 import { PayOperatingContextController } from "./pay-operating-context.controller.js";
 import { PayOperatingContextService } from "./pay-operating-context.service.js";
+import { PayCapabilityController } from "./pay-capability.controller.js";
+import { PayCapabilityService } from "./pay-capability.service.js";
 
 @Module({
-  controllers: [PayAccessController, PaymentRequestController, PayOperatingContextController],
-  providers: [PayAccessService, PaymentRequestService, PayOperatingContextService, PrismaService],
+  controllers: [
+    PayAccessController,
+    PaymentRequestController,
+    PayOperatingContextController,
+    PayCapabilityController,
+  ],
+  providers: [
+    PayAccessService,
+    PaymentRequestService,
+    PayOperatingContextService,
+    PayCapabilityService,
+    PrismaService,
+  ],
   exports: [PayAccessService],
 })
 export class PayModule {}

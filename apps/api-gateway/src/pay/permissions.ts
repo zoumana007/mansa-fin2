@@ -12,4 +12,6 @@ export const PAY_PERMISSIONS = {
   operatingContextActivate: "pay.operating_context.activate",
   operatingContextSuspend: "pay.operating_context.suspend",
   operatingContextRetire: "pay.operating_context.retire",
+  methodCapabilityManage: "pay.method_capability.manage",
+  organizationEntitlementManage: "pay.organization_entitlement.manage",
 } as const;

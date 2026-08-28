@@ -198,6 +198,12 @@ export class PayOperatingContextService {
               context.createdByUserId === actor.activatedByUserId)
           )
             throw new ConflictException("Maker-checker separation is required");
+          if (next === "ACTIVE")
+            await this.requireTransactionallyReady(
+              database,
+              context.id,
+              context.allowedPaymentMethods,
+            );
           return database.payOperatingContext.update({
             where: { id: context.id },
             data: { status: next, ...actor },
@@ -206,6 +212,43 @@ export class PayOperatingContextService {
         { isolationLevel: "Serializable" },
       ),
     );
+  }
+
+  private async requireTransactionallyReady(
+    database: Prisma.TransactionClient,
+    contextId: string,
+    allowedPaymentMethods: readonly string[],
+  ) {
+    const now = new Date();
+    const capabilities = await database.payMethodCapability.findMany({
+      where: { operatingContextId: contextId, enabled: true },
+      include: {
+        entitlements: {
+          where: {
+            status: "ACTIVE",
+            validFrom: { lte: now },
+            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+          },
+        },
+      },
+    });
+    const ready = capabilities.filter(
+      (capability) =>
+        capability.countryReady &&
+        capability.legalReady &&
+        capability.complianceReady &&
+        capability.riskReady &&
+        capability.pricingReady &&
+        capability.providerReady &&
+        capability.entitlements.length === 1,
+    );
+    if (
+      ready.length !== allowedPaymentMethods.length ||
+      allowedPaymentMethods.some(
+        (method) => !ready.some((capability) => capability.method === method),
+      )
+    )
+      throw new ConflictException("Operating context is not transactionally ready");
   }
 
   private async requireContext(
