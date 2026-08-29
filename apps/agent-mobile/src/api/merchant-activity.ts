@@ -1,0 +1,53 @@
+import type { AgentSession } from "./agent-session";
+
+export interface MerchantPaymentReceipt {
+  id: string;
+  reference: string;
+  paymentReference: string;
+  paymentType: string;
+  paymentStatus: string;
+  merchant: { reference: string; tradeName: string };
+  payerMasked: string;
+  amount: string;
+  feeAmount: string;
+  totalAmount: string;
+  currencyCode: string;
+  status: string;
+  issuedAt: string;
+  supportReference: string;
+}
+
+type Fetcher = typeof fetch;
+
+export class MerchantActivityApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+export async function listMerchantPaymentReceipts(
+  session: AgentSession,
+  fetcher: Fetcher = fetch,
+): Promise<MerchantPaymentReceipt[]> {
+  if (session.merchant === undefined) return [];
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/payments/me/receipts`,
+    { headers: { authorization: `Bearer ${session.accessToken}` } },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "L’activité du commerce est indisponible.";
+    throw new MerchantActivityApiError(message, response.status);
+  }
+  if (!Array.isArray(payload))
+    throw new MerchantActivityApiError("Réponse d’activité invalide.", 502);
+  return (payload as MerchantPaymentReceipt[]).filter(
+    (receipt) => receipt.merchant.reference === session.merchant?.publicReference,
+  );
+}

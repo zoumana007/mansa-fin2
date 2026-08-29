@@ -12,6 +12,7 @@ const session = {
   apiBaseUrl: "https://api.mansa.test",
   merchant: {
     id: "merchant-id",
+    publicReference: "mrc_boutique",
     tradeName: "Boutique A",
     status: "ACTIVE",
     kybStatus: "APPROVED",

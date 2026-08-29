@@ -20,7 +20,7 @@ void test("MANSA Pro login resolves every authorized professional space", async 
     if (url.endsWith("/v1/merchants/me"))
       return Promise.resolve(
         new Response(
-          '{"id":"merchant-id","tradeName":"Boutique A","status":"ACTIVE","kybStatus":"APPROVED","currencyCode":"XOF"}',
+          '{"id":"merchant-id","publicReference":"mrc_boutique","tradeName":"Boutique A","status":"ACTIVE","kybStatus":"APPROVED","currencyCode":"XOF"}',
           { status: 200, headers: { "content-type": "application/json" } },
         ),
       );
@@ -103,7 +103,7 @@ void test("a merchant-only account opens MANSA Pro without receiving Agent acces
       );
     return Promise.resolve(
       new Response(
-        '{"id":"merchant-id","tradeName":"Boutique A","status":"ACTIVE","kybStatus":"APPROVED","currencyCode":"XOF"}',
+        '{"id":"merchant-id","publicReference":"mrc_boutique","tradeName":"Boutique A","status":"ACTIVE","kybStatus":"APPROVED","currencyCode":"XOF"}',
         { status: 200, headers: { "content-type": "application/json" } },
       ),
     );

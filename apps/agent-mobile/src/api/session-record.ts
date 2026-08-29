@@ -3,7 +3,7 @@ import type { PersistedAgentSession } from "./agent-session";
 function isMerchantSpace(value: unknown): boolean {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Record<string, unknown>;
-  return ["id", "tradeName", "status", "kybStatus", "currencyCode"].every(
+  return ["id", "publicReference", "tradeName", "status", "kybStatus", "currencyCode"].every(
     (field) => typeof candidate[field] === "string",
   );
 }

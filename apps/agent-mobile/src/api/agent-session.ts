@@ -9,6 +9,7 @@ export interface AgentSession {
 
 export interface MerchantSpace {
   id: string;
+  publicReference: string;
   tradeName: string;
   status: string;
   kybStatus: string;
