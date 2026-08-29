@@ -209,6 +209,38 @@ export class MerchantService {
     return qrCodes.map((qr) => this.serializeQr(qr));
   }
 
+  async getSelfQrSummary(userId: string) {
+    const merchant = await this.prisma.merchantProfile.findUnique({
+      where: { ownerUserId: userId },
+      select: { id: true, currencyCode: true },
+    });
+    if (merchant === null) throw new NotFoundException("Merchant profile not found");
+    const where = {
+      merchantProfileId: merchant.id,
+      status: "ISSUED",
+      payment: { status: "COMPLETED", type: "QR" },
+    } as const;
+    const [aggregate, latest] = await Promise.all([
+      this.prisma.paymentReceipt.aggregate({
+        where,
+        _count: true,
+        _sum: { amount: true },
+      }),
+      this.prisma.paymentReceipt.findFirst({
+        where,
+        orderBy: { issuedAt: "desc" },
+        select: { issuedAt: true },
+      }),
+    ]);
+    return {
+      scope: "QR_CONFIRMED_RECEIPTS",
+      confirmedReceiptCount: aggregate._count,
+      confirmedAmount: (aggregate._sum.amount ?? 0n).toString(),
+      currencyCode: merchant.currencyCode,
+      latestConfirmedAt: latest?.issuedAt ?? null,
+    };
+  }
+
   async cancelSelfQr(qrId: string, reason: string, userId: string) {
     const merchant = await this.prisma.merchantProfile.findUnique({
       where: { ownerUserId: userId },

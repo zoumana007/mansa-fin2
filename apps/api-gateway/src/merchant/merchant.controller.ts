@@ -36,6 +36,11 @@ export class MerchantController {
   listSelfQr(@Req() request: AuthenticatedRequest) {
     return this.merchants.listSelfQr(request.authentication.userId);
   }
+  @Get("me/qr-summary")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrRead)
+  getSelfQrSummary(@Req() request: AuthenticatedRequest) {
+    return this.merchants.getSelfQrSummary(request.authentication.userId);
+  }
   @Patch("me/qr/:qrId/cancel")
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrCancel)
   cancelSelfQr(

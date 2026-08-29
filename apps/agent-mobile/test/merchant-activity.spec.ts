@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listMerchantPaymentReceipts } from "../src/api/merchant-activity";
+import { getMerchantQrSummary, listMerchantPaymentReceipts } from "../src/api/merchant-activity";
 
 const session = {
   accessToken: "access-token",
@@ -32,6 +32,27 @@ void test("MANSA Pro keeps only receipts owned by the active merchant space", as
     receipts.map(({ id }) => id),
     ["receipt-one"],
   );
+});
+
+void test("MANSA Pro loads the server-calculated confirmed QR summary", async () => {
+  let requestedUrl = "";
+  const fetcher: typeof fetch = (input) => {
+    requestedUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    return Promise.resolve(
+      Response.json({
+        scope: "QR_CONFIRMED_RECEIPTS",
+        confirmedReceiptCount: 2,
+        confirmedAmount: "2500",
+        currencyCode: "XOF",
+        latestConfirmedAt: "2026-08-29T12:00:00.000Z",
+      }),
+    );
+  };
+  const summary = await getMerchantQrSummary(session, fetcher);
+  assert.equal(requestedUrl, "https://api.mansa.test/v1/merchants/me/qr-summary");
+  assert.equal(summary.confirmedAmount, "2500");
+  assert.equal(summary.confirmedReceiptCount, 2);
 });
 
 function receipt(id: string, merchantReference: string) {

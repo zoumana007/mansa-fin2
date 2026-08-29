@@ -44,10 +44,7 @@ export function AgentNavigation(runtime: AgentRuntime & { onLogout: () => Promis
           activeSpace === "AGENT" ? (
             <AgentDashboardScreen {...runtime} />
           ) : runtime.session.merchant === undefined ? null : (
-            <ProMerchantDashboardScreen
-              merchant={runtime.session.merchant}
-              onLogout={runtime.onLogout}
-            />
+            <ProMerchantDashboardScreen {...runtime} onLogout={runtime.onLogout} />
           )
         ) : active === "Ventes" && activeSpace === "MERCHANT" ? (
           <ProMerchantQrScreen

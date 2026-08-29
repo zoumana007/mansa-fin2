@@ -17,6 +17,14 @@ export interface MerchantPaymentReceipt {
   supportReference: string;
 }
 
+export interface MerchantQrSummary {
+  scope: "QR_CONFIRMED_RECEIPTS";
+  confirmedReceiptCount: number;
+  confirmedAmount: string;
+  currencyCode: string;
+  latestConfirmedAt: string | null;
+}
+
 type Fetcher = typeof fetch;
 
 export class MerchantActivityApiError extends Error {
@@ -50,4 +58,23 @@ export async function listMerchantPaymentReceipts(
   return (payload as MerchantPaymentReceipt[]).filter(
     (receipt) => receipt.merchant.reference === session.merchant?.publicReference,
   );
+}
+
+export async function getMerchantQrSummary(
+  session: AgentSession,
+  fetcher: Fetcher = fetch,
+): Promise<MerchantQrSummary> {
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchants/me/qr-summary`,
+    { headers: { authorization: `Bearer ${session.accessToken}` } },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Le résumé des encaissements est indisponible.";
+    throw new MerchantActivityApiError(message, response.status);
+  }
+  return payload as MerchantQrSummary;
 }
