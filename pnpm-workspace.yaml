@@ -52,6 +52,8 @@ catalog:
   prettier: 3.9.6
   prisma: 7.9.1
   reflect-metadata: 0.2.2
+  react-native-qrcode-svg: 6.3.21
+  react-native-svg: 15.15.4
   rxjs: 7.8.2
   tsx: 4.23.4
   turbo: 2.10.8
