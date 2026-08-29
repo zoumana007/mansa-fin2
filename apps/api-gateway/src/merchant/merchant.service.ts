@@ -94,7 +94,7 @@ export class MerchantService {
         },
         include: { merchantProfile: true },
       });
-      if (replay === null || replay.requestHash !== requestHash)
+      if (replay?.requestHash !== requestHash)
         throw new ConflictException("Merchant QR was created concurrently with another request");
       return this.dynamicQrResponse(replay.merchantProfile, replay);
     }
