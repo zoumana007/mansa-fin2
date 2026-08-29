@@ -1661,7 +1661,8 @@ model MerchantQrCode {
   currencyCode         String           @map("currency_code") @db.Char(3)
   countryCode          String           @map("country_code") @db.Char(2)
   environment          String           @db.VarChar(30)
-  transactionReference String           @unique @map("transaction_reference") @db.VarChar(100)
+  transactionReference String           @map("transaction_reference") @db.VarChar(100)
+  requestHash          String?          @map("request_hash") @db.Char(64)
   nonceHash            String           @unique @map("nonce_hash") @db.Char(64)
   expiresAt            DateTime         @map("expires_at") @db.Timestamptz(6)
   consumedAt           DateTime?        @map("consumed_at") @db.Timestamptz(6)
@@ -1670,6 +1671,7 @@ model MerchantQrCode {
   merchantProfile      MerchantProfile  @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
   payment              Payment?         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
 
+  @@unique([merchantProfileId, transactionReference], map: "merchant_qr_codes_merchant_tx_ref_key")
   @@index([merchantProfileId, status, expiresAt])
   @@index([environment, transactionReference])
   @@map("merchant_qr_codes")

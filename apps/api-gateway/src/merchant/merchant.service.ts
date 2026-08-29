@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -25,43 +25,97 @@ export class MerchantService {
   ) {}
 
   async createDynamicQr(input: CreateDynamicMerchantQrDto, userId: string) {
-    const nonce = randomBytes(32).toString("base64url");
+    const requestHash = createHash("sha256")
+      .update(JSON.stringify([input.amount, input.expirationSeconds]))
+      .digest("hex");
     const expiresAt = new Date(Date.now() + input.expirationSeconds * 1000);
-    const { merchant, qr } = await this.prisma.$transaction(async (database) => {
-      const merchant = await database.merchantProfile.findUnique({
-        where: { ownerUserId: userId },
-      });
-      if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
-        throw new BadRequestException("Active Merchant with approved KYB is required");
-      const qr = await database.merchantQrCode.create({
-        data: {
-          publicReference: `mqr_${randomUUID().replaceAll("-", "")}`,
-          merchantProfileId: merchant.id,
-          amount: BigInt(input.amount),
-          currencyCode: merchant.currencyCode,
-          countryCode: merchant.countryCode,
-          environment: merchant.environment,
-          transactionReference: input.transactionReference,
-          nonceHash: hashMerchantQrNonce(nonce),
-          expiresAt,
-        },
-      });
-      await database.merchantAudit.create({
-        data: {
-          merchantProfileId: merchant.id,
-          actorUserId: userId,
-          action: "merchant.qr.dynamic.create",
-          newValue: {
-            qrReference: qr.publicReference,
-            transactionReference: qr.transactionReference,
-            amount: qr.amount.toString(),
-            currencyCode: qr.currencyCode,
-            expiresAt: qr.expiresAt.toISOString(),
+    try {
+      const result = await this.prisma.$transaction(async (database) => {
+        const merchant = await database.merchantProfile.findUnique({
+          where: { ownerUserId: userId },
+        });
+        if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
+          throw new BadRequestException("Active Merchant with approved KYB is required");
+        const existing = await database.merchantQrCode.findUnique({
+          where: {
+            merchantProfileId_transactionReference: {
+              merchantProfileId: merchant.id,
+              transactionReference: input.transactionReference,
+            },
           },
-        },
+        });
+        if (existing !== null) {
+          if (existing.requestHash !== requestHash)
+            throw new ConflictException(
+              "Transaction reference was already used with another QR request",
+            );
+          return { merchant, qr: existing };
+        }
+        const publicReference = `mqr_${randomUUID().replaceAll("-", "")}`;
+        const nonce = this.deriveQrNonce(merchant.id, publicReference);
+        const qr = await database.merchantQrCode.create({
+          data: {
+            publicReference,
+            merchantProfileId: merchant.id,
+            amount: BigInt(input.amount),
+            currencyCode: merchant.currencyCode,
+            countryCode: merchant.countryCode,
+            environment: merchant.environment,
+            transactionReference: input.transactionReference,
+            requestHash,
+            nonceHash: hashMerchantQrNonce(nonce),
+            expiresAt,
+          },
+        });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.qr.dynamic.create",
+            newValue: {
+              qrReference: qr.publicReference,
+              transactionReference: qr.transactionReference,
+              amount: qr.amount.toString(),
+              currencyCode: qr.currencyCode,
+              expiresAt: qr.expiresAt.toISOString(),
+              requestHash,
+            },
+          },
+        });
+        return { merchant, qr };
       });
-      return { merchant, qr };
-    });
+      return this.dynamicQrResponse(result.merchant, result.qr);
+    } catch (error) {
+      if (!this.isPrismaCode(error, "P2002")) throw error;
+      const replay = await this.prisma.merchantQrCode.findFirst({
+        where: {
+          transactionReference: input.transactionReference,
+          merchantProfile: { ownerUserId: userId },
+        },
+        include: { merchantProfile: true },
+      });
+      if (replay === null || replay.requestHash !== requestHash)
+        throw new ConflictException("Merchant QR was created concurrently with another request");
+      return this.dynamicQrResponse(replay.merchantProfile, replay);
+    }
+  }
+
+  private dynamicQrResponse(
+    merchant: {
+      id: string;
+      publicReference: string;
+    },
+    qr: {
+      publicReference: string;
+      transactionReference: string;
+      amount: bigint;
+      currencyCode: string;
+      countryCode: string;
+      environment: string;
+      expiresAt: Date;
+    },
+  ) {
+    const nonce = this.deriveQrNonce(merchant.id, qr.publicReference);
     const payload = {
       version: 1 as const,
       qrReference: qr.publicReference,
@@ -79,6 +133,16 @@ export class MerchantService {
       qrPayload: signMerchantQr(payload, this.config.get("TOKEN_HASH_SECRET", { infer: true })),
       expiresAt: qr.expiresAt,
     };
+  }
+
+  private deriveQrNonce(merchantId: string, qrReference: string): string {
+    return createHmac("sha256", this.config.get("TOKEN_HASH_SECRET", { infer: true }))
+      .update(`mansa-merchant-qr-nonce:v1:${merchantId}:${qrReference}`)
+      .digest("base64url");
+  }
+
+  private isPrismaCode(error: unknown, code: string): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === code;
   }
 
   async resolveQr(token: string) {
