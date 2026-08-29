@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createMerchantQr, listMerchantQr, MerchantQrApiError } from "../src/api/merchant-qr";
+import {
+  cancelMerchantQr,
+  createMerchantQr,
+  listMerchantQr,
+  MerchantQrApiError,
+} from "../src/api/merchant-qr";
 
 const session = {
   accessToken: "access-token",
@@ -72,4 +77,28 @@ void test("MANSA Pro loads authoritative QR activity and propagates API errors",
       error.status === 400 &&
       error.message === "KYB required",
   );
+});
+
+void test("MANSA Pro cancels an active merchant QR through the audited API", async () => {
+  let request: { url: string; init: RequestInit | undefined } | undefined;
+  const fetcher: typeof fetch = (input, init) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    request = { url, init };
+    return Promise.resolve(
+      new Response(
+        '{"id":"qr-id","publicReference":"mqr_one","status":"CANCELLED","amount":"1000","currencyCode":"XOF","transactionReference":"sale-0001","expiresAt":"2090-01-01T00:00:00.000Z","createdAt":"2089-01-01T00:00:00.000Z","paymentReference":null}',
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+  };
+  const result = await cancelMerchantQr(session, "qr-id", "Erreur de saisie", fetcher);
+  assert.equal(result.status, "CANCELLED");
+  assert.ok(request);
+  assert.ok(request.init);
+  assert.equal(request.url, "https://api.mansa.test/v1/merchants/me/qr/qr-id/cancel");
+  assert.equal(request.init.method, "PATCH");
+  const requestBody = request.init.body;
+  if (typeof requestBody !== "string") throw new TypeError("Expected a JSON request body");
+  assert.deepEqual(JSON.parse(requestBody), { reason: "Erreur de saisie" });
 });

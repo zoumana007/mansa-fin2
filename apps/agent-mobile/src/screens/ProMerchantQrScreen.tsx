@@ -12,7 +12,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import type { AgentRuntime } from "../api/agent-session";
-import { createMerchantQr, listMerchantQr } from "../api/merchant-qr";
+import { cancelMerchantQr, createMerchantQr, listMerchantQr } from "../api/merchant-qr";
 import type { CreatedMerchantQr, MerchantQrActivity } from "../api/merchant-qr";
 
 export function ProMerchantQrScreen({ connectionState, session }: AgentRuntime) {
@@ -21,22 +21,37 @@ export function ProMerchantQrScreen({ connectionState, session }: AgentRuntime) 
   const [created, setCreated] = useState<CreatedMerchantQr | null>(null);
   const [activity, setActivity] = useState<MerchantQrActivity[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const merchant = session.merchant;
   const ready = merchant?.status === "ACTIVE" && merchant.kybStatus === "APPROVED";
 
-  const load = useCallback(async () => {
-    if (connectionState !== "online" || merchant === undefined) return;
-    try {
-      setActivity(await listMerchantQr(session));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Activité QR indisponible.");
-    }
-  }, [connectionState, merchant, session]);
+  const load = useCallback(
+    async (showProgress = false) => {
+      if (connectionState !== "online" || merchant === undefined) return;
+      if (showProgress) setRefreshing(true);
+      try {
+        setActivity(await listMerchantQr(session));
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Activité QR indisponible.");
+      } finally {
+        if (showProgress) setRefreshing(false);
+      }
+    },
+    [connectionState, merchant, session],
+  );
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (created === null || connectionState !== "online") return;
+    const timer = setInterval(() => void load(), 5000);
+    return () => {
+      clearInterval(timer);
+    };
+  }, [connectionState, created, load]);
 
   if (connectionState !== "online")
     return (
@@ -73,6 +88,30 @@ export function ProMerchantQrScreen({ connectionState, session }: AgentRuntime) 
     setTransactionReference(`sale-${randomUUID()}`);
     setCreated(null);
     setError(null);
+  };
+
+  const currentQr =
+    created === null
+      ? undefined
+      : activity.find((item) => item.publicReference === created.qrReference);
+
+  const cancel = async () => {
+    if (currentQr?.status !== "ACTIVE") return;
+    setLoading(true);
+    setError(null);
+    try {
+      const cancelled = await cancelMerchantQr(
+        session,
+        currentQr.id,
+        "Annulation demandée par le marchand depuis MANSA Pro",
+      );
+      setActivity((items) => items.map((item) => (item.id === cancelled.id ? cancelled : item)));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Annulation du QR impossible.");
+      await load();
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -115,9 +154,22 @@ export function ProMerchantQrScreen({ connectionState, session }: AgentRuntime) 
           <QRCode backgroundColor="#FFFFFF" color="#071B16" size={240} value={created.qrPayload} />
           <Text style={styles.amount}>{formatMinorAmount(amount, merchant.currencyCode)}</Text>
           <Text style={styles.body}>Expire : {new Date(created.expiresAt).toLocaleString()}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.status}>
+            {currentQr === undefined ? "Vérification du paiement…" : qrStatusLabel(currentQr)}
+          </Text>
           <Text selectable style={styles.reference}>
             Référence : {created.qrReference}
           </Text>
+          {currentQr?.status === "ACTIVE" ? (
+            <ActionButton
+              accessibilityHint="Annule ce QR s’il n’a pas encore été payé"
+              disabled={loading}
+              onPress={() => void cancel()}
+              variant="secondary"
+            >
+              {loading ? "Annulation…" : "Annuler ce QR"}
+            </ActionButton>
+          ) : null}
           <ActionButton
             accessibilityHint="Prépare un nouvel encaissement QR"
             onPress={reset}
@@ -131,13 +183,21 @@ export function ProMerchantQrScreen({ connectionState, session }: AgentRuntime) 
       <Text accessibilityRole="header" style={styles.heading}>
         Activité QR récente
       </Text>
+      <ActionButton
+        accessibilityHint="Recharge les statuts d’encaissement depuis le serveur"
+        disabled={refreshing}
+        onPress={() => void load(true)}
+        variant="secondary"
+      >
+        {refreshing ? "Actualisation…" : "Actualiser l’activité"}
+      </ActionButton>
       {activity.length === 0 ? (
         <ContentState message="Aucun encaissement QR créé." state="empty" />
       ) : (
         activity.slice(0, 10).map((item) => (
           <View key={item.id} style={styles.card}>
             <Text style={styles.amount}>{formatMinorAmount(item.amount, item.currencyCode)}</Text>
-            <Text style={styles.body}>Statut : {item.status}</Text>
+            <Text style={styles.body}>{qrStatusLabel(item)}</Text>
             <Text style={styles.reference}>{item.transactionReference}</Text>
             {item.paymentReference === null ? null : (
               <Text style={styles.reference}>Paiement : {item.paymentReference}</Text>
@@ -155,6 +215,7 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  status: { color: colors.primary, fontSize: typography.body, fontWeight: "700" },
   reference: { color: colors.textMuted, fontSize: typography.caption },
   input: {
     backgroundColor: colors.surface,
@@ -178,3 +239,18 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
 });
+
+function qrStatusLabel(item: MerchantQrActivity): string {
+  switch (item.status) {
+    case "ACTIVE":
+      return "En attente de paiement";
+    case "CONSUMED":
+      return item.paymentReference === null
+        ? "Paiement confirmé"
+        : `Paiement confirmé · ${item.paymentReference}`;
+    case "CANCELLED":
+      return "QR annulé";
+    case "EXPIRED":
+      return "QR expiré";
+  }
+}

@@ -72,3 +72,17 @@ export function listMerchantQr(
 ): Promise<MerchantQrActivity[]> {
   return request(session, "/v1/merchants/me/qr", { method: "GET" }, fetcher);
 }
+
+export function cancelMerchantQr(
+  session: AgentSession,
+  qrId: string,
+  reason: string,
+  fetcher: Fetcher = fetch,
+): Promise<MerchantQrActivity> {
+  return request(
+    session,
+    `/v1/merchants/me/qr/${encodeURIComponent(qrId)}/cancel`,
+    { method: "PATCH", body: JSON.stringify({ reason }) },
+    fetcher,
+  );
+}
