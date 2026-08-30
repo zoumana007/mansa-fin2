@@ -15,6 +15,7 @@ import { filterMerchantReceipts, sortMerchantReceipts } from "../api/merchant-ac
 import type { MerchantActivityPeriod, MerchantActivitySort } from "../api/merchant-activity-filter";
 import { getMerchantPaymentReceipt, listMerchantPaymentReceipts } from "../api/merchant-activity";
 import type { MerchantPaymentReceipt } from "../api/merchant-activity";
+import { merchantReceiptShareMessage } from "../api/merchant-receipt-share";
 
 const activityPeriods: { label: string; value: MerchantActivityPeriod }[] = [
   { label: "7 jours", value: "P7D" },
@@ -96,6 +97,18 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
     }
   };
 
+  const shareReceipt = async (receipt: MerchantPaymentReceipt) => {
+    setError(null);
+    try {
+      await Share.share({
+        message: merchantReceiptShareMessage(receipt, session.merchant?.tradeName ?? "MANSA Pro"),
+        title: `Reçu ${receipt.reference}`,
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Partage du reçu indisponible.");
+    }
+  };
+
   if (connectionState !== "online")
     return (
       <ContentState message="L’activité financière exige une connexion active." state="empty" />
@@ -130,6 +143,12 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
           <Detail label="Référence support" value={selectedReceipt.supportReference} />
           <Detail label="Émis le" value={new Date(selectedReceipt.issuedAt).toLocaleString()} />
         </View>
+        <ActionButton
+          accessibilityHint="Ouvre le partage natif avec les informations sûres de ce reçu"
+          onPress={() => void shareReceipt(selectedReceipt)}
+        >
+          Partager le reçu
+        </ActionButton>
         <ActionButton
           accessibilityHint="Revient à la liste des transactions du commerce"
           onPress={() => {
