@@ -12,8 +12,11 @@ export interface MerchantPaymentReceipt {
   feeAmount: string;
   totalAmount: string;
   currencyCode: string;
+  countryCode: string;
+  environment: string;
   status: string;
   issuedAt: string;
+  verificationPayload: string;
   supportReference: string;
 }
 
@@ -62,6 +65,28 @@ export async function listMerchantPaymentReceipts(
   return (payload as MerchantPaymentReceipt[]).filter(
     (receipt) => receipt.merchant.reference === session.merchant?.publicReference,
   );
+}
+
+export async function getMerchantPaymentReceipt(
+  session: AgentSession,
+  receiptId: string,
+  fetcher: Fetcher = fetch,
+): Promise<MerchantPaymentReceipt> {
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/payments/me/receipts/${encodeURIComponent(receiptId)}`,
+    { headers: { authorization: `Bearer ${session.accessToken}` } },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Le détail de la transaction est indisponible.";
+    throw new MerchantActivityApiError(message, response.status);
+  }
+  if (typeof payload !== "object" || payload === null || !("id" in payload))
+    throw new MerchantActivityApiError("Réponse de transaction invalide.", 502);
+  return payload as MerchantPaymentReceipt;
 }
 
 export async function getMerchantQrSummary(

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getMerchantQrSummary, listMerchantPaymentReceipts } from "../src/api/merchant-activity";
+import {
+  getMerchantPaymentReceipt,
+  getMerchantQrSummary,
+  listMerchantPaymentReceipts,
+} from "../src/api/merchant-activity";
 
 const session = {
   accessToken: "access-token",
@@ -57,6 +61,21 @@ void test("MANSA Pro loads the server-calculated confirmed QR summary", async ()
   assert.equal(summary.confirmedReceiptCount, 2);
 });
 
+void test("MANSA Pro loads an owned receipt detail through the authenticated endpoint", async () => {
+  let requestedUrl = "";
+  let authorization: string | null = null;
+  const fetcher: typeof fetch = (input, init) => {
+    requestedUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    authorization = new Headers(init?.headers).get("authorization");
+    return Promise.resolve(Response.json(receipt("receipt-one", "mrc_boutique")));
+  };
+  const result = await getMerchantPaymentReceipt(session, "receipt-one", fetcher);
+  assert.equal(requestedUrl, "https://api.mansa.test/v1/payments/me/receipts/receipt-one");
+  assert.equal(authorization, "Bearer access-token");
+  assert.equal(result.reference, "rcp_receipt-one");
+});
+
 function receipt(id: string, merchantReference: string) {
   return {
     id,
@@ -70,8 +89,11 @@ function receipt(id: string, merchantReference: string) {
     feeAmount: "0",
     totalAmount: "1000",
     currencyCode: "XOF",
+    countryCode: "GN",
+    environment: "SANDBOX",
     status: "ISSUED",
     issuedAt: "2026-08-29T12:00:00.000Z",
+    verificationPayload: "mansa://payment-receipts/verify/test",
     supportReference: `rcp_${id}`,
   };
 }
