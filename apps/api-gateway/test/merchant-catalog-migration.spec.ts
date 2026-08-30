@@ -26,3 +26,26 @@ void test("catalog foundation is tenant scoped, auditable and non-financial", as
   assert.match(source, /priceAmount: item\.priceAmount\.toString\(\)/);
   assert.doesNotMatch(source, /ledger|paymentStatus|PAID/);
 });
+
+void test("catalog updates are owner scoped, versioned and auditable", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../../database/prisma/migrations/20260830060000_add_catalog_update_permission/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /merchant\.catalog\.update/);
+  assert.match(migration, /true/);
+
+  const source = await readFile(
+    new URL("../src/merchant/merchant-catalog.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /id: itemId, merchantProfileId: merchant\.id, version: expectedVersion/);
+  assert.match(source, /version: \{ increment: 1 \}/);
+  assert.match(source, /merchant\.catalog\.item\.update/);
+  assert.match(source, /current\.status === "ARCHIVED"/);
+  assert.match(source, /if \(current === "ACTIVE"\) return next === "ARCHIVED"/);
+  assert.match(source, /return false/);
+});

@@ -10,7 +10,11 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
-import { createMerchantCatalogItem, listMerchantCatalog } from "../api/merchant-catalog";
+import {
+  createMerchantCatalogItem,
+  listMerchantCatalog,
+  updateMerchantCatalogItem,
+} from "../api/merchant-catalog";
 import type { CatalogItemType, MerchantCatalogItem } from "../api/merchant-catalog";
 
 const types: { label: string; value: CatalogItemType }[] = [
@@ -27,6 +31,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   const [priceAmount, setPriceAmount] = useState("");
   const [sku, setSku] = useState("");
   const [unit, setUnit] = useState("unité");
+  const [editing, setEditing] = useState<MerchantCatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +59,16 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
     return <ContentState message="Un commerce actif avec KYB approuvé est requis." state="error" />;
 
-  const create = async () => {
+  const resetForm = () => {
+    setEditing(null);
+    setType("PRODUCT");
+    setName("");
+    setPriceAmount("");
+    setSku("");
+    setUnit("unité");
+  };
+
+  const submit = async () => {
     if (name.trim().length < 2 || !/^\d+$/.test(priceAmount) || unit.trim().length === 0) {
       setError("Saisissez un nom, un prix valide et une unité.");
       return;
@@ -62,20 +76,49 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
     setCreating(true);
     setError(null);
     try {
-      const created = await createMerchantCatalogItem(session, {
-        type,
-        name: name.trim(),
-        priceAmount,
-        currencyCode: merchant.currencyCode,
-        unit: unit.trim(),
-        ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
-      });
-      setItems((current) => [created, ...current]);
-      setName("");
-      setPriceAmount("");
-      setSku("");
+      const saved =
+        editing === null
+          ? await createMerchantCatalogItem(session, {
+              type,
+              name: name.trim(),
+              priceAmount,
+              currencyCode: merchant.currencyCode,
+              unit: unit.trim(),
+              ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
+            })
+          : await updateMerchantCatalogItem(session, editing.id, {
+              expectedVersion: editing.version,
+              type,
+              name: name.trim(),
+              priceAmount,
+              unit: unit.trim(),
+              ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
+            });
+      setItems((current) =>
+        editing === null
+          ? [saved, ...current]
+          : current.map((item) => (item.id === saved.id ? saved : item)),
+      );
+      resetForm();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création impossible.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const changeStatus = async (item: MerchantCatalogItem, status: "ACTIVE" | "ARCHIVED") => {
+    setCreating(true);
+    setError(null);
+    try {
+      const updated = await updateMerchantCatalogItem(session, item.id, {
+        expectedVersion: item.version,
+        status,
+      });
+      setItems((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
+      if (editing?.id === updated.id) resetForm();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Mise à jour impossible.");
     } finally {
       setCreating(false);
     }
@@ -87,8 +130,9 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
         Catalogue
       </Text>
       <Text style={styles.body}>
-        Créez les produits et services de {merchant.tradeName}. Les nouveaux éléments restent en
-        brouillon.
+        {editing === null
+          ? `Créez les produits et services de ${merchant.tradeName}. Les nouveaux éléments restent en brouillon.`
+          : `Modification de ${editing.name}.`}
       </Text>
       <View style={styles.types}>
         {types.map((item) => (
@@ -144,10 +188,20 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
       <ActionButton
         accessibilityHint="Ajoute cet élément comme brouillon au catalogue du commerce"
         disabled={creating}
-        onPress={() => void create()}
+        onPress={() => void submit()}
       >
-        {creating ? "Création…" : "Ajouter au catalogue"}
+        {creating ? "Enregistrement…" : editing === null ? "Ajouter au catalogue" : "Enregistrer"}
       </ActionButton>
+      {editing === null ? null : (
+        <ActionButton
+          accessibilityHint="Abandonne les changements et réinitialise le formulaire"
+          disabled={creating}
+          onPress={resetForm}
+          variant="secondary"
+        >
+          Annuler la modification
+        </ActionButton>
+      )}
       {error === null ? null : <ContentState message={error} state="error" />}
       <Text accessibilityRole="header" style={styles.heading}>
         Éléments récents
@@ -180,6 +234,42 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
               {item.type}
               {item.sku === null ? "" : ` · SKU ${item.sku}`}
             </Text>
+            {item.status === "ARCHIVED" ? null : (
+              <View style={styles.actions}>
+                <ActionButton
+                  accessibilityHint={`Charge ${item.name} dans le formulaire de modification`}
+                  disabled={creating}
+                  onPress={() => {
+                    setEditing(item);
+                    setType(item.type);
+                    setName(item.name);
+                    setPriceAmount(item.priceAmount);
+                    setSku(item.sku ?? "");
+                    setUnit(item.unit);
+                  }}
+                  variant="secondary"
+                >
+                  Modifier
+                </ActionButton>
+                {item.status === "DRAFT" ? (
+                  <ActionButton
+                    accessibilityHint={`Rend ${item.name} actif dans le catalogue`}
+                    disabled={creating}
+                    onPress={() => void changeStatus(item, "ACTIVE")}
+                  >
+                    Activer
+                  </ActionButton>
+                ) : null}
+                <ActionButton
+                  accessibilityHint={`Retire ${item.name} du catalogue actif`}
+                  disabled={creating}
+                  onPress={() => void changeStatus(item, "ARCHIVED")}
+                  variant="secondary"
+                >
+                  Archiver
+                </ActionButton>
+              </View>
+            )}
           </View>
         ))
       )}
@@ -222,4 +312,5 @@ const styles = StyleSheet.create({
   status: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
   price: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   reference: { color: colors.textMuted, fontSize: typography.caption },
+  actions: { gap: spacing.sm },
 });

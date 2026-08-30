@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSession } from "../src/api/agent-session";
-import { createMerchantCatalogItem, listMerchantCatalog } from "../src/api/merchant-catalog";
+import {
+  createMerchantCatalogItem,
+  listMerchantCatalog,
+  updateMerchantCatalogItem,
+} from "../src/api/merchant-catalog";
 
 const session = { apiBaseUrl: "https://api.mansa.test", accessToken: "token" } as AgentSession;
 
@@ -13,6 +17,30 @@ void test("MANSA Pro lists the authenticated merchant catalog", async () => {
   });
   assert.deepEqual(result, []);
   assert.equal(request, "https://api.mansa.test/v1/merchant/catalog/products");
+});
+
+void test("MANSA Pro updates only the selected item with optimistic concurrency", async () => {
+  let request: RequestInfo | URL = "";
+  let method = "";
+  let body = "";
+  await updateMerchantCatalogItem(
+    session,
+    "11111111-1111-4111-8111-111111111111",
+    { expectedVersion: 3, status: "ACTIVE" },
+    (input, init) => {
+      request = input;
+      method = init?.method ?? "";
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(Response.json({ id: "item", status: "ACTIVE", version: 4 }));
+    },
+  );
+  assert.equal(
+    request,
+    "https://api.mansa.test/v1/merchant/catalog/products/11111111-1111-4111-8111-111111111111",
+  );
+  assert.equal(method, "PATCH");
+  assert.match(body, /"expectedVersion":3/);
+  assert.doesNotMatch(body, /merchantProfileId|ownerUserId/);
 });
 
 void test("MANSA Pro sends a catalog draft without client-owned merchant identity", async () => {

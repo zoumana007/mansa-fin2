@@ -28,6 +28,16 @@ export interface CreateMerchantCatalogItem {
   sku?: string;
 }
 
+export interface UpdateMerchantCatalogItem {
+  expectedVersion: number;
+  type?: CatalogItemType;
+  name?: string;
+  priceAmount?: string;
+  unit?: string;
+  sku?: string;
+  status?: MerchantCatalogItem["status"];
+}
+
 type Fetcher = typeof fetch;
 
 export class MerchantCatalogApiError extends Error {
@@ -39,9 +49,14 @@ export class MerchantCatalogApiError extends Error {
   }
 }
 
-async function request<T>(session: AgentSession, init: RequestInit, fetcher: Fetcher): Promise<T> {
+async function request<T>(
+  session: AgentSession,
+  init: RequestInit,
+  fetcher: Fetcher,
+  itemId?: string,
+): Promise<T> {
   const response = await fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/catalog/products`,
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/catalog/products${itemId === undefined ? "" : `/${itemId}`}`,
     {
       ...init,
       headers: {
@@ -74,5 +89,19 @@ export function createMerchantCatalogItem(
     session,
     { method: "POST", body: JSON.stringify(input) },
     fetcher,
+  );
+}
+
+export function updateMerchantCatalogItem(
+  session: AgentSession,
+  itemId: string,
+  input: UpdateMerchantCatalogItem,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogItem>(
+    session,
+    { method: "PATCH", body: JSON.stringify(input) },
+    fetcher,
+    itemId,
   );
 }

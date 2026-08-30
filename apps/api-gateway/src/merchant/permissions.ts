@@ -12,4 +12,5 @@ export const MERCHANT_PERMISSIONS = {
   qrCancel: "merchant.qr.cancel",
   catalogRead: "merchant.catalog.read",
   catalogCreate: "merchant.catalog.create",
+  catalogUpdate: "merchant.catalog.update",
 } as const;

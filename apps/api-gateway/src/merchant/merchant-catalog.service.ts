@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
-import type { CreateCatalogItemDto } from "./dto/catalog.dto.js";
+import type { CreateCatalogItemDto, UpdateCatalogItemDto } from "./dto/catalog.dto.js";
 
 @Injectable()
 export class MerchantCatalogService {
@@ -66,6 +66,76 @@ export class MerchantCatalogService {
     }
   }
 
+  async update(itemId: string, input: UpdateCatalogItemDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const { expectedVersion, ...changes } = input;
+    if (Object.keys(changes).length === 0)
+      throw new BadRequestException("At least one catalog field must be changed");
+
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const current = await database.catalogItem.findFirst({
+          where: { id: itemId, merchantProfileId: merchant.id },
+        });
+        if (current === null) throw new NotFoundException("Catalog item not found");
+        if (current.version !== expectedVersion)
+          throw new ConflictException("Catalog item was modified by another request");
+        if (current.status === "ARCHIVED")
+          throw new BadRequestException("Archived catalog items cannot be changed");
+        if (input.status !== undefined && !this.canTransition(current.status, input.status))
+          throw new BadRequestException(
+            `Catalog status cannot change from ${current.status} to ${input.status}`,
+          );
+
+        const result = await database.catalogItem.updateMany({
+          where: { id: itemId, merchantProfileId: merchant.id, version: expectedVersion },
+          data: {
+            ...(input.type === undefined ? {} : { type: input.type }),
+            ...(input.name === undefined ? {} : { name: input.name.trim() }),
+            ...(input.description === undefined ? {} : { description: input.description.trim() }),
+            ...(input.sku === undefined ? {} : { sku: input.sku }),
+            ...(input.barcode === undefined ? {} : { barcode: input.barcode }),
+            ...(input.priceAmount === undefined ? {} : { priceAmount: BigInt(input.priceAmount) }),
+            ...(input.unit === undefined ? {} : { unit: input.unit.trim() }),
+            ...(input.status === undefined ? {} : { status: input.status }),
+            version: { increment: 1 },
+          },
+        });
+        if (result.count !== 1)
+          throw new ConflictException("Catalog item was modified by another request");
+        const updated = await database.catalogItem.findUniqueOrThrow({ where: { id: itemId } });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.catalog.item.update",
+            previousValue: {
+              catalogItemReference: current.publicReference,
+              type: current.type,
+              status: current.status,
+              sku: current.sku,
+              priceAmount: current.priceAmount.toString(),
+              version: current.version,
+            },
+            newValue: {
+              catalogItemReference: updated.publicReference,
+              type: updated.type,
+              status: updated.status,
+              sku: updated.sku,
+              priceAmount: updated.priceAmount.toString(),
+              version: updated.version,
+            },
+          },
+        });
+        return this.serialize(updated);
+      });
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2002"))
+        throw new ConflictException("SKU or barcode already exists in this merchant catalog");
+      throw error;
+    }
+  }
+
   private async requireMerchant(userId: string) {
     const merchant = await this.prisma.merchantProfile.findUnique({
       where: { ownerUserId: userId },
@@ -94,6 +164,13 @@ export class MerchantCatalogService {
     updatedAt: Date;
   }) {
     return { ...item, priceAmount: item.priceAmount.toString() };
+  }
+
+  private canTransition(current: string, next: string): boolean {
+    if (current === next) return true;
+    if (current === "DRAFT") return next === "ACTIVE" || next === "ARCHIVED";
+    if (current === "ACTIVE") return next === "ARCHIVED";
+    return false;
   }
 
   private isPrismaCode(error: unknown, code: string): boolean {
