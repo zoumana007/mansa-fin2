@@ -3,11 +3,13 @@ import test from "node:test";
 import type { AgentSession } from "../src/api/agent-session";
 import {
   createMerchantCatalogItem,
+  createMerchantCatalogOption,
   createMerchantCatalogVariant,
   createMerchantCatalogCategory,
   listMerchantCatalog,
   listMerchantCatalogCategories,
   updateMerchantCatalogItem,
+  updateMerchantCatalogOption,
   updateMerchantCatalogVariant,
 } from "../src/api/merchant-catalog";
 
@@ -21,6 +23,42 @@ void test("MANSA Pro lists the authenticated merchant catalog", async () => {
   });
   assert.deepEqual(result, []);
   assert.equal(request, "https://api.mansa.test/v1/merchant/catalog/products");
+});
+
+void test("MANSA Pro creates bounded options without merchant identity or stock", async () => {
+  let body = "";
+  await createMerchantCatalogOption(
+    session,
+    "11111111-1111-4111-8111-111111111111",
+    {
+      kind: "SUPPLEMENT",
+      inputType: "SINGLE_SELECT",
+      key: "taille",
+      label: "Taille",
+      required: true,
+      values: ["M", "L"],
+      displayOrder: 0,
+      additionalPriceAmount: "500",
+      additionalDurationMinutes: 0,
+    },
+    (_input, init) => {
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(Response.json({ id: "option" }));
+    },
+  );
+  assert.match(body, /"values":\["M","L"\]/);
+  assert.doesNotMatch(body, /merchantProfileId|ownerUserId|stock|quantity/);
+  let updateBody = "";
+  await updateMerchantCatalogOption(
+    session,
+    "22222222-2222-4222-8222-222222222222",
+    { expectedVersion: 1, status: "ACTIVE" },
+    (_input, init) => {
+      if (typeof init?.body === "string") updateBody = init.body;
+      return Promise.resolve(Response.json({ id: "option" }));
+    },
+  );
+  assert.match(updateBody, /"expectedVersion":1/);
 });
 
 void test("MANSA Pro creates and versions variants without merchant identity or stock", async () => {

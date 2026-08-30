@@ -99,6 +99,93 @@ export interface MerchantCatalogVariant {
   version: number;
 }
 
+export type CatalogOptionInputType =
+  "BOOLEAN" | "SINGLE_SELECT" | "MULTI_SELECT" | "TEXT" | "NUMBER";
+export interface MerchantCatalogOption {
+  id: string;
+  publicReference: string;
+  catalogItemId: string;
+  kind: "OPTION" | "SUPPLEMENT";
+  inputType: CatalogOptionInputType;
+  key: string;
+  label: string;
+  helpText: string | null;
+  required: boolean;
+  values: string[] | null;
+  defaultValue: string | null;
+  displayOrder: number;
+  additionalPriceAmount: string;
+  additionalDurationMinutes: number;
+  status: "DRAFT" | "ACTIVE" | "ARCHIVED";
+  version: number;
+}
+
+export function listMerchantCatalogOptions(
+  session: AgentSession,
+  itemId: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogOption[]>(
+    session,
+    { method: "GET" },
+    fetcher,
+    undefined,
+    "products",
+    `products/${itemId}/options`,
+  );
+}
+
+export function createMerchantCatalogOption(
+  session: AgentSession,
+  itemId: string,
+  input: {
+    kind: MerchantCatalogOption["kind"];
+    inputType: CatalogOptionInputType;
+    key: string;
+    label: string;
+    required: boolean;
+    values?: string[];
+    displayOrder: number;
+    additionalPriceAmount: string;
+    additionalDurationMinutes: number;
+  },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogOption>(
+    session,
+    { method: "POST", body: JSON.stringify(input) },
+    fetcher,
+    undefined,
+    "products",
+    `products/${itemId}/options`,
+  );
+}
+
+export function updateMerchantCatalogOption(
+  session: AgentSession,
+  optionId: string,
+  input: {
+    expectedVersion: number;
+    label?: string;
+    required?: boolean;
+    values?: string[];
+    displayOrder?: number;
+    additionalPriceAmount?: string;
+    additionalDurationMinutes?: number;
+    status?: MerchantCatalogOption["status"];
+  },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogOption>(
+    session,
+    { method: "PATCH", body: JSON.stringify(input) },
+    fetcher,
+    undefined,
+    "options",
+    `options/${optionId}`,
+  );
+}
+
 export interface CreateMerchantCatalogVariant {
   name: string;
   attributes: Record<string, string>;

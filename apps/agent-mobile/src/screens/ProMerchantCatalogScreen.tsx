@@ -23,6 +23,7 @@ import type {
   MerchantCatalogItem,
 } from "../api/merchant-catalog";
 import { MerchantVariantManager } from "../components/MerchantVariantManager";
+import { MerchantOptionManager } from "../components/MerchantOptionManager";
 
 const types: { label: string; value: CatalogItemType }[] = [
   { label: "Produit", value: "PRODUCT" },
@@ -45,6 +46,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   const [unit, setUnit] = useState("unité");
   const [editing, setEditing] = useState<MerchantCatalogItem | null>(null);
   const [variantItem, setVariantItem] = useState<MerchantCatalogItem | null>(null);
+  const [optionItem, setOptionItem] = useState<MerchantCatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -314,6 +316,15 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
           session={session}
         />
       )}
+      {optionItem === null ? null : (
+        <MerchantOptionManager
+          item={optionItem}
+          onClose={() => {
+            setOptionItem(null);
+          }}
+          session={session}
+        />
+      )}
       <Text accessibilityRole="header" style={styles.heading}>
         Éléments récents
       </Text>
@@ -367,6 +378,16 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
                   variant="secondary"
                 >
                   Gérer les variantes
+                </ActionButton>
+                <ActionButton
+                  accessibilityHint={`Ouvre les options de ${item.name}`}
+                  disabled={creating}
+                  onPress={() => {
+                    setOptionItem(item);
+                  }}
+                  variant="secondary"
+                >
+                  Gérer les options
                 </ActionButton>
                 <ActionButton
                   accessibilityHint={`Charge ${item.name} dans le formulaire de modification`}
