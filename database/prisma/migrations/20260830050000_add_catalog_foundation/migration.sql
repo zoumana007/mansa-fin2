@@ -27,6 +27,6 @@ CREATE INDEX "catalog_items_merchant_profile_id_status_updated_at_idx" ON "catal
 CREATE INDEX "catalog_items_merchant_profile_id_type_status_idx" ON "catalog_items"("merchant_profile_id", "type", "status");
 ALTER TABLE "catalog_items" ADD CONSTRAINT "catalog_items_merchant_profile_id_fkey" FOREIGN KEY ("merchant_profile_id") REFERENCES "merchant_profiles"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
-INSERT INTO "permissions" ("id", "code", "description", "sensitive") VALUES
+INSERT INTO "permissions" ("id", "code", "description", "critical") VALUES
   ('00000000-0000-4000-8000-000000000971', 'merchant.catalog.read', 'Consulter le catalogue de son commerce', false),
   ('00000000-0000-4000-8000-000000000972', 'merchant.catalog.create', 'Créer un élément dans le catalogue de son commerce', true);
