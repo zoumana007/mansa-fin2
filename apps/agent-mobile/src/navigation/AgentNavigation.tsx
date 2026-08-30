@@ -8,6 +8,7 @@ import { availableProSpaces } from "../api/agent-session";
 import { ProMerchantDashboardScreen } from "../screens/ProMerchantDashboardScreen";
 import { ProMerchantActivityScreen } from "../screens/ProMerchantActivityScreen";
 import { ProMerchantQrScreen } from "../screens/ProMerchantQrScreen";
+import { ProMerchantCatalogScreen } from "../screens/ProMerchantCatalogScreen";
 const agentTabs = ["Accueil", "Dépôt", "Retrait", "Caisse", "Activité"] as const;
 const merchantTabs = ["Accueil", "Ventes", "Catalogue", "Activité", "Plus"] as const;
 type Tab = (typeof agentTabs)[number] | (typeof merchantTabs)[number];
@@ -53,6 +54,11 @@ export function AgentNavigation(runtime: AgentRuntime & { onLogout: () => Promis
           />
         ) : active === "Activité" && activeSpace === "MERCHANT" ? (
           <ProMerchantActivityScreen
+            connectionState={runtime.connectionState}
+            session={runtime.session}
+          />
+        ) : active === "Catalogue" && activeSpace === "MERCHANT" ? (
+          <ProMerchantCatalogScreen
             connectionState={runtime.connectionState}
             session={runtime.session}
           />
