@@ -180,6 +180,20 @@ enum MerchantQrStatus {
   EXPIRED
 }
 
+enum CatalogItemType {
+  PRODUCT
+  SERVICE
+  PACKAGE
+  FEE
+  OTHER
+}
+
+enum CatalogItemStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1198,10 +1212,36 @@ model MerchantProfile {
   auditEntries       MerchantAudit[]
   qrCodes            MerchantQrCode[]
   paymentReceipts    PaymentReceipt[]
+  catalogItems       CatalogItem[]
   organization       Organization?
 
   @@index([status, kybStatus, countryCode, environment])
   @@map("merchant_profiles")
+}
+
+model CatalogItem {
+  id                String            @id @default(uuid()) @db.Uuid
+  publicReference   String            @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String            @map("merchant_profile_id") @db.Uuid
+  type              CatalogItemType
+  status            CatalogItemStatus @default(DRAFT)
+  name              String            @db.VarChar(200)
+  description       String?           @db.VarChar(2000)
+  sku               String?           @db.VarChar(100)
+  barcode           String?           @db.VarChar(100)
+  priceAmount       BigInt            @map("price_amount") @db.BigInt
+  currencyCode      String            @map("currency_code") @db.Char(3)
+  unit              String            @db.VarChar(50)
+  version           Int               @default(1)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile   @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+
+  @@unique([merchantProfileId, sku])
+  @@unique([merchantProfileId, barcode])
+  @@index([merchantProfileId, status, updatedAt])
+  @@index([merchantProfileId, type, status])
+  @@map("catalog_items")
 }
 
 /// Tenant opérationnel de MANSA Pay. Il reste distinct du profil marchand afin

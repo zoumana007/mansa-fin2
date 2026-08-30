@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+void test("catalog foundation is tenant scoped, auditable and non-financial", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../../database/prisma/migrations/20260830050000_add_catalog_foundation/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /"merchant_profile_id" UUID NOT NULL/);
+  assert.match(migration, /"price_amount" BIGINT NOT NULL/);
+  assert.match(migration, /UNIQUE INDEX "catalog_items_merchant_profile_id_sku_key"/);
+  assert.match(migration, /merchant\.catalog\.read/);
+  assert.match(migration, /merchant\.catalog\.create/);
+
+  const source = await readFile(
+    new URL("../src/merchant/merchant-catalog.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /where: \{ merchantProfileId: merchant\.id \}/);
+  assert.match(source, /take: 100/);
+  assert.match(source, /merchant\.catalog\.item\.create/);
+  assert.match(source, /priceAmount: item\.priceAmount\.toString\(\)/);
+  assert.doesNotMatch(source, /ledger|paymentStatus|PAID/);
+});
