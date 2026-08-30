@@ -49,6 +49,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260830070000_add_catalog_categories/migration.sql",
   "database/prisma/migrations/20260831000000_add_catalog_item_variants/migration.sql",
   "database/prisma/migrations/20260831010000_add_catalog_item_options/migration.sql",
+  "database/prisma/migrations/20260831020000_add_inventory_foundation/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(

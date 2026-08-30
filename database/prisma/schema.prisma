@@ -207,6 +207,40 @@ enum CatalogOptionInputType {
   NUMBER
 }
 
+enum InventoryLocationType {
+  STORE
+  WAREHOUSE
+  REGISTER
+  VEHICLE
+  DEPOT
+  ZONE
+  SHELF
+}
+
+enum InventoryBucket {
+  AVAILABLE
+  RESERVED
+  ON_ORDER
+  DAMAGED
+  RETURNED
+  IN_TRANSFER
+}
+
+enum InventoryMovementType {
+  ENTRY
+  SALE
+  RETURN
+  TRANSFER
+  CORRECTION
+  LOSS
+  THEFT
+  BREAKAGE
+  EXPIRATION
+  PRODUCTION
+  SUPPLIER_RECEIPT
+  INVENTORY
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1229,6 +1263,9 @@ model MerchantProfile {
   catalogCategories  CatalogCategory[]
   catalogVariants    CatalogItemVariant[]
   catalogOptions     CatalogItemOption[]
+  inventoryLocations InventoryLocation[]
+  inventoryBalances  InventoryBalance[]
+  inventoryMovements InventoryMovement[]
   organization       Organization?
 
   @@index([status, kybStatus, countryCode, environment])
@@ -1236,26 +1273,28 @@ model MerchantProfile {
 }
 
 model CatalogItem {
-  id                String               @id @default(uuid()) @db.Uuid
-  publicReference   String               @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId String               @map("merchant_profile_id") @db.Uuid
-  categoryId        String?              @map("category_id") @db.Uuid
-  type              CatalogItemType
-  status            CatalogItemStatus    @default(DRAFT)
-  name              String               @db.VarChar(200)
-  description       String?              @db.VarChar(2000)
-  sku               String?              @db.VarChar(100)
-  barcode           String?              @db.VarChar(100)
-  priceAmount       BigInt               @map("price_amount") @db.BigInt
-  currencyCode      String               @map("currency_code") @db.Char(3)
-  unit              String               @db.VarChar(50)
-  version           Int                  @default(1)
-  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile   MerchantProfile      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  category          CatalogCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  variants          CatalogItemVariant[]
-  options           CatalogItemOption[]
+  id                 String               @id @default(uuid()) @db.Uuid
+  publicReference    String               @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String               @map("merchant_profile_id") @db.Uuid
+  categoryId         String?              @map("category_id") @db.Uuid
+  type               CatalogItemType
+  status             CatalogItemStatus    @default(DRAFT)
+  name               String               @db.VarChar(200)
+  description        String?              @db.VarChar(2000)
+  sku                String?              @db.VarChar(100)
+  barcode            String?              @db.VarChar(100)
+  priceAmount        BigInt               @map("price_amount") @db.BigInt
+  currencyCode       String               @map("currency_code") @db.Char(3)
+  unit               String               @db.VarChar(50)
+  version            Int                  @default(1)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  category           CatalogCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants           CatalogItemVariant[]
+  options            CatalogItemOption[]
+  inventoryBalances  InventoryBalance[]
+  inventoryMovements InventoryMovement[]
 
   @@unique([merchantProfileId, sku])
   @@unique([merchantProfileId, barcode])
@@ -1294,27 +1333,109 @@ model CatalogItemOption {
 }
 
 model CatalogItemVariant {
-  id                String            @id @default(uuid()) @db.Uuid
-  publicReference   String            @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId String            @map("merchant_profile_id") @db.Uuid
-  catalogItemId     String            @map("catalog_item_id") @db.Uuid
-  name              String            @db.VarChar(160)
-  attributes        Json
-  sku               String?           @db.VarChar(100)
-  barcode           String?           @db.VarChar(100)
-  priceAmount       BigInt            @map("price_amount") @db.BigInt
-  currencyCode      String            @map("currency_code") @db.Char(3)
-  status            CatalogItemStatus @default(DRAFT)
-  version           Int               @default(1)
-  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile   MerchantProfile   @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  catalogItem       CatalogItem       @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  id                 String              @id @default(uuid()) @db.Uuid
+  publicReference    String              @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String              @map("merchant_profile_id") @db.Uuid
+  catalogItemId      String              @map("catalog_item_id") @db.Uuid
+  name               String              @db.VarChar(160)
+  attributes         Json
+  sku                String?             @db.VarChar(100)
+  barcode            String?             @db.VarChar(100)
+  priceAmount        BigInt              @map("price_amount") @db.BigInt
+  currencyCode       String              @map("currency_code") @db.Char(3)
+  status             CatalogItemStatus   @default(DRAFT)
+  version            Int                 @default(1)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  catalogItem        CatalogItem         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  inventoryBalances  InventoryBalance[]
+  inventoryMovements InventoryMovement[]
 
   @@unique([merchantProfileId, sku])
   @@unique([merchantProfileId, barcode])
   @@index([merchantProfileId, catalogItemId, status, updatedAt])
   @@map("catalog_item_variants")
+}
+
+model InventoryLocation {
+  id                String                @id @default(uuid()) @db.Uuid
+  publicReference   String                @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String                @map("merchant_profile_id") @db.Uuid
+  type              InventoryLocationType
+  name              String                @db.VarChar(160)
+  code              String                @db.VarChar(80)
+  status            CatalogItemStatus     @default(ACTIVE)
+  version           Int                   @default(1)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile       @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  balances          InventoryBalance[]
+  movements         InventoryMovement[]
+
+  @@unique([merchantProfileId, code])
+  @@index([merchantProfileId, status, name])
+  @@map("inventory_locations")
+}
+
+model InventoryBalance {
+  id                 String              @id @default(uuid()) @db.Uuid
+  merchantProfileId  String              @map("merchant_profile_id") @db.Uuid
+  locationId         String              @map("location_id") @db.Uuid
+  catalogItemId      String              @map("catalog_item_id") @db.Uuid
+  catalogVariantId   String?             @map("catalog_variant_id") @db.Uuid
+  stockKey           String              @map("stock_key") @db.VarChar(80)
+  availableQuantity  BigInt              @default(0) @map("available_quantity") @db.BigInt
+  reservedQuantity   BigInt              @default(0) @map("reserved_quantity") @db.BigInt
+  onOrderQuantity    BigInt              @default(0) @map("on_order_quantity") @db.BigInt
+  damagedQuantity    BigInt              @default(0) @map("damaged_quantity") @db.BigInt
+  returnedQuantity   BigInt              @default(0) @map("returned_quantity") @db.BigInt
+  inTransferQuantity BigInt              @default(0) @map("in_transfer_quantity") @db.BigInt
+  minimumQuantity    BigInt?             @map("minimum_quantity") @db.BigInt
+  maximumQuantity    BigInt?             @map("maximum_quantity") @db.BigInt
+  version            Int                 @default(1)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  location           InventoryLocation   @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  catalogItem        CatalogItem         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  catalogVariant     CatalogItemVariant? @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+  movements          InventoryMovement[]
+
+  @@unique([merchantProfileId, locationId, stockKey])
+  @@index([merchantProfileId, catalogItemId, catalogVariantId])
+  @@map("inventory_balances")
+}
+
+model InventoryMovement {
+  id                 String                @id @default(uuid()) @db.Uuid
+  publicReference    String                @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String                @map("merchant_profile_id") @db.Uuid
+  idempotencyKeyHash String                @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String                @map("request_hash") @db.Char(64)
+  inventoryBalanceId String                @map("inventory_balance_id") @db.Uuid
+  locationId         String                @map("location_id") @db.Uuid
+  catalogItemId      String                @map("catalog_item_id") @db.Uuid
+  catalogVariantId   String?               @map("catalog_variant_id") @db.Uuid
+  type               InventoryMovementType
+  bucket             InventoryBucket
+  quantityDelta      BigInt                @map("quantity_delta") @db.BigInt
+  quantityAfter      BigInt                @map("quantity_after") @db.BigInt
+  reason             String?               @db.VarChar(500)
+  lotReference       String?               @map("lot_reference") @db.VarChar(120)
+  expiresAt          DateTime?             @map("expires_at") @db.Timestamptz(6)
+  actorUserId        String                @map("actor_user_id") @db.Uuid
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile       @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  balance            InventoryBalance      @relation(fields: [inventoryBalanceId], references: [id], onDelete: Restrict)
+  location           InventoryLocation     @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  catalogItem        CatalogItem           @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  catalogVariant     CatalogItemVariant?   @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+
+  @@unique([merchantProfileId, idempotencyKeyHash])
+  @@index([merchantProfileId, createdAt, id])
+  @@index([inventoryBalanceId, createdAt, id])
+  @@map("inventory_movements")
 }
 
 model CatalogCategory {

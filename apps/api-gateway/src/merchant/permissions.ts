@@ -13,4 +13,6 @@ export const MERCHANT_PERMISSIONS = {
   catalogRead: "merchant.catalog.read",
   catalogCreate: "merchant.catalog.create",
   catalogUpdate: "merchant.catalog.update",
+  inventoryRead: "merchant.inventory.read",
+  inventoryManage: "merchant.inventory.manage",
 } as const;
