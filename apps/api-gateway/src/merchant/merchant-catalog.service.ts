@@ -10,8 +10,10 @@ import type {
   ArchiveCatalogCategoryDto,
   CreateCatalogCategoryDto,
   CreateCatalogItemDto,
+  CreateCatalogOptionDto,
   CreateCatalogVariantDto,
   UpdateCatalogItemDto,
+  UpdateCatalogOptionDto,
   UpdateCatalogVariantDto,
 } from "./dto/catalog.dto.js";
 
@@ -393,6 +395,155 @@ export class MerchantCatalogService {
         throw new ConflictException("SKU or barcode already exists in this merchant catalog");
       throw error;
     }
+  }
+
+  async listOptions(itemId: string, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    await this.requireCatalogItem(itemId, merchant.id);
+    const options = await this.prisma.catalogItemOption.findMany({
+      where: { merchantProfileId: merchant.id, catalogItemId: itemId },
+      orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
+      take: 100,
+    });
+    return options.map((option) => this.serializeOption(option));
+  }
+
+  async createOption(itemId: string, input: CreateCatalogOptionDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const item = await this.requireCatalogItem(itemId, merchant.id);
+    if (item.status === "ARCHIVED")
+      throw new BadRequestException("Archived catalog items cannot receive options");
+    this.validateOptionValues(input.inputType, input.values, input.defaultValue);
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const option = await database.catalogItemOption.create({
+          data: {
+            publicReference: `cato_${randomUUID().replaceAll("-", "")}`,
+            merchantProfileId: merchant.id,
+            catalogItemId: itemId,
+            kind: input.kind,
+            inputType: input.inputType,
+            key: input.key,
+            label: input.label.trim(),
+            helpText: input.helpText?.trim() ?? null,
+            required: input.required,
+            ...(input.values === undefined ? {} : { values: input.values }),
+            defaultValue: input.defaultValue ?? null,
+            displayOrder: input.displayOrder,
+            additionalPriceAmount: BigInt(input.additionalPriceAmount),
+            additionalDurationMinutes: input.additionalDurationMinutes,
+          },
+        });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.catalog.option.create",
+            newValue: {
+              optionReference: option.publicReference,
+              catalogItemReference: item.publicReference,
+              kind: option.kind,
+              inputType: option.inputType,
+              key: option.key,
+              status: option.status,
+              version: option.version,
+            },
+          },
+        });
+        return this.serializeOption(option);
+      });
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2002"))
+        throw new ConflictException("Option key already exists for this catalog item");
+      throw error;
+    }
+  }
+
+  async updateOption(optionId: string, input: UpdateCatalogOptionDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const { expectedVersion, ...changes } = input;
+    if (Object.keys(changes).length === 0)
+      throw new BadRequestException("At least one option field must be changed");
+    return this.prisma.$transaction(async (database) => {
+      const current = await database.catalogItemOption.findFirst({
+        where: { id: optionId, merchantProfileId: merchant.id },
+      });
+      if (current === null) throw new NotFoundException("Catalog option not found");
+      if (current.version !== expectedVersion)
+        throw new ConflictException("Catalog option was modified by another request");
+      if (current.status === "ARCHIVED")
+        throw new BadRequestException("Archived catalog options cannot be changed");
+      if (input.status !== undefined && !this.canTransition(current.status, input.status))
+        throw new BadRequestException(
+          `Catalog option status cannot change from ${current.status} to ${input.status}`,
+        );
+      if (input.values !== undefined)
+        this.validateOptionValues(
+          current.inputType,
+          input.values,
+          current.defaultValue ?? undefined,
+        );
+      const changed = await database.catalogItemOption.updateMany({
+        where: { id: optionId, merchantProfileId: merchant.id, version: expectedVersion },
+        data: {
+          ...(input.label === undefined ? {} : { label: input.label.trim() }),
+          ...(input.required === undefined ? {} : { required: input.required }),
+          ...(input.values === undefined ? {} : { values: input.values }),
+          ...(input.displayOrder === undefined ? {} : { displayOrder: input.displayOrder }),
+          ...(input.additionalPriceAmount === undefined
+            ? {}
+            : { additionalPriceAmount: BigInt(input.additionalPriceAmount) }),
+          ...(input.additionalDurationMinutes === undefined
+            ? {}
+            : { additionalDurationMinutes: input.additionalDurationMinutes }),
+          ...(input.status === undefined ? {} : { status: input.status }),
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Catalog option was modified by another request");
+      const updated = await database.catalogItemOption.findUniqueOrThrow({
+        where: { id: optionId },
+      });
+      await database.merchantAudit.create({
+        data: {
+          merchantProfileId: merchant.id,
+          actorUserId: userId,
+          action: "merchant.catalog.option.update",
+          previousValue: {
+            optionReference: current.publicReference,
+            status: current.status,
+            version: current.version,
+          },
+          newValue: {
+            optionReference: updated.publicReference,
+            status: updated.status,
+            version: updated.version,
+          },
+        },
+      });
+      return this.serializeOption(updated);
+    });
+  }
+
+  private validateOptionValues(inputType: string, values?: string[], defaultValue?: string) {
+    const selectable = inputType === "SINGLE_SELECT" || inputType === "MULTI_SELECT";
+    if (selectable) {
+      if (
+        values === undefined ||
+        values.length === 0 ||
+        values.some((value) => value.trim().length === 0 || value.length > 200) ||
+        new Set(values).size !== values.length
+      )
+        throw new BadRequestException("Select options require 1 to 50 unique bounded values");
+      if (defaultValue !== undefined && !values.includes(defaultValue))
+        throw new BadRequestException("Default value must belong to the allowed values");
+    } else if (values !== undefined && values.length > 0)
+      throw new BadRequestException("Only select options may define allowed values");
+  }
+
+  private serializeOption<T extends { additionalPriceAmount: bigint }>(option: T) {
+    return { ...option, additionalPriceAmount: option.additionalPriceAmount.toString() };
   }
 
   private async requireCatalogItem(itemId: string, merchantProfileId: string) {

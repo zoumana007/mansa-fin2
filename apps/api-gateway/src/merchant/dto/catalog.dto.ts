@@ -1,5 +1,8 @@
 import { ApiProperty } from "@nestjs/swagger";
 import {
+  ArrayMaxSize,
+  IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsObject,
@@ -8,6 +11,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   Min,
 } from "class-validator";
 
@@ -27,6 +31,60 @@ export class CreateCatalogItemDto {
   @ApiProperty() @Matches(/^[A-Z]{3}$/) currencyCode!: string;
   @ApiProperty() @IsString() @Length(1, 50) unit!: string;
   @ApiProperty({ required: false }) @IsOptional() @IsUUID() categoryId?: string;
+}
+
+export class CreateCatalogOptionDto {
+  @ApiProperty({ enum: ["OPTION", "SUPPLEMENT"] }) @IsIn(["OPTION", "SUPPLEMENT"]) kind!:
+    "OPTION" | "SUPPLEMENT";
+  @ApiProperty({ enum: ["BOOLEAN", "SINGLE_SELECT", "MULTI_SELECT", "TEXT", "NUMBER"] })
+  @IsIn(["BOOLEAN", "SINGLE_SELECT", "MULTI_SELECT", "TEXT", "NUMBER"])
+  inputType!: "BOOLEAN" | "SINGLE_SELECT" | "MULTI_SELECT" | "TEXT" | "NUMBER";
+  @ApiProperty() @Matches(/^[a-z][a-z0-9_]{1,79}$/) key!: string;
+  @ApiProperty() @IsString() @Length(2, 160) label!: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(1, 500) helpText?: string;
+  @ApiProperty() @IsBoolean() required!: boolean;
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  values?: string[];
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(1, 200) defaultValue?: string;
+  @ApiProperty({ default: 0 }) @IsInt() @Min(0) @Max(10000) displayOrder!: number;
+  @ApiProperty({ pattern: "^[0-9]+$" }) @Matches(/^[0-9]+$/) additionalPriceAmount!: string;
+  @ApiProperty({ default: 0 }) @IsInt() @Min(0) @Max(525600) additionalDurationMinutes!: number;
+}
+
+export class UpdateCatalogOptionDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(2, 160) label?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsBoolean() required?: boolean;
+  @ApiProperty({ required: false, type: [String] })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  values?: string[];
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(10000)
+  displayOrder?: number;
+  @ApiProperty({ required: false, pattern: "^[0-9]+$" })
+  @IsOptional()
+  @Matches(/^[0-9]+$/)
+  additionalPriceAmount?: string;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(525600)
+  additionalDurationMinutes?: number;
+  @ApiProperty({ required: false, enum: ["DRAFT", "ACTIVE", "ARCHIVED"] })
+  @IsOptional()
+  @IsIn(["DRAFT", "ACTIVE", "ARCHIVED"])
+  status?: "DRAFT" | "ACTIVE" | "ARCHIVED";
 }
 
 export class UpdateCatalogItemDto {

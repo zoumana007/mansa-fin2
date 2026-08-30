@@ -92,3 +92,24 @@ void test("catalog variants own commercial attributes without owning stock", asy
   assert.match(source, /merchant\.catalog\.variant\.update/);
   assert.match(source, /version: \{ increment: 1 \}/);
 });
+
+void test("catalog options are generic, bounded and stock independent", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../../database/prisma/migrations/20260831010000_add_catalog_item_options/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /CatalogOptionInputType/);
+  assert.match(migration, /additional_price_amount/);
+  assert.match(migration, /additional_duration_minutes/);
+  assert.doesNotMatch(migration, /stock|inventory|quantity/);
+  const source = await readFile(
+    new URL("../src/merchant/merchant-catalog.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /merchant\.catalog\.option\.create/);
+  assert.match(source, /Select options require 1 to 50 unique bounded values/);
+  assert.match(source, /merchantProfileId: merchant\.id/);
+});

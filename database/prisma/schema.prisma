@@ -194,6 +194,19 @@ enum CatalogItemStatus {
   ARCHIVED
 }
 
+enum CatalogOptionKind {
+  OPTION
+  SUPPLEMENT
+}
+
+enum CatalogOptionInputType {
+  BOOLEAN
+  SINGLE_SELECT
+  MULTI_SELECT
+  TEXT
+  NUMBER
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1215,6 +1228,7 @@ model MerchantProfile {
   catalogItems       CatalogItem[]
   catalogCategories  CatalogCategory[]
   catalogVariants    CatalogItemVariant[]
+  catalogOptions     CatalogItemOption[]
   organization       Organization?
 
   @@index([status, kybStatus, countryCode, environment])
@@ -1241,6 +1255,7 @@ model CatalogItem {
   merchantProfile   MerchantProfile      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
   category          CatalogCategory?     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   variants          CatalogItemVariant[]
+  options           CatalogItemOption[]
 
   @@unique([merchantProfileId, sku])
   @@unique([merchantProfileId, barcode])
@@ -1248,6 +1263,34 @@ model CatalogItem {
   @@index([merchantProfileId, type, status])
   @@index([merchantProfileId, categoryId, status])
   @@map("catalog_items")
+}
+
+model CatalogItemOption {
+  id                        String                 @id @default(uuid()) @db.Uuid
+  publicReference           String                 @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId         String                 @map("merchant_profile_id") @db.Uuid
+  catalogItemId             String                 @map("catalog_item_id") @db.Uuid
+  kind                      CatalogOptionKind
+  inputType                 CatalogOptionInputType @map("input_type")
+  key                       String                 @db.VarChar(80)
+  label                     String                 @db.VarChar(160)
+  helpText                  String?                @map("help_text") @db.VarChar(500)
+  required                  Boolean                @default(false)
+  values                    Json?
+  defaultValue              String?                @map("default_value") @db.VarChar(200)
+  displayOrder              Int                    @default(0) @map("display_order")
+  additionalPriceAmount     BigInt                 @default(0) @map("additional_price_amount") @db.BigInt
+  additionalDurationMinutes Int                    @default(0) @map("additional_duration_minutes")
+  status                    CatalogItemStatus      @default(DRAFT)
+  version                   Int                    @default(1)
+  createdAt                 DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile           MerchantProfile        @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  catalogItem               CatalogItem            @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+
+  @@unique([merchantProfileId, catalogItemId, key])
+  @@index([merchantProfileId, catalogItemId, status, displayOrder])
+  @@map("catalog_item_options")
 }
 
 model CatalogItemVariant {
