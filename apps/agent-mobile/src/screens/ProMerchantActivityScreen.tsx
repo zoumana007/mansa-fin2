@@ -10,8 +10,8 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
-import { filterMerchantReceipts } from "../api/merchant-activity-filter";
-import type { MerchantActivityPeriod } from "../api/merchant-activity-filter";
+import { filterMerchantReceipts, sortMerchantReceipts } from "../api/merchant-activity-filter";
+import type { MerchantActivityPeriod, MerchantActivitySort } from "../api/merchant-activity-filter";
 import { getMerchantPaymentReceipt, listMerchantPaymentReceipts } from "../api/merchant-activity";
 import type { MerchantPaymentReceipt } from "../api/merchant-activity";
 
@@ -19,6 +19,12 @@ const activityPeriods: { label: string; value: MerchantActivityPeriod }[] = [
   { label: "7 jours", value: "P7D" },
   { label: "30 jours", value: "P30D" },
   { label: "Tout", value: "ALL" },
+];
+const activitySorts: { label: string; value: MerchantActivitySort }[] = [
+  { label: "Plus récent", value: "NEWEST" },
+  { label: "Plus ancien", value: "OLDEST" },
+  { label: "Montant ↓", value: "AMOUNT_DESC" },
+  { label: "Montant ↑", value: "AMOUNT_ASC" },
 ];
 
 export function ProMerchantActivityScreen({ connectionState, session }: AgentRuntime) {
@@ -29,7 +35,11 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
   const [detailLoading, setDetailLoading] = useState(false);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<MerchantActivityPeriod>("P30D");
-  const filteredReceipts = filterMerchantReceipts(receipts, search, period);
+  const [sort, setSort] = useState<MerchantActivitySort>("NEWEST");
+  const filteredReceipts = sortMerchantReceipts(
+    filterMerchantReceipts(receipts, search, period),
+    sort,
+  );
 
   const load = useCallback(async () => {
     if (connectionState !== "online" || session.merchant === undefined) return;
@@ -140,6 +150,24 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
           </Pressable>
         ))}
       </View>
+      <Text style={styles.filterLabel}>Trier par</Text>
+      <View style={styles.sorts}>
+        {activitySorts.map((item) => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: sort === item.value }}
+            key={item.value}
+            onPress={() => {
+              setSort(item.value);
+            }}
+            style={[styles.period, sort === item.value && styles.selectedPeriod]}
+          >
+            <Text style={[styles.periodText, sort === item.value && styles.selectedPeriodText]}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <ActionButton
         accessibilityHint="Recharge les encaissements confirmés depuis le serveur"
         disabled={loading}
@@ -228,6 +256,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
   },
   periods: { flexDirection: "row", gap: spacing.sm },
+  sorts: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  filterLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   period: {
     borderColor: colors.border,
     borderRadius: radius.md,

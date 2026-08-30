@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { filterMerchantReceipts } from "../src/api/merchant-activity-filter";
+import { filterMerchantReceipts, sortMerchantReceipts } from "../src/api/merchant-activity-filter";
 import type { MerchantPaymentReceipt } from "../src/api/merchant-activity";
 
 const now = new Date("2026-08-30T12:00:00.000Z");
@@ -34,6 +34,25 @@ void test("merchant activity search is trimmed and case-insensitive", () => {
   assert.deepEqual(
     filterMerchantReceipts(receipts, "5000", "ALL", now).map(({ id }) => id),
     ["old"],
+  );
+});
+
+void test("merchant activity sorting never mutates the authoritative receipt list", () => {
+  assert.deepEqual(
+    sortMerchantReceipts(receipts, "OLDEST").map(({ id }) => id),
+    ["old", "month", "recent"],
+  );
+  assert.deepEqual(
+    sortMerchantReceipts(receipts, "AMOUNT_DESC").map(({ id }) => id),
+    ["old", "month", "recent"],
+  );
+  assert.deepEqual(
+    sortMerchantReceipts(receipts, "AMOUNT_ASC").map(({ id }) => id),
+    ["recent", "month", "old"],
+  );
+  assert.deepEqual(
+    receipts.map(({ id }) => id),
+    ["recent", "month", "old"],
   );
 });
 
