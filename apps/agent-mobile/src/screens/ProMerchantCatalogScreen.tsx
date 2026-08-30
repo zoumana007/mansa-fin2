@@ -12,10 +12,16 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import type { AgentRuntime } from "../api/agent-session";
 import {
   createMerchantCatalogItem,
+  createMerchantCatalogCategory,
   listMerchantCatalog,
+  listMerchantCatalogCategories,
   updateMerchantCatalogItem,
 } from "../api/merchant-catalog";
-import type { CatalogItemType, MerchantCatalogItem } from "../api/merchant-catalog";
+import type {
+  CatalogItemType,
+  MerchantCatalogCategory,
+  MerchantCatalogItem,
+} from "../api/merchant-catalog";
 
 const types: { label: string; value: CatalogItemType }[] = [
   { label: "Produit", value: "PRODUCT" },
@@ -26,6 +32,9 @@ const types: { label: string; value: CatalogItemType }[] = [
 
 export function ProMerchantCatalogScreen({ connectionState, session }: AgentRuntime) {
   const [items, setItems] = useState<MerchantCatalogItem[]>([]);
+  const [categories, setCategories] = useState<MerchantCatalogCategory[]>([]);
+  const [categoryId, setCategoryId] = useState<string | undefined>();
+  const [categoryName, setCategoryName] = useState("");
   const [type, setType] = useState<CatalogItemType>("PRODUCT");
   const [name, setName] = useState("");
   const [priceAmount, setPriceAmount] = useState("");
@@ -44,7 +53,12 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
     setLoading(true);
     setError(null);
     try {
-      setItems(await listMerchantCatalog(session));
+      const [nextItems, nextCategories] = await Promise.all([
+        listMerchantCatalog(session),
+        listMerchantCatalogCategories(session),
+      ]);
+      setItems(nextItems);
+      setCategories(nextCategories);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Catalogue indisponible.");
     } finally {
@@ -69,6 +83,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
     setSku("");
     setDescription("");
     setBarcode("");
+    setCategoryId(undefined);
     setUnit("unité");
   };
 
@@ -91,6 +106,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
               ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
               ...(description.trim().length === 0 ? {} : { description: description.trim() }),
               ...(barcode.trim().length === 0 ? {} : { barcode: barcode.trim() }),
+              ...(categoryId === undefined ? {} : { categoryId }),
             })
           : await updateMerchantCatalogItem(session, editing.id, {
               expectedVersion: editing.version,
@@ -101,6 +117,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
               ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
               ...(description.trim().length === 0 ? {} : { description: description.trim() }),
               ...(barcode.trim().length === 0 ? {} : { barcode: barcode.trim() }),
+              ...(categoryId === undefined ? {} : { categoryId }),
             });
       setItems((current) =>
         editing === null
@@ -110,6 +127,25 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
       resetForm();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création impossible.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const addCategory = async () => {
+    if (categoryName.trim().length < 2) {
+      setError("Saisissez un nom de catégorie.");
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const created = await createMerchantCatalogCategory(session, categoryName.trim());
+      setCategories((current) => [...current, created]);
+      setCategoryId(created.id);
+      setCategoryName("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Création de catégorie impossible.");
     } finally {
       setCreating(false);
     }
@@ -159,6 +195,44 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
           </Pressable>
         ))}
       </View>
+      <Text style={styles.label}>Catégorie</Text>
+      <View style={styles.types}>
+        {categories
+          .filter((category) => category.status === "ACTIVE")
+          .map((category) => (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: categoryId === category.id }}
+              key={category.id}
+              onPress={() => {
+                setCategoryId(category.id);
+              }}
+              style={[styles.type, categoryId === category.id && styles.selectedType]}
+            >
+              <Text
+                style={[styles.typeText, categoryId === category.id && styles.selectedTypeText]}
+              >
+                {category.name}
+              </Text>
+            </Pressable>
+          ))}
+      </View>
+      <TextInput
+        accessibilityLabel="Nouvelle catégorie"
+        onChangeText={setCategoryName}
+        placeholder="Nouvelle catégorie"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={categoryName}
+      />
+      <ActionButton
+        accessibilityHint="Crée et sélectionne une catégorie du catalogue"
+        disabled={creating}
+        onPress={() => void addCategory()}
+        variant="secondary"
+      >
+        Ajouter la catégorie
+      </ActionButton>
       <TextInput
         accessibilityLabel="Description facultative"
         multiline
@@ -261,6 +335,13 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
               {item.sku === null ? "" : ` · SKU ${item.sku}`}
               {item.barcode === null ? "" : ` · Code-barres ${item.barcode}`}
             </Text>
+            {item.categoryId === null ? null : (
+              <Text style={styles.reference}>
+                Catégorie :{" "}
+                {categories.find((category) => category.id === item.categoryId)?.name ??
+                  "Indisponible"}
+              </Text>
+            )}
             {item.description === null ? null : (
               <Text style={styles.description}>{item.description}</Text>
             )}
@@ -277,6 +358,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
                     setSku(item.sku ?? "");
                     setDescription(item.description ?? "");
                     setBarcode(item.barcode ?? "");
+                    setCategoryId(item.categoryId ?? undefined);
                     setUnit(item.unit);
                   }}
                   variant="secondary"
@@ -314,6 +396,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
+  label: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   types: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   type: {
     borderColor: colors.border,

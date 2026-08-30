@@ -6,7 +6,12 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
-import type { CreateCatalogItemDto, UpdateCatalogItemDto } from "./dto/catalog.dto.js";
+import type {
+  ArchiveCatalogCategoryDto,
+  CreateCatalogCategoryDto,
+  CreateCatalogItemDto,
+  UpdateCatalogItemDto,
+} from "./dto/catalog.dto.js";
 
 @Injectable()
 export class MerchantCatalogService {
@@ -22,16 +27,135 @@ export class MerchantCatalogService {
     return items.map((item) => this.serialize(item));
   }
 
+  async listCategories(userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    return this.prisma.catalogCategory.findMany({
+      where: { merchantProfileId: merchant.id },
+      orderBy: [{ parentId: "asc" }, { name: "asc" }],
+      take: 200,
+    });
+  }
+
+  async createCategory(input: CreateCatalogCategoryDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const name = input.name.trim();
+    const key = name
+      .normalize("NFKD")
+      .replaceAll(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/g, "-")
+      .replaceAll(/^-|-$/g, "");
+    if (key.length < 2)
+      throw new BadRequestException("Category name must contain letters or numbers");
+    if (
+      input.parentId !== undefined &&
+      (await this.prisma.catalogCategory.findFirst({
+        where: { id: input.parentId, merchantProfileId: merchant.id, status: "ACTIVE" },
+      })) === null
+    )
+      throw new BadRequestException("Active parent category not found");
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const category = await database.catalogCategory.create({
+          data: {
+            publicReference: `catg_${randomUUID().replaceAll("-", "")}`,
+            merchantProfileId: merchant.id,
+            name,
+            key,
+            ...(input.parentId === undefined ? {} : { parentId: input.parentId }),
+          },
+        });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.catalog.category.create",
+            newValue: {
+              categoryReference: category.publicReference,
+              parentId: category.parentId,
+              name: category.name,
+              version: category.version,
+            },
+          },
+        });
+        return category;
+      });
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2002"))
+        throw new ConflictException("Category already exists in this merchant catalog");
+      throw error;
+    }
+  }
+
+  async archiveCategory(categoryId: string, input: ArchiveCatalogCategoryDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    return this.prisma.$transaction(async (database) => {
+      const current = await database.catalogCategory.findFirst({
+        where: { id: categoryId, merchantProfileId: merchant.id },
+      });
+      if (current === null) throw new NotFoundException("Catalog category not found");
+      if (current.status === "ARCHIVED")
+        throw new BadRequestException("Catalog category is already archived");
+      if (current.version !== input.expectedVersion)
+        throw new ConflictException("Catalog category was modified by another request");
+      const [items, children] = await Promise.all([
+        database.catalogItem.count({
+          where: { merchantProfileId: merchant.id, categoryId, status: { not: "ARCHIVED" } },
+        }),
+        database.catalogCategory.count({
+          where: { merchantProfileId: merchant.id, parentId: categoryId, status: "ACTIVE" },
+        }),
+      ]);
+      if (items > 0 || children > 0)
+        throw new BadRequestException("Move or archive active items and child categories first");
+      const changed = await database.catalogCategory.updateMany({
+        where: { id: categoryId, merchantProfileId: merchant.id, version: input.expectedVersion },
+        data: { status: "ARCHIVED", version: { increment: 1 } },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Catalog category was modified by another request");
+      const updated = await database.catalogCategory.findUniqueOrThrow({
+        where: { id: categoryId },
+      });
+      await database.merchantAudit.create({
+        data: {
+          merchantProfileId: merchant.id,
+          actorUserId: userId,
+          action: "merchant.catalog.category.archive",
+          previousValue: {
+            categoryReference: current.publicReference,
+            status: current.status,
+            version: current.version,
+          },
+          newValue: {
+            categoryReference: updated.publicReference,
+            status: updated.status,
+            version: updated.version,
+          },
+        },
+      });
+      return updated;
+    });
+  }
+
   async create(input: CreateCatalogItemDto, userId: string) {
     const merchant = await this.requireMerchant(userId);
     if (input.currencyCode !== merchant.currencyCode)
       throw new BadRequestException("Catalog currency must match the merchant currency");
+    if (
+      input.categoryId !== undefined &&
+      (await this.prisma.catalogCategory.findFirst({
+        where: { id: input.categoryId, merchantProfileId: merchant.id, status: "ACTIVE" },
+      })) === null
+    )
+      throw new BadRequestException("Active catalog category not found");
     try {
       return await this.prisma.$transaction(async (database) => {
         const item = await database.catalogItem.create({
           data: {
             publicReference: `cat_${randomUUID().replaceAll("-", "")}`,
             merchantProfileId: merchant.id,
+            ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
             type: input.type,
             name: input.name.trim(),
             description: input.description?.trim() ?? null,
@@ -71,6 +195,13 @@ export class MerchantCatalogService {
     const { expectedVersion, ...changes } = input;
     if (Object.keys(changes).length === 0)
       throw new BadRequestException("At least one catalog field must be changed");
+    if (
+      input.categoryId !== undefined &&
+      (await this.prisma.catalogCategory.findFirst({
+        where: { id: input.categoryId, merchantProfileId: merchant.id, status: "ACTIVE" },
+      })) === null
+    )
+      throw new BadRequestException("Active catalog category not found");
 
     try {
       return await this.prisma.$transaction(async (database) => {
@@ -98,6 +229,7 @@ export class MerchantCatalogService {
             ...(input.priceAmount === undefined ? {} : { priceAmount: BigInt(input.priceAmount) }),
             ...(input.unit === undefined ? {} : { unit: input.unit.trim() }),
             ...(input.status === undefined ? {} : { status: input.status }),
+            ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
             version: { increment: 1 },
           },
         });
@@ -150,6 +282,7 @@ export class MerchantCatalogService {
   private serialize(item: {
     id: string;
     publicReference: string;
+    categoryId: string | null;
     type: string;
     status: string;
     name: string;

@@ -5,6 +5,7 @@ export type CatalogItemType = "PRODUCT" | "SERVICE" | "PACKAGE" | "FEE" | "OTHER
 export interface MerchantCatalogItem {
   id: string;
   publicReference: string;
+  categoryId: string | null;
   type: CatalogItemType;
   status: "DRAFT" | "ACTIVE" | "ARCHIVED";
   name: string;
@@ -28,6 +29,7 @@ export interface CreateMerchantCatalogItem {
   sku?: string;
   description?: string;
   barcode?: string;
+  categoryId?: string;
 }
 
 export interface UpdateMerchantCatalogItem {
@@ -39,6 +41,7 @@ export interface UpdateMerchantCatalogItem {
   sku?: string;
   description?: string;
   barcode?: string;
+  categoryId?: string;
   status?: MerchantCatalogItem["status"];
 }
 
@@ -58,9 +61,10 @@ async function request<T>(
   init: RequestInit,
   fetcher: Fetcher,
   itemId?: string,
+  resource = "products",
 ): Promise<T> {
   const response = await fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/catalog/products${itemId === undefined ? "" : `/${itemId}`}`,
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/catalog/${resource}${itemId === undefined ? "" : `/${itemId}`}`,
     {
       ...init,
       headers: {
@@ -78,6 +82,43 @@ async function request<T>(
     throw new MerchantCatalogApiError(message, response.status);
   }
   return payload as T;
+}
+
+export interface MerchantCatalogCategory {
+  id: string;
+  publicReference: string;
+  parentId: string | null;
+  name: string;
+  status: "ACTIVE" | "ARCHIVED";
+  version: number;
+}
+
+export function listMerchantCatalogCategories(session: AgentSession, fetcher: Fetcher = fetch) {
+  return request<MerchantCatalogCategory[]>(
+    session,
+    { method: "GET" },
+    fetcher,
+    undefined,
+    "categories",
+  );
+}
+
+export function createMerchantCatalogCategory(
+  session: AgentSession,
+  name: string,
+  parentId?: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogCategory>(
+    session,
+    {
+      method: "POST",
+      body: JSON.stringify({ name, ...(parentId === undefined ? {} : { parentId }) }),
+    },
+    fetcher,
+    undefined,
+    "categories",
+  );
 }
 
 export function listMerchantCatalog(session: AgentSession, fetcher: Fetcher = fetch) {

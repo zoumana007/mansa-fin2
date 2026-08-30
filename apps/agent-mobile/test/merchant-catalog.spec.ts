@@ -3,7 +3,9 @@ import test from "node:test";
 import type { AgentSession } from "../src/api/agent-session";
 import {
   createMerchantCatalogItem,
+  createMerchantCatalogCategory,
   listMerchantCatalog,
+  listMerchantCatalogCategories,
   updateMerchantCatalogItem,
 } from "../src/api/merchant-catalog";
 
@@ -17,6 +19,20 @@ void test("MANSA Pro lists the authenticated merchant catalog", async () => {
   });
   assert.deepEqual(result, []);
   assert.equal(request, "https://api.mansa.test/v1/merchant/catalog/products");
+});
+
+void test("MANSA Pro manages categories without client-owned merchant identity", async () => {
+  let body = "";
+  const listed = await listMerchantCatalogCategories(session, () =>
+    Promise.resolve(Response.json([])),
+  );
+  assert.deepEqual(listed, []);
+  await createMerchantCatalogCategory(session, "Boissons", undefined, (_input, init) => {
+    if (typeof init?.body === "string") body = init.body;
+    return Promise.resolve(Response.json({ id: "category" }));
+  });
+  assert.match(body, /"name":"Boissons"/);
+  assert.doesNotMatch(body, /merchantProfileId|ownerUserId/);
 });
 
 void test("MANSA Pro updates only the selected item with optimistic concurrency", async () => {

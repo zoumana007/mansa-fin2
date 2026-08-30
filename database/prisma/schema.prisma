@@ -1213,6 +1213,7 @@ model MerchantProfile {
   qrCodes            MerchantQrCode[]
   paymentReceipts    PaymentReceipt[]
   catalogItems       CatalogItem[]
+  catalogCategories  CatalogCategory[]
   organization       Organization?
 
   @@index([status, kybStatus, countryCode, environment])
@@ -1223,6 +1224,7 @@ model CatalogItem {
   id                String            @id @default(uuid()) @db.Uuid
   publicReference   String            @unique @map("public_reference") @db.VarChar(50)
   merchantProfileId String            @map("merchant_profile_id") @db.Uuid
+  categoryId        String?           @map("category_id") @db.Uuid
   type              CatalogItemType
   status            CatalogItemStatus @default(DRAFT)
   name              String            @db.VarChar(200)
@@ -1236,12 +1238,35 @@ model CatalogItem {
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   merchantProfile   MerchantProfile   @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  category          CatalogCategory?  @relation(fields: [categoryId], references: [id], onDelete: Restrict)
 
   @@unique([merchantProfileId, sku])
   @@unique([merchantProfileId, barcode])
   @@index([merchantProfileId, status, updatedAt])
   @@index([merchantProfileId, type, status])
+  @@index([merchantProfileId, categoryId, status])
   @@map("catalog_items")
+}
+
+model CatalogCategory {
+  id                String            @id @default(uuid()) @db.Uuid
+  publicReference   String            @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String            @map("merchant_profile_id") @db.Uuid
+  parentId          String?           @map("parent_id") @db.Uuid
+  name              String            @db.VarChar(120)
+  key               String            @db.VarChar(120)
+  status            CatalogItemStatus @default(ACTIVE)
+  version           Int               @default(1)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile   @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  parent            CatalogCategory?  @relation("CatalogCategoryTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children          CatalogCategory[] @relation("CatalogCategoryTree")
+  items             CatalogItem[]
+
+  @@unique([merchantProfileId, key])
+  @@index([merchantProfileId, parentId, status, name])
+  @@map("catalog_categories")
 }
 
 /// Tenant opérationnel de MANSA Pay. Il reste distinct du profil marchand afin

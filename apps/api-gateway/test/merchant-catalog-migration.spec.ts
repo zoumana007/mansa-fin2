@@ -49,3 +49,24 @@ void test("catalog updates are owner scoped, versioned and auditable", async () 
   assert.match(source, /if \(current === "ACTIVE"\) return next === "ARCHIVED"/);
   assert.match(source, /return false/);
 });
+
+void test("catalog categories are hierarchical, tenant scoped and logically archived", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../../database/prisma/migrations/20260830070000_add_catalog_categories/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /CREATE TABLE "catalog_categories"/);
+  assert.match(migration, /"parent_id" UUID/);
+  assert.match(migration, /FOREIGN KEY \("parent_id"\)/);
+  assert.match(migration, /ADD COLUMN "category_id" UUID/);
+  const source = await readFile(
+    new URL("../src/merchant/merchant-catalog.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /merchantProfileId: merchant\.id, status: "ACTIVE"/);
+  assert.match(source, /merchant\.catalog\.category\.archive/);
+  assert.match(source, /version: \{ increment: 1 \}/);
+});

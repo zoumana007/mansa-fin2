@@ -1,7 +1,12 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { CreateCatalogItemDto, UpdateCatalogItemDto } from "./dto/catalog.dto.js";
+import {
+  ArchiveCatalogCategoryDto,
+  CreateCatalogCategoryDto,
+  CreateCatalogItemDto,
+  UpdateCatalogItemDto,
+} from "./dto/catalog.dto.js";
 import { MerchantCatalogService } from "./merchant-catalog.service.js";
 import { MERCHANT_PERMISSIONS } from "./permissions.js";
 
@@ -13,6 +18,28 @@ export class MerchantCatalogController {
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogRead)
   list(@Req() request: AuthenticatedRequest) {
     return this.catalog.list(request.authentication.userId);
+  }
+
+  @Get("categories")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogRead)
+  listCategories(@Req() request: AuthenticatedRequest) {
+    return this.catalog.listCategories(request.authentication.userId);
+  }
+
+  @Post("categories")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogCreate)
+  createCategory(@Body() input: CreateCatalogCategoryDto, @Req() request: AuthenticatedRequest) {
+    return this.catalog.createCategory(input, request.authentication.userId);
+  }
+
+  @Patch("categories/:categoryId/archive")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogUpdate)
+  archiveCategory(
+    @Param("categoryId", new ParseUUIDPipe()) categoryId: string,
+    @Body() input: ArchiveCatalogCategoryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.catalog.archiveCategory(categoryId, input, request.authentication.userId);
   }
 
   @Post("products")
