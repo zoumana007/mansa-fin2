@@ -34,6 +34,7 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
   const [error, setError] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<MerchantPaymentReceipt | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState<MerchantActivityPeriod>("P30D");
   const [sort, setSort] = useState<MerchantActivitySort>("NEWEST");
@@ -42,18 +43,30 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
     sort,
   );
 
-  const load = useCallback(async () => {
-    if (connectionState !== "online" || session.merchant === undefined) return;
-    setLoading(true);
-    setError(null);
-    try {
-      setReceipts(await listMerchantPaymentReceipts(session, period));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Activité du commerce indisponible.");
-    } finally {
-      setLoading(false);
-    }
-  }, [connectionState, period, session]);
+  const load = useCallback(
+    async (cursor?: string) => {
+      if (connectionState !== "online" || session.merchant === undefined) return;
+      setLoading(true);
+      setError(null);
+      try {
+        const page = await listMerchantPaymentReceipts(session, period, cursor);
+        setReceipts((current) =>
+          cursor === undefined
+            ? page.items
+            : [
+                ...current,
+                ...page.items.filter((item) => !current.some(({ id }) => id === item.id)),
+              ],
+        );
+        setNextCursor(page.nextCursor);
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Activité du commerce indisponible.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [connectionState, period, session],
+  );
 
   useEffect(() => {
     void load();
@@ -226,6 +239,16 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
             <Text style={styles.reference}>{new Date(receipt.issuedAt).toLocaleString()}</Text>
           </Pressable>
         ))
+      )}
+      {nextCursor === null ? null : (
+        <ActionButton
+          accessibilityHint="Charge la page suivante des transactions du commerce"
+          disabled={loading}
+          onPress={() => void load(nextCursor)}
+          variant="secondary"
+        >
+          {loading ? "Chargement…" : "Charger la suite"}
+        </ActionButton>
       )}
     </ScrollView>
   );

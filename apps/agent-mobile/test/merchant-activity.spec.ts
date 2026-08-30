@@ -26,15 +26,29 @@ void test("MANSA Pro keeps only receipts owned by the active merchant space", as
     requestedUrl =
       typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     authorization = new Headers(init?.headers).get("authorization");
-    return Promise.resolve(Response.json([receipt("receipt-one", "mrc_boutique")]));
+    return Promise.resolve(
+      Response.json({
+        items: [receipt("receipt-one", "mrc_boutique")],
+        nextCursor: "018f4d6a-1234-7000-8000-123456789abc",
+      }),
+    );
   };
-  const receipts = await listMerchantPaymentReceipts(session, "P7D", fetcher);
+  const page = await listMerchantPaymentReceipts(
+    session,
+    "P7D",
+    "018f4d6a-0000-7000-8000-123456789abc",
+    fetcher,
+  );
   assert.equal(authorization, "Bearer access-token");
-  assert.equal(requestedUrl, "https://api.mansa.test/v1/merchants/me/receipts?period=P7D");
+  assert.equal(
+    requestedUrl,
+    "https://api.mansa.test/v1/merchants/me/receipts?period=P7D&cursor=018f4d6a-0000-7000-8000-123456789abc",
+  );
   assert.deepEqual(
-    receipts.map(({ id }) => id),
+    page.items.map(({ id }) => id),
     ["receipt-one"],
   );
+  assert.equal(page.nextCursor, "018f4d6a-1234-7000-8000-123456789abc");
 });
 
 void test("MANSA Pro loads the server-calculated confirmed QR summary", async () => {

@@ -32,6 +32,11 @@ export interface MerchantQrSummary {
 
 export type MerchantQrSummaryPeriod = "P7D" | "P30D" | "ALL";
 
+export interface MerchantReceiptPage {
+  items: MerchantPaymentReceipt[];
+  nextCursor: string | null;
+}
+
 type Fetcher = typeof fetch;
 
 export class MerchantActivityApiError extends Error {
@@ -46,11 +51,13 @@ export class MerchantActivityApiError extends Error {
 export async function listMerchantPaymentReceipts(
   session: AgentSession,
   period: MerchantQrSummaryPeriod = "P30D",
+  cursor?: string,
   fetcher: Fetcher = fetch,
-): Promise<MerchantPaymentReceipt[]> {
-  if (session.merchant === undefined) return [];
+): Promise<MerchantReceiptPage> {
+  if (session.merchant === undefined) return { items: [], nextCursor: null };
+  const cursorQuery = cursor === undefined ? "" : `&cursor=${encodeURIComponent(cursor)}`;
   const response = await fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchants/me/receipts?period=${period}`,
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchants/me/receipts?period=${period}${cursorQuery}`,
     { headers: { authorization: `Bearer ${session.accessToken}` } },
   );
   const payload: unknown = await response.json();
@@ -61,9 +68,15 @@ export async function listMerchantPaymentReceipts(
         : "L’activité du commerce est indisponible.";
     throw new MerchantActivityApiError(message, response.status);
   }
-  if (!Array.isArray(payload))
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("items" in payload) ||
+    !Array.isArray(payload.items) ||
+    !("nextCursor" in payload)
+  )
     throw new MerchantActivityApiError("Réponse d’activité invalide.", 502);
-  return payload as MerchantPaymentReceipt[];
+  return payload as MerchantReceiptPage;
 }
 
 export async function getMerchantPaymentReceipt(

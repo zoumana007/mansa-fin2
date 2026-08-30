@@ -15,6 +15,7 @@ import {
   CancelMerchantQrDto,
   CreateDynamicMerchantQrDto,
   CreateMerchantProfileDto,
+  MerchantReceiptQueryDto,
   MerchantQrSummaryQueryDto,
   ResolveMerchantQrDto,
   ReviewMerchantKybDto,
@@ -57,11 +58,12 @@ export class MerchantController {
   }
   @Get("me/receipts")
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrRead)
-  listSelfReceipts(
-    @Query() query: MerchantQrSummaryQueryDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
-    return this.merchants.listSelfReceipts(request.authentication.userId, query.period);
+  listSelfReceipts(@Query() query: MerchantReceiptQueryDto, @Req() request: AuthenticatedRequest) {
+    return this.merchants.listSelfReceipts(
+      request.authentication.userId,
+      query.period,
+      query.cursor,
+    );
   }
   @Patch("me/qr/:qrId/cancel")
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrCancel)

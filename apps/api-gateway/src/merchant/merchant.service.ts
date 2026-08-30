@@ -248,23 +248,36 @@ export class MerchantService {
     };
   }
 
-  listSelfReceipts(userId: string, period: MerchantQrSummaryPeriod) {
+  async listSelfReceipts(userId: string, period: MerchantQrSummaryPeriod, cursor?: string) {
     const windowStartedAt = merchantQrSummaryWindowStart(period);
-    return this.prisma.paymentReceipt
-      .findMany({
-        where: {
-          merchantProfile: { ownerUserId: userId },
-          ...(windowStartedAt === null ? {} : { issuedAt: { gte: windowStartedAt } }),
-        },
-        include: {
-          payment: { select: { publicReference: true, type: true, status: true } },
-          merchantProfile: { select: { publicReference: true, tradeName: true } },
-          payer: { select: { profile: { select: { firstName: true, lastName: true } } } },
-        },
-        orderBy: { issuedAt: "desc" },
-        take: 100,
-      })
-      .then((receipts) => receipts.map((receipt) => serializePaymentReceipt(receipt)));
+    const receiptScope = {
+      merchantProfile: { ownerUserId: userId },
+      ...(windowStartedAt === null ? {} : { issuedAt: { gte: windowStartedAt } }),
+    } as const;
+    if (cursor !== undefined) {
+      const ownedCursor = await this.prisma.paymentReceipt.findFirst({
+        where: { id: cursor, ...receiptScope },
+        select: { id: true },
+      });
+      if (ownedCursor === null) throw new NotFoundException("Merchant receipt cursor not found");
+    }
+    const pageSize = 50;
+    const receipts = await this.prisma.paymentReceipt.findMany({
+      where: receiptScope,
+      include: {
+        payment: { select: { publicReference: true, type: true, status: true } },
+        merchantProfile: { select: { publicReference: true, tradeName: true } },
+        payer: { select: { profile: { select: { firstName: true, lastName: true } } } },
+      },
+      orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
+      take: pageSize + 1,
+      ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
+    });
+    const items = receipts.slice(0, pageSize);
+    return {
+      items: items.map((receipt) => serializePaymentReceipt(receipt)),
+      nextCursor: receipts.length > pageSize ? (items.at(-1)?.id ?? null) : null,
+    };
   }
 
   async cancelSelfQr(qrId: string, reason: string, userId: string) {

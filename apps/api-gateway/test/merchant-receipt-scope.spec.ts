@@ -13,6 +13,10 @@ void test("merchant receipt activity is owner-scoped and bounded", async () => {
   );
   assert.match(method, /merchantProfile: \{ ownerUserId: userId \}/);
   assert.match(method, /issuedAt: \{ gte: windowStartedAt \}/);
-  assert.match(method, /take: 100/);
+  assert.match(method, /where: \{ id: cursor, \.\.\.receiptScope \}/);
+  assert.match(method, /Merchant receipt cursor not found/);
+  assert.match(method, /orderBy: \[\{ issuedAt: "desc" \}, \{ id: "desc" \}\]/);
+  assert.match(method, /take: pageSize \+ 1/);
+  assert.match(method, /cursor: \{ id: cursor \}, skip: 1/);
   assert.match(method, /serializePaymentReceipt/);
 });
