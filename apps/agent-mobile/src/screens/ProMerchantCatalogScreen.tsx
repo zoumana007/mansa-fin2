@@ -22,6 +22,7 @@ import type {
   MerchantCatalogCategory,
   MerchantCatalogItem,
 } from "../api/merchant-catalog";
+import { MerchantVariantManager } from "../components/MerchantVariantManager";
 
 const types: { label: string; value: CatalogItemType }[] = [
   { label: "Produit", value: "PRODUCT" },
@@ -43,6 +44,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   const [barcode, setBarcode] = useState("");
   const [unit, setUnit] = useState("unité");
   const [editing, setEditing] = useState<MerchantCatalogItem | null>(null);
+  const [variantItem, setVariantItem] = useState<MerchantCatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -303,6 +305,15 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
         </ActionButton>
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
+      {variantItem === null ? null : (
+        <MerchantVariantManager
+          item={variantItem}
+          onClose={() => {
+            setVariantItem(null);
+          }}
+          session={session}
+        />
+      )}
       <Text accessibilityRole="header" style={styles.heading}>
         Éléments récents
       </Text>
@@ -347,6 +358,16 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
             )}
             {item.status === "ARCHIVED" ? null : (
               <View style={styles.actions}>
+                <ActionButton
+                  accessibilityHint={`Ouvre les variantes de ${item.name}`}
+                  disabled={creating}
+                  onPress={() => {
+                    setVariantItem(item);
+                  }}
+                  variant="secondary"
+                >
+                  Gérer les variantes
+                </ActionButton>
                 <ActionButton
                   accessibilityHint={`Charge ${item.name} dans le formulaire de modification`}
                   disabled={creating}

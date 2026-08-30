@@ -3,10 +3,12 @@ import test from "node:test";
 import type { AgentSession } from "../src/api/agent-session";
 import {
   createMerchantCatalogItem,
+  createMerchantCatalogVariant,
   createMerchantCatalogCategory,
   listMerchantCatalog,
   listMerchantCatalogCategories,
   updateMerchantCatalogItem,
+  updateMerchantCatalogVariant,
 } from "../src/api/merchant-catalog";
 
 const session = { apiBaseUrl: "https://api.mansa.test", accessToken: "token" } as AgentSession;
@@ -19,6 +21,40 @@ void test("MANSA Pro lists the authenticated merchant catalog", async () => {
   });
   assert.deepEqual(result, []);
   assert.equal(request, "https://api.mansa.test/v1/merchant/catalog/products");
+});
+
+void test("MANSA Pro creates and versions variants without merchant identity or stock", async () => {
+  let createUrl: RequestInfo | URL = "";
+  let createBody = "";
+  await createMerchantCatalogVariant(
+    session,
+    "11111111-1111-4111-8111-111111111111",
+    {
+      name: "Bleu M",
+      attributes: { couleur: "Bleu", taille: "M" },
+      priceAmount: "1200",
+      currencyCode: "XOF",
+    },
+    (input, init) => {
+      createUrl = input;
+      if (typeof init?.body === "string") createBody = init.body;
+      return Promise.resolve(Response.json({ id: "variant" }));
+    },
+  );
+  assert.match(createUrl, /products\/11111111-1111-4111-8111-111111111111\/variants$/);
+  assert.match(createBody, /"attributes":\{"couleur":"Bleu","taille":"M"\}/);
+  assert.doesNotMatch(createBody, /merchantProfileId|ownerUserId|stock|quantity/);
+  let updateBody = "";
+  await updateMerchantCatalogVariant(
+    session,
+    "22222222-2222-4222-8222-222222222222",
+    { expectedVersion: 2, status: "ACTIVE" },
+    (_input, init) => {
+      if (typeof init?.body === "string") updateBody = init.body;
+      return Promise.resolve(Response.json({ id: "variant", version: 3 }));
+    },
+  );
+  assert.match(updateBody, /"expectedVersion":2/);
 });
 
 void test("MANSA Pro manages categories without client-owned merchant identity", async () => {

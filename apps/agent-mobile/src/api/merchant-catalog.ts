@@ -62,9 +62,10 @@ async function request<T>(
   fetcher: Fetcher,
   itemId?: string,
   resource = "products",
+  path?: string,
 ): Promise<T> {
   const response = await fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/catalog/${resource}${itemId === undefined ? "" : `/${itemId}`}`,
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/catalog/${path ?? `${resource}${itemId === undefined ? "" : `/${itemId}`}`}`,
     {
       ...init,
       headers: {
@@ -82,6 +83,84 @@ async function request<T>(
     throw new MerchantCatalogApiError(message, response.status);
   }
   return payload as T;
+}
+
+export interface MerchantCatalogVariant {
+  id: string;
+  publicReference: string;
+  catalogItemId: string;
+  name: string;
+  attributes: Record<string, string>;
+  sku: string | null;
+  barcode: string | null;
+  priceAmount: string;
+  currencyCode: string;
+  status: "DRAFT" | "ACTIVE" | "ARCHIVED";
+  version: number;
+}
+
+export interface CreateMerchantCatalogVariant {
+  name: string;
+  attributes: Record<string, string>;
+  sku?: string;
+  barcode?: string;
+  priceAmount: string;
+  currencyCode: string;
+}
+
+export function listMerchantCatalogVariants(
+  session: AgentSession,
+  itemId: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogVariant[]>(
+    session,
+    { method: "GET" },
+    fetcher,
+    undefined,
+    "products",
+    `products/${itemId}/variants`,
+  );
+}
+
+export function createMerchantCatalogVariant(
+  session: AgentSession,
+  itemId: string,
+  input: CreateMerchantCatalogVariant,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogVariant>(
+    session,
+    { method: "POST", body: JSON.stringify(input) },
+    fetcher,
+    undefined,
+    "products",
+    `products/${itemId}/variants`,
+  );
+}
+
+export function updateMerchantCatalogVariant(
+  session: AgentSession,
+  variantId: string,
+  input: {
+    expectedVersion: number;
+    name?: string;
+    attributes?: Record<string, string>;
+    sku?: string;
+    barcode?: string;
+    priceAmount?: string;
+    status?: MerchantCatalogVariant["status"];
+  },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantCatalogVariant>(
+    session,
+    { method: "PATCH", body: JSON.stringify(input) },
+    fetcher,
+    undefined,
+    "variants",
+    `variants/${variantId}`,
+  );
 }
 
 export interface MerchantCatalogCategory {
