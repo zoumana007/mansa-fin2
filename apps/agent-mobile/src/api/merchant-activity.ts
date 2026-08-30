@@ -45,11 +45,12 @@ export class MerchantActivityApiError extends Error {
 
 export async function listMerchantPaymentReceipts(
   session: AgentSession,
+  period: MerchantQrSummaryPeriod = "P30D",
   fetcher: Fetcher = fetch,
 ): Promise<MerchantPaymentReceipt[]> {
   if (session.merchant === undefined) return [];
   const response = await fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/payments/me/receipts`,
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchants/me/receipts?period=${period}`,
     { headers: { authorization: `Bearer ${session.accessToken}` } },
   );
   const payload: unknown = await response.json();
@@ -62,9 +63,7 @@ export async function listMerchantPaymentReceipts(
   }
   if (!Array.isArray(payload))
     throw new MerchantActivityApiError("Réponse d’activité invalide.", 502);
-  return (payload as MerchantPaymentReceipt[]).filter(
-    (receipt) => receipt.merchant.reference === session.merchant?.publicReference,
-  );
+  return payload as MerchantPaymentReceipt[];
 }
 
 export async function getMerchantPaymentReceipt(

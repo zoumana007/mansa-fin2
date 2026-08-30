@@ -36,13 +36,13 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
     setLoading(true);
     setError(null);
     try {
-      setReceipts(await listMerchantPaymentReceipts(session));
+      setReceipts(await listMerchantPaymentReceipts(session, period));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Activité du commerce indisponible.");
     } finally {
       setLoading(false);
     }
-  }, [connectionState, session]);
+  }, [connectionState, period, session]);
 
   useEffect(() => {
     void load();

@@ -8,6 +8,7 @@ import {
 import { ConfigService } from "@nestjs/config";
 import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { serializePaymentReceipt } from "../payment/payment-receipt.js";
 import type {
   CreateDynamicMerchantQrDto,
   CreateMerchantProfileDto,
@@ -245,6 +246,25 @@ export class MerchantService {
       currencyCode: merchant.currencyCode,
       latestConfirmedAt: latest?.issuedAt ?? null,
     };
+  }
+
+  listSelfReceipts(userId: string, period: MerchantQrSummaryPeriod) {
+    const windowStartedAt = merchantQrSummaryWindowStart(period);
+    return this.prisma.paymentReceipt
+      .findMany({
+        where: {
+          merchantProfile: { ownerUserId: userId },
+          ...(windowStartedAt === null ? {} : { issuedAt: { gte: windowStartedAt } }),
+        },
+        include: {
+          payment: { select: { publicReference: true, type: true, status: true } },
+          merchantProfile: { select: { publicReference: true, tradeName: true } },
+          payer: { select: { profile: { select: { firstName: true, lastName: true } } } },
+        },
+        orderBy: { issuedAt: "desc" },
+        take: 100,
+      })
+      .then((receipts) => receipts.map((receipt) => serializePaymentReceipt(receipt)));
   }
 
   async cancelSelfQr(qrId: string, reason: string, userId: string) {

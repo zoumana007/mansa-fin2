@@ -55,6 +55,14 @@ export class MerchantController {
   ) {
     return this.merchants.getSelfQrSummary(request.authentication.userId, query.period);
   }
+  @Get("me/receipts")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrRead)
+  listSelfReceipts(
+    @Query() query: MerchantQrSummaryQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.merchants.listSelfReceipts(request.authentication.userId, query.period);
+  }
   @Patch("me/qr/:qrId/cancel")
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrCancel)
   cancelSelfQr(

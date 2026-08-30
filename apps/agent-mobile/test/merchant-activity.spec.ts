@@ -21,17 +21,16 @@ const session = {
 
 void test("MANSA Pro keeps only receipts owned by the active merchant space", async () => {
   let authorization: string | null = null;
-  const fetcher: typeof fetch = (_input, init) => {
+  let requestedUrl = "";
+  const fetcher: typeof fetch = (input, init) => {
+    requestedUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     authorization = new Headers(init?.headers).get("authorization");
-    return Promise.resolve(
-      Response.json([
-        receipt("receipt-one", "mrc_boutique"),
-        receipt("receipt-other", "mrc_other"),
-      ]),
-    );
+    return Promise.resolve(Response.json([receipt("receipt-one", "mrc_boutique")]));
   };
-  const receipts = await listMerchantPaymentReceipts(session, fetcher);
+  const receipts = await listMerchantPaymentReceipts(session, "P7D", fetcher);
   assert.equal(authorization, "Bearer access-token");
+  assert.equal(requestedUrl, "https://api.mansa.test/v1/merchants/me/receipts?period=P7D");
   assert.deepEqual(
     receipts.map(({ id }) => id),
     ["receipt-one"],
