@@ -30,6 +30,8 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   const [name, setName] = useState("");
   const [priceAmount, setPriceAmount] = useState("");
   const [sku, setSku] = useState("");
+  const [description, setDescription] = useState("");
+  const [barcode, setBarcode] = useState("");
   const [unit, setUnit] = useState("unité");
   const [editing, setEditing] = useState<MerchantCatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
@@ -65,6 +67,8 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
     setName("");
     setPriceAmount("");
     setSku("");
+    setDescription("");
+    setBarcode("");
     setUnit("unité");
   };
 
@@ -85,6 +89,8 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
               currencyCode: merchant.currencyCode,
               unit: unit.trim(),
               ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
+              ...(description.trim().length === 0 ? {} : { description: description.trim() }),
+              ...(barcode.trim().length === 0 ? {} : { barcode: barcode.trim() }),
             })
           : await updateMerchantCatalogItem(session, editing.id, {
               expectedVersion: editing.version,
@@ -93,6 +99,8 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
               priceAmount,
               unit: unit.trim(),
               ...(sku.trim().length === 0 ? {} : { sku: sku.trim() }),
+              ...(description.trim().length === 0 ? {} : { description: description.trim() }),
+              ...(barcode.trim().length === 0 ? {} : { barcode: barcode.trim() }),
             });
       setItems((current) =>
         editing === null
@@ -152,6 +160,15 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
         ))}
       </View>
       <TextInput
+        accessibilityLabel="Description facultative"
+        multiline
+        onChangeText={setDescription}
+        placeholder="Description facultative"
+        placeholderTextColor={colors.textMuted}
+        style={[styles.input, styles.multilineInput]}
+        value={description}
+      />
+      <TextInput
         accessibilityLabel="Nom de l’élément"
         onChangeText={setName}
         placeholder="Nom"
@@ -184,6 +201,15 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={sku}
+      />
+      <TextInput
+        accessibilityLabel="Code-barres facultatif"
+        autoCapitalize="none"
+        onChangeText={setBarcode}
+        placeholder="Code-barres facultatif"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={barcode}
       />
       <ActionButton
         accessibilityHint="Ajoute cet élément comme brouillon au catalogue du commerce"
@@ -233,7 +259,11 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
             <Text style={styles.reference}>
               {item.type}
               {item.sku === null ? "" : ` · SKU ${item.sku}`}
+              {item.barcode === null ? "" : ` · Code-barres ${item.barcode}`}
             </Text>
+            {item.description === null ? null : (
+              <Text style={styles.description}>{item.description}</Text>
+            )}
             {item.status === "ARCHIVED" ? null : (
               <View style={styles.actions}>
                 <ActionButton
@@ -245,6 +275,8 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
                     setName(item.name);
                     setPriceAmount(item.priceAmount);
                     setSku(item.sku ?? "");
+                    setDescription(item.description ?? "");
+                    setBarcode(item.barcode ?? "");
                     setUnit(item.unit);
                   }}
                   variant="secondary"
@@ -301,6 +333,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     padding: spacing.md,
   },
+  multilineInput: { minHeight: 88, textAlignVertical: "top" },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
@@ -312,5 +345,6 @@ const styles = StyleSheet.create({
   status: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
   price: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   reference: { color: colors.textMuted, fontSize: typography.caption },
+  description: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
   actions: { gap: spacing.sm },
 });

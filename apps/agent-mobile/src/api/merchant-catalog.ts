@@ -26,6 +26,8 @@ export interface CreateMerchantCatalogItem {
   currencyCode: string;
   unit: string;
   sku?: string;
+  description?: string;
+  barcode?: string;
 }
 
 export interface UpdateMerchantCatalogItem {
@@ -35,6 +37,8 @@ export interface UpdateMerchantCatalogItem {
   priceAmount?: string;
   unit?: string;
   sku?: string;
+  description?: string;
+  barcode?: string;
   status?: MerchantCatalogItem["status"];
 }
 

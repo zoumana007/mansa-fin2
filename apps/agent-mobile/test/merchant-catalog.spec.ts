@@ -47,12 +47,22 @@ void test("MANSA Pro sends a catalog draft without client-owned merchant identit
   let body = "";
   await createMerchantCatalogItem(
     session,
-    { type: "PRODUCT", name: "Café", priceAmount: "500", currencyCode: "XOF", unit: "tasse" },
+    {
+      type: "PRODUCT",
+      name: "Café",
+      description: "Café local",
+      barcode: "1234567890123",
+      priceAmount: "500",
+      currencyCode: "XOF",
+      unit: "tasse",
+    },
     (_input, init) => {
       if (typeof init?.body === "string") body = init.body;
       return Promise.resolve(Response.json({ id: "item" }));
     },
   );
   assert.match(body, /"name":"Café"/);
+  assert.match(body, /"description":"Café local"/);
+  assert.match(body, /"barcode":"1234567890123"/);
   assert.doesNotMatch(body, /merchantProfileId|ownerUserId|status/);
 });
