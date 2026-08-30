@@ -8,8 +8,9 @@ import {
   typography,
 } from "@mansa/mobile-ui";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
+import { merchantReceiptsCsv } from "../api/merchant-activity-export";
 import { filterMerchantReceipts, sortMerchantReceipts } from "../api/merchant-activity-filter";
 import type { MerchantActivityPeriod, MerchantActivitySort } from "../api/merchant-activity-filter";
 import { getMerchantPaymentReceipt, listMerchantPaymentReceipts } from "../api/merchant-activity";
@@ -67,6 +68,18 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
       setError(caught instanceof Error ? caught.message : "Détail de la transaction indisponible.");
     } finally {
       setDetailLoading(false);
+    }
+  };
+
+  const exportReceipts = async () => {
+    setError(null);
+    try {
+      await Share.share({
+        message: merchantReceiptsCsv(filteredReceipts),
+        title: `Transactions ${session.merchant?.tradeName ?? "MANSA Pro"}`,
+      });
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Export des transactions indisponible.");
     }
   };
 
@@ -175,6 +188,14 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
         variant="secondary"
       >
         {loading ? "Actualisation…" : "Actualiser"}
+      </ActionButton>
+      <ActionButton
+        accessibilityHint="Ouvre le partage natif avec un export CSV des transactions affichées"
+        disabled={loading || filteredReceipts.length === 0}
+        onPress={() => void exportReceipts()}
+        variant="secondary"
+      >
+        Exporter la vue
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
       {loading && receipts.length === 0 ? (
