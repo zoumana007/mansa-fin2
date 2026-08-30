@@ -8,10 +8,18 @@ import {
   typography,
 } from "@mansa/mobile-ui";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
+import { filterMerchantReceipts } from "../api/merchant-activity-filter";
+import type { MerchantActivityPeriod } from "../api/merchant-activity-filter";
 import { getMerchantPaymentReceipt, listMerchantPaymentReceipts } from "../api/merchant-activity";
 import type { MerchantPaymentReceipt } from "../api/merchant-activity";
+
+const activityPeriods: { label: string; value: MerchantActivityPeriod }[] = [
+  { label: "7 jours", value: "P7D" },
+  { label: "30 jours", value: "P30D" },
+  { label: "Tout", value: "ALL" },
+];
 
 export function ProMerchantActivityScreen({ connectionState, session }: AgentRuntime) {
   const [receipts, setReceipts] = useState<MerchantPaymentReceipt[]>([]);
@@ -19,6 +27,9 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
   const [error, setError] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<MerchantPaymentReceipt | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [period, setPeriod] = useState<MerchantActivityPeriod>("P30D");
+  const filteredReceipts = filterMerchantReceipts(receipts, search, period);
 
   const load = useCallback(async () => {
     if (connectionState !== "online" || session.merchant === undefined) return;
@@ -103,6 +114,32 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
       <Text style={styles.body}>
         Encaissements QR confirmés pour {session.merchant.tradeName}. Les payeurs sont masqués.
       </Text>
+      <TextInput
+        accessibilityLabel="Rechercher une transaction"
+        autoCapitalize="none"
+        onChangeText={setSearch}
+        placeholder="Référence, client ou montant"
+        placeholderTextColor={colors.textMuted}
+        style={styles.search}
+        value={search}
+      />
+      <View style={styles.periods}>
+        {activityPeriods.map((item) => (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: period === item.value }}
+            key={item.value}
+            onPress={() => {
+              setPeriod(item.value);
+            }}
+            style={[styles.period, period === item.value && styles.selectedPeriod]}
+          >
+            <Text style={[styles.periodText, period === item.value && styles.selectedPeriodText]}>
+              {item.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <ActionButton
         accessibilityHint="Recharge les encaissements confirmés depuis le serveur"
         disabled={loading}
@@ -116,8 +153,10 @@ export function ProMerchantActivityScreen({ connectionState, session }: AgentRun
         <ContentState message="Chargement des encaissements…" state="loading" />
       ) : receipts.length === 0 ? (
         <ContentState message="Aucun encaissement confirmé." state="empty" />
+      ) : filteredReceipts.length === 0 ? (
+        <ContentState message="Aucune transaction ne correspond à ces filtres." state="empty" />
       ) : (
-        receipts.map((receipt) => (
+        filteredReceipts.map((receipt) => (
           <Pressable
             accessibilityHint="Ouvre le détail complet de cette transaction"
             accessibilityRole="button"
@@ -178,4 +217,25 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   pressed: { opacity: 0.75 },
+  search: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    fontSize: typography.body,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  periods: { flexDirection: "row", gap: spacing.sm },
+  period: {
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  selectedPeriod: { backgroundColor: colors.primary, borderColor: colors.primary },
+  periodText: { color: colors.textMuted, fontSize: typography.caption },
+  selectedPeriodText: { color: colors.primaryText, fontWeight: "800" },
 });
