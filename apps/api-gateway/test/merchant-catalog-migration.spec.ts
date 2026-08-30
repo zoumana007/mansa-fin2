@@ -70,3 +70,25 @@ void test("catalog categories are hierarchical, tenant scoped and logically arch
   assert.match(source, /merchant\.catalog\.category\.archive/);
   assert.match(source, /version: \{ increment: 1 \}/);
 });
+
+void test("catalog variants own commercial attributes without owning stock", async () => {
+  const migration = await readFile(
+    new URL(
+      "../../../database/prisma/migrations/20260831000000_add_catalog_item_variants/migration.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(migration, /CREATE TABLE "catalog_item_variants"/);
+  assert.match(migration, /"attributes" JSONB NOT NULL/);
+  assert.match(migration, /"price_amount" BIGINT NOT NULL/);
+  assert.match(migration, /merchant_profile_id_catalog_item_id/);
+  assert.doesNotMatch(migration, /stock|quantity|inventory/);
+  const source = await readFile(
+    new URL("../src/merchant/merchant-catalog.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /merchant\.catalog\.variant\.create/);
+  assert.match(source, /merchant\.catalog\.variant\.update/);
+  assert.match(source, /version: \{ increment: 1 \}/);
+});

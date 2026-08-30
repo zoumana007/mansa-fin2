@@ -5,7 +5,9 @@ import {
   ArchiveCatalogCategoryDto,
   CreateCatalogCategoryDto,
   CreateCatalogItemDto,
+  CreateCatalogVariantDto,
   UpdateCatalogItemDto,
+  UpdateCatalogVariantDto,
 } from "./dto/catalog.dto.js";
 import { MerchantCatalogService } from "./merchant-catalog.service.js";
 import { MERCHANT_PERMISSIONS } from "./permissions.js";
@@ -56,5 +58,34 @@ export class MerchantCatalogController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.catalog.update(itemId, input, request.authentication.userId);
+  }
+
+  @Get("products/:itemId/variants")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogRead)
+  listVariants(
+    @Param("itemId", new ParseUUIDPipe()) itemId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.catalog.listVariants(itemId, request.authentication.userId);
+  }
+
+  @Post("products/:itemId/variants")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogCreate)
+  createVariant(
+    @Param("itemId", new ParseUUIDPipe()) itemId: string,
+    @Body() input: CreateCatalogVariantDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.catalog.createVariant(itemId, input, request.authentication.userId);
+  }
+
+  @Patch("variants/:variantId")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.catalogUpdate)
+  updateVariant(
+    @Param("variantId", new ParseUUIDPipe()) variantId: string,
+    @Body() input: UpdateCatalogVariantDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.catalog.updateVariant(variantId, input, request.authentication.userId);
   }
 }

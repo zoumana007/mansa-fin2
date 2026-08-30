@@ -10,7 +10,9 @@ import type {
   ArchiveCatalogCategoryDto,
   CreateCatalogCategoryDto,
   CreateCatalogItemDto,
+  CreateCatalogVariantDto,
   UpdateCatalogItemDto,
+  UpdateCatalogVariantDto,
 } from "./dto/catalog.dto.js";
 
 @Injectable()
@@ -266,6 +268,160 @@ export class MerchantCatalogService {
         throw new ConflictException("SKU or barcode already exists in this merchant catalog");
       throw error;
     }
+  }
+
+  async listVariants(itemId: string, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    await this.requireCatalogItem(itemId, merchant.id);
+    const variants = await this.prisma.catalogItemVariant.findMany({
+      where: { merchantProfileId: merchant.id, catalogItemId: itemId },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+    return variants.map((variant) => this.serializeVariant(variant));
+  }
+
+  async createVariant(itemId: string, input: CreateCatalogVariantDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const item = await this.requireCatalogItem(itemId, merchant.id);
+    if (item.status === "ARCHIVED")
+      throw new BadRequestException("Archived catalog items cannot receive variants");
+    if (input.currencyCode !== merchant.currencyCode)
+      throw new BadRequestException("Variant currency must match the merchant currency");
+    this.validateAttributes(input.attributes);
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const variant = await database.catalogItemVariant.create({
+          data: {
+            publicReference: `catv_${randomUUID().replaceAll("-", "")}`,
+            merchantProfileId: merchant.id,
+            catalogItemId: itemId,
+            name: input.name.trim(),
+            attributes: input.attributes,
+            sku: input.sku ?? null,
+            barcode: input.barcode ?? null,
+            priceAmount: BigInt(input.priceAmount),
+            currencyCode: input.currencyCode,
+          },
+        });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.catalog.variant.create",
+            newValue: {
+              variantReference: variant.publicReference,
+              catalogItemReference: item.publicReference,
+              status: variant.status,
+              sku: variant.sku,
+              priceAmount: variant.priceAmount.toString(),
+              version: variant.version,
+            },
+          },
+        });
+        return this.serializeVariant(variant);
+      });
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2002"))
+        throw new ConflictException("SKU or barcode already exists in this merchant catalog");
+      throw error;
+    }
+  }
+
+  async updateVariant(variantId: string, input: UpdateCatalogVariantDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const { expectedVersion, ...changes } = input;
+    if (Object.keys(changes).length === 0)
+      throw new BadRequestException("At least one variant field must be changed");
+    if (input.attributes !== undefined) this.validateAttributes(input.attributes);
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const current = await database.catalogItemVariant.findFirst({
+          where: { id: variantId, merchantProfileId: merchant.id },
+        });
+        if (current === null) throw new NotFoundException("Catalog variant not found");
+        if (current.version !== expectedVersion)
+          throw new ConflictException("Catalog variant was modified by another request");
+        if (current.status === "ARCHIVED")
+          throw new BadRequestException("Archived catalog variants cannot be changed");
+        if (input.status !== undefined && !this.canTransition(current.status, input.status))
+          throw new BadRequestException(
+            `Catalog variant status cannot change from ${current.status} to ${input.status}`,
+          );
+        const changed = await database.catalogItemVariant.updateMany({
+          where: { id: variantId, merchantProfileId: merchant.id, version: expectedVersion },
+          data: {
+            ...(input.name === undefined ? {} : { name: input.name.trim() }),
+            ...(input.attributes === undefined ? {} : { attributes: input.attributes }),
+            ...(input.sku === undefined ? {} : { sku: input.sku }),
+            ...(input.barcode === undefined ? {} : { barcode: input.barcode }),
+            ...(input.priceAmount === undefined ? {} : { priceAmount: BigInt(input.priceAmount) }),
+            ...(input.status === undefined ? {} : { status: input.status }),
+            version: { increment: 1 },
+          },
+        });
+        if (changed.count !== 1)
+          throw new ConflictException("Catalog variant was modified by another request");
+        const updated = await database.catalogItemVariant.findUniqueOrThrow({
+          where: { id: variantId },
+        });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.catalog.variant.update",
+            previousValue: {
+              variantReference: current.publicReference,
+              status: current.status,
+              sku: current.sku,
+              priceAmount: current.priceAmount.toString(),
+              version: current.version,
+            },
+            newValue: {
+              variantReference: updated.publicReference,
+              status: updated.status,
+              sku: updated.sku,
+              priceAmount: updated.priceAmount.toString(),
+              version: updated.version,
+            },
+          },
+        });
+        return this.serializeVariant(updated);
+      });
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2002"))
+        throw new ConflictException("SKU or barcode already exists in this merchant catalog");
+      throw error;
+    }
+  }
+
+  private async requireCatalogItem(itemId: string, merchantProfileId: string) {
+    const item = await this.prisma.catalogItem.findFirst({
+      where: { id: itemId, merchantProfileId },
+    });
+    if (item === null) throw new NotFoundException("Catalog item not found");
+    return item;
+  }
+
+  private validateAttributes(attributes: Record<string, string>) {
+    const entries = Object.entries(attributes);
+    if (
+      entries.length < 1 ||
+      entries.length > 20 ||
+      entries.some(
+        ([key, value]) =>
+          key.trim().length < 1 ||
+          key.length > 60 ||
+          typeof value !== "string" ||
+          value.trim().length < 1 ||
+          value.length > 200,
+      )
+    )
+      throw new BadRequestException("Variant attributes must contain 1 to 20 bounded text values");
+  }
+
+  private serializeVariant<T extends { priceAmount: bigint }>(variant: T) {
+    return { ...variant, priceAmount: variant.priceAmount.toString() };
   }
 
   private async requireMerchant(userId: string) {

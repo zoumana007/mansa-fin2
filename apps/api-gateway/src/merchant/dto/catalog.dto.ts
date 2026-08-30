@@ -1,5 +1,15 @@
 import { ApiProperty } from "@nestjs/swagger";
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Min } from "class-validator";
+import {
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Min,
+} from "class-validator";
 
 export class CreateCatalogItemDto {
   @ApiProperty({ enum: ["PRODUCT", "SERVICE", "PACKAGE", "FEE", "OTHER"] })
@@ -53,4 +63,40 @@ export class CreateCatalogCategoryDto {
 
 export class ArchiveCatalogCategoryDto {
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+}
+
+export class CreateCatalogVariantDto {
+  @ApiProperty() @IsString() @Length(2, 160) name!: string;
+  @ApiProperty({ example: { taille: "M", couleur: "Bleu" } })
+  @IsObject()
+  attributes!: Record<string, string>;
+  @ApiProperty({ required: false }) @IsOptional() @Matches(/^[A-Za-z0-9._-]{1,100}$/) sku?: string;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9._-]{1,100}$/)
+  barcode?: string;
+  @ApiProperty({ pattern: "^[0-9]+$" }) @Matches(/^[0-9]+$/) priceAmount!: string;
+  @ApiProperty() @Matches(/^[A-Z]{3}$/) currencyCode!: string;
+}
+
+export class UpdateCatalogVariantDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(2, 160) name?: string;
+  @ApiProperty({ required: false, example: { taille: "L" } })
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, string>;
+  @ApiProperty({ required: false }) @IsOptional() @Matches(/^[A-Za-z0-9._-]{1,100}$/) sku?: string;
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @Matches(/^[A-Za-z0-9._-]{1,100}$/)
+  barcode?: string;
+  @ApiProperty({ required: false, pattern: "^[0-9]+$" })
+  @IsOptional()
+  @Matches(/^[0-9]+$/)
+  priceAmount?: string;
+  @ApiProperty({ required: false, enum: ["DRAFT", "ACTIVE", "ARCHIVED"] })
+  @IsOptional()
+  @IsIn(["DRAFT", "ACTIVE", "ARCHIVED"])
+  status?: "DRAFT" | "ACTIVE" | "ARCHIVED";
 }
