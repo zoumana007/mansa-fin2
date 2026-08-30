@@ -1,10 +1,21 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   CancelMerchantQrDto,
   CreateDynamicMerchantQrDto,
   CreateMerchantProfileDto,
+  MerchantQrSummaryQueryDto,
   ResolveMerchantQrDto,
   ReviewMerchantKybDto,
   UpdateMerchantStatusDto,
@@ -38,8 +49,11 @@ export class MerchantController {
   }
   @Get("me/qr-summary")
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrRead)
-  getSelfQrSummary(@Req() request: AuthenticatedRequest) {
-    return this.merchants.getSelfQrSummary(request.authentication.userId);
+  getSelfQrSummary(
+    @Query() query: MerchantQrSummaryQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.merchants.getSelfQrSummary(request.authentication.userId, query.period);
   }
   @Patch("me/qr/:qrId/cancel")
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.qrCancel)

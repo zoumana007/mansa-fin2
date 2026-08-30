@@ -15,6 +15,8 @@ import type {
   UpdateMerchantStatusDto,
 } from "./dto/merchant.dto.js";
 import { hashMerchantQrNonce, signMerchantQr, verifyMerchantQr } from "./merchant-qr.js";
+import { merchantQrSummaryWindowStart } from "./merchant-summary.js";
+import type { MerchantQrSummaryPeriod } from "./merchant-summary.js";
 import { canTransitionMerchant } from "./merchant-policy.js";
 
 @Injectable()
@@ -209,16 +211,18 @@ export class MerchantService {
     return qrCodes.map((qr) => this.serializeQr(qr));
   }
 
-  async getSelfQrSummary(userId: string) {
+  async getSelfQrSummary(userId: string, period: MerchantQrSummaryPeriod) {
     const merchant = await this.prisma.merchantProfile.findUnique({
       where: { ownerUserId: userId },
       select: { id: true, currencyCode: true },
     });
     if (merchant === null) throw new NotFoundException("Merchant profile not found");
+    const windowStartedAt = merchantQrSummaryWindowStart(period);
     const where = {
       merchantProfileId: merchant.id,
       status: "ISSUED",
       payment: { status: "COMPLETED", type: "QR" },
+      ...(windowStartedAt === null ? {} : { issuedAt: { gte: windowStartedAt } }),
     } as const;
     const [aggregate, latest] = await Promise.all([
       this.prisma.paymentReceipt.aggregate({
@@ -234,6 +238,8 @@ export class MerchantService {
     ]);
     return {
       scope: "QR_CONFIRMED_RECEIPTS",
+      period,
+      windowStartedAt,
       confirmedReceiptCount: aggregate._count,
       confirmedAmount: (aggregate._sum.amount ?? 0n).toString(),
       currencyCode: merchant.currencyCode,

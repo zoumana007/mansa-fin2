@@ -19,11 +19,15 @@ export interface MerchantPaymentReceipt {
 
 export interface MerchantQrSummary {
   scope: "QR_CONFIRMED_RECEIPTS";
+  period: MerchantQrSummaryPeriod;
+  windowStartedAt: string | null;
   confirmedReceiptCount: number;
   confirmedAmount: string;
   currencyCode: string;
   latestConfirmedAt: string | null;
 }
+
+export type MerchantQrSummaryPeriod = "P7D" | "P30D" | "ALL";
 
 type Fetcher = typeof fetch;
 
@@ -62,10 +66,11 @@ export async function listMerchantPaymentReceipts(
 
 export async function getMerchantQrSummary(
   session: AgentSession,
+  period: MerchantQrSummaryPeriod = "P30D",
   fetcher: Fetcher = fetch,
 ): Promise<MerchantQrSummary> {
   const response = await fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchants/me/qr-summary`,
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchants/me/qr-summary?period=${period}`,
     { headers: { authorization: `Bearer ${session.accessToken}` } },
   );
   const payload: unknown = await response.json();

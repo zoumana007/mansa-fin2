@@ -42,6 +42,8 @@ void test("MANSA Pro loads the server-calculated confirmed QR summary", async ()
     return Promise.resolve(
       Response.json({
         scope: "QR_CONFIRMED_RECEIPTS",
+        period: "P7D",
+        windowStartedAt: "2026-08-23T12:00:00.000Z",
         confirmedReceiptCount: 2,
         confirmedAmount: "2500",
         currencyCode: "XOF",
@@ -49,8 +51,8 @@ void test("MANSA Pro loads the server-calculated confirmed QR summary", async ()
       }),
     );
   };
-  const summary = await getMerchantQrSummary(session, fetcher);
-  assert.equal(requestedUrl, "https://api.mansa.test/v1/merchants/me/qr-summary");
+  const summary = await getMerchantQrSummary(session, "P7D", fetcher);
+  assert.equal(requestedUrl, "https://api.mansa.test/v1/merchants/me/qr-summary?period=P7D");
   assert.equal(summary.confirmedAmount, "2500");
   assert.equal(summary.confirmedReceiptCount, 2);
 });

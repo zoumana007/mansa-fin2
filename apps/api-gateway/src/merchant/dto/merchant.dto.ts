@@ -1,5 +1,6 @@
 import { ApiProperty } from "@nestjs/swagger";
 import { IsIn, IsInt, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
+import type { MerchantQrSummaryPeriod } from "../merchant-summary.js";
 
 export class CreateMerchantProfileDto {
   @ApiProperty() @IsUUID() settlementWalletId!: string;
@@ -71,4 +72,10 @@ export class ResolveMerchantQrDto {
 
 export class CancelMerchantQrDto {
   @ApiProperty() @IsString() @Length(3, 500) reason!: string;
+}
+
+export class MerchantQrSummaryQueryDto {
+  @ApiProperty({ enum: ["P7D", "P30D", "ALL"], default: "P30D" })
+  @IsIn(["P7D", "P30D", "ALL"])
+  period: MerchantQrSummaryPeriod = "P30D";
 }
