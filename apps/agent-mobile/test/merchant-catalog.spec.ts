@@ -12,6 +12,10 @@ import {
   updateMerchantCatalogOption,
   updateMerchantCatalogVariant,
 } from "../src/api/merchant-catalog";
+import {
+  createMerchantInventoryMovement,
+  listMerchantInventoryBalances,
+} from "../src/api/merchant-inventory";
 
 const session = { apiBaseUrl: "https://api.mansa.test", accessToken: "token" } as AgentSession;
 
@@ -23,6 +27,41 @@ void test("MANSA Pro lists the authenticated merchant catalog", async () => {
   });
   assert.deepEqual(result, []);
   assert.equal(request, "https://api.mansa.test/v1/merchant/catalog/products");
+});
+
+void test("MANSA Pro records idempotent tenant-derived inventory movements", async () => {
+  let headers: HeadersInit | undefined;
+  let body = "";
+  await createMerchantInventoryMovement(
+    session,
+    {
+      locationId: "11111111-1111-4111-8111-111111111111",
+      catalogItemId: "22222222-2222-4222-8222-222222222222",
+      type: "SALE",
+      bucket: "AVAILABLE",
+      quantityDelta: "-2",
+      expectedVersion: 3,
+    },
+    "inventory-33333333-3333-4333-8333-333333333333",
+    (_input, init) => {
+      headers = init?.headers;
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(Response.json({ id: "movement" }));
+    },
+  );
+  assert.equal(
+    new Headers(headers).get("idempotency-key"),
+    "inventory-33333333-3333-4333-8333-333333333333",
+  );
+  assert.match(body, /"quantityDelta":"-2"/);
+  assert.match(body, /"expectedVersion":3/);
+  assert.doesNotMatch(body, /merchantProfileId|ownerUserId|quantityAfter/);
+  let url: RequestInfo | URL = "";
+  await listMerchantInventoryBalances(session, (input) => {
+    url = input;
+    return Promise.resolve(Response.json([]));
+  });
+  assert.equal(url, "https://api.mansa.test/v1/merchant/inventory/balances");
 });
 
 void test("MANSA Pro creates bounded options without merchant identity or stock", async () => {

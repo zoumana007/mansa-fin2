@@ -24,6 +24,7 @@ import type {
 } from "../api/merchant-catalog";
 import { MerchantVariantManager } from "../components/MerchantVariantManager";
 import { MerchantOptionManager } from "../components/MerchantOptionManager";
+import { MerchantInventoryManager } from "../components/MerchantInventoryManager";
 
 const types: { label: string; value: CatalogItemType }[] = [
   { label: "Produit", value: "PRODUCT" },
@@ -47,6 +48,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   const [editing, setEditing] = useState<MerchantCatalogItem | null>(null);
   const [variantItem, setVariantItem] = useState<MerchantCatalogItem | null>(null);
   const [optionItem, setOptionItem] = useState<MerchantCatalogItem | null>(null);
+  const [inventoryItem, setInventoryItem] = useState<MerchantCatalogItem | null>(null);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -325,6 +327,15 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
           session={session}
         />
       )}
+      {inventoryItem === null ? null : (
+        <MerchantInventoryManager
+          item={inventoryItem}
+          onClose={() => {
+            setInventoryItem(null);
+          }}
+          session={session}
+        />
+      )}
       <Text accessibilityRole="header" style={styles.heading}>
         Éléments récents
       </Text>
@@ -389,6 +400,18 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
                 >
                   Gérer les options
                 </ActionButton>
+                {item.type !== "PRODUCT" ? null : (
+                  <ActionButton
+                    accessibilityHint={`Ouvre le stock de ${item.name}`}
+                    disabled={creating}
+                    onPress={() => {
+                      setInventoryItem(item);
+                    }}
+                    variant="secondary"
+                  >
+                    Gérer le stock
+                  </ActionButton>
+                )}
                 <ActionButton
                   accessibilityHint={`Charge ${item.name} dans le formulaire de modification`}
                   disabled={creating}
