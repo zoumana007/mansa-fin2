@@ -47,3 +47,18 @@ void test("only products and their owned variants can receive stock", async () =
   assert.match(source, /catalogItemId: item\.id/);
   assert.match(source, /Stockable catalog variant not found/);
 });
+
+void test("inventory thresholds are tenant scoped, versioned and server-derived", async () => {
+  const source = await readFile(
+    new URL("../src/merchant/merchant-inventory.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /merchant\.inventory\.thresholds\.update/);
+  assert.match(source, /Minimum inventory threshold cannot exceed maximum/);
+  assert.match(source, /version: input\.expectedVersion/);
+  assert.match(source, /"OUT_OF_STOCK"/);
+  assert.match(source, /"LOW_STOCK"/);
+  assert.match(source, /"OVERSTOCK"/);
+  assert.match(source, /availableQuantity <= balance\.minimumQuantity/);
+  assert.match(source, /availableQuantity > balance\.maximumQuantity/);
+});

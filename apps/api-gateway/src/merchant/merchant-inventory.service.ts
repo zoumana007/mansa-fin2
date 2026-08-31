@@ -9,6 +9,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import type {
   CreateInventoryLocationDto,
   CreateInventoryMovementDto,
+  UpdateInventoryThresholdsDto,
 } from "./dto/inventory.dto.js";
 
 @Injectable()
@@ -66,6 +67,109 @@ export class MerchantInventoryService {
       take: 200,
     });
     return balances.map((balance) => this.serializeBalance(balance));
+  }
+
+  async updateThresholds(balanceId: string, input: UpdateInventoryThresholdsDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    if (input.minimumQuantity === undefined && input.maximumQuantity === undefined)
+      throw new BadRequestException("At least one inventory threshold must be changed");
+    const minimum =
+      input.minimumQuantity === undefined
+        ? undefined
+        : input.minimumQuantity === null
+          ? null
+          : BigInt(input.minimumQuantity);
+    const maximum =
+      input.maximumQuantity === undefined
+        ? undefined
+        : input.maximumQuantity === null
+          ? null
+          : BigInt(input.maximumQuantity);
+    return this.prisma.$transaction(async (database) => {
+      const current = await database.inventoryBalance.findFirst({
+        where: { id: balanceId, merchantProfileId: merchant.id },
+      });
+      if (current === null) throw new NotFoundException("Inventory balance not found");
+      if (current.version !== input.expectedVersion)
+        throw new ConflictException("Inventory balance was modified by another request");
+      const nextMinimum = minimum === undefined ? current.minimumQuantity : minimum;
+      const nextMaximum = maximum === undefined ? current.maximumQuantity : maximum;
+      if (nextMinimum !== null && nextMaximum !== null && nextMinimum > nextMaximum)
+        throw new BadRequestException("Minimum inventory threshold cannot exceed maximum");
+      const changed = await database.inventoryBalance.updateMany({
+        where: { id: balanceId, merchantProfileId: merchant.id, version: input.expectedVersion },
+        data: {
+          ...(minimum === undefined ? {} : { minimumQuantity: minimum }),
+          ...(maximum === undefined ? {} : { maximumQuantity: maximum }),
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Inventory balance was modified by another request");
+      const updated = await database.inventoryBalance.findUniqueOrThrow({
+        where: { id: balanceId },
+      });
+      await database.merchantAudit.create({
+        data: {
+          merchantProfileId: merchant.id,
+          actorUserId: userId,
+          action: "merchant.inventory.thresholds.update",
+          previousValue: {
+            balanceId: current.id,
+            minimumQuantity: current.minimumQuantity?.toString() ?? null,
+            maximumQuantity: current.maximumQuantity?.toString() ?? null,
+            version: current.version,
+          },
+          newValue: {
+            balanceId: updated.id,
+            minimumQuantity: updated.minimumQuantity?.toString() ?? null,
+            maximumQuantity: updated.maximumQuantity?.toString() ?? null,
+            version: updated.version,
+          },
+        },
+      });
+      return this.serializeBalance(updated);
+    });
+  }
+
+  async listAlerts(userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const balances = await this.prisma.inventoryBalance.findMany({
+      where: { merchantProfileId: merchant.id },
+      include: {
+        location: { select: { publicReference: true, name: true, code: true } },
+        catalogItem: { select: { publicReference: true, name: true, sku: true } },
+        catalogVariant: { select: { publicReference: true, name: true, sku: true } },
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 500,
+    });
+    return balances.flatMap((balance) => {
+      const type =
+        balance.availableQuantity === 0n
+          ? "OUT_OF_STOCK"
+          : balance.minimumQuantity !== null && balance.availableQuantity <= balance.minimumQuantity
+            ? "LOW_STOCK"
+            : balance.maximumQuantity !== null &&
+                balance.availableQuantity > balance.maximumQuantity
+              ? "OVERSTOCK"
+              : null;
+      if (type === null) return [];
+      return [
+        {
+          type,
+          balanceId: balance.id,
+          balanceVersion: balance.version,
+          availableQuantity: balance.availableQuantity.toString(),
+          minimumQuantity: balance.minimumQuantity?.toString() ?? null,
+          maximumQuantity: balance.maximumQuantity?.toString() ?? null,
+          location: balance.location,
+          catalogItem: balance.catalogItem,
+          catalogVariant: balance.catalogVariant,
+          detectedAt: balance.updatedAt,
+        },
+      ];
+    });
   }
 
   async listMovements(userId: string) {

@@ -1,7 +1,21 @@
-import { Body, Controller, Get, Headers, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Headers,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+} from "@nestjs/common";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { CreateInventoryLocationDto, CreateInventoryMovementDto } from "./dto/inventory.dto.js";
+import {
+  CreateInventoryLocationDto,
+  CreateInventoryMovementDto,
+  UpdateInventoryThresholdsDto,
+} from "./dto/inventory.dto.js";
 import { MerchantInventoryService } from "./merchant-inventory.service.js";
 import { MERCHANT_PERMISSIONS } from "./permissions.js";
 
@@ -25,6 +39,22 @@ export class MerchantInventoryController {
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryRead)
   listBalances(@Req() request: AuthenticatedRequest) {
     return this.inventory.listBalances(request.authentication.userId);
+  }
+
+  @Patch("balances/:balanceId/thresholds")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryManage)
+  updateThresholds(
+    @Param("balanceId", new ParseUUIDPipe()) balanceId: string,
+    @Body() input: UpdateInventoryThresholdsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.inventory.updateThresholds(balanceId, input, request.authentication.userId);
+  }
+
+  @Get("alerts")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryRead)
+  listAlerts(@Req() request: AuthenticatedRequest) {
+    return this.inventory.listAlerts(request.authentication.userId);
   }
 
   @Get("movements")

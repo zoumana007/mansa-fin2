@@ -78,3 +78,15 @@ export class CreateInventoryMovementDto {
   @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(1, 120) lotReference?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsDateString() expiresAt?: string;
 }
+
+export class UpdateInventoryThresholdsDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty({ required: false, nullable: true, pattern: "^[0-9]+$" })
+  @IsOptional()
+  @Matches(/^[0-9]+$/)
+  minimumQuantity?: string | null;
+  @ApiProperty({ required: false, nullable: true, pattern: "^[0-9]+$" })
+  @IsOptional()
+  @Matches(/^[0-9]+$/)
+  maximumQuantity?: string | null;
+}
