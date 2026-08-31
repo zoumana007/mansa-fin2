@@ -90,3 +90,19 @@ export class UpdateInventoryThresholdsDto {
   @Matches(/^[0-9]+$/)
   maximumQuantity?: string | null;
 }
+
+export class CreateInventoryCountDto {
+  @ApiProperty() @IsUUID() locationId!: string;
+  @ApiProperty() @IsString() @Length(2, 160) label!: string;
+}
+
+export class RecordInventoryCountLineDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty({ pattern: "^[0-9]+$" }) @Matches(/^[0-9]+$/) countedQuantity!: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(2, 500) reason?: string;
+}
+
+export class TransitionInventoryCountDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(2, 500) reason?: string;
+}

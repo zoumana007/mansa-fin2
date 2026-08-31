@@ -241,6 +241,14 @@ enum InventoryMovementType {
   INVENTORY
 }
 
+enum InventoryCountStatus {
+  DRAFT
+  COUNTING
+  REVIEW
+  VALIDATED
+  CANCELLED
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -561,6 +569,9 @@ model User {
   createdTerminalBindings  TerminalBinding[]             @relation("TerminalBindingCreator")
   createdPaymentRequests   PaymentRequest[]              @relation("PaymentRequestCreator")
   organizationMemberships  OrganizationMember[]
+  createdInventoryCounts   InventoryCountSession[]       @relation("InventoryCountCreator")
+  validatedInventoryCounts InventoryCountSession[]       @relation("InventoryCountValidator")
+  countedInventoryLines    InventoryCountLine[]          @relation("InventoryCountLineCounter")
 
   @@index([status])
   @@map("users")
@@ -1235,38 +1246,40 @@ model PaymentAudit {
 }
 
 model MerchantProfile {
-  id                 String               @id @default(uuid()) @db.Uuid
-  publicReference    String               @unique @map("public_reference") @db.VarChar(50)
-  ownerUserId        String               @unique @map("owner_user_id") @db.Uuid
-  settlementWalletId String               @unique @map("settlement_wallet_id") @db.Uuid
-  status             MerchantStatus       @default(PENDING_APPROVAL)
-  kybStatus          MerchantKybStatus    @default(NOT_STARTED) @map("kyb_status")
-  tradeName          String               @map("trade_name") @db.VarChar(200)
-  legalName          String               @map("legal_name") @db.VarChar(250)
-  categoryCode       String               @map("category_code") @db.VarChar(50)
-  countryCode        String               @map("country_code") @db.Char(2)
-  currencyCode       String               @map("currency_code") @db.Char(3)
-  environment        String               @db.VarChar(30)
-  statusReason       String?              @map("status_reason") @db.VarChar(500)
-  version            Int                  @default(1)
-  activatedAt        DateTime?            @map("activated_at") @db.Timestamptz(6)
-  suspendedAt        DateTime?            @map("suspended_at") @db.Timestamptz(6)
-  closedAt           DateTime?            @map("closed_at") @db.Timestamptz(6)
-  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner              User                 @relation("MerchantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  settlementWallet   Wallet               @relation(fields: [settlementWalletId], references: [id], onDelete: Restrict)
-  auditEntries       MerchantAudit[]
-  qrCodes            MerchantQrCode[]
-  paymentReceipts    PaymentReceipt[]
-  catalogItems       CatalogItem[]
-  catalogCategories  CatalogCategory[]
-  catalogVariants    CatalogItemVariant[]
-  catalogOptions     CatalogItemOption[]
-  inventoryLocations InventoryLocation[]
-  inventoryBalances  InventoryBalance[]
-  inventoryMovements InventoryMovement[]
-  organization       Organization?
+  id                  String                  @id @default(uuid()) @db.Uuid
+  publicReference     String                  @unique @map("public_reference") @db.VarChar(50)
+  ownerUserId         String                  @unique @map("owner_user_id") @db.Uuid
+  settlementWalletId  String                  @unique @map("settlement_wallet_id") @db.Uuid
+  status              MerchantStatus          @default(PENDING_APPROVAL)
+  kybStatus           MerchantKybStatus       @default(NOT_STARTED) @map("kyb_status")
+  tradeName           String                  @map("trade_name") @db.VarChar(200)
+  legalName           String                  @map("legal_name") @db.VarChar(250)
+  categoryCode        String                  @map("category_code") @db.VarChar(50)
+  countryCode         String                  @map("country_code") @db.Char(2)
+  currencyCode        String                  @map("currency_code") @db.Char(3)
+  environment         String                  @db.VarChar(30)
+  statusReason        String?                 @map("status_reason") @db.VarChar(500)
+  version             Int                     @default(1)
+  activatedAt         DateTime?               @map("activated_at") @db.Timestamptz(6)
+  suspendedAt         DateTime?               @map("suspended_at") @db.Timestamptz(6)
+  closedAt            DateTime?               @map("closed_at") @db.Timestamptz(6)
+  createdAt           DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner               User                    @relation("MerchantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  settlementWallet    Wallet                  @relation(fields: [settlementWalletId], references: [id], onDelete: Restrict)
+  auditEntries        MerchantAudit[]
+  qrCodes             MerchantQrCode[]
+  paymentReceipts     PaymentReceipt[]
+  catalogItems        CatalogItem[]
+  catalogCategories   CatalogCategory[]
+  catalogVariants     CatalogItemVariant[]
+  catalogOptions      CatalogItemOption[]
+  inventoryLocations  InventoryLocation[]
+  inventoryBalances   InventoryBalance[]
+  inventoryMovements  InventoryMovement[]
+  inventoryCounts     InventoryCountSession[]
+  inventoryCountLines InventoryCountLine[]
+  organization        Organization?
 
   @@index([status, kybStatus, countryCode, environment])
   @@map("merchant_profiles")
@@ -1359,19 +1372,20 @@ model CatalogItemVariant {
 }
 
 model InventoryLocation {
-  id                String                @id @default(uuid()) @db.Uuid
-  publicReference   String                @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId String                @map("merchant_profile_id") @db.Uuid
+  id                String                  @id @default(uuid()) @db.Uuid
+  publicReference   String                  @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String                  @map("merchant_profile_id") @db.Uuid
   type              InventoryLocationType
-  name              String                @db.VarChar(160)
-  code              String                @db.VarChar(80)
-  status            CatalogItemStatus     @default(ACTIVE)
-  version           Int                   @default(1)
-  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile   MerchantProfile       @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  name              String                  @db.VarChar(160)
+  code              String                  @db.VarChar(80)
+  status            CatalogItemStatus       @default(ACTIVE)
+  version           Int                     @default(1)
+  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile         @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
   balances          InventoryBalance[]
   movements         InventoryMovement[]
+  countSessions     InventoryCountSession[]
 
   @@unique([merchantProfileId, code])
   @@index([merchantProfileId, status, name])
@@ -1379,28 +1393,29 @@ model InventoryLocation {
 }
 
 model InventoryBalance {
-  id                 String              @id @default(uuid()) @db.Uuid
-  merchantProfileId  String              @map("merchant_profile_id") @db.Uuid
-  locationId         String              @map("location_id") @db.Uuid
-  catalogItemId      String              @map("catalog_item_id") @db.Uuid
-  catalogVariantId   String?             @map("catalog_variant_id") @db.Uuid
-  stockKey           String              @map("stock_key") @db.VarChar(80)
-  availableQuantity  BigInt              @default(0) @map("available_quantity") @db.BigInt
-  reservedQuantity   BigInt              @default(0) @map("reserved_quantity") @db.BigInt
-  onOrderQuantity    BigInt              @default(0) @map("on_order_quantity") @db.BigInt
-  damagedQuantity    BigInt              @default(0) @map("damaged_quantity") @db.BigInt
-  returnedQuantity   BigInt              @default(0) @map("returned_quantity") @db.BigInt
-  inTransferQuantity BigInt              @default(0) @map("in_transfer_quantity") @db.BigInt
-  minimumQuantity    BigInt?             @map("minimum_quantity") @db.BigInt
-  maximumQuantity    BigInt?             @map("maximum_quantity") @db.BigInt
-  version            Int                 @default(1)
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile    MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  location           InventoryLocation   @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  catalogItem        CatalogItem         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
-  catalogVariant     CatalogItemVariant? @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+  id                 String               @id @default(uuid()) @db.Uuid
+  merchantProfileId  String               @map("merchant_profile_id") @db.Uuid
+  locationId         String               @map("location_id") @db.Uuid
+  catalogItemId      String               @map("catalog_item_id") @db.Uuid
+  catalogVariantId   String?              @map("catalog_variant_id") @db.Uuid
+  stockKey           String               @map("stock_key") @db.VarChar(80)
+  availableQuantity  BigInt               @default(0) @map("available_quantity") @db.BigInt
+  reservedQuantity   BigInt               @default(0) @map("reserved_quantity") @db.BigInt
+  onOrderQuantity    BigInt               @default(0) @map("on_order_quantity") @db.BigInt
+  damagedQuantity    BigInt               @default(0) @map("damaged_quantity") @db.BigInt
+  returnedQuantity   BigInt               @default(0) @map("returned_quantity") @db.BigInt
+  inTransferQuantity BigInt               @default(0) @map("in_transfer_quantity") @db.BigInt
+  minimumQuantity    BigInt?              @map("minimum_quantity") @db.BigInt
+  maximumQuantity    BigInt?              @map("maximum_quantity") @db.BigInt
+  version            Int                  @default(1)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  location           InventoryLocation    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  catalogItem        CatalogItem          @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  catalogVariant     CatalogItemVariant?  @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
   movements          InventoryMovement[]
+  countLines         InventoryCountLine[]
 
   @@unique([merchantProfileId, locationId, stockKey])
   @@index([merchantProfileId, catalogItemId, catalogVariantId])
@@ -1436,6 +1451,57 @@ model InventoryMovement {
   @@index([merchantProfileId, createdAt, id])
   @@index([inventoryBalanceId, createdAt, id])
   @@map("inventory_movements")
+}
+
+model InventoryCountSession {
+  id                String               @id @default(uuid()) @db.Uuid
+  publicReference   String               @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId String               @map("merchant_profile_id") @db.Uuid
+  locationId        String               @map("location_id") @db.Uuid
+  status            InventoryCountStatus @default(DRAFT)
+  label             String               @db.VarChar(160)
+  freezeStock       Boolean              @default(false) @map("freeze_stock")
+  createdByUserId   String               @map("created_by_user_id") @db.Uuid
+  validatedByUserId String?              @map("validated_by_user_id") @db.Uuid
+  validationReason  String?              @map("validation_reason") @db.VarChar(500)
+  version           Int                  @default(1)
+  startedAt         DateTime             @default(now()) @map("started_at") @db.Timestamptz(6)
+  validatedAt       DateTime?            @map("validated_at") @db.Timestamptz(6)
+  createdAt         DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile      @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  location          InventoryLocation    @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  createdBy         User                 @relation("InventoryCountCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  validatedBy       User?                @relation("InventoryCountValidator", fields: [validatedByUserId], references: [id], onDelete: Restrict)
+  lines             InventoryCountLine[]
+
+  @@index([merchantProfileId, status, startedAt])
+  @@index([locationId, status])
+  @@map("inventory_count_sessions")
+}
+
+model InventoryCountLine {
+  id                 String                @id @default(uuid()) @db.Uuid
+  merchantProfileId  String                @map("merchant_profile_id") @db.Uuid
+  sessionId          String                @map("session_id") @db.Uuid
+  inventoryBalanceId String                @map("inventory_balance_id") @db.Uuid
+  expectedQuantity   BigInt                @map("expected_quantity") @db.BigInt
+  countedQuantity    BigInt?               @map("counted_quantity") @db.BigInt
+  varianceQuantity   BigInt?               @map("variance_quantity") @db.BigInt
+  reason             String?               @db.VarChar(500)
+  countedByUserId    String?               @map("counted_by_user_id") @db.Uuid
+  countedAt          DateTime?             @map("counted_at") @db.Timestamptz(6)
+  version            Int                   @default(1)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile       @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  session            InventoryCountSession @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+  balance            InventoryBalance      @relation(fields: [inventoryBalanceId], references: [id], onDelete: Restrict)
+  countedBy          User?                 @relation("InventoryCountLineCounter", fields: [countedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([sessionId, inventoryBalanceId])
+  @@index([merchantProfileId, sessionId])
+  @@map("inventory_count_lines")
 }
 
 model CatalogCategory {

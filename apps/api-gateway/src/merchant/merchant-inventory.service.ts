@@ -8,7 +8,10 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type {
   CreateInventoryLocationDto,
+  CreateInventoryCountDto,
   CreateInventoryMovementDto,
+  RecordInventoryCountLineDto,
+  TransitionInventoryCountDto,
   UpdateInventoryThresholdsDto,
 } from "./dto/inventory.dto.js";
 
@@ -170,6 +173,205 @@ export class MerchantInventoryService {
         },
       ];
     });
+  }
+
+  async listCounts(userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const counts = await this.prisma.inventoryCountSession.findMany({
+      where: { merchantProfileId: merchant.id },
+      include: { lines: { orderBy: { createdAt: "asc" }, take: 500 } },
+      orderBy: [{ startedAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+    return counts.map((count) => this.serializeBigInts(count));
+  }
+
+  async createCount(input: CreateInventoryCountDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    return this.prisma.$transaction(async (database) => {
+      const location = await database.inventoryLocation.findFirst({
+        where: { id: input.locationId, merchantProfileId: merchant.id, status: "ACTIVE" },
+      });
+      if (location === null) throw new NotFoundException("Active inventory location not found");
+      const balances = await database.inventoryBalance.findMany({
+        where: { merchantProfileId: merchant.id, locationId: location.id },
+        orderBy: { id: "asc" },
+        take: 500,
+      });
+      if (balances.length === 0)
+        throw new BadRequestException("Inventory count requires at least one stock balance");
+      const count = await database.inventoryCountSession.create({
+        data: {
+          publicReference: `cnt_${randomUUID().replaceAll("-", "")}`,
+          merchantProfileId: merchant.id,
+          locationId: location.id,
+          status: "COUNTING",
+          label: input.label.trim(),
+          createdByUserId: userId,
+          lines: {
+            create: balances.map((balance) => ({
+              merchantProfileId: merchant.id,
+              inventoryBalanceId: balance.id,
+              expectedQuantity: balance.availableQuantity,
+            })),
+          },
+        },
+        include: { lines: true },
+      });
+      await database.merchantAudit.create({
+        data: {
+          merchantProfileId: merchant.id,
+          actorUserId: userId,
+          action: "merchant.inventory.count.create",
+          newValue: {
+            countReference: count.publicReference,
+            locationReference: location.publicReference,
+            lineCount: balances.length,
+          },
+        },
+      });
+      return this.serializeBigInts(count);
+    });
+  }
+
+  async recordCountLine(
+    countId: string,
+    lineId: string,
+    input: RecordInventoryCountLineDto,
+    userId: string,
+  ) {
+    const merchant = await this.requireMerchant(userId);
+    const counted = BigInt(input.countedQuantity);
+    return this.prisma.$transaction(async (database) => {
+      const line = await database.inventoryCountLine.findFirst({
+        where: { id: lineId, sessionId: countId, merchantProfileId: merchant.id },
+        include: { session: true },
+      });
+      if (line === null) throw new NotFoundException("Inventory count line not found");
+      if (line.session.status !== "COUNTING")
+        throw new ConflictException("Inventory count is not open for counting");
+      if (line.version !== input.expectedVersion)
+        throw new ConflictException("Inventory count line was modified");
+      const variance = counted - line.expectedQuantity;
+      if (variance !== 0n && input.reason === undefined)
+        throw new BadRequestException("A variance requires a reason");
+      const changed = await database.inventoryCountLine.updateMany({
+        where: { id: line.id, merchantProfileId: merchant.id, version: line.version },
+        data: {
+          countedQuantity: counted,
+          varianceQuantity: variance,
+          reason: input.reason?.trim() ?? null,
+          countedByUserId: userId,
+          countedAt: new Date(),
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException("Inventory count line was modified");
+      return this.serializeBigInts(
+        await database.inventoryCountLine.findUniqueOrThrow({ where: { id: line.id } }),
+      );
+    });
+  }
+
+  async reviewCount(countId: string, input: TransitionInventoryCountDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    return this.prisma.$transaction(async (database) => {
+      const count = await database.inventoryCountSession.findFirst({
+        where: { id: countId, merchantProfileId: merchant.id },
+        include: { lines: true },
+      });
+      if (count === null) throw new NotFoundException("Inventory count not found");
+      if (count.status !== "COUNTING" || count.version !== input.expectedVersion)
+        throw new ConflictException("Inventory count cannot enter review");
+      if (count.lines.some((line) => line.countedQuantity === null))
+        throw new BadRequestException("Every inventory count line must be counted");
+      return database.inventoryCountSession.update({
+        where: { id: count.id },
+        data: { status: "REVIEW", version: { increment: 1 } },
+        include: { lines: true },
+      });
+    });
+  }
+
+  async validateCount(countId: string, input: TransitionInventoryCountDto, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    if (input.reason === undefined)
+      throw new BadRequestException("Inventory validation requires a reason");
+    const validationReason = input.reason.trim();
+    return this.prisma.$transaction(
+      async (database) => {
+        const count = await database.inventoryCountSession.findFirst({
+          where: { id: countId, merchantProfileId: merchant.id },
+          include: { lines: true },
+        });
+        if (count === null) throw new NotFoundException("Inventory count not found");
+        if (count.status !== "REVIEW" || count.version !== input.expectedVersion)
+          throw new ConflictException("Inventory count cannot be validated");
+        for (const line of count.lines) {
+          if (line.countedQuantity === null)
+            throw new BadRequestException("Every inventory count line must be counted");
+          const balance = await database.inventoryBalance.findFirst({
+            where: {
+              id: line.inventoryBalanceId,
+              merchantProfileId: merchant.id,
+              locationId: count.locationId,
+            },
+          });
+          if (balance === null) throw new ConflictException("Inventory balance no longer exists");
+          const delta = line.countedQuantity - balance.availableQuantity;
+          if (delta === 0n) continue;
+          const changed = await database.inventoryBalance.updateMany({
+            where: { id: balance.id, merchantProfileId: merchant.id, version: balance.version },
+            data: { availableQuantity: line.countedQuantity, version: { increment: 1 } },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException("Inventory balance was modified during validation");
+          const idempotencyKeyHash = this.hash(`${merchant.id}:count:${count.id}:line:${line.id}`);
+          await database.inventoryMovement.create({
+            data: {
+              publicReference: `mov_${randomUUID().replaceAll("-", "")}`,
+              merchantProfileId: merchant.id,
+              idempotencyKeyHash,
+              requestHash: this.hash(`${line.countedQuantity.toString()}:${validationReason}`),
+              inventoryBalanceId: balance.id,
+              locationId: count.locationId,
+              catalogItemId: balance.catalogItemId,
+              catalogVariantId: balance.catalogVariantId,
+              type: "INVENTORY",
+              bucket: "AVAILABLE",
+              quantityDelta: delta,
+              quantityAfter: line.countedQuantity,
+              reason: validationReason,
+              actorUserId: userId,
+            },
+          });
+        }
+        const validated = await database.inventoryCountSession.update({
+          where: { id: count.id },
+          data: {
+            status: "VALIDATED",
+            validatedByUserId: userId,
+            validationReason,
+            validatedAt: new Date(),
+            version: { increment: 1 },
+          },
+          include: { lines: true },
+        });
+        await database.merchantAudit.create({
+          data: {
+            merchantProfileId: merchant.id,
+            actorUserId: userId,
+            action: "merchant.inventory.count.validate",
+            newValue: {
+              countReference: count.publicReference,
+              adjustedLines: count.lines.filter((line) => line.varianceQuantity !== 0n).length,
+            },
+          },
+        });
+        return this.serializeBigInts(validated);
+      },
+      { isolationLevel: "Serializable" },
+    );
   }
 
   async listMovements(userId: string) {
@@ -369,6 +571,16 @@ export class MerchantInventoryService {
         typeof value === "bigint" ? value.toString() : value,
       ]),
     );
+  }
+
+  private serializeBigInts(value: unknown): unknown {
+    if (typeof value === "bigint") return value.toString();
+    if (Array.isArray(value)) return value.map((entry: unknown) => this.serializeBigInts(entry));
+    if (typeof value === "object" && value !== null)
+      return Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [key, this.serializeBigInts(entry)]),
+      );
+    return value;
   }
 
   private serializeMovement<T extends { quantityDelta: bigint; quantityAfter: bigint }>(
