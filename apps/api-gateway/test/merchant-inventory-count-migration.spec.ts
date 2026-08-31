@@ -30,4 +30,5 @@ void test("count validation is tenant scoped, serializable, audited and movement
   assert.match(source, /type: "INVENTORY"/);
   assert.match(source, /merchant\.inventory\.count\.validate/);
   assert.match(source, /Inventory balance was modified during validation/);
+  assert.match(source, /return this\.serializeBigInts\([\s\S]*status: "REVIEW"/);
 });

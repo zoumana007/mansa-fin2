@@ -25,6 +25,7 @@ import type {
 import { MerchantVariantManager } from "../components/MerchantVariantManager";
 import { MerchantOptionManager } from "../components/MerchantOptionManager";
 import { MerchantInventoryManager } from "../components/MerchantInventoryManager";
+import { MerchantInventoryCountManager } from "../components/MerchantInventoryCountManager";
 
 const types: { label: string; value: CatalogItemType }[] = [
   { label: "Produit", value: "PRODUCT" },
@@ -49,6 +50,7 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
   const [variantItem, setVariantItem] = useState<MerchantCatalogItem | null>(null);
   const [optionItem, setOptionItem] = useState<MerchantCatalogItem | null>(null);
   const [inventoryItem, setInventoryItem] = useState<MerchantCatalogItem | null>(null);
+  const [inventoryCountOpen, setInventoryCountOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -336,6 +338,25 @@ export function ProMerchantCatalogScreen({ connectionState, session }: AgentRunt
           session={session}
         />
       )}
+      <ActionButton
+        accessibilityHint="Ouvre les sessions de comptage physique de tous les produits"
+        disabled={creating}
+        onPress={() => {
+          setInventoryCountOpen(true);
+        }}
+        variant="secondary"
+      >
+        Inventaire physique
+      </ActionButton>
+      {inventoryCountOpen ? (
+        <MerchantInventoryCountManager
+          items={items}
+          onClose={() => {
+            setInventoryCountOpen(false);
+          }}
+          session={session}
+        />
+      ) : null}
       <Text accessibilityRole="header" style={styles.heading}>
         Éléments récents
       </Text>

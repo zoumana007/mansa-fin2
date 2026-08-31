@@ -75,6 +75,31 @@ export interface MerchantInventoryAlert {
   detectedAt: string;
 }
 
+export type InventoryCountStatus = "DRAFT" | "COUNTING" | "REVIEW" | "VALIDATED" | "CANCELLED";
+
+export interface MerchantInventoryCountLine {
+  id: string;
+  inventoryBalanceId: string;
+  expectedQuantity: string;
+  countedQuantity: string | null;
+  varianceQuantity: string | null;
+  reason: string | null;
+  version: number;
+}
+
+export interface MerchantInventoryCount {
+  id: string;
+  publicReference: string;
+  locationId: string;
+  status: InventoryCountStatus;
+  label: string;
+  version: number;
+  startedAt: string;
+  validatedAt: string | null;
+  validationReason: string | null;
+  lines: MerchantInventoryCountLine[];
+}
+
 async function request<T>(
   session: AgentSession,
   path: string,
@@ -143,6 +168,66 @@ export function updateMerchantInventoryThresholds(
 
 export function listMerchantInventoryAlerts(session: AgentSession, fetcher: Fetcher = fetch) {
   return request<MerchantInventoryAlert[]>(session, "alerts", { method: "GET" }, fetcher);
+}
+
+export function listMerchantInventoryCounts(session: AgentSession, fetcher: Fetcher = fetch) {
+  return request<MerchantInventoryCount[]>(session, "counts", { method: "GET" }, fetcher);
+}
+
+export function createMerchantInventoryCount(
+  session: AgentSession,
+  input: { locationId: string; label: string },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantInventoryCount>(
+    session,
+    "counts",
+    { method: "POST", body: JSON.stringify(input) },
+    fetcher,
+  );
+}
+
+export function recordMerchantInventoryCountLine(
+  session: AgentSession,
+  countId: string,
+  lineId: string,
+  input: { expectedVersion: number; countedQuantity: string; reason?: string },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantInventoryCountLine>(
+    session,
+    `counts/${countId}/lines/${lineId}`,
+    { method: "PATCH", body: JSON.stringify(input) },
+    fetcher,
+  );
+}
+
+export function reviewMerchantInventoryCount(
+  session: AgentSession,
+  countId: string,
+  expectedVersion: number,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantInventoryCount>(
+    session,
+    `counts/${countId}/review`,
+    { method: "POST", body: JSON.stringify({ expectedVersion }) },
+    fetcher,
+  );
+}
+
+export function validateMerchantInventoryCount(
+  session: AgentSession,
+  countId: string,
+  input: { expectedVersion: number; reason: string },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantInventoryCount>(
+    session,
+    `counts/${countId}/validate`,
+    { method: "POST", body: JSON.stringify(input) },
+    fetcher,
+  );
 }
 
 export function listMerchantInventoryMovements(session: AgentSession, fetcher: Fetcher = fetch) {

@@ -14,9 +14,14 @@ import {
 } from "../src/api/merchant-catalog";
 import {
   createMerchantInventoryMovement,
+  createMerchantInventoryCount,
   listMerchantInventoryAlerts,
   listMerchantInventoryBalances,
+  listMerchantInventoryCounts,
+  recordMerchantInventoryCountLine,
+  reviewMerchantInventoryCount,
   updateMerchantInventoryThresholds,
+  validateMerchantInventoryCount,
 } from "../src/api/merchant-inventory";
 
 const session = { apiBaseUrl: "https://api.mansa.test", accessToken: "token" } as AgentSession;
@@ -97,6 +102,54 @@ void test("MANSA Pro reads stock alerts and versions threshold changes", async (
   assert.match(updateBody, /"minimumQuantity":"3"/);
   assert.match(updateBody, /"maximumQuantity":null/);
   assert.doesNotMatch(updateBody, /merchantProfileId|ownerUserId|availableQuantity/);
+});
+
+void test("MANSA Pro drives a versioned physical inventory without merchant identity", async () => {
+  const calls: { url: string; method: string; body: string }[] = [];
+  const requestUrl = (input: RequestInfo | URL) =>
+    typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const fetcher: typeof fetch = (input, init) => {
+    calls.push({
+      url: requestUrl(input),
+      method: init?.method ?? "",
+      body: typeof init?.body === "string" ? init.body : "",
+    });
+    return Promise.resolve(Response.json({ id: "count", lines: [] }));
+  };
+  await listMerchantInventoryCounts(session, (input) => {
+    calls.push({ url: requestUrl(input), method: "GET", body: "" });
+    return Promise.resolve(Response.json([]));
+  });
+  await createMerchantInventoryCount(
+    session,
+    { locationId: "11111111-1111-4111-8111-111111111111", label: "Mensuel" },
+    fetcher,
+  );
+  await recordMerchantInventoryCountLine(
+    session,
+    "22222222-2222-4222-8222-222222222222",
+    "33333333-3333-4333-8333-333333333333",
+    { expectedVersion: 2, countedQuantity: "7", reason: "Écart vérifié" },
+    fetcher,
+  );
+  await reviewMerchantInventoryCount(session, "22222222-2222-4222-8222-222222222222", 3, fetcher);
+  await validateMerchantInventoryCount(
+    session,
+    "22222222-2222-4222-8222-222222222222",
+    { expectedVersion: 4, reason: "Comptage contrôlé" },
+    fetcher,
+  );
+  assert.equal(calls[0]?.url, "https://api.mansa.test/v1/merchant/inventory/counts");
+  assert.deepEqual(
+    calls.map(({ method }) => method),
+    ["GET", "POST", "PATCH", "POST", "POST"],
+  );
+  assert.match(calls[2]?.body ?? "", /"countedQuantity":"7"/);
+  assert.match(calls[4]?.body ?? "", /"expectedVersion":4/);
+  assert.doesNotMatch(
+    calls.map(({ body }) => body).join(""),
+    /merchantProfileId|ownerUserId|availableQuantity/,
+  );
 });
 
 void test("MANSA Pro creates bounded options without merchant identity or stock", async () => {

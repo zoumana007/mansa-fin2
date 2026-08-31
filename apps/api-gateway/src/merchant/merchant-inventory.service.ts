@@ -285,11 +285,13 @@ export class MerchantInventoryService {
         throw new ConflictException("Inventory count cannot enter review");
       if (count.lines.some((line) => line.countedQuantity === null))
         throw new BadRequestException("Every inventory count line must be counted");
-      return database.inventoryCountSession.update({
-        where: { id: count.id },
-        data: { status: "REVIEW", version: { increment: 1 } },
-        include: { lines: true },
-      });
+      return this.serializeBigInts(
+        await database.inventoryCountSession.update({
+          where: { id: count.id },
+          data: { status: "REVIEW", version: { increment: 1 } },
+          include: { lines: true },
+        }),
+      );
     });
   }
 
