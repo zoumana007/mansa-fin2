@@ -14,7 +14,9 @@ import {
 } from "../src/api/merchant-catalog";
 import {
   createMerchantInventoryMovement,
+  listMerchantInventoryAlerts,
   listMerchantInventoryBalances,
+  updateMerchantInventoryThresholds,
 } from "../src/api/merchant-inventory";
 
 const session = { apiBaseUrl: "https://api.mansa.test", accessToken: "token" } as AgentSession;
@@ -62,6 +64,39 @@ void test("MANSA Pro records idempotent tenant-derived inventory movements", asy
     return Promise.resolve(Response.json([]));
   });
   assert.equal(url, "https://api.mansa.test/v1/merchant/inventory/balances");
+});
+
+void test("MANSA Pro reads stock alerts and versions threshold changes", async () => {
+  let alertUrl: RequestInfo | URL = "";
+  await listMerchantInventoryAlerts(session, (input) => {
+    alertUrl = input;
+    return Promise.resolve(Response.json([]));
+  });
+  assert.equal(alertUrl, "https://api.mansa.test/v1/merchant/inventory/alerts");
+
+  let updateUrl: RequestInfo | URL = "";
+  let updateMethod = "";
+  let updateBody = "";
+  await updateMerchantInventoryThresholds(
+    session,
+    "11111111-1111-4111-8111-111111111111",
+    { expectedVersion: 4, minimumQuantity: "3", maximumQuantity: null },
+    (input, init) => {
+      updateUrl = input;
+      updateMethod = init?.method ?? "";
+      if (typeof init?.body === "string") updateBody = init.body;
+      return Promise.resolve(Response.json({ id: "balance" }));
+    },
+  );
+  assert.equal(
+    updateUrl,
+    "https://api.mansa.test/v1/merchant/inventory/balances/11111111-1111-4111-8111-111111111111/thresholds",
+  );
+  assert.equal(updateMethod, "PATCH");
+  assert.match(updateBody, /"expectedVersion":4/);
+  assert.match(updateBody, /"minimumQuantity":"3"/);
+  assert.match(updateBody, /"maximumQuantity":null/);
+  assert.doesNotMatch(updateBody, /merchantProfileId|ownerUserId|availableQuantity/);
 });
 
 void test("MANSA Pro creates bounded options without merchant identity or stock", async () => {

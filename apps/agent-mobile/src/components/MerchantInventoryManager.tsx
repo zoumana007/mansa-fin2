@@ -9,14 +9,17 @@ import {
   createMerchantInventoryLocation,
   createMerchantInventoryMovement,
   listMerchantInventoryBalances,
+  listMerchantInventoryAlerts,
   listMerchantInventoryLocations,
   listMerchantInventoryMovements,
+  updateMerchantInventoryThresholds,
 } from "../api/merchant-inventory";
 import type {
   InventoryBucket,
   InventoryLocationType,
   InventoryMovementType,
   MerchantInventoryBalance,
+  MerchantInventoryAlert,
   MerchantInventoryLocation,
   MerchantInventoryMovement,
 } from "../api/merchant-inventory";
@@ -66,6 +69,7 @@ export function MerchantInventoryManager({
 }) {
   const [locations, setLocations] = useState<MerchantInventoryLocation[]>([]);
   const [balances, setBalances] = useState<MerchantInventoryBalance[]>([]);
+  const [alerts, setAlerts] = useState<MerchantInventoryAlert[]>([]);
   const [movements, setMovements] = useState<MerchantInventoryMovement[]>([]);
   const [variants, setVariants] = useState<MerchantCatalogVariant[]>([]);
   const [locationId, setLocationId] = useState("");
@@ -78,6 +82,9 @@ export function MerchantInventoryManager({
   const [quantity, setQuantity] = useState("");
   const [reason, setReason] = useState("");
   const [lotReference, setLotReference] = useState("");
+  const [thresholdBalance, setThresholdBalance] = useState<MerchantInventoryBalance | null>(null);
+  const [minimumQuantity, setMinimumQuantity] = useState("");
+  const [maximumQuantity, setMaximumQuantity] = useState("");
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const retry = useRef<{ signature: string; key: string } | null>(null);
@@ -86,14 +93,20 @@ export function MerchantInventoryManager({
     setBusy(true);
     setError(null);
     try {
-      const [nextLocations, nextBalances, nextMovements, nextVariants] = await Promise.all([
-        listMerchantInventoryLocations(session),
-        listMerchantInventoryBalances(session),
-        listMerchantInventoryMovements(session),
-        listMerchantCatalogVariants(session, item.id),
-      ]);
+      const [nextLocations, nextBalances, nextMovements, nextVariants, nextAlerts] =
+        await Promise.all([
+          listMerchantInventoryLocations(session),
+          listMerchantInventoryBalances(session),
+          listMerchantInventoryMovements(session),
+          listMerchantCatalogVariants(session, item.id),
+          listMerchantInventoryAlerts(session),
+        ]);
+      const itemBalances = nextBalances.filter((balance) => balance.catalogItemId === item.id);
       setLocations(nextLocations);
-      setBalances(nextBalances.filter((balance) => balance.catalogItemId === item.id));
+      setBalances(itemBalances);
+      setAlerts(
+        nextAlerts.filter((alert) => itemBalances.some(({ id }) => id === alert.balanceId)),
+      );
       setMovements(
         nextMovements.filter((movement) => movement.catalogItemId === item.id).slice(0, 20),
       );
@@ -171,6 +184,46 @@ export function MerchantInventoryManager({
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Mouvement impossible.");
+      setBusy(false);
+    }
+  };
+
+  const editThresholds = (balance: MerchantInventoryBalance) => {
+    setThresholdBalance(balance);
+    setMinimumQuantity(balance.minimumQuantity ?? "");
+    setMaximumQuantity(balance.maximumQuantity ?? "");
+    setError(null);
+  };
+
+  const saveThresholds = async () => {
+    if (thresholdBalance === null) return;
+    if (
+      (minimumQuantity.length > 0 && !/^[0-9]+$/.test(minimumQuantity)) ||
+      (maximumQuantity.length > 0 && !/^[0-9]+$/.test(maximumQuantity))
+    ) {
+      setError("Les seuils doivent être des nombres entiers positifs ou nuls.");
+      return;
+    }
+    if (
+      minimumQuantity.length > 0 &&
+      maximumQuantity.length > 0 &&
+      BigInt(minimumQuantity) > BigInt(maximumQuantity)
+    ) {
+      setError("Le seuil minimum ne peut pas dépasser le seuil maximum.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await updateMerchantInventoryThresholds(session, thresholdBalance.id, {
+        expectedVersion: thresholdBalance.version,
+        minimumQuantity: minimumQuantity.length === 0 ? null : minimumQuantity,
+        maximumQuantity: maximumQuantity.length === 0 ? null : maximumQuantity,
+      });
+      setThresholdBalance(null);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Mise à jour des seuils impossible.");
       setBusy(false);
     }
   };
@@ -320,6 +373,21 @@ export function MerchantInventoryManager({
         {busy ? "Enregistrement…" : "Enregistrer le mouvement"}
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
+      <Text style={styles.label}>Alertes de stock</Text>
+      {alerts.length === 0 ? (
+        <ContentState message="Aucune alerte pour ce produit." state="empty" />
+      ) : (
+        alerts.map((alert) => (
+          <View key={`${alert.balanceId}-${alert.type}`} style={styles.alertCard}>
+            <Text style={styles.alertName}>{alertLabel(alert.type)}</Text>
+            <Text style={styles.detail}>
+              {alert.location.name}
+              {alert.catalogVariant === null ? "" : ` · ${alert.catalogVariant.name}`} · disponible{" "}
+              {alert.availableQuantity}
+            </Text>
+          </View>
+        ))
+      )}
       <Text style={styles.label}>Niveaux actuels</Text>
       {balances.length === 0 ? (
         <ContentState message="Aucun stock enregistré." state="empty" />
@@ -341,8 +409,62 @@ export function MerchantInventoryManager({
               Endommagé {balance.damagedQuantity} · Retourné {balance.returnedQuantity} · Transfert{" "}
               {balance.inTransferQuantity}
             </Text>
+            <Text style={styles.detail}>
+              Seuil minimum {balance.minimumQuantity ?? "non défini"} · maximum{" "}
+              {balance.maximumQuantity ?? "non défini"}
+            </Text>
+            <ActionButton
+              accessibilityHint="Permet de modifier les seuils d’alerte de ce niveau de stock"
+              disabled={busy}
+              onPress={() => {
+                editThresholds(balance);
+              }}
+              variant="secondary"
+            >
+              Configurer les seuils
+            </ActionButton>
           </View>
         ))
+      )}
+      {thresholdBalance === null ? null : (
+        <View style={styles.card}>
+          <Text style={styles.name}>Seuils d’alerte</Text>
+          <TextInput
+            accessibilityLabel="Seuil minimum de stock"
+            keyboardType="number-pad"
+            onChangeText={setMinimumQuantity}
+            placeholder="Minimum — vide pour supprimer"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={minimumQuantity}
+          />
+          <TextInput
+            accessibilityLabel="Seuil maximum de stock"
+            keyboardType="number-pad"
+            onChangeText={setMaximumQuantity}
+            placeholder="Maximum — vide pour supprimer"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={maximumQuantity}
+          />
+          <ActionButton
+            accessibilityHint="Enregistre les seuils minimum et maximum de ce stock"
+            disabled={busy}
+            onPress={() => void saveThresholds()}
+          >
+            Enregistrer les seuils
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Annule la modification des seuils de stock"
+            disabled={busy}
+            onPress={() => {
+              setThresholdBalance(null);
+            }}
+            variant="secondary"
+          >
+            Annuler
+          </ActionButton>
+        </View>
       )}
       <Text style={styles.label}>Derniers mouvements</Text>
       {movements.map((movement) => (
@@ -366,6 +488,12 @@ export function MerchantInventoryManager({
       </ActionButton>
     </View>
   );
+}
+
+function alertLabel(type: MerchantInventoryAlert["type"]) {
+  if (type === "OUT_OF_STOCK") return "Rupture de stock";
+  if (type === "LOW_STOCK") return "Stock faible";
+  return "Surstock";
 }
 
 function Choice({
@@ -422,6 +550,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
   },
+  alertCard: {
+    borderColor: colors.danger,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  alertName: { color: colors.danger, fontWeight: "800" },
   name: { color: colors.text, fontWeight: "800" },
   detail: { color: colors.textMuted },
 });

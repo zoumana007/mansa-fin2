@@ -62,6 +62,19 @@ export interface MerchantInventoryMovement {
   createdAt: string;
 }
 
+export interface MerchantInventoryAlert {
+  type: "OUT_OF_STOCK" | "LOW_STOCK" | "OVERSTOCK";
+  balanceId: string;
+  balanceVersion: number;
+  availableQuantity: string;
+  minimumQuantity: string | null;
+  maximumQuantity: string | null;
+  location: { publicReference: string; name: string; code: string };
+  catalogItem: { publicReference: string; name: string; sku: string | null };
+  catalogVariant: { publicReference: string; name: string; sku: string | null } | null;
+  detectedAt: string;
+}
+
 async function request<T>(
   session: AgentSession,
   path: string,
@@ -108,6 +121,28 @@ export function createMerchantInventoryLocation(
 
 export function listMerchantInventoryBalances(session: AgentSession, fetcher: Fetcher = fetch) {
   return request<MerchantInventoryBalance[]>(session, "balances", { method: "GET" }, fetcher);
+}
+
+export function updateMerchantInventoryThresholds(
+  session: AgentSession,
+  balanceId: string,
+  input: {
+    expectedVersion: number;
+    minimumQuantity?: string | null;
+    maximumQuantity?: string | null;
+  },
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantInventoryBalance>(
+    session,
+    `balances/${balanceId}/thresholds`,
+    { method: "PATCH", body: JSON.stringify(input) },
+    fetcher,
+  );
+}
+
+export function listMerchantInventoryAlerts(session: AgentSession, fetcher: Fetcher = fetch) {
+  return request<MerchantInventoryAlert[]>(session, "alerts", { method: "GET" }, fetcher);
 }
 
 export function listMerchantInventoryMovements(session: AgentSession, fetcher: Fetcher = fetch) {
