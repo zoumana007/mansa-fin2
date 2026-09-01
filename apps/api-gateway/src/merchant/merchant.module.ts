@@ -5,11 +5,24 @@ import { MerchantCatalogController } from "./merchant-catalog.controller.js";
 import { MerchantCatalogService } from "./merchant-catalog.service.js";
 import { MerchantInventoryController } from "./merchant-inventory.controller.js";
 import { MerchantInventoryService } from "./merchant-inventory.service.js";
+import { MerchantInventoryTransferController } from "./merchant-inventory-transfer.controller.js";
+import { MerchantInventoryTransferService } from "./merchant-inventory-transfer.service.js";
 import { MerchantService } from "./merchant.service.js";
 
 @Module({
-  controllers: [MerchantController, MerchantCatalogController, MerchantInventoryController],
-  providers: [MerchantService, MerchantCatalogService, MerchantInventoryService, PrismaService],
+  controllers: [
+    MerchantController,
+    MerchantCatalogController,
+    MerchantInventoryController,
+    MerchantInventoryTransferController,
+  ],
+  providers: [
+    MerchantService,
+    MerchantCatalogService,
+    MerchantInventoryService,
+    MerchantInventoryTransferService,
+    PrismaService,
+  ],
   exports: [MerchantService],
 })
 export class MerchantModule {}

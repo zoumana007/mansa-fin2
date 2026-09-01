@@ -1,5 +1,8 @@
 import { ApiProperty } from "@nestjs/swagger";
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
@@ -9,7 +12,9 @@ import {
   Length,
   Matches,
   Min,
+  ValidateNested,
 } from "class-validator";
+import { Type } from "class-transformer";
 
 export class CreateInventoryLocationDto {
   @ApiProperty({ enum: ["STORE", "WAREHOUSE", "REGISTER", "VEHICLE", "DEPOT", "ZONE", "SHELF"] })
@@ -105,4 +110,44 @@ export class RecordInventoryCountLineDto {
 export class TransitionInventoryCountDto {
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
   @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(2, 500) reason?: string;
+}
+
+export class CreateInventoryTransferLineDto {
+  @ApiProperty() @IsUUID() catalogItemId!: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsUUID() catalogVariantId?: string;
+  @ApiProperty({ pattern: "^[1-9][0-9]*$" }) @Matches(/^[1-9][0-9]*$/) quantity!: string;
+}
+
+export class CreateInventoryTransferDto {
+  @ApiProperty() @IsUUID() sourceLocationId!: string;
+  @ApiProperty() @IsUUID() destinationLocationId!: string;
+  @ApiProperty() @IsString() @Length(2, 500) reason!: string;
+  @ApiProperty({ type: [CreateInventoryTransferLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CreateInventoryTransferLineDto)
+  lines!: CreateInventoryTransferLineDto[];
+}
+
+export class TransitionInventoryTransferDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty() @IsString() @Length(2, 500) reason!: string;
+}
+
+export class ReceiveInventoryTransferLineDto {
+  @ApiProperty() @IsUUID() lineId!: string;
+  @ApiProperty({ pattern: "^[0-9]+$" }) @Matches(/^[0-9]+$/) receivedQuantity!: string;
+}
+
+export class ReceiveInventoryTransferDto extends TransitionInventoryTransferDto {
+  @ApiProperty() @IsString() @Length(2, 200) proofReference!: string;
+  @ApiProperty({ type: [ReceiveInventoryTransferLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ReceiveInventoryTransferLineDto)
+  lines!: ReceiveInventoryTransferLineDto[];
 }
