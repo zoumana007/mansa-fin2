@@ -258,6 +258,34 @@ enum InventoryTransferStatus {
   CANCELLED
 }
 
+enum MerchantOrderType {
+  COUNTER
+  ON_SITE
+  ONLINE
+  PHONE
+  HUB
+  DELIVERY
+  TAKEAWAY
+  SUPPLIER
+  RESERVATION
+  INSTITUTIONAL
+}
+
+enum MerchantOrderStatus {
+  DRAFT
+  CREATED
+  CONFIRMED
+  PREPARING
+  READY
+  IN_DELIVERY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  COMPLETED
+  CANCELLED
+  REFUNDED
+  DISPUTED
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1290,6 +1318,8 @@ model MerchantProfile {
   inventoryCountLines    InventoryCountLine[]
   inventoryTransfers     InventoryTransfer[]
   inventoryTransferLines InventoryTransferLine[]
+  orders                 MerchantOrder[]
+  orderLines             MerchantOrderLine[]
   organization           Organization?
 
   @@index([status, kybStatus, countryCode, environment])
@@ -1320,6 +1350,7 @@ model CatalogItem {
   inventoryBalances      InventoryBalance[]
   inventoryMovements     InventoryMovement[]
   inventoryTransferLines InventoryTransferLine[]
+  orderLines             MerchantOrderLine[]
 
   @@unique([merchantProfileId, sku])
   @@unique([merchantProfileId, barcode])
@@ -1377,6 +1408,7 @@ model CatalogItemVariant {
   inventoryBalances      InventoryBalance[]
   inventoryMovements     InventoryMovement[]
   inventoryTransferLines InventoryTransferLine[]
+  orderLines             MerchantOrderLine[]
 
   @@unique([merchantProfileId, sku])
   @@unique([merchantProfileId, barcode])
@@ -1401,6 +1433,7 @@ model InventoryLocation {
   countSessions     InventoryCountSession[]
   outgoingTransfers InventoryTransfer[]     @relation("InventoryTransferSource")
   incomingTransfers InventoryTransfer[]     @relation("InventoryTransferDestination")
+  orders            MerchantOrder[]
 
   @@unique([merchantProfileId, code])
   @@index([merchantProfileId, status, name])
@@ -1577,6 +1610,62 @@ model InventoryTransferLine {
   @@index([merchantProfileId, transferId])
   @@index([catalogItemId, catalogVariantId])
   @@map("inventory_transfer_lines")
+}
+
+model MerchantOrder {
+  id                 String              @id @default(uuid()) @db.Uuid
+  publicReference    String              @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String              @map("merchant_profile_id") @db.Uuid
+  locationId         String?             @map("location_id") @db.Uuid
+  idempotencyKeyHash String              @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String              @map("request_hash") @db.Char(64)
+  type               MerchantOrderType
+  status             MerchantOrderStatus @default(DRAFT)
+  currencyCode       String              @map("currency_code") @db.Char(3)
+  subtotalAmount     BigInt              @map("subtotal_amount") @db.BigInt
+  discountAmount     BigInt              @default(0) @map("discount_amount") @db.BigInt
+  taxAmount          BigInt              @default(0) @map("tax_amount") @db.BigInt
+  tipAmount          BigInt              @default(0) @map("tip_amount") @db.BigInt
+  totalAmount        BigInt              @map("total_amount") @db.BigInt
+  note               String?             @db.VarChar(500)
+  createdByUserId    String              @map("created_by_user_id") @db.Uuid
+  version            Int                 @default(1)
+  confirmedAt        DateTime?           @map("confirmed_at") @db.Timestamptz(6)
+  completedAt        DateTime?           @map("completed_at") @db.Timestamptz(6)
+  cancelledAt        DateTime?           @map("cancelled_at") @db.Timestamptz(6)
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  location           InventoryLocation?  @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  lines              MerchantOrderLine[]
+
+  @@unique([merchantProfileId, idempotencyKeyHash])
+  @@index([merchantProfileId, status, createdAt])
+  @@index([locationId, status, createdAt])
+  @@map("merchant_orders")
+}
+
+model MerchantOrderLine {
+  id                String              @id @default(uuid()) @db.Uuid
+  merchantProfileId String              @map("merchant_profile_id") @db.Uuid
+  orderId           String              @map("order_id") @db.Uuid
+  catalogItemId     String              @map("catalog_item_id") @db.Uuid
+  catalogVariantId  String?             @map("catalog_variant_id") @db.Uuid
+  lineKey           String              @map("line_key") @db.VarChar(80)
+  nameSnapshot      String              @map("name_snapshot") @db.VarChar(200)
+  quantity          BigInt              @db.BigInt
+  unitPriceAmount   BigInt              @map("unit_price_amount") @db.BigInt
+  lineTotalAmount   BigInt              @map("line_total_amount") @db.BigInt
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  order             MerchantOrder       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  catalogItem       CatalogItem         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  catalogVariant    CatalogItemVariant? @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, lineKey])
+  @@index([merchantProfileId, orderId])
+  @@index([catalogItemId, catalogVariantId])
+  @@map("merchant_order_lines")
 }
 
 model CatalogCategory {
