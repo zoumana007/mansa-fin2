@@ -273,17 +273,83 @@ enum MerchantOrderType {
 
 enum MerchantOrderStatus {
   DRAFT
+  PENDING_CONFIRMATION
   CREATED
   CONFIRMED
+  ACCEPTED
+  IN_PREPARATION
   PREPARING
   READY
+  PARTIALLY_FULFILLED
+  FULFILLED
   IN_DELIVERY
   OUT_FOR_DELIVERY
   DELIVERED
   COMPLETED
   CANCELLED
+  REJECTED
+  EXPIRED
+  RETURN_REQUESTED
+  PARTIALLY_RETURNED
+  RETURNED
+  CLOSED
   REFUNDED
   DISPUTED
+}
+
+enum MerchantOrderChannel {
+  CLIENT_APP
+  MERCHANT_APP
+  MERCHANT_WEB
+  POS
+  PUBLIC_WEB
+  PAYMENT_LINK
+  QR
+  API
+  JINI_ASSISTED
+  JINI_VOICE_ASSISTED
+  PUBLIC_SERVICE
+}
+
+enum MerchantOrderFulfillmentMode {
+  IN_STORE
+  CLICK_AND_COLLECT
+  CURBSIDE_PICKUP
+  MERCHANT_DELIVERY
+  PARTNER_DELIVERY
+  CUSTOMER_CARRIER
+  DIGITAL_FULFILLMENT
+  SCHEDULED_SERVICE
+}
+
+enum MerchantOrderPaymentStatus {
+  UNPAID
+  PENDING
+  AUTHORIZED
+  PARTIALLY_PAID
+  PAID
+  PARTIALLY_REFUNDED
+  REFUNDED
+  FAILED
+}
+
+enum MerchantOrderFulfillmentStatus {
+  PENDING
+  READY
+  PICKED_UP
+  IN_TRANSIT
+  DELIVERED
+  FAILED
+  RETURNING
+  RETURNED
+}
+
+enum MerchantOrderLinePreparationStatus {
+  PENDING
+  IN_PREPARATION
+  READY
+  FULFILLED
+  CANCELLED
 }
 
 enum KycLevel {
@@ -1613,54 +1679,73 @@ model InventoryTransferLine {
 }
 
 model MerchantOrder {
-  id                 String              @id @default(uuid()) @db.Uuid
-  publicReference    String              @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId  String              @map("merchant_profile_id") @db.Uuid
-  locationId         String?             @map("location_id") @db.Uuid
-  idempotencyKeyHash String              @map("idempotency_key_hash") @db.Char(64)
-  requestHash        String              @map("request_hash") @db.Char(64)
+  id                 String                         @id @default(uuid()) @db.Uuid
+  publicReference    String                         @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String                         @map("merchant_profile_id") @db.Uuid
+  organizationId     String                         @map("organization_id") @db.Uuid
+  locationId         String?                        @map("location_id") @db.Uuid
+  customerId         String?                        @map("customer_id") @db.Uuid
+  idempotencyKeyHash String                         @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String                         @map("request_hash") @db.Char(64)
   type               MerchantOrderType
-  status             MerchantOrderStatus @default(DRAFT)
-  currencyCode       String              @map("currency_code") @db.Char(3)
-  subtotalAmount     BigInt              @map("subtotal_amount") @db.BigInt
-  discountAmount     BigInt              @default(0) @map("discount_amount") @db.BigInt
-  taxAmount          BigInt              @default(0) @map("tax_amount") @db.BigInt
-  tipAmount          BigInt              @default(0) @map("tip_amount") @db.BigInt
-  totalAmount        BigInt              @map("total_amount") @db.BigInt
-  note               String?             @db.VarChar(500)
-  createdByUserId    String              @map("created_by_user_id") @db.Uuid
-  version            Int                 @default(1)
-  confirmedAt        DateTime?           @map("confirmed_at") @db.Timestamptz(6)
-  completedAt        DateTime?           @map("completed_at") @db.Timestamptz(6)
-  cancelledAt        DateTime?           @map("cancelled_at") @db.Timestamptz(6)
-  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile    MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  location           InventoryLocation?  @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  status             MerchantOrderStatus            @default(DRAFT)
+  channel            MerchantOrderChannel
+  fulfillmentMode    MerchantOrderFulfillmentMode   @map("fulfillment_mode")
+  paymentStatus      MerchantOrderPaymentStatus     @default(UNPAID) @map("payment_status")
+  fulfillmentStatus  MerchantOrderFulfillmentStatus @default(PENDING) @map("fulfillment_status")
+  environment        String                         @db.VarChar(30)
+  currencyCode       String                         @map("currency_code") @db.Char(3)
+  subtotalAmount     BigInt                         @map("subtotal_amount") @db.BigInt
+  discountAmount     BigInt                         @default(0) @map("discount_amount") @db.BigInt
+  taxAmount          BigInt                         @default(0) @map("tax_amount") @db.BigInt
+  tipAmount          BigInt                         @default(0) @map("tip_amount") @db.BigInt
+  deliveryFeeAmount  BigInt                         @default(0) @map("delivery_fee_amount") @db.BigInt
+  serviceFeeAmount   BigInt                         @default(0) @map("service_fee_amount") @db.BigInt
+  totalAmount        BigInt                         @map("total_amount") @db.BigInt
+  note               String?                        @db.VarChar(500)
+  metadata           Json?
+  createdByUserId    String                         @map("created_by_user_id") @db.Uuid
+  version            Int                            @default(1)
+  confirmedAt        DateTime?                      @map("confirmed_at") @db.Timestamptz(6)
+  completedAt        DateTime?                      @map("completed_at") @db.Timestamptz(6)
+  cancelledAt        DateTime?                      @map("cancelled_at") @db.Timestamptz(6)
+  promisedAt         DateTime?                      @map("promised_at") @db.Timestamptz(6)
+  createdAt          DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile                @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  organization       Organization                   @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  location           InventoryLocation?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
   lines              MerchantOrderLine[]
 
-  @@unique([merchantProfileId, idempotencyKeyHash])
+  @@unique([merchantProfileId, environment, idempotencyKeyHash], map: "merchant_orders_merchant_profile_id_environment_idempotency_key")
   @@index([merchantProfileId, status, createdAt])
+  @@index([organizationId, environment, status, createdAt], map: "merchant_orders_organization_id_environment_status_created__idx")
+  @@index([customerId, createdAt])
   @@index([locationId, status, createdAt])
   @@map("merchant_orders")
 }
 
 model MerchantOrderLine {
-  id                String              @id @default(uuid()) @db.Uuid
-  merchantProfileId String              @map("merchant_profile_id") @db.Uuid
-  orderId           String              @map("order_id") @db.Uuid
-  catalogItemId     String              @map("catalog_item_id") @db.Uuid
-  catalogVariantId  String?             @map("catalog_variant_id") @db.Uuid
-  lineKey           String              @map("line_key") @db.VarChar(80)
-  nameSnapshot      String              @map("name_snapshot") @db.VarChar(200)
-  quantity          BigInt              @db.BigInt
-  unitPriceAmount   BigInt              @map("unit_price_amount") @db.BigInt
-  lineTotalAmount   BigInt              @map("line_total_amount") @db.BigInt
-  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  merchantProfile   MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  order             MerchantOrder       @relation(fields: [orderId], references: [id], onDelete: Restrict)
-  catalogItem       CatalogItem         @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
-  catalogVariant    CatalogItemVariant? @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+  id                String                             @id @default(uuid()) @db.Uuid
+  merchantProfileId String                             @map("merchant_profile_id") @db.Uuid
+  orderId           String                             @map("order_id") @db.Uuid
+  catalogItemId     String                             @map("catalog_item_id") @db.Uuid
+  catalogVariantId  String?                            @map("catalog_variant_id") @db.Uuid
+  lineKey           String                             @map("line_key") @db.VarChar(80)
+  nameSnapshot      String                             @map("name_snapshot") @db.VarChar(200)
+  quantity          BigInt                             @db.BigInt
+  unitPriceAmount   BigInt                             @map("unit_price_amount") @db.BigInt
+  discountAmount    BigInt                             @default(0) @map("discount_amount") @db.BigInt
+  taxAmount         BigInt                             @default(0) @map("tax_amount") @db.BigInt
+  lineTotalAmount   BigInt                             @map("line_total_amount") @db.BigInt
+  optionsSnapshot   Json?                              @map("options_snapshot")
+  preparationStatus MerchantOrderLinePreparationStatus @default(PENDING) @map("preparation_status")
+  stockReference    String?                            @map("stock_reference") @db.VarChar(120)
+  createdAt         DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchantProfile   MerchantProfile                    @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  order             MerchantOrder                      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  catalogItem       CatalogItem                        @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  catalogVariant    CatalogItemVariant?                @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
 
   @@unique([orderId, lineKey])
   @@index([merchantProfileId, orderId])
@@ -1716,6 +1801,7 @@ model Organization {
   operatingContexts PayOperatingContext[]
   payEntitlements   PayOrganizationEntitlement[]
   payPricingRules   PayPricingRule[]
+  merchantOrders    MerchantOrder[]
 
   @@unique([id, environment])
   @@index([status, countryCode, environment])

@@ -51,8 +51,11 @@ export class MerchantOrderService {
     const idempotencyKeyHash = this.hash(`${merchant.id}:${key}`);
     const requestHash = this.hash(
       JSON.stringify({
-        type: input.type,
+        channel: input.channel,
+        fulfillmentMode: input.fulfillmentMode,
         locationId: input.locationId ?? null,
+        customerId: input.customerId ?? null,
+        promisedAt: input.promisedAt ?? null,
         note: input.note?.trim() ?? null,
         lines,
       }),
@@ -116,14 +119,20 @@ export class MerchantOrderService {
           data: {
             publicReference: `ord_${randomUUID().replaceAll("-", "")}`,
             merchantProfileId: merchant.id,
+            organizationId: merchant.organization.id,
             ...(input.locationId === undefined ? {} : { locationId: input.locationId }),
+            ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
             idempotencyKeyHash,
             requestHash,
-            type: input.type,
+            type: this.legacyType(input.channel, input.fulfillmentMode),
+            channel: input.channel,
+            fulfillmentMode: input.fulfillmentMode,
+            environment: merchant.environment,
             currencyCode: merchant.currencyCode,
             subtotalAmount,
             totalAmount: subtotalAmount,
             ...(input.note === undefined ? {} : { note: input.note.trim() }),
+            ...(input.promisedAt === undefined ? {} : { promisedAt: new Date(input.promisedAt) }),
             createdByUserId: userId,
             lines: { create: snapshots },
           },
@@ -136,8 +145,11 @@ export class MerchantOrderService {
             action: "merchant.order.create",
             newValue: {
               orderReference: order.publicReference,
-              type: order.type,
+              channel: order.channel,
+              fulfillmentMode: order.fulfillmentMode,
               status: order.status,
+              paymentStatus: order.paymentStatus,
+              fulfillmentStatus: order.fulfillmentStatus,
               totalAmount: order.totalAmount.toString(),
               currencyCode: order.currencyCode,
               lineCount: order.lines.length,
@@ -172,14 +184,35 @@ export class MerchantOrderService {
   private isPrismaCode(error: unknown, code: string) {
     return typeof error === "object" && error !== null && "code" in error && error.code === code;
   }
+  private legacyType(
+    channel: CreateMerchantOrderDto["channel"],
+    mode: CreateMerchantOrderDto["fulfillmentMode"],
+  ) {
+    if (mode === "MERCHANT_DELIVERY" || mode === "PARTNER_DELIVERY") return "DELIVERY" as const;
+    if (mode === "CLICK_AND_COLLECT" || mode === "CURBSIDE_PICKUP") return "TAKEAWAY" as const;
+    if (channel === "POS") return "COUNTER" as const;
+    if (channel === "PUBLIC_SERVICE") return "INSTITUTIONAL" as const;
+    if (channel === "CLIENT_APP" || channel === "PUBLIC_WEB") return "ONLINE" as const;
+    return "ON_SITE" as const;
+  }
   private async requireMerchant(userId: string) {
     const merchant = await this.prisma.merchantProfile.findUnique({
       where: { ownerUserId: userId },
-      select: { id: true, status: true, kybStatus: true, currencyCode: true },
+      select: {
+        id: true,
+        status: true,
+        kybStatus: true,
+        currencyCode: true,
+        environment: true,
+        organization: { select: { id: true, status: true } },
+      },
     });
     if (merchant === null) throw new NotFoundException("Merchant profile not found");
     if (merchant.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
       throw new BadRequestException("Active Merchant with approved KYB is required");
-    return merchant;
+    const organization = merchant.organization;
+    if (organization?.status !== "ACTIVE")
+      throw new BadRequestException("Active merchant organization is required");
+    return { ...merchant, organization };
   }
 }
