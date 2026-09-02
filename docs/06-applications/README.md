@@ -13,7 +13,8 @@
 > - `44-4-canonique-shared-commerce-cross-app-core-mansa.md` pour la source autoritative unique, le catalogue/stock/order/booking/payment partagés, l’Order Orchestrator, les événements cross-app, l’idempotence, le multi-seller/provider, les marketplaces externes, les promotions, fulfillment, refunds, Partner Portal et la cohérence Client/Pro/Hub/Pay/Control ;
 > - `75a-integration-recus-facturation-communications-mansa-pro.md` pour les bindings MANSA Pro vers reçus, facturation et communications partagés ;
 > - `75b-integration-site-web-canaux-numeriques-connecteurs-mansa-pro.md` pour l’intégration d’un site/e-commerce existant, API/SDK/widgets, webhooks, connecteurs, imports/exports et canaux externes sans obligation d’utiliser le mini-site MANSA ;
-> - `78-site-web-public-mansa.md` reste le cahier fonctionnel détaillé du site public, mais ses anciens libellés `Application Client/Commerce/Agent/TPE`, `Admin Lite`, `Portail Commerce` ou équivalents doivent être interprétés selon la cartographie ci-dessous et ne recréent aucun produit autonome.
+> - `78-site-web-public-mansa.md` reste le cahier fonctionnel détaillé du site public, mais ses anciens libellés `Application Client/Commerce/Agent/TPE`, `Admin Lite`, `Portail Commerce` ou équivalents doivent être interprétés selon la cartographie ci-dessous et ne recréent aucun produit autonome ;
+> - `80-architecture-technique-finale-mansa.md` reste une spécification technique utile pour les services, le ledger, les événements, la sécurité, l’observabilité, la résilience, le multi-pays et l’infrastructure, mais sa liste historique d’applications/back-offices et son modèle « Super Admin » ne définissent plus la taxonomie produit ni la structure d’administration courante.
 
 ## Cartographie courante
 
@@ -95,11 +96,29 @@ Pour tout nouveau workflow cross-app, la conception doit identifier au minimum :
 
 Une feature n’est pas considérée cross-app correctement conçue si l’un des fronts devient propriétaire implicite d’un stock, order, booking, payment, refund ou settlement.
 
+## Règle d’interprétation de l’architecture technique 80
+
+Le document `80-architecture-technique-finale-mansa.md` est conservé comme référence d’architecture **technique** et de résilience. Son contenu sur API Gateway, services métier, Event Bus, Schema Registry, DLQ, idempotence, ledger double entrée, bases isolées, sécurité Zero Trust, HSM, CI/CD, observabilité, SLI/SLO, haute disponibilité, PRA/RTO/RPO et multi-pays reste applicable lorsqu’il ne contredit pas un canon plus récent.
+
+En revanche, sa section historique « Applications concernées » et ses formulations d’administration sont `SUPERSEDED_FOR_PRODUCT_TAXONOMY_AND_CONTROL_OWNERSHIP` :
+
+- `Application Client` se lit `MANSA` ;
+- `Application Commerce` et `Portail Commerçant` se lisent comme surfaces de `MANSA Pro` ;
+- `Application Agent` se lit comme workspace Agent de `MANSA Pro` ;
+- `Application TPE` se lit comme surface/capacité de `MANSA Pay` ;
+- `Application Admin Lite`, `Portail Admin Web`, `Back-office Finance`, `Back-office Fraude`, `Back-office Data` et autres consoles internes se lisent comme surfaces/workspaces de `MANSA Control` ;
+- `Portail Développeurs`, `Portail Entreprises`, `Portail Éducation` et `Portail Institutions` se lisent selon `MANSA Services`, avec la séparation Pro Business vs Services Entreprises déjà définie ;
+- le `Site Public` se lit `mansa.public-web`.
+
+Les noms techniques `Merchant Service`, `Agent Service`, `TPE Service`, `Fraud Service`, etc. peuvent rester des **bounded contexts/services backend** lorsqu’ils sont justifiés par la responsabilité technique ; leur nom ne crée pas un produit front séparé. De même, la séparation microservice n’implique jamais une duplication du ledger, du pricing, des entitlements, du RBAC/ABAC, de l’identité organisationnelle ou des moteurs de configuration.
+
+La section « Administration centrale / Super Admin » de 80 doit être interprétée comme une vue technique historique de capacités aujourd’hui gouvernées par `MANSA Control`. Les changements de pays, capacités, providers, pricing/commissions, limites, feature flags, organisations, releases, incidents, appareils/fleet et politiques doivent suivre le modèle Control canonique, ses scopes, maker-checker, audit immuable, effective-policy viewer, simulation/impact preview, rollout et règles de priorité.
+
 ## Règle legacy
 
 Les fichiers historiques `43 Application Agent`, `44/75 Application Commerce/Commerçant`, `45/76 TPE`, `46 Admin Lite`, `49 Admin Web`, `78 Site Web Public` lorsqu’il utilise ses anciens noms, les anciennes consoles internes et les anciens portails sectoriels restent des **spécifications fonctionnelles utiles**, mais ils ne définissent plus des produits autonomes lorsqu’ils contredisent la cartographie 92.
 
-Les documents historiques `70-architecture-globale-finale-cartographie-complete-ecosysteme-mansa.md`, `82-referentiel-final-et-matrice-globale-mansa.md` et `../00-fondations/01-carte-complete-des-produits-et-modules.md` sont `SUPERSEDED_FOR_PRODUCT_TAXONOMY`. Conserver leurs briques architecturales et fonctionnelles utiles, mais ne jamais utiliser leurs listes historiques comme cartographie produit actuelle.
+Les documents historiques `70-architecture-globale-finale-cartographie-complete-ecosysteme-mansa.md`, `80-architecture-technique-finale-mansa.md`, `82-referentiel-final-et-matrice-globale-mansa.md` et `../00-fondations/01-carte-complete-des-produits-et-modules.md` sont `SUPERSEDED_FOR_PRODUCT_TAXONOMY` pour toute liste d’apps, de surfaces ou de consoles qui contredit les canons courants. Conserver leurs briques architecturales et fonctionnelles utiles, mais ne jamais utiliser leurs listes historiques comme cartographie produit actuelle.
 
 ## Règles de développement
 
