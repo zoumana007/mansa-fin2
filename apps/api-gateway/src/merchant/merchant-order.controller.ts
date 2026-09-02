@@ -1,0 +1,33 @@
+import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { RequireSelfPermissions } from "../security/access.decorators.js";
+import type { AuthenticatedRequest } from "../security/authenticated-request.js";
+import type { CreateMerchantOrderDto } from "./dto/order.dto.js";
+import { MerchantOrderService } from "./merchant-order.service.js";
+import { MERCHANT_PERMISSIONS } from "./permissions.js";
+
+@Controller("v1/merchant/orders")
+export class MerchantOrderController {
+  constructor(private readonly orders: MerchantOrderService) {}
+
+  @Get()
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderRead)
+  list(@Req() request: AuthenticatedRequest) {
+    return this.orders.list(request.authentication.userId);
+  }
+
+  @Get(":id")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderRead)
+  get(@Param("id", new ParseUUIDPipe()) id: string, @Req() request: AuthenticatedRequest) {
+    return this.orders.get(id, request.authentication.userId);
+  }
+
+  @Post()
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderCreate)
+  create(
+    @Body() input: CreateMerchantOrderDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orders.create(input, key, request.authentication.userId);
+  }
+}
