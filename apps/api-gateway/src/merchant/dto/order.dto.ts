@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsISO8601,
   IsIn,
   IsOptional,
   IsString,
@@ -22,42 +23,78 @@ export class CreateMerchantOrderLineDto {
 export class CreateMerchantOrderDto {
   @ApiProperty({
     enum: [
-      "COUNTER",
-      "ON_SITE",
-      "ONLINE",
-      "PHONE",
-      "HUB",
-      "DELIVERY",
-      "TAKEAWAY",
-      "SUPPLIER",
-      "RESERVATION",
-      "INSTITUTIONAL",
+      "CLIENT_APP",
+      "MERCHANT_APP",
+      "MERCHANT_WEB",
+      "POS",
+      "PUBLIC_WEB",
+      "PAYMENT_LINK",
+      "QR",
+      "API",
+      "JINI_ASSISTED",
+      "JINI_VOICE_ASSISTED",
+      "PUBLIC_SERVICE",
     ],
   })
   @IsIn([
-    "COUNTER",
-    "ON_SITE",
-    "ONLINE",
-    "PHONE",
-    "HUB",
-    "DELIVERY",
-    "TAKEAWAY",
-    "SUPPLIER",
-    "RESERVATION",
-    "INSTITUTIONAL",
+    "CLIENT_APP",
+    "MERCHANT_APP",
+    "MERCHANT_WEB",
+    "POS",
+    "PUBLIC_WEB",
+    "PAYMENT_LINK",
+    "QR",
+    "API",
+    "JINI_ASSISTED",
+    "JINI_VOICE_ASSISTED",
+    "PUBLIC_SERVICE",
   ])
-  type!:
-    | "COUNTER"
-    | "ON_SITE"
-    | "ONLINE"
-    | "PHONE"
-    | "HUB"
-    | "DELIVERY"
-    | "TAKEAWAY"
-    | "SUPPLIER"
-    | "RESERVATION"
-    | "INSTITUTIONAL";
+  channel!:
+    | "CLIENT_APP"
+    | "MERCHANT_APP"
+    | "MERCHANT_WEB"
+    | "POS"
+    | "PUBLIC_WEB"
+    | "PAYMENT_LINK"
+    | "QR"
+    | "API"
+    | "JINI_ASSISTED"
+    | "JINI_VOICE_ASSISTED"
+    | "PUBLIC_SERVICE";
+  @ApiProperty({
+    enum: [
+      "IN_STORE",
+      "CLICK_AND_COLLECT",
+      "CURBSIDE_PICKUP",
+      "MERCHANT_DELIVERY",
+      "PARTNER_DELIVERY",
+      "CUSTOMER_CARRIER",
+      "DIGITAL_FULFILLMENT",
+      "SCHEDULED_SERVICE",
+    ],
+  })
+  @IsIn([
+    "IN_STORE",
+    "CLICK_AND_COLLECT",
+    "CURBSIDE_PICKUP",
+    "MERCHANT_DELIVERY",
+    "PARTNER_DELIVERY",
+    "CUSTOMER_CARRIER",
+    "DIGITAL_FULFILLMENT",
+    "SCHEDULED_SERVICE",
+  ])
+  fulfillmentMode!:
+    | "IN_STORE"
+    | "CLICK_AND_COLLECT"
+    | "CURBSIDE_PICKUP"
+    | "MERCHANT_DELIVERY"
+    | "PARTNER_DELIVERY"
+    | "CUSTOMER_CARRIER"
+    | "DIGITAL_FULFILLMENT"
+    | "SCHEDULED_SERVICE";
   @ApiProperty({ required: false }) @IsOptional() @IsUUID() locationId?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsUUID() customerId?: string;
+  @ApiProperty({ required: false }) @IsOptional() @IsISO8601() promisedAt?: string;
   @ApiProperty({ required: false }) @IsOptional() @IsString() @Length(2, 500) note?: string;
   @ApiProperty({ type: [CreateMerchantOrderLineDto] })
   @IsArray()

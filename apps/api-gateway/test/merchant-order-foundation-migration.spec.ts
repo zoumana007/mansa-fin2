@@ -61,7 +61,7 @@ void test("merchant order creation is server-priced, tenant scoped, idempotent a
   assert.match(source, /quantity \* unitPriceAmount/);
   assert.match(source, /currencyCode: merchant\.currencyCode/);
   assert.match(source, /merchant\.order\.create/);
-  assert.doesNotMatch(source, /ledger|payment|inventoryMovement/i);
+  assert.doesNotMatch(source, /ledger|inventoryMovement|(?:database|prisma)\.payment/i);
 });
 
 void test("merchant order endpoints are self-service permission guarded", async () => {
