@@ -27,6 +27,7 @@ Le complément canonique `docs/06-applications/102-mansa-pro-business-alerts-app
 | `docs/00-fondations/01-carte-complete-des-produits-et-modules.md` | inventaire officiel | `SUPERSEDED_FOR_PRODUCT_TAXONOMY` | conserver inventaire fonctionnel, utiliser 92 pour noms et parents actuels |
 | `docs/06-applications/42-application-client-mansa-architecture-navigation-fonctionnalites-securite-et-experience-utilisateur.md` | navigation client historique `Accueil / Paiements / Cartes / Hub / Profil` | `SUPERSEDED_FOR_PRIMARY_NAVIGATION` | conserver ses exigences fonctionnelles ; remplacer uniquement la navigation principale par les six espaces canon 94 |
 | `docs/06-applications/53-portail-entreprises-employeurs-mansa-gestion-rh-paie-depenses-cartes-professionnelles-budgets-avantages-et-administration-complete.md` | portail entreprise unique mélangeant OS interne et relation externe | `SPLIT_BY_CANONICAL_OWNERSHIP` | conserver toutes les capacités utiles mais répartir leur ownership entre MANSA Pro Business et MANSA Services Entreprises selon la section 7.1 |
+| `docs/06-applications/78-site-web-public-mansa.md` | vitrine publique présentant Client, Commerce, Agent, TPE et Admin Lite comme produits/applications distincts | `SUPERSEDED_FOR_PUBLIC_PRODUCT_NAMING` | conserver l’intégralité de ses exigences fonctionnelles de site public, CMS, support, SEO, sécurité, analytics, formulaires, carrières, investisseurs, statut et contenu ; remplacer sa taxonomie publique, ses téléchargements, ses catégories produit et ses surfaces d’administration par les règles de la section 7.2 |
 
 Aucun nouveau code, écran, package ou application ne doit être créé uniquement parce qu’un de ces documents utilise encore une ancienne appellation ou une ancienne navigation.
 
@@ -156,6 +157,41 @@ Une même entreprise peut donc utiliser simultanément MANSA Pro Business et MAN
 
 Aucune migration de cette classification ne doit créer un second ledger, un second modèle d’organisation, un second moteur RBAC/ABAC ou un second moteur d’approbation.
 
+### 7.2 Règle obligatoire — Site public MANSA : produits, téléchargement, statut et administration
+
+Le document `78-site-web-public-mansa.md` reste la spécification fonctionnelle détaillée du site public, mais ses anciennes listes de produits et d’applications sont **superseded** par la taxonomie canonique.
+
+Le site public doit présenter en premier niveau :
+
+- `MANSA` — particuliers ;
+- `MANSA Pro` — professionnels, avec espaces Indépendant, Commerce/POS, Business et Agent selon profil/entitlement ;
+- `MANSA Pay` — acceptation et surfaces de paiement : TPE, SmartPOS, SoftPOS, Tap to Pay, NFC, QR, checkout et terminaux autorisés ;
+- `Mansa Hub` — découverte, annuaire, marketplace, réservations, proximité et promotions ;
+- `MANSA Services` — espaces externes Institutions, Banques/Finance partenaire, Éducation, Entreprises partenaires, Développeurs/API et Partenaires ;
+- le site public lui-même comme `mansa.public-web`.
+
+`Mansa Control` est un produit interne et ne doit pas être présenté comme une application grand public à télécharger. Une page institutionnelle peut expliquer la gouvernance, la sécurité ou l’exploitation MANSA sans exposer les outils internes, URLs sensibles, workspaces, permissions ou détails opérationnels.
+
+Les anciennes mentions publiques sont remappées comme suit :
+
+- `Application Client` -> `MANSA` ;
+- `Application Commerce` / `Application Commerçant` / `Portail Web Commerçant` -> `MANSA Pro` avec contextualisation Commerce/POS ;
+- `Application Agent` -> espace Agent de `MANSA Pro` ;
+- `Application TPE` / `TPE` comme produit -> `MANSA Pay`, le TPE restant un terminal/surface/capacité ;
+- `Admin Lite` / `Portail Admin` -> `Mansa Control`, **jamais dans la page Télécharger publique** ;
+- `Mansa Business` comme app autonome -> espace Business de `MANSA Pro` ;
+- `Crypto`, `Invest`, `Jeunes/Ados/famille` -> modules/espaces internes de `MANSA`, pas applications autonomes par défaut.
+
+La page **Télécharger** ne doit proposer que les artefacts réellement distribués au public ou aux professionnels autorisés, avec disponibilité par pays, OS, entitlement et canal officiel. Elle ne doit jamais recréer artificiellement une application distincte uniquement parce qu’un ancien document en portait le nom.
+
+La page **Statut des services** doit regrouper les composants par produit/surface canonique et peut détailler des sous-composants techniques sans les élever au rang de produit. Par exemple `MANSA Pro > Agent`, `MANSA Pro > Commerce/POS`, `MANSA Pay > TPE`, `MANSA Pay > SoftPOS`, `MANSA > Cartes`, `MANSA > Virements`.
+
+Les pages **Tarifs**, **Offres**, **Pays**, **Disponibilité**, **Partenaires**, **Promotions** et **Téléchargements** doivent consommer des données approuvées depuis les moteurs canoniques de configuration et de gouvernance. Les valeurs configurables ne doivent pas être dupliquées ou hardcodées dans le CMS lorsque MANSA Control/Product Registry/Pricing/Entitlements/Country Rules en sont déjà propriétaires.
+
+Le CMS et les workflows éditoriaux du site peuvent rester spécifiques au site public, mais leurs rôles, approbations et publications critiques doivent s’intégrer à la gouvernance Mansa Control : maker-checker, audit immuable, droits par scope, pays, environnement, publication planifiée et rollback prospectif lorsqu’applicable.
+
+Les capacités fonctionnelles historiques du document 78 restent valides : SEO, CMS, contenus, investisseurs, carrières, presse, support, formulaires, sécurité, multi-pays, multi-langues, accessibilité, réseau faible, analytics, CRM, statut public, incidents publics et pages légales. La supersession porte sur la **taxonomie, l’ownership et la gouvernance**, pas sur la suppression de ces fonctions.
+
 ## 8. PI-SPI, BCEAO et autres rails
 
 Les noms PI-SPI, BCEAO, banque, Mobile Money, réseau cartes et futurs rails ne doivent pas devenir des produits ou espaces principaux simplement parce qu’ils transportent un paiement.
@@ -187,7 +223,8 @@ Avant de créer une nouvelle app, un nouveau portail, une nouvelle console, un n
 5. si les `productId` et entitlements existants peuvent être réutilisés ;
 6. si les hard gates Legal/Compliance/Security/Provider/Risk autorisent réellement la capacité ;
 7. si une intégration ou un partenariat est réellement actif ou seulement `PLANNED/MOCK/SANDBOX/PILOT` ;
-8. si une fonction entreprise relève de l’OS interne MANSA Pro Business ou d’un workflow externe MANSA Services Entreprises.
+8. si une fonction entreprise relève de l’OS interne MANSA Pro Business ou d’un workflow externe MANSA Services Entreprises ;
+9. si une appellation publique/téléchargement/statut issue du document 78 respecte le mapping de la section 7.2.
 
 ## 11. Critères d’acceptation
 
@@ -202,6 +239,11 @@ Avant de créer une nouvelle app, un nouveau portail, une nouvelle console, un n
 - TPE/SoftPOS/Tap to Pay sont traités comme surfaces/capacités MANSA Pay ;
 - Admin Lite et les anciennes consoles sont traités comme surfaces/workspaces MANSA Control ;
 - les autres portails sectoriels sont traités comme espaces MANSA Services ;
+- le site public ne présente plus Client/Commerce/Agent/TPE/Admin Lite comme une famille d’applications autonomes ;
+- la page Télécharger publique n’expose jamais Mansa Control/Admin Lite et respecte les artefacts réellement distribués ;
+- la page Statut regroupe les composants sous les produits canoniques sans transformer un sous-composant en produit ;
+- les tarifs, entitlements, pays, disponibilité et offres publiques réutilisent les moteurs de configuration canoniques plutôt qu’une duplication CMS ;
+- les fonctions historiques SEO/CMS/support/presse/investisseurs/carrières/formulaires du document 78 sont conservées ;
 - l’identité MANSA n’est pas reclassée sous Gouvernement ;
 - PI-SPI/BCEAO reste un rail sous-jacent sauf nécessité d’affichage ;
 - aucune exigence fonctionnelle legacy utile n’est perdue ;
