@@ -21,6 +21,8 @@ export interface MerchantOrderLine {
   quantity: string;
   unitPriceAmount: string;
   lineTotalAmount: string;
+  preparationStatus: "PENDING" | "IN_PREPARATION" | "READY" | "FULFILLED" | "CANCELLED";
+  version: number;
 }
 
 export interface MerchantOrderStockReservation {
@@ -54,6 +56,15 @@ export interface MerchantOrderTransition {
   publicReference: string;
   previousStatus: MerchantOrderStatus;
   status: MerchantOrderStatus;
+  version: number;
+  changedAt: string;
+}
+
+export interface MerchantOrderLineTransition {
+  orderId: string;
+  orderLineId: string;
+  previousStatus: MerchantOrderLine["preparationStatus"];
+  status: MerchantOrderLine["preparationStatus"];
   version: number;
   changedAt: string;
 }
@@ -139,6 +150,38 @@ export function reserveMerchantOrderStock(
     },
     fetcher,
   );
+}
+
+export function transitionMerchantOrderLine(
+  session: AgentSession,
+  orderId: string,
+  line: Pick<MerchantOrderLine, "id" | "version">,
+  targetStatus: "IN_PREPARATION" | "READY",
+  idempotencyKey: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantOrderLineTransition>(
+    session,
+    `/${orderId}/lines/${line.id}/preparation-transitions`,
+    {
+      method: "POST",
+      headers: { "idempotency-key": idempotencyKey },
+      body: JSON.stringify({
+        expectedVersion: line.version,
+        targetStatus,
+        reason: "Préparation depuis MANSA Pro",
+      }),
+    },
+    fetcher,
+  );
+}
+
+export function nextMerchantOrderLineStatus(
+  status: MerchantOrderLine["preparationStatus"],
+): "IN_PREPARATION" | "READY" | null {
+  if (status === "PENDING") return "IN_PREPARATION";
+  if (status === "IN_PREPARATION") return "READY";
+  return null;
 }
 
 export function nextMerchantOrderStatus(

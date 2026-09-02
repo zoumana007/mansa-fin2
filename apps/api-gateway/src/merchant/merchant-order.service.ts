@@ -7,7 +7,11 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { MerchantOrderFulfillmentStatus } from "../generated/prisma/enums.js";
-import type { CreateMerchantOrderDto, TransitionMerchantOrderDto } from "./dto/order.dto.js";
+import type {
+  CreateMerchantOrderDto,
+  TransitionMerchantOrderDto,
+  TransitionMerchantOrderLineDto,
+} from "./dto/order.dto.js";
 import { MerchantOrderStockService } from "./merchant-order-stock.service.js";
 
 const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -20,6 +24,11 @@ const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
   FULFILLED: ["COMPLETED"],
   IN_DELIVERY: ["DELIVERED"],
   DELIVERED: ["COMPLETED"],
+};
+
+const LINE_PREPARATION_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
+  PENDING: ["IN_PREPARATION"],
+  IN_PREPARATION: ["READY"],
 };
 
 @Injectable()
@@ -239,6 +248,14 @@ export class MerchantOrderService {
             throw new ConflictException(
               "A paid order requires the financial cancellation workflow",
             );
+          if (input.targetStatus === "READY") {
+            const hasReadyLine = current.lines.some((line) => line.preparationStatus === "READY");
+            const allLinesResolved = current.lines.every(
+              (line) => line.preparationStatus === "READY",
+            );
+            if (!hasReadyLine || !allLinesResolved)
+              throw new ConflictException("Every active order line must be ready");
+          }
           this.requireFulfillmentRoute(current.status, input.targetStatus, current.fulfillmentMode);
           const releasesStock = ["CANCELLED", "REJECTED", "EXPIRED"].includes(input.targetStatus);
           const consumesStock = ["FULFILLED", "IN_DELIVERY"].includes(input.targetStatus);
@@ -358,6 +375,124 @@ export class MerchantOrderService {
       if (!this.isPrismaCode(error, "P2002")) throw error;
       const concurrent = await this.prisma.merchantOrderCommand.findFirst({
         where: { orderId: id, merchantProfileId: merchant.id, idempotencyKeyHash },
+      });
+      if (concurrent?.requestHash !== requestHash) throw error;
+      return concurrent.resultSnapshot;
+    }
+  }
+
+  async transitionLine(
+    orderId: string,
+    lineId: string,
+    input: TransitionMerchantOrderLineDto,
+    key: string | undefined,
+    userId: string,
+  ) {
+    const merchant = await this.requireMerchant(userId);
+    this.requireIdempotencyKey(key);
+    const idempotencyKeyHash = this.hash(`${merchant.id}:${orderId}:${lineId}:${key}`);
+    const requestHash = this.hash(
+      JSON.stringify({
+        expectedVersion: input.expectedVersion,
+        targetStatus: input.targetStatus,
+        reason: input.reason.trim(),
+      }),
+    );
+    const replay = await this.prisma.merchantOrderLineCommand.findFirst({
+      where: { orderLineId: lineId, merchantProfileId: merchant.id, idempotencyKeyHash },
+    });
+    if (replay !== null) {
+      if (replay.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another payload");
+      return replay.resultSnapshot;
+    }
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const current = await database.merchantOrderLine.findFirst({
+            where: { id: lineId, orderId, merchantProfileId: merchant.id },
+            include: { order: { select: { publicReference: true, status: true } } },
+          });
+          if (current === null) throw new NotFoundException("Merchant order line not found");
+          if (current.order.status !== "IN_PREPARATION")
+            throw new ConflictException("Order is not open for line preparation");
+          const allowed =
+            LINE_PREPARATION_TRANSITIONS[current.preparationStatus]?.includes(
+              input.targetStatus,
+            ) === true;
+          if (!allowed || current.version !== input.expectedVersion)
+            throw new ConflictException("Order line preparation transition is not allowed");
+          const changed = await database.merchantOrderLine.updateMany({
+            where: {
+              id: current.id,
+              orderId,
+              merchantProfileId: merchant.id,
+              preparationStatus: current.preparationStatus,
+              version: input.expectedVersion,
+            },
+            data: {
+              preparationStatus: input.targetStatus,
+              version: { increment: 1 },
+            },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException("Order line preparation transition is not allowed");
+          const updated = await database.merchantOrderLine.findUniqueOrThrow({
+            where: { id: current.id },
+          });
+          const resultSnapshot = {
+            orderId,
+            orderLineId: updated.id,
+            previousStatus: current.preparationStatus,
+            status: updated.preparationStatus,
+            version: updated.version,
+            changedAt: updated.updatedAt.toISOString(),
+          };
+          await database.merchantOrderLineCommand.create({
+            data: {
+              orderLineId: current.id,
+              orderId,
+              merchantProfileId: merchant.id,
+              idempotencyKeyHash,
+              requestHash,
+              fromStatus: current.preparationStatus,
+              toStatus: input.targetStatus,
+              lineVersion: updated.version,
+              actorUserId: userId,
+              reason: input.reason.trim(),
+              resultSnapshot,
+            },
+          });
+          await database.merchantAudit.create({
+            data: {
+              merchantProfileId: merchant.id,
+              actorUserId: userId,
+              action: "merchant.order.line.preparation.transition",
+              reason: input.reason.trim(),
+              previousValue: {
+                orderReference: current.order.publicReference,
+                orderLineId: current.id,
+                preparationStatus: current.preparationStatus,
+                version: current.version,
+              },
+              newValue: {
+                orderReference: current.order.publicReference,
+                orderLineId: updated.id,
+                preparationStatus: updated.preparationStatus,
+                version: updated.version,
+              },
+            },
+          });
+          return resultSnapshot;
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2034"))
+        throw new ConflictException("Concurrent order line update; retry safely");
+      if (!this.isPrismaCode(error, "P2002")) throw error;
+      const concurrent = await this.prisma.merchantOrderLineCommand.findFirst({
+        where: { orderLineId: lineId, merchantProfileId: merchant.id, idempotencyKeyHash },
       });
       if (concurrent?.requestHash !== requestHash) throw error;
       return concurrent.resultSnapshot;

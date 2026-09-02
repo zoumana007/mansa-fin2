@@ -3,8 +3,10 @@ import test from "node:test";
 import type { AgentSession } from "../src/api/agent-session";
 import {
   listMerchantOrders,
+  nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
   reserveMerchantOrderStock,
+  transitionMerchantOrderLine,
   transitionMerchantOrder,
 } from "../src/api/merchant-orders";
 
@@ -69,4 +71,37 @@ void test("MANSA Pro follows pickup and delivery fulfillment routes", () => {
   assert.equal(nextMerchantOrderStatus("READY", "MERCHANT_DELIVERY"), "IN_DELIVERY");
   assert.equal(nextMerchantOrderStatus("IN_DELIVERY", "MERCHANT_DELIVERY"), "DELIVERED");
   assert.equal(nextMerchantOrderStatus("COMPLETED", "CLICK_AND_COLLECT"), null);
+});
+
+void test("MANSA Pro prepares order lines with versioned idempotent commands", async () => {
+  let url: RequestInfo | URL = "";
+  let body = "";
+  let headers: HeadersInit | undefined;
+  await transitionMerchantOrderLine(
+    session,
+    "11111111-1111-4111-8111-111111111111",
+    { id: "22222222-2222-4222-8222-222222222222", version: 2 },
+    "READY",
+    "order-line-33333333-3333-4333-8333-333333333333",
+    (input, init) => {
+      url = input;
+      headers = init?.headers;
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(Response.json({ orderLineId: "line", status: "READY", version: 3 }));
+    },
+  );
+  assert.equal(
+    url,
+    "https://api.mansa.test/v1/merchant/orders/11111111-1111-4111-8111-111111111111/lines/22222222-2222-4222-8222-222222222222/preparation-transitions",
+  );
+  assert.equal(
+    new Headers(headers).get("idempotency-key"),
+    "order-line-33333333-3333-4333-8333-333333333333",
+  );
+  assert.match(body, /"expectedVersion":2/);
+  assert.match(body, /"targetStatus":"READY"/);
+  assert.doesNotMatch(body, /merchantProfileId|orderStatus|paymentStatus/);
+  assert.equal(nextMerchantOrderLineStatus("PENDING"), "IN_PREPARATION");
+  assert.equal(nextMerchantOrderLineStatus("IN_PREPARATION"), "READY");
+  assert.equal(nextMerchantOrderLineStatus("READY"), null);
 });

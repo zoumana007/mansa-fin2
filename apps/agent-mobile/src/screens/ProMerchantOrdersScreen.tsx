@@ -13,11 +13,13 @@ import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
 import {
   listMerchantOrders,
+  nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
   reserveMerchantOrderStock,
+  transitionMerchantOrderLine,
   transitionMerchantOrder,
 } from "../api/merchant-orders";
-import type { MerchantOrder, MerchantOrderStatus } from "../api/merchant-orders";
+import type { MerchantOrder, MerchantOrderLine, MerchantOrderStatus } from "../api/merchant-orders";
 
 const statusLabels: Record<MerchantOrderStatus, string> = {
   DRAFT: "Brouillon",
@@ -45,6 +47,14 @@ const actionLabels: Partial<Record<MerchantOrderStatus, string>> = {
   FULFILLED: "Terminer",
   IN_DELIVERY: "Marquer comme livrée",
   DELIVERED: "Terminer",
+};
+
+const lineStatusLabels: Record<MerchantOrderLine["preparationStatus"], string> = {
+  PENDING: "À préparer",
+  IN_PREPARATION: "En préparation",
+  READY: "Prête",
+  FULFILLED: "Remise",
+  CANCELLED: "Annulée",
 };
 
 export function ProMerchantOrdersScreen({ connectionState, session }: AgentRuntime) {
@@ -104,6 +114,28 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
     }
   };
 
+  const transitionLine = async (order: MerchantOrder, line: MerchantOrderLine) => {
+    const targetStatus = nextMerchantOrderLineStatus(line.preparationStatus);
+    if (targetStatus === null) return;
+    const operationId = `${order.id}:${line.id}`;
+    setWorkingOrderId(operationId);
+    setError(null);
+    try {
+      await transitionMerchantOrderLine(
+        session,
+        order.id,
+        line,
+        targetStatus,
+        `order-line-${randomUUID()}`,
+      );
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Préparation de ligne impossible.");
+    } finally {
+      setWorkingOrderId(null);
+    }
+  };
+
   if (connectionState !== "online")
     return <ContentState message="Les commandes exigent une connexion active." state="empty" />;
   if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
@@ -149,9 +181,34 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
                 <Text style={styles.status}>{statusLabels[order.status]}</Text>
               </View>
               <Text style={styles.reference}>{order.publicReference}</Text>
-              <Text style={styles.body}>
-                {order.lines.map((line) => `${line.quantity} × ${line.nameSnapshot}`).join(" · ")}
-              </Text>
+              {order.lines.map((line) => {
+                const nextLineStatus = nextMerchantOrderLineStatus(line.preparationStatus);
+                const operationId = `${order.id}:${line.id}`;
+                return (
+                  <View key={line.id} style={styles.line}>
+                    <View style={styles.row}>
+                      <Text style={styles.lineName}>
+                        {line.quantity} × {line.nameSnapshot}
+                      </Text>
+                      <Text style={styles.meta}>{lineStatusLabels[line.preparationStatus]}</Text>
+                    </View>
+                    {order.status !== "IN_PREPARATION" || nextLineStatus === null ? null : (
+                      <ActionButton
+                        accessibilityHint={`Fait passer cette ligne au statut ${lineStatusLabels[nextLineStatus]}`}
+                        disabled={disabled}
+                        onPress={() => void transitionLine(order, line)}
+                        variant="secondary"
+                      >
+                        {workingOrderId === operationId
+                          ? "Traitement…"
+                          : nextLineStatus === "IN_PREPARATION"
+                            ? "Commencer cette ligne"
+                            : "Marquer cette ligne prête"}
+                      </ActionButton>
+                    )}
+                  </View>
+                );
+              })}
               <Text style={styles.meta}>Paiement : {order.paymentStatus}</Text>
               <Text style={styles.meta}>Fulfillment : {order.fulfillmentStatus}</Text>
               {order.stockReservation === null ? null : (
@@ -203,4 +260,11 @@ const styles = StyleSheet.create({
   status: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
   reference: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
   meta: { color: colors.textMuted, fontSize: typography.caption },
+  line: {
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+  },
+  lineName: { color: colors.text, flex: 1, fontSize: typography.body },
 });

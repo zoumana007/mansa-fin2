@@ -7,6 +7,7 @@ import type {
   CreateOrderStockReservationDto,
   ExpireOrderStockReservationsDto,
   ReleaseOrderStockReservationDto,
+  TransitionMerchantOrderLineDto,
   TransitionMerchantOrderDto,
 } from "./dto/order.dto.js";
 import { MerchantOrderService } from "./merchant-order.service.js";
@@ -61,6 +62,18 @@ export class MerchantOrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orders.transition(id, input, key, request.authentication.userId);
+  }
+
+  @Post(":id/lines/:lineId/preparation-transitions")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderManage)
+  transitionLine(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Param("lineId", new ParseUUIDPipe()) lineId: string,
+    @Body() input: TransitionMerchantOrderLineDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orders.transitionLine(id, lineId, input, key, request.authentication.userId);
   }
 
   @Post(":id/stock-reservation")

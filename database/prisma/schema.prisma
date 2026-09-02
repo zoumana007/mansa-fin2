@@ -1396,6 +1396,7 @@ model MerchantProfile {
   orders                    MerchantOrder[]
   orderLines                MerchantOrderLine[]
   orderCommands             MerchantOrderCommand[]
+  orderLineCommands         MerchantOrderLineCommand[]
   inventoryReservations     InventoryReservation[]
   inventoryReservationLines InventoryReservationLine[]
   inventoryExpiryRuns       InventoryReservationExpiryRun[]
@@ -1732,6 +1733,7 @@ model MerchantOrder {
   location           InventoryLocation?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
   lines              MerchantOrderLine[]
   commands           MerchantOrderCommand[]
+  lineCommands       MerchantOrderLineCommand[]
   stockReservation   InventoryReservation?
 
   @@unique([merchantProfileId, environment, idempotencyKeyHash], map: "merchant_orders_merchant_profile_id_environment_idempotency_key")
@@ -1850,17 +1852,44 @@ model MerchantOrderLine {
   optionsSnapshot   Json?                              @map("options_snapshot")
   preparationStatus MerchantOrderLinePreparationStatus @default(PENDING) @map("preparation_status")
   stockReference    String?                            @map("stock_reference") @db.VarChar(120)
+  version           Int                                @default(1)
   createdAt         DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   merchantProfile   MerchantProfile                    @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
   order             MerchantOrder                      @relation(fields: [orderId], references: [id], onDelete: Restrict)
   catalogItem       CatalogItem                        @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
   catalogVariant    CatalogItemVariant?                @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
   reservationLines  InventoryReservationLine[]
+  commands          MerchantOrderLineCommand[]
 
   @@unique([orderId, lineKey])
   @@index([merchantProfileId, orderId])
   @@index([catalogItemId, catalogVariantId])
   @@map("merchant_order_lines")
+}
+
+model MerchantOrderLineCommand {
+  id                 String                             @id @default(uuid()) @db.Uuid
+  orderLineId        String                             @map("order_line_id") @db.Uuid
+  orderId            String                             @map("order_id") @db.Uuid
+  merchantProfileId  String                             @map("merchant_profile_id") @db.Uuid
+  idempotencyKeyHash String                             @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String                             @map("request_hash") @db.Char(64)
+  fromStatus         MerchantOrderLinePreparationStatus @map("from_status")
+  toStatus           MerchantOrderLinePreparationStatus @map("to_status")
+  lineVersion        Int                                @map("line_version")
+  actorUserId        String                             @map("actor_user_id") @db.Uuid
+  reason             String                             @db.VarChar(500)
+  resultSnapshot     Json                               @map("result_snapshot") @db.JsonB
+  createdAt          DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  orderLine          MerchantOrderLine                  @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  order              MerchantOrder                      @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  merchantProfile    MerchantProfile                    @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+
+  @@unique([orderLineId, idempotencyKeyHash])
+  @@index([merchantProfileId, createdAt])
+  @@index([orderId, createdAt])
+  @@map("merchant_order_line_commands")
 }
 
 model CatalogCategory {

@@ -43,7 +43,7 @@ void test("reservation endpoints require inventory authority and idempotency", a
   assert.match(source, /:id\/stock-reservation/);
   assert.match(source, /:id\/stock-reservation\/consume/);
   assert.match(source, /stock-reservations\/expire-due/);
-  assert.equal(source.match(/@Headers\("idempotency-key"\)/g)?.length, 6);
+  assert.equal(source.match(/@Headers\("idempotency-key"\)/g)?.length, 7);
 });
 
 void test("due reservations are claimed, released and replayable in bounded batches", async () => {
