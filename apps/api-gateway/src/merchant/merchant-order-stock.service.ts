@@ -188,76 +188,18 @@ export class MerchantOrderStockService {
           }
           if (reservation.status !== "ACTIVE" || reservation.version !== input.expectedVersion)
             throw new ConflictException("Stock reservation cannot be released");
-          for (const line of reservation.lines) {
-            const balance = await database.inventoryBalance.findFirst({
-              where: { id: line.inventoryBalanceId, merchantProfileId: merchant.id },
-            });
-            if (balance === null || balance.reservedQuantity < line.quantity)
-              throw new ConflictException("Reserved stock is inconsistent");
-            const changed = await database.inventoryBalance.updateMany({
-              where: {
-                id: balance.id,
-                version: balance.version,
-                reservedQuantity: { gte: line.quantity },
-              },
-              data: {
-                reservedQuantity: { decrement: line.quantity },
-                availableQuantity: { increment: line.quantity },
-                version: { increment: 1 },
-              },
-            });
-            if (changed.count !== 1)
-              throw new ConflictException("Stock changed concurrently; retry safely");
-            await this.movement(
-              database,
-              merchant.id,
-              balance,
-              line.quantity,
-              balance.reservedQuantity - line.quantity,
-              "RESERVED",
-              "RELEASE",
-              userId,
-              keyHash,
-              line.id,
-              null,
-            );
-            await this.movement(
-              database,
-              merchant.id,
-              balance,
-              line.quantity,
-              balance.availableQuantity + line.quantity,
-              "AVAILABLE",
-              "RELEASE",
-              userId,
-              keyHash,
-              line.id,
-              null,
-            );
-          }
           const status = new Date() >= reservation.expiresAt ? "EXPIRED" : "RELEASED";
-          const updated = await database.inventoryReservation.update({
-            where: { id: reservation.id },
-            data: {
-              status,
-              releaseKeyHash: keyHash,
-              releaseRequestHash: requestHash,
-              releasedByUserId: userId,
-              releaseReason: input.reason.trim(),
-              releasedAt: new Date(),
-              version: { increment: 1 },
-            },
-            include: { lines: true },
-          });
-          await this.audit(
+          return this.releaseReservation(
             database,
+            reservation,
             merchant.id,
             userId,
-            `merchant.order.stock.${status.toLowerCase()}`,
             reservation.order.publicReference,
+            keyHash,
+            requestHash,
             input.reason.trim(),
+            status,
           );
-          return this.serialize(updated);
         },
         { isolationLevel: "Serializable" },
       )
@@ -517,6 +459,114 @@ export class MerchantOrderStockService {
           throw new ConflictException("Stock changed concurrently; retry safely");
         throw error;
       });
+  }
+
+  async releaseForOrderTransition(
+    database: Prisma.TransactionClient,
+    reservation: Prisma.InventoryReservationGetPayload<{ include: { lines: true } }>,
+    merchantId: string,
+    userId: string,
+    orderReference: string,
+    transitionKeyHash: string,
+    reason: string,
+  ) {
+    if (reservation.status !== "ACTIVE") return;
+    const keyHash = this.hash(`${transitionKeyHash}:stock-release`);
+    const status = new Date() >= reservation.expiresAt ? "EXPIRED" : "RELEASED";
+    await this.releaseReservation(
+      database,
+      reservation,
+      merchantId,
+      userId,
+      orderReference,
+      keyHash,
+      this.hash(reason),
+      reason,
+      status,
+    );
+  }
+
+  private async releaseReservation(
+    database: Prisma.TransactionClient,
+    reservation: Prisma.InventoryReservationGetPayload<{ include: { lines: true } }>,
+    merchantId: string,
+    userId: string,
+    orderReference: string,
+    keyHash: string,
+    requestHash: string,
+    reason: string,
+    status: "RELEASED" | "EXPIRED",
+  ) {
+    for (const line of reservation.lines) {
+      const balance = await database.inventoryBalance.findFirst({
+        where: { id: line.inventoryBalanceId, merchantProfileId: merchantId },
+      });
+      if (balance === null || balance.reservedQuantity < line.quantity)
+        throw new ConflictException("Reserved stock is inconsistent");
+      const changed = await database.inventoryBalance.updateMany({
+        where: {
+          id: balance.id,
+          merchantProfileId: merchantId,
+          version: balance.version,
+          reservedQuantity: { gte: line.quantity },
+        },
+        data: {
+          reservedQuantity: { decrement: line.quantity },
+          availableQuantity: { increment: line.quantity },
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Stock changed concurrently; retry safely");
+      await this.movement(
+        database,
+        merchantId,
+        balance,
+        line.quantity,
+        balance.reservedQuantity - line.quantity,
+        "RESERVED",
+        "RELEASE",
+        userId,
+        keyHash,
+        line.id,
+        null,
+      );
+      await this.movement(
+        database,
+        merchantId,
+        balance,
+        line.quantity,
+        balance.availableQuantity + line.quantity,
+        "AVAILABLE",
+        "RELEASE",
+        userId,
+        keyHash,
+        line.id,
+        null,
+      );
+    }
+    const updated = await database.inventoryReservation.update({
+      where: { id: reservation.id },
+      data: {
+        status,
+        releaseKeyHash: keyHash,
+        releaseRequestHash: requestHash,
+        releasedByUserId: userId,
+        releaseReason: reason,
+        releasedAt: new Date(),
+        version: { increment: 1 },
+      },
+      include: { lines: true },
+    });
+    await this.audit(
+      database,
+      merchantId,
+      userId,
+      `merchant.order.stock.${status.toLowerCase()}`,
+      orderReference,
+      reason,
+    );
+    return this.serialize(updated);
   }
 
   private movement(

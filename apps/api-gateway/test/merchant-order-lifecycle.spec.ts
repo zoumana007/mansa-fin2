@@ -45,3 +45,15 @@ void test("order transitions require a dedicated critical permission and idempot
   assert.match(source, /MERCHANT_PERMISSIONS\.orderManage/);
   assert.match(source, /@Headers\("idempotency-key"\)/);
 });
+
+void test("terminal order transitions release active stock in the same transaction", async () => {
+  const source = await readFile(serviceUrl, "utf8");
+  assert.match(source, /\["CANCELLED", "REJECTED", "EXPIRED"\]\.includes/);
+  assert.match(source, /status: "ACTIVE"/);
+  assert.match(source, /this\.stock\.releaseForOrderTransition\(/);
+  assert.match(source, /`ORDER_\$\{input\.targetStatus\}/);
+  assert.ok(
+    source.indexOf("this.stock.releaseForOrderTransition(") <
+      source.indexOf("merchantOrder.findUniqueOrThrow"),
+  );
+});

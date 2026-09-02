@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { CreateMerchantOrderDto, TransitionMerchantOrderDto } from "./dto/order.dto.js";
+import { MerchantOrderStockService } from "./merchant-order-stock.service.js";
 
 const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
   DRAFT: ["PENDING_CONFIRMATION", "CANCELLED"],
@@ -19,7 +20,10 @@ const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
 
 @Injectable()
 export class MerchantOrderService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly stock: MerchantOrderStockService,
+  ) {}
 
   async list(userId: string) {
     const merchant = await this.requireMerchant(userId);
@@ -220,6 +224,17 @@ export class MerchantOrderService {
             throw new ConflictException(
               "A paid order requires the financial cancellation workflow",
             );
+          const releasesStock = ["CANCELLED", "REJECTED", "EXPIRED"].includes(input.targetStatus);
+          const reservation = releasesStock
+            ? await database.inventoryReservation.findFirst({
+                where: {
+                  orderId: current.id,
+                  merchantProfileId: merchant.id,
+                  status: "ACTIVE",
+                },
+                include: { lines: { orderBy: { id: "asc" } } },
+              })
+            : null;
           const changed = await database.merchantOrder.updateMany({
             where: {
               id: current.id,
@@ -237,6 +252,17 @@ export class MerchantOrderService {
           });
           if (changed.count !== 1)
             throw new ConflictException("Merchant order transition is not allowed");
+          if (reservation !== null) {
+            await this.stock.releaseForOrderTransition(
+              database,
+              reservation,
+              merchant.id,
+              userId,
+              current.publicReference,
+              idempotencyKeyHash,
+              `ORDER_${input.targetStatus}:${input.reason.trim()}`,
+            );
+          }
           const updated = await database.merchantOrder.findUniqueOrThrow({
             where: { id: current.id },
             include: { lines: { orderBy: { createdAt: "asc" } } },

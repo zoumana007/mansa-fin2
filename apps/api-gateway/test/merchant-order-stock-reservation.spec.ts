@@ -63,6 +63,14 @@ void test("due reservations are claimed, released and replayable in bounded batc
   assert.doesNotMatch(source, /(?:database|prisma)\.payment|ledger/i);
 });
 
+void test("order cancellation reuses the atomic reservation release path", async () => {
+  const source = await readFile(serviceUrl, "utf8");
+  assert.match(source, /async releaseForOrderTransition\(/);
+  assert.match(source, /private async releaseReservation\(/);
+  assert.match(source, /transitionKeyHash}:stock-release/);
+  assert.equal(source.match(/private async releaseReservation\(/g)?.length, 1);
+});
+
 void test("a ready order consumes reserved stock exactly once", async () => {
   const [source, migration] = await Promise.all([
     readFile(serviceUrl, "utf8"),
