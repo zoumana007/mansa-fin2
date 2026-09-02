@@ -5,12 +5,14 @@ import {
   ArrayMinSize,
   IsArray,
   IsISO8601,
+  IsInt,
   IsIn,
   IsOptional,
   IsString,
   IsUUID,
   Length,
   Matches,
+  Min,
   ValidateNested,
 } from "class-validator";
 
@@ -103,4 +105,41 @@ export class CreateMerchantOrderDto {
   @ValidateNested({ each: true })
   @Type(() => CreateMerchantOrderLineDto)
   lines!: CreateMerchantOrderLineDto[];
+}
+
+export class TransitionMerchantOrderDto {
+  @ApiProperty({
+    enum: [
+      "PENDING_CONFIRMATION",
+      "CONFIRMED",
+      "ACCEPTED",
+      "IN_PREPARATION",
+      "READY",
+      "CANCELLED",
+      "REJECTED",
+      "EXPIRED",
+    ],
+  })
+  @IsIn([
+    "PENDING_CONFIRMATION",
+    "CONFIRMED",
+    "ACCEPTED",
+    "IN_PREPARATION",
+    "READY",
+    "CANCELLED",
+    "REJECTED",
+    "EXPIRED",
+  ])
+  targetStatus!:
+    | "PENDING_CONFIRMATION"
+    | "CONFIRMED"
+    | "ACCEPTED"
+    | "IN_PREPARATION"
+    | "READY"
+    | "CANCELLED"
+    | "REJECTED"
+    | "EXPIRED";
+
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty() @IsString() @Length(2, 500) reason!: string;
 }

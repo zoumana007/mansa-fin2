@@ -1386,6 +1386,7 @@ model MerchantProfile {
   inventoryTransferLines InventoryTransferLine[]
   orders                 MerchantOrder[]
   orderLines             MerchantOrderLine[]
+  orderCommands          MerchantOrderCommand[]
   organization           Organization?
 
   @@index([status, kybStatus, countryCode, environment])
@@ -1716,6 +1717,7 @@ model MerchantOrder {
   organization       Organization                   @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
   location           InventoryLocation?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
   lines              MerchantOrderLine[]
+  commands           MerchantOrderCommand[]
 
   @@unique([merchantProfileId, environment, idempotencyKeyHash], map: "merchant_orders_merchant_profile_id_environment_idempotency_key")
   @@index([merchantProfileId, status, createdAt])
@@ -1723,6 +1725,28 @@ model MerchantOrder {
   @@index([customerId, createdAt])
   @@index([locationId, status, createdAt])
   @@map("merchant_orders")
+}
+
+model MerchantOrderCommand {
+  id                 String              @id @default(uuid()) @db.Uuid
+  orderId            String              @map("order_id") @db.Uuid
+  merchantProfileId  String              @map("merchant_profile_id") @db.Uuid
+  idempotencyKeyHash String              @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String              @map("request_hash") @db.Char(64)
+  fromStatus         MerchantOrderStatus @map("from_status")
+  toStatus           MerchantOrderStatus @map("to_status")
+  orderVersion       Int                 @map("order_version")
+  actorUserId        String              @map("actor_user_id") @db.Uuid
+  reason             String              @db.VarChar(500)
+  resultSnapshot     Json                @map("result_snapshot") @db.JsonB
+  createdAt          DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  order              MerchantOrder       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  merchantProfile    MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, idempotencyKeyHash])
+  @@index([merchantProfileId, createdAt])
+  @@index([orderId, createdAt])
+  @@map("merchant_order_commands")
 }
 
 model MerchantOrderLine {
