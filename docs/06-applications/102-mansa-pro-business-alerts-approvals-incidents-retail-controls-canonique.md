@@ -76,12 +76,7 @@ Le moteur doit pouvoir couvrir au minimum :
 
 ### 4.2 Gravité et routage
 
-Niveaux recommandés :
-
-- `INFO` ;
-- `WATCH` ;
-- `IMPORTANT` ;
-- `CRITICAL`.
+Niveaux recommandés : `INFO`, `WATCH`, `IMPORTANT`, `CRITICAL`.
 
 Le routage peut dépendre du site, du rôle, du montant, du risque, de la répétition et du délai sans traitement.
 
@@ -99,30 +94,11 @@ La même logique s’applique aux remboursements, ajustements de stock, remises,
 
 Un patron multi-sites ne doit pas recevoir des centaines de notifications redondantes. Le système doit supporter déduplication, regroupement, cooldown, digest et résumé intelligent avec lien vers les preuves.
 
-Une synthèse peut dire : « 7 événements importants : 2 écarts caisse, 1 rupture critique, 3 terminaux hors ligne, 1 anomalie de remboursement ».
-
 Jini peut expliquer les tendances et corrélations autorisées, mais ne devient jamais source de vérité financière et n’exécute aucune action sensible hors policy/approval/audit.
 
 ## 5. Manager Override et approbations POS/Business
 
-Certaines opérations restent bloquées jusqu’à validation par un acteur disposant du scope requis.
-
-Exemples :
-
-- remboursement au-dessus d’un seuil ;
-- remise supérieure à la limite du caissier ;
-- changement manuel de prix ;
-- retour sans reçu ;
-- ouverture manuelle du tiroir ;
-- annulation d’une vente payée ;
-- ajustement stock négatif important ;
-- transfert exceptionnel ;
-- sortie de stock hors workflow ;
-- grosse dépense ;
-- paiement fournisseur ;
-- dépassement de budget ;
-- modification de compte de règlement ;
-- clôture forcée.
+Certaines opérations restent bloquées jusqu’à validation par un acteur disposant du scope requis : remboursement au-dessus d’un seuil, remise supérieure à la limite du caissier, changement manuel de prix, retour sans reçu, ouverture manuelle du tiroir, annulation d’une vente payée, ajustement stock négatif important, transfert exceptionnel, sortie de stock hors workflow, grosse dépense, paiement fournisseur, dépassement de budget, modification de compte de règlement ou clôture forcée.
 
 Le workflow réutilise l’Approval Engine existant :
 
@@ -130,17 +106,7 @@ Le workflow réutilise l’Approval Engine existant :
 
 ### 5.1 Méthodes d’identification/step-up
 
-Selon policy et matériel disponible :
-
-- badge/carte employé NFC ;
-- badge RFID compatible ;
-- QR professionnel temporaire ;
-- PIN ;
-- approbation depuis MANSA Pro ;
-- passkey ;
-- biométrie sur appareil autorisé ;
-- appareil de confiance ;
-- maker-checker / double approbation pour cas critiques.
+Selon policy et matériel disponible : badge/carte employé NFC, badge RFID compatible, QR professionnel temporaire, PIN, approbation depuis MANSA Pro, passkey, biométrie sur appareil autorisé, appareil de confiance, maker-checker/double approbation.
 
 Le badge identifie l’acteur ; il ne contient pas à lui seul ses pouvoirs. MANSA vérifie en temps réel rôle, permission, scope, statut, site, montant et risk context.
 
@@ -168,7 +134,7 @@ avec états d’exception `REJECTED`, `FALSE_POSITIVE`, `ESCALATED` ou équivale
 
 Un incident agrège automatiquement les preuves et corrélations disponibles : ventes, paiements, caisse, stock, appareil, employés, approbations, alertes, documents, commentaires autorisés et actions correctives.
 
-Aucune conclusion automatique de « vol » ne doit être générée uniquement à partir d’un signal. Le système signale une anomalie et permet à un acteur autorisé de vérifier.
+Aucune conclusion automatique de « vol » ne doit être générée uniquement à partir d’un signal.
 
 ## 8. Retail Inventory & Loss Prevention
 
@@ -178,18 +144,7 @@ Chaîne conceptuelle :
 
 `PhysicalItem -> ProductVariant -> RFID/EPC Tag -> InventoryLocation -> Sale -> ExitEvent`.
 
-La solution doit supporter, selon matériel et contrat :
-
-- EAS classique ;
-- RFID item-level ;
-- lecteurs fixes ;
-- portiques de sortie ;
-- lecteurs handheld ;
-- association tag/SKU/variant ;
-- inventaire rapide ;
-- désactivation/transition d’état à la vente lorsque l’intégration le permet ;
-- événement de sortie sans vente correspondante ;
-- rapprochement vente/stock/sortie.
+La solution doit supporter, selon matériel et contrat : EAS classique, RFID item-level, lecteurs fixes, portiques de sortie, lecteurs handheld, association tag/SKU/variant, inventaire rapide, transition d’état à la vente, événement de sortie sans vente correspondante et rapprochement vente/stock/sortie.
 
 ### 8.1 Alerte sortie article
 
@@ -205,20 +160,7 @@ Les lecteurs/portiques RFID/EAS sont intégrés via la Device Abstraction Layer 
 
 MANSA Pro doit proposer un mode opérationnel adapté aux smartphones, tablettes et terminaux professionnels rugged.
 
-Fonctions selon permissions :
-
-- scan code-barres ;
-- scan QR ;
-- lecture RFID si matériel disponible ;
-- recherche par SKU/nom/référence ;
-- stock rayon ;
-- stock réserve ;
-- stock entrepôt ;
-- stock autres magasins autorisés ;
-- commandes entrantes ;
-- emplacement ;
-- inventaire physique ;
-- réception/transfert selon rôle.
+Fonctions selon permissions : scan code-barres, scan QR, lecture RFID si matériel disponible, recherche SKU/nom/référence, stock rayon, réserve, entrepôt, autres magasins autorisés, commandes entrantes, emplacement, inventaire physique, réception/transfert.
 
 Les données sensibles comme coût d’achat, marge ou profit restent masquées si le rôle ne les autorise pas.
 
@@ -228,7 +170,7 @@ Le POS reste matériel-agnostique : tablette, PC, all-in-one tactile, SmartPOS, 
 
 ### 10.1 Device Setup Wizard
 
-Une expérience guidée doit pouvoir détecter/configurer, selon capacités : imprimante, scanner, tiroir, balance, customer display, KDS, MANSA Pay et autres périphériques. La configuration est versionnée, auditable et réutilisable via profils de périphériques par site.
+Une expérience guidée doit pouvoir détecter/configurer imprimante, scanner, tiroir, balance, customer display, KDS, MANSA Pay et autres périphériques. La configuration est versionnée, auditable et réutilisable via profils de périphériques par site.
 
 ### 10.2 Store Operations Center
 
@@ -240,21 +182,11 @@ Ce cockpit client ne doit pas être confondu avec MANSA Control, qui supervise l
 
 Le KDS doit supporter son de nouvelle commande, numéro, items/modifiers, temps écoulé, couleur/urgence, stations cuisine/bar/dessert/packaging et états cohérents avec l’orchestration de commande.
 
-Chaîne recommandée :
-
-`PAID -> ACCEPTED -> IN_PREPARATION -> READY -> HANDED_OVER`
-
-plus `CANCELLED`, `REFUNDED`, `PARTIALLY_READY` ou états équivalents si nécessaires.
+Chaîne recommandée : `PAID -> ACCEPTED -> IN_PREPARATION -> READY -> HANDED_OVER`, avec états complémentaires lorsque nécessaires.
 
 ### 10.4 Order & Workflow Display Engine
 
-Le même socle technique peut servir à plusieurs secteurs sans imposer la même UX :
-
-- Restaurant -> Kitchen Display ;
-- Retail -> Picking/Order Display ;
-- Garage -> Workshop Display ;
-- Hôtel -> Service Display ;
-- pharmacie, salon, clinique, boulangerie, click & collect -> vues métier dédiées.
+Le même socle technique peut servir à plusieurs secteurs sans imposer la même UX : Restaurant -> Kitchen Display ; Retail -> Picking/Order Display ; Garage -> Workshop Display ; Hôtel -> Service Display ; pharmacie, salon, clinique, boulangerie, click & collect -> vues métier dédiées.
 
 ## 11. Bornes self-service commerciales
 
@@ -268,36 +200,80 @@ Les kiosques publics de services restent distincts ; ils suivent leurs propres r
 
 ## 12. Receipt & Campaign Designer
 
-Le Receipt/Invoicing Engine canonique reste source de vérité des reçus, factures, avoirs et preuves de paiement.
+### 12.1 Source de vérité et frontière
 
-MANSA Pro ajoute une couche de design/campagne limitée aux zones non réglementaires :
+La source de vérité reste `docs/modules/invoicing/facturation-recus-et-devis.md` (`MANSA Invoicing, Business Documents, Receipt & After-Sales Engine`). Les surfaces MANSA Pro et MANSA Pay réutilisent ce moteur ; elles ne possèdent jamais un moteur de reçus concurrent. Le contrat `76a-integration-recus-facturation-communications-mansa-pay-tpe.md` reste la référence d’intégration de la surface Pay/TPE.
 
-- logo/branding ;
-- message ;
+Le `Receipt & Campaign Designer` est uniquement une couche de présentation/campagne au-dessus du document autoritatif. Il ne peut jamais modifier un montant, statut, moyen de paiement, identifiant transactionnel, taxe, numérotation, mention légale, preuve d’émission ou autre champ protégé.
+
+### 12.2 Zones personnalisables
+
+Selon pays, secteur, plan, organisation, site et policy, les zones non réglementaires peuvent inclure :
+
+- logo, couleurs et branding ;
+- message de remerciement ;
 - QR ;
-- fidélité ;
-- promotion ;
-- jeu ;
-- enquête ;
-- réseaux sociaux ;
-- site web ;
-- conditions de retour ;
-- garantie ;
-- coupon prochain achat.
+- fidélité/MansaPoints ;
+- promotion ou coupon prochain achat ;
+- jeu ou enquête ;
+- réseaux sociaux/site web ;
+- horaires/contact ;
+- conditions de retour ou garantie, lorsque juridiquement approprié ;
+- recommandation ou campagne contextuelle ;
+- contenu localisé par langue/site.
 
-Les champs légaux/transactionnels ne sont jamais modifiables par la couche marketing.
+Le rendu final doit clairement séparer **zone transactionnelle protégée** et **zone marketing/personnalisable**.
 
-Les campagnes peuvent varier par date, heure, site, montant, segment et canal selon consentement, permissions et règles locales.
+### 12.3 Campagnes dynamiques unifiées
+
+Une campagne peut être ciblée par date, heure, site, pays, segment, montant, catégorie achetée, canal, consentement et règles locales. Le même objet de campagne peut être projeté, selon capability, sur :
+
+`reçu -> customer display -> kiosk -> QR -> Mansa Hub -> autre surface autorisée`.
+
+Les variations par site/franchise sont soumises aux contraintes HQ et aux overrides permis. Un changement de campagne ne modifie jamais un reçu déjà émis ; il ne change que la zone dynamique future ou la destination d’un QR lorsque cette destination est conçue comme dynamique et auditée.
+
+### 12.4 Tracking et confidentialité
+
+Les métriques peuvent couvrir affichage, scan, clic, conversion ou utilisation de coupon uniquement dans les limites de consentement, finalité, minimisation et rétention applicables. Aucune donnée de carte interdite ni donnée personnelle inutile ne doit être encodée dans un QR, log marketing ou événement analytics.
 
 ## 13. Mansa QR Engine transversal
 
-Le moteur QR est partagé par l’écosystème et ne devient pas une app.
+### 13.1 Principe canonique
+
+Le `Mansa QR Engine` est un moteur transversal partagé et non une application. Il est consommé par MANSA, MANSA Pro, MANSA Pay, Mansa Hub, MANSA Services et Mansa Control selon leurs responsabilités.
 
 Usages possibles : paiements, menus, factures, reçus, fidélité, promotions, réservations, commandes, tickets, profils marchands, produits, accès/authentification et campagnes publicitaires.
 
-Les QR brandés peuvent intégrer un logo au centre si contraste, quiet zone, error correction, taille du logo et tests de scan restent conformes.
+### 13.2 Typologie
 
-Les QR sensibles transportent un identifiant/token opaque, signé ou vérifiable ; expiration, usage unique et révocation sont appliqués selon le cas. Aucune donnée sensible inutile n’est encodée en clair.
+Le moteur doit distinguer au minimum :
+
+- `STATIC_PUBLIC` : information publique non sensible ;
+- `DYNAMIC_PUBLIC` : destination contrôlée pouvant évoluer ;
+- `SIGNED_REFERENCE` : référence vérifiable ;
+- `EXPIRING_TOKEN` : jeton expirant ;
+- `ONE_TIME_TOKEN` : usage unique ;
+- `PAYMENT_QR` : QR de paiement gouverné par MANSA Pay/Payment Orchestration ;
+- `RECEIPT_QR` : accès au reçu gouverné par Invoicing/Receipt Engine ;
+- `AUTH_ACCESS_QR` : accès/authentification avec step-up et anti-rejeu selon risque.
+
+Un QR n’est jamais considéré sûr uniquement parce qu’il porte le logo MANSA.
+
+### 13.3 Branding et qualité de scan
+
+Les QR brandés peuvent intégrer un logo au centre uniquement si contraste, quiet zone, error correction, dimension minimale, ratio du logo, rendu imprimé/écran et tests de scan multi-device restent satisfaisants.
+
+Le Designer doit fournir un `scan test` avant publication et refuser une configuration trop dégradée. Les versions destinées à ticket thermique, écran de borne, affiche et mobile peuvent utiliser des profils de rendu distincts.
+
+### 13.4 Sécurité
+
+Les QR sensibles transportent un identifiant/token opaque, signé ou vérifiable. Selon le cas : expiration, audience, scope, usage unique, nonce, révocation, anti-rejeu, rate limit, device binding ou step-up auth peuvent s’appliquer.
+
+Aucune donnée sensible inutile n’est encodée en clair. Un QR de reçu ou paiement ne doit jamais exposer PAN complet, PIN, CVV/CVC, secrets provider ou credentials.
+
+### 13.5 Cycle de vie
+
+États recommandés : `DRAFT -> TESTED -> PUBLISHED -> PAUSED -> REVOKED -> EXPIRED` selon type. Une publication sensible est auditée et peut exiger maker-checker.
 
 ## 14. Gouvernance depuis MANSA Control
 
@@ -306,16 +282,17 @@ MANSA Control administre les politiques globales sans remplacer l’expérience 
 Control doit pouvoir configurer selon scope :
 
 - catégories d’alertes et limites autorisées ;
-- niveaux de gravité ;
-- canaux ;
-- modèles d’escalade ;
-- policies d’approval/override ;
-- méthodes d’authentification permises ;
+- niveaux de gravité et modèles d’escalade ;
+- policies d’approval/override et méthodes d’authentification permises ;
 - seuils maximum/minimum ;
 - capabilities RFID/EAS par pays/provider/device ;
 - templates de kiosques et contraintes globales ;
 - capabilities périphériques ;
-- campagnes/QR ;
+- champs Receipt Designer autorisés/interdits par pays ;
+- templates et versions de reçus/campagnes ;
+- typologies QR autorisées par produit/surface ;
+- contraintes de branding/scan/security des QR ;
+- campagnes, consentements et limites de tracking ;
 - rollout, version, environnement ;
 - règles d’audit et maker-checker.
 
@@ -324,6 +301,8 @@ La configuration effective suit le canon :
 `GLOBAL -> COUNTRY -> REGION -> PRODUCT -> SURFACE -> PROVIDER -> PLAN -> SEGMENT -> ORGANIZATION -> USER`.
 
 Les hard gates Legal/Compliance/Security/Risk/Provider restent prioritaires.
+
+Le Store Operations Center appartient au client dans MANSA Pro Business. MANSA Control voit la politique, la santé technique, les incidents plateforme et la gouvernance globale selon scope ; il ne remplace pas le cockpit patron.
 
 ## 15. Design et UX
 
@@ -349,7 +328,11 @@ Dark/Light, accessibilité, reduced motion, responsive mobile/tablet/web/POS et 
 10. Le mode handheld masque les coûts/marges non autorisés.
 11. KDS et Workflow Display réutilisent un socle commun mais ont une UX sectorielle.
 12. Les kiosques commerciaux restent une surface Pro+Pay, pas un produit autonome.
-13. Receipt & Campaign Designer ne peut pas altérer les champs légaux.
-14. Les QR sensibles utilisent tokenisation/signature/expiration selon le cas.
-15. Store Operations Center reste dans Pro ; MANSA Control garde la supervision interne MANSA.
-16. Tous les changements de policy restent audités, versionnés et soumis aux hard gates.
+13. Receipt & Campaign Designer ne peut altérer aucun champ légal, fiscal, financier ou transactionnel protégé.
+14. La source de vérité des reçus/factures reste le moteur Invoicing canonique ; Pro et Pay ne créent aucun moteur concurrent.
+15. Une campagne unifiée peut être projetée sur plusieurs surfaces sans muter les preuves transactionnelles passées.
+16. Les QR sensibles utilisent tokenisation/signature/expiration/anti-rejeu selon le risque et ne contiennent pas de données sensibles inutiles.
+17. Un QR brandé échoue à la publication s’il ne passe pas les contraintes de qualité de scan.
+18. Store Operations Center reste dans Pro ; MANSA Control garde la supervision interne MANSA.
+19. Tous les changements de policy restent audités, versionnés et soumis aux hard gates.
+20. Les capacités Receipt/Campaign/QR sont administrables depuis Control par pays, produit, surface, organisation et rollout sans hardcode applicatif.
