@@ -9,19 +9,40 @@
 > - `93-registre-supersession-cartographies-et-surfaces-legacy-mansa.md` pour la reclassification des anciennes apps/portails ;
 > - `94-mansa-control-operating-model-entitlements-pricing-canonique.md` pour MANSA Control, entitlements, bundles et pricing ;
 > - `95-contrats-surfaces-mansa-pro-pay-services-et-reclassification-legacy.md` pour les contrats canoniques de surfaces MANSA Pro, MANSA Pay, MANSA Services et la migration legacy ;
+> - `102-mansa-pro-business-alerts-approvals-incidents-retail-controls-canonique.md` pour le Business Cockpit, alertes/actions, manager override, incidents, contrôle retail/RFID, opérations magasin, KDS/workflows, kiosques, reçus/campagnes et QR sous MANSA Pro ;
 > - `44-4-canonique-shared-commerce-cross-app-core-mansa.md` pour la source autoritative unique, le catalogue/stock/order/booking/payment partagés, l’Order Orchestrator, les événements cross-app, l’idempotence, le multi-seller/provider, les marketplaces externes, les promotions, fulfillment, refunds, Partner Portal et la cohérence Client/Pro/Hub/Pay/Control ;
 > - `75a-integration-recus-facturation-communications-mansa-pro.md` pour les bindings MANSA Pro vers reçus, facturation et communications partagés ;
-> - `75b-integration-site-web-canaux-numeriques-connecteurs-mansa-pro.md` pour l’intégration d’un site/e-commerce existant, API/SDK/widgets, webhooks, connecteurs, imports/exports et canaux externes sans obligation d’utiliser le mini-site MANSA.
+> - `75b-integration-site-web-canaux-numeriques-connecteurs-mansa-pro.md` pour l’intégration d’un site/e-commerce existant, API/SDK/widgets, webhooks, connecteurs, imports/exports et canaux externes sans obligation d’utiliser le mini-site MANSA ;
+> - `78-site-web-public-mansa.md` reste le cahier fonctionnel détaillé du site public, mais ses anciens libellés `Application Client/Commerce/Agent/TPE`, `Admin Lite`, `Portail Commerce` ou équivalents doivent être interprétés selon la cartographie ci-dessous et ne recréent aucun produit autonome.
 
 ## Cartographie courante
 
-- `MANSA` (`mansa.client`) : produit client ;
-- `MANSA Pro` (`mansa.pro`) : produit professionnel, incluant Commerce/Entreprise et l’espace Agent lorsqu’un `agent.access` effectif l’autorise ;
-- `MANSA Pay` (`mansa.pay`) : TPE Android, POS paiement, SoftPOS, Tap to Pay, QR et autres capacités d’acceptation autorisées ;
-- `MANSA Hub` (`mansa.hub`) : découverte, recherche locale, annuaire, réservation et marketplace locale ;
-- `MANSA Control` (`mansa.control`) : administration web + mobile et workspaces internes ;
-- `MANSA Services` (`mansa.services`) : portail web unique multi-espace Gouvernement/Institutions/Banques/Écoles/Entreprises/Développeurs/Partenaires ;
-- site public `MANSA` (`mansa.public-web`) : surface publique de marque.
+- `MANSA` (`mansa.client`) : produit client ; Jeunes/Ados/famille, Crypto et Invest sont des espaces/modules internes lorsqu’ils sont activés, pas des applications séparées par défaut ;
+- `MANSA Pro` (`mansa.pro`) : produit professionnel unique, incluant les espaces adaptatifs Indépendant, Commerce/POS, Business et Agent lorsqu’un entitlement effectif l’autorise ; `Business` n’est jamais un produit autonome ;
+- `MANSA Pay` (`mansa.pay`) : acceptation/paiement sur TPE Android, SmartPOS, POS paiement, SoftPOS, Tap to Pay, NFC, QR, checkout et terminaux dédiés ; il ne duplique pas l’OS business de MANSA Pro ;
+- `MANSA Hub` (`mansa.hub`) : découverte, recherche locale, annuaire, réservation, proximité, promotions et marketplace locale ;
+- `MANSA Control` (`mansa.control`) : unique cockpit interne d’administration, configuration, supervision, sécurité, finance, fraude, support, data, opérations et gouvernance ;
+- `MANSA Services` (`mansa.services`) : portail web unique multi-espace Gouvernement/Institutions/Banques/Écoles/Entreprises/Développeurs/Partenaires pour les workflows externes autorisés ;
+- site public `MANSA` (`mansa.public-web`) : surface publique de marque, acquisition, information, support public, statut et orientation vers les produits ci-dessus.
+
+## Règle de présentation du site public et des contenus marketing
+
+Le site public, les pages de support, les campagnes, les stores et toute communication externe doivent utiliser la taxonomie canonique ci-dessus. Les catégories métier peuvent rester visibles pour aider l’utilisateur à s’orienter, mais elles ne doivent pas être présentées comme de nouvelles applications.
+
+Mapping obligatoire des anciens libellés :
+
+- `Application Client` → `MANSA` ;
+- `Application Commerce`, `Application Commerçant`, `Portail Web Commerce` → `MANSA Pro`, espace Commerce/POS ou Business selon le besoin ;
+- `Application Agent` → `MANSA Pro`, espace Agent ;
+- `Application TPE`, `TPE Mansa`, `Mansa TPE` → `MANSA Pay` pour l’acceptation/paiement, avec fonctions de gestion métier dans MANSA Pro ;
+- `Admin Lite`, `Portail Admin Web`, consoles Finance/Fraude/Data/Security/Support → `MANSA Control` selon workspace et permissions ;
+- anciens portails Entreprises/Employeurs → `MANSA Pro Business` pour l’OS interne de l’entreprise et `MANSA Services Entreprises` uniquement pour les workflows externes/partenaires ;
+- portails Éducation/Institutions/Développeurs/Partenaires → espaces de `MANSA Services` ;
+- `Mansa Crypto`, `Mansa Invest`, `Mansa Jeunes` → modules/espaces internes de `MANSA` par défaut.
+
+En conséquence, une page publique peut conserver des entrées de navigation comme « Commerçants », « Agents », « TPE », « Entreprises », « Éducation » ou « Institutions » pour le SEO et la compréhension, mais les CTA doivent orienter vers le bon produit canonique. La page de téléchargement ne doit jamais proposer `Application Commerce`, `Application Agent`, `Admin Lite` ou une ancienne app autonome comme si elles étaient encore des produits distincts.
+
+Les tarifs publics doivent suivre la même règle : un tarif peut être segmenté par usage (`commerce`, `agent`, `TPE`, `business`, etc.), mais le segment ne devient pas un `productId`. Les prix, disponibilités, pays, plans, entitlements et promotions affichés publiquement doivent provenir des configurations approuvées et administrées via MANSA Control, avec date d’effet et source vérifiable.
 
 ## Règle cross-app obligatoire
 
@@ -76,7 +97,7 @@ Une feature n’est pas considérée cross-app correctement conçue si l’un de
 
 ## Règle legacy
 
-Les fichiers historiques `43 Application Agent`, `44/75 Application Commerce/Commerçant`, `45/76 TPE`, `46 Admin Lite`, `49 Admin Web`, les anciennes consoles internes et les anciens portails sectoriels restent des **spécifications fonctionnelles utiles**, mais ils ne définissent plus des produits autonomes lorsqu’ils contredisent la cartographie 92.
+Les fichiers historiques `43 Application Agent`, `44/75 Application Commerce/Commerçant`, `45/76 TPE`, `46 Admin Lite`, `49 Admin Web`, `78 Site Web Public` lorsqu’il utilise ses anciens noms, les anciennes consoles internes et les anciens portails sectoriels restent des **spécifications fonctionnelles utiles**, mais ils ne définissent plus des produits autonomes lorsqu’ils contredisent la cartographie 92.
 
 Les documents historiques `70-architecture-globale-finale-cartographie-complete-ecosysteme-mansa.md`, `82-referentiel-final-et-matrice-globale-mansa.md` et `../00-fondations/01-carte-complete-des-produits-et-modules.md` sont `SUPERSEDED_FOR_PRODUCT_TAXONOMY`. Conserver leurs briques architecturales et fonctionnelles utiles, mais ne jamais utiliser leurs listes historiques comme cartographie produit actuelle.
 
