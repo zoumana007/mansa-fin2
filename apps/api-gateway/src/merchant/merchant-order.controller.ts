@@ -1,13 +1,22 @@
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import type { CreateMerchantOrderDto, TransitionMerchantOrderDto } from "./dto/order.dto.js";
+import type {
+  CreateMerchantOrderDto,
+  CreateOrderStockReservationDto,
+  ReleaseOrderStockReservationDto,
+  TransitionMerchantOrderDto,
+} from "./dto/order.dto.js";
 import { MerchantOrderService } from "./merchant-order.service.js";
+import { MerchantOrderStockService } from "./merchant-order-stock.service.js";
 import { MERCHANT_PERMISSIONS } from "./permissions.js";
 
 @Controller("v1/merchant/orders")
 export class MerchantOrderController {
-  constructor(private readonly orders: MerchantOrderService) {}
+  constructor(
+    private readonly orders: MerchantOrderService,
+    private readonly stock: MerchantOrderStockService,
+  ) {}
 
   @Get()
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderRead)
@@ -40,5 +49,27 @@ export class MerchantOrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orders.transition(id, input, key, request.authentication.userId);
+  }
+
+  @Post(":id/stock-reservation")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryManage)
+  reserveStock(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: CreateOrderStockReservationDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.stock.reserve(id, input, key, request.authentication.userId);
+  }
+
+  @Post(":id/stock-reservation/release")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryManage)
+  releaseStock(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: ReleaseOrderStockReservationDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.stock.release(id, input, key, request.authentication.userId);
   }
 }
