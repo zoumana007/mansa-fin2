@@ -395,62 +395,16 @@ export class MerchantOrderStockService {
             throw new ConflictException("Stock reservation cannot be consumed");
           if (reservation.order.status !== "READY")
             throw new ConflictException("Only a ready order can consume reserved stock");
-          for (const line of reservation.lines) {
-            const balance = await database.inventoryBalance.findFirst({
-              where: { id: line.inventoryBalanceId, merchantProfileId: merchant.id },
-            });
-            if (balance === null || balance.reservedQuantity < line.quantity)
-              throw new ConflictException("Reserved stock is inconsistent");
-            const changed = await database.inventoryBalance.updateMany({
-              where: {
-                id: balance.id,
-                merchantProfileId: merchant.id,
-                version: balance.version,
-                reservedQuantity: { gte: line.quantity },
-              },
-              data: {
-                reservedQuantity: { decrement: line.quantity },
-                version: { increment: 1 },
-              },
-            });
-            if (changed.count !== 1)
-              throw new ConflictException("Stock changed concurrently; retry safely");
-            await this.movement(
-              database,
-              merchant.id,
-              balance,
-              line.quantity,
-              balance.reservedQuantity - line.quantity,
-              "RESERVED",
-              "SALE",
-              userId,
-              keyHash,
-              line.id,
-              null,
-            );
-          }
-          const updated = await database.inventoryReservation.update({
-            where: { id: reservation.id },
-            data: {
-              status: "CONSUMED",
-              consumeKeyHash: keyHash,
-              consumeRequestHash: requestHash,
-              consumedByUserId: userId,
-              consumeReason: input.reason.trim(),
-              consumedAt: new Date(),
-              version: { increment: 1 },
-            },
-            include: { lines: true },
-          });
-          await this.audit(
+          return this.consumeReservation(
             database,
+            reservation,
             merchant.id,
             userId,
-            "merchant.order.stock.consumed",
             reservation.order.publicReference,
+            keyHash,
+            requestHash,
             input.reason.trim(),
           );
-          return this.serialize(updated);
         },
         { isolationLevel: "Serializable" },
       )
@@ -459,6 +413,30 @@ export class MerchantOrderStockService {
           throw new ConflictException("Stock changed concurrently; retry safely");
         throw error;
       });
+  }
+
+  async consumeForOrderTransition(
+    database: Prisma.TransactionClient,
+    reservation: Prisma.InventoryReservationGetPayload<{ include: { lines: true } }>,
+    merchantId: string,
+    userId: string,
+    orderReference: string,
+    transitionKeyHash: string,
+    reason: string,
+  ) {
+    if (reservation.status !== "ACTIVE") return;
+    if (new Date() >= reservation.expiresAt)
+      throw new ConflictException("Expired stock reservation must be released before fulfillment");
+    await this.consumeReservation(
+      database,
+      reservation,
+      merchantId,
+      userId,
+      orderReference,
+      this.hash(`${transitionKeyHash}:stock-consume`),
+      this.hash(reason),
+      reason,
+    );
   }
 
   async releaseForOrderTransition(
@@ -563,6 +541,74 @@ export class MerchantOrderStockService {
       merchantId,
       userId,
       `merchant.order.stock.${status.toLowerCase()}`,
+      orderReference,
+      reason,
+    );
+    return this.serialize(updated);
+  }
+
+  private async consumeReservation(
+    database: Prisma.TransactionClient,
+    reservation: Prisma.InventoryReservationGetPayload<{ include: { lines: true } }>,
+    merchantId: string,
+    userId: string,
+    orderReference: string,
+    keyHash: string,
+    requestHash: string,
+    reason: string,
+  ) {
+    for (const line of reservation.lines) {
+      const balance = await database.inventoryBalance.findFirst({
+        where: { id: line.inventoryBalanceId, merchantProfileId: merchantId },
+      });
+      if (balance === null || balance.reservedQuantity < line.quantity)
+        throw new ConflictException("Reserved stock is inconsistent");
+      const changed = await database.inventoryBalance.updateMany({
+        where: {
+          id: balance.id,
+          merchantProfileId: merchantId,
+          version: balance.version,
+          reservedQuantity: { gte: line.quantity },
+        },
+        data: {
+          reservedQuantity: { decrement: line.quantity },
+          version: { increment: 1 },
+        },
+      });
+      if (changed.count !== 1)
+        throw new ConflictException("Stock changed concurrently; retry safely");
+      await this.movement(
+        database,
+        merchantId,
+        balance,
+        line.quantity,
+        balance.reservedQuantity - line.quantity,
+        "RESERVED",
+        "SALE",
+        userId,
+        keyHash,
+        line.id,
+        null,
+      );
+    }
+    const updated = await database.inventoryReservation.update({
+      where: { id: reservation.id },
+      data: {
+        status: "CONSUMED",
+        consumeKeyHash: keyHash,
+        consumeRequestHash: requestHash,
+        consumedByUserId: userId,
+        consumeReason: reason,
+        consumedAt: new Date(),
+        version: { increment: 1 },
+      },
+      include: { lines: true },
+    });
+    await this.audit(
+      database,
+      merchantId,
+      userId,
+      "merchant.order.stock.consumed",
       orderReference,
       reason,
     );

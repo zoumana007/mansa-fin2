@@ -71,6 +71,15 @@ void test("order cancellation reuses the atomic reservation release path", async
   assert.equal(source.match(/private async releaseReservation\(/g)?.length, 1);
 });
 
+void test("order fulfillment reuses the atomic reservation consumption path", async () => {
+  const source = await readFile(serviceUrl, "utf8");
+  assert.match(source, /async consumeForOrderTransition\(/);
+  assert.match(source, /private async consumeReservation\(/);
+  assert.match(source, /transitionKeyHash}:stock-consume/);
+  assert.match(source, /Expired stock reservation must be released before fulfillment/);
+  assert.equal(source.match(/private async consumeReservation\(/g)?.length, 1);
+});
+
 void test("a ready order consumes reserved stock exactly once", async () => {
   const [source, migration] = await Promise.all([
     readFile(serviceUrl, "utf8"),

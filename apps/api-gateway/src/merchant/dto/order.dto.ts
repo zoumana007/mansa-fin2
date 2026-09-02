@@ -116,6 +116,10 @@ export class TransitionMerchantOrderDto {
       "ACCEPTED",
       "IN_PREPARATION",
       "READY",
+      "FULFILLED",
+      "IN_DELIVERY",
+      "DELIVERED",
+      "COMPLETED",
       "CANCELLED",
       "REJECTED",
       "EXPIRED",
@@ -127,6 +131,10 @@ export class TransitionMerchantOrderDto {
     "ACCEPTED",
     "IN_PREPARATION",
     "READY",
+    "FULFILLED",
+    "IN_DELIVERY",
+    "DELIVERED",
+    "COMPLETED",
     "CANCELLED",
     "REJECTED",
     "EXPIRED",
@@ -137,6 +145,10 @@ export class TransitionMerchantOrderDto {
     | "ACCEPTED"
     | "IN_PREPARATION"
     | "READY"
+    | "FULFILLED"
+    | "IN_DELIVERY"
+    | "DELIVERED"
+    | "COMPLETED"
     | "CANCELLED"
     | "REJECTED"
     | "EXPIRED";

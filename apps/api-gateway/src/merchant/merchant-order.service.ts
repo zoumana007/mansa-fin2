@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
+import type { MerchantOrderFulfillmentStatus } from "../generated/prisma/enums.js";
 import type { CreateMerchantOrderDto, TransitionMerchantOrderDto } from "./dto/order.dto.js";
 import { MerchantOrderStockService } from "./merchant-order-stock.service.js";
 
@@ -15,7 +16,10 @@ const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
   CONFIRMED: ["ACCEPTED", "CANCELLED", "REJECTED"],
   ACCEPTED: ["IN_PREPARATION", "CANCELLED"],
   IN_PREPARATION: ["READY", "CANCELLED"],
-  READY: [],
+  READY: ["FULFILLED", "IN_DELIVERY"],
+  FULFILLED: ["COMPLETED"],
+  IN_DELIVERY: ["DELIVERED"],
+  DELIVERED: ["COMPLETED"],
 };
 
 @Injectable()
@@ -215,6 +219,7 @@ export class MerchantOrderService {
               organizationId: merchant.organization.id,
               environment: merchant.environment,
             },
+            include: { lines: { include: { catalogItem: { select: { type: true } } } } },
           });
           if (current === null) throw new NotFoundException("Merchant order not found");
           const allowed = ORDER_TRANSITIONS[current.status]?.includes(input.targetStatus) === true;
@@ -224,17 +229,19 @@ export class MerchantOrderService {
             throw new ConflictException(
               "A paid order requires the financial cancellation workflow",
             );
+          this.requireFulfillmentRoute(current.status, input.targetStatus, current.fulfillmentMode);
           const releasesStock = ["CANCELLED", "REJECTED", "EXPIRED"].includes(input.targetStatus);
-          const reservation = releasesStock
-            ? await database.inventoryReservation.findFirst({
-                where: {
-                  orderId: current.id,
-                  merchantProfileId: merchant.id,
-                  status: "ACTIVE",
-                },
-                include: { lines: { orderBy: { id: "asc" } } },
-              })
-            : null;
+          const consumesStock = ["FULFILLED", "IN_DELIVERY"].includes(input.targetStatus);
+          const reservation =
+            releasesStock || consumesStock
+              ? await database.inventoryReservation.findFirst({
+                  where: {
+                    orderId: current.id,
+                    merchantProfileId: merchant.id,
+                  },
+                  include: { lines: { orderBy: { id: "asc" } } },
+                })
+              : null;
           const changed = await database.merchantOrder.updateMany({
             where: {
               id: current.id,
@@ -245,14 +252,19 @@ export class MerchantOrderService {
             },
             data: {
               status: input.targetStatus,
+              fulfillmentStatus: this.fulfillmentStatus(
+                input.targetStatus,
+                current.fulfillmentStatus,
+              ),
               version: { increment: 1 },
               ...(input.targetStatus === "CONFIRMED" ? { confirmedAt: new Date() } : {}),
               ...(input.targetStatus === "CANCELLED" ? { cancelledAt: new Date() } : {}),
+              ...(input.targetStatus === "COMPLETED" ? { completedAt: new Date() } : {}),
             },
           });
           if (changed.count !== 1)
             throw new ConflictException("Merchant order transition is not allowed");
-          if (reservation !== null) {
+          if (releasesStock && reservation !== null) {
             await this.stock.releaseForOrderTransition(
               database,
               reservation,
@@ -262,6 +274,25 @@ export class MerchantOrderService {
               idempotencyKeyHash,
               `ORDER_${input.targetStatus}:${input.reason.trim()}`,
             );
+          }
+          if (consumesStock) {
+            const hasPhysicalLine = current.lines.some(
+              (line) => line.catalogItem.type === "PRODUCT",
+            );
+            if (hasPhysicalLine && reservation === null)
+              throw new ConflictException("Physical order requires an active stock reservation");
+            if (reservation?.status === "ACTIVE")
+              await this.stock.consumeForOrderTransition(
+                database,
+                reservation,
+                merchant.id,
+                userId,
+                current.publicReference,
+                idempotencyKeyHash,
+                `ORDER_${input.targetStatus}:${input.reason.trim()}`,
+              );
+            else if (hasPhysicalLine && reservation?.status !== "CONSUMED")
+              throw new ConflictException("Physical order stock reservation is not consumable");
           }
           const updated = await database.merchantOrder.findUniqueOrThrow({
             where: { id: current.id },
@@ -341,6 +372,28 @@ export class MerchantOrderService {
   }
   private isPrismaCode(error: unknown, code: string) {
     return typeof error === "object" && error !== null && "code" in error && error.code === code;
+  }
+  private requireFulfillmentRoute(
+    currentStatus: string,
+    targetStatus: string,
+    mode: CreateMerchantOrderDto["fulfillmentMode"],
+  ) {
+    if (currentStatus !== "READY") return;
+    const delivery = ["MERCHANT_DELIVERY", "PARTNER_DELIVERY", "CUSTOMER_CARRIER"].includes(mode);
+    if ((delivery && targetStatus !== "IN_DELIVERY") || (!delivery && targetStatus !== "FULFILLED"))
+      throw new ConflictException("Fulfillment transition does not match the order mode");
+  }
+  private fulfillmentStatus(
+    targetStatus: string,
+    currentStatus: MerchantOrderFulfillmentStatus,
+  ): MerchantOrderFulfillmentStatus {
+    const statuses: Readonly<Record<string, MerchantOrderFulfillmentStatus>> = {
+      READY: "READY",
+      FULFILLED: "PICKED_UP",
+      IN_DELIVERY: "IN_TRANSIT",
+      DELIVERED: "DELIVERED",
+    };
+    return statuses[targetStatus] ?? currentStatus;
   }
   private legacyType(
     channel: CreateMerchantOrderDto["channel"],
