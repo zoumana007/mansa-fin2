@@ -6,7 +6,16 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
-import type { CreateMerchantOrderDto } from "./dto/order.dto.js";
+import type { CreateMerchantOrderDto, TransitionMerchantOrderDto } from "./dto/order.dto.js";
+
+const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
+  DRAFT: ["PENDING_CONFIRMATION", "CANCELLED"],
+  PENDING_CONFIRMATION: ["CONFIRMED", "CANCELLED", "EXPIRED"],
+  CONFIRMED: ["ACCEPTED", "CANCELLED", "REJECTED"],
+  ACCEPTED: ["IN_PREPARATION", "CANCELLED"],
+  IN_PREPARATION: ["READY", "CANCELLED"],
+  READY: [],
+};
 
 @Injectable()
 export class MerchantOrderService {
@@ -35,8 +44,7 @@ export class MerchantOrderService {
 
   async create(input: CreateMerchantOrderDto, key: string | undefined, userId: string) {
     const merchant = await this.requireMerchant(userId);
-    if (key === undefined || !/^[A-Za-z0-9._:-]{16,200}$/.test(key))
-      throw new BadRequestException("A valid Idempotency-Key header is required");
+    this.requireIdempotencyKey(key);
     const lines = input.lines.map((line) => ({
       catalogItemId: line.catalogItemId,
       catalogVariantId: line.catalogVariantId ?? null,
@@ -169,6 +177,126 @@ export class MerchantOrderService {
     }
   }
 
+  async transition(
+    id: string,
+    input: TransitionMerchantOrderDto,
+    key: string | undefined,
+    userId: string,
+  ) {
+    const merchant = await this.requireMerchant(userId);
+    this.requireIdempotencyKey(key);
+    const idempotencyKeyHash = this.hash(`${merchant.id}:${id}:${key}`);
+    const requestHash = this.hash(
+      JSON.stringify({
+        expectedVersion: input.expectedVersion,
+        targetStatus: input.targetStatus,
+        reason: input.reason.trim(),
+      }),
+    );
+    const replay = await this.prisma.merchantOrderCommand.findFirst({
+      where: { orderId: id, merchantProfileId: merchant.id, idempotencyKeyHash },
+    });
+    if (replay !== null) {
+      if (replay.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another payload");
+      return replay.resultSnapshot;
+    }
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const current = await database.merchantOrder.findFirst({
+            where: {
+              id,
+              merchantProfileId: merchant.id,
+              organizationId: merchant.organization.id,
+              environment: merchant.environment,
+            },
+          });
+          if (current === null) throw new NotFoundException("Merchant order not found");
+          const allowed = ORDER_TRANSITIONS[current.status]?.includes(input.targetStatus) === true;
+          if (!allowed || current.version !== input.expectedVersion)
+            throw new ConflictException("Merchant order transition is not allowed");
+          if (input.targetStatus === "CANCELLED" && current.paymentStatus !== "UNPAID")
+            throw new ConflictException(
+              "A paid order requires the financial cancellation workflow",
+            );
+          const changed = await database.merchantOrder.updateMany({
+            where: {
+              id: current.id,
+              merchantProfileId: merchant.id,
+              environment: merchant.environment,
+              status: current.status,
+              version: input.expectedVersion,
+            },
+            data: {
+              status: input.targetStatus,
+              version: { increment: 1 },
+              ...(input.targetStatus === "CONFIRMED" ? { confirmedAt: new Date() } : {}),
+              ...(input.targetStatus === "CANCELLED" ? { cancelledAt: new Date() } : {}),
+            },
+          });
+          if (changed.count !== 1)
+            throw new ConflictException("Merchant order transition is not allowed");
+          const updated = await database.merchantOrder.findUniqueOrThrow({
+            where: { id: current.id },
+            include: { lines: { orderBy: { createdAt: "asc" } } },
+          });
+          const resultSnapshot = {
+            orderId: updated.id,
+            publicReference: updated.publicReference,
+            previousStatus: current.status,
+            status: updated.status,
+            version: updated.version,
+            changedAt: updated.updatedAt.toISOString(),
+          };
+          await database.merchantOrderCommand.create({
+            data: {
+              orderId: current.id,
+              merchantProfileId: merchant.id,
+              idempotencyKeyHash,
+              requestHash,
+              fromStatus: current.status,
+              toStatus: input.targetStatus,
+              orderVersion: updated.version,
+              actorUserId: userId,
+              reason: input.reason.trim(),
+              resultSnapshot,
+            },
+          });
+          await database.merchantAudit.create({
+            data: {
+              merchantProfileId: merchant.id,
+              actorUserId: userId,
+              action: "merchant.order.transition",
+              reason: input.reason.trim(),
+              previousValue: {
+                orderReference: current.publicReference,
+                status: current.status,
+                version: current.version,
+              },
+              newValue: {
+                orderReference: updated.publicReference,
+                status: updated.status,
+                version: updated.version,
+              },
+            },
+          });
+          return resultSnapshot;
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2034"))
+        throw new ConflictException("Concurrent merchant order update; retry safely");
+      if (!this.isPrismaCode(error, "P2002")) throw error;
+      const concurrent = await this.prisma.merchantOrderCommand.findFirst({
+        where: { orderId: id, merchantProfileId: merchant.id, idempotencyKeyHash },
+      });
+      if (concurrent?.requestHash !== requestHash) throw error;
+      return concurrent.resultSnapshot;
+    }
+  }
+
   private serialize(value: unknown): unknown {
     if (typeof value === "bigint") return value.toString();
     if (Array.isArray(value)) return value.map((entry: unknown) => this.serialize(entry));
@@ -180,6 +308,10 @@ export class MerchantOrderService {
   }
   private hash(value: string) {
     return createHash("sha256").update(value).digest("hex");
+  }
+  private requireIdempotencyKey(key: string | undefined): asserts key is string {
+    if (key === undefined || !/^[A-Za-z0-9._:-]{16,200}$/.test(key))
+      throw new BadRequestException("A valid Idempotency-Key header is required");
   }
   private isPrismaCode(error: unknown, code: string) {
     return typeof error === "object" && error !== null && "code" in error && error.code === code;

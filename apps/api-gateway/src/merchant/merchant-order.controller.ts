@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import type { CreateMerchantOrderDto } from "./dto/order.dto.js";
+import type { CreateMerchantOrderDto, TransitionMerchantOrderDto } from "./dto/order.dto.js";
 import { MerchantOrderService } from "./merchant-order.service.js";
 import { MERCHANT_PERMISSIONS } from "./permissions.js";
 
@@ -29,5 +29,16 @@ export class MerchantOrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orders.create(input, key, request.authentication.userId);
+  }
+
+  @Post(":id/transitions")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderManage)
+  transition(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: TransitionMerchantOrderDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orders.transition(id, input, key, request.authentication.userId);
   }
 }

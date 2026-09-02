@@ -17,4 +17,5 @@ export const MERCHANT_PERMISSIONS = {
   inventoryManage: "merchant.inventory.manage",
   orderRead: "merchant.order.read",
   orderCreate: "merchant.order.create",
+  orderManage: "merchant.order.manage",
 } as const;
