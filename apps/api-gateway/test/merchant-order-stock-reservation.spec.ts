@@ -12,6 +12,10 @@ const consumptionMigrationUrl = new URL(
   "../../../database/prisma/migrations/20260902040000_add_order_stock_consumption/migration.sql",
   import.meta.url,
 );
+const expiryMigrationUrl = new URL(
+  "../../../database/prisma/migrations/20260902050000_add_reservation_expiry_runs/migration.sql",
+  import.meta.url,
+);
 
 void test("stock reservations are order-bound, expiring and database constrained", async () => {
   const migration = await readFile(migrationUrl, "utf8");
@@ -35,10 +39,28 @@ void test("reservation moves stock atomically without touching payment or Ledger
 
 void test("reservation endpoints require inventory authority and idempotency", async () => {
   const source = await readFile(controllerUrl, "utf8");
-  assert.equal(source.match(/MERCHANT_PERMISSIONS\.inventoryManage/g)?.length, 3);
+  assert.equal(source.match(/MERCHANT_PERMISSIONS\.inventoryManage/g)?.length, 4);
   assert.match(source, /:id\/stock-reservation/);
   assert.match(source, /:id\/stock-reservation\/consume/);
-  assert.equal(source.match(/@Headers\("idempotency-key"\)/g)?.length, 5);
+  assert.match(source, /stock-reservations\/expire-due/);
+  assert.equal(source.match(/@Headers\("idempotency-key"\)/g)?.length, 6);
+});
+
+void test("due reservations are claimed, released and replayable in bounded batches", async () => {
+  const [source, migration] = await Promise.all([
+    readFile(serviceUrl, "utf8"),
+    readFile(expiryMigrationUrl, "utf8"),
+  ]);
+  assert.match(source, /expiresAt: \{ lte: cutoffAt \}/);
+  assert.match(source, /take: input\.limit/);
+  assert.match(source, /status: "ACTIVE",\s+version: reservation\.version/s);
+  assert.match(source, /status: "EXPIRED"/);
+  assert.match(source, /availableQuantity: \{ increment: line\.quantity \}/);
+  assert.match(source, /inventoryReservationExpiryRun\.create/);
+  assert.match(source, /isolationLevel: "Serializable"/);
+  assert.match(migration, /requested_limit" BETWEEN 1 AND 100/);
+  assert.match(migration, /processed_count" >= 0/);
+  assert.doesNotMatch(source, /(?:database|prisma)\.payment|ledger/i);
 });
 
 void test("a ready order consumes reserved stock exactly once", async () => {

@@ -5,6 +5,7 @@ import type {
   ConsumeOrderStockReservationDto,
   CreateMerchantOrderDto,
   CreateOrderStockReservationDto,
+  ExpireOrderStockReservationsDto,
   ReleaseOrderStockReservationDto,
   TransitionMerchantOrderDto,
 } from "./dto/order.dto.js";
@@ -39,6 +40,16 @@ export class MerchantOrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orders.create(input, key, request.authentication.userId);
+  }
+
+  @Post("stock-reservations/expire-due")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryManage)
+  expireDueStock(
+    @Body() input: ExpireOrderStockReservationsDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.stock.expireDue(input, key, request.authentication.userId);
   }
 
   @Post(":id/transitions")

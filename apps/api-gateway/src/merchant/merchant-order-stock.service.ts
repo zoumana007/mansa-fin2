@@ -10,6 +10,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import type {
   ConsumeOrderStockReservationDto,
   CreateOrderStockReservationDto,
+  ExpireOrderStockReservationsDto,
   ReleaseOrderStockReservationDto,
 } from "./dto/order.dto.js";
 
@@ -265,6 +266,157 @@ export class MerchantOrderStockService {
           throw new ConflictException("Stock changed concurrently; retry safely");
         throw error;
       });
+  }
+
+  async expireDue(input: ExpireOrderStockReservationsDto, key: string | undefined, userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    this.requireKey(key);
+    const keyHash = this.hash(`${merchant.id}:expire-due:${key}`);
+    const requestHash = this.hash(JSON.stringify({ limit: input.limit }));
+    const replay = await this.prisma.inventoryReservationExpiryRun.findFirst({
+      where: { merchantProfileId: merchant.id, idempotencyKeyHash: keyHash },
+    });
+    if (replay !== null) {
+      if (replay.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key payload conflict");
+      return replay.resultSnapshot;
+    }
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const cutoffAt = new Date();
+          const due = await database.inventoryReservation.findMany({
+            where: {
+              merchantProfileId: merchant.id,
+              status: "ACTIVE",
+              expiresAt: { lte: cutoffAt },
+            },
+            include: { lines: { orderBy: { id: "asc" } }, order: true },
+            orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+            take: input.limit,
+          });
+          const expiredReferences: string[] = [];
+          for (const reservation of due) {
+            const expiryKeyHash = this.hash(
+              `${merchant.id}:${reservation.id}:expired:${reservation.expiresAt.toISOString()}`,
+            );
+            const claimed = await database.inventoryReservation.updateMany({
+              where: {
+                id: reservation.id,
+                merchantProfileId: merchant.id,
+                status: "ACTIVE",
+                version: reservation.version,
+                expiresAt: { lte: cutoffAt },
+              },
+              data: {
+                status: "EXPIRED",
+                releaseKeyHash: expiryKeyHash,
+                releaseRequestHash: this.hash("RESERVATION_TTL_EXPIRED"),
+                releasedByUserId: userId,
+                releaseReason: "RESERVATION_TTL_EXPIRED",
+                releasedAt: cutoffAt,
+                version: { increment: 1 },
+              },
+            });
+            if (claimed.count !== 1) continue;
+            for (const line of reservation.lines) {
+              const balance = await database.inventoryBalance.findFirst({
+                where: { id: line.inventoryBalanceId, merchantProfileId: merchant.id },
+              });
+              if (balance === null || balance.reservedQuantity < line.quantity)
+                throw new ConflictException("Reserved stock is inconsistent");
+              const changed = await database.inventoryBalance.updateMany({
+                where: {
+                  id: balance.id,
+                  merchantProfileId: merchant.id,
+                  version: balance.version,
+                  reservedQuantity: { gte: line.quantity },
+                },
+                data: {
+                  reservedQuantity: { decrement: line.quantity },
+                  availableQuantity: { increment: line.quantity },
+                  version: { increment: 1 },
+                },
+              });
+              if (changed.count !== 1)
+                throw new ConflictException("Stock changed concurrently; retry safely");
+              await this.movement(
+                database,
+                merchant.id,
+                balance,
+                line.quantity,
+                balance.reservedQuantity - line.quantity,
+                "RESERVED",
+                "RELEASE",
+                userId,
+                expiryKeyHash,
+                line.id,
+                null,
+              );
+              await this.movement(
+                database,
+                merchant.id,
+                balance,
+                line.quantity,
+                balance.availableQuantity + line.quantity,
+                "AVAILABLE",
+                "RELEASE",
+                userId,
+                expiryKeyHash,
+                line.id,
+                null,
+              );
+            }
+            await this.audit(
+              database,
+              merchant.id,
+              userId,
+              "merchant.order.stock.expired",
+              reservation.order.publicReference,
+              "RESERVATION_TTL_EXPIRED",
+            );
+            expiredReferences.push(reservation.publicReference);
+          }
+          const hasMore =
+            (await database.inventoryReservation.count({
+              where: {
+                merchantProfileId: merchant.id,
+                status: "ACTIVE",
+                expiresAt: { lte: cutoffAt },
+              },
+            })) > 0;
+          const resultSnapshot = {
+            cutoffAt: cutoffAt.toISOString(),
+            processedCount: expiredReferences.length,
+            expiredReferences,
+            hasMore,
+          };
+          await database.inventoryReservationExpiryRun.create({
+            data: {
+              merchantProfileId: merchant.id,
+              idempotencyKeyHash: keyHash,
+              requestHash,
+              requestedLimit: input.limit,
+              processedCount: expiredReferences.length,
+              cutoffAt,
+              actorUserId: userId,
+              resultSnapshot,
+            },
+          });
+          return resultSnapshot;
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (this.code(error, "P2034"))
+        throw new ConflictException("Stock changed concurrently; retry safely");
+      if (!this.code(error, "P2002")) throw error;
+      const concurrent = await this.prisma.inventoryReservationExpiryRun.findFirst({
+        where: { merchantProfileId: merchant.id, idempotencyKeyHash: keyHash },
+      });
+      if (concurrent?.requestHash !== requestHash) throw error;
+      return concurrent.resultSnapshot;
+    }
   }
 
   async consume(
