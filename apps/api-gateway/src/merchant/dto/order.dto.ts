@@ -12,6 +12,7 @@ import {
   IsUUID,
   Length,
   Matches,
+  Max,
   Min,
   ValidateNested,
 } from "class-validator";
@@ -140,6 +141,16 @@ export class TransitionMerchantOrderDto {
     | "REJECTED"
     | "EXPIRED";
 
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty() @IsString() @Length(2, 500) reason!: string;
+}
+
+export class CreateOrderStockReservationDto {
+  @ApiProperty() @IsInt() @Min(1) expectedOrderVersion!: number;
+  @ApiProperty({ minimum: 60, maximum: 86400 }) @IsInt() @Min(60) @Max(86400) ttlSeconds!: number;
+}
+
+export class ReleaseOrderStockReservationDto {
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
   @ApiProperty() @IsString() @Length(2, 500) reason!: string;
 }

@@ -9,6 +9,7 @@ import { MerchantInventoryTransferController } from "./merchant-inventory-transf
 import { MerchantInventoryTransferService } from "./merchant-inventory-transfer.service.js";
 import { MerchantOrderController } from "./merchant-order.controller.js";
 import { MerchantOrderService } from "./merchant-order.service.js";
+import { MerchantOrderStockService } from "./merchant-order-stock.service.js";
 import { MerchantService } from "./merchant.service.js";
 
 @Module({
@@ -25,6 +26,7 @@ import { MerchantService } from "./merchant.service.js";
     MerchantInventoryService,
     MerchantInventoryTransferService,
     MerchantOrderService,
+    MerchantOrderStockService,
     PrismaService,
   ],
   exports: [MerchantService],
