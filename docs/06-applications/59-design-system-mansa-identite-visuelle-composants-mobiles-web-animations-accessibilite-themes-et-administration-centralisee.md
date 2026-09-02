@@ -1,511 +1,216 @@
-# 59 — Design System Mansa : identité visuelle, composants mobiles et web, animations, accessibilité, thèmes et administration centralisée
+# 59 — Design System MANSA : identité, produits, surfaces, composants, motion, accessibilité, thèmes et gouvernance
 
-## 1. Objet du document
+## 1. Objet et statut canonique
 
-Ce document définit l’architecture officielle du **Design System Mansa**.
+Ce document définit l’architecture officielle du **Design System MANSA**. Il remplace l’interprétation historique dans laquelle chaque ancienne « application », « console » ou « portail » pouvait être considéré comme un produit autonome.
 
-Le Design System Mansa constitue la base visuelle, ergonomique et interactive commune à l’ensemble de l’écosystème.
+Le principe canonique est désormais :
 
-Il doit être utilisé par :
+> **Shared Design DNA != Shared Visual Identity.**
 
-- l’application Client ;
-- l’application Commerce ;
-- l’application Agent ;
-- l’application TPE ;
-- l’application Admin Lite ;
-- le Hub et Annuaire ;
-- le site officiel ;
-- le portail Admin Web ;
-- le portail Partenaires et Développeurs ;
-- le portail Institutions ;
-- le portail Banques et partenaires financiers ;
-- le portail Entreprises ;
-- le portail Écoles et Universités ;
-- le portail Support ;
-- la console Sécurité et Fraude ;
-- la console Finance ;
-- les interfaces DAB ;
-- les écrans de terminaux ;
-- les documents numériques ;
-- les reçus ;
-- les e-mails ;
-- les notifications ;
-- les futures applications Mansa.
+L’écosystème partage les mêmes fondations de marque, tokens, règles d’accessibilité, primitives d’interaction, conventions financières et exigences de sécurité, mais chaque produit et chaque rôle peut avoir une identité d’usage distincte.
 
-Le Design System doit gérer :
+Les produits top-level reconnus sont :
 
-- l’identité visuelle ;
-- les couleurs ;
-- les typographies ;
-- les espacements ;
-- les grilles ;
-- les icônes ;
-- les boutons ;
-- les champs ;
-- les cartes ;
-- les tableaux ;
-- les menus ;
-- les graphiques ;
-- les formulaires ;
-- les animations ;
-- les transitions ;
-- les illustrations ;
-- les états d’erreur ;
-- les états de chargement ;
-- les thèmes ;
-- le mode sombre ;
-- l’accessibilité ;
-- les langues ;
-- le responsive ;
-- les écrans mobiles ;
-- les écrans web ;
-- les terminaux ;
-- la personnalisation par pays ;
-- la personnalisation institutionnelle ;
-- l’administration centrale ;
-- le versionnement ;
-- les tests ;
-- la documentation.
+- **MANSA** (`mansa.client`) — particuliers ;
+- **MANSA Pro** (`mansa.pro`) — professionnels, avec espaces Indépendant, Commerce/POS, Business et Agent ;
+- **MANSA Pay** (`mansa.pay`) — acceptation et surfaces de paiement ;
+- **Mansa Hub** (`mansa.hub`) — découverte, annuaire, marketplace, proximité, réservations et promotions ;
+- **MANSA Services** (`mansa.services`) — workflows externes institutionnels et partenaires ;
+- **Mansa Control** (`mansa.control`) — cockpit interne unique d’administration, supervision et gouvernance ;
+- **site public MANSA** (`mansa.public-web`).
 
-L’objectif est d’assurer une expérience :
-
-- cohérente ;
-- moderne ;
-- premium ;
-- claire ;
-- rapide ;
-- rassurante ;
-- accessible ;
-- professionnelle ;
-- reconnaissable ;
-- adaptée aux usages financiers ;
-- adaptée aux utilisateurs peu familiarisés avec le numérique ;
-- adaptée aux réseaux faibles ;
-- évolutive pour plusieurs pays.
+Les anciens noms `Application Commerce`, `Application Agent`, `Application TPE`, `Admin Lite`, `Portail Admin Web`, `Portail Entreprises`, `Mansa Business`, `Mansa TPE`, `Mansa Campus`, `Mansa Developer`, `Mansa Partner` ou consoles spécialisées sont des surfaces, espaces, rôles ou héritages fonctionnels à rattacher aux produits canoniques ; ils ne doivent pas devenir des apps top-level par défaut.
 
 ---
 
-# 2. Principes fondamentaux
+## 2. Périmètre
 
-## 2.1 Une seule identité Mansa
-
-Toutes les interfaces Mansa doivent partager une identité commune.
-
-Cela concerne notamment :
-
-- les couleurs ;
-- la typographie ;
-- les formes ;
-- les icônes ;
-- le ton ;
-- les animations ;
-- les états ;
-- les illustrations ;
-- les interactions ;
-- les composants.
-
-Chaque application peut conserver des adaptations propres à son usage, sans casser l’identité générale.
-
----
-
-## 2.2 Aucun élément graphique principal ne doit être codé en dur
-
-Les valeurs principales doivent provenir de tokens ou de configurations centralisées.
-
-Exemples :
-
-- couleurs ;
-- tailles ;
-- rayons ;
-- ombres ;
-- espacements ;
-- durées d’animation ;
-- typographies ;
-- tailles d’icônes ;
-- niveaux de contraste ;
-- thèmes ;
-- variantes pays ;
-- paramètres de marque.
-
----
-
-## 2.3 La sécurité doit rester prioritaire sur l’esthétique
-
-Une interface financière ne doit pas masquer ou minimiser :
-
-- le montant ;
-- les frais ;
-- la devise ;
-- le bénéficiaire ;
-- le commerçant ;
-- la confirmation ;
-- l’erreur ;
-- le risque ;
-- le statut ;
-- la référence ;
-- l’action irréversible.
-
-Les animations et effets visuels ne doivent jamais empêcher la compréhension.
-
----
-
-## 2.4 L’interface doit rester simple pour les nouveaux utilisateurs
-
-Le Design System doit prévoir :
-
-- des textes directs ;
-- de grands boutons ;
-- des icônes compréhensibles ;
-- des parcours guidés ;
-- des confirmations claires ;
-- des erreurs explicites ;
-- des écrans peu chargés ;
-- des alternatives textuelles ;
-- une aide contextuelle ;
-- un mode simplifié lorsque nécessaire.
-
----
-
-## 2.5 L’accessibilité est obligatoire
-
-Les composants doivent être utilisables par :
-
-- les personnes malvoyantes ;
-- les personnes daltoniennes ;
-- les personnes ayant des difficultés motrices ;
-- les personnes utilisant un lecteur d’écran ;
-- les utilisateurs âgés ;
-- les utilisateurs peu habitués aux applications ;
-- les utilisateurs utilisant un petit écran ;
-- les utilisateurs utilisant un réseau lent.
-
----
-
-# 3. Périmètre du Design System
-
-Le Design System comprend :
+Le Design System couvre :
 
 ```text
 Fondations
 Tokens
-Composants
-Patterns
-Templates
-Layouts
-Animations
+Brand families
+Themes
+Typography
+Spacing
+Grid
+Icons
 Illustrations
-Contenus
-Accessibilité
-Documentation
-Gouvernance
+Motion
+Accessibility
+Components
+Patterns
+Layouts
+Templates
+Mobile
+Web
+POS / SmartPOS
+Kiosk
+KDS / workflow displays
+ATM / DAB
+Customer displays
+Emails
+Documents
+Receipts
+QR
+Localization
+Testing
+Governance
 ```
+
+Il s’applique également aux terminaux, impressions, documents numériques, reçus, e-mails, notifications et interfaces embarquées MANSA.
 
 ---
 
-# 4. Technologies recommandées
+# 3. Principes fondamentaux
 
-Pour le web :
+## 3.1 Cohérence sans uniformité forcée
+
+Toutes les interfaces doivent partager :
+
+- une grammaire de marque commune ;
+- une typographie et des échelles cohérentes ;
+- les mêmes conventions de statut, risque et sécurité ;
+- des primitives d’interaction communes ;
+- les mêmes règles d’accessibilité ;
+- les mêmes règles de représentation des montants, frais, devises, références et statuts ;
+- une gouvernance centralisée.
+
+Elles ne doivent pas partager artificiellement la même densité, le même niveau de transparence, le même layout ou le même vocabulaire lorsque les métiers sont différents.
+
+## 3.2 Aucun élément principal codé en dur
+
+Les valeurs principales doivent provenir de tokens ou de configurations administrables : couleurs, tailles, rayons, ombres, espacements, animations, typographies, contrastes, thèmes, variantes pays, paramètres de marque, densités et capacités activées.
+
+Lorsqu’une règle métier ou visuelle est configurable, elle doit pouvoir être gouvernée depuis **Mansa Control** selon permissions plutôt que copiée en dur dans chaque app.
+
+## 3.3 Sécurité et compréhension avant esthétique
+
+Une interface financière ou opérationnelle ne doit jamais masquer ou minimiser : montant, frais, devise, bénéficiaire, commerçant, action, statut, référence, risque, conséquence ou caractère irréversible.
+
+Les surfaces PIN, OTP, confirmation de paiement, approbation manager, table financière, rapprochement, fraude, incident ou audit doivent privilégier la lisibilité à tout effet décoratif.
+
+## 3.4 Simplicité progressive
+
+Le système doit rester utilisable par des nouveaux utilisateurs et sur réseau faible : textes directs, actions explicites, parcours guidés, erreurs compréhensibles, grands contrôles lorsque nécessaire, aide contextuelle, mode simplifié et dégradation visuelle contrôlée.
+
+## 3.5 Accessibilité obligatoire
+
+Le Design System doit couvrir lecteurs d’écran, navigation clavier, focus visible, contraste, daltonisme, zoom, reflow, texte agrandi, zones tactiles suffisantes, reduced motion, sous-titres/alternatives lorsque pertinent, langues LTR/RTL et appareils limités.
+
+---
+
+# 4. Identités visuelles par produit
+
+## 4.1 MANSA — particuliers
+
+MANSA doit être premium, personnel, fluide et rassurant. La profondeur, les transparences et le **Liquid Glass** peuvent y être plus marqués, notamment dans les surfaces non critiques.
+
+Espaces internes possibles sans créer d’apps séparées : Jeunes/Ados/famille, Crypto, Invest, épargne/coffres/objectifs, cartes, paiements, transferts, crédit, assurance, fidélité/cashback, mobilité, véhicule, services publics, obligations/échéances, support et Jini.
+
+Crypto, Invest et Jeunes peuvent disposer d’ambiances internes distinctes tout en restant dans MANSA.
+
+## 4.2 MANSA Pro
+
+MANSA Pro doit être plus dense, productif et sobre. Son interface dépend du métier, du rôle et des permissions.
+
+Les espaces canoniques sont :
+
+- **Indépendant** ;
+- **Commerce/POS** ;
+- **Business** ;
+- **Agent**.
+
+Un patron, un manager, un caissier, un vendeur, un serveur, un comptable, un stock manager ou un agent ne doivent pas voir le même cockpit.
+
+Les menus non autorisés doivent être **absents**, pas simplement désactivés.
+
+Le Liquid Glass est modéré et ne doit jamais réduire la lisibilité des tableaux, stocks, montants, alertes, approvals, marges, coûts ou indicateurs.
+
+## 4.3 MANSA Pay
+
+MANSA Pay est payment-first : interaction rapide, grands montants, pavé numérique, NFC, QR, carte, tap-to-pay, SmartPOS, SoftPOS et terminal dédié.
+
+La hiérarchie visuelle doit rendre immédiatement visibles : montant, moyen de paiement, état de lecture, progression, succès/échec, reçu et recours éventuel.
+
+Le Liquid Glass est sélectif ; les écrans de paiement critique restent stables, contrastés et directs.
+
+## 4.4 Mansa Hub
+
+Mansa Hub privilégie découverte, recherche, lieux, produits, services, proximité, réservations, offres et promotions. Il peut utiliser davantage d’imagerie et de mise en scène éditoriale, tout en conservant des CTA et informations commerciales clairs.
+
+## 4.5 MANSA Services
+
+MANSA Services doit avoir une identité plus institutionnelle : dossiers, statuts, formulaires, pièces, signatures, validations, organisations, workflows et échanges officiels.
+
+Il ne doit pas reproduire le Business OS interne de MANSA Pro.
+
+## 4.6 Mansa Control
+
+Mansa Control est un cockpit interne dense : monitoring, alertes, audit, configuration, fraude, sécurité, finance, compliance, support, données, devices, partenaires, pays, pricing, incidents, War Room et gouvernance IA.
+
+L’efficacité, la comparaison, la traçabilité et les actions sûres priment sur les effets visuels. Liquid Glass léger uniquement.
+
+## 4.7 Site public
+
+Le site public peut être plus narratif et marketing, sans reprendre mécaniquement les layouts opérationnels des applications.
+
+---
+
+# 5. Logo et architecture de marque
+
+Le système doit prévoir logo principal, horizontal, vertical, symbole seul, clair, sombre, monochrome, petite taille, icône d’application, favicon, imprimé et terminal.
+
+Les variantes produit autorisées sont prioritairement :
+
+- MANSA ;
+- MANSA Pro ;
+- MANSA Pay ;
+- Mansa Hub ;
+- MANSA Services ;
+- Mansa Control ;
+- MANSA public/web lorsque nécessaire.
+
+Les termes Business, Commerce, Agent, Crypto, Invest, Jeunes, Campus, Developer, Partner, Finance, Fraud ou Support sont d’abord des espaces/capabilities/workspaces et ne doivent pas devenir automatiquement des logos de produits indépendants.
+
+Toute nouvelle extension de marque doit être validée centralement.
+
+---
+
+# 6. Tokens, couleurs et thèmes
+
+Le Design System doit fournir au minimum :
 
 ```text
-React
-Next.js
-TypeScript
-CSS Variables
-Storybook
+color.brand.*
+color.surface.*
+color.text.*
+color.border.*
+color.status.*
+color.risk.*
+spacing.*
+radius.*
+shadow.*
+typography.*
+motion.*
+density.*
 ```
 
-Pour les applications mobiles :
+Les couleurs sémantiques couvrent succès, information, avertissement, erreur, attente, indisponible, bloqué, actif et niveaux de risque. La couleur seule ne doit jamais être l’unique moyen d’indiquer un état.
 
-```text
-React Native
-TypeScript
-```
+Les thèmes doivent inclure clair, sombre, préférence système et variantes d’accessibilité. Un thème imposé peut exister pour certains terminaux ou environnements réglementés.
 
-Pour le TPE Android natif :
-
-```text
-Kotlin
-Jetpack Compose
-```
-
-Pour la documentation et les tests visuels :
-
-```text
-Storybook
-Visual Regression Testing
-Component Testing
-Accessibility Testing
-```
+La Production doit être visuellement distinguable de Démo/Recette sans dégrader la marque.
 
 ---
 
-# 5. Architecture du projet
+# 7. Typographie et données financières
 
-Structure recommandée :
+La hiérarchie doit inclure Display, Heading, Body, Label, Caption, Financial Amount et Code.
 
-```text
-design-system/
-├── foundations/
-├── tokens/
-├── colors/
-├── typography/
-├── spacing/
-├── radius/
-├── shadows/
-├── icons/
-├── illustrations/
-├── motion/
-├── accessibility/
-├── components/
-├── patterns/
-├── layouts/
-├── templates/
-├── mobile/
-├── web/
-├── terminal/
-├── atm/
-├── email/
-├── documents/
-├── themes/
-├── localization/
-├── documentation/
-├── testing/
-└── governance/
-```
-
----
-
-# 6. Identité de marque
-
-L’identité doit transmettre :
-
-- confiance ;
-- stabilité ;
-- innovation ;
-- proximité ;
-- modernité ;
-- sécurité ;
-- simplicité ;
-- ambition africaine ;
-- ouverture internationale ;
-- sérieux financier.
-
----
-
-# 7. Logo Mansa
-
-Le système doit prévoir :
-
-- logo principal ;
-- logo horizontal ;
-- logo vertical ;
-- symbole seul ;
-- version claire ;
-- version sombre ;
-- version monochrome ;
-- version petite taille ;
-- icône d’application ;
-- favicon ;
-- version imprimée ;
-- version terminal ;
-- zone de protection ;
-- taille minimale ;
-- usages interdits.
-
----
-
-# 8. Variantes du logo
-
-Variantes possibles :
-
-- Mansa principal ;
-- Mansa Business ;
-- Mansa Agent ;
-- Mansa Pay ;
-- Mansa TPE ;
-- Mansa Campus ;
-- Mansa Public ;
-- Mansa Developer ;
-- Mansa Partner.
-
-Ces variantes doivent rester cohérentes et validées centralement.
-
----
-
-# 9. Couleurs principales
-
-Le Design System doit définir :
-
-- couleur principale ;
-- couleur secondaire ;
-- couleur d’accent ;
-- couleurs neutres ;
-- couleurs de fond ;
-- couleurs de surface ;
-- couleurs de texte ;
-- couleurs de bordure ;
-- couleurs d’interaction ;
-- couleurs d’état.
-
-Les valeurs exactes doivent être centralisées dans des tokens.
-
----
-
-# 10. Couleurs sémantiques
-
-Exemples :
-
-- succès ;
-- erreur ;
-- avertissement ;
-- information ;
-- attente ;
-- indisponible ;
-- bloqué ;
-- actif ;
-- désactivé ;
-- risque faible ;
-- risque moyen ;
-- risque élevé ;
-- risque critique.
-
-La couleur seule ne doit jamais être l’unique moyen d’indiquer un état.
-
----
-
-# 11. Tokens de couleurs
-
-Exemples :
-
-```text
-color.brand.primary
-color.brand.secondary
-color.surface.default
-color.surface.elevated
-color.text.primary
-color.text.secondary
-color.border.default
-color.status.success
-color.status.warning
-color.status.error
-color.status.info
-```
-
----
-
-# 12. Thème clair
-
-Le thème clair doit définir :
-
-- fond principal ;
-- surfaces ;
-- cartes ;
-- champs ;
-- bordures ;
-- textes ;
-- ombres ;
-- états ;
-- overlays ;
-- graphiques ;
-- illustrations.
-
----
-
-# 13. Thème sombre
-
-Le mode sombre doit :
-
-- réduire l’éblouissement ;
-- préserver le contraste ;
-- éviter les noirs absolus excessifs ;
-- conserver la lisibilité ;
-- adapter les ombres ;
-- adapter les illustrations ;
-- adapter les graphiques ;
-- adapter les états de risque ;
-- rester cohérent avec la marque.
-
----
-
-# 14. Thème système
-
-Les applications peuvent suivre :
-
-- thème clair ;
-- thème sombre ;
-- préférence système ;
-- thème imposé par l’administrateur dans certains contextes ;
-- thème spécial d’accessibilité.
-
----
-
-# 15. Personnalisation institutionnelle
-
-Certaines interfaces partenaires peuvent permettre :
-
-- logo partenaire ;
-- nom de l’institution ;
-- couleur secondaire ;
-- bannière ;
-- document personnalisé ;
-- reçus personnalisés ;
-- page de paiement personnalisée.
-
-La personnalisation ne doit pas masquer l’identité Mansa lorsque Mansa reste opérateur du service.
-
----
-
-# 16. Typographie
-
-Le système doit définir :
-
-- police principale ;
-- police secondaire éventuelle ;
-- police monospace ;
-- tailles ;
-- graisses ;
-- interlignages ;
-- espacements de lettres ;
-- hiérarchie ;
-- styles de chiffres ;
-- styles financiers ;
-- styles techniques.
-
----
-
-# 17. Hiérarchie typographique
-
-Exemples :
-
-```text
-Display
-Heading 1
-Heading 2
-Heading 3
-Heading 4
-Body Large
-Body Medium
-Body Small
-Label
-Caption
-Financial Amount
-Code
-```
-
----
-
-# 18. Affichage des montants
-
-Les montants financiers doivent être :
-
-- très lisibles ;
-- correctement groupés ;
-- associés à une devise ;
-- alignés dans les tableaux ;
-- compatibles avec les décimales ;
-- adaptés aux grandes valeurs ;
-- adaptés aux devises sans décimales ;
-- accessibles aux lecteurs d’écran.
+Les montants doivent être lisibles, alignables en tableau, associés à leur devise, compatibles avec formats locaux et lecteurs d’écran.
 
 Exemples :
 
@@ -515,814 +220,301 @@ Exemples :
 125,00 USD
 ```
 
----
-
-# 19. Nombres et formats locaux
-
-Le système doit gérer :
-
-- séparateurs de milliers ;
-- séparateurs décimaux ;
-- symbole monétaire ;
-- code de devise ;
-- position du symbole ;
-- formats de date ;
-- formats d’heure ;
-- numéros de téléphone ;
-- formats locaux.
+Le système gère séparateurs, symbole/code devise, position, décimales, dates, heures, téléphones et formats locaux.
 
 ---
 
-# 20. Espacements
+# 8. Responsive et densité
 
-Le Design System doit utiliser une échelle cohérente.
+Les interfaces doivent fonctionner sur petits/grands téléphones, tablettes, laptops, desktop, grands écrans, terminaux tactiles, SmartPOS/TPE, kiosques, KDS, customer display et DAB, en portrait ou paysage selon matériel.
 
-Exemple :
+La densité est contextuelle :
+
+- MANSA : respiration et parcours guidés ;
+- MANSA Pro mobile : densité moyenne ;
+- MANSA Pro desktop/HQ : densité élevée maîtrisée ;
+- MANSA Pay : très peu d’éléments simultanés ;
+- Hub : visuel et découverte ;
+- Services : formulaires et dossiers ;
+- Control : forte densité, tableaux, filtres et monitoring.
+
+---
+
+# 9. Composants fondamentaux
+
+Le catalogue doit inclure notamment : Button, IconButton, Link, TextField, TextArea, Select, Checkbox, Radio, Switch, Slider, DatePicker, TimePicker, SearchField, Badge, Chip, Tooltip, Divider, Avatar, Progress, Spinner, Skeleton, Alert, Toast, Modal, Drawer, BottomSheet, Tabs, Accordion, Pagination, Table, DataGrid, Timeline, Stepper, EmptyState et StatusIndicator.
+
+Chaque composant couvre états normal, hover/focus lorsque applicable, active, loading, disabled, success, warning et error.
+
+Les actions financières et opérationnelles sensibles doivent être explicitement différenciées : payer, envoyer, retirer, rembourser, bloquer, supprimer, confirmer, valider un règlement, approuver un override, clôturer une caisse ou résoudre un incident.
+
+---
+
+# 10. Formulaires, Scan et Autofill
+
+Les formulaires longs utilisent étapes, progression, sauvegarde, brouillon, validation progressive, résumé final, reprise et aide contextuelle.
+
+Le Design System doit supporter **Mansa Scan** et le **Smart Form / Autofill Engine** :
+
+- scan de CNI/passeport, permis, carte grise, carte étudiant, assurance, facture, transport et documents fiscaux ;
+- préremplissage uniquement depuis données autorisées et suffisamment fiables ;
+- demande uniquement des informations manquantes, expirées ou nécessitant reconfirmation ;
+- affichage explicite de la source et possibilité de corriger lorsqu’autorisé.
+
+Les données sensibles ne doivent jamais être injectées dans un champ non prévu à cet effet.
+
+---
+
+# 11. Navigation par produit et rôle
+
+## 11.1 Mobile grand public
+
+Barre inférieure, en-tête, retour, profil, actions rapides, navigation contextuelle et raccourcis.
+
+## 11.2 Web professionnel
+
+Sidebar/topbar, breadcrumbs, recherche globale, notifications, sélecteur d’organisation/site, filtres et raccourcis.
+
+## 11.3 MANSA Pro role-aware
+
+La navigation doit être calculée à partir des permissions RBAC+ABAC et du scope : rôle, action, donnée, montant, site, équipe, sous-compte, appareil, horaire, risque, pays et contexte.
+
+Un employé ne doit jamais obtenir le Business Cockpit du patron par simple appartenance à l’organisation.
+
+## 11.4 MANSA Pay / TPE / SmartPOS
+
+Gros contrôles, montant dominant, parcours courts, paiement, remboursement selon droit, historique, clôture, réseau/offline, assistance.
+
+## 11.5 DAB
+
+Langue immédiate, contraste fort, confidentialité, minuterie, récupération carte/billets, peu d’options par écran.
+
+---
+
+# 12. Business Cockpit et permissions UX
+
+MANSA Pro Business doit disposer de patterns pour : CA, trésorerie, comptes/sous-comptes, marges, coûts/achats, fournisseurs, paie, dépenses, profit, budgets, analytics, stock global, settlements, employés, cartes pro, approbations, multi-site, multi-entité et reporting.
+
+Selon les droits :
+
+- le prix de vente peut être visible ;
+- prix d’achat, coût, marge, profit et limite de remise peuvent rester cachés ;
+- un employé peut ne voir que son sous-compte, son budget, sa carte, son disponible, ses limites et ses dépenses.
+
+Le passage Indépendant -> équipe -> multi-site -> Business doit être progressif sans changement d’application.
+
+---
+
+# 13. Alertes, anomalies, approvals et incidents
+
+Le Design System doit fournir les primitives du **Business Alert & Action Layer** :
 
 ```text
-spacing.0
-spacing.1
-spacing.2
-spacing.3
-spacing.4
-spacing.6
-spacing.8
-spacing.12
-spacing.16
-spacing.24
+événement
+-> anomalie / règle
+-> sévérité
+-> routage
+-> alerte
+-> action
+-> escalade
+-> incident éventuel
+-> preuve
+-> résolution
 ```
 
----
+Les alertes couvrent ventes, caisse, écarts, remises, annulations, remboursements, ouvertures tiroir, fraude interne, stock, pertes, inventaire, RFID/EAS, paiements, terminaux, KDS, matériel, commandes, dépenses, cartes employés, budgets, fournisseurs, trésorerie, KYB/documents, réseau et offline.
 
-# 21. Grilles
+Le patron multi-site doit disposer de résumés intelligents anti-spam et d’un drill-down vers les événements.
 
-Le système doit prévoir :
+Les niveaux de gravité, rôles et escalades doivent être configurables.
 
-- grille mobile ;
-- grille tablette ;
-- grille desktop ;
-- grille large écran ;
-- grille terminal ;
-- grille DAB ;
-- grilles de tableaux ;
-- zones sécurisées.
+## 13.1 Manager Override
 
----
+Le pattern d’override doit rendre visibles :
 
-# 22. Responsive design
+- opération bloquée ;
+- raison ;
+- permission requise ;
+- montant/seuil concerné ;
+- demandeur ;
+- approbateur ;
+- méthode d’authentification ;
+- résultat ;
+- justification éventuelle.
 
-Les interfaces doivent s’adapter à :
+Méthodes possibles selon policy : badge/carte employé NFC/RFID, QR professionnel, PIN, validation MANSA Pro, passkey, biométrie, appareil approuvé et maker-checker.
 
-- petits téléphones ;
-- grands téléphones ;
-- tablettes ;
-- ordinateurs portables ;
-- écrans desktop ;
-- écrans larges ;
-- terminaux tactiles ;
-- TPE ;
-- DAB ;
-- affichage portrait ;
-- affichage paysage.
+Le badge identifie la personne mais n’accorde jamais les droits à lui seul.
 
----
+## 13.2 Business Incident Management
 
-# 23. Rayons
-
-Les rayons doivent être centralisés.
-
-Exemples :
+Patterns requis pour états équivalents à :
 
 ```text
-radius.none
-radius.small
-radius.medium
-radius.large
-radius.xlarge
-radius.full
+DETECTED
+OPEN
+ACKNOWLEDGED
+INVESTIGATING
+ACTION_REQUIRED
+RESOLVED
+CLOSED
 ```
 
-Les formes doivent refléter une identité moderne sans réduire la lisibilité.
+Un incident doit afficher les preuves corrélées, acteurs, caisse/site/appareil, transactions, approvals, timeline et résolution.
+
+L’objectif est de réduire fortement fraude et erreurs et d’assurer la traçabilité, jamais de promettre zéro fraude absolue.
 
 ---
 
-# 24. Ombres
+# 14. Audit et transparence
 
-Les ombres doivent être utilisées avec modération pour :
+Les timelines d’audit doivent afficher acteur, rôle, action, ressource, site/appareil, ancienne/nouvelle valeur, date/heure, motif, approbateur, corrélation, incident et résultat selon permissions.
 
-- surfaces élevées ;
-- menus ;
-- modales ;
-- cartes ;
-- boutons flottants ;
-- éléments drag-and-drop.
-
-Elles ne doivent pas remplacer les bordures nécessaires.
+Pour les actions sensibles, l’historique est append-only : une correction produit un nouvel événement ; elle ne réécrit pas silencieusement l’ancien.
 
 ---
 
-# 25. Icônes
+# 15. Commerce, inventaire et Loss Prevention
 
-Le système doit fournir des icônes pour :
+Le Design System doit couvrir Product, Variant, SKU, Barcode/QR, PhysicalItem, stock, mouvements, inventaires et emplacement.
 
-- accueil ;
+Pour le retail RFID/EAS :
+
+```text
+PhysicalItem
+-> ProductVariant
+-> RFID/EPC tag
+-> InventoryLocation
+-> Sale
+-> ExitEvent
+```
+
+Une alerte d’article détecté à une sortie sans vente correspondante peut afficher, lorsque disponibles : photo, référence, variante, taille/couleur, prix, porte, heure et établissement.
+
+Les intégrations portiques/lecteurs doivent rester hardware-agnostic.
+
+## 15.1 Mode inventaire employé / handheld
+
+Sur smartphone, tablette ou terminal industriel compatible, l’UX doit permettre :
+
+- scan barcode/QR/RFID ;
+- photo et référence ;
+- variante ;
+- prix de vente selon droit ;
+- stock rayon ;
+- réserve ;
+- entrepôt ;
+- autres magasins ;
+- commandes entrantes ;
+- emplacement.
+
+Les données coût/marge restent masquées lorsque le rôle ne les autorise pas.
+
+---
+
+# 16. POS, hardware et Store Operations Center
+
+Le Design System doit être hardware-agnostic et couvrir tablette, PC, all-in-one, SmartPOS, multi-screen, customer display, scanner, imprimante, tiroir-caisse, balance, TPE, KDS et kiosk.
+
+## 16.1 Device Setup Wizard
+
+Patterns requis pour détection, association, test et dépannage guidés des imprimantes, scanners, tiroirs, balances, customer displays, KDS, terminaux MANSA Pay et autres périphériques.
+
+Des **Peripheral Profiles** doivent pouvoir être appliqués par magasin/site.
+
+## 16.2 Store Operations Center
+
+Dans **MANSA Pro Business**, les propriétaires/HQ autorisés peuvent superviser leurs propres magasins, caisses, KDS, kiosques, imprimantes, états offline, files, incidents et versions.
+
+Ce cockpit client ne doit pas être confondu avec **Mansa Control**, qui supervise la plateforme MANSA elle-même selon ses scopes internes.
+
+---
+
+# 17. KDS et Order & Workflow Display Engine
+
+Le Restaurant Kitchen Display doit gérer sons, urgence, temps écoulé, stations cuisine/bar/dessert/packaging, routage multi-stations et statuts payée/acceptée/préparation/prête/remise, avec annulation/refund/partiel selon règles métier.
+
+Le même socle peut servir de **Order & Workflow Display Engine** pour :
+
+- Retail Picking / Order Display ;
+- Garage Workshop Display ;
+- Hotel Service Display ;
+- pharmacie ;
+- salon ;
+- clinique ;
+- click & collect ;
+- boulangerie.
+
+Chaque vertical doit avoir une UX métier propre ; ne pas copier exactement un écran de cuisine dans un garage ou un hôtel.
+
+---
+
+# 18. Kiosques
+
+Les bornes commerciales sont des surfaces **MANSA Pro Commerce/POS + MANSA Pay**, pas un produit `Mansa Borne`.
+
+Le Kiosk Experience Builder doit couvrir branding/white-label, menus, modifiers, upsell, promotions, fidélité, dine-in/takeaway, langues, accessibilité, offline, fleet et overrides HQ/franchise.
+
+Les kiosques de services publics sont une catégorie différente. Le cash public doit rester limité aux cas réellement autorisés/documentés ; les GAB/DAB/agents restent les canaux de cash principaux, avec exceptions métier comme certains péages.
+
+---
+
+# 19. Reçus, factures, campagnes et QR
+
+Le Design System conserve le moteur canonique Receipt/Invoicing pour les champs transactionnels et légaux.
+
+Le **Receipt & Campaign Designer** peut personnaliser uniquement les zones non réglementaires : logo, branding, message, QR, fidélité, promo, jeu, survey, réseaux sociaux, site, conditions de retour, garantie ou coupon.
+
+Les champs légaux et transactionnels ne doivent jamais être altérés par un template marketing.
+
+## 19.1 Mansa QR Engine
+
+Le QR transversal peut produire :
+
+- QR officiel MANSA ;
+- QR marchand brandé avec logo central lorsque scannabilité garantie ;
 - paiement ;
-- transfert ;
-- carte ;
-- dépôt ;
-- retrait ;
-- QR ;
-- commerçant ;
-- agent ;
-- TPE ;
-- DAB ;
-- banque ;
-- Mobile Money ;
-- sécurité ;
-- support ;
-- notification ;
+- menu ;
+- facture ;
+- reçu ;
+- fidélité ;
+- promotion ;
+- réservation ;
+- commande ;
+- ticket ;
 - profil ;
-- paramètres ;
-- documents ;
-- rapports ;
-- filtres ;
-- validation ;
-- erreur.
+- produit ;
+- auth/access.
+
+Le composant doit respecter quiet zone, contraste, error correction, test de scan et politiques de tokenisation/signature/expiration/usage unique selon cas.
+
+Les campagnes peuvent être coordonnées entre reçu, customer display, kiosk, QR, Hub et autres surfaces autorisées.
 
 ---
 
-# 26. Règles d’icônes
+# 20. Notifications visuelles et états
 
-Les icônes doivent :
+Le système doit fournir toast, snackbar, bannière, alerte inline, modale, badge, message de page et état global.
 
-- partager le même style ;
-- avoir des tailles standardisées ;
-- fonctionner en clair et sombre ;
-- rester compréhensibles ;
-- disposer d’un label accessible ;
-- ne pas être utilisées seules lorsqu’elles sont ambiguës ;
-- respecter la direction du texte.
+Un toast ne doit jamais porter seul une décision critique.
+
+Les statuts financiers doivent être cohérents : créée, en attente, autorisée, terminée, échouée, annulée, remboursée, expirée, en révision, contestée et partiellement terminée lorsque pertinent.
+
+Pendant un traitement financier : empêcher doublons, afficher progression, conserver référence, permettre reprise, ne pas annoncer le succès avant confirmation et gérer les délais partenaires.
 
 ---
 
-# 27. Illustrations
+# 21. Graphiques et données
 
-Les illustrations peuvent être utilisées pour :
+Le système doit couvrir courbe, barres, aire, histogramme, jauge, comparaison, répartition, carte, heatmap et funnel.
 
-- onboarding ;
-- état vide ;
-- réussite ;
-- échec ;
-- maintenance ;
-- sécurité ;
-- éducation ;
-- commerce ;
-- services publics ;
-- assistance ;
-- campagnes.
-
-Elles doivent représenter la diversité des utilisateurs de manière respectueuse.
+Les graphiques financiers doivent afficher valeurs exactes et devise, éviter les effets trompeurs, offrir légende/export/vue tableau et gérer valeurs négatives/données manquantes.
 
 ---
 
-# 28. Images et photographies
+# 22. Motion, haptique et sons
 
-Les images doivent respecter :
-
-- qualité ;
-- droits d’utilisation ;
-- cohérence visuelle ;
-- poids optimisé ;
-- responsive ;
-- texte alternatif ;
-- cadrage ;
-- diversité ;
-- sécurité ;
-- absence d’informations sensibles.
-
----
-
-# 29. Composants fondamentaux
-
-Le Design System doit inclure :
-
-- Button ;
-- IconButton ;
-- Link ;
-- TextField ;
-- TextArea ;
-- Select ;
-- Checkbox ;
-- Radio ;
-- Switch ;
-- Slider ;
-- DatePicker ;
-- TimePicker ;
-- SearchField ;
-- Badge ;
-- Chip ;
-- Tooltip ;
-- Divider ;
-- Avatar ;
-- Progress ;
-- Spinner ;
-- Skeleton ;
-- Alert ;
-- Toast ;
-- Modal ;
-- Drawer ;
-- BottomSheet ;
-- Tabs ;
-- Accordion ;
-- Pagination.
-
----
-
-# 30. Boutons
-
-Variantes possibles :
-
-- primaire ;
-- secondaire ;
-- tertiaire ;
-- texte ;
-- danger ;
-- succès ;
-- icône ;
-- flottant ;
-- plein écran ;
-- compact.
-
----
-
-# 31. États des boutons
-
-Chaque bouton doit gérer :
-
-- normal ;
-- hover ;
-- focus ;
-- active ;
-- loading ;
-- disabled ;
-- success ;
-- error.
-
----
-
-# 32. Boutons financiers sensibles
-
-Les actions comme :
-
-- payer ;
-- envoyer ;
-- retirer ;
-- rembourser ;
-- bloquer ;
-- supprimer ;
-- confirmer ;
-- valider un règlement ;
-
-doivent être clairement différenciées.
-
-Une action irréversible doit être explicitement signalée.
-
----
-
-# 33. Champs de formulaire
-
-Les champs doivent gérer :
-
-- label ;
-- placeholder ;
-- aide ;
-- erreur ;
-- succès ;
-- valeur ;
-- préfixe ;
-- suffixe ;
-- icône ;
-- obligatoire ;
-- lecture seule ;
-- désactivé ;
-- chargement ;
-- masquage.
-
----
-
-# 34. Champs financiers
-
-Exemples :
-
-- montant ;
-- devise ;
-- numéro de compte ;
-- carte ;
-- bénéficiaire ;
-- référence ;
-- commission ;
-- frais ;
-- taxe ;
-- taux.
-
-Les formats doivent être validés visuellement et techniquement.
-
----
-
-# 35. Saisie de montant
-
-Le composant doit :
-
-- afficher la devise ;
-- appliquer le bon séparateur ;
-- empêcher les caractères invalides ;
-- gérer les limites ;
-- afficher les frais ;
-- afficher le total ;
-- signaler le solde insuffisant ;
-- rester utilisable avec un clavier numérique.
-
----
-
-# 36. Sélecteurs
-
-Les sélecteurs doivent gérer :
-
-- recherche ;
-- grandes listes ;
-- regroupement ;
-- favori ;
-- récent ;
-- pays ;
-- devise ;
-- bénéficiaire ;
-- commerçant ;
-- compte ;
-- partenaire ;
-- statut.
-
----
-
-# 37. Cartes d’interface
-
-Types possibles :
-
-- carte de compte ;
-- carte bancaire ;
-- carte virtuelle ;
-- carte transaction ;
-- carte commerçant ;
-- carte agent ;
-- carte produit ;
-- carte statistique ;
-- carte action ;
-- carte notification ;
-- carte document ;
-- carte institution.
-
----
-
-# 38. Représentation des cartes bancaires
-
-Le composant carte doit permettre :
-
-- carte physique ;
-- carte virtuelle ;
-- carte temporaire ;
-- carte professionnelle ;
-- carte étudiante ;
-- carte premium ;
-- carte bloquée ;
-- carte expirée ;
-- carte en commande.
-
-Les données sensibles doivent rester masquées.
-
----
-
-# 39. Tableaux
-
-Le système doit fournir :
-
-- tableau simple ;
-- tableau triable ;
-- tableau filtrable ;
-- tableau paginé ;
-- tableau sélectionnable ;
-- tableau avec actions ;
-- tableau financier ;
-- tableau de rapprochement ;
-- tableau de logs ;
-- tableau de permissions.
-
----
-
-# 40. Tableaux sur mobile
-
-Sur petit écran, un tableau peut devenir :
-
-- liste ;
-- cartes ;
-- vue condensée ;
-- défilement horizontal contrôlé ;
-- vue détail séparée.
-
----
-
-# 41. Navigation mobile
-
-Éléments possibles :
-
-- barre inférieure ;
-- en-tête ;
-- bouton retour ;
-- menu profil ;
-- actions rapides ;
-- navigation contextuelle ;
-- raccourcis ;
-- bouton central d’action.
-
----
-
-# 42. Navigation web
-
-Éléments possibles :
-
-- barre latérale ;
-- barre supérieure ;
-- fil d’Ariane ;
-- menu contextuel ;
-- onglets ;
-- recherche globale ;
-- raccourcis ;
-- centre de notifications ;
-- sélecteur d’organisation.
-
----
-
-# 43. Navigation TPE
-
-La navigation TPE doit privilégier :
-
-- gros boutons ;
-- parcours courts ;
-- montant visible ;
-- accès rapide au paiement ;
-- accès rapide au remboursement ;
-- historique ;
-- clôture ;
-- paramètres ;
-- assistance ;
-- mode hors ligne.
-
----
-
-# 44. Navigation DAB
-
-La navigation DAB doit privilégier :
-
-- choix de langue immédiat ;
-- gros textes ;
-- fort contraste ;
-- peu d’options par écran ;
-- boutons physiques ou tactiles ;
-- minuterie ;
-- confidentialité ;
-- assistance ;
-- retour de carte ;
-- récupération des billets.
-
----
-
-# 45. Modales
-
-Les modales doivent être réservées aux informations ou actions nécessitant une interruption.
-
-Elles doivent prévoir :
-
-- titre ;
-- description ;
-- action principale ;
-- action secondaire ;
-- fermeture ;
-- focus ;
-- clavier ;
-- lecteur d’écran ;
-- petits écrans.
-
----
-
-# 46. Bottom sheets
-
-Sur mobile, les bottom sheets peuvent être utilisés pour :
-
-- choix de compte ;
-- choix de bénéficiaire ;
-- filtres ;
-- actions rapides ;
-- détails ;
-- confirmation ;
-- sélection de carte.
-
----
-
-# 47. Notifications visuelles
-
-Types :
-
-- toast ;
-- snackbar ;
-- bannière ;
-- alerte inline ;
-- modale ;
-- badge ;
-- message de page ;
-- état global.
-
----
-
-# 48. Toasts
-
-Les toasts doivent :
-
-- être courts ;
-- disparaître automatiquement lorsque possible ;
-- rester accessibles ;
-- ne pas contenir une décision critique ;
-- proposer une action éventuelle ;
-- ne pas masquer un bouton important.
-
----
-
-# 49. Alertes
-
-Variantes :
-
-- information ;
-- succès ;
-- avertissement ;
-- erreur ;
-- sécurité ;
-- fraude ;
-- maintenance ;
-- réglementaire.
-
----
-
-# 50. États de chargement
-
-Le système doit prévoir :
-
-- spinner ;
-- skeleton ;
-- progression ;
-- étape en cours ;
-- chargement silencieux ;
-- attente réseau ;
-- synchronisation ;
-- traitement financier.
-
----
-
-# 51. Traitement financier en cours
-
-Lorsqu’une opération est en cours, l’interface doit :
-
-- empêcher les doublons ;
-- afficher une progression ;
-- conserver la référence ;
-- permettre la reprise ;
-- informer l’utilisateur ;
-- ne pas annoncer un succès avant confirmation ;
-- gérer les délais partenaires.
-
----
-
-# 52. États vides
-
-Chaque écran vide doit indiquer :
-
-- ce que représente l’écran ;
-- pourquoi il est vide ;
-- ce que l’utilisateur peut faire ;
-- une action claire ;
-- une illustration éventuelle ;
-- une aide.
-
----
-
-# 53. États d’erreur
-
-Les erreurs doivent être :
-
-- compréhensibles ;
-- non techniques pour le grand public ;
-- précises pour les équipes techniques ;
-- accompagnées d’une action ;
-- liées à une référence ;
-- traduisibles ;
-- accessibles.
-
----
-
-# 54. Codes d’erreur
-
-Le système doit distinguer :
-
-- code technique interne ;
-- message utilisateur ;
-- message support ;
-- niveau de sévérité ;
-- action recommandée ;
-- référence de corrélation.
-
----
-
-# 55. Formulaires longs
-
-Les formulaires longs doivent utiliser :
-
-- étapes ;
-- progression ;
-- sauvegarde ;
-- brouillon ;
-- validation progressive ;
-- résumé final ;
-- retour en arrière ;
-- reprise ;
-- aide contextuelle.
-
----
-
-# 56. Onboarding
-
-L’onboarding doit pouvoir inclure :
-
-- écrans d’introduction ;
-- choix de langue ;
-- numéro de téléphone ;
-- création de compte ;
-- vérification ;
-- KYC ;
-- code PIN ;
-- biométrie ;
-- préférences ;
-- tutoriel ;
-- première action.
-
----
-
-# 57. Parcours guidés
-
-Le Design System doit prévoir des patterns pour :
-
-- envoyer de l’argent ;
-- payer ;
-- retirer ;
-- déposer ;
-- créer une carte ;
-- bloquer une carte ;
-- créer un commerce ;
-- ouvrir une caisse ;
-- effectuer une clôture ;
-- demander une aide ;
-- payer une facture ;
-- verser un salaire.
-
----
-
-# 58. Confirmation d’opération
-
-Une confirmation doit afficher :
-
-- montant ;
-- devise ;
-- bénéficiaire ;
-- source ;
-- frais ;
-- total ;
-- date ;
-- délai ;
-- référence éventuelle ;
-- action principale ;
-- retour possible.
-
-Les règles spécifiques au dépôt, au retrait et aux opérations hors ligne doivent être respectées selon les modules concernés.
-
----
-
-# 59. Reçu
-
-Le composant reçu doit pouvoir afficher :
-
-- logo ;
-- type d’opération ;
-- montant ;
-- devise ;
-- frais ;
-- commission visible si applicable ;
-- date ;
-- heure ;
-- payeur ;
-- bénéficiaire masqué ;
-- référence ;
-- statut ;
-- QR de vérification ;
-- actions de partage ;
-- téléchargement ;
-- impression.
-
----
-
-# 60. Statuts financiers
-
-Les statuts doivent avoir une représentation cohérente :
-
-- créée ;
-- en attente ;
-- autorisée ;
-- terminée ;
-- échouée ;
-- annulée ;
-- remboursée ;
-- expirée ;
-- en révision ;
-- contestée ;
-- partiellement terminée.
-
----
-
-# 61. Graphiques
-
-Le système doit fournir :
-
-- courbe ;
-- barres ;
-- camembert lorsque pertinent ;
-- aire ;
-- histogramme ;
-- jauge ;
-- évolution ;
-- comparaison ;
-- répartition ;
-- carte géographique ;
-- heatmap ;
-- funnel.
-
----
-
-# 62. Graphiques financiers
-
-Les graphiques doivent :
-
-- afficher les valeurs exactes ;
-- afficher la devise ;
-- rester lisibles en noir et blanc ;
-- utiliser des légendes ;
-- éviter les effets trompeurs ;
-- permettre l’export ;
-- proposer une vue tableau ;
-- gérer les valeurs négatives ;
-- gérer les données manquantes.
-
----
-
-# 63. Cartes géographiques
-
-Elles peuvent représenter :
-
-- agents ;
-- commerces ;
-- DAB ;
-- incidents ;
-- transactions ;
-- liquidité ;
-- couverture ;
-- utilisateurs ;
-- établissements ;
-- services publics.
-
----
-
-# 64. Animations
-
-Le système doit définir :
-
-- durées ;
-- accélérations ;
-- transitions ;
-- apparitions ;
-- disparitions ;
-- déplacements ;
-- transformations ;
-- feedbacks tactiles ;
-- micro-interactions.
-
----
-
-# 65. Tokens d’animation
-
-Exemples :
+Tokens :
 
 ```text
 motion.duration.instant
@@ -1334,571 +526,145 @@ motion.easing.enter
 motion.easing.exit
 ```
 
----
+Animations : courtes, compréhensibles, jamais utilisées pour faire croire à un succès non confirmé.
 
-# 66. Micro-interactions
+Reduced motion doit réduire transitions, profondeur et mouvements rapides tout en conservant les feedbacks nécessaires.
 
-Exemples :
+Le retour haptique et les sons peuvent accompagner confirmation, erreur, scan, paiement, notification ou KDS, mais restent désactivables et toujours doublés d’un feedback visuel.
 
-- bouton pressé ;
-- carte sélectionnée ;
-- paiement réussi ;
-- QR détecté ;
-- carte bloquée ;
-- copie réussie ;
-- chargement ;
-- actualisation ;
-- validation de champ ;
-- navigation.
+Cible de fluidité : 60 Hz minimum lorsque possible et 120 Hz sur matériel compatible, sans sacrifier batterie, mémoire ou réseau.
 
 ---
 
-# 67. Animation de réussite
+# 23. Réseau faible et offline
 
-Elle doit être :
+Patterns requis : statut hors ligne, opération en attente, brouillon local, synchronisation, conflit, retry, dernière mise à jour, images optimisées, cache et suppression des animations lourdes.
 
-- courte ;
-- claire ;
-- non ambiguë ;
-- accompagnée d’un texte ;
-- désactivable ou réduite ;
-- déclenchée uniquement après confirmation réelle.
+L’interface doit dégrader l’esthétique avant de dégrader la compréhension ou la sécurité.
 
 ---
 
-# 68. Animation d’échec
+# 24. Composants spécialisés par produit
 
-Elle doit :
+## MANSA
 
-- signaler clairement l’échec ;
-- éviter l’agressivité ;
-- expliquer l’action suivante ;
-- conserver les données saisies lorsque possible ;
-- afficher une référence si nécessaire.
+Cartes, comptes, transactions, bénéficiaires, épargne, Invest, Crypto, Jeunes/famille, obligations/échéances, véhicule, services publics, fidélité et Jini.
 
----
+## MANSA Pro
 
-# 69. Réduction des animations
+Employés, paie, carte pro, sous-compte, budget, centre de coûts, fournisseur, note de frais, approbation, stock, caisse, vente, remise, marge selon droit, multi-site, incident Business et Store Operations Center.
 
-Le système doit respecter les préférences de réduction des mouvements.
+## MANSA Pay
 
-Lorsque cette option est active :
+Montant, moyen, NFC/QR/carte, lecteur, keypad, autorisation, refus, retry, reçu et terminal state.
 
-- réduire les transitions ;
-- supprimer les effets de profondeur ;
-- éviter les mouvements rapides ;
-- conserver uniquement les feedbacks utiles.
+## Hub
 
----
+Lieu, produit, carte géographique, proximité, promotion, réservation, disponibilité et profil marchand.
 
-# 70. Haptique
+## Services
 
-Sur mobile ou terminal compatible, le retour haptique peut être utilisé pour :
+Dossier, document, organisation, soumission, signature, validation, SLA, demande de complément et publication.
 
-- confirmation ;
-- erreur ;
-- sélection ;
-- scan QR ;
-- paiement ;
-- action critique.
+## Control
 
-Il doit rester discret et configurable.
+DataGrid dense, filtre avancé, sélecteur pays/organisation/produit, éditeur permissions, audit timeline, diff, maker-checker, risk score, incident timeline, graph relations, evidence, policy simulator, effective-policy viewer, rollout, feature flags, environment compare, provider health, device fleet, Financial Control Tower et War Room.
 
 ---
 
-# 71. Sons
+# 25. MANSA Services vs MANSA Pro Business
 
-Les sons peuvent être utilisés pour :
+Les composants internes d’entreprise — employé, paie, carte professionnelle, budget, fournisseur, dépense, trésorerie, approbation, centre de coûts — appartiennent à **MANSA Pro Business**.
 
-- paiement réussi ;
-- erreur ;
-- scan ;
-- notification ;
-- alerte TPE ;
-- assistance DAB.
+MANSA Services Entreprises est réservé aux workflows externes avec MANSA/institutions : onboarding partenaire, contrat, programme employeur, soumission, échange autorisé, statut et intégration.
 
-Ils doivent être :
-
-- désactivables ;
-- adaptés au contexte ;
-- non intrusifs ;
-- accompagnés d’un retour visuel.
+Le Design System doit empêcher le retour visuel de l’ancien « Portail Entreprises » comme OS interne parallèle.
 
 ---
 
-# 72. Accessibilité visuelle
+# 26. Services publics, véhicule et obligations
 
-Le système doit garantir :
+MANSA peut présenter des services publics lorsque MANSA agit comme canal/orchestrateur autorisé avec source officielle et base contractuelle/légale appropriée.
 
-- contraste suffisant ;
-- taille minimale ;
-- zoom ;
-- focus visible ;
-- textes lisibles ;
-- zones tactiles suffisantes ;
-- absence de dépendance à la couleur ;
-- alternatives aux images.
+Patterns transverses :
 
----
+- **Mon véhicule** : plaque, carte grise, VIN, marque/modèle, propriétaire lorsque légal, assurance, contrôle technique, vignette/taxe, parking/toll ;
+- **Mes obligations & échéances** : vignette, assurance, contrôle technique, scolarité, municipal et autres obligations autorisées ;
+- workflows `Services -> backend -> Control review -> approve/reject/request changes -> publication/effect`.
 
-# 73. Accessibilité clavier
-
-Les interfaces web doivent être entièrement utilisables avec :
-
-- Tab ;
-- Shift + Tab ;
-- Entrée ;
-- Espace ;
-- Échap ;
-- touches directionnelles ;
-- raccourcis documentés.
+Le **Mansa Access & Mobility Engine** reste un moteur/module backend administré depuis Control, pas un produit autonome.
 
 ---
 
-# 74. Lecteurs d’écran
+# 27. Jini
 
-Les composants doivent prévoir :
+Jini est transversal. Ses composants peuvent expliquer, rechercher, résumer ou guider, mais aucune action critique ne doit être exécutée hors permissions, policies, approvals et audit.
 
-- labels ;
-- rôles ;
-- descriptions ;
-- ordre logique ;
-- annonces dynamiques ;
-- erreurs accessibles ;
-- statut des opérations ;
-- titres ;
-- alternatives textuelles.
+Pour les actions sensibles, l’UX doit rendre visible la frontière entre recommandation IA et décision/validation humaine.
 
 ---
 
-# 75. Zones tactiles
+# 28. Personnalisation partenaire et white-label
 
-Les zones tactiles doivent être suffisamment grandes pour :
+Peuvent être configurés selon contrat : logo, nom, couleur secondaire, bannière, document, reçu, page de paiement ou kiosk.
 
-- téléphone ;
-- tablette ;
-- TPE ;
-- DAB ;
-- utilisateurs avec difficultés motrices.
+La personnalisation ne doit ni masquer les mentions requises, ni rendre ambigu l’opérateur réel, ni affaiblir contraste, sécurité ou scannabilité.
 
 ---
 
-# 76. Mode texte agrandi
+# 29. Administration du Design System dans Mansa Control
 
-Le système doit supporter :
-
-- taille système ;
-- agrandissement ;
-- reflow ;
-- boutons adaptatifs ;
-- tableaux convertis ;
-- modales adaptatives ;
-- textes longs.
-
----
-
-# 77. Langues et direction du texte
-
-Le système doit gérer :
-
-- français ;
-- bambara ;
-- anglais ;
-- arabe ;
-- langues nationales ;
-- langues futures ;
-- texte de gauche à droite ;
-- texte de droite à gauche.
-
----
-
-# 78. Contenus
-
-Le Design System doit fournir des règles pour :
-
-- titres ;
-- boutons ;
-- erreurs ;
-- confirmations ;
-- aides ;
-- notifications ;
-- reçus ;
-- textes juridiques ;
-- messages de sécurité ;
-- messages commerciaux.
-
----
-
-# 79. Ton de Mansa
-
-Le ton doit être :
-
-- clair ;
-- respectueux ;
-- professionnel ;
-- rassurant ;
-- direct ;
-- non infantilisant ;
-- compréhensible ;
-- adapté au contexte.
-
----
-
-# 80. Rédaction des boutons
-
-Préférer des actions explicites :
-
-```text
-Envoyer l’argent
-Payer maintenant
-Bloquer la carte
-Télécharger le reçu
-Demander un remboursement
-```
-
-Éviter les termes vagues lorsque l’action est importante.
-
----
-
-# 81. Messages d’erreur
-
-Un message d’erreur doit répondre à trois questions :
-
-1. Que s’est-il passé ?
-2. Pourquoi, lorsque l’information est disponible ?
-3. Que faire maintenant ?
-
----
-
-# 82. Réseau faible
-
-Les composants doivent prévoir :
-
-- chargement progressif ;
-- images optimisées ;
-- faible poids ;
-- cache ;
-- skeleton ;
-- reprise ;
-- sauvegarde locale ;
-- synchronisation ;
-- mode texte ;
-- absence d’animation lourde ;
-- retour clair sur la connexion.
-
----
-
-# 83. Mode hors ligne
-
-Le Design System doit fournir des patterns pour :
-
-- statut hors ligne ;
-- opération en attente ;
-- brouillon local ;
-- synchronisation ;
-- conflit ;
-- nouvelle tentative ;
-- opération non disponible ;
-- dernière mise à jour.
-
----
-
-# 84. Performance
-
-Les composants doivent être conçus pour :
-
-- chargement rapide ;
-- rendu fluide ;
-- faible consommation mémoire ;
-- faible consommation réseau ;
-- listes longues ;
-- pagination ;
-- virtualisation ;
-- images optimisées ;
-- animations légères.
-
----
-
-# 85. Mode Démo, Recette et Production
-
-Chaque environnement doit être clairement identifiable.
-
-Exemples :
-
-- bannière Démo ;
-- bannière Recette ;
-- badge environnement ;
-- couleurs d’avertissement ;
-- données fictives ;
-- actions limitées.
-
-La Production doit rester visuellement distincte des environnements de test.
-
----
-
-# 86. Composants administratifs
-
-Le Design System doit inclure :
-
-- tableau avancé ;
-- filtre ;
-- recherche ;
-- sélecteur de pays ;
-- sélecteur d’organisation ;
-- éditeur de permissions ;
-- audit timeline ;
-- diff ancienne/nouvelle valeur ;
-- approbation ;
-- double validation ;
-- export ;
-- alerte critique ;
-- graphique ;
-- console de logs.
-
----
-
-# 87. Composants de sécurité
-
-Exemples :
-
-- score de risque ;
-- niveau de sévérité ;
-- timeline d’incident ;
-- graphe de relations ;
-- preuve ;
-- restriction ;
-- appareil ;
-- session ;
-- blocage ;
-- alerte ;
-- playbook.
-
----
-
-# 88. Composants Finance
-
-Exemples :
-
-- compte ledger ;
-- écriture ;
-- débit/crédit ;
-- balance ;
-- rapprochement ;
-- écart ;
-- règlement ;
-- cantonnement ;
-- liquidité ;
-- clôture ;
-- taux ;
-- commission ;
-- taxe.
-
----
-
-# 89. Composants Support
-
-Exemples :
-
-- ticket ;
-- conversation ;
-- file ;
-- priorité ;
-- SLA ;
-- note interne ;
-- vue client masquée ;
-- macro ;
-- satisfaction ;
-- escalade ;
-- incident lié.
-
----
-
-# 90. Composants scolaires
-
-Exemples :
-
-- étudiant ;
-- carte étudiante ;
-- facture ;
-- échéancier ;
-- bourse ;
-- inscription ;
-- logement ;
-- bibliothèque ;
-- transport ;
-- parent.
-
----
-
-# 91. Composants entreprises
-
-Exemples :
-
-- employé ;
-- paie ;
-- carte professionnelle ;
-- note de frais ;
-- budget ;
-- centre de coûts ;
-- fournisseur ;
-- validation hiérarchique.
-
----
-
-# 92. Composants partenaires
-
-Exemples :
-
-- API key ;
-- webhook ;
-- environnement ;
-- certificat ;
-- métrique ;
-- incident ;
-- règlement ;
-- fichier ;
-- rapprochement ;
-- quota.
-
----
-
-# 93. Templates
-
-Le Design System doit fournir des templates pour :
-
-- connexion ;
-- inscription ;
-- tableau de bord ;
-- liste ;
-- détail ;
-- formulaire ;
-- tunnel financier ;
-- confirmation ;
-- reçu ;
-- paramètres ;
-- rapport ;
-- incident ;
-- erreur ;
-- maintenance ;
-- écran vide ;
-- page publique ;
-- page partenaire.
-
----
-
-# 94. Templates de paiement
-
-Exemples :
-
-```text
-Sélection du moyen
-→ saisie ou scan
-→ vérification
-→ frais et total
-→ confirmation selon le parcours
-→ traitement
-→ résultat
-→ reçu
-```
-
----
-
-# 95. Templates de transaction
-
-Les applications doivent partager une structure commune pour :
-
-- icône ;
-- type ;
-- montant ;
-- devise ;
-- date ;
-- statut ;
-- contrepartie ;
-- référence ;
-- frais ;
-- reçu ;
-- aide ;
-- contestation.
-
----
-
-# 96. Documents numériques
-
-Le système doit fournir des modèles pour :
-
-- reçu ;
-- facture ;
-- relevé ;
-- rapport ;
-- attestation ;
-- contrat ;
-- document institutionnel ;
-- notification officielle ;
-- document scolaire.
-
----
-
-# 97. Impression
-
-Les composants imprimables doivent gérer :
-
-- A4 ;
-- ticket thermique ;
-- reçu TPE ;
-- reçu DAB ;
-- noir et blanc ;
-- QR ;
-- signature ;
-- marges ;
-- pagination ;
-- coupures de page ;
-- densité d’information.
-
----
-
-# 98. E-mails
-
-Le Design System doit définir :
-
-- en-tête ;
-- logo ;
-- titre ;
-- corps ;
-- bouton ;
-- pied de page ;
-- informations réglementaires ;
-- texte brut ;
-- responsive ;
-- mode sombre ;
-- langue ;
-- lien sécurisé.
-
----
-
-# 99. Administration du Design System
-
-L’administration centrale doit pouvoir gérer :
+Mansa Control est l’unique cockpit interne pour gouverner :
 
 - tokens ;
 - thèmes ;
 - logos ;
 - illustrations ;
-- composants activés ;
-- variantes ;
+- composants/variantes ;
 - pays ;
 - langues ;
 - marques partenaires ;
-- animations ;
+- motion ;
 - accessibilité ;
-- modèles ;
+- templates ;
 - feature flags ;
 - versions ;
 - publications ;
-- dépréciations.
+- dépréciations ;
+- rollouts.
+
+La gouvernance doit s’aligner sur les moteurs canoniques Control : Product Registry, Capability, Entitlement, Subscription/Bundle, Pricing/Commission, Limits/Quotas, Country/Jurisdiction, Provider Capability Matrix, RBAC/ABAC, Purpose-Based Access lorsque pertinent, Campaign Governance, Organization Overrides, Rollout/Scheduling, Audit/Maker-Checker et Usage/Analytics.
+
+L’ordre de configuration effective suit :
+
+```text
+GLOBAL
+-> COUNTRY
+-> REGION
+-> PRODUCT
+-> SURFACE
+-> PROVIDER
+-> PLAN
+-> SEGMENT
+-> ORGANIZATION
+-> USER
+```
+
+Les règles réglementaires et plus restrictives restent prioritaires.
 
 ---
 
-# 100. Rôles
+# 30. Workspaces Control concernés
+
+Le Design System doit prévoir des layouts adaptés aux workspaces : Finance, Fraud/Risk, Security/Privacy, KYC/KYB/Compliance, Support, Data/BI, Devices/Fleet, Partners, Product/Capabilities, Pricing/Commissions, Countries/Jurisdictions, Notifications/Communications, Campaigns/QR, Commerce/Business Operations, Incidents/War Room, AI/Jini Governance, Releases/Readiness et Public Services/Services review.
+
+Patterns spécifiques : configuration simulator, effective-policy viewer, impact preview, bulk config, approval matrix, scheduled changes, audit diff, rollback prospectif, kill switch, rollout progressif, env compare, drift detection, release center, readiness checklist, dependency/provider alerts et operational calendar.
+
+Fraud Simulation Lab/shadow mode, AI Action Firewall/Human Approval Gateway, anomaly-to-action, provider health, device fleet et financial control tower doivent réutiliser ces primitives.
+
+---
+
+# 31. Rôles Design System
 
 Exemples :
 
@@ -1916,11 +682,7 @@ DESIGN_SYSTEM_AUDITOR
 VIEWER
 ```
 
----
-
-# 101. Permissions
-
-Exemples :
+Permissions possibles :
 
 ```text
 design_system.token.read
@@ -1938,333 +700,92 @@ design_system.audit.read
 
 ---
 
-# 102. Versionnement
+# 32. Versionnement et dépréciation
 
-Chaque version doit contenir :
+Version sémantique `MAJOR.MINOR.PATCH`.
 
-- numéro ;
-- date ;
-- changements ;
-- composants ajoutés ;
-- composants modifiés ;
-- composants supprimés ;
-- migrations ;
-- compatibilité ;
-- auteur ;
-- approbateur ;
-- statut.
+États : EXPERIMENTAL, BETA, STABLE, DEPRECATED, RETIRED.
+
+Toute dépréciation doit fournir raison, remplacement, date, délai, guide, surfaces concernées et suivi d’adoption.
+
+Les anciens labels produit doivent être considérés comme legacy lorsqu’ils entrent en conflit avec la cartographie canonique ; leurs fonctionnalités sont conservées et reclassées, pas supprimées.
 
 ---
 
-# 103. Version sémantique
+# 33. Documentation et catalogue interactif
 
-Exemple :
+Chaque composant documente objectif, anatomie, variantes, états, comportement, accessibilité, contenu, mobile/web/terminal, exemples, erreurs à éviter et compatibilité.
+
+Le catalogue interactif doit permettre prévisualisation, props, thème, produit/surface, langue, taille écran, erreurs, loading, dark/light, reduced motion et tests d’accessibilité.
+
+---
+
+# 34. Gouvernance
+
+Flux recommandé :
 
 ```text
-MAJOR.MINOR.PATCH
+proposition
+-> analyse
+-> maquette
+-> revue produit
+-> revue technique
+-> revue sécurité/risque si nécessaire
+-> revue accessibilité
+-> test
+-> validation
+-> publication/rollout
+-> suivi
 ```
 
-- MAJOR : rupture importante ;
-- MINOR : ajout compatible ;
-- PATCH : correction compatible.
+Toute nouvelle capability doit préciser produit propriétaire, surfaces, rôles/scopes, pays, entitlement, configuration Control, audit, accessibilité et stratégie de dépréciation.
 
 ---
 
-# 104. Statuts d’un composant
+# 35. Tests
 
-- EXPERIMENTAL ;
-- BETA ;
-- STABLE ;
-- DEPRECATED ;
-- RETIRED.
+Le Design System doit couvrir :
 
----
-
-# 105. Dépréciation
-
-Lorsqu’un composant est déprécié, le système doit fournir :
-
-- raison ;
-- composant de remplacement ;
-- date ;
-- délai de migration ;
-- guide ;
-- applications concernées ;
-- suivi d’adoption.
-
----
-
-# 106. Documentation
-
-Chaque composant doit documenter :
-
-- objectif ;
-- anatomie ;
-- variantes ;
-- états ;
-- comportements ;
-- accessibilité ;
-- contenu ;
-- mobile ;
-- web ;
-- exemples ;
-- code ;
-- erreurs à éviter ;
-- compatibilité.
-
----
-
-# 107. Catalogue interactif
-
-Le catalogue doit permettre :
-
-- prévisualisation ;
-- modification des propriétés ;
-- changement de thème ;
-- changement de langue ;
-- changement d’écran ;
-- état d’erreur ;
-- état de chargement ;
-- mode sombre ;
-- accessibilité ;
-- copie du code.
-
----
-
-# 108. Gouvernance
-
-Toute évolution importante doit suivre :
-
-1. proposition ;
-2. analyse ;
-3. maquette ;
-4. revue produit ;
-5. revue technique ;
-6. revue accessibilité ;
-7. test ;
-8. validation ;
-9. publication ;
-10. suivi.
-
----
-
-# 109. Demande de nouveau composant
-
-Une demande doit contenir :
-
-- besoin ;
-- application ;
-- utilisateurs ;
-- cas d’usage ;
-- variantes ;
-- alternatives étudiées ;
-- accessibilité ;
-- comportement ;
-- priorité ;
-- responsable.
-
----
-
-# 110. Cohérence entre plateformes
-
-Un même composant peut avoir des adaptations selon :
-
-- web ;
-- iOS ;
-- Android ;
-- TPE ;
-- DAB ;
-- terminal ;
-- e-mail ;
-- impression.
-
-Son sens, ses états et son vocabulaire doivent rester cohérents.
-
----
-
-# 111. Tests unitaires
-
-Chaque composant doit tester :
-
-- rendu ;
-- propriétés ;
-- variantes ;
-- états ;
-- événements ;
-- erreurs ;
+- tests unitaires ;
+- tests composants ;
+- tests visuels/regression ;
+- clair/sombre ;
+- produits et densités ;
+- responsive ;
 - clavier ;
-- accessibilité ;
-- thèmes ;
-- langues.
-
----
-
-# 112. Tests visuels
-
-Les tests doivent détecter :
-
-- décalage ;
-- changement de couleur ;
-- problème de taille ;
-- débordement ;
-- régression ;
-- thème sombre incorrect ;
-- texte tronqué ;
-- icône absente ;
-- responsive cassé.
-
----
-
-# 113. Tests d’accessibilité
-
-Les tests doivent vérifier :
-
+- lecteurs d’écran ;
 - contraste ;
-- labels ;
-- focus ;
-- navigation clavier ;
-- lecteur d’écran ;
-- ordre ;
-- tailles tactiles ;
-- zoom ;
-- animations ;
-- erreurs.
+- zoom/reflow ;
+- reduced motion ;
+- français, bambara, anglais, arabe et RTL ;
+- montants/devises/dates ;
+- réseau faible/offline ;
+- performance/mémoire ;
+- appareils anciens et terminaux limités ;
+- rôles et navigation permission-aware ;
+- surfaces MANSA Pro patron/manager/employé ;
+- MANSA Pay ;
+- kiosques/KDS/customer display ;
+- Control haute densité.
+
+Les tests utilisateurs doivent couvrir clients, indépendants, commerçants, patrons, managers, caissiers, vendeurs, serveurs, agents, étudiants, employés, administrateurs, utilisateurs âgés, personnes en situation de handicap et utilisateurs sur réseau faible.
 
 ---
 
-# 114. Tests multi-langues
+# 36. Analytics UX et confidentialité
 
-Ils doivent couvrir :
+Événements possibles : rendu composant, erreur, abandon formulaire, validation échouée, mode accessibilité, dark mode, changement langue, offline, retry et aide ouverte.
 
-- textes courts ;
-- textes longs ;
-- caractères spéciaux ;
-- accents ;
-- arabe ;
-- direction RTL ;
-- devise ;
-- date ;
-- pluralisation ;
-- débordement ;
-- troncature.
+Ne jamais transmettre PIN, OTP, CVV, PAN complet, mot de passe, champ sensible complet, document brut, biométrie, secret API, clé privée ou donnée financière inutile.
 
 ---
 
-# 115. Tests de performance
-
-Ils doivent vérifier :
-
-- poids du package ;
-- temps de rendu ;
-- listes ;
-- animations ;
-- images ;
-- mémoire ;
-- chargement ;
-- réseau faible ;
-- appareils anciens ;
-- TPE limités.
-
----
-
-# 116. Tests utilisateurs
-
-Le Design System doit être testé avec :
-
-- clients ;
-- commerçants ;
-- agents ;
-- étudiants ;
-- employés ;
-- administrateurs ;
-- utilisateurs âgés ;
-- utilisateurs peu familiers avec le numérique ;
-- personnes en situation de handicap ;
-- utilisateurs de réseau faible.
-
----
-
-# 117. Analytics UX
-
-Événements possibles :
-
-```text
-design_component_rendered
-design_component_error
-design_form_abandoned
-design_validation_failed
-design_accessibility_mode_enabled
-design_dark_mode_enabled
-design_language_changed
-design_offline_state_shown
-design_retry_action_used
-design_help_opened
-```
-
----
-
-# 118. Données analytics interdites
-
-Ne pas transmettre :
-
-- PIN ;
-- OTP ;
-- CVV ;
-- numéro complet de carte ;
-- mot de passe ;
-- contenu complet d’un champ sensible ;
-- document ;
-- donnée biométrique ;
-- secret API ;
-- clé privée ;
-- message privé ;
-- donnée financière complète inutile.
-
----
-
-# 119. Sécurité
-
-Le Design System doit protéger :
-
-- les champs sensibles ;
-- les captures ;
-- le copier-coller lorsque nécessaire ;
-- les aperçus ;
-- les écrans verrouillés ;
-- les données masquées ;
-- les liens ;
-- les documents ;
-- les composants administratifs ;
-- les actions critiques.
-
----
-
-# 120. Audit
-
-Les modifications centrales doivent enregistrer :
-
-- utilisateur ;
-- rôle ;
-- composant ;
-- token ;
-- thème ;
-- ancienne valeur ;
-- nouvelle valeur ;
-- date ;
-- heure ;
-- environnement ;
-- motif ;
-- approbateur ;
-- version ;
-- résultat.
-
----
-
-# 121. Modèles principaux
+# 37. Modèles principaux
 
 - DesignToken
 - DesignTokenGroup
 - BrandTheme
+- ProductTheme
 - ThemeVariant
 - TypographyStyle
 - ColorPalette
@@ -2282,6 +803,8 @@ Les modifications centrales doivent enregistrer :
 - AccessibilityRule
 - LocalizationRule
 - BrandCustomization
+- ProductSurfaceProfile
+- DensityProfile
 - DesignSystemRelease
 - ComponentDeprecation
 - DesignSystemApproval
@@ -2289,91 +812,66 @@ Les modifications centrales doivent enregistrer :
 
 ---
 
-# 122. Règles métier
+# 38. Règles métier
 
-1. Toutes les applications utilisent les fondations communes.
-2. Les valeurs principales proviennent de tokens.
-3. Les couleurs sont sémantiques.
-4. La couleur seule ne suffit pas à indiquer un état.
-5. Les montants restent toujours lisibles.
-6. Les frais et devises sont clairement affichés.
-7. Les actions critiques sont explicites.
-8. Les composants prennent en charge le mode sombre.
-9. Les composants respectent les préférences système.
-10. Les interfaces restent utilisables sur réseau faible.
-11. Les animations ne doivent pas gêner la compréhension.
-12. La réduction des mouvements est prise en charge.
-13. Les composants sont accessibles au clavier.
-14. Les lecteurs d’écran sont pris en charge.
-15. Les zones tactiles sont suffisamment grandes.
-16. Les langues et formats locaux sont pris en charge.
-17. Les environnements de test sont clairement identifiables.
-18. Les composants sont versionnés.
-19. Les composants dépréciés possèdent une migration.
-20. Les évolutions importantes utilisent une validation.
-21. Les modèles sont documentés.
-22. Les régressions visuelles sont testées.
-23. Les données sensibles restent masquées.
-24. Les modifications centrales sont auditées.
-25. L’identité Mansa reste cohérente sur toutes les plateformes.
+1. Les produits partagent des fondations, pas une identité visuelle clonée.
+2. La taxonomie canonique MANSA / Pro / Pay / Hub / Services / Control / public web est prioritaire.
+3. Business est un espace de MANSA Pro, jamais une app autonome par défaut.
+4. Commerce/POS et Agent sont des espaces/surfaces MANSA Pro.
+5. MANSA Pay porte l’acceptation et les surfaces de paiement, pas l’OS Business.
+6. Crypto, Invest et Jeunes restent des espaces internes MANSA par défaut.
+7. Les composants et valeurs principales proviennent de tokens/configurations.
+8. Les actions critiques privilégient compréhension et sécurité.
+9. Les menus non autorisés sont absents.
+10. RBAC+ABAC pilotent vues, données et actions.
+11. Le prix de vente et le coût/marge peuvent avoir des droits différents.
+12. Dark/light et reduced motion sont supportés.
+13. Le Liquid Glass est dosé par produit et contexte.
+14. Les interfaces restent utilisables sur réseau faible et matériel limité.
+15. Les reçus protègent les zones légales ; le marketing n’altère pas les données transactionnelles.
+16. Les QR respectent scannabilité et politiques de sécurité.
+17. Les alertes critiques ne reposent pas sur la couleur seule.
+18. Les manager overrides montrent clairement demandeur, approbateur et justification.
+19. L’audit sensible est append-only.
+20. RFID/EAS et hardware retail restent multi-vendeurs.
+21. Les bornes commerciales sont des surfaces Pro + Pay, pas une app séparée.
+22. Le Store Operations Center client reste dans Pro ; la supervision plateforme reste dans Control.
+23. Les composants internes entreprise restent dans Pro Business ; Services Entreprises porte les workflows externes.
+24. Jini ne contourne jamais permissions, policies, approvals ou audit.
+25. Toute capability configurable doit être gouvernable depuis Control selon droits.
 
 ---
 
-# 123. Critères d’acceptation
+# 39. Critères d’acceptation
 
-Le Design System Mansa est validé lorsque :
+Le Design System est considéré aligné lorsque :
 
-- l’identité visuelle est définie ;
-- le logo possède toutes ses variantes ;
-- les couleurs sont tokenisées ;
-- les thèmes clair et sombre sont disponibles ;
-- la personnalisation partenaire est encadrée ;
-- la typographie est documentée ;
-- les montants sont correctement affichés ;
-- les espacements et grilles sont normalisés ;
-- le responsive fonctionne ;
-- les icônes sont cohérentes ;
-- les illustrations sont encadrées ;
-- les composants fondamentaux sont disponibles ;
-- les boutons possèdent tous leurs états ;
-- les champs financiers sont sécurisés ;
-- les cartes et tableaux sont adaptatifs ;
-- la navigation mobile est définie ;
-- la navigation web est définie ;
-- les TPE et DAB possèdent des règles adaptées ;
-- les modales et bottom sheets sont accessibles ;
-- les états de chargement sont cohérents ;
-- les états d’erreur sont clairs ;
-- les formulaires longs sont pris en charge ;
-- les parcours financiers sont standardisés ;
-- les reçus sont uniformisés ;
-- les statuts financiers sont cohérents ;
-- les graphiques sont accessibles ;
-- les animations sont tokenisées ;
-- la réduction des mouvements fonctionne ;
-- l’haptique et les sons sont encadrés ;
-- l’accessibilité visuelle est respectée ;
-- la navigation clavier fonctionne ;
-- les lecteurs d’écran sont pris en charge ;
-- le texte agrandi fonctionne ;
-- le RTL est pris en charge ;
-- les règles de contenu sont définies ;
-- le mode réseau faible est prévu ;
-- le mode hors ligne est cohérent ;
-- les composants sont performants ;
-- les environnements sont clairement distingués ;
-- les composants spécialisés sont disponibles ;
-- les templates sont documentés ;
-- les documents et e-mails sont uniformisés ;
-- l’administration centrale peut gérer les thèmes ;
-- les rôles et permissions sont définis ;
-- le versionnement est opérationnel ;
-- les dépréciations sont contrôlées ;
-- la documentation interactive est disponible ;
-- la gouvernance est définie ;
-- les tests unitaires sont couverts ;
-- les tests visuels sont couverts ;
-- les tests d’accessibilité sont couverts ;
-- les tests multi-langues sont couverts ;
-- les tests de performance sont couverts ;
-- les modifications sont auditées.
+- la taxonomie produit canonique est utilisée partout ;
+- aucun ancien nom legacy n’impose un produit autonome ;
+- chaque produit possède une identité UX propre dans une même famille de marque ;
+- Liquid Glass, densité et motion sont dosés par contexte ;
+- clair/sombre, accessibilité, RTL et réseau faible sont couverts ;
+- les montants, frais, devises, risques et statuts sont lisibles ;
+- MANSA Pro est role-aware et permission-aware ;
+- les vues patron et employé sont réellement séparées ;
+- Business Cockpit, alertes, approvals, incidents, audit, RFID/inventaire et Store Operations Center disposent de patterns ;
+- MANSA Pay possède ses patterns de paiement dédiés ;
+- KDS, workflow displays, kiosques et hardware possèdent des règles adaptées ;
+- reçus/campagnes/QR sont encadrés sans compromettre les données légales ;
+- MANSA Services reste institutionnel/externe ;
+- Mansa Control reste l’unique cockpit interne et gouverne les capacités configurables ;
+- versionnement, tests, dépréciation, analytics et audit du Design System sont définis.
+
+---
+
+## 40. Documents canoniques liés
+
+À lire conjointement avec :
+
+- `docs/00-fondations/design-language-ux-patterns.md` ;
+- `docs/06-applications/92-cartographie-produit-canonique-mansa-2026.md` ;
+- `docs/06-applications/93-registre-supersession-cartographies-et-surfaces-legacy-mansa.md` ;
+- `docs/06-applications/94-mansa-control-operating-model-entitlements-pricing-canonique.md` ;
+- `docs/06-applications/102-mansa-pro-business-alerts-approvals-incidents-retail-controls-canonique.md`.
+
+En cas de conflit de nommage avec un document historique, la cartographie canonique et le registre de supersession priment, sans supprimer les capacités métier utiles.

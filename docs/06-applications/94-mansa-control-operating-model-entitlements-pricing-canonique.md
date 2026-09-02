@@ -420,3 +420,106 @@ Exigences minimales :
 11. Les clients anciens ne contournent pas les règles via cache/deep link/API.
 12. Un kill switch bloque les nouvelles opérations ciblées sans effacer le servicing nécessaire.
 13. Les workspaces Finance/Fraud/Security/Support/Data restent des espaces MANSA Control et non des produits séparés.
+
+## 20. Workspaces internes canoniques MANSA Control
+
+MANSA Control doit matérialiser des workspaces spécialisés sur une même plateforme et une même gouvernance, sans créer de consoles-produit parallèles. Les workspaces minimaux sont :
+
+- Finance / Treasury / Reconciliation ;
+- Fraud / Risk / Investigations ;
+- Security / Privacy ;
+- KYC / KYB / AML / Compliance ;
+- Support / Customer Operations ;
+- Data / BI / Analytics ;
+- Devices / Fleet / Hardware ;
+- Partners / Providers ;
+- Product / Capabilities / Entitlements ;
+- Pricing / Commissions / Bundles ;
+- Countries / Jurisdictions ;
+- Notifications / Communications ;
+- Campaigns / QR / Growth Governance ;
+- Commerce / Business Operations ;
+- Incidents / War Room ;
+- AI / Jini Governance ;
+- Releases / Readiness / Environments ;
+- Public Services / MANSA Services review.
+
+Chaque workspace est une projection RBAC/ABAC et scope-aware du même Control. Un utilisateur interne ne voit que ses domaines, pays, organisations, providers, environnements et actions autorisés.
+
+## 21. MANSA Pro Business Control : frontière entre Control et le patron
+
+Le **Store Operations Center** et le **Business Cockpit** appartiennent à `MANSA Pro -> Business` : le patron ou le siège d’une entreprise y supervise ses propres magasins, caisses, KDS, kiosques, imprimantes, stocks, employés, alertes, incidents, dépenses et revenus selon ses droits.
+
+MANSA Control ne doit pas dupliquer cette interface métier. Control administre les politiques qui rendent cette expérience possible : capabilities, règles d’alertes, seuils autorisés, templates, mécanismes d’escalade, device classes, intégrations, country gates, plans, quotas, provider readiness et hard gates.
+
+Principe :
+
+`MANSA Control configure/gouverne -> moteurs canoniques évaluent -> MANSA Pro exécute l’expérience entreprise -> événements/audit/metrics remontent selon scope`.
+
+Les équipes internes MANSA ne doivent pas obtenir automatiquement un accès aux données d’une entreprise. Tout accès support, fraude, conformité ou incident doit être purpose-based, scope-limité, audité et soumis aux règles de confidentialité applicables.
+
+## 22. Business Alert, Approval et Incident governance
+
+Le Business Alert & Action Layer de MANSA Pro réutilise les moteurs centraux de Notifications, Risk, Approval, Audit et Incident Management. Control doit permettre, selon droits :
+
+- activer/désactiver une classe d’alerte par pays/produit/plan/organisation ;
+- définir limites minimales/maximales et hard gates non contournables ;
+- publier des templates de sévérité et d’escalade ;
+- définir les canaux autorisés et politiques anti-spam ;
+- administrer les méthodes d’approbation compatibles : in-app, PIN, passkey, biométrie, badge/NFC/RFID, QR professionnel, appareil approuvé, maker-checker ;
+- définir les opérations qui peuvent exiger un manager override ;
+- contrôler les règles de création automatique d’incident ;
+- suivre taux d’alertes, faux positifs, délais de prise en charge, escalades et résolutions ;
+- appliquer des restrictions de sécurité/compliance que le patron ne peut pas désactiver.
+
+Une organisation peut configurer ses propres seuils dans l’enveloppe autorisée par MANSA Control. Une organisation ne peut jamais assouplir un hard gate de sécurité, conformité, pays, provider ou réglementation.
+
+## 23. Contrôles avancés, simulation et AI Action Firewall
+
+Les contrôles avancés déjà décrits dans l’écosystème doivent être exposés dans Control de manière cohérente :
+
+- **Policy Simulation** : simuler une décision effective sans modifier la production ;
+- **Fraud Simulation Lab / Shadow Mode** : évaluer une règle ou un modèle en observation avant activation bloquante ;
+- **Anomaly-to-Action** : relier anomalie, alerte, dossier, owner, SLA, action, preuve et clôture ;
+- **AI Action Firewall / Human Approval Gateway** : toute action Jini/IA sensible passe par permissions, policy, risk, approval et audit avant exécution ;
+- **Financial Control Tower** : vision interne des flux, rapprochements, settlements, liquidité, écarts et risques selon scope ;
+- **Provider Health Center** : santé, SLA, coûts, capacité, incidents, fallback et readiness ;
+- **Device Fleet Center** : parc TPE/POS/kiosques/KDS/périphériques, versions, health et conformité ;
+- **Operational Calendar** : maintenances, changements planifiés, expirations, événements pays, échéances provider et releases.
+
+Les résultats de simulation ne doivent jamais être confondus avec une décision de production. Toute promotion d’une règle de simulation vers production suit le lifecycle de publication, les approbations et l’audit.
+
+## 24. Gouvernance universelle des nouvelles capabilities
+
+Toute nouvelle capability MANSA configurable doit, avant production, déclarer au minimum :
+
+- owner fonctionnel et technique ;
+- produit(s) et surface(s) consommatrices ;
+- capability ID stable ;
+- pays/juridictions ;
+- provider dependencies ;
+- entitlement/plan/bundle éventuel ;
+- pricing/commission éventuel ;
+- limits/quotas ;
+- RBAC/ABAC et scopes ;
+- règles de notification/alerting ;
+- audit events ;
+- kill switch/fallback ;
+- observabilité/SLO ;
+- version compatibility ;
+- data classification/retention ;
+- release/readiness checks.
+
+Une capability ne doit pas être hardcodée indépendamment dans MANSA, MANSA Pro, MANSA Pay, Hub ou Services lorsqu’une configuration métier centrale suffit. Les apps consomment la décision effective du moteur concerné.
+
+## 25. Critères d’acceptation complémentaires Control
+
+14. Aucun nouveau back-office interne autonome n’est créé pour une capability déjà administrable dans Control.
+15. Le Business Cockpit d’un patron reste dans MANSA Pro et n’est pas dupliqué dans Control.
+16. Une règle Business Alert peut être héritée Global -> Country -> Product -> Organization avec decision trace.
+17. Une entreprise peut durcir ses propres seuils sans contourner les hard gates MANSA.
+18. Un manager override est audité avec demandeur, approbateur, méthode, terminal, site, ressource, motif et résultat.
+19. Un workflow Jini sensible ne peut pas contourner l’AI Action Firewall/Human Approval Gateway.
+20. Une règle Fraud en shadow mode peut être mesurée avant activation bloquante.
+21. Environment Compare détecte un drift entre Démo/Recette/Prod sans copier automatiquement un secret.
+22. Une nouvelle capability configurable ne passe pas en production sans owner, scopes, audit, kill switch, observabilité et readiness définis.
