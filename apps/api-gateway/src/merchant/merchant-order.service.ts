@@ -33,7 +33,12 @@ export class MerchantOrderService {
     const merchant = await this.requireMerchant(userId);
     const orders = await this.prisma.merchantOrder.findMany({
       where: { merchantProfileId: merchant.id },
-      include: { lines: { orderBy: { createdAt: "asc" } } },
+      include: {
+        lines: { orderBy: { createdAt: "asc" } },
+        stockReservation: {
+          select: { publicReference: true, status: true, version: true, expiresAt: true },
+        },
+      },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
     });
@@ -44,7 +49,12 @@ export class MerchantOrderService {
     const merchant = await this.requireMerchant(userId);
     const order = await this.prisma.merchantOrder.findFirst({
       where: { id, merchantProfileId: merchant.id },
-      include: { lines: { orderBy: { createdAt: "asc" } } },
+      include: {
+        lines: { orderBy: { createdAt: "asc" } },
+        stockReservation: {
+          select: { publicReference: true, status: true, version: true, expiresAt: true },
+        },
+      },
     });
     if (order === null) throw new NotFoundException("Merchant order not found");
     return this.serialize(order);
@@ -359,7 +369,9 @@ export class MerchantOrderService {
     if (Array.isArray(value)) return value.map((entry: unknown) => this.serialize(entry));
     if (typeof value === "object" && value !== null)
       return Object.fromEntries(
-        Object.entries(value).map(([key, entry]) => [key, this.serialize(entry)]),
+        Object.entries(value)
+          .filter(([key]) => !["idempotencyKeyHash", "requestHash"].includes(key))
+          .map(([key, entry]) => [key, this.serialize(entry)]),
       );
     return value;
   }

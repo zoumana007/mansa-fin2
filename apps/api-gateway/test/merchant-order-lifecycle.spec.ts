@@ -71,6 +71,13 @@ void test("order transitions require a dedicated critical permission and idempot
   assert.match(source, /@Headers\("idempotency-key"\)/);
 });
 
+void test("order reads expose reservation state without internal request fingerprints", async () => {
+  const source = await readFile(serviceUrl, "utf8");
+  assert.match(source, /stockReservation:\s*\{/);
+  assert.match(source, /publicReference: true, status: true, version: true, expiresAt: true/);
+  assert.match(source, /\["idempotencyKeyHash", "requestHash"\]\.includes/);
+});
+
 void test("terminal order transitions release active stock in the same transaction", async () => {
   const source = await readFile(serviceUrl, "utf8");
   assert.match(source, /\["CANCELLED", "REJECTED", "EXPIRED"\]\.includes/);

@@ -1,0 +1,206 @@
+import {
+  ActionButton,
+  colors,
+  ContentState,
+  formatMinorAmount,
+  radius,
+  spacing,
+  typography,
+} from "@mansa/mobile-ui";
+import { randomUUID } from "expo-crypto";
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import type { AgentRuntime } from "../api/agent-session";
+import {
+  listMerchantOrders,
+  nextMerchantOrderStatus,
+  reserveMerchantOrderStock,
+  transitionMerchantOrder,
+} from "../api/merchant-orders";
+import type { MerchantOrder, MerchantOrderStatus } from "../api/merchant-orders";
+
+const statusLabels: Record<MerchantOrderStatus, string> = {
+  DRAFT: "Brouillon",
+  PENDING_CONFIRMATION: "À confirmer",
+  CONFIRMED: "Confirmée",
+  ACCEPTED: "Acceptée",
+  IN_PREPARATION: "En préparation",
+  READY: "Prête",
+  FULFILLED: "Remise",
+  IN_DELIVERY: "En livraison",
+  DELIVERED: "Livrée",
+  COMPLETED: "Terminée",
+  CANCELLED: "Annulée",
+  REJECTED: "Refusée",
+  EXPIRED: "Expirée",
+};
+
+const actionLabels: Partial<Record<MerchantOrderStatus, string>> = {
+  DRAFT: "Envoyer pour confirmation",
+  PENDING_CONFIRMATION: "Confirmer",
+  CONFIRMED: "Accepter",
+  ACCEPTED: "Commencer la préparation",
+  IN_PREPARATION: "Marquer comme prête",
+  READY: "Lancer le fulfillment",
+  FULFILLED: "Terminer",
+  IN_DELIVERY: "Marquer comme livrée",
+  DELIVERED: "Terminer",
+};
+
+export function ProMerchantOrdersScreen({ connectionState, session }: AgentRuntime) {
+  const [orders, setOrders] = useState<MerchantOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [workingOrderId, setWorkingOrderId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const merchant = session.merchant;
+
+  const load = useCallback(async () => {
+    if (connectionState !== "online" || merchant === undefined) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setOrders(await listMerchantOrders(session));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Commandes indisponibles.");
+    } finally {
+      setLoading(false);
+    }
+  }, [connectionState, merchant, session]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const transition = async (order: MerchantOrder) => {
+    const targetStatus = nextMerchantOrderStatus(order.status, order.fulfillmentMode);
+    if (targetStatus === null) return;
+    setWorkingOrderId(order.id);
+    setError(null);
+    try {
+      await transitionMerchantOrder(
+        session,
+        order,
+        targetStatus,
+        `order-transition-${randomUUID()}`,
+      );
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Transition impossible.");
+    } finally {
+      setWorkingOrderId(null);
+    }
+  };
+
+  const reserveStock = async (order: MerchantOrder) => {
+    setWorkingOrderId(order.id);
+    setError(null);
+    try {
+      await reserveMerchantOrderStock(session, order, `order-reservation-${randomUUID()}`);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Réservation de stock impossible.");
+    } finally {
+      setWorkingOrderId(null);
+    }
+  };
+
+  if (connectionState !== "online")
+    return <ContentState message="Les commandes exigent une connexion active." state="empty" />;
+  if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
+    return <ContentState message="Un commerce actif avec KYB approuvé est requis." state="error" />;
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text accessibilityRole="header" style={styles.title}>
+        Commandes
+      </Text>
+      <Text style={styles.body}>
+        Préparez et remettez les commandes de {merchant.tradeName}. Le paiement reste un cycle
+        séparé.
+      </Text>
+      <ActionButton
+        accessibilityHint="Recharge les commandes du commerce depuis le serveur"
+        disabled={loading || workingOrderId !== null}
+        onPress={() => void load()}
+        variant="secondary"
+      >
+        {loading ? "Actualisation…" : "Actualiser"}
+      </ActionButton>
+      {error === null ? null : <ContentState message={error} state="error" />}
+      {loading && orders.length === 0 ? (
+        <ContentState message="Chargement des commandes…" state="loading" />
+      ) : orders.length === 0 ? (
+        <ContentState message="Aucune commande à traiter." state="empty" />
+      ) : (
+        orders.map((order) => {
+          const targetStatus = nextMerchantOrderStatus(order.status, order.fulfillmentMode);
+          const canReserve =
+            order.locationId !== null &&
+            ["CONFIRMED", "ACCEPTED"].includes(order.status) &&
+            order.stockReservation?.status !== "ACTIVE" &&
+            order.stockReservation?.status !== "CONSUMED";
+          const disabled = workingOrderId !== null;
+          return (
+            <View key={order.id} style={styles.card}>
+              <View style={styles.row}>
+                <Text style={styles.amount}>
+                  {formatMinorAmount(order.totalAmount, order.currencyCode)}
+                </Text>
+                <Text style={styles.status}>{statusLabels[order.status]}</Text>
+              </View>
+              <Text style={styles.reference}>{order.publicReference}</Text>
+              <Text style={styles.body}>
+                {order.lines.map((line) => `${line.quantity} × ${line.nameSnapshot}`).join(" · ")}
+              </Text>
+              <Text style={styles.meta}>Paiement : {order.paymentStatus}</Text>
+              <Text style={styles.meta}>Fulfillment : {order.fulfillmentStatus}</Text>
+              {order.stockReservation === null ? null : (
+                <Text style={styles.meta}>Stock : {order.stockReservation.status}</Text>
+              )}
+              {canReserve ? (
+                <ActionButton
+                  accessibilityHint="Réserve le stock de cette commande pendant une heure"
+                  disabled={disabled}
+                  onPress={() => void reserveStock(order)}
+                  variant="secondary"
+                >
+                  Réserver le stock
+                </ActionButton>
+              ) : null}
+              {targetStatus === null ? null : (
+                <ActionButton
+                  accessibilityHint={`Fait passer cette commande au statut ${statusLabels[targetStatus]}`}
+                  disabled={disabled}
+                  onPress={() => void transition(order)}
+                >
+                  {workingOrderId === order.id
+                    ? "Traitement…"
+                    : (actionLabels[order.status] ?? "Continuer")}
+                </ActionButton>
+              )}
+            </View>
+          );
+        })
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { gap: spacing.md, padding: spacing.lg, paddingBottom: spacing.xl },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  card: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  row: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  status: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
+  reference: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
+  meta: { color: colors.textMuted, fontSize: typography.caption },
+});

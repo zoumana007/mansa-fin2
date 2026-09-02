@@ -1,0 +1,162 @@
+import type { AgentSession } from "./agent-session";
+
+export type MerchantOrderStatus =
+  | "DRAFT"
+  | "PENDING_CONFIRMATION"
+  | "CONFIRMED"
+  | "ACCEPTED"
+  | "IN_PREPARATION"
+  | "READY"
+  | "FULFILLED"
+  | "IN_DELIVERY"
+  | "DELIVERED"
+  | "COMPLETED"
+  | "CANCELLED"
+  | "REJECTED"
+  | "EXPIRED";
+
+export interface MerchantOrderLine {
+  id: string;
+  nameSnapshot: string;
+  quantity: string;
+  unitPriceAmount: string;
+  lineTotalAmount: string;
+}
+
+export interface MerchantOrderStockReservation {
+  publicReference: string;
+  status: "ACTIVE" | "RELEASED" | "EXPIRED" | "CONSUMED";
+  version: number;
+  expiresAt: string;
+}
+
+export interface MerchantOrder {
+  id: string;
+  publicReference: string;
+  locationId: string | null;
+  status: MerchantOrderStatus;
+  channel: string;
+  fulfillmentMode: string;
+  paymentStatus: string;
+  fulfillmentStatus: string;
+  currencyCode: string;
+  totalAmount: string;
+  note: string | null;
+  version: number;
+  promisedAt: string | null;
+  createdAt: string;
+  lines: MerchantOrderLine[];
+  stockReservation: MerchantOrderStockReservation | null;
+}
+
+export interface MerchantOrderTransition {
+  orderId: string;
+  publicReference: string;
+  previousStatus: MerchantOrderStatus;
+  status: MerchantOrderStatus;
+  version: number;
+  changedAt: string;
+}
+
+type Fetcher = typeof fetch;
+
+export class MerchantOrdersApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
+async function request<T>(
+  session: AgentSession,
+  path: string,
+  init: RequestInit,
+  fetcher: Fetcher,
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${session.accessToken}`);
+  if (init.body !== undefined) headers.set("content-type", "application/json");
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/orders${path}`,
+    {
+      ...init,
+      headers,
+    },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Les commandes sont indisponibles.";
+    throw new MerchantOrdersApiError(message, response.status);
+  }
+  return payload as T;
+}
+
+export function listMerchantOrders(session: AgentSession, fetcher: Fetcher = fetch) {
+  return request<MerchantOrder[]>(session, "", { method: "GET" }, fetcher);
+}
+
+export function transitionMerchantOrder(
+  session: AgentSession,
+  order: Pick<MerchantOrder, "id" | "version">,
+  targetStatus: MerchantOrderStatus,
+  idempotencyKey: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantOrderTransition>(
+    session,
+    `/${order.id}/transitions`,
+    {
+      method: "POST",
+      headers: { "idempotency-key": idempotencyKey },
+      body: JSON.stringify({
+        expectedVersion: order.version,
+        targetStatus,
+        reason: "Mise à jour depuis MANSA Pro",
+      }),
+    },
+    fetcher,
+  );
+}
+
+export function reserveMerchantOrderStock(
+  session: AgentSession,
+  order: Pick<MerchantOrder, "id" | "version">,
+  idempotencyKey: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantOrderStockReservation>(
+    session,
+    `/${order.id}/stock-reservation`,
+    {
+      method: "POST",
+      headers: { "idempotency-key": idempotencyKey },
+      body: JSON.stringify({ expectedOrderVersion: order.version, ttlSeconds: 3600 }),
+    },
+    fetcher,
+  );
+}
+
+export function nextMerchantOrderStatus(
+  status: MerchantOrderStatus,
+  fulfillmentMode: string,
+): MerchantOrderStatus | null {
+  const direct: Partial<Record<MerchantOrderStatus, MerchantOrderStatus>> = {
+    DRAFT: "PENDING_CONFIRMATION",
+    PENDING_CONFIRMATION: "CONFIRMED",
+    CONFIRMED: "ACCEPTED",
+    ACCEPTED: "IN_PREPARATION",
+    IN_PREPARATION: "READY",
+    FULFILLED: "COMPLETED",
+    IN_DELIVERY: "DELIVERED",
+    DELIVERED: "COMPLETED",
+  };
+  if (status !== "READY") return direct[status] ?? null;
+  return ["MERCHANT_DELIVERY", "PARTNER_DELIVERY", "CUSTOMER_CARRIER"].includes(fulfillmentMode)
+    ? "IN_DELIVERY"
+    : "FULFILLED";
+}

@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { AgentSession } from "../src/api/agent-session";
+import {
+  listMerchantOrders,
+  nextMerchantOrderStatus,
+  reserveMerchantOrderStock,
+  transitionMerchantOrder,
+} from "../src/api/merchant-orders";
+
+const session = { apiBaseUrl: "https://api.mansa.test", accessToken: "token" } as AgentSession;
+
+void test("MANSA Pro lists only the authenticated merchant orders", async () => {
+  let url: RequestInfo | URL = "";
+  let headers: HeadersInit | undefined;
+  const orders = await listMerchantOrders(session, (input, init) => {
+    url = input;
+    headers = init?.headers;
+    return Promise.resolve(Response.json([]));
+  });
+  assert.deepEqual(orders, []);
+  assert.equal(url, "https://api.mansa.test/v1/merchant/orders");
+  assert.equal(new Headers(headers).get("authorization"), "Bearer token");
+});
+
+void test("MANSA Pro sends versioned idempotent order transitions without financial fields", async () => {
+  let body = "";
+  let headers: HeadersInit | undefined;
+  await transitionMerchantOrder(
+    session,
+    { id: "11111111-1111-4111-8111-111111111111", version: 4 },
+    "IN_PREPARATION",
+    "order-transition-22222222-2222-4222-8222-222222222222",
+    (_input, init) => {
+      headers = init?.headers;
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(
+        Response.json({ orderId: "order", status: "IN_PREPARATION", version: 5 }),
+      );
+    },
+  );
+  assert.equal(
+    new Headers(headers).get("idempotency-key"),
+    "order-transition-22222222-2222-4222-8222-222222222222",
+  );
+  assert.match(body, /"expectedVersion":4/);
+  assert.match(body, /"targetStatus":"IN_PREPARATION"/);
+  assert.doesNotMatch(body, /merchantProfileId|organizationId|paymentStatus|totalAmount/);
+});
+
+void test("MANSA Pro reserves order stock with a bounded TTL and server-owned tenant", async () => {
+  let body = "";
+  await reserveMerchantOrderStock(
+    session,
+    { id: "11111111-1111-4111-8111-111111111111", version: 3 },
+    "order-reservation-22222222-2222-4222-8222-222222222222",
+    (_input, init) => {
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(Response.json({ publicReference: "res_1", status: "ACTIVE" }));
+    },
+  );
+  assert.match(body, /"expectedOrderVersion":3/);
+  assert.match(body, /"ttlSeconds":3600/);
+  assert.doesNotMatch(body, /merchantProfileId|locationId|quantity/);
+});
+
+void test("MANSA Pro follows pickup and delivery fulfillment routes", () => {
+  assert.equal(nextMerchantOrderStatus("READY", "CLICK_AND_COLLECT"), "FULFILLED");
+  assert.equal(nextMerchantOrderStatus("READY", "MERCHANT_DELIVERY"), "IN_DELIVERY");
+  assert.equal(nextMerchantOrderStatus("IN_DELIVERY", "MERCHANT_DELIVERY"), "DELIVERED");
+  assert.equal(nextMerchantOrderStatus("COMPLETED", "CLICK_AND_COLLECT"), null);
+});

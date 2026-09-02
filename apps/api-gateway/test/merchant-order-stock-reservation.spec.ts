@@ -94,3 +94,17 @@ void test("a ready order consumes reserved stock exactly once", async () => {
   assert.match(migration, /inventory_reservations_resolution_check/);
   assert.match(migration, /"status" = 'CONSUMED'/);
 });
+
+void test("reservation responses never expose internal idempotency fingerprints", async () => {
+  const source = await readFile(serviceUrl, "utf8");
+  for (const field of [
+    "idempotencyKeyHash",
+    "requestHash",
+    "releaseKeyHash",
+    "releaseRequestHash",
+    "consumeKeyHash",
+    "consumeRequestHash",
+  ])
+    assert.match(source, new RegExp(`"${field}"`));
+  assert.match(source, /\.filter\(/);
+});

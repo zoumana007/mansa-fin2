@@ -684,7 +684,19 @@ export class MerchantOrderStockService {
     if (Array.isArray(value)) return value.map((entry) => this.serialize(entry));
     if (typeof value === "object" && value !== null)
       return Object.fromEntries(
-        Object.entries(value).map(([key, entry]) => [key, this.serialize(entry)]),
+        Object.entries(value)
+          .filter(
+            ([key]) =>
+              ![
+                "idempotencyKeyHash",
+                "requestHash",
+                "releaseKeyHash",
+                "releaseRequestHash",
+                "consumeKeyHash",
+                "consumeRequestHash",
+              ].includes(key),
+          )
+          .map(([key, entry]) => [key, this.serialize(entry)]),
       );
     return value;
   }
