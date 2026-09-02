@@ -16,6 +16,8 @@ La source de vérité complémentaire pour l’UX client, l’identité MANSA, l
 
 La source canonique complémentaire pour MANSA Control, entitlements, bundles cross-produits et pricing doit être utilisée conjointement lorsqu’une règle commerciale ou d’administration est concernée.
 
+Le complément canonique `docs/06-applications/102-mansa-pro-business-alerts-approvals-incidents-retail-controls-canonique.md` doit également être utilisé pour les contrôles Business/Commerce, les alertes patron, les approbations, les incidents métier, le retail RFID/EAS, les opérations magasin et la séparation patron/employés.
+
 ## 2. Cartographies et navigations historiques superseded
 
 | Document historique | Ancien rôle déclaré | Statut courant | Règle de lecture |
@@ -24,6 +26,7 @@ La source canonique complémentaire pour MANSA Control, entitlements, bundles cr
 | `docs/82-referentiel-final-et-matrice-globale-mansa.md` | « référentiel final » | `SUPERSEDED_FOR_PRODUCT_TAXONOMY` | conserver matrices/capacités utiles, utiliser 92 pour produit/surface/parent |
 | `docs/00-fondations/01-carte-complete-des-produits-et-modules.md` | inventaire officiel | `SUPERSEDED_FOR_PRODUCT_TAXONOMY` | conserver inventaire fonctionnel, utiliser 92 pour noms et parents actuels |
 | `docs/06-applications/42-application-client-mansa-architecture-navigation-fonctionnalites-securite-et-experience-utilisateur.md` | navigation client historique `Accueil / Paiements / Cartes / Hub / Profil` | `SUPERSEDED_FOR_PRIMARY_NAVIGATION` | conserver ses exigences fonctionnelles ; remplacer uniquement la navigation principale par les six espaces canon 94 |
+| `docs/06-applications/53-portail-entreprises-employeurs-mansa-gestion-rh-paie-depenses-cartes-professionnelles-budgets-avantages-et-administration-complete.md` | portail entreprise unique mélangeant OS interne et relation externe | `SPLIT_BY_CANONICAL_OWNERSHIP` | conserver toutes les capacités utiles mais répartir leur ownership entre MANSA Pro Business et MANSA Services Entreprises selon la section 7.1 |
 
 Aucun nouveau code, écran, package ou application ne doit être créé uniquement parce qu’un de ces documents utilise encore une ancienne appellation ou une ancienne navigation.
 
@@ -50,7 +53,7 @@ La visibilité interne des capacités peut varier selon pays, KYC, segment, enti
 | Application Commerce | MANSA Pro | surface professionnelle | `RECLASSIFIED` |
 | Application Commerçant | MANSA Pro | surface/spécialisation métier | `RECLASSIFIED` |
 | Portail Web Commerçant | MANSA Pro | surface web professionnelle | `RECLASSIFIED` |
-| Mansa Entreprise / Enterprise | MANSA Pro | spécialisation professionnelle | `RECLASSIFIED` |
+| Mansa Entreprise / Enterprise | MANSA Pro | espace Business/spécialisation professionnelle | `RECLASSIFIED` |
 | Application Agent | MANSA Pro | workspace/espace Agent | `RECLASSIFIED` |
 | Application TPE | MANSA Pay | surface terminal | `RECLASSIFIED` |
 | POS/TPE | MANSA Pay | surface/capacité de paiement | `RECLASSIFIED` |
@@ -68,7 +71,8 @@ La visibilité interne des capacités peut varier selon pays, KYC, segment, enti
 | Portail Institutions/Gouvernement | MANSA Services | espace Gouvernement/Institutions | `RECLASSIFIED` |
 | Portail Banques/partenaires financiers | MANSA Services | espace Banque/Finance partenaire | `RECLASSIFIED` |
 | Portail Éducation/Écoles/Universités | MANSA Services | espace Éducation | `RECLASSIFIED` |
-| Portail Entreprises/Employeurs | MANSA Services | espace Entreprises | `RECLASSIFIED` |
+| Portail Entreprises/Employeurs — fonctions internes entreprise | MANSA Pro | espace Business | `SPLIT_RECLASSIFIED_TO_PRO_BUSINESS` |
+| Portail Entreprises/Employeurs — workflows externes/partenaires | MANSA Services | espace Entreprises | `SPLIT_RECLASSIFIED_TO_SERVICES` |
 | Portail Développeurs/API | MANSA Services | espace Développeurs/API | `RECLASSIFIED` |
 | Portail Partenaires | MANSA Services | espace Partenaires | `RECLASSIFIED` |
 | Annuaire | MANSA Hub | ancienne appellation fonctionnelle | `RENAMED_PARENT_CANONICAL` |
@@ -99,7 +103,7 @@ Les anciennes specs TPE/POS restent utiles comme sous-spécifications techniques
 
 ## 6. Règles MANSA Control
 
-MANSA Control est un produit unique avec surfaces web et mobile. Finance, Risk/Fraud, Security, Support, Data/Analytics, Compliance, Legal/Privacy, Pricing/Revenue, Product, Marketing/Growth, Provider Ops, Country Ops, SRE/Technical Ops, Audit/Governance et autres équipes sont des **workspaces**, pas des produits autonomes.
+MANSA Control est un produit unique avec surfaces web et mobile. Finance, Risk/Fraud, Security, Support, Data/Analytics, Compliance, Legal/Privacy, Pricing/Revenue, Product, Marketing/Growth, Provider Ops, Country Ops, SRE/Technical Ops, Audit/Governance, Devices/Fleet, Partners, Notifications/Communications, Campaigns/QR, Commerce/Business Operations, Incidents/War Room, AI/Jini Governance, Releases/Readiness et Services external review sont des **workspaces**, pas des produits autonomes.
 
 La même configuration doit être navigable :
 
@@ -107,13 +111,50 @@ La même configuration doit être navigable :
 - par équipe/domaine ;
 - par pays/organisation/tenant lorsque autorisé.
 
+MANSA Control administre les politiques, capacités, entitlements, limites, pricing/commissions, providers, organisations, rollouts, alertes globales et règles d’approbation. Il ne remplace pas le cockpit métier du patron dans MANSA Pro. Le `Store Operations Center` d’une entreprise appartient à MANSA Pro Business pour les propres sites de cette entreprise ; MANSA Control conserve la supervision interne de la plateforme MANSA et les fonctions d’administration multi-tenant autorisées.
+
+Toute nouvelle capacité configurable de MANSA doit être raccordée à Control lorsque pertinent, plutôt que codée en dur dans chaque surface produit.
+
 ## 7. Règles MANSA Services
 
-MANSA Services est un produit web multi-espace unique. Les anciens portails sectoriels deviennent des espaces spécialisés qui conservent leur onboarding, RBAC/ABAC, workflows, dashboards, contrats, APIs et branding contextuel.
+MANSA Services est un produit web multi-espace unique. Les anciens portails sectoriels deviennent des espaces spécialisés qui conservent leur onboarding, RBAC/ABAC, workflows, dashboards, contrats, APIs et branding contextuel lorsqu’ils correspondent à une relation externe avec MANSA ou avec un service institutionnel.
 
 Ils partagent identité/SSO, design system, sécurité, audit et moteurs transverses lorsque pertinents.
 
 L’univers Gouvernement/Institutions dans MANSA Services ou l’univers Services publics dans l’application client n’est pas propriétaire de l’identité MANSA. L’identité MANSA reste transverse ; les attributs ne sont partagés avec un organisme que selon base légale/consentement, permissions, minimisation, finalité et règles du canon 94.
+
+### 7.1 Règle obligatoire — Entreprises/Employeurs : Pro Business vs Services
+
+L’ancien document `53-portail-entreprises-employeurs-...` mélange deux responsabilités qui doivent désormais être séparées sans perte fonctionnelle.
+
+**MANSA Pro -> Business** est propriétaire des outils que l’entreprise utilise pour gérer son propre fonctionnement interne, notamment :
+
+- structure organisationnelle, filiales, sites, départements, équipes, centres de coûts et projets ;
+- employés, managers et rôles internes ;
+- paie opérationnelle, avances, acomptes, primes, indemnités et avantages ;
+- cartes professionnelles et politiques de dépenses ;
+- notes de frais, dépenses, budgets et centres de coûts ;
+- fournisseurs et paiements fournisseurs ;
+- comptes/sous-comptes, trésorerie, rapprochement, reporting et analytics métier ;
+- validations hiérarchiques, maker-checker et approbations internes ;
+- audit métier, alertes patron, incidents Business et contrôles internes ;
+- intégrations RH/comptables/ERP utilisées pour exploiter l’entreprise ;
+- API métier de l’organisation lorsque celles-ci servent l’OS Business.
+
+**MANSA Services -> Espace Entreprises** est propriétaire des interactions externes entre une organisation et MANSA ou un programme/institution connecté, notamment :
+
+- onboarding institutionnel ou partenaire ;
+- contrats, conventions et habilitations externes ;
+- soumissions de dossiers ou données autorisées vers MANSA/une institution ;
+- programmes employeur reliés à MANSA ;
+- échanges de données réglementés/consentis ;
+- workflows d’intégration, de validation ou de publication avec les équipes MANSA ;
+- accès aux APIs/credentials partenaires lorsque le contexte est celui d’une relation externe ;
+- suivi de demandes, statuts, rejets, demandes de correction et communications institutionnelles.
+
+Une même entreprise peut donc utiliser simultanément MANSA Pro Business et MANSA Services Entreprises avec la même identité organisationnelle, mais les deux surfaces n’ont ni le même objectif, ni les mêmes menus, ni les mêmes permissions.
+
+Aucune migration de cette classification ne doit créer un second ledger, un second modèle d’organisation, un second moteur RBAC/ABAC ou un second moteur d’approbation.
 
 ## 8. PI-SPI, BCEAO et autres rails
 
@@ -145,7 +186,8 @@ Avant de créer une nouvelle app, un nouveau portail, une nouvelle console, un n
 4. si un document legacy existe déjà et doit être rattaché plutôt que dupliqué ;
 5. si les `productId` et entitlements existants peuvent être réutilisés ;
 6. si les hard gates Legal/Compliance/Security/Provider/Risk autorisent réellement la capacité ;
-7. si une intégration ou un partenariat est réellement actif ou seulement `PLANNED/MOCK/SANDBOX/PILOT`.
+7. si une intégration ou un partenariat est réellement actif ou seulement `PLANNED/MOCK/SANDBOX/PILOT` ;
+8. si une fonction entreprise relève de l’OS interne MANSA Pro Business ou d’un workflow externe MANSA Services Entreprises.
 
 ## 11. Critères d’acceptation
 
@@ -154,9 +196,12 @@ Avant de créer une nouvelle app, un nouveau portail, une nouvelle console, un n
 - la navigation historique du document 42 ne peut plus être utilisée comme navigation principale ;
 - les six espaces `Accueil / Virements / Finances / Crédit / MANSA+ / Services` sont préservés ;
 - Agent est traité comme espace MANSA Pro ;
+- Business est traité comme espace MANSA Pro, jamais comme application autonome ;
+- les fonctions internes du document 53 sont rattachées à MANSA Pro Business ;
+- les workflows externes/partenaires du document 53 sont rattachés à MANSA Services Entreprises ;
 - TPE/SoftPOS/Tap to Pay sont traités comme surfaces/capacités MANSA Pay ;
 - Admin Lite et les anciennes consoles sont traités comme surfaces/workspaces MANSA Control ;
-- les portails sectoriels sont traités comme espaces MANSA Services ;
+- les autres portails sectoriels sont traités comme espaces MANSA Services ;
 - l’identité MANSA n’est pas reclassée sous Gouvernement ;
 - PI-SPI/BCEAO reste un rail sous-jacent sauf nécessité d’affichage ;
 - aucune exigence fonctionnelle legacy utile n’est perdue ;
