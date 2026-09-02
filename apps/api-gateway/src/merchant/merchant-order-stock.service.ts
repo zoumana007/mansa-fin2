@@ -8,6 +8,7 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type {
+  ConsumeOrderStockReservationDto,
   CreateOrderStockReservationDto,
   ReleaseOrderStockReservationDto,
 } from "./dto/order.dto.js";
@@ -266,6 +267,106 @@ export class MerchantOrderStockService {
       });
   }
 
+  async consume(
+    id: string,
+    input: ConsumeOrderStockReservationDto,
+    key: string | undefined,
+    userId: string,
+  ) {
+    const merchant = await this.requireMerchant(userId);
+    this.requireKey(key);
+    const keyHash = this.hash(`${merchant.id}:${id}:consume:${key}`);
+    const requestHash = this.hash(
+      JSON.stringify({ expectedVersion: input.expectedVersion, reason: input.reason.trim() }),
+    );
+    return this.prisma
+      .$transaction(
+        async (database) => {
+          const reservation = await database.inventoryReservation.findFirst({
+            where: { orderId: id, merchantProfileId: merchant.id },
+            include: { lines: { orderBy: { id: "asc" } }, order: true },
+          });
+          if (reservation === null)
+            throw new NotFoundException("Active stock reservation not found");
+          if (reservation.consumeKeyHash === keyHash) {
+            if (reservation.consumeRequestHash !== requestHash)
+              throw new ConflictException("Idempotency key payload conflict");
+            return this.serialize(reservation);
+          }
+          if (
+            reservation.status !== "ACTIVE" ||
+            reservation.version !== input.expectedVersion ||
+            new Date() >= reservation.expiresAt
+          )
+            throw new ConflictException("Stock reservation cannot be consumed");
+          if (reservation.order.status !== "READY")
+            throw new ConflictException("Only a ready order can consume reserved stock");
+          for (const line of reservation.lines) {
+            const balance = await database.inventoryBalance.findFirst({
+              where: { id: line.inventoryBalanceId, merchantProfileId: merchant.id },
+            });
+            if (balance === null || balance.reservedQuantity < line.quantity)
+              throw new ConflictException("Reserved stock is inconsistent");
+            const changed = await database.inventoryBalance.updateMany({
+              where: {
+                id: balance.id,
+                merchantProfileId: merchant.id,
+                version: balance.version,
+                reservedQuantity: { gte: line.quantity },
+              },
+              data: {
+                reservedQuantity: { decrement: line.quantity },
+                version: { increment: 1 },
+              },
+            });
+            if (changed.count !== 1)
+              throw new ConflictException("Stock changed concurrently; retry safely");
+            await this.movement(
+              database,
+              merchant.id,
+              balance,
+              line.quantity,
+              balance.reservedQuantity - line.quantity,
+              "RESERVED",
+              "SALE",
+              userId,
+              keyHash,
+              line.id,
+              null,
+            );
+          }
+          const updated = await database.inventoryReservation.update({
+            where: { id: reservation.id },
+            data: {
+              status: "CONSUMED",
+              consumeKeyHash: keyHash,
+              consumeRequestHash: requestHash,
+              consumedByUserId: userId,
+              consumeReason: input.reason.trim(),
+              consumedAt: new Date(),
+              version: { increment: 1 },
+            },
+            include: { lines: true },
+          });
+          await this.audit(
+            database,
+            merchant.id,
+            userId,
+            "merchant.order.stock.consumed",
+            reservation.order.publicReference,
+            input.reason.trim(),
+          );
+          return this.serialize(updated);
+        },
+        { isolationLevel: "Serializable" },
+      )
+      .catch((error: unknown) => {
+        if (this.code(error, "P2034"))
+          throw new ConflictException("Stock changed concurrently; retry safely");
+        throw error;
+      });
+  }
+
   private movement(
     database: Prisma.TransactionClient,
     merchantId: string,
@@ -278,7 +379,7 @@ export class MerchantOrderStockService {
     quantity: bigint,
     after: bigint,
     bucket: "AVAILABLE" | "RESERVED",
-    type: "RESERVATION" | "RELEASE",
+    type: "RESERVATION" | "RELEASE" | "SALE",
     userId: string,
     keyHash: string,
     lineId: string,

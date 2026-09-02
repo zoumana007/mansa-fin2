@@ -1755,9 +1755,14 @@ model InventoryReservation {
   createdByUserId    String                     @map("created_by_user_id") @db.Uuid
   releasedByUserId   String?                    @map("released_by_user_id") @db.Uuid
   releaseReason      String?                    @map("release_reason") @db.VarChar(500)
+  consumeKeyHash     String?                    @map("consume_key_hash") @db.Char(64)
+  consumeRequestHash String?                    @map("consume_request_hash") @db.Char(64)
+  consumedByUserId   String?                    @map("consumed_by_user_id") @db.Uuid
+  consumeReason      String?                    @map("consume_reason") @db.VarChar(500)
   version            Int                        @default(1)
   expiresAt          DateTime                   @map("expires_at") @db.Timestamptz(6)
   releasedAt         DateTime?                  @map("released_at") @db.Timestamptz(6)
+  consumedAt         DateTime?                  @map("consumed_at") @db.Timestamptz(6)
   createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
   merchantProfile    MerchantProfile            @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)

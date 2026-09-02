@@ -2,6 +2,7 @@ import { Body, Controller, Get, Headers, Param, ParseUUIDPipe, Post, Req } from 
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import type {
+  ConsumeOrderStockReservationDto,
   CreateMerchantOrderDto,
   CreateOrderStockReservationDto,
   ReleaseOrderStockReservationDto,
@@ -71,5 +72,16 @@ export class MerchantOrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.stock.release(id, input, key, request.authentication.userId);
+  }
+
+  @Post(":id/stock-reservation/consume")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.inventoryManage)
+  consumeStock(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: ConsumeOrderStockReservationDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.stock.consume(id, input, key, request.authentication.userId);
   }
 }

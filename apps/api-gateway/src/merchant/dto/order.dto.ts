@@ -154,3 +154,8 @@ export class ReleaseOrderStockReservationDto {
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
   @ApiProperty() @IsString() @Length(2, 500) reason!: string;
 }
+
+export class ConsumeOrderStockReservationDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty() @IsString() @Length(2, 500) reason!: string;
+}
