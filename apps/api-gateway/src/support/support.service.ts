@@ -8,6 +8,47 @@ import { normalizeSupportText } from "./support-text.js";
 export class SupportService {
   constructor(private readonly prisma: PrismaService) {}
 
+  // HTTP access is restricted to explicitly granted GLOBAL operator permissions.
+  listOperations() {
+    return this.prisma.supportTicket.findMany({
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: 100,
+    });
+  }
+
+  async getOperation(ticketId: string) {
+    const ticket = await this.prisma.supportTicket.findUnique({
+      where: { id: ticketId },
+      include: { messages: { where: { visibility: "CUSTOMER" }, orderBy: { createdAt: "asc" } } },
+    });
+    if (ticket === null) throw new NotFoundException("Support ticket not found");
+    return ticket;
+  }
+
+  async replyOperation(ticketId: string, input: AddSupportMessageDto, actorUserId: string) {
+    const body = normalizeSupportText(input.body, "Message", 1, 2000);
+    return this.prisma.$transaction(async (database) => {
+      const updated = await database.supportTicket.updateMany({
+        where: { id: ticketId, version: input.expectedVersion, status: { not: "CLOSED" } },
+        data: { version: { increment: 1 } },
+      });
+      if (updated.count !== 1)
+        throw new ConflictException("Support ticket is closed or was modified concurrently");
+      const message = await database.supportMessage.create({
+        data: { ticketId, authorUserId: actorUserId, body, visibility: "CUSTOMER" },
+      });
+      await database.supportAudit.create({
+        data: {
+          ticketId,
+          actorUserId,
+          action: "support.operator.reply",
+          details: { previousVersion: input.expectedVersion, version: input.expectedVersion + 1 },
+        },
+      });
+      return message;
+    });
+  }
+
   async createSelf(input: CreateSupportTicketDto, userId: string) {
     const subject = normalizeSupportText(input.subject, "Subject", 3, 150);
     const description = normalizeSupportText(input.description, "Description", 10, 2000);

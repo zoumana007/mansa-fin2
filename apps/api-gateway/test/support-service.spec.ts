@@ -91,3 +91,50 @@ void test("support rejects blank replies before starting a database transaction"
   );
   assert.deepEqual(calls, []);
 });
+
+void test("operator replies are customer-visible and audited with the operator identity", async () => {
+  const { calls, service } = fixture(1);
+  await service.replyOperation(
+    "ticket-id",
+    { body: "  Assistance  ", expectedVersion: 2 },
+    "operator-id",
+  );
+  assert.deepEqual(calls[1]?.input, {
+    where: { id: "ticket-id", version: 2, status: { not: "CLOSED" } },
+    data: { version: { increment: 1 } },
+  });
+  assert.deepEqual(calls[2]?.input, {
+    data: {
+      ticketId: "ticket-id",
+      authorUserId: "operator-id",
+      body: "Assistance",
+      visibility: "CUSTOMER",
+    },
+  });
+  assert.deepEqual(calls[3]?.input, {
+    data: {
+      ticketId: "ticket-id",
+      actorUserId: "operator-id",
+      action: "support.operator.reply",
+      details: { previousVersion: 2, version: 3 },
+    },
+  });
+});
+
+void test("operator conflicts and blank replies do not persist messages", async () => {
+  const { calls, service } = fixture(0);
+  await assert.rejects(
+    service.replyOperation("ticket-id", { body: "Bonjour", expectedVersion: 1 }, "operator-id"),
+    ConflictException,
+  );
+  assert.deepEqual(
+    calls.map((call) => call.operation),
+    ["transaction", "update"],
+  );
+  const blank = fixture(1);
+  await assert.rejects(
+    blank.service.replyOperation("ticket-id", { body: "   ", expectedVersion: 1 }, "operator-id"),
+    BadRequestException,
+  );
+  assert.deepEqual(blank.calls, []);
+});

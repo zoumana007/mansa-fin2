@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { RequireSelfPermissions } from "../security/access.decorators.js";
+import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { AddSupportMessageDto, CreateSupportTicketDto } from "./dto/support.dto.js";
 import { SUPPORT_PERMISSIONS } from "./permissions.js";
@@ -10,6 +10,28 @@ import { SupportService } from "./support.service.js";
 @Controller("v1/support/tickets")
 export class SupportController {
   constructor(private readonly support: SupportService) {}
+  @Get("operations")
+  @RequirePermissions(SUPPORT_PERMISSIONS.operatorRead)
+  @ApiOkResponse()
+  listOperations() {
+    return this.support.listOperations();
+  }
+  @Get("operations/:ticketId")
+  @RequirePermissions(SUPPORT_PERMISSIONS.operatorRead)
+  @ApiOkResponse()
+  getOperation(@Param("ticketId", new ParseUUIDPipe()) ticketId: string) {
+    return this.support.getOperation(ticketId);
+  }
+  @Post("operations/:ticketId/messages")
+  @RequirePermissions(SUPPORT_PERMISSIONS.operatorReply)
+  @ApiCreatedResponse()
+  replyOperation(
+    @Param("ticketId", new ParseUUIDPipe()) ticketId: string,
+    @Body() input: AddSupportMessageDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.support.replyOperation(ticketId, input, request.authentication.userId);
+  }
   @Post("me")
   @RequireSelfPermissions(SUPPORT_PERMISSIONS.selfCreate)
   @ApiCreatedResponse()

@@ -819,6 +819,52 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
     assert.equal(closedTicket.version, 2);
     assert.equal(closedTicket.messages.length, 2);
     assert.equal(await prisma.supportAudit.count({ where: { ticketId: ticket.id } }), 2);
+
+    const operatorTicket = await support.createSelf(
+      {
+        productCode: "mansa.client",
+        categoryCode: "assistance",
+        subject: "Operator assistance",
+        description: "A customer requests operator assistance",
+        priority: "NORMAL",
+      },
+      sender.userId,
+    );
+    const operatorPath = `/v1/support/tickets/operations/${operatorTicket.id}`;
+    const operatorHeaders = { authorization: `Bearer ${recipient.accessToken}` };
+    await request<unknown>(baseUrl, operatorPath, { headers: operatorHeaders }, 403);
+    await request<unknown>(
+      baseUrl,
+      `${operatorPath}/messages`,
+      jsonRequest(
+        "POST",
+        { body: "Unauthorized reply", expectedVersion: 1 },
+        recipient.accessToken,
+      ),
+      403,
+    );
+    await grantPermissions(
+      prisma,
+      recipient.userId,
+      ["support.operator.read", "support.operator.reply"],
+      `SUPPORT_${suffix}`,
+    );
+    await request<unknown>(baseUrl, operatorPath, { headers: operatorHeaders });
+    await request<unknown>(
+      baseUrl,
+      `${operatorPath}/messages`,
+      jsonRequest("POST", { body: "Operator response", expectedVersion: 1 }, recipient.accessToken),
+      201,
+    );
+    const customerView = await support.getSelf(operatorTicket.id, sender.userId);
+    assert.equal(customerView.version, 2);
+    assert.equal(customerView.messages.length, 2);
+    assert.ok(
+      customerView.messages.some(
+        (message) =>
+          message.body === "Operator response" && message.authorUserId === recipient.userId,
+      ),
+    );
   } finally {
     await application.close();
   }
