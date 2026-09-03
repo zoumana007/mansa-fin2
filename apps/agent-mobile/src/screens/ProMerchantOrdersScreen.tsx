@@ -9,10 +9,12 @@ import {
 } from "@mansa/mobile-ui";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
 import {
   createMerchantOrderFulfillmentProof,
+  decideMerchantOrderReturn,
+  listMerchantOrderReturns,
   listMerchantOrders,
   nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
@@ -21,7 +23,13 @@ import {
   transitionMerchantOrderLine,
   transitionMerchantOrder,
 } from "../api/merchant-orders";
-import type { MerchantOrder, MerchantOrderLine, MerchantOrderStatus } from "../api/merchant-orders";
+import type {
+  MerchantOrder,
+  MerchantOrderLine,
+  MerchantOrderReturn,
+  MerchantOrderReturnStatus,
+  MerchantOrderStatus,
+} from "../api/merchant-orders";
 
 const statusLabels: Record<MerchantOrderStatus, string> = {
   DRAFT: "Brouillon",
@@ -63,8 +71,19 @@ const lineStatusLabels: Record<MerchantOrderLine["preparationStatus"], string> =
   CANCELLED: "Annulée",
 };
 
+const returnStatusLabels: Record<MerchantOrderReturnStatus, string> = {
+  REQUESTED: "À examiner",
+  APPROVED: "Approuvé",
+  PARTIALLY_RECEIVED: "Réception partielle",
+  RECEIVED: "Reçu",
+  REJECTED: "Refusé",
+  CANCELLED: "Annulé",
+  CLOSED: "Clôturé",
+};
+
 export function ProMerchantOrdersScreen({ connectionState, session }: AgentRuntime) {
   const [orders, setOrders] = useState<MerchantOrder[]>([]);
+  const [returns, setReturns] = useState<MerchantOrderReturn[]>([]);
   const [loading, setLoading] = useState(true);
   const [workingOrderId, setWorkingOrderId] = useState<string | null>(null);
   const [proofReferences, setProofReferences] = useState<Record<string, string>>({});
@@ -76,7 +95,12 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
     setLoading(true);
     setError(null);
     try {
-      setOrders(await listMerchantOrders(session));
+      const [nextOrders, nextReturns] = await Promise.all([
+        listMerchantOrders(session),
+        listMerchantOrderReturns(session),
+      ]);
+      setOrders(nextOrders);
+      setReturns(nextReturns);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Commandes indisponibles.");
     } finally {
@@ -168,6 +192,46 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
     }
   };
 
+  const decideReturn = async (
+    request: MerchantOrderReturn,
+    targetStatus: "APPROVED" | "REJECTED",
+  ) => {
+    const operationId = `return:${request.id}`;
+    setWorkingOrderId(operationId);
+    setError(null);
+    try {
+      await decideMerchantOrderReturn(
+        session,
+        request,
+        targetStatus,
+        `return-decision-${randomUUID()}`,
+      );
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Décision de retour impossible.");
+    } finally {
+      setWorkingOrderId(null);
+    }
+  };
+
+  const confirmReturnDecision = (
+    request: MerchantOrderReturn,
+    targetStatus: "APPROVED" | "REJECTED",
+  ) => {
+    Alert.alert(
+      targetStatus === "APPROVED" ? "Approuver le retour ?" : "Refuser le retour ?",
+      `Commande ${request.order.publicReference}. Cette décision sera auditée.`,
+      [
+        { style: "cancel", text: "Annuler" },
+        {
+          onPress: () => void decideReturn(request, targetStatus),
+          style: targetStatus === "REJECTED" ? "destructive" : "default",
+          text: targetStatus === "APPROVED" ? "Approuver" : "Refuser",
+        },
+      ],
+    );
+  };
+
   if (connectionState !== "online")
     return <ContentState message="Les commandes exigent une connexion active." state="empty" />;
   if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
@@ -191,6 +255,50 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
         {loading ? "Actualisation…" : "Actualiser"}
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
+      <Text accessibilityRole="header" style={styles.sectionTitle}>
+        Retours
+      </Text>
+      {returns.length === 0 ? (
+        <Text style={styles.meta}>Aucune demande de retour.</Text>
+      ) : (
+        returns.map((request) => {
+          const operationId = `return:${request.id}`;
+          return (
+            <View key={request.id} style={styles.card}>
+              <View style={styles.row}>
+                <Text style={styles.reference}>{request.order.publicReference}</Text>
+                <Text style={styles.status}>{returnStatusLabels[request.status]}</Text>
+              </View>
+              <Text style={styles.meta}>{request.publicReference}</Text>
+              <Text style={styles.lineName}>
+                {request.reasonDetails ?? request.reasonCode} · {request.lines.length} ligne(s)
+              </Text>
+              {request.status !== "REQUESTED" ? null : (
+                <View style={styles.actions}>
+                  <ActionButton
+                    accessibilityHint="Approuve cette demande de retour après confirmation"
+                    disabled={workingOrderId !== null}
+                    onPress={() => confirmReturnDecision(request, "APPROVED")}
+                  >
+                    {workingOrderId === operationId ? "Traitement…" : "Approuver"}
+                  </ActionButton>
+                  <ActionButton
+                    accessibilityHint="Refuse cette demande de retour après confirmation"
+                    disabled={workingOrderId !== null}
+                    onPress={() => confirmReturnDecision(request, "REJECTED")}
+                    variant="secondary"
+                  >
+                    Refuser
+                  </ActionButton>
+                </View>
+              )}
+            </View>
+          );
+        })
+      )}
+      <Text accessibilityRole="header" style={styles.sectionTitle}>
+        Commandes à traiter
+      </Text>
       {loading && orders.length === 0 ? (
         <ContentState message="Chargement des commandes…" state="loading" />
       ) : orders.length === 0 ? (
@@ -311,6 +419,7 @@ const styles = StyleSheet.create({
   container: { gap: spacing.md, padding: spacing.lg, paddingBottom: spacing.xl },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   card: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
@@ -332,6 +441,7 @@ const styles = StyleSheet.create({
   },
   lineName: { color: colors.text, flex: 1, fontSize: typography.body },
   proof: { gap: spacing.sm },
+  actions: { gap: spacing.sm },
   input: {
     borderColor: colors.border,
     borderRadius: radius.sm,

@@ -46,3 +46,15 @@ void test("return API requires merchant permissions and never owns reimbursement
   assert.doesNotMatch(service, /(?:database|prisma)\.(?:payment|ledgerEntry)/);
   assert.doesNotMatch(service, /paymentStatus:\s*"(?:PARTIALLY_REFUNDED|REFUNDED)"/);
 });
+
+void test("merchant return queue is bounded, tenant scoped and fingerprint free", async () => {
+  const service = await readFile(serviceUrl, "utf8");
+  const controller = await readFile(controllerUrl, "utf8");
+  assert.match(service, /merchantOrderReturn\.findMany/);
+  assert.match(service, /where: \{ merchantProfileId: merchant\.id \}/);
+  assert.match(service, /take: 100/);
+  assert.match(service, /requests\.map\(\(request\) => this\.serialize\(request\)\)/);
+  assert.match(controller, /@Get\(\)[\s\S]*this\.returns\.list/);
+  assert.match(controller, /MERCHANT_PERMISSIONS\.orderRead/);
+  assert.match(service, /"proofReferenceHash"/);
+});

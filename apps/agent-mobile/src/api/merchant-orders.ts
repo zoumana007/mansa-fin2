@@ -81,6 +81,35 @@ export interface MerchantOrderLineTransition {
   changedAt: string;
 }
 
+export type MerchantOrderReturnStatus =
+  | "REQUESTED"
+  | "APPROVED"
+  | "PARTIALLY_RECEIVED"
+  | "RECEIVED"
+  | "REJECTED"
+  | "CANCELLED"
+  | "CLOSED";
+
+export interface MerchantOrderReturnLine {
+  id: string;
+  orderLineId: string;
+  requestedQuantity: string;
+  receivedQuantity: string;
+}
+
+export interface MerchantOrderReturn {
+  id: string;
+  publicReference: string;
+  status: MerchantOrderReturnStatus;
+  method: string;
+  reasonCode: string;
+  reasonDetails: string | null;
+  version: number;
+  requestedAt: string;
+  order: { publicReference: string };
+  lines: MerchantOrderReturnLine[];
+}
+
 type Fetcher = typeof fetch;
 
 export class MerchantOrdersApiError extends Error {
@@ -119,8 +148,59 @@ async function request<T>(
   return payload as T;
 }
 
+async function returnRequest<T>(
+  session: AgentSession,
+  path: string,
+  init: RequestInit,
+  fetcher: Fetcher,
+): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set("authorization", `Bearer ${session.accessToken}`);
+  if (init.body !== undefined) headers.set("content-type", "application/json");
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/merchant/returns${path}`,
+    { ...init, headers },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Les retours sont indisponibles.";
+    throw new MerchantOrdersApiError(message, response.status);
+  }
+  return payload as T;
+}
+
 export function listMerchantOrders(session: AgentSession, fetcher: Fetcher = fetch) {
   return request<MerchantOrder[]>(session, "", { method: "GET" }, fetcher);
+}
+
+export function listMerchantOrderReturns(session: AgentSession, fetcher: Fetcher = fetch) {
+  return returnRequest<MerchantOrderReturn[]>(session, "", { method: "GET" }, fetcher);
+}
+
+export function decideMerchantOrderReturn(
+  session: AgentSession,
+  request: Pick<MerchantOrderReturn, "id" | "version">,
+  targetStatus: "APPROVED" | "REJECTED",
+  idempotencyKey: string,
+  fetcher: Fetcher = fetch,
+) {
+  return returnRequest<{ status: MerchantOrderReturnStatus; version: number }>(
+    session,
+    `/${request.id}/decisions`,
+    {
+      method: "POST",
+      headers: { "idempotency-key": idempotencyKey },
+      body: JSON.stringify({
+        targetStatus,
+        expectedVersion: request.version,
+        reason: "Décision enregistrée depuis MANSA Pro",
+      }),
+    },
+    fetcher,
+  );
 }
 
 export function transitionMerchantOrder(

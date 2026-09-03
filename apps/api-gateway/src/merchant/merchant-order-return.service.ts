@@ -16,6 +16,20 @@ import type {
 export class MerchantOrderReturnService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async list(userId: string) {
+    const merchant = await this.requireMerchant(userId);
+    const requests = await this.prisma.merchantOrderReturn.findMany({
+      where: { merchantProfileId: merchant.id },
+      include: {
+        order: { select: { publicReference: true } },
+        lines: { orderBy: { createdAt: "asc" } },
+      },
+      orderBy: [{ requestedAt: "desc" }, { id: "desc" }],
+      take: 100,
+    });
+    return requests.map((request) => this.serialize(request));
+  }
+
   async get(id: string, userId: string) {
     const merchant = await this.requireMerchant(userId);
     const request = await this.prisma.merchantOrderReturn.findFirst({

@@ -13,6 +13,12 @@ import { MERCHANT_PERMISSIONS } from "./permissions.js";
 export class MerchantOrderReturnController {
   constructor(private readonly returns: MerchantOrderReturnService) {}
 
+  @Get()
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderRead)
+  list(@Req() request: AuthenticatedRequest) {
+    return this.returns.list(request.authentication.userId);
+  }
+
   @Post()
   @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderManage)
   create(
