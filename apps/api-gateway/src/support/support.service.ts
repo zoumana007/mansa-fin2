@@ -2,12 +2,15 @@ import { randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { AddSupportMessageDto, CreateSupportTicketDto } from "./dto/support.dto.js";
+import { normalizeSupportText } from "./support-text.js";
 
 @Injectable()
 export class SupportService {
   constructor(private readonly prisma: PrismaService) {}
 
   async createSelf(input: CreateSupportTicketDto, userId: string) {
+    const subject = normalizeSupportText(input.subject, "Subject", 3, 150);
+    const description = normalizeSupportText(input.description, "Description", 10, 2000);
     const wallet = await this.prisma.wallet.findFirst({
       where: { ownerUserId: userId, type: "MAIN", status: { not: "CLOSED" } },
       orderBy: { createdAt: "asc" },
@@ -21,8 +24,8 @@ export class SupportService {
           requesterUserId: userId,
           productCode: input.productCode,
           categoryCode: input.categoryCode,
-          subject: input.subject.trim(),
-          description: input.description.trim(),
+          subject,
+          description,
           priority: input.priority,
           countryCode: wallet.countryCode,
           environment: wallet.environment,
@@ -66,6 +69,7 @@ export class SupportService {
   }
 
   async addSelfMessage(ticketId: string, input: AddSupportMessageDto, userId: string) {
+    const body = normalizeSupportText(input.body, "Message", 1, 2000);
     return this.prisma.$transaction(async (database) => {
       const result = await database.supportTicket.updateMany({
         where: {
@@ -79,7 +83,7 @@ export class SupportService {
       if (result.count !== 1)
         throw new ConflictException("Support ticket is closed or was modified concurrently");
       const message = await database.supportMessage.create({
-        data: { ticketId, authorUserId: userId, body: input.body.trim() },
+        data: { ticketId, authorUserId: userId, body },
       });
       await database.supportAudit.create({
         data: {
