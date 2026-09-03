@@ -18,6 +18,7 @@ import {
   listMerchantOrders,
   nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
+  receiveMerchantOrderReturn,
   requiredMerchantOrderProof,
   reserveMerchantOrderStock,
   transitionMerchantOrderLine,
@@ -87,6 +88,8 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
   const [loading, setLoading] = useState(true);
   const [workingOrderId, setWorkingOrderId] = useState<string | null>(null);
   const [proofReferences, setProofReferences] = useState<Record<string, string>>({});
+  const [returnProofReferences, setReturnProofReferences] = useState<Record<string, string>>({});
+  const [returnQuantities, setReturnQuantities] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const merchant = session.merchant;
 
@@ -232,6 +235,74 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
     );
   };
 
+  const receiveReturn = async (
+    request: MerchantOrderReturn,
+    lines: { returnLineId: string; quantity: string }[],
+    proofReference: string,
+  ) => {
+    const operationId = `return:${request.id}`;
+    setWorkingOrderId(operationId);
+    setError(null);
+    try {
+      await receiveMerchantOrderReturn(
+        session,
+        request,
+        lines,
+        proofReference,
+        `return-receipt-${randomUUID()}`,
+      );
+      setReturnProofReferences((current) => ({ ...current, [request.id]: "" }));
+      setReturnQuantities((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([key]) => !key.startsWith(`${request.id}:`)),
+        ),
+      );
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Réception du retour impossible.");
+    } finally {
+      setWorkingOrderId(null);
+    }
+  };
+
+  const confirmReturnReceipt = (request: MerchantOrderReturn) => {
+    const proofReference = returnProofReferences[request.id]?.trim() ?? "";
+    if (proofReference.length < 4) {
+      setError("Saisissez une référence de preuve de réception d’au moins 4 caractères.");
+      return;
+    }
+    const lines: { returnLineId: string; quantity: string }[] = [];
+    for (const line of request.lines) {
+      const value = returnQuantities[`${request.id}:${line.id}`]?.trim() ?? "";
+      if (value === "") continue;
+      if (!/^[1-9][0-9]*$/.test(value)) {
+        setError("Chaque quantité reçue doit être un entier strictement positif.");
+        return;
+      }
+      const remaining = BigInt(line.requestedQuantity) - BigInt(line.receivedQuantity);
+      if (BigInt(value) > remaining) {
+        setError("Une quantité reçue dépasse la quantité restante autorisée.");
+        return;
+      }
+      lines.push({ returnLineId: line.id, quantity: value });
+    }
+    if (lines.length === 0) {
+      setError("Saisissez au moins une quantité reçue.");
+      return;
+    }
+    Alert.alert(
+      "Confirmer la réception ?",
+      "Les quantités et la preuve seront enregistrées dans l’historique d’audit.",
+      [
+        { style: "cancel", text: "Annuler" },
+        {
+          onPress: () => void receiveReturn(request, lines, proofReference),
+          text: "Confirmer",
+        },
+      ],
+    );
+  };
+
   if (connectionState !== "online")
     return <ContentState message="Les commandes exigent une connexion active." state="empty" />;
   if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
@@ -289,6 +360,60 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
                     variant="secondary"
                   >
                     Refuser
+                  </ActionButton>
+                </View>
+              )}
+              {!["APPROVED", "PARTIALLY_RECEIVED"].includes(request.status) ? null : (
+                <View style={styles.proof}>
+                  {request.lines.map((line, index) => {
+                    const remaining =
+                      BigInt(line.requestedQuantity) - BigInt(line.receivedQuantity);
+                    const quantityKey = `${request.id}:${line.id}`;
+                    return (
+                      <View key={line.id} style={styles.line}>
+                        <Text style={styles.lineName}>Article {index + 1}</Text>
+                        <Text style={styles.meta}>
+                          Reçu {line.receivedQuantity} / {line.requestedQuantity} · reste{" "}
+                          {remaining.toString()}
+                        </Text>
+                        {remaining === 0n ? null : (
+                          <TextInput
+                            accessibilityLabel={`Quantité reçue pour la ligne ${index + 1}`}
+                            keyboardType="number-pad"
+                            onChangeText={(value) => {
+                              setReturnQuantities((current) => ({
+                                ...current,
+                                [quantityKey]: value,
+                              }));
+                            }}
+                            placeholder={`Maximum ${remaining.toString()}`}
+                            placeholderTextColor={colors.textMuted}
+                            style={styles.input}
+                            value={returnQuantities[quantityKey] ?? ""}
+                          />
+                        )}
+                      </View>
+                    );
+                  })}
+                  <TextInput
+                    accessibilityLabel="Référence de preuve de réception"
+                    autoCapitalize="characters"
+                    onChangeText={(value) => {
+                      setReturnProofReferences((current) => ({ ...current, [request.id]: value }));
+                    }}
+                    placeholder="Bon, code ou référence"
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.input}
+                    value={returnProofReferences[request.id] ?? ""}
+                  />
+                  <ActionButton
+                    accessibilityHint="Enregistre les quantités retournées dans le stock de quarantaine"
+                    disabled={workingOrderId !== null}
+                    onPress={() => confirmReturnReceipt(request)}
+                  >
+                    {workingOrderId === operationId
+                      ? "Enregistrement…"
+                      : "Enregistrer la réception"}
                   </ActionButton>
                 </View>
               )}

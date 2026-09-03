@@ -110,6 +110,14 @@ export interface MerchantOrderReturn {
   lines: MerchantOrderReturnLine[];
 }
 
+export interface MerchantOrderReturnReceipt {
+  publicReference: string;
+  resultingStatus: MerchantOrderReturnStatus;
+  returnVersion: number;
+  receivedAt: string;
+  lines: { returnLineId: string; quantity: string }[];
+}
+
 type Fetcher = typeof fetch;
 
 export class MerchantOrdersApiError extends Error {
@@ -198,6 +206,26 @@ export function decideMerchantOrderReturn(
         expectedVersion: request.version,
         reason: "Décision enregistrée depuis MANSA Pro",
       }),
+    },
+    fetcher,
+  );
+}
+
+export function receiveMerchantOrderReturn(
+  session: AgentSession,
+  request: Pick<MerchantOrderReturn, "id" | "version">,
+  lines: { returnLineId: string; quantity: string }[],
+  proofReference: string,
+  idempotencyKey: string,
+  fetcher: Fetcher = fetch,
+) {
+  return returnRequest<MerchantOrderReturnReceipt>(
+    session,
+    `/${request.id}/receipts`,
+    {
+      method: "POST",
+      headers: { "idempotency-key": idempotencyKey },
+      body: JSON.stringify({ expectedVersion: request.version, proofReference, lines }),
     },
     fetcher,
   );

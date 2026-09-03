@@ -8,6 +8,7 @@ import {
   listMerchantOrders,
   nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
+  receiveMerchantOrderReturn,
   requiredMerchantOrderProof,
   reserveMerchantOrderStock,
   transitionMerchantOrderLine,
@@ -64,6 +65,39 @@ void test("MANSA Pro lists and decides merchant returns without financial fields
   assert.match(body, /"targetStatus":"APPROVED"/);
   assert.match(body, /"expectedVersion":2/);
   assert.doesNotMatch(body, /paymentStatus|refundReference|merchantProfileId/);
+});
+
+void test("MANSA Pro records partial return receipts with proof and idempotency", async () => {
+  let url: RequestInfo | URL = "";
+  let body = "";
+  let headers: HeadersInit | undefined;
+  await receiveMerchantOrderReturn(
+    session,
+    { id: "11111111-1111-4111-8111-111111111111", version: 4 },
+    [{ returnLineId: "22222222-2222-4222-8222-222222222222", quantity: "2" }],
+    "RECEIPT-2026-001",
+    "return-receipt-33333333-3333-4333-8333-333333333333",
+    (input, init) => {
+      url = input;
+      headers = init?.headers;
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(
+        Response.json({ publicReference: "rrc_1", resultingStatus: "PARTIALLY_RECEIVED" }),
+      );
+    },
+  );
+  assert.equal(
+    url,
+    "https://api.mansa.test/v1/merchant/returns/11111111-1111-4111-8111-111111111111/receipts",
+  );
+  assert.equal(
+    new Headers(headers).get("idempotency-key"),
+    "return-receipt-33333333-3333-4333-8333-333333333333",
+  );
+  assert.match(body, /"expectedVersion":4/);
+  assert.match(body, /"proofReference":"RECEIPT-2026-001"/);
+  assert.match(body, /"quantity":"2"/);
+  assert.doesNotMatch(body, /inventoryMovementId|bucket|paymentStatus|refundReference/);
 });
 
 void test("MANSA Pro records fulfillment evidence without client-owned status", async () => {

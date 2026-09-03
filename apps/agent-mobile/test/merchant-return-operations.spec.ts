@@ -13,3 +13,13 @@ void test("MANSA Pro exposes an auditable return decision queue", async () => {
   assert.match(source, /style: targetStatus === "REJECTED" \? "destructive" : "default"/);
   assert.match(source, /request\.status !== "REQUESTED"/);
 });
+
+void test("MANSA Pro validates quantities and confirms return receipts", async () => {
+  const source = await readFile(screenUrl, "utf8");
+  assert.match(source, /receiveMerchantOrderReturn/);
+  assert.match(source, /\^\[1-9\]\[0-9\]\*\$/);
+  assert.match(source, /BigInt\(value\) > remaining/);
+  assert.match(source, /Saisissez au moins une quantité reçue/);
+  assert.match(source, /Confirmer la réception \?/);
+  assert.match(source, /stock de quarantaine/);
+});
