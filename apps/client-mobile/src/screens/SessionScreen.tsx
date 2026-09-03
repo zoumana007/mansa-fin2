@@ -10,10 +10,12 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 export function SessionScreen({
   connectionState,
   onOpenKyc,
+  onOpenProfile,
   onLogout,
   session,
 }: ClientRuntime & {
   onOpenKyc: (status: ClientProfileOverview["kyc"]) => void;
+  onOpenProfile: (profile: ClientProfileOverview["profile"]) => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -100,6 +102,17 @@ export function SessionScreen({
             onPress={() => void load()}
           >
             Actualiser
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Ouvre le formulaire du profil public Mansa"
+            onPress={() => {
+              onOpenProfile(overview?.profile ?? null);
+            }}
+            variant="secondary"
+          >
+            {overview?.profile === null || overview?.profile === undefined
+              ? "Créer mon profil"
+              : "Modifier mon profil"}
           </ActionButton>
           <ActionButton
             accessibilityHint="Ouvre le suivi de vérification d’identité"

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
-import { getClientProfileOverview, kycStatusLabel } from "../src/api/profile";
+import { getClientProfileOverview, kycStatusLabel, saveClientProfile } from "../src/api/profile";
 
 void test("profile and KYC status use authenticated self-service endpoints", async () => {
   const session: ClientSession = {
@@ -25,6 +25,46 @@ void test("profile and KYC status use authenticated self-service endpoints", asy
     "https://api.mansa.test/v1/profiles/me",
     "https://api.mansa.test/v1/kyc/me",
   ]);
+});
+
+void test("profile creation normalizes the public username and uses the self-service endpoint", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
+  let body: unknown;
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    assert.equal(url, "https://api.mansa.test/v1/profiles/me");
+    assert.ok(init !== undefined);
+    assert.equal(init.method, "PUT");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    if (typeof init.body !== "string") assert.fail("Profile body must be JSON");
+    body = JSON.parse(init.body) as unknown;
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          id: "profile-id",
+          mansaIdentifier: "mansa_public",
+          username: "zou_mansa",
+          firstName: "Zou",
+          lastName: "Camara",
+          version: 1,
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      ),
+    );
+  }) as typeof fetch;
+
+  const profile = await saveClientProfile(
+    session,
+    { username: " Zou_Mansa ", firstName: " Zou ", lastName: " Camara " },
+    fetcher,
+  );
+  assert.equal(profile.username, "zou_mansa");
+  assert.deepEqual(body, { username: "zou_mansa", firstName: "Zou", lastName: "Camara" });
 });
 
 void test("KYC statuses have explicit user-facing labels without changing unknown values", () => {

@@ -42,6 +42,31 @@ async function get<T>(session: ClientSession, path: string, fetcher: Fetcher): P
   return payload as T;
 }
 
+async function put<T>(
+  session: ClientSession,
+  path: string,
+  body: Record<string, string>,
+  fetcher: Fetcher,
+): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    method: "PUT",
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Le profil Mansa ne peut pas être enregistré.";
+    throw new Error(message);
+  }
+  return payload as T;
+}
+
 export async function getClientProfileOverview(
   session: ClientSession,
   fetcher: Fetcher = fetch,
@@ -51,6 +76,23 @@ export async function getClientProfileOverview(
     get<ClientKycStatus | null>(session, "/v1/kyc/me", fetcher),
   ]);
   return { profile, kyc };
+}
+
+export async function saveClientProfile(
+  session: ClientSession,
+  input: { username: string; firstName: string; lastName: string },
+  fetcher: Fetcher = fetch,
+): Promise<ClientProfile> {
+  return put<ClientProfile>(
+    session,
+    "/v1/profiles/me",
+    {
+      username: input.username.trim().toLowerCase(),
+      firstName: input.firstName.trim(),
+      lastName: input.lastName.trim(),
+    },
+    fetcher,
+  );
 }
 
 const kycLabels: Record<string, string> = {

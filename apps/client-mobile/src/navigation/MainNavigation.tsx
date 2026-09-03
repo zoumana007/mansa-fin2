@@ -7,16 +7,19 @@ import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
 import { KycScreen } from "../screens/KycScreen";
 import type { ClientKycStatus } from "../api/profile";
+import type { ClientProfile } from "../api/profile";
+import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Paiements", "Cartes", "Hub", "Profil"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Notifications" | "KYC";
+type ViewName = Tab | "Notifications" | "KYC" | "EditProfile";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
+  const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -36,6 +39,19 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setKycStatus(status);
               setActive("KYC");
             }}
+            onOpenProfile={(profile) => {
+              setClientProfile(profile);
+              setActive("EditProfile");
+            }}
+          />
+        ) : active === "EditProfile" ? (
+          <ProfileEditorScreen
+            {...runtime}
+            initialProfile={clientProfile}
+            onBack={() => {
+              setActive("Profil");
+            }}
+            onSaved={setClientProfile}
           />
         ) : active === "KYC" ? (
           <KycScreen
