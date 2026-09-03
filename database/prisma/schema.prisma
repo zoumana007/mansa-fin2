@@ -374,6 +374,24 @@ enum MerchantOrderFulfillmentProofMethod {
   MANUAL_ATTESTATION
 }
 
+enum MerchantOrderReturnStatus {
+  REQUESTED
+  APPROVED
+  PARTIALLY_RECEIVED
+  RECEIVED
+  REJECTED
+  CANCELLED
+  CLOSED
+}
+
+enum MerchantOrderReturnMethod {
+  IN_STORE_DROP_OFF
+  MERCHANT_PICKUP
+  PARTNER_CARRIER
+  CUSTOMER_CARRIER
+  DIGITAL_RESOLUTION
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1411,6 +1429,8 @@ model MerchantProfile {
   orderCommands             MerchantOrderCommand[]
   orderLineCommands         MerchantOrderLineCommand[]
   orderFulfillmentProofs    MerchantOrderFulfillmentProof[]
+  orderReturns              MerchantOrderReturn[]
+  orderReturnLines          MerchantOrderReturnLine[]
   inventoryReservations     InventoryReservation[]
   inventoryReservationLines InventoryReservationLine[]
   inventoryExpiryRuns       InventoryReservationExpiryRun[]
@@ -1749,6 +1769,7 @@ model MerchantOrder {
   commands           MerchantOrderCommand[]
   lineCommands       MerchantOrderLineCommand[]
   fulfillmentProofs  MerchantOrderFulfillmentProof[]
+  returns            MerchantOrderReturn[]
   stockReservation   InventoryReservation?
 
   @@unique([merchantProfileId, environment, idempotencyKeyHash], map: "merchant_orders_merchant_profile_id_environment_idempotency_key")
@@ -1876,6 +1897,7 @@ model MerchantOrderLine {
   catalogVariant    CatalogItemVariant?                @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
   reservationLines  InventoryReservationLine[]
   commands          MerchantOrderLineCommand[]
+  returnLines       MerchantOrderReturnLine[]
 
   @@unique([orderId, lineKey])
   @@index([merchantProfileId, orderId])
@@ -1927,6 +1949,55 @@ model MerchantOrderFulfillmentProof {
   @@unique([merchantProfileId, idempotencyKeyHash], map: "order_fulfillment_proofs_merchant_id_idempotency_key")
   @@index([merchantProfileId, recordedAt], map: "order_fulfillment_proofs_merchant_id_recorded_idx")
   @@map("merchant_order_fulfillment_proofs")
+}
+
+model MerchantOrderReturn {
+  id                    String                    @id @default(uuid()) @db.Uuid
+  publicReference       String                    @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId     String                    @map("merchant_profile_id") @db.Uuid
+  orderId               String                    @map("order_id") @db.Uuid
+  status                MerchantOrderReturnStatus @default(REQUESTED)
+  method                MerchantOrderReturnMethod
+  reasonCode            String                    @map("reason_code") @db.VarChar(80)
+  reasonDetails         String?                   @map("reason_details") @db.VarChar(500)
+  evidenceReferenceHash String?                   @map("evidence_reference_hash") @db.Char(64)
+  refundReference       String?                   @map("refund_reference") @db.VarChar(120)
+  idempotencyKeyHash    String                    @map("idempotency_key_hash") @db.Char(64)
+  requestHash           String                    @map("request_hash") @db.Char(64)
+  orderVersion          Int                       @map("order_version")
+  version               Int                       @default(1)
+  createdByUserId       String                    @map("created_by_user_id") @db.Uuid
+  decidedByUserId       String?                   @map("decided_by_user_id") @db.Uuid
+  decisionReason        String?                   @map("decision_reason") @db.VarChar(500)
+  requestedAt           DateTime                  @default(now()) @map("requested_at") @db.Timestamptz(6)
+  decidedAt             DateTime?                 @map("decided_at") @db.Timestamptz(6)
+  completedAt           DateTime?                 @map("completed_at") @db.Timestamptz(6)
+  updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile       MerchantProfile           @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  order                 MerchantOrder             @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  lines                 MerchantOrderReturnLine[]
+
+  @@unique([merchantProfileId, idempotencyKeyHash], map: "merchant_order_returns_merchant_id_idempotency_key")
+  @@index([merchantProfileId, status, requestedAt], map: "merchant_order_returns_merchant_status_requested_idx")
+  @@index([orderId, requestedAt], map: "merchant_order_returns_order_requested_idx")
+  @@map("merchant_order_returns")
+}
+
+model MerchantOrderReturnLine {
+  id                String              @id @default(uuid()) @db.Uuid
+  returnId          String              @map("return_id") @db.Uuid
+  merchantProfileId String              @map("merchant_profile_id") @db.Uuid
+  orderLineId       String              @map("order_line_id") @db.Uuid
+  requestedQuantity BigInt              @map("requested_quantity") @db.BigInt
+  receivedQuantity  BigInt              @default(0) @map("received_quantity") @db.BigInt
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  returnRequest     MerchantOrderReturn @relation(fields: [returnId], references: [id], onDelete: Restrict)
+  merchantProfile   MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  orderLine         MerchantOrderLine   @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+
+  @@unique([returnId, orderLineId])
+  @@index([merchantProfileId, orderLineId], map: "merchant_order_return_lines_merchant_order_line_idx")
+  @@map("merchant_order_return_lines")
 }
 
 model CatalogCategory {

@@ -8,6 +8,8 @@ import { MerchantInventoryService } from "./merchant-inventory.service.js";
 import { MerchantInventoryTransferController } from "./merchant-inventory-transfer.controller.js";
 import { MerchantInventoryTransferService } from "./merchant-inventory-transfer.service.js";
 import { MerchantOrderController } from "./merchant-order.controller.js";
+import { MerchantOrderReturnController } from "./merchant-order-return.controller.js";
+import { MerchantOrderReturnService } from "./merchant-order-return.service.js";
 import { MerchantOrderService } from "./merchant-order.service.js";
 import { MerchantOrderStockService } from "./merchant-order-stock.service.js";
 import { MerchantService } from "./merchant.service.js";
@@ -19,6 +21,7 @@ import { MerchantService } from "./merchant.service.js";
     MerchantInventoryController,
     MerchantInventoryTransferController,
     MerchantOrderController,
+    MerchantOrderReturnController,
   ],
   providers: [
     MerchantService,
@@ -27,6 +30,7 @@ import { MerchantService } from "./merchant.service.js";
     MerchantInventoryTransferService,
     MerchantOrderService,
     MerchantOrderStockService,
+    MerchantOrderReturnService,
     PrismaService,
   ],
   exports: [MerchantService],
