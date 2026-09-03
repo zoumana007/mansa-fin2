@@ -4,6 +4,7 @@ import type { AuthenticatedRequest } from "../security/authenticated-request.js"
 import type {
   CreateMerchantOrderReturnDto,
   DecideMerchantOrderReturnDto,
+  ReceiveMerchantOrderReturnDto,
 } from "./dto/order-return.dto.js";
 import { MerchantOrderReturnService } from "./merchant-order-return.service.js";
 import { MERCHANT_PERMISSIONS } from "./permissions.js";
@@ -37,5 +38,16 @@ export class MerchantOrderReturnController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.returns.decide(id, input, key, request.authentication.userId);
+  }
+
+  @Post(":id/receipts")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderManage)
+  receive(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: ReceiveMerchantOrderReturnDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.returns.receive(id, input, key, request.authentication.userId);
   }
 }

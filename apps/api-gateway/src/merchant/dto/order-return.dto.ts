@@ -72,3 +72,20 @@ export class DecideMerchantOrderReturnDto {
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
   @ApiProperty() @IsString() @Length(2, 500) reason!: string;
 }
+
+export class ReceiveMerchantOrderReturnLineDto {
+  @ApiProperty() @IsUUID() returnLineId!: string;
+  @ApiProperty({ pattern: "^[1-9][0-9]*$" }) @Matches(/^[1-9][0-9]*$/) quantity!: string;
+}
+
+export class ReceiveMerchantOrderReturnDto {
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty() @IsString() @Length(4, 200) proofReference!: string;
+  @ApiProperty({ type: [ReceiveMerchantOrderReturnLineDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => ReceiveMerchantOrderReturnLineDto)
+  lines!: ReceiveMerchantOrderReturnLineDto[];
+}

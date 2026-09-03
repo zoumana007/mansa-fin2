@@ -1389,27 +1389,27 @@ model PaymentAudit {
 }
 
 model MerchantProfile {
-  id                        String                          @id @default(uuid()) @db.Uuid
-  publicReference           String                          @unique @map("public_reference") @db.VarChar(50)
-  ownerUserId               String                          @unique @map("owner_user_id") @db.Uuid
-  settlementWalletId        String                          @unique @map("settlement_wallet_id") @db.Uuid
-  status                    MerchantStatus                  @default(PENDING_APPROVAL)
-  kybStatus                 MerchantKybStatus               @default(NOT_STARTED) @map("kyb_status")
-  tradeName                 String                          @map("trade_name") @db.VarChar(200)
-  legalName                 String                          @map("legal_name") @db.VarChar(250)
-  categoryCode              String                          @map("category_code") @db.VarChar(50)
-  countryCode               String                          @map("country_code") @db.Char(2)
-  currencyCode              String                          @map("currency_code") @db.Char(3)
-  environment               String                          @db.VarChar(30)
-  statusReason              String?                         @map("status_reason") @db.VarChar(500)
-  version                   Int                             @default(1)
-  activatedAt               DateTime?                       @map("activated_at") @db.Timestamptz(6)
-  suspendedAt               DateTime?                       @map("suspended_at") @db.Timestamptz(6)
-  closedAt                  DateTime?                       @map("closed_at") @db.Timestamptz(6)
-  createdAt                 DateTime                        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                 DateTime                        @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner                     User                            @relation("MerchantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  settlementWallet          Wallet                          @relation(fields: [settlementWalletId], references: [id], onDelete: Restrict)
+  id                        String                           @id @default(uuid()) @db.Uuid
+  publicReference           String                           @unique @map("public_reference") @db.VarChar(50)
+  ownerUserId               String                           @unique @map("owner_user_id") @db.Uuid
+  settlementWalletId        String                           @unique @map("settlement_wallet_id") @db.Uuid
+  status                    MerchantStatus                   @default(PENDING_APPROVAL)
+  kybStatus                 MerchantKybStatus                @default(NOT_STARTED) @map("kyb_status")
+  tradeName                 String                           @map("trade_name") @db.VarChar(200)
+  legalName                 String                           @map("legal_name") @db.VarChar(250)
+  categoryCode              String                           @map("category_code") @db.VarChar(50)
+  countryCode               String                           @map("country_code") @db.Char(2)
+  currencyCode              String                           @map("currency_code") @db.Char(3)
+  environment               String                           @db.VarChar(30)
+  statusReason              String?                          @map("status_reason") @db.VarChar(500)
+  version                   Int                              @default(1)
+  activatedAt               DateTime?                        @map("activated_at") @db.Timestamptz(6)
+  suspendedAt               DateTime?                        @map("suspended_at") @db.Timestamptz(6)
+  closedAt                  DateTime?                        @map("closed_at") @db.Timestamptz(6)
+  createdAt                 DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner                     User                             @relation("MerchantOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  settlementWallet          Wallet                           @relation(fields: [settlementWalletId], references: [id], onDelete: Restrict)
   auditEntries              MerchantAudit[]
   qrCodes                   MerchantQrCode[]
   paymentReceipts           PaymentReceipt[]
@@ -1432,6 +1432,8 @@ model MerchantProfile {
   orderReturns              MerchantOrderReturn[]
   orderReturnLines          MerchantOrderReturnLine[]
   orderReturnCommands       MerchantOrderReturnCommand[]
+  orderReturnReceipts       MerchantOrderReturnReceipt[]
+  orderReturnReceiptLines   MerchantOrderReturnReceiptLine[]
   inventoryReservations     InventoryReservation[]
   inventoryReservationLines InventoryReservationLine[]
   inventoryExpiryRuns       InventoryReservationExpiryRun[]
@@ -1588,29 +1590,30 @@ model InventoryBalance {
 }
 
 model InventoryMovement {
-  id                 String                @id @default(uuid()) @db.Uuid
-  publicReference    String                @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId  String                @map("merchant_profile_id") @db.Uuid
-  idempotencyKeyHash String                @map("idempotency_key_hash") @db.Char(64)
-  requestHash        String                @map("request_hash") @db.Char(64)
-  inventoryBalanceId String                @map("inventory_balance_id") @db.Uuid
-  locationId         String                @map("location_id") @db.Uuid
-  catalogItemId      String                @map("catalog_item_id") @db.Uuid
-  catalogVariantId   String?               @map("catalog_variant_id") @db.Uuid
+  id                 String                           @id @default(uuid()) @db.Uuid
+  publicReference    String                           @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String                           @map("merchant_profile_id") @db.Uuid
+  idempotencyKeyHash String                           @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String                           @map("request_hash") @db.Char(64)
+  inventoryBalanceId String                           @map("inventory_balance_id") @db.Uuid
+  locationId         String                           @map("location_id") @db.Uuid
+  catalogItemId      String                           @map("catalog_item_id") @db.Uuid
+  catalogVariantId   String?                          @map("catalog_variant_id") @db.Uuid
   type               InventoryMovementType
   bucket             InventoryBucket
-  quantityDelta      BigInt                @map("quantity_delta") @db.BigInt
-  quantityAfter      BigInt                @map("quantity_after") @db.BigInt
-  reason             String?               @db.VarChar(500)
-  lotReference       String?               @map("lot_reference") @db.VarChar(120)
-  expiresAt          DateTime?             @map("expires_at") @db.Timestamptz(6)
-  actorUserId        String                @map("actor_user_id") @db.Uuid
-  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  merchantProfile    MerchantProfile       @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  balance            InventoryBalance      @relation(fields: [inventoryBalanceId], references: [id], onDelete: Restrict)
-  location           InventoryLocation     @relation(fields: [locationId], references: [id], onDelete: Restrict)
-  catalogItem        CatalogItem           @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
-  catalogVariant     CatalogItemVariant?   @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
+  quantityDelta      BigInt                           @map("quantity_delta") @db.BigInt
+  quantityAfter      BigInt                           @map("quantity_after") @db.BigInt
+  reason             String?                          @db.VarChar(500)
+  lotReference       String?                          @map("lot_reference") @db.VarChar(120)
+  expiresAt          DateTime?                        @map("expires_at") @db.Timestamptz(6)
+  actorUserId        String                           @map("actor_user_id") @db.Uuid
+  createdAt          DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile                  @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  balance            InventoryBalance                 @relation(fields: [inventoryBalanceId], references: [id], onDelete: Restrict)
+  returnReceiptLines MerchantOrderReturnReceiptLine[]
+  location           InventoryLocation                @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  catalogItem        CatalogItem                      @relation(fields: [catalogItemId], references: [id], onDelete: Restrict)
+  catalogVariant     CatalogItemVariant?              @relation(fields: [catalogVariantId], references: [id], onDelete: Restrict)
 
   @@unique([merchantProfileId, idempotencyKeyHash])
   @@index([merchantProfileId, createdAt, id])
@@ -1978,6 +1981,7 @@ model MerchantOrderReturn {
   order                 MerchantOrder                @relation(fields: [orderId], references: [id], onDelete: Restrict)
   lines                 MerchantOrderReturnLine[]
   commands              MerchantOrderReturnCommand[]
+  receipts              MerchantOrderReturnReceipt[]
 
   @@unique([merchantProfileId, idempotencyKeyHash], map: "merchant_order_returns_merchant_id_idempotency_key")
   @@index([merchantProfileId, status, requestedAt], map: "merchant_order_returns_merchant_status_requested_idx")
@@ -1986,16 +1990,17 @@ model MerchantOrderReturn {
 }
 
 model MerchantOrderReturnLine {
-  id                String              @id @default(uuid()) @db.Uuid
-  returnId          String              @map("return_id") @db.Uuid
-  merchantProfileId String              @map("merchant_profile_id") @db.Uuid
-  orderLineId       String              @map("order_line_id") @db.Uuid
-  requestedQuantity BigInt              @map("requested_quantity") @db.BigInt
-  receivedQuantity  BigInt              @default(0) @map("received_quantity") @db.BigInt
-  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  returnRequest     MerchantOrderReturn @relation(fields: [returnId], references: [id], onDelete: Restrict)
-  merchantProfile   MerchantProfile     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  orderLine         MerchantOrderLine   @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  id                String                           @id @default(uuid()) @db.Uuid
+  returnId          String                           @map("return_id") @db.Uuid
+  merchantProfileId String                           @map("merchant_profile_id") @db.Uuid
+  orderLineId       String                           @map("order_line_id") @db.Uuid
+  requestedQuantity BigInt                           @map("requested_quantity") @db.BigInt
+  receivedQuantity  BigInt                           @default(0) @map("received_quantity") @db.BigInt
+  createdAt         DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  returnRequest     MerchantOrderReturn              @relation(fields: [returnId], references: [id], onDelete: Restrict)
+  merchantProfile   MerchantProfile                  @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  orderLine         MerchantOrderLine                @relation(fields: [orderLineId], references: [id], onDelete: Restrict)
+  receiptLines      MerchantOrderReturnReceiptLine[]
 
   @@unique([returnId, orderLineId])
   @@index([merchantProfileId, orderLineId], map: "merchant_order_return_lines_merchant_order_line_idx")
@@ -2021,6 +2026,45 @@ model MerchantOrderReturnCommand {
   @@unique([returnId, idempotencyKeyHash], map: "merchant_order_return_commands_return_id_idempotency_key_ha_key")
   @@index([merchantProfileId, createdAt], map: "merchant_order_return_commands_merchant_created_idx")
   @@map("merchant_order_return_commands")
+}
+
+model MerchantOrderReturnReceipt {
+  id                 String                           @id @default(uuid()) @db.Uuid
+  publicReference    String                           @unique @map("public_reference") @db.VarChar(50)
+  returnId           String                           @map("return_id") @db.Uuid
+  merchantProfileId  String                           @map("merchant_profile_id") @db.Uuid
+  idempotencyKeyHash String                           @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String                           @map("request_hash") @db.Char(64)
+  proofReferenceHash String                           @map("proof_reference_hash") @db.Char(64)
+  resultingStatus    MerchantOrderReturnStatus        @map("resulting_status")
+  returnVersion      Int                              @map("return_version")
+  receivedByUserId   String                           @map("received_by_user_id") @db.Uuid
+  receivedAt         DateTime                         @default(now()) @map("received_at") @db.Timestamptz(6)
+  returnRequest      MerchantOrderReturn              @relation(fields: [returnId], references: [id], onDelete: Restrict)
+  merchantProfile    MerchantProfile                  @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  lines              MerchantOrderReturnReceiptLine[]
+
+  @@unique([merchantProfileId, idempotencyKeyHash], map: "merchant_order_return_receipts_merchant_idempotency_key")
+  @@index([returnId, receivedAt], map: "merchant_order_return_receipts_return_received_idx")
+  @@map("merchant_order_return_receipts")
+}
+
+model MerchantOrderReturnReceiptLine {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  receiptId           String                     @map("receipt_id") @db.Uuid
+  merchantProfileId   String                     @map("merchant_profile_id") @db.Uuid
+  returnLineId        String                     @map("return_line_id") @db.Uuid
+  inventoryMovementId String?                    @map("inventory_movement_id") @db.Uuid
+  quantity            BigInt                     @db.BigInt
+  createdAt           DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  receipt             MerchantOrderReturnReceipt @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  merchantProfile     MerchantProfile            @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  returnLine          MerchantOrderReturnLine    @relation(fields: [returnLineId], references: [id], onDelete: Restrict)
+  inventoryMovement   InventoryMovement?         @relation(fields: [inventoryMovementId], references: [id], onDelete: Restrict)
+
+  @@unique([receiptId, returnLineId], map: "merchant_order_return_receipt_lines_receipt_id_return_line__key")
+  @@index([merchantProfileId, returnLineId], map: "merchant_order_return_receipt_lines_merchant_return_line_idx")
+  @@map("merchant_order_return_receipt_lines")
 }
 
 model CatalogCategory {
