@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { BadRequestException, ConflictException } from "@nestjs/common";
+import type { PrismaService } from "../src/database/prisma.service.js";
+import { SupportService } from "../src/support/support.service.js";
+
+function fixture(count: number) {
+  const calls: { operation: string; input: unknown }[] = [];
+  const database = {
+    supportTicket: {
+      updateMany(input: unknown) {
+        calls.push({ operation: "update", input });
+        return Promise.resolve({ count });
+      },
+    },
+    supportMessage: {
+      create(input: unknown) {
+        calls.push({ operation: "message", input });
+        return Promise.resolve({ id: "message-id" });
+      },
+    },
+    supportAudit: {
+      create(input: unknown) {
+        calls.push({ operation: "audit", input });
+        return Promise.resolve({ id: "audit-id" });
+      },
+    },
+  };
+  const prisma = {
+    $transaction<T>(callback: (transaction: typeof database) => Promise<T>) {
+      calls.push({ operation: "transaction", input: null });
+      return callback(database);
+    },
+  };
+  return { calls, service: new SupportService(prisma as unknown as PrismaService) };
+}
+
+void test("support refuses unmatched optimistic updates before message or audit creation", async () => {
+  const { calls, service } = fixture(0);
+  await assert.rejects(
+    service.addSelfMessage("ticket-id", { body: "Bonjour", expectedVersion: 7 }, "user-id"),
+    ConflictException,
+  );
+  assert.deepEqual(
+    calls.map((call) => call.operation),
+    ["transaction", "update"],
+  );
+  assert.deepEqual(calls[1]?.input, {
+    where: {
+      id: "ticket-id",
+      requesterUserId: "user-id",
+      version: 7,
+      status: { not: "CLOSED" },
+    },
+    data: { version: { increment: 1 } },
+  });
+});
+
+void test("support creates a normalized reply and versioned audit inside the transaction", async () => {
+  const { calls, service } = fixture(1);
+  assert.deepEqual(
+    await service.addSelfMessage(
+      "ticket-id",
+      { body: "  Bonjour  ", expectedVersion: 7 },
+      "user-id",
+    ),
+    { id: "message-id" },
+  );
+  assert.deepEqual(
+    calls.map((call) => call.operation),
+    ["transaction", "update", "message", "audit"],
+  );
+  assert.deepEqual(calls[2]?.input, {
+    data: { ticketId: "ticket-id", authorUserId: "user-id", body: "Bonjour" },
+  });
+  assert.deepEqual(calls[3]?.input, {
+    data: {
+      ticketId: "ticket-id",
+      actorUserId: "user-id",
+      action: "support.message.create",
+      details: { previousVersion: 7, version: 8 },
+    },
+  });
+});
+
+void test("support rejects blank replies before starting a database transaction", async () => {
+  const { calls, service } = fixture(1);
+  await assert.rejects(
+    service.addSelfMessage("ticket-id", { body: " \n\t ", expectedVersion: 7 }, "user-id"),
+    BadRequestException,
+  );
+  assert.deepEqual(calls, []);
+});
