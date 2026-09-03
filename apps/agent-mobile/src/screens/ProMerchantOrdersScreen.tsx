@@ -37,6 +37,10 @@ const statusLabels: Record<MerchantOrderStatus, string> = {
   CANCELLED: "Annulée",
   REJECTED: "Refusée",
   EXPIRED: "Expirée",
+  RETURN_REQUESTED: "Retour demandé",
+  PARTIALLY_RETURNED: "Retour partiel",
+  RETURNED: "Retournée",
+  CLOSED: "Clôturée",
 };
 
 const actionLabels: Partial<Record<MerchantOrderStatus, string>> = {

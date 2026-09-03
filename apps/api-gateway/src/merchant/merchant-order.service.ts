@@ -25,6 +25,10 @@ const ORDER_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
   FULFILLED: ["COMPLETED"],
   IN_DELIVERY: ["DELIVERED"],
   DELIVERED: ["COMPLETED"],
+  COMPLETED: ["RETURN_REQUESTED", "CLOSED"],
+  RETURN_REQUESTED: ["PARTIALLY_RETURNED", "RETURNED"],
+  PARTIALLY_RETURNED: ["RETURNED", "CLOSED"],
+  RETURNED: ["CLOSED"],
 };
 
 const LINE_PREPARATION_TRANSITIONS: Readonly<Record<string, readonly string[]>> = {
@@ -693,6 +697,9 @@ export class MerchantOrderService {
       FULFILLED: "PICKED_UP",
       IN_DELIVERY: "IN_TRANSIT",
       DELIVERED: "DELIVERED",
+      RETURN_REQUESTED: "RETURNING",
+      PARTIALLY_RETURNED: "RETURNING",
+      RETURNED: "RETURNED",
     };
     return statuses[targetStatus] ?? currentStatus;
   }

@@ -13,7 +13,11 @@ export type MerchantOrderStatus =
   | "COMPLETED"
   | "CANCELLED"
   | "REJECTED"
-  | "EXPIRED";
+  | "EXPIRED"
+  | "RETURN_REQUESTED"
+  | "PARTIALLY_RETURNED"
+  | "RETURNED"
+  | "CLOSED";
 
 export interface MerchantOrderLine {
   id: string;

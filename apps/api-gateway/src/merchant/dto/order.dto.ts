@@ -123,6 +123,10 @@ export class TransitionMerchantOrderDto {
       "CANCELLED",
       "REJECTED",
       "EXPIRED",
+      "RETURN_REQUESTED",
+      "PARTIALLY_RETURNED",
+      "RETURNED",
+      "CLOSED",
     ],
   })
   @IsIn([
@@ -138,6 +142,10 @@ export class TransitionMerchantOrderDto {
     "CANCELLED",
     "REJECTED",
     "EXPIRED",
+    "RETURN_REQUESTED",
+    "PARTIALLY_RETURNED",
+    "RETURNED",
+    "CLOSED",
   ])
   targetStatus!:
     | "PENDING_CONFIRMATION"
@@ -151,7 +159,11 @@ export class TransitionMerchantOrderDto {
     | "COMPLETED"
     | "CANCELLED"
     | "REJECTED"
-    | "EXPIRED";
+    | "EXPIRED"
+    | "RETURN_REQUESTED"
+    | "PARTIALLY_RETURNED"
+    | "RETURNED"
+    | "CLOSED";
 
   @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
   @ApiProperty() @IsString() @Length(2, 500) reason!: string;
