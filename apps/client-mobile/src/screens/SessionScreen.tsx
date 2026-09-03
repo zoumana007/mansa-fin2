@@ -9,9 +9,13 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function SessionScreen({
   connectionState,
+  onOpenKyc,
   onLogout,
   session,
-}: ClientRuntime & { onLogout: () => Promise<void> }) {
+}: ClientRuntime & {
+  onOpenKyc: (status: ClientProfileOverview["kyc"]) => void;
+  onLogout: () => Promise<void>;
+}) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -96,6 +100,15 @@ export function SessionScreen({
             onPress={() => void load()}
           >
             Actualiser
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Ouvre le suivi de vérification d’identité"
+            onPress={() => {
+              onOpenKyc(overview?.kyc ?? null);
+            }}
+            variant="secondary"
+          >
+            Gérer ma vérification
           </ActionButton>
         </>
       )}

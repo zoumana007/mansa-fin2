@@ -5,15 +5,18 @@ import { PlaceholderScreen } from "../screens/PlaceholderScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
+import { KycScreen } from "../screens/KycScreen";
+import type { ClientKycStatus } from "../api/profile";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Paiements", "Cartes", "Hub", "Profil"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Notifications";
+type ViewName = Tab | "Notifications" | "KYC";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
+  const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -27,7 +30,22 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         ) : active === "Paiements" ? (
           <PaymentsScreen {...runtime} />
         ) : active === "Profil" ? (
-          <SessionScreen {...runtime} />
+          <SessionScreen
+            {...runtime}
+            onOpenKyc={(status) => {
+              setKycStatus(status);
+              setActive("KYC");
+            }}
+          />
+        ) : active === "KYC" ? (
+          <KycScreen
+            {...runtime}
+            initialStatus={kycStatus}
+            onBack={() => {
+              setActive("Profil");
+            }}
+            onStatusChanged={setKycStatus}
+          />
         ) : active === "Notifications" ? (
           <NotificationsScreen
             {...runtime}

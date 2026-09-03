@@ -14,6 +14,7 @@ export interface ClientKycStatus {
   level: string;
   requestedLevel: string;
   status: string;
+  decisionReason: string | null;
   submittedAt: string | null;
   reviewedAt: string | null;
   expiresAt: string | null;
