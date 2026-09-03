@@ -48,6 +48,7 @@ void test("support API uses authenticated self-service routes and server-derived
       subject: "Paiement bloqué",
       description: "Le paiement reste en attente.",
       priority: "NORMAL",
+      correlationId: "MANSA-123",
     },
     fetcher,
   );
@@ -70,6 +71,7 @@ void test("support API uses authenticated self-service routes and server-derived
         subject: "Paiement bloqué",
         description: "Le paiement reste en attente.",
         priority: "NORMAL",
+        correlationId: "MANSA-123",
       },
     },
     { method: "GET", url: "https://api.mansa.test/v1/support/tickets/me/ticket%2Fid" },

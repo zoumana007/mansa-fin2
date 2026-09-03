@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientPayment } from "../src/api/payments";
+import { buildTransactionSupportDraft } from "../src/utils/transaction-support";
 import {
   buildTransactionDetail,
   canOfferMerchantBlocking,
@@ -24,6 +25,34 @@ function payment(overrides: Partial<ClientPayment> = {}): ClientPayment {
     ...overrides,
   };
 }
+
+void test("transaction support preserves the reference and reason without financial data", () => {
+  const detail = buildTransactionDetail(payment());
+  for (const reason of getHelpReasons(detail.kind)) {
+    const draft = buildTransactionSupportDraft(detail, reason);
+    assert.equal(draft.correlationId, detail.reference);
+    assert.equal(draft.categoryCode, reason.code.toLowerCase());
+    assert.match(draft.categoryCode, /^[a-z0-9_.-]{2,100}$/);
+    assert.ok(draft.description.includes(reason.code));
+    assert.ok(draft.description.includes(detail.reference));
+    assert.equal("amount" in draft, false);
+    assert.equal("resolutionAction" in draft, false);
+    assert.equal("payerMasked" in draft, false);
+  }
+});
+
+void test("transaction support bounds editable text to the ticket API limits", () => {
+  const detail = buildTransactionDetail(payment());
+  const reason = getHelpReasons(detail.kind)[0];
+  assert.ok(reason !== undefined);
+  const draft = buildTransactionSupportDraft(detail, {
+    ...reason,
+    label: "a".repeat(300),
+    description: "b".repeat(3000),
+  });
+  assert.equal(draft.subject.length, 150);
+  assert.equal(draft.description.length, 2000);
+});
 
 void test("infers MANSA transaction variants without requiring new payment mutations", () => {
   assert.equal(inferTransactionKind(payment()), "QR");

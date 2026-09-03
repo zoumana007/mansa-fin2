@@ -11,6 +11,7 @@ import type { SupportTicket, SupportTicketDetail } from "../api/support";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import type { TransactionSupportDraft } from "../utils/transaction-support";
 
 const categoryPattern = /^[a-z0-9_.-]{2,100}$/;
 
@@ -18,12 +19,19 @@ export function SupportScreen({
   connectionState,
   onBack,
   session,
-}: ClientRuntime & { onBack: () => void }) {
+  initialDraft,
+  backLabel = "Retour au profil",
+}: ClientRuntime & {
+  onBack: () => void;
+  initialDraft?: TransactionSupportDraft;
+  backLabel?: string;
+}) {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicketDetail | null>(null);
-  const [categoryCode, setCategoryCode] = useState("assistance");
-  const [subject, setSubject] = useState("");
-  const [description, setDescription] = useState("");
+  const [categoryCode, setCategoryCode] = useState(initialDraft?.categoryCode ?? "assistance");
+  const [subject, setSubject] = useState(initialDraft?.subject ?? "");
+  const [description, setDescription] = useState(initialDraft?.description ?? "");
+  const [correlationId, setCorrelationId] = useState(initialDraft?.correlationId);
   const [reply, setReply] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -77,9 +85,12 @@ export function SupportScreen({
         subject: subject.trim(),
         description: description.trim(),
         priority: "NORMAL",
+        ...(correlationId === undefined ? {} : { correlationId }),
       });
       setSubject("");
       setDescription("");
+      setCorrelationId(undefined);
+      setCategoryCode("assistance");
       setTickets((current) => [ticket, ...current]);
       await openTicket(ticket.id);
     } catch (caught) {
@@ -123,6 +134,11 @@ export function SupportScreen({
       ) : selected === null ? (
         <>
           <Text style={styles.heading}>Nouvelle demande</Text>
+          {correlationId === undefined ? null : (
+            <Text selectable style={styles.reference}>
+              Paiement concerné : {correlationId}
+            </Text>
+          )}
           <TextInput
             accessibilityLabel="Catégorie du ticket"
             autoCapitalize="none"
@@ -235,8 +251,8 @@ export function SupportScreen({
         </>
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
-      <ActionButton accessibilityHint="Revient au profil" onPress={onBack} variant="secondary">
-        Retour au profil
+      <ActionButton accessibilityHint={backLabel} onPress={onBack} variant="secondary">
+        {backLabel}
       </ActionButton>
     </ScrollView>
   );

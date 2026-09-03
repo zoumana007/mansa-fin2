@@ -6,6 +6,9 @@ import type { ClientPayment, ClientPaymentReceipt, PaymentsOverview } from "../a
 import { formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { SupportScreen } from "./SupportScreen";
+import { buildTransactionSupportDraft } from "../utils/transaction-support";
+import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import {
   buildTransactionDetail,
@@ -24,6 +27,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
   const [selected, setSelected] = useState<SelectedTransaction | null>(null);
   const [helpReason, setHelpReason] = useState<TransactionHelpReason | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +61,21 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
         .includes(normalized),
     );
   }, [overview, query]);
+
+  if (supportDraft !== null) {
+    return (
+      <SupportScreen
+        connectionState={connectionState}
+        session={session}
+        initialDraft={supportDraft}
+        backLabel="Retour à la transaction"
+        onBack={() => {
+          setSupportDraft(null);
+          setHelpOpen(false);
+        }}
+      />
+    );
+  }
 
   if (session === null)
     return <ContentState message="Connectez-vous pour consulter vos paiements." state="empty" />;
@@ -157,11 +176,19 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               <View style={styles.notice}>
                 <Text style={styles.noticeTitle}>Escalade sécurisée</Text>
                 <Text style={styles.body}>
-                  Le dossier conserve la référence de transaction et le motif structuré. L’envoi au
-                  support, l’ajout de pièces et toute action de blocage doivent passer par une API
-                  autorisée côté serveur. Aucune mutation sensible n’est simulée depuis le mobile.
+                  Vous pouvez préparer une demande avec cette référence et ce motif. Elle sera
+                  envoyée uniquement après votre confirmation. Les pièces jointes, remboursements et
+                  blocages ne sont pas disponibles dans ce formulaire.
                 </Text>
               </View>
+              <ActionButton
+                accessibilityHint="Préremplit une demande de support sans l’envoyer"
+                onPress={() => {
+                  setSupportDraft(buildTransactionSupportDraft(detail, helpReason));
+                }}
+              >
+                Contacter le support pour ce paiement
+              </ActionButton>
               {helpReason.canBlockMerchant ? (
                 <Text style={styles.warning}>
                   Le blocage commerçant ne sera proposé qu’après confirmation de sa disponibilité et
