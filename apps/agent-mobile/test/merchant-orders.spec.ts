@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentSession } from "../src/api/agent-session";
 import {
+  createMerchantOrderFulfillmentProof,
   listMerchantOrders,
   nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
+  requiredMerchantOrderProof,
   reserveMerchantOrderStock,
   transitionMerchantOrderLine,
   transitionMerchantOrder,
@@ -23,6 +25,37 @@ void test("MANSA Pro lists only the authenticated merchant orders", async () => 
   assert.deepEqual(orders, []);
   assert.equal(url, "https://api.mansa.test/v1/merchant/orders");
   assert.equal(new Headers(headers).get("authorization"), "Bearer token");
+});
+
+void test("MANSA Pro records fulfillment evidence without client-owned status", async () => {
+  let body = "";
+  let headers: HeadersInit | undefined;
+  await createMerchantOrderFulfillmentProof(
+    session,
+    { id: "11111111-1111-4111-8111-111111111111", version: 7 },
+    { kind: "DELIVERY_COMPLETION", method: "OTP", evidenceReference: "482931" },
+    "order-proof-22222222-2222-4222-8222-222222222222",
+    (_input, init) => {
+      headers = init?.headers;
+      if (typeof init?.body === "string") body = init.body;
+      return Promise.resolve(
+        Response.json({ publicReference: "ofp_1", kind: "DELIVERY_COMPLETION" }),
+      );
+    },
+  );
+  assert.equal(
+    new Headers(headers).get("idempotency-key"),
+    "order-proof-22222222-2222-4222-8222-222222222222",
+  );
+  assert.match(body, /"expectedOrderVersion":7/);
+  assert.match(body, /"evidenceReference":"482931"/);
+  assert.doesNotMatch(body, /merchantProfileId|status":"DELIVERED|paymentStatus/);
+  assert.equal(requiredMerchantOrderProof("READY", "CLICK_AND_COLLECT"), "PICKUP_HANDOFF");
+  assert.equal(
+    requiredMerchantOrderProof("IN_DELIVERY", "MERCHANT_DELIVERY"),
+    "DELIVERY_COMPLETION",
+  );
+  assert.equal(requiredMerchantOrderProof("READY", "MERCHANT_DELIVERY"), null);
 });
 
 void test("MANSA Pro sends versioned idempotent order transitions without financial fields", async () => {

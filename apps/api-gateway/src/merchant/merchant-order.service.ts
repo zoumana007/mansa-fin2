@@ -8,6 +8,7 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type { MerchantOrderFulfillmentStatus } from "../generated/prisma/enums.js";
 import type {
+  CreateOrderFulfillmentProofDto,
   CreateMerchantOrderDto,
   TransitionMerchantOrderDto,
   TransitionMerchantOrderLineDto,
@@ -47,6 +48,10 @@ export class MerchantOrderService {
         stockReservation: {
           select: { publicReference: true, status: true, version: true, expiresAt: true },
         },
+        fulfillmentProofs: {
+          select: { publicReference: true, kind: true, method: true, recordedAt: true },
+          orderBy: { recordedAt: "asc" },
+        },
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 100,
@@ -62,6 +67,10 @@ export class MerchantOrderService {
         lines: { orderBy: { createdAt: "asc" } },
         stockReservation: {
           select: { publicReference: true, status: true, version: true, expiresAt: true },
+        },
+        fulfillmentProofs: {
+          select: { publicReference: true, kind: true, method: true, recordedAt: true },
+          orderBy: { recordedAt: "asc" },
         },
       },
     });
@@ -238,7 +247,10 @@ export class MerchantOrderService {
               organizationId: merchant.organization.id,
               environment: merchant.environment,
             },
-            include: { lines: { include: { catalogItem: { select: { type: true } } } } },
+            include: {
+              lines: { include: { catalogItem: { select: { type: true } } } },
+              fulfillmentProofs: { select: { kind: true } },
+            },
           });
           if (current === null) throw new NotFoundException("Merchant order not found");
           const allowed = ORDER_TRANSITIONS[current.status]?.includes(input.targetStatus) === true;
@@ -257,6 +269,16 @@ export class MerchantOrderService {
               throw new ConflictException("Every active order line must be ready");
           }
           this.requireFulfillmentRoute(current.status, input.targetStatus, current.fulfillmentMode);
+          if (
+            input.targetStatus === "FULFILLED" &&
+            !current.fulfillmentProofs.some(({ kind }) => kind === "PICKUP_HANDOFF")
+          )
+            throw new ConflictException("Pickup handoff proof is required");
+          if (
+            input.targetStatus === "DELIVERED" &&
+            !current.fulfillmentProofs.some(({ kind }) => kind === "DELIVERY_COMPLETION")
+          )
+            throw new ConflictException("Delivery completion proof is required");
           const releasesStock = ["CANCELLED", "REJECTED", "EXPIRED"].includes(input.targetStatus);
           const consumesStock = ["FULFILLED", "IN_DELIVERY"].includes(input.targetStatus);
           const reservation =
@@ -499,13 +521,142 @@ export class MerchantOrderService {
     }
   }
 
+  async createFulfillmentProof(
+    orderId: string,
+    input: CreateOrderFulfillmentProofDto,
+    key: string | undefined,
+    userId: string,
+  ) {
+    const merchant = await this.requireMerchant(userId);
+    this.requireIdempotencyKey(key);
+    const idempotencyKeyHash = this.hash(`${merchant.id}:${orderId}:fulfillment-proof:${key}`);
+    const requestHash = this.hash(
+      JSON.stringify({
+        kind: input.kind,
+        method: input.method,
+        evidenceReference: input.evidenceReference.trim(),
+        expectedOrderVersion: input.expectedOrderVersion,
+      }),
+    );
+    const replay = await this.prisma.merchantOrderFulfillmentProof.findFirst({
+      where: { merchantProfileId: merchant.id, idempotencyKeyHash },
+      select: {
+        publicReference: true,
+        kind: true,
+        method: true,
+        orderVersion: true,
+        recordedAt: true,
+        requestHash: true,
+      },
+    });
+    if (replay !== null) {
+      if (replay.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another payload");
+      return {
+        publicReference: replay.publicReference,
+        kind: replay.kind,
+        method: replay.method,
+        orderVersion: replay.orderVersion,
+        recordedAt: replay.recordedAt,
+      };
+    }
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const order = await database.merchantOrder.findFirst({
+            where: { id: orderId, merchantProfileId: merchant.id },
+            select: {
+              id: true,
+              publicReference: true,
+              status: true,
+              fulfillmentMode: true,
+              version: true,
+            },
+          });
+          if (order === null) throw new NotFoundException("Merchant order not found");
+          if (order.version !== input.expectedOrderVersion)
+            throw new ConflictException("Merchant order was modified");
+          const delivery = this.isDeliveryMode(order.fulfillmentMode);
+          const validState =
+            (input.kind === "PICKUP_HANDOFF" && !delivery && order.status === "READY") ||
+            (input.kind === "DELIVERY_COMPLETION" && delivery && order.status === "IN_DELIVERY");
+          if (!validState)
+            throw new ConflictException("Fulfillment proof does not match the order state");
+          const proof = await database.merchantOrderFulfillmentProof.create({
+            data: {
+              publicReference: `ofp_${randomUUID().replaceAll("-", "")}`,
+              merchantProfileId: merchant.id,
+              orderId: order.id,
+              kind: input.kind,
+              method: input.method,
+              evidenceReferenceHash: this.hash(input.evidenceReference.trim()),
+              idempotencyKeyHash,
+              requestHash,
+              orderVersion: order.version,
+              recordedByUserId: userId,
+            },
+            select: {
+              publicReference: true,
+              kind: true,
+              method: true,
+              orderVersion: true,
+              recordedAt: true,
+            },
+          });
+          await database.merchantAudit.create({
+            data: {
+              merchantProfileId: merchant.id,
+              actorUserId: userId,
+              action: "merchant.order.fulfillment.proof.create",
+              newValue: {
+                orderReference: order.publicReference,
+                proofReference: proof.publicReference,
+                kind: proof.kind,
+                method: proof.method,
+                orderVersion: proof.orderVersion,
+              },
+            },
+          });
+          return proof;
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2034"))
+        throw new ConflictException("Concurrent fulfillment proof update; retry safely");
+      if (!this.isPrismaCode(error, "P2002")) throw error;
+      const concurrent = await this.prisma.merchantOrderFulfillmentProof.findFirst({
+        where: { merchantProfileId: merchant.id, idempotencyKeyHash },
+        select: {
+          publicReference: true,
+          kind: true,
+          method: true,
+          orderVersion: true,
+          recordedAt: true,
+          requestHash: true,
+        },
+      });
+      if (concurrent?.requestHash !== requestHash) throw error;
+      return {
+        publicReference: concurrent.publicReference,
+        kind: concurrent.kind,
+        method: concurrent.method,
+        orderVersion: concurrent.orderVersion,
+        recordedAt: concurrent.recordedAt,
+      };
+    }
+  }
+
   private serialize(value: unknown): unknown {
     if (typeof value === "bigint") return value.toString();
     if (Array.isArray(value)) return value.map((entry: unknown) => this.serialize(entry));
     if (typeof value === "object" && value !== null)
       return Object.fromEntries(
         Object.entries(value)
-          .filter(([key]) => !["idempotencyKeyHash", "requestHash"].includes(key))
+          .filter(
+            ([key]) =>
+              !["idempotencyKeyHash", "requestHash", "evidenceReferenceHash"].includes(key),
+          )
           .map(([key, entry]) => [key, this.serialize(entry)]),
       );
     return value;
@@ -526,9 +677,12 @@ export class MerchantOrderService {
     mode: CreateMerchantOrderDto["fulfillmentMode"],
   ) {
     if (currentStatus !== "READY") return;
-    const delivery = ["MERCHANT_DELIVERY", "PARTNER_DELIVERY", "CUSTOMER_CARRIER"].includes(mode);
+    const delivery = this.isDeliveryMode(mode);
     if ((delivery && targetStatus !== "IN_DELIVERY") || (!delivery && targetStatus !== "FULFILLED"))
       throw new ConflictException("Fulfillment transition does not match the order mode");
+  }
+  private isDeliveryMode(mode: CreateMerchantOrderDto["fulfillmentMode"]) {
+    return ["MERCHANT_DELIVERY", "PARTNER_DELIVERY", "CUSTOMER_CARRIER"].includes(mode);
   }
   private fulfillmentStatus(
     targetStatus: string,

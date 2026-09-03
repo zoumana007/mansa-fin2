@@ -361,6 +361,19 @@ enum MerchantOrderLinePreparationStatus {
   CANCELLED
 }
 
+enum MerchantOrderFulfillmentProofKind {
+  PICKUP_HANDOFF
+  DELIVERY_COMPLETION
+}
+
+enum MerchantOrderFulfillmentProofMethod {
+  OTP
+  QR
+  CUSTOMER_CONFIRMATION
+  PROVIDER_EVENT
+  MANUAL_ATTESTATION
+}
+
 enum KycLevel {
   LEVEL_0
   LEVEL_1
@@ -1397,6 +1410,7 @@ model MerchantProfile {
   orderLines                MerchantOrderLine[]
   orderCommands             MerchantOrderCommand[]
   orderLineCommands         MerchantOrderLineCommand[]
+  orderFulfillmentProofs    MerchantOrderFulfillmentProof[]
   inventoryReservations     InventoryReservation[]
   inventoryReservationLines InventoryReservationLine[]
   inventoryExpiryRuns       InventoryReservationExpiryRun[]
@@ -1695,45 +1709,46 @@ model InventoryTransferLine {
 }
 
 model MerchantOrder {
-  id                 String                         @id @default(uuid()) @db.Uuid
-  publicReference    String                         @unique @map("public_reference") @db.VarChar(50)
-  merchantProfileId  String                         @map("merchant_profile_id") @db.Uuid
-  organizationId     String                         @map("organization_id") @db.Uuid
-  locationId         String?                        @map("location_id") @db.Uuid
-  customerId         String?                        @map("customer_id") @db.Uuid
-  idempotencyKeyHash String                         @map("idempotency_key_hash") @db.Char(64)
-  requestHash        String                         @map("request_hash") @db.Char(64)
+  id                 String                          @id @default(uuid()) @db.Uuid
+  publicReference    String                          @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId  String                          @map("merchant_profile_id") @db.Uuid
+  organizationId     String                          @map("organization_id") @db.Uuid
+  locationId         String?                         @map("location_id") @db.Uuid
+  customerId         String?                         @map("customer_id") @db.Uuid
+  idempotencyKeyHash String                          @map("idempotency_key_hash") @db.Char(64)
+  requestHash        String                          @map("request_hash") @db.Char(64)
   type               MerchantOrderType
-  status             MerchantOrderStatus            @default(DRAFT)
+  status             MerchantOrderStatus             @default(DRAFT)
   channel            MerchantOrderChannel
-  fulfillmentMode    MerchantOrderFulfillmentMode   @map("fulfillment_mode")
-  paymentStatus      MerchantOrderPaymentStatus     @default(UNPAID) @map("payment_status")
-  fulfillmentStatus  MerchantOrderFulfillmentStatus @default(PENDING) @map("fulfillment_status")
-  environment        String                         @db.VarChar(30)
-  currencyCode       String                         @map("currency_code") @db.Char(3)
-  subtotalAmount     BigInt                         @map("subtotal_amount") @db.BigInt
-  discountAmount     BigInt                         @default(0) @map("discount_amount") @db.BigInt
-  taxAmount          BigInt                         @default(0) @map("tax_amount") @db.BigInt
-  tipAmount          BigInt                         @default(0) @map("tip_amount") @db.BigInt
-  deliveryFeeAmount  BigInt                         @default(0) @map("delivery_fee_amount") @db.BigInt
-  serviceFeeAmount   BigInt                         @default(0) @map("service_fee_amount") @db.BigInt
-  totalAmount        BigInt                         @map("total_amount") @db.BigInt
-  note               String?                        @db.VarChar(500)
+  fulfillmentMode    MerchantOrderFulfillmentMode    @map("fulfillment_mode")
+  paymentStatus      MerchantOrderPaymentStatus      @default(UNPAID) @map("payment_status")
+  fulfillmentStatus  MerchantOrderFulfillmentStatus  @default(PENDING) @map("fulfillment_status")
+  environment        String                          @db.VarChar(30)
+  currencyCode       String                          @map("currency_code") @db.Char(3)
+  subtotalAmount     BigInt                          @map("subtotal_amount") @db.BigInt
+  discountAmount     BigInt                          @default(0) @map("discount_amount") @db.BigInt
+  taxAmount          BigInt                          @default(0) @map("tax_amount") @db.BigInt
+  tipAmount          BigInt                          @default(0) @map("tip_amount") @db.BigInt
+  deliveryFeeAmount  BigInt                          @default(0) @map("delivery_fee_amount") @db.BigInt
+  serviceFeeAmount   BigInt                          @default(0) @map("service_fee_amount") @db.BigInt
+  totalAmount        BigInt                          @map("total_amount") @db.BigInt
+  note               String?                         @db.VarChar(500)
   metadata           Json?
-  createdByUserId    String                         @map("created_by_user_id") @db.Uuid
-  version            Int                            @default(1)
-  confirmedAt        DateTime?                      @map("confirmed_at") @db.Timestamptz(6)
-  completedAt        DateTime?                      @map("completed_at") @db.Timestamptz(6)
-  cancelledAt        DateTime?                      @map("cancelled_at") @db.Timestamptz(6)
-  promisedAt         DateTime?                      @map("promised_at") @db.Timestamptz(6)
-  createdAt          DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
-  merchantProfile    MerchantProfile                @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
-  organization       Organization                   @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
-  location           InventoryLocation?             @relation(fields: [locationId], references: [id], onDelete: Restrict)
+  createdByUserId    String                          @map("created_by_user_id") @db.Uuid
+  version            Int                             @default(1)
+  confirmedAt        DateTime?                       @map("confirmed_at") @db.Timestamptz(6)
+  completedAt        DateTime?                       @map("completed_at") @db.Timestamptz(6)
+  cancelledAt        DateTime?                       @map("cancelled_at") @db.Timestamptz(6)
+  promisedAt         DateTime?                       @map("promised_at") @db.Timestamptz(6)
+  createdAt          DateTime                        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  merchantProfile    MerchantProfile                 @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  organization       Organization                    @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  location           InventoryLocation?              @relation(fields: [locationId], references: [id], onDelete: Restrict)
   lines              MerchantOrderLine[]
   commands           MerchantOrderCommand[]
   lineCommands       MerchantOrderLineCommand[]
+  fulfillmentProofs  MerchantOrderFulfillmentProof[]
   stockReservation   InventoryReservation?
 
   @@unique([merchantProfileId, environment, idempotencyKeyHash], map: "merchant_orders_merchant_profile_id_environment_idempotency_key")
@@ -1890,6 +1905,28 @@ model MerchantOrderLineCommand {
   @@index([merchantProfileId, createdAt])
   @@index([orderId, createdAt])
   @@map("merchant_order_line_commands")
+}
+
+model MerchantOrderFulfillmentProof {
+  id                    String                              @id @default(uuid()) @db.Uuid
+  publicReference       String                              @unique @map("public_reference") @db.VarChar(50)
+  merchantProfileId     String                              @map("merchant_profile_id") @db.Uuid
+  orderId               String                              @map("order_id") @db.Uuid
+  kind                  MerchantOrderFulfillmentProofKind
+  method                MerchantOrderFulfillmentProofMethod
+  evidenceReferenceHash String                              @map("evidence_reference_hash") @db.Char(64)
+  idempotencyKeyHash    String                              @map("idempotency_key_hash") @db.Char(64)
+  requestHash           String                              @map("request_hash") @db.Char(64)
+  orderVersion          Int                                 @map("order_version")
+  recordedByUserId      String                              @map("recorded_by_user_id") @db.Uuid
+  recordedAt            DateTime                            @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  merchantProfile       MerchantProfile                     @relation(fields: [merchantProfileId], references: [id], onDelete: Restrict)
+  order                 MerchantOrder                       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, kind], map: "merchant_order_fulfillment_proofs_order_id_kind_key")
+  @@unique([merchantProfileId, idempotencyKeyHash], map: "order_fulfillment_proofs_merchant_id_idempotency_key")
+  @@index([merchantProfileId, recordedAt], map: "order_fulfillment_proofs_merchant_id_recorded_idx")
+  @@map("merchant_order_fulfillment_proofs")
 }
 
 model CatalogCategory {

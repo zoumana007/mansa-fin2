@@ -32,6 +32,13 @@ export interface MerchantOrderStockReservation {
   expiresAt: string;
 }
 
+export interface MerchantOrderFulfillmentProof {
+  publicReference: string;
+  kind: "PICKUP_HANDOFF" | "DELIVERY_COMPLETION";
+  method: "OTP" | "QR" | "CUSTOMER_CONFIRMATION" | "PROVIDER_EVENT" | "MANUAL_ATTESTATION";
+  recordedAt: string;
+}
+
 export interface MerchantOrder {
   id: string;
   publicReference: string;
@@ -49,6 +56,7 @@ export interface MerchantOrder {
   createdAt: string;
   lines: MerchantOrderLine[];
   stockReservation: MerchantOrderStockReservation | null;
+  fulfillmentProofs: MerchantOrderFulfillmentProof[];
 }
 
 export interface MerchantOrderTransition {
@@ -174,6 +182,41 @@ export function transitionMerchantOrderLine(
     },
     fetcher,
   );
+}
+
+export function createMerchantOrderFulfillmentProof(
+  session: AgentSession,
+  order: Pick<MerchantOrder, "id" | "version">,
+  input: {
+    kind: MerchantOrderFulfillmentProof["kind"];
+    method: MerchantOrderFulfillmentProof["method"];
+    evidenceReference: string;
+  },
+  idempotencyKey: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<MerchantOrderFulfillmentProof>(
+    session,
+    `/${order.id}/fulfillment-proofs`,
+    {
+      method: "POST",
+      headers: { "idempotency-key": idempotencyKey },
+      body: JSON.stringify({ ...input, expectedOrderVersion: order.version }),
+    },
+    fetcher,
+  );
+}
+
+export function requiredMerchantOrderProof(
+  status: MerchantOrderStatus,
+  fulfillmentMode: string,
+): MerchantOrderFulfillmentProof["kind"] | null {
+  const delivery = ["MERCHANT_DELIVERY", "PARTNER_DELIVERY", "CUSTOMER_CARRIER"].includes(
+    fulfillmentMode,
+  );
+  if (status === "READY" && !delivery) return "PICKUP_HANDOFF";
+  if (status === "IN_DELIVERY" && delivery) return "DELIVERY_COMPLETION";
+  return null;
 }
 
 export function nextMerchantOrderLineStatus(

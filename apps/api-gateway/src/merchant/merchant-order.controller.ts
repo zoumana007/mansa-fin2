@@ -3,6 +3,7 @@ import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import type {
   ConsumeOrderStockReservationDto,
+  CreateOrderFulfillmentProofDto,
   CreateMerchantOrderDto,
   CreateOrderStockReservationDto,
   ExpireOrderStockReservationsDto,
@@ -74,6 +75,17 @@ export class MerchantOrderController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.orders.transitionLine(id, lineId, input, key, request.authentication.userId);
+  }
+
+  @Post(":id/fulfillment-proofs")
+  @RequireSelfPermissions(MERCHANT_PERMISSIONS.orderManage)
+  createFulfillmentProof(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: CreateOrderFulfillmentProofDto,
+    @Headers("idempotency-key") key: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.orders.createFulfillmentProof(id, input, key, request.authentication.userId);
   }
 
   @Post(":id/stock-reservation")

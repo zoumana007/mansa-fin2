@@ -75,7 +75,7 @@ void test("order reads expose reservation state without internal request fingerp
   const source = await readFile(serviceUrl, "utf8");
   assert.match(source, /stockReservation:\s*\{/);
   assert.match(source, /publicReference: true, status: true, version: true, expiresAt: true/);
-  assert.match(source, /\["idempotencyKeyHash", "requestHash"\]\.includes/);
+  assert.match(source, /"idempotencyKeyHash".*"requestHash".*"evidenceReferenceHash"/s);
 });
 
 void test("terminal order transitions release active stock in the same transaction", async () => {

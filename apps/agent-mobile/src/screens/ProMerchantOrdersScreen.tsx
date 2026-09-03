@@ -9,12 +9,14 @@ import {
 } from "@mansa/mobile-ui";
 import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { AgentRuntime } from "../api/agent-session";
 import {
+  createMerchantOrderFulfillmentProof,
   listMerchantOrders,
   nextMerchantOrderLineStatus,
   nextMerchantOrderStatus,
+  requiredMerchantOrderProof,
   reserveMerchantOrderStock,
   transitionMerchantOrderLine,
   transitionMerchantOrder,
@@ -61,6 +63,7 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
   const [orders, setOrders] = useState<MerchantOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [workingOrderId, setWorkingOrderId] = useState<string | null>(null);
+  const [proofReferences, setProofReferences] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const merchant = session.merchant;
 
@@ -136,6 +139,31 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
     }
   };
 
+  const recordProof = async (order: MerchantOrder) => {
+    const kind = requiredMerchantOrderProof(order.status, order.fulfillmentMode);
+    const evidenceReference = proofReferences[order.id]?.trim() ?? "";
+    if (kind === null || evidenceReference.length < 4) {
+      setError("Saisissez le code ou la référence de preuve remis par le client ou le partenaire.");
+      return;
+    }
+    setWorkingOrderId(order.id);
+    setError(null);
+    try {
+      await createMerchantOrderFulfillmentProof(
+        session,
+        order,
+        { kind, method: "OTP", evidenceReference },
+        `order-proof-${randomUUID()}`,
+      );
+      setProofReferences((current) => ({ ...current, [order.id]: "" }));
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Enregistrement de preuve impossible.");
+    } finally {
+      setWorkingOrderId(null);
+    }
+  };
+
   if (connectionState !== "online")
     return <ContentState message="Les commandes exigent une connexion active." state="empty" />;
   if (merchant?.status !== "ACTIVE" || merchant.kybStatus !== "APPROVED")
@@ -166,6 +194,10 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
       ) : (
         orders.map((order) => {
           const targetStatus = nextMerchantOrderStatus(order.status, order.fulfillmentMode);
+          const requiredProof = requiredMerchantOrderProof(order.status, order.fulfillmentMode);
+          const hasRequiredProof =
+            requiredProof === null ||
+            order.fulfillmentProofs.some(({ kind }) => kind === requiredProof);
           const canReserve =
             order.locationId !== null &&
             ["CONFIRMED", "ACCEPTED"].includes(order.status) &&
@@ -214,6 +246,34 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
               {order.stockReservation === null ? null : (
                 <Text style={styles.meta}>Stock : {order.stockReservation.status}</Text>
               )}
+              {requiredProof === null || hasRequiredProof ? null : (
+                <View style={styles.proof}>
+                  <Text style={styles.lineName}>
+                    {requiredProof === "PICKUP_HANDOFF"
+                      ? "Preuve de remise au client"
+                      : "Preuve de livraison"}
+                  </Text>
+                  <TextInput
+                    accessibilityLabel="Code ou référence de preuve"
+                    autoCapitalize="characters"
+                    onChangeText={(value) => {
+                      setProofReferences((current) => ({ ...current, [order.id]: value }));
+                    }}
+                    placeholder="Code ou référence"
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.input}
+                    value={proofReferences[order.id] ?? ""}
+                  />
+                  <ActionButton
+                    accessibilityHint="Enregistre une preuve hachée et auditée pour cette commande"
+                    disabled={disabled}
+                    onPress={() => void recordProof(order)}
+                    variant="secondary"
+                  >
+                    {workingOrderId === order.id ? "Enregistrement…" : "Valider la preuve"}
+                  </ActionButton>
+                </View>
+              )}
               {canReserve ? (
                 <ActionButton
                   accessibilityHint="Réserve le stock de cette commande pendant une heure"
@@ -224,7 +284,7 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
                   Réserver le stock
                 </ActionButton>
               ) : null}
-              {targetStatus === null ? null : (
+              {targetStatus === null || !hasRequiredProof ? null : (
                 <ActionButton
                   accessibilityHint={`Fait passer cette commande au statut ${statusLabels[targetStatus]}`}
                   disabled={disabled}
@@ -267,4 +327,14 @@ const styles = StyleSheet.create({
     paddingTop: spacing.sm,
   },
   lineName: { color: colors.text, flex: 1, fontSize: typography.body },
+  proof: { gap: spacing.sm },
+  input: {
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    color: colors.text,
+    fontSize: typography.body,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+  },
 });

@@ -166,6 +166,21 @@ export class TransitionMerchantOrderLineDto {
   @ApiProperty() @IsString() @Length(2, 500) reason!: string;
 }
 
+export class CreateOrderFulfillmentProofDto {
+  @ApiProperty({ enum: ["PICKUP_HANDOFF", "DELIVERY_COMPLETION"] })
+  @IsIn(["PICKUP_HANDOFF", "DELIVERY_COMPLETION"])
+  kind!: "PICKUP_HANDOFF" | "DELIVERY_COMPLETION";
+
+  @ApiProperty({
+    enum: ["OTP", "QR", "CUSTOMER_CONFIRMATION", "PROVIDER_EVENT", "MANUAL_ATTESTATION"],
+  })
+  @IsIn(["OTP", "QR", "CUSTOMER_CONFIRMATION", "PROVIDER_EVENT", "MANUAL_ATTESTATION"])
+  method!: "OTP" | "QR" | "CUSTOMER_CONFIRMATION" | "PROVIDER_EVENT" | "MANUAL_ATTESTATION";
+
+  @ApiProperty() @IsString() @Length(4, 200) evidenceReference!: string;
+  @ApiProperty() @IsInt() @Min(1) expectedOrderVersion!: number;
+}
+
 export class CreateOrderStockReservationDto {
   @ApiProperty() @IsInt() @Min(1) expectedOrderVersion!: number;
   @ApiProperty({ minimum: 60, maximum: 86400 }) @IsInt() @Min(60) @Max(86400) ttlSeconds!: number;
