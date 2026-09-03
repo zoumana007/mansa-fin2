@@ -61,6 +61,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260903000000_add_order_line_preparation/migration.sql",
   "database/prisma/migrations/20260903010000_add_order_fulfillment_proofs/migration.sql",
   "database/prisma/migrations/20260903020000_add_merchant_order_returns/migration.sql",
+  "database/prisma/migrations/20260903030000_add_merchant_order_return_decisions/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(

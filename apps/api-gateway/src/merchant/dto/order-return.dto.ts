@@ -64,3 +64,11 @@ export class CreateMerchantOrderReturnDto {
   @Type(() => CreateMerchantOrderReturnLineDto)
   lines!: CreateMerchantOrderReturnLineDto[];
 }
+
+export class DecideMerchantOrderReturnDto {
+  @ApiProperty({ enum: ["APPROVED", "REJECTED", "CANCELLED"] })
+  @IsIn(["APPROVED", "REJECTED", "CANCELLED"])
+  targetStatus!: "APPROVED" | "REJECTED" | "CANCELLED";
+  @ApiProperty() @IsInt() @Min(1) expectedVersion!: number;
+  @ApiProperty() @IsString() @Length(2, 500) reason!: string;
+}

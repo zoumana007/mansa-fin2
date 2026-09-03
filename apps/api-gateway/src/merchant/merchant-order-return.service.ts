@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
-import type { CreateMerchantOrderReturnDto } from "./dto/order-return.dto.js";
+import type {
+  CreateMerchantOrderReturnDto,
+  DecideMerchantOrderReturnDto,
+} from "./dto/order-return.dto.js";
 
 @Injectable()
 export class MerchantOrderReturnService {
@@ -194,6 +197,169 @@ export class MerchantOrderReturnService {
     }
   }
 
+  async decide(
+    id: string,
+    input: DecideMerchantOrderReturnDto,
+    key: string | undefined,
+    userId: string,
+  ) {
+    const merchant = await this.requireMerchant(userId);
+    this.requireIdempotencyKey(key);
+    const idempotencyKeyHash = this.hash(`${merchant.id}:${id}:return-decision:${key}`);
+    const requestHash = this.hash(
+      JSON.stringify({
+        targetStatus: input.targetStatus,
+        expectedVersion: input.expectedVersion,
+        reason: input.reason.trim(),
+      }),
+    );
+    const replay = await this.prisma.merchantOrderReturnCommand.findFirst({
+      where: { returnId: id, merchantProfileId: merchant.id, idempotencyKeyHash },
+    });
+    if (replay !== null) {
+      if (replay.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another payload");
+      return replay.resultSnapshot;
+    }
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const current = await database.merchantOrderReturn.findFirst({
+            where: { id, merchantProfileId: merchant.id },
+            include: { order: true },
+          });
+          if (current === null) throw new NotFoundException("Merchant order return not found");
+          if (current.status !== "REQUESTED" || current.version !== input.expectedVersion)
+            throw new ConflictException("Return decision is not allowed");
+          const changed = await database.merchantOrderReturn.updateMany({
+            where: {
+              id: current.id,
+              merchantProfileId: merchant.id,
+              status: "REQUESTED",
+              version: input.expectedVersion,
+            },
+            data: {
+              status: input.targetStatus,
+              version: { increment: 1 },
+              decidedByUserId: userId,
+              decisionReason: input.reason.trim(),
+              decidedAt: new Date(),
+            },
+          });
+          if (changed.count !== 1) throw new ConflictException("Return decision is not allowed");
+          let orderStatus = current.order.status;
+          let orderVersion = current.order.version;
+          if (["REJECTED", "CANCELLED"].includes(input.targetStatus)) {
+            const otherActiveReturns = await database.merchantOrderReturn.count({
+              where: {
+                orderId: current.orderId,
+                merchantProfileId: merchant.id,
+                id: { not: current.id },
+                status: { in: ["REQUESTED", "APPROVED", "PARTIALLY_RECEIVED", "RECEIVED"] },
+              },
+            });
+            if (otherActiveReturns === 0 && current.order.status === "RETURN_REQUESTED") {
+              const restoredFulfillmentStatus = this.isDeliveryMode(current.order.fulfillmentMode)
+                ? "DELIVERED"
+                : "PICKED_UP";
+              const orderChanged = await database.merchantOrder.updateMany({
+                where: {
+                  id: current.order.id,
+                  merchantProfileId: merchant.id,
+                  status: "RETURN_REQUESTED",
+                  version: current.order.version,
+                },
+                data: {
+                  status: "COMPLETED",
+                  fulfillmentStatus: restoredFulfillmentStatus,
+                  version: { increment: 1 },
+                },
+              });
+              if (orderChanged.count !== 1)
+                throw new ConflictException("Order was modified concurrently; retry safely");
+              orderStatus = "COMPLETED";
+              orderVersion += 1;
+              await database.merchantOrderCommand.create({
+                data: {
+                  orderId: current.order.id,
+                  merchantProfileId: merchant.id,
+                  idempotencyKeyHash,
+                  requestHash,
+                  fromStatus: "RETURN_REQUESTED",
+                  toStatus: "COMPLETED",
+                  orderVersion,
+                  actorUserId: userId,
+                  reason: `RETURN_${input.targetStatus}:${input.reason.trim()}`,
+                  resultSnapshot: {
+                    orderId: current.order.id,
+                    publicReference: current.order.publicReference,
+                    previousStatus: "RETURN_REQUESTED",
+                    status: orderStatus,
+                    version: orderVersion,
+                  },
+                },
+              });
+            }
+          }
+          const resultSnapshot = {
+            returnId: current.id,
+            publicReference: current.publicReference,
+            previousStatus: current.status,
+            status: input.targetStatus,
+            version: current.version + 1,
+            orderStatus,
+            orderVersion,
+          };
+          await database.merchantOrderReturnCommand.create({
+            data: {
+              returnId: current.id,
+              merchantProfileId: merchant.id,
+              idempotencyKeyHash,
+              requestHash,
+              fromStatus: current.status,
+              toStatus: input.targetStatus,
+              returnVersion: current.version + 1,
+              actorUserId: userId,
+              reason: input.reason.trim(),
+              resultSnapshot,
+            },
+          });
+          await database.merchantAudit.create({
+            data: {
+              merchantProfileId: merchant.id,
+              actorUserId: userId,
+              action: "merchant.order.return.decision",
+              reason: input.reason.trim(),
+              previousValue: {
+                returnReference: current.publicReference,
+                status: current.status,
+                version: current.version,
+              },
+              newValue: {
+                returnReference: current.publicReference,
+                status: input.targetStatus,
+                version: current.version + 1,
+                orderStatus,
+                orderVersion,
+              },
+            },
+          });
+          return resultSnapshot;
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (this.isPrismaCode(error, "P2034"))
+        throw new ConflictException("Concurrent return decision; retry safely");
+      if (!this.isPrismaCode(error, "P2002")) throw error;
+      const concurrent = await this.prisma.merchantOrderReturnCommand.findFirst({
+        where: { returnId: id, merchantProfileId: merchant.id, idempotencyKeyHash },
+      });
+      if (concurrent?.requestHash !== requestHash) throw error;
+      return concurrent.resultSnapshot;
+    }
+  }
+
   private serialize(value: unknown): unknown {
     if (typeof value === "bigint") return value.toString();
     if (Array.isArray(value)) return value.map((entry: unknown) => this.serialize(entry));
@@ -217,6 +383,9 @@ export class MerchantOrderReturnService {
   }
   private isPrismaCode(error: unknown, code: string) {
     return typeof error === "object" && error !== null && "code" in error && error.code === code;
+  }
+  private isDeliveryMode(mode: string) {
+    return ["MERCHANT_DELIVERY", "PARTNER_DELIVERY", "CUSTOMER_CARRIER"].includes(mode);
   }
   private async requireMerchant(userId: string) {
     const merchant = await this.prisma.merchantProfile.findUnique({
