@@ -349,14 +349,18 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
                   <ActionButton
                     accessibilityHint="Approuve cette demande de retour après confirmation"
                     disabled={workingOrderId !== null}
-                    onPress={() => confirmReturnDecision(request, "APPROVED")}
+                    onPress={() => {
+                      confirmReturnDecision(request, "APPROVED");
+                    }}
                   >
                     {workingOrderId === operationId ? "Traitement…" : "Approuver"}
                   </ActionButton>
                   <ActionButton
                     accessibilityHint="Refuse cette demande de retour après confirmation"
                     disabled={workingOrderId !== null}
-                    onPress={() => confirmReturnDecision(request, "REJECTED")}
+                    onPress={() => {
+                      confirmReturnDecision(request, "REJECTED");
+                    }}
                     variant="secondary"
                   >
                     Refuser
@@ -378,7 +382,7 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
                         </Text>
                         {remaining === 0n ? null : (
                           <TextInput
-                            accessibilityLabel={`Quantité reçue pour la ligne ${index + 1}`}
+                            accessibilityLabel={`Quantité reçue pour la ligne ${String(index + 1)}`}
                             keyboardType="number-pad"
                             onChangeText={(value) => {
                               setReturnQuantities((current) => ({
@@ -409,7 +413,9 @@ export function ProMerchantOrdersScreen({ connectionState, session }: AgentRunti
                   <ActionButton
                     accessibilityHint="Enregistre les quantités retournées dans le stock de quarantaine"
                     disabled={workingOrderId !== null}
-                    onPress={() => confirmReturnReceipt(request)}
+                    onPress={() => {
+                      confirmReturnReceipt(request);
+                    }}
                   >
                     {workingOrderId === operationId
                       ? "Enregistrement…"
