@@ -68,7 +68,12 @@ export async function listKycProfiles(
 export async function reviewKycProfile(
   session: ControlSession,
   profileId: string,
-  input: { decision: KycReviewDecision; reason: string; expiresAt?: string },
+  input: {
+    decision: KycReviewDecision;
+    reason: string;
+    expectedVersion: number;
+    expiresAt?: string;
+  },
   fetcher: Fetcher = fetch,
 ): Promise<ControlKycProfile> {
   if (!canReviewKyc(session.access)) throw new ControlAccessError("Revue KYC non autorisée");

@@ -60,7 +60,11 @@ void test("KYC review and audit use separate least-privilege endpoints", async (
   await reviewKycProfile(
     reviewSession,
     "profile-id",
-    { decision: "ADDITIONAL_INFORMATION_REQUIRED", reason: "Document illisible" },
+    {
+      decision: "ADDITIONAL_INFORMATION_REQUIRED",
+      reason: "Document illisible",
+      expectedVersion: 3,
+    },
     fetcher,
   );
   await listKycAudit(auditSession, fetcher);
@@ -69,7 +73,14 @@ void test("KYC review and audit use separate least-privilege endpoints", async (
   const auditCall = calls[1];
   assert.ok(reviewCall !== undefined && auditCall !== undefined);
   assert.equal(reviewCall.url, "https://api.mansa.test/v1/kyc/profile-id/review");
-  assert.equal(reviewCall.init?.method, "POST");
+  assert.ok(reviewCall.init !== undefined);
+  assert.equal(reviewCall.init.method, "POST");
+  if (typeof reviewCall.init.body !== "string") assert.fail("Review body must be JSON");
+  assert.deepEqual(JSON.parse(reviewCall.init.body), {
+    decision: "ADDITIONAL_INFORMATION_REQUIRED",
+    reason: "Document illisible",
+    expectedVersion: 3,
+  });
   assert.equal(auditCall.url, "https://api.mansa.test/v1/kyc/audit");
   assert.equal(new Headers(auditCall.init?.headers).get("authorization"), "Bearer admin-token");
 });

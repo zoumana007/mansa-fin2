@@ -76,8 +76,8 @@ export class KycService {
       if (!["SUBMITTED", "AUTOMATIC_REVIEW", "MANUAL_REVIEW"].includes(profile.status))
         throw new ConflictException("KYC profile is not reviewable");
       const level = input.decision === "APPROVED" ? profile.requestedLevel : profile.level;
-      const updated = await tx.kycProfile.update({
-        where: { id },
+      const result = await tx.kycProfile.updateMany({
+        where: { id, version: input.expectedVersion },
         data: {
           status: input.decision,
           level,
@@ -87,6 +87,8 @@ export class KycService {
           version: { increment: 1 },
         },
       });
+      if (result.count !== 1) throw new ConflictException("KYC profile was modified concurrently");
+      const updated = await tx.kycProfile.findUniqueOrThrow({ where: { id } });
       if (input.decision === "APPROVED") {
         const walletLevel =
           level === "LEVEL_1" ? "BASIC" : level === "LEVEL_2" ? "VERIFIED" : "ENHANCED";
@@ -106,7 +108,7 @@ export class KycService {
           actorUserId,
           action: `kyc.review.${input.decision.toLowerCase()}`,
           reason: input.reason,
-          details: { level },
+          details: { level, previousVersion: input.expectedVersion, version: updated.version },
         },
       });
       return updated;
