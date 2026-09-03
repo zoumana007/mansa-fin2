@@ -21,6 +21,11 @@ interface AuthResult {
 interface WalletResult {
   id: string;
   ledgerAccountId: string;
+  type: string;
+  status: string;
+  currencyCode: string;
+  countryCode: string;
+  environment: string;
 }
 
 interface LedgerAccountResult {
@@ -138,6 +143,8 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
           email: `${kind}.${suffix}@pilot.mansa.invalid`,
           password: "PilotPassword123",
           countryCode: "ML",
+          currencyCode: "XOF",
+          environment: "test",
           device: {
             identifier: `pilot-${kind}-${suffix}`,
             name: `Pilot ${kind}`,
@@ -214,20 +221,23 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
       ),
     ]);
 
-    const createWallet = (accessToken: string) =>
-      request<WalletResult>(
-        baseUrl,
-        "/v1/wallets/me",
-        jsonRequest(
-          "POST",
-          { type: "MAIN", currencyCode: "XOF", countryCode: "ML", environment: "test" },
-          accessToken,
-        ),
-        201,
-      );
+    const registrationWallet = async (accessToken: string): Promise<WalletResult> => {
+      const wallets = await request<WalletResult[]>(baseUrl, "/v1/wallets/me", {
+        headers: { authorization: `Bearer ${accessToken}` },
+      });
+      assert.equal(wallets.length, 1);
+      const wallet = wallets[0];
+      assert.ok(wallet !== undefined);
+      assert.equal(wallet.type, "MAIN");
+      assert.equal(wallet.status, "PENDING");
+      assert.equal(wallet.currencyCode, "XOF");
+      assert.equal(wallet.countryCode, "ML");
+      assert.equal(wallet.environment, "test");
+      return wallet;
+    };
     const [senderWallet, recipientWallet] = await Promise.all([
-      createWallet(sender.accessToken),
-      createWallet(recipient.accessToken),
+      registrationWallet(sender.accessToken),
+      registrationWallet(recipient.accessToken),
     ]);
 
     await prisma.$transaction([
