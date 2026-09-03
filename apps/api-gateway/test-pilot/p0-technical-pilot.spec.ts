@@ -11,6 +11,7 @@ import { AppModule } from "../src/app.module.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { consumeCashDailyLimit } from "../src/agent/cash-limit-counter.js";
 import { SupportService } from "../src/support/support.service.js";
+import type { Prisma } from "../src/generated/prisma/client.js";
 
 interface AuthResult {
   accessToken: string;
@@ -752,6 +753,42 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
     const afterReplies = await support.getSelf(ticket.id, sender.userId);
     assert.equal(afterReplies.version, 2);
     assert.equal(afterReplies.messages.length, 2);
+    assert.equal(await prisma.supportAudit.count({ where: { ticketId: ticket.id } }), 2);
+
+    // Keep real PostgreSQL writes, but inject an audit failure inside the same transaction.
+    const auditFailure = new Error("Pilot injected support audit failure");
+    type SupportDatabase = Pick<
+      Prisma.TransactionClient,
+      "supportTicket" | "supportMessage" | "supportAudit"
+    >;
+    const failingAuditClient = {
+      $transaction(work: (database: SupportDatabase) => Promise<unknown>) {
+        return prisma.$transaction((database) =>
+          work({
+            supportTicket: database.supportTicket,
+            supportMessage: database.supportMessage,
+            supportAudit: {
+              ...database.supportAudit,
+              create: () => {
+                throw auditFailure;
+              },
+            },
+          }),
+        );
+      },
+    };
+    const failingSupport = new SupportService(failingAuditClient as unknown as PrismaService);
+    await assert.rejects(
+      failingSupport.addSelfMessage(
+        ticket.id,
+        { body: "This reply must roll back", expectedVersion: 2 },
+        sender.userId,
+      ),
+      (error: unknown) => error === auditFailure,
+    );
+    const afterAuditFailure = await support.getSelf(ticket.id, sender.userId);
+    assert.equal(afterAuditFailure.version, 2);
+    assert.deepEqual(afterAuditFailure.messages, afterReplies.messages);
     assert.equal(await prisma.supportAudit.count({ where: { ticketId: ticket.id } }), 2);
 
     await assert.rejects(support.getSelf(ticket.id, recipient.userId), NotFoundException);
