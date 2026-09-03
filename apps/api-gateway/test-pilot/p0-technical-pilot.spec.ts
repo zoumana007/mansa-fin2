@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { ValidationPipe } from "@nestjs/common";
+import { ConflictException, NotFoundException, ValidationPipe } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 
 import { AppModule } from "../src/app.module.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { consumeCashDailyLimit } from "../src/agent/cash-limit-counter.js";
+import { SupportService } from "../src/support/support.service.js";
 
 interface AuthResult {
   accessToken: string;
@@ -713,6 +714,64 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
     };
     assert.equal(total("DEBIT"), 250n);
     assert.equal(total("CREDIT"), 250n);
+
+    const support = application.get(SupportService);
+    const ticket = await support.createSelf(
+      {
+        productCode: "mansa.client",
+        categoryCode: "assistance",
+        subject: "Pilot support concurrency",
+        description: "Isolated support concurrency verification",
+        priority: "NORMAL",
+      },
+      sender.userId,
+    );
+    const replies = await Promise.allSettled([
+      support.addSelfMessage(ticket.id, { body: "First reply", expectedVersion: 1 }, sender.userId),
+      support.addSelfMessage(
+        ticket.id,
+        { body: "Second reply", expectedVersion: 1 },
+        sender.userId,
+      ),
+    ]);
+    assert.equal(replies.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(replies.filter((result) => result.status === "rejected").length, 1);
+    for (const result of replies) {
+      if (result.status === "rejected") assert.ok(result.reason instanceof ConflictException);
+    }
+    const afterReplies = await support.getSelf(ticket.id, sender.userId);
+    assert.equal(afterReplies.version, 2);
+    assert.equal(afterReplies.messages.length, 2);
+    assert.equal(await prisma.supportAudit.count({ where: { ticketId: ticket.id } }), 2);
+
+    await assert.rejects(support.getSelf(ticket.id, recipient.userId), NotFoundException);
+    await assert.rejects(
+      support.addSelfMessage(
+        ticket.id,
+        {
+          body: "Another user's reply",
+          expectedVersion: 2,
+        },
+        recipient.userId,
+      ),
+      ConflictException,
+    );
+    await prisma.supportTicket.update({ where: { id: ticket.id }, data: { status: "CLOSED" } });
+    await assert.rejects(
+      support.addSelfMessage(
+        ticket.id,
+        {
+          body: "Reply after closure",
+          expectedVersion: 2,
+        },
+        sender.userId,
+      ),
+      ConflictException,
+    );
+    const closedTicket = await support.getSelf(ticket.id, sender.userId);
+    assert.equal(closedTicket.version, 2);
+    assert.equal(closedTicket.messages.length, 2);
+    assert.equal(await prisma.supportAudit.count({ where: { ticketId: ticket.id } }), 2);
   } finally {
     await application.close();
   }
