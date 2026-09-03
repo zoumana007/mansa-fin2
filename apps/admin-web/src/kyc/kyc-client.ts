@@ -1,0 +1,97 @@
+import type { AdminAccessContext } from "../auth/access-policy";
+import { canReadKyc, canReadKycAudit, canReviewKyc } from "./kyc-access";
+
+export interface ControlKycProfile {
+  id: string;
+  userId: string;
+  countryCode: string;
+  level: string;
+  requestedLevel: string;
+  status: string;
+  decisionReason: string | null;
+  submittedAt: string | null;
+  reviewedAt: string | null;
+  expiresAt: string | null;
+  version: number;
+}
+
+export interface ControlKycAuditEntry {
+  id: string;
+  profileId: string;
+  actorUserId: string | null;
+  action: string;
+  reason: string | null;
+  createdAt: string;
+}
+
+export type KycReviewDecision =
+  "APPROVED" | "REJECTED" | "ADDITIONAL_INFORMATION_REQUIRED" | "SUSPENDED";
+
+export interface ControlSession {
+  accessToken: string;
+  apiBaseUrl: string;
+  access: AdminAccessContext;
+}
+
+type Fetcher = typeof fetch;
+
+export class ControlAccessError extends Error {}
+
+function endpoint(session: ControlSession, path: string): string {
+  return `${session.apiBaseUrl.replace(/\/$/, "")}${path}`;
+}
+
+async function parse<T>(response: Response): Promise<T> {
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "La demande MANSA Control a échoué.";
+    throw new Error(message);
+  }
+  return payload as T;
+}
+
+export async function listKycProfiles(
+  session: ControlSession,
+  fetcher: Fetcher = fetch,
+): Promise<ControlKycProfile[]> {
+  if (!canReadKyc(session.access)) throw new ControlAccessError("Accès KYC non autorisé");
+  return parse<ControlKycProfile[]>(
+    await fetcher(endpoint(session, "/v1/kyc"), {
+      headers: { authorization: `Bearer ${session.accessToken}` },
+    }),
+  );
+}
+
+export async function reviewKycProfile(
+  session: ControlSession,
+  profileId: string,
+  input: { decision: KycReviewDecision; reason: string; expiresAt?: string },
+  fetcher: Fetcher = fetch,
+): Promise<ControlKycProfile> {
+  if (!canReviewKyc(session.access)) throw new ControlAccessError("Revue KYC non autorisée");
+  return parse<ControlKycProfile>(
+    await fetcher(endpoint(session, `/v1/kyc/${encodeURIComponent(profileId)}/review`), {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function listKycAudit(
+  session: ControlSession,
+  fetcher: Fetcher = fetch,
+): Promise<ControlKycAuditEntry[]> {
+  if (!canReadKycAudit(session.access)) throw new ControlAccessError("Audit KYC non autorisé");
+  return parse<ControlKycAuditEntry[]>(
+    await fetcher(endpoint(session, "/v1/kyc/audit"), {
+      headers: { authorization: `Bearer ${session.accessToken}` },
+    }),
+  );
+}
