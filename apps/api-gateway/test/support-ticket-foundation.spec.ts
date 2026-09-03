@@ -25,5 +25,14 @@ test("self-service support scopes reads and concurrent replies to the requester"
   assert.match(service, /where: \{ id: ticketId, requesterUserId: userId \}/);
   assert.match(service, /requesterUserId: userId,\s*version: input\.expectedVersion/);
   assert.match(service, /status: \{ not: "CLOSED" \}/);
+  assert.match(service, /ownerUserId: userId, type: "MAIN"/);
+  assert.match(service, /countryCode: wallet\.countryCode/);
+  assert.match(service, /environment: wallet\.environment/);
   assert.doesNotMatch(service, /ledgerEntry|ledgerTransaction|wallet\.update/);
+});
+
+test("support scope is server-derived rather than accepted from the client", async () => {
+  const dto = await readFile(new URL("../src/support/dto/support.dto.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(dto, /countryCode!:/);
+  assert.doesNotMatch(dto, /environment!:/);
 });

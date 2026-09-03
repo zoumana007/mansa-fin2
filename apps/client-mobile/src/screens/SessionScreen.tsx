@@ -11,11 +11,13 @@ export function SessionScreen({
   connectionState,
   onOpenKyc,
   onOpenProfile,
+  onOpenSupport,
   onLogout,
   session,
 }: ClientRuntime & {
   onOpenKyc: (status: ClientProfileOverview["kyc"]) => void;
   onOpenProfile: (profile: ClientProfileOverview["profile"]) => void;
+  onOpenSupport: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -122,6 +124,13 @@ export function SessionScreen({
             variant="secondary"
           >
             Gérer ma vérification
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Ouvre les demandes adressées au support Mansa"
+            onPress={onOpenSupport}
+            variant="secondary"
+          >
+            Contacter le support
           </ActionButton>
         </>
       )}

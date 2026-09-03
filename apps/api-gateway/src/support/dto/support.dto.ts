@@ -9,8 +9,6 @@ export class CreateSupportTicketDto {
   @ApiProperty({ enum: ["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"] })
   @IsIn(["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"])
   priority!: "LOW" | "NORMAL" | "HIGH" | "URGENT" | "CRITICAL";
-  @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
-  @ApiProperty() @IsString() @Length(2, 30) environment!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) correlationId?: string;
 }
 

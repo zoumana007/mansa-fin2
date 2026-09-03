@@ -1,10 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { AddSupportMessageDto, CreateSupportTicketDto } from "./dto/support.dto.js";
 
@@ -13,13 +8,12 @@ export class SupportService {
   constructor(private readonly prisma: PrismaService) {}
 
   async createSelf(input: CreateSupportTicketDto, userId: string) {
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-      select: { countryCode: true },
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { ownerUserId: userId, type: "MAIN", status: { not: "CLOSED" } },
+      orderBy: { createdAt: "asc" },
+      select: { countryCode: true, environment: true },
     });
-    if (user === null) throw new NotFoundException("User not found");
-    if (user.countryCode !== null && user.countryCode !== input.countryCode)
-      throw new BadRequestException("Support country must match user country");
+    if (wallet === null) throw new NotFoundException("Main wallet not found");
     return this.prisma.$transaction(async (database) => {
       const ticket = await database.supportTicket.create({
         data: {
@@ -30,8 +24,8 @@ export class SupportService {
           subject: input.subject.trim(),
           description: input.description.trim(),
           priority: input.priority,
-          countryCode: input.countryCode,
-          environment: input.environment,
+          countryCode: wallet.countryCode,
+          environment: wallet.environment,
           ...(input.correlationId === undefined ? {} : { correlationId: input.correlationId }),
         },
       });
