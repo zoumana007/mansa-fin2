@@ -14,6 +14,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Tableau de bord", "admin.dashboard.read"],
     ["Utilisateurs", "admin.users.read"],
     ["KYC", "kyc.read"],
+    ["Support", "support.operator.read"],
     ["Rôles", "rbac.role.read"],
     ["Audit", "access.audit.read"],
   ] as const;

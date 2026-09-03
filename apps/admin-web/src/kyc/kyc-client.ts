@@ -1,4 +1,5 @@
-import type { AdminAccessContext } from "../auth/access-policy";
+import type { ControlSession } from "../auth/control-session";
+export type { ControlSession } from "../auth/control-session";
 import { canReadKyc, canReadKycAudit, canReviewKyc } from "./kyc-access";
 
 export interface ControlKycProfile {
@@ -26,12 +27,6 @@ export interface ControlKycAuditEntry {
 
 export type KycReviewDecision =
   "APPROVED" | "REJECTED" | "ADDITIONAL_INFORMATION_REQUIRED" | "SUSPENDED";
-
-export interface ControlSession {
-  accessToken: string;
-  apiBaseUrl: string;
-  access: AdminAccessContext;
-}
 
 type Fetcher = typeof fetch;
 
