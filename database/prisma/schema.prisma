@@ -456,6 +456,29 @@ enum NotificationSensitivity {
   SENSITIVE
 }
 
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_CUSTOMER
+  WAITING_INTERNAL
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum SupportPriority {
+  LOW
+  NORMAL
+  HIGH
+  URGENT
+  CRITICAL
+}
+
+enum SupportMessageVisibility {
+  CUSTOMER
+  INTERNAL
+}
+
 enum CashAgentType {
   STANDARD
   PREMIUM
@@ -691,6 +714,9 @@ model User {
   transferAuditEntries     TransferAudit[]               @relation("TransferAuditActor")
   notifications            Notification[]                @relation("NotificationRecipient")
   notificationAudits       NotificationAudit[]           @relation("NotificationAuditActor")
+  supportTickets           SupportTicket[]               @relation("SupportTicketRequester")
+  supportMessages          SupportMessage[]              @relation("SupportMessageAuthor")
+  supportAuditEntries      SupportAudit[]                @relation("SupportAuditActor")
   cashAgent                CashAgent?                    @relation("CashAgentOwner")
   cashAgentAudits          CashNetworkAudit[]            @relation("CashNetworkAuditActor")
   openedCashRegisters      CashAgentCashRegister[]       @relation("CashRegisterOpenedBy")
@@ -2752,6 +2778,65 @@ model NotificationAudit {
   @@index([notificationId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("notification_audit")
+}
+
+model SupportTicket {
+  id              String              @id @default(uuid()) @db.Uuid
+  publicReference String              @unique @map("public_reference") @db.VarChar(50)
+  requesterUserId String              @map("requester_user_id") @db.Uuid
+  productCode     String              @map("product_code") @db.VarChar(100)
+  categoryCode    String              @map("category_code") @db.VarChar(100)
+  subject         String              @db.VarChar(150)
+  description     String              @db.VarChar(2000)
+  priority        SupportPriority     @default(NORMAL)
+  status          SupportTicketStatus @default(OPEN)
+  channel         String              @default("IN_APP") @db.VarChar(50)
+  countryCode     String              @map("country_code") @db.Char(2)
+  environment     String              @db.VarChar(30)
+  correlationId   String?             @map("correlation_id") @db.VarChar(100)
+  version         Int                 @default(1)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  requester       User                @relation("SupportTicketRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  messages        SupportMessage[]
+  auditEntries    SupportAudit[]
+
+  @@index([requesterUserId, createdAt])
+  @@index([status, priority, createdAt])
+  @@index([environment, productCode, categoryCode, status])
+  @@index([correlationId])
+  @@map("support_tickets")
+}
+
+model SupportMessage {
+  id           String                   @id @default(uuid()) @db.Uuid
+  ticketId     String                   @map("ticket_id") @db.Uuid
+  authorUserId String                   @map("author_user_id") @db.Uuid
+  body         String                   @db.VarChar(2000)
+  visibility   SupportMessageVisibility @default(CUSTOMER)
+  createdAt    DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  ticket       SupportTicket            @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  author       User                     @relation("SupportMessageAuthor", fields: [authorUserId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([authorUserId, createdAt])
+  @@map("support_messages")
+}
+
+model SupportAudit {
+  id          String        @id @default(uuid()) @db.Uuid
+  ticketId    String        @map("ticket_id") @db.Uuid
+  actorUserId String?       @map("actor_user_id") @db.Uuid
+  action      String        @db.VarChar(150)
+  reason      String?       @db.VarChar(500)
+  details     Json?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  ticket      SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  actor       User?         @relation("SupportAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("support_audit")
 }
 
 model AuthenticationMethod {

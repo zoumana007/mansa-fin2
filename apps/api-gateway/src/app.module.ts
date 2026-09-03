@@ -20,6 +20,7 @@ import { AccessTokenGuard } from "./security/access-token.guard.js";
 import { PermissionsGuard } from "./security/permissions.guard.js";
 import { WalletModule } from "./wallet/wallet.module.js";
 import { TransferModule } from "./transfer/transfer.module.js";
+import { SupportModule } from "./support/support.module.js";
 
 @Module({
   imports: [
@@ -35,6 +36,7 @@ import { TransferModule } from "./transfer/transfer.module.js";
     PayModule,
     ProfileModule,
     RbacModule,
+    SupportModule,
     TransferModule,
     WalletModule,
   ],
