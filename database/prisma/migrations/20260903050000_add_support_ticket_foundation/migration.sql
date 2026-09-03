@@ -45,6 +45,6 @@ ALTER TABLE "support_audit" ADD CONSTRAINT "support_audit_actor_user_id_fkey" FO
 CREATE TRIGGER support_audit_immutable BEFORE UPDATE OR DELETE ON "support_audit" FOR EACH ROW EXECUTE FUNCTION protect_wallet_audit();
 -- PrismaUnsupportedEnd
 INSERT INTO "permissions"("id","code","description","critical") VALUES
-('00000000-0000-4000-8000-000000000951','support.self.create','Créer un ticket de support',false),
-('00000000-0000-4000-8000-000000000952','support.self.read','Consulter ses tickets de support',false),
-('00000000-0000-4000-8000-000000000953','support.self.reply','Répondre à ses tickets de support',false);
+('8b719e02-d64c-4ac1-98d5-91ea10cb7b01','support.self.create','Créer un ticket de support',false),
+('8b719e02-d64c-4ac1-98d5-91ea10cb7b02','support.self.read','Consulter ses tickets de support',false),
+('8b719e02-d64c-4ac1-98d5-91ea10cb7b03','support.self.reply','Répondre à ses tickets de support',false);
