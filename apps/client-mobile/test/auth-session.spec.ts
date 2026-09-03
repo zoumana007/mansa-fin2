@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AuthApiError, login, refreshSession } from "../src/api/auth";
+import { AuthApiError, login, refreshSession, register } from "../src/api/auth";
 import type { PersistedClientSession } from "../src/api/client-session";
 import { parseStoredSession } from "../src/api/session-record";
 
@@ -40,6 +40,56 @@ void test("login binds the authenticated session to the active main wallet", asy
   assert.equal(session.payerWalletId, "wallet-main");
   assert.equal(session.apiBaseUrl, "https://api.mansa.test");
   assert.equal("password" in session, false);
+});
+
+void test("registration provisions and accepts a pending main wallet", async () => {
+  const requests: { url: string; init: RequestInit | undefined }[] = [];
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requests.push({ url, init });
+    const payload =
+      requests.length === 1 ? tokens : [{ id: "wallet-new", status: "PENDING", type: "MAIN" }];
+    return Promise.resolve(
+      new Response(JSON.stringify(payload), {
+        status: requests.length === 1 ? 201 : 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  }) as typeof fetch;
+
+  const session = await register(
+    "https://api.mansa.test/",
+    {
+      email: "new@mansa.test",
+      password: "NeverPersistThis123",
+      countryCode: "ml",
+      currencyCode: "xof",
+      environment: "pilot",
+      deviceIdentifier: "device-identifier-123",
+    },
+    fetcher,
+  );
+
+  const registrationRequest = requests[0];
+  assert.ok(registrationRequest !== undefined);
+  assert.equal(registrationRequest.url, "https://api.mansa.test/v1/auth/register");
+  const registrationBody = registrationRequest.init?.body;
+  if (typeof registrationBody !== "string") assert.fail("Registration body must be JSON");
+  assert.deepEqual(JSON.parse(registrationBody), {
+    email: "new@mansa.test",
+    password: "NeverPersistThis123",
+    countryCode: "ML",
+    currencyCode: "XOF",
+    environment: "pilot",
+    device: {
+      identifier: "device-identifier-123",
+      name: "Mansa Client",
+      operatingSystem: "mobile",
+      applicationVersion: "0.0.1",
+    },
+  });
+  assert.equal(session.payerWalletId, "wallet-new");
 });
 
 void test("refresh rotates both tokens and preserves the wallet binding", async () => {
@@ -102,7 +152,7 @@ void test("login revokes the new session when no active main wallet is available
       },
       fetcher,
     ),
-    /Aucun wallet principal actif/,
+    /Aucun wallet principal disponible/,
   );
   assert.equal(call, 3);
   assert.deepEqual(JSON.parse(bodies[1] ?? "{}"), { refreshToken: "refresh-one" });

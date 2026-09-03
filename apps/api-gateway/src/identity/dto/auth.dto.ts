@@ -54,13 +54,36 @@ export class RegisterDto {
   @Type(() => DeviceDto)
   device!: DeviceDto;
 
-  @ApiPropertyOptional({ pattern: "^[A-Z]{2}$" })
-  @IsOptional()
+  @ApiProperty({ pattern: "^[A-Z]{2}$" })
   @Matches(/^[A-Z]{2}$/)
-  countryCode?: string;
+  countryCode!: string;
+
+  @ApiProperty({ pattern: "^[A-Z]{3}$" })
+  @Matches(/^[A-Z]{3}$/)
+  currencyCode!: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(2, 30)
+  environment!: string;
 }
 
-export class LoginDto extends RegisterDto {}
+export class LoginDto {
+  @ApiProperty()
+  @IsEmail()
+  @MaxLength(320)
+  email!: string;
+
+  @ApiProperty({ minLength: 12, maxLength: 128 })
+  @IsString()
+  @Length(12, 128)
+  password!: string;
+
+  @ApiProperty({ type: DeviceDto })
+  @ValidateNested()
+  @Type(() => DeviceDto)
+  device!: DeviceDto;
+}
 
 export class RefreshDto {
   @ApiProperty()

@@ -1,4 +1,5 @@
 import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { argon2id, hash, verify } from "argon2";
 
 import { PrismaService } from "../database/prisma.service.js";
@@ -34,8 +35,46 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           email,
-          countryCode: input.countryCode ?? null,
+          countryCode: input.countryCode,
           authentication: { create: { type: "PASSWORD", secretHash: passwordHash } },
+        },
+      });
+      const ledgerAccount = await tx.ledgerAccount.create({
+        data: {
+          publicReference: `led_acc_${randomUUID().replaceAll("-", "")}`,
+          ownerType: "USER",
+          ownerId: user.id,
+          type: "LIABILITY",
+          subtype: "WALLET_MAIN",
+          currencyCode: input.currencyCode,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          normalBalance: "CREDIT",
+        },
+      });
+      const wallet = await tx.wallet.create({
+        data: {
+          publicReference: `wal_${randomUUID().replaceAll("-", "")}`,
+          ownerType: "USER",
+          ownerId: user.id,
+          ownerUserId: user.id,
+          type: "MAIN",
+          currencyCode: input.currencyCode,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          ledgerAccountId: ledgerAccount.id,
+        },
+      });
+      await tx.walletAudit.create({
+        data: {
+          walletId: wallet.id,
+          actorUserId: user.id,
+          action: "wallet.create.registration",
+          newValue: {
+            status: wallet.status,
+            type: wallet.type,
+            currencyCode: wallet.currencyCode,
+          },
         },
       });
       const device = await tx.userDevice.create({ data: this.deviceData(user.id, input.device) });
@@ -45,7 +84,7 @@ export class AuthService {
           deviceId: device.id,
           refreshTokenHash: "0".repeat(64),
           expiresAt,
-          countryCode: input.countryCode ?? null,
+          countryCode: input.countryCode,
         },
       });
       return { user, session };

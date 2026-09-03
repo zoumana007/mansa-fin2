@@ -12,19 +12,25 @@ import { AuthApiError, logout, refreshSession } from "../api/auth";
 import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
 import { LoginScreen } from "../screens/LoginScreen";
+import { RegisterScreen } from "../screens/RegisterScreen";
 
 export function ClientApp({
   // Expo injects public build-time variables as an untyped runtime map.
   // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
   apiBaseUrl = process.env.EXPO_PUBLIC_MANSA_API_URL ?? "",
+  // Expo injects public build-time variables as an untyped runtime map.
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+  environment = process.env.EXPO_PUBLIC_MANSA_ENVIRONMENT ?? "local",
   connectionState = "online",
 }: {
   apiBaseUrl?: string;
+  environment?: string;
   connectionState?: ConnectionState;
 }) {
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [session, setSession] = useState<PersistedClientSession | null>(null);
   const [restoring, setRestoring] = useState(true);
+  const [authView, setAuthView] = useState<"login" | "register">("login");
 
   useEffect(() => {
     void (async () => {
@@ -109,7 +115,25 @@ export function ClientApp({
   else if (apiBaseUrl.length === 0)
     content = <ContentState message="L’URL de l’API Mansa n’est pas configurée." state="error" />;
   else if (session === null)
-    content = <LoginScreen apiBaseUrl={apiBaseUrl} onAuthenticated={authenticated} />;
+    content =
+      authView === "register" ? (
+        <RegisterScreen
+          apiBaseUrl={apiBaseUrl}
+          environment={environment}
+          onAuthenticated={authenticated}
+          onLogin={() => {
+            setAuthView("login");
+          }}
+        />
+      ) : (
+        <LoginScreen
+          apiBaseUrl={apiBaseUrl}
+          onAuthenticated={authenticated}
+          onRegister={() => {
+            setAuthView("register");
+          }}
+        />
+      );
   else
     content = (
       <MainNavigation connectionState={connectionState} onLogout={signOut} session={session} />

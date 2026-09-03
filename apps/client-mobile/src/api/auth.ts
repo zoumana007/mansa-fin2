@@ -70,6 +70,40 @@ export async function login(
   }
 }
 
+export async function register(
+  baseUrl: string,
+  input: {
+    email: string;
+    password: string;
+    countryCode: string;
+    currencyCode: string;
+    environment: string;
+    deviceIdentifier: string;
+  },
+  fetcher: Fetcher = fetch,
+): Promise<PersistedClientSession> {
+  const tokens = await json<AuthTokens>(
+    await fetcher(endpoint(baseUrl, "/v1/auth/register"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        email: input.email,
+        password: input.password,
+        countryCode: input.countryCode.toUpperCase(),
+        currencyCode: input.currencyCode.toUpperCase(),
+        environment: input.environment,
+        device: {
+          identifier: input.deviceIdentifier,
+          name: "Mansa Client",
+          operatingSystem: "mobile",
+          applicationVersion: "0.0.1",
+        },
+      }),
+    }),
+  );
+  return completeSession(baseUrl, tokens, fetcher);
+}
+
 export async function refreshSession(
   session: PersistedClientSession,
   fetcher: Fetcher = fetch,
@@ -115,9 +149,11 @@ async function completeSession(
     }),
   );
   const wallet = wallets.find(
-    (candidate) => candidate.status === "ACTIVE" && candidate.type === "MAIN",
+    (candidate) =>
+      ["PENDING", "LIMITED", "ACTIVE"].includes(candidate.status) && candidate.type === "MAIN",
   );
-  if (wallet === undefined) throw new Error("Aucun wallet principal actif n’est disponible.");
+  if (wallet === undefined)
+    throw new Error("Aucun wallet principal disponible n’est associé au compte.");
   return {
     accessToken: tokens.accessToken,
     refreshToken: tokens.refreshToken,
