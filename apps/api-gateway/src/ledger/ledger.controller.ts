@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
-import { RequirePermissions } from "../security/access.decorators.js";
+import { RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { CreateLedgerAccountDto, PostLedgerTransactionDto } from "./dto/ledger.dto.js";
 import { LEDGER_PERMISSIONS } from "./permissions.js";
@@ -9,6 +9,7 @@ import { LedgerService } from "./ledger.service.js";
 
 @ApiTags("ledger-internal")
 @Controller("v1/ledger")
+@RequireMfa()
 export class LedgerController {
   constructor(private readonly ledger: LedgerService) {}
 
