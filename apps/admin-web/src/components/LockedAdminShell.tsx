@@ -11,6 +11,7 @@ import { loginControl, stepUpControlWithPasskey } from "../auth/control-auth-cli
 import type { ControlSession } from "../auth/control-session";
 import { EnvironmentBadge } from "./EnvironmentBadge";
 import { KycWorkspace } from "./KycWorkspace";
+import { RbacWorkspace } from "./RbacWorkspace";
 import { SupportWorkspace } from "./SupportWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
@@ -193,6 +194,10 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("kyc.read") ? (
         <KycWorkspace session={session} />
+      ) : null}
+
+      {isAuthorized && session.access.permissions.has("rbac.role.read") ? (
+        <RbacWorkspace session={session} />
       ) : null}
     </main>
   );
