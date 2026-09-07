@@ -38,6 +38,11 @@ enum AuthenticationAssuranceLevel {
   PHISHING_RESISTANT
 }
 
+enum WebAuthnChallengePurpose {
+  REGISTRATION
+  AUTHENTICATION
+}
+
 enum RoleStatus {
   ACTIVE
   ARCHIVED
@@ -701,6 +706,8 @@ model User {
   createdAt                DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
   authentication           AuthenticationMethod[]
+  passkeyCredentials       PasskeyCredential[]
+  webAuthnChallenges       WebAuthnChallenge[]
   devices                  UserDevice[]
   sessions                 UserSession[]
   roleAssignments          RoleAssignment[]
@@ -2860,6 +2867,43 @@ model AuthenticationMethod {
   @@map("authentication_methods")
 }
 
+model PasskeyCredential {
+  id           String    @id @default(uuid()) @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  credentialId String    @unique @map("credential_id") @db.Text
+  publicKey    Bytes     @map("public_key")
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  deviceType   String    @map("device_type") @db.VarChar(50)
+  backedUp     Boolean   @default(false) @map("backed_up")
+  name         String?   @db.VarChar(100)
+  lastUsedAt   DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, revokedAt])
+  @@map("passkey_credentials")
+}
+
+model WebAuthnChallenge {
+  id            String                   @id @default(uuid()) @db.Uuid
+  userId        String                   @map("user_id") @db.Uuid
+  sessionId     String                   @map("session_id") @db.Uuid
+  purpose       WebAuthnChallengePurpose
+  challengeHash String                   @unique @map("challenge_hash") @db.Char(64)
+  expiresAt     DateTime                 @map("expires_at") @db.Timestamptz(6)
+  consumedAt    DateTime?                @map("consumed_at") @db.Timestamptz(6)
+  createdAt     DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  user          User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  session       UserSession              @relation(fields: [sessionId], references: [id], onDelete: Restrict)
+
+  @@index([userId, purpose, expiresAt])
+  @@index([sessionId, purpose, consumedAt])
+  @@map("webauthn_challenges")
+}
+
 model UserDevice {
   id                   String           @id @default(uuid()) @db.Uuid
   userId               String           @map("user_id") @db.Uuid
@@ -2896,6 +2940,7 @@ model UserSession {
   revokedAt               DateTime?                    @map("revoked_at") @db.Timestamptz(6)
   user                    User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
   device                  UserDevice                   @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  webAuthnChallenges      WebAuthnChallenge[]
 
   @@index([userId, status])
   @@index([expiresAt])
