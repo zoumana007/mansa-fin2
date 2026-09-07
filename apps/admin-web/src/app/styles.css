@@ -80,6 +80,9 @@ input {
   font-weight: 800;
   margin: 0;
 }
+.access-card .status-ok {
+  color: #82d9a6;
+}
 .access-card button {
   background: var(--surface-raised);
   border: 1px solid var(--border);
@@ -89,6 +92,51 @@ input {
   margin-top: 16px;
   min-height: 48px;
   padding: 0 18px;
+}
+.access-card button:not(:disabled) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--background);
+  cursor: pointer;
+  font-weight: 800;
+}
+.access-card button.secondary:not(:disabled) {
+  background: transparent;
+  border-color: var(--border);
+  color: var(--text);
+}
+.auth-form {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+.auth-form label {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.auth-form input {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  min-height: 48px;
+  padding: 0 14px;
+}
+.auth-form input:focus-visible,
+.access-card button:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--primary) 60%, transparent);
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.error {
+  color: var(--danger);
+  font-weight: 700;
+  max-width: 720px;
 }
 .empty {
   color: var(--text-muted);

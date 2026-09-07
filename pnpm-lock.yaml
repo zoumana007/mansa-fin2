@@ -42,6 +42,9 @@ catalogs:
     '@prisma/client':
       specifier: 7.9.1
       version: 7.9.1
+    '@simplewebauthn/browser':
+      specifier: 13.2.2
+      version: 13.2.2
     '@simplewebauthn/server':
       specifier: 13.3.2
       version: 13.3.2
@@ -176,6 +179,9 @@ importers:
 
   apps/admin-web:
     dependencies:
+      '@simplewebauthn/browser':
+        specifier: 'catalog:'
+        version: 13.2.2
       next:
         specifier: 16.2.11
         version: 16.2.11(@babel/core@7.29.7(supports-color@8.1.1))(babel-plugin-react-compiler@1.0.0)(react-dom@19.2.3(react@19.2.3))(react@19.2.3)
@@ -1975,6 +1981,9 @@ packages:
 
   '@scarf/scarf@1.4.0':
     resolution: {integrity: sha512-xxeapPiUXdZAE3che6f3xogoJPeZgig6omHEy1rIY5WVsB3H2BHNnZH+gHG6x91SCWyQCzWGsuL2Hh3ClO5/qQ==}
+
+  '@simplewebauthn/browser@13.2.2':
+    resolution: {integrity: sha512-FNW1oLQpTJyqG5kkDg5ZsotvWgmBaC6jCHR7Ej0qUNep36Wl9tj2eZu7J5rP+uhXgHaLk+QQ3lqcw2vS5MX1IA==}
 
   '@simplewebauthn/server@13.3.2':
     resolution: {integrity: sha512-KEDhfcGP1PAKRVSDjA3npTQFqS2b/srm+ipoNBNHdkzrHAlaRQUTE+a5f4ywsx6thxAw1NU2rYcLEY1949RGbQ==}
@@ -6973,6 +6982,8 @@ snapshots:
       '@types/react': 19.2.14
 
   '@scarf/scarf@1.4.0': {}
+
+  '@simplewebauthn/browser@13.2.2': {}
 
   '@simplewebauthn/server@13.3.2':
     dependencies:

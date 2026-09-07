@@ -1,14 +1,85 @@
+"use client";
+
+import {
+  startAuthentication,
+  type PublicKeyCredentialRequestOptionsJSON,
+} from "@simplewebauthn/browser";
+import { useState, type SyntheticEvent } from "react";
+
 import { visibleAdminSections } from "../auth/access-policy";
+import { loginControl, stepUpControlWithPasskey } from "../auth/control-auth-client";
+import type { ControlSession } from "../auth/control-session";
 import { EnvironmentBadge } from "./EnvironmentBadge";
 
-const anonymousContext = {
-  authenticated: false,
-  mfaVerified: false,
-  permissions: new Set<string>(),
-};
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
+const deviceIdentifierKey = "mansa-control-device-id";
+
+function deviceIdentifier(): string {
+  const existing = window.localStorage.getItem(deviceIdentifierKey);
+  if (existing) return existing;
+  const identifier = window.crypto.randomUUID();
+  window.localStorage.setItem(deviceIdentifierKey, identifier);
+  return identifier;
+}
 
 export function LockedAdminShell() {
-  const sections = visibleAdminSections(anonymousContext);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [session, setSession] = useState<ControlSession | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const sections = session ? visibleAdminSections(session.access) : [];
+  const isAuthorized = session?.access.mfaVerified === true;
+
+  async function submitLogin(event: SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setPending(true);
+    setError(null);
+    try {
+      const nextSession = await loginControl(apiBaseUrl, {
+        email,
+        password,
+        device: {
+          identifier: deviceIdentifier(),
+          name: "MANSA Control Web",
+          operatingSystem: window.navigator.platform,
+          applicationVersion: "web",
+        },
+      });
+      setSession(nextSession);
+      setPassword("");
+    } catch {
+      setError("Connexion impossible. Vérifiez vos identifiants et la disponibilité de l’API.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function verifyPasskey() {
+    if (!session) return;
+    setPending(true);
+    setError(null);
+    try {
+      const nextSession = await stepUpControlWithPasskey(session, async (options) =>
+        startAuthentication({
+          optionsJSON: options as PublicKeyCredentialRequestOptionsJSON,
+        }),
+      );
+      setSession(nextSession);
+    } catch {
+      setError("La vérification passkey a échoué ou a été annulée.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  function disconnect() {
+    setSession(null);
+    setPassword("");
+    setError(null);
+  }
+
   return (
     <main className="shell">
       <header className="header">
@@ -18,17 +89,90 @@ export function LockedAdminShell() {
         </div>
         <EnvironmentBadge environment="development" />
       </header>
-      <section className="access-card" aria-labelledby="access-title">
-        <p className="status">Accès verrouillé</p>
-        <h2 id="access-title">Authentification renforcée requise</h2>
-        <p>
-          Le portail exige une session administrative valide et un second facteur. Aucun module ni
-          aucune donnée ne sont chargés avant cette vérification.
+
+      {!session ? (
+        <section className="access-card" aria-labelledby="access-title">
+          <p className="status">Accès verrouillé</p>
+          <h2 id="access-title">Connexion administrateur</h2>
+          <p>
+            Le portail exige une session administrative valide puis une vérification passkey. Aucun
+            module ni aucune donnée ne sont chargés avant ces contrôles.
+          </p>
+          <form
+            className="auth-form"
+            onSubmit={(event) => {
+              void submitLogin(event);
+            }}
+          >
+            <label htmlFor="email">Adresse e-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              required
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+              }}
+            />
+            <label htmlFor="password">Mot de passe</label>
+            <input
+              id="password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+              }}
+            />
+            <button type="submit" disabled={pending}>
+              {pending ? "Connexion…" : "Continuer"}
+            </button>
+          </form>
+        </section>
+      ) : !isAuthorized ? (
+        <section className="access-card" aria-labelledby="step-up-title">
+          <p className="status">Second facteur requis</p>
+          <h2 id="step-up-title">Confirmez votre passkey</h2>
+          <p>
+            Le mot de passe est validé. Utilisez maintenant une passkey enregistrée pour
+            déverrouiller les fonctions correspondant à vos permissions.
+          </p>
+          <div className="actions">
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => {
+                void verifyPasskey();
+              }}
+            >
+              {pending ? "Vérification…" : "Vérifier la passkey"}
+            </button>
+            <button className="secondary" type="button" disabled={pending} onClick={disconnect}>
+              Annuler
+            </button>
+          </div>
+        </section>
+      ) : (
+        <section className="access-card" aria-labelledby="authorized-title">
+          <p className="status status-ok">Accès renforcé confirmé</p>
+          <h2 id="authorized-title">Modules autorisés</h2>
+          <p>La navigation est calculée à partir des permissions retournées par l’API.</p>
+          <button className="secondary" type="button" onClick={disconnect}>
+            Se déconnecter
+          </button>
+        </section>
+      )}
+
+      {error ? (
+        <p className="error" role="alert">
+          {error}
         </p>
-        <button type="button" disabled aria-disabled="true">
-          Connexion indisponible dans ce socle
-        </button>
-      </section>
+      ) : null}
+
       <nav aria-label="Navigation administrative autorisée">
         {sections.length === 0 ? (
           <p className="empty">Aucune section visible sans permission explicite.</p>
