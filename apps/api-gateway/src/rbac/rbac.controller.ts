@@ -12,7 +12,7 @@ import {
 } from "@nestjs/common";
 import { ApiCreatedResponse, ApiNoContentResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
-import { RequirePermissions } from "../security/access.decorators.js";
+import { RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { CreateRoleAssignmentDto, CreateRoleDto, RevokeRoleAssignmentDto } from "./dto/rbac.dto.js";
 import { RBAC_PERMISSIONS } from "./permissions.js";
@@ -20,6 +20,7 @@ import { RbacService } from "./rbac.service.js";
 
 @ApiTags("administration-rbac")
 @Controller("v1/admin")
+@RequireMfa()
 export class RbacController {
   constructor(private readonly rbac: RbacService) {}
 

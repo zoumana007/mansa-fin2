@@ -18,6 +18,7 @@ import { ProfileModule } from "./profile/profile.module.js";
 import { RbacModule } from "./rbac/rbac.module.js";
 import { AccessTokenGuard } from "./security/access-token.guard.js";
 import { PermissionsGuard } from "./security/permissions.guard.js";
+import { MfaGuard } from "./security/mfa.guard.js";
 import { WalletModule } from "./wallet/wallet.module.js";
 import { TransferModule } from "./transfer/transfer.module.js";
 import { SupportModule } from "./support/support.module.js";
@@ -45,6 +46,7 @@ import { SupportModule } from "./support/support.module.js";
     PrismaService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: AccessTokenGuard },
+    { provide: APP_GUARD, useClass: MfaGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
   ],
 })
