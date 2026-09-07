@@ -55,6 +55,7 @@ export async function listKycProfiles(
   if (!canReadKyc(session.access)) throw new ControlAccessError("Accès KYC non autorisé");
   return parse<ControlKycProfile[]>(
     await fetcher(endpoint(session, "/v1/kyc"), {
+      cache: "no-store",
       headers: { authorization: `Bearer ${session.accessToken}` },
     }),
   );
@@ -75,6 +76,7 @@ export async function reviewKycProfile(
   return parse<ControlKycProfile>(
     await fetcher(endpoint(session, `/v1/kyc/${encodeURIComponent(profileId)}/review`), {
       method: "POST",
+      cache: "no-store",
       headers: {
         authorization: `Bearer ${session.accessToken}`,
         "content-type": "application/json",
@@ -91,6 +93,7 @@ export async function listKycAudit(
   if (!canReadKycAudit(session.access)) throw new ControlAccessError("Audit KYC non autorisé");
   return parse<ControlKycAuditEntry[]>(
     await fetcher(endpoint(session, "/v1/kyc/audit"), {
+      cache: "no-store",
       headers: { authorization: `Bearer ${session.accessToken}` },
     }),
   );

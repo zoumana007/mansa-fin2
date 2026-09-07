@@ -75,6 +75,7 @@ void test("KYC review and audit use separate least-privilege endpoints", async (
   assert.equal(reviewCall.url, "https://api.mansa.test/v1/kyc/profile-id/review");
   assert.ok(reviewCall.init !== undefined);
   assert.equal(reviewCall.init.method, "POST");
+  assert.equal(reviewCall.init.cache, "no-store");
   if (typeof reviewCall.init.body !== "string") assert.fail("Review body must be JSON");
   assert.deepEqual(JSON.parse(reviewCall.init.body), {
     decision: "ADDITIONAL_INFORMATION_REQUIRED",
@@ -82,5 +83,7 @@ void test("KYC review and audit use separate least-privilege endpoints", async (
     expectedVersion: 3,
   });
   assert.equal(auditCall.url, "https://api.mansa.test/v1/kyc/audit");
-  assert.equal(new Headers(auditCall.init?.headers).get("authorization"), "Bearer admin-token");
+  assert.ok(auditCall.init !== undefined);
+  assert.equal(auditCall.init.cache, "no-store");
+  assert.equal(new Headers(auditCall.init.headers).get("authorization"), "Bearer admin-token");
 });

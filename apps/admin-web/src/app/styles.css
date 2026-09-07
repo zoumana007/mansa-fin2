@@ -154,14 +154,17 @@ input {
 .count {
   color: var(--text-muted);
 }
-.support-layout {
+.support-layout,
+.kyc-layout {
   display: grid;
   gap: 20px;
   grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.3fr);
   margin-top: 20px;
 }
 .ticket-list,
-.conversation {
+.conversation,
+.profile-list,
+.kyc-review {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 16px;
@@ -173,7 +176,13 @@ input {
   flex-direction: column;
   gap: 8px;
 }
-.ticket {
+.profile-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ticket,
+.profile {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 12px;
@@ -186,11 +195,15 @@ input {
   text-align: left;
 }
 .ticket span,
-.conversation small {
+.profile span,
+.conversation small,
+.audit-list span {
   color: var(--text-muted);
 }
 .ticket:hover,
-.ticket.active {
+.ticket.active,
+.profile:hover,
+.profile.active {
   background: var(--surface-raised);
   border-color: var(--border);
 }
@@ -243,6 +256,106 @@ input {
   cursor: not-allowed;
   opacity: 0.55;
 }
+.kyc-review header {
+  align-items: center;
+  display: flex;
+  justify-content: space-between;
+}
+.kyc-review h3 {
+  margin: 4px 0 0;
+}
+.status-chip {
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 800;
+  padding: 6px 10px;
+}
+.details {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 24px 0;
+}
+.details div {
+  background: var(--surface-raised);
+  border-radius: 12px;
+  padding: 12px;
+}
+.details dt {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.details dd {
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.review-form {
+  border-top: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+  padding-top: 20px;
+}
+.review-form label {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.review-form select,
+.review-form textarea,
+.review-form input {
+  background: var(--background);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text);
+  font: inherit;
+  min-height: 44px;
+  padding: 10px 12px;
+}
+.review-form textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+.review-form button {
+  background: var(--primary);
+  border: 1px solid var(--primary);
+  border-radius: 12px;
+  color: var(--background);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 800;
+  justify-self: start;
+  min-height: 44px;
+  padding: 0 16px;
+}
+.review-form button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.audit-list {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 12px;
+}
+.audit-list ol {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+}
+.audit-list li {
+  background: var(--surface-raised);
+  border-radius: 12px;
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+}
+.audit-list p {
+  margin: 4px 0 0;
+}
 .empty {
   color: var(--text-muted);
   margin-top: 32px;
@@ -261,7 +374,11 @@ input {
   .access-card {
     padding: 24px;
   }
-  .support-layout {
+  .support-layout,
+  .kyc-layout {
+    grid-template-columns: 1fr;
+  }
+  .details {
     grid-template-columns: 1fr;
   }
 }

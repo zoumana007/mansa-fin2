@@ -1,6 +1,10 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
+import {
+  RequireMfa,
+  RequirePermissions,
+  RequireSelfPermissions,
+} from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
 import { KycService } from "./kyc.service.js";
@@ -26,17 +30,17 @@ export class KycController {
   ) {
     return this.kyc.submit(i, r.authentication.userId);
   }
-  @Get() @RequirePermissions(KYC_PERMISSIONS.read) list() {
+  @Get() @RequireMfa() @RequirePermissions(KYC_PERMISSIONS.read) list() {
     return this.kyc.list();
   }
-  @Post(":id/review") @RequirePermissions(KYC_PERMISSIONS.review) review(
+  @Post(":id/review") @RequireMfa() @RequirePermissions(KYC_PERMISSIONS.review) review(
     @Param("id", new ParseUUIDPipe()) id: string,
     @Body() i: ReviewKycDto,
     @Req() r: AuthenticatedRequest,
   ) {
     return this.kyc.review(id, i, r.authentication.userId);
   }
-  @Get("audit") @RequirePermissions(KYC_PERMISSIONS.auditRead) listAudit() {
+  @Get("audit") @RequireMfa() @RequirePermissions(KYC_PERMISSIONS.auditRead) listAudit() {
     return this.kyc.listAudit();
   }
 }
