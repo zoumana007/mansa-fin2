@@ -10,9 +10,10 @@ import { visibleAdminSections } from "../auth/access-policy";
 import { loginControl, stepUpControlWithPasskey } from "../auth/control-auth-client";
 import type { ControlSession } from "../auth/control-session";
 import { EnvironmentBadge } from "./EnvironmentBadge";
+import { SupportWorkspace } from "./SupportWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
-const deviceIdentifierKey = "mansa-control-device-id";
+const deviceIdentifierKey = "mansa-control-device-id:v1";
 
 function deviceIdentifier(): string {
   const existing = window.localStorage.getItem(deviceIdentifierKey);
@@ -184,6 +185,10 @@ export function LockedAdminShell() {
           </ul>
         )}
       </nav>
+
+      {isAuthorized && session.access.permissions.has("support.operator.read") ? (
+        <SupportWorkspace session={session} />
+      ) : null}
     </main>
   );
 }
