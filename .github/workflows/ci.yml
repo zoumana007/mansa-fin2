@@ -39,6 +39,8 @@ jobs:
       DATABASE_URL: postgresql://postgres@localhost:5432/mansa_pilot?schema=public
       PILOT_ENVIRONMENT: test
       TOKEN_HASH_SECRET: ci-only-token-hash-secret-000000000000000000000
+      WEBAUTHN_ORIGIN: http://localhost:3000
+      WEBAUTHN_RP_ID: localhost
 
     steps:
       - name: Check out repository

@@ -67,6 +67,7 @@ const migrationFiles = [
   "database/prisma/migrations/20260904000000_add_support_operator_permissions/migration.sql",
   "database/prisma/migrations/20260905000000_add_session_authentication_assurance/migration.sql",
   "database/prisma/migrations/20260906000000_add_passkey_foundation/migration.sql",
+  "database/prisma/migrations/20260907000000_add_passkey_permission/migration.sql",
 ].map((path) => new URL(path, repositoryRoot));
 
 const result = spawnSync(

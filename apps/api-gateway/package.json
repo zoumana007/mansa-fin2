@@ -22,6 +22,7 @@
     "@nestjs/swagger": "catalog:",
     "@nestjs/throttler": "catalog:",
     "@prisma/adapter-pg": "catalog:",
+    "@simplewebauthn/server": "catalog:",
     "argon2": "catalog:",
     "class-transformer": "catalog:",
     "class-validator": "catalog:",

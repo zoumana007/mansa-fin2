@@ -61,6 +61,7 @@ catalog:
   turbo: 2.10.8
   typescript: 6.0.3
   typescript-eslint: 8.65.0
+  "@simplewebauthn/server": 13.3.2
 
 catalogMode: strict
 
