@@ -4,7 +4,10 @@ import { Throttle } from "@nestjs/throttler";
 
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { FinishPasskeyRegistrationDto } from "./dto/passkey.dto.js";
+import {
+  FinishPasskeyAuthenticationDto,
+  FinishPasskeyRegistrationDto,
+} from "./dto/passkey.dto.js";
 import { PasskeyService } from "./passkey.service.js";
 
 @ApiTags("identity-passkeys")
@@ -30,5 +33,26 @@ export class PasskeyController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.passkeys.verifyRegistration(request.authentication, input);
+  }
+
+  @Post("authentication/options")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RequireSelfPermissions("identity.passkey.manage")
+  @ApiOkResponse()
+  authenticationOptions(@Req() request: AuthenticatedRequest) {
+    return this.passkeys.createAuthenticationOptions(request.authentication);
+  }
+
+  @Post("authentication/verify")
+  @HttpCode(HttpStatus.OK)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @RequireSelfPermissions("identity.passkey.manage")
+  @ApiOkResponse()
+  verifyAuthentication(
+    @Body() input: FinishPasskeyAuthenticationDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.passkeys.verifyAuthentication(request.authentication, input);
   }
 }

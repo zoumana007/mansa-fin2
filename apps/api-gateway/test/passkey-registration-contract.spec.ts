@@ -11,17 +11,30 @@ test("passkey registration endpoints require self-service identity authority", a
   assert.match(controller, /registration\/verify/);
   assert.equal(
     [...controller.matchAll(/RequireSelfPermissions\("identity\.passkey\.manage"\)/g)].length,
-    2,
+    4,
   );
 });
 
 test("passkey verification binds origin, RP, user verification and a one-time challenge", async () => {
   const service = await source("identity/passkey.service.ts");
+  const registration = service.slice(
+    service.indexOf("async verifyRegistration"),
+    service.indexOf("async createAuthenticationOptions"),
+  );
   assert.match(service, /expectedOrigin: this\.origin/);
   assert.match(service, /expectedRPID: this\.rpId/);
   assert.match(service, /requireUserVerification: true/);
   assert.match(service, /challengeHash: this\.tokens\.hash\(options\.challenge\)/);
   assert.match(service, /consumedAt: null/);
   assert.match(service, /claimed\.count !== 1/);
-  assert.doesNotMatch(service, /authenticationAssurance:\s*"PHISHING_RESISTANT"/);
+  assert.doesNotMatch(registration, /authenticationAssurance:\s*"PHISHING_RESISTANT"/);
+});
+
+test("passkey authentication advances the counter and elevates only the bound session", async () => {
+  const service = await source("identity/passkey.service.ts");
+  assert.match(service, /purpose: "AUTHENTICATION"/);
+  assert.match(service, /newCounter/);
+  assert.match(service, /authenticationAssurance: "PHISHING_RESISTANT"/);
+  assert.match(service, /mfaVerifiedAt: now/);
+  assert.match(service, /id: authentication\.sessionId/);
 });

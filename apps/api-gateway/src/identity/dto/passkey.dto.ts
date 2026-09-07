@@ -16,3 +16,13 @@ export class FinishPasskeyRegistrationDto {
   @MaxLength(100)
   name?: string;
 }
+
+export class FinishPasskeyAuthenticationDto {
+  @ApiProperty({ format: "uuid" })
+  @IsUUID()
+  challengeId!: string;
+
+  @ApiProperty({ type: "object", additionalProperties: true })
+  @IsObject()
+  response!: object;
+}
