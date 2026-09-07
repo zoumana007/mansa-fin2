@@ -4,6 +4,7 @@ import { Reflector } from "@nestjs/core";
 
 import { PrismaService } from "../database/prisma.service.js";
 import {
+  AUTHENTICATED_ONLY_KEY,
   IS_PUBLIC_KEY,
   PERMISSION_SCOPE_KEY,
   REQUIRED_ENTITLEMENTS_KEY,
@@ -33,6 +34,11 @@ export class PermissionsGuard implements CanActivate {
         context.getHandler(),
         context.getClass(),
       ]) ?? [];
+    const authenticatedOnly = this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ONLY_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (authenticatedOnly && required.length === 0) return true;
     if (required.length === 0) throw new ForbiddenException("Permission policy is missing");
 
     const { userId } = context.switchToHttp().getRequest<AuthenticatedRequest>().authentication;
