@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   generateAuthenticationOptions,
@@ -33,6 +38,51 @@ export class PasskeyService {
   ) {
     this.origin = config.get("WEBAUTHN_ORIGIN", { infer: true });
     this.rpId = config.get("WEBAUTHN_RP_ID", { infer: true });
+  }
+
+  list(userId: string) {
+    return this.prisma.passkeyCredential.findMany({
+      where: { userId, revokedAt: null },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        name: true,
+        deviceType: true,
+        backedUp: true,
+        createdAt: true,
+        lastUsedAt: true,
+      },
+    });
+  }
+
+  async revoke(passkeyId: string, reason: string, userId: string): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      const passkey = await tx.passkeyCredential.findFirst({
+        where: { id: passkeyId, userId, revokedAt: null },
+        select: { id: true, deviceType: true, backedUp: true },
+      });
+      if (passkey === null) throw new NotFoundException("Passkey not found");
+      const now = new Date();
+      const revoked = await tx.passkeyCredential.updateMany({
+        where: { id: passkeyId, userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      if (revoked.count !== 1) throw new ConflictException("Passkey state changed");
+      await tx.userSession.updateMany({
+        where: { userId, status: "ACTIVE", revokedAt: null },
+        data: { authenticationAssurance: "PASSWORD", mfaVerifiedAt: null },
+      });
+      await tx.accessAudit.create({
+        data: {
+          actorUserId: userId,
+          action: "identity.passkey.revoke",
+          targetType: "passkey_credential",
+          targetId: passkeyId,
+          reason: reason.trim(),
+          previousValue: { deviceType: passkey.deviceType, backedUp: passkey.backedUp },
+        },
+      });
+    });
   }
 
   async createRegistrationOptions(authentication: AuthenticationContext) {

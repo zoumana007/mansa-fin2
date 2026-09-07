@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import { IsObject, IsOptional, IsString, IsUUID, Length, MaxLength } from "class-validator";
 
 export class FinishPasskeyRegistrationDto {
   @ApiProperty({ format: "uuid" })
@@ -25,4 +25,11 @@ export class FinishPasskeyAuthenticationDto {
   @ApiProperty({ type: "object", additionalProperties: true })
   @IsObject()
   response!: object;
+}
+
+export class RevokePasskeyDto {
+  @ApiProperty({ minLength: 3, maxLength: 500 })
+  @IsString()
+  @Length(3, 500)
+  reason!: string;
 }

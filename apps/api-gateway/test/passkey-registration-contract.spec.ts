@@ -11,8 +11,19 @@ test("passkey registration endpoints require self-service identity authority", a
   assert.match(controller, /registration\/verify/);
   assert.equal(
     [...controller.matchAll(/RequireSelfPermissions\("identity\.passkey\.manage"\)/g)].length,
-    4,
+    6,
   );
+});
+
+test("passkey revocation is MFA protected, audited and clears active session assurance", async () => {
+  const [controller, service] = await Promise.all([
+    source("identity/passkey.controller.ts"),
+    source("identity/passkey.service.ts"),
+  ]);
+  assert.match(controller, /@Delete\(":passkeyId"\)[\s\S]*@RequireMfa\(\)/);
+  assert.match(service, /action: "identity\.passkey\.revoke"/);
+  assert.match(service, /authenticationAssurance: "PASSWORD", mfaVerifiedAt: null/);
+  assert.match(service, /where: \{ id: passkeyId, userId, revokedAt: null \}/);
 });
 
 test("passkey verification binds origin, RP, user verification and a one-time challenge", async () => {
