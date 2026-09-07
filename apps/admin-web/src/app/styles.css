@@ -414,6 +414,26 @@ input {
 .permission-catalog li span {
   color: var(--text-muted);
 }
+.ledger-layout {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.3fr);
+  margin-top: 20px;
+}
+.ledger-balance {
+  background: var(--surface-raised);
+  border-radius: 14px;
+  display: grid;
+  gap: 6px;
+  margin: 20px 0;
+  padding: 18px;
+}
+.ledger-balance strong {
+  font-size: 1.5rem;
+}
+.ledger-balance span {
+  color: var(--text-muted);
+}
 .empty {
   color: var(--text-muted);
   margin-top: 32px;
@@ -433,7 +453,8 @@ input {
     padding: 24px;
   }
   .support-layout,
-  .kyc-layout {
+  .kyc-layout,
+  .ledger-layout {
     grid-template-columns: 1fr;
   }
   .details {

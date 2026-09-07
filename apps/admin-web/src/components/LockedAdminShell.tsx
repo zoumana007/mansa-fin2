@@ -11,6 +11,7 @@ import { loginControl, stepUpControlWithPasskey } from "../auth/control-auth-cli
 import type { ControlSession } from "../auth/control-session";
 import { EnvironmentBadge } from "./EnvironmentBadge";
 import { KycWorkspace } from "./KycWorkspace";
+import { LedgerWorkspace } from "./LedgerWorkspace";
 import { RbacWorkspace } from "./RbacWorkspace";
 import { SupportWorkspace } from "./SupportWorkspace";
 
@@ -198,6 +199,10 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("rbac.role.read") ? (
         <RbacWorkspace session={session} />
+      ) : null}
+
+      {isAuthorized && session.access.permissions.has("ledger.account.read") ? (
+        <LedgerWorkspace session={session} />
       ) : null}
     </main>
   );
