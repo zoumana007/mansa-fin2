@@ -1,12 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   AcceptClientPaymentRequestDto,
   CreateClientPaymentRequestDto,
+  CreateClientBeneficiaryDto,
   CreateMansaTransferDto,
   QuoteMansaTransferDto,
+  UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
 import { TRANSFER_PERMISSIONS } from "./permissions.js";
 import { TransferService } from "./transfer.service.js";
@@ -26,6 +28,28 @@ export class TransferController {
   @ApiCreatedResponse()
   create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createMansa(input, request.authentication.userId);
+  }
+  @Post("beneficiaries")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  createBeneficiary(
+    @Body() input: CreateClientBeneficiaryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.createBeneficiary(input, request.authentication.userId);
+  }
+  @Get("beneficiaries/me")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  listBeneficiaries(@Req() request: AuthenticatedRequest) {
+    return this.transfers.listBeneficiaries(request.authentication.userId);
+  }
+  @Patch("beneficiaries/:beneficiaryId")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  updateBeneficiary(
+    @Param("beneficiaryId", new ParseUUIDPipe()) id: string,
+    @Body() input: UpdateClientBeneficiaryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.updateBeneficiary(id, input, request.authentication.userId);
   }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

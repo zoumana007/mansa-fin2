@@ -78,3 +78,13 @@ export class AcceptClientPaymentRequestDto {
   amount?: string;
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
 }
+
+export class CreateClientBeneficiaryDto {
+  @ApiProperty() @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) recipientHandle!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) nickname?: string;
+}
+export class UpdateClientBeneficiaryDto {
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) nickname?: string;
+  @ApiPropertyOptional() @IsOptional() isFavorite?: boolean;
+  @ApiPropertyOptional() @IsOptional() status?: "ACTIVE" | "HIDDEN" | "BLOCKED";
+}

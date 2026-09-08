@@ -444,6 +444,12 @@ enum ClientPaymentRequestStatus {
   EXPIRED
 }
 
+enum ClientBeneficiaryStatus {
+  ACTIVE
+  HIDDEN
+  BLOCKED
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -744,6 +750,9 @@ model User {
   requestedClientPayments  ClientPaymentRequest[]        @relation("ClientPaymentRequestRequester")
   receivedClientPayments   ClientPaymentRequest[]        @relation("ClientPaymentRequestRecipient")
   clientPaymentRequestAudits ClientPaymentRequestAudit[] @relation("ClientPaymentRequestAuditActor")
+  ownedBeneficiaries ClientBeneficiary[] @relation("ClientBeneficiaryOwner")
+  savedAsBeneficiary ClientBeneficiary[] @relation("ClientBeneficiaryRecipient")
+  beneficiaryAuditEntries ClientBeneficiaryAudit[] @relation("ClientBeneficiaryAuditActor")
   notifications            Notification[]                @relation("NotificationRecipient")
   notificationAudits       NotificationAudit[]           @relation("NotificationAuditActor")
   supportTickets           SupportTicket[]               @relation("SupportTicketRequester")
@@ -2835,6 +2844,34 @@ model ClientPaymentRequestAudit {
   @@index([clientPaymentRequestId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("client_payment_request_audit")
+}
+
+model ClientBeneficiary {
+  id String @id @default(uuid()) @db.Uuid
+  ownerUserId String @map("owner_user_id") @db.Uuid
+  recipientUserId String @map("recipient_user_id") @db.Uuid
+  nickname String? @db.VarChar(80)
+  isFavorite Boolean @default(false) @map("is_favorite")
+  status ClientBeneficiaryStatus @default(ACTIVE)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner User @relation("ClientBeneficiaryOwner", fields:[ownerUserId], references:[id], onDelete:Restrict)
+  recipient User @relation("ClientBeneficiaryRecipient", fields:[recipientUserId], references:[id], onDelete:Restrict)
+  auditEntries ClientBeneficiaryAudit[]
+  @@unique([ownerUserId, recipientUserId])
+  @@index([ownerUserId, status, isFavorite])
+  @@map("client_beneficiaries")
+}
+model ClientBeneficiaryAudit {
+  id String @id @default(uuid()) @db.Uuid
+  beneficiaryId String @map("beneficiary_id") @db.Uuid
+  actorUserId String? @map("actor_user_id") @db.Uuid
+  action String @db.VarChar(150)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  beneficiary ClientBeneficiary @relation(fields:[beneficiaryId], references:[id], onDelete:Restrict)
+  actor User? @relation("ClientBeneficiaryAuditActor", fields:[actorUserId], references:[id], onDelete:Restrict)
+  @@index([beneficiaryId, createdAt])
+  @@map("client_beneficiary_audit")
 }
 
 model Notification {

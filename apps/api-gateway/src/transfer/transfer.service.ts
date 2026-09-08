@@ -14,8 +14,10 @@ import { maskFamilyName } from "../profile/profile-policy.js";
 import type {
   AcceptClientPaymentRequestDto,
   CreateClientPaymentRequestDto,
+  CreateClientBeneficiaryDto,
   CreateMansaTransferDto,
   QuoteMansaTransferDto,
+  UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
 import { isKycEligible } from "./transfer-policy.js";
 
@@ -68,7 +70,7 @@ export class TransferService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentService,
-    private readonly notifications: NotificationService,
+    private readonly notifications?: NotificationService,
   ) {}
 
   async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
@@ -339,7 +341,7 @@ export class TransferService {
               },
             },
           });
-          if (recipient !== null) {
+          if (recipient !== null && this.notifications !== undefined) {
             await this.notifications.createWithClient(
               database,
               {
@@ -387,6 +389,61 @@ export class TransferService {
       if (concurrent === null) throw error;
       return this.resolveClientPaymentRequestIdempotency(concurrent, hash, userId);
     }
+  }
+
+  async createBeneficiary(input: CreateClientBeneficiaryDto, userId: string) {
+    const handle = input.recipientHandle.toLowerCase();
+    const recipient = await this.prisma.userProfile.findFirst({
+      where: { OR: [{ username: handle }, { mansaIdentifier: handle }] },
+    });
+    if (recipient === null || recipient.userId === userId)
+      throw new NotFoundException("Recipient not found");
+    const item = await this.prisma.clientBeneficiary.upsert({
+      where: {
+        ownerUserId_recipientUserId: { ownerUserId: userId, recipientUserId: recipient.userId },
+      },
+      update: { nickname: input.nickname?.trim() ?? null, status: "ACTIVE" },
+      create: {
+        ownerUserId: userId,
+        recipientUserId: recipient.userId,
+        nickname: input.nickname?.trim() ?? null,
+      },
+    });
+    await this.prisma.clientBeneficiaryAudit.create({
+      data: { beneficiaryId: item.id, actorUserId: userId, action: "client.beneficiary.save" },
+    });
+    return item;
+  }
+  listBeneficiaries(userId: string) {
+    return this.prisma.clientBeneficiary.findMany({
+      where: { ownerUserId: userId },
+      include: {
+        recipient: {
+          select: {
+            profile: { select: { firstName: true, mansaIdentifier: true, username: true } },
+          },
+        },
+      },
+      orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
+    });
+  }
+  async updateBeneficiary(id: string, input: UpdateClientBeneficiaryDto, userId: string) {
+    const item = await this.prisma.clientBeneficiary.findFirst({
+      where: { id, ownerUserId: userId },
+    });
+    if (item === null) throw new NotFoundException("Beneficiary not found");
+    const updated = await this.prisma.clientBeneficiary.update({
+      where: { id },
+      data: {
+        ...(input.nickname === undefined ? {} : { nickname: input.nickname.trim() }),
+        ...(input.isFavorite === undefined ? {} : { isFavorite: input.isFavorite }),
+        ...(input.status === undefined ? {} : { status: input.status }),
+      },
+    });
+    await this.prisma.clientBeneficiaryAudit.create({
+      data: { beneficiaryId: id, actorUserId: userId, action: "client.beneficiary.update" },
+    });
+    return updated;
   }
 
   async acceptClientPaymentRequest(

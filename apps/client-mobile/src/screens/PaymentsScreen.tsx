@@ -5,10 +5,12 @@ import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { MansaTransferScreen } from "./MansaTransferScreen";
 import { PaymentRequestScreen } from "./PaymentRequestScreen";
+import { BeneficiariesScreen } from "./BeneficiariesScreen";
 import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
-export type PaymentView = "Payer" | "Envoyer" | "Demander" | "Paiements" | "Transferts";
+export type PaymentView =
+  "Payer" | "Envoyer" | "Demander" | "Bénéficiaires" | "Paiements" | "Transferts";
 
 export function PaymentsScreen({
   initialView: requestedInitialView,
@@ -17,7 +19,9 @@ export function PaymentsScreen({
 }: ClientRuntime & { initialView?: PaymentView; mode: "payment" | "transfer" }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
-    mode === "payment" ? ["Payer", "Paiements"] : ["Payer", "Envoyer", "Demander", "Transferts"];
+    mode === "payment"
+      ? ["Payer", "Paiements"]
+      : ["Payer", "Envoyer", "Demander", "Bénéficiaires", "Transferts"];
   const initialView =
     requestedInitialView !== undefined && views.includes(requestedInitialView)
       ? requestedInitialView
@@ -51,6 +55,8 @@ export function PaymentsScreen({
           <MansaTransferScreen {...runtime} />
         ) : view === "Demander" ? (
           <PaymentRequestScreen {...runtime} />
+        ) : view === "Bénéficiaires" ? (
+          <BeneficiariesScreen {...runtime} />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (

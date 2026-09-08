@@ -1,0 +1,10 @@
+CREATE TYPE "ClientBeneficiaryStatus" AS ENUM ('ACTIVE','HIDDEN','BLOCKED');
+CREATE TABLE "client_beneficiaries" ("id" UUID NOT NULL,"owner_user_id" UUID NOT NULL,"recipient_user_id" UUID NOT NULL,"nickname" VARCHAR(80),"is_favorite" BOOLEAN NOT NULL DEFAULT false,"status" "ClientBeneficiaryStatus" NOT NULL DEFAULT 'ACTIVE',"created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updated_at" TIMESTAMPTZ(6) NOT NULL,CONSTRAINT "client_beneficiaries_pkey" PRIMARY KEY("id"));
+CREATE TABLE "client_beneficiary_audit" ("id" UUID NOT NULL,"beneficiary_id" UUID NOT NULL,"actor_user_id" UUID,"action" VARCHAR(150) NOT NULL,"created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,CONSTRAINT "client_beneficiary_audit_pkey" PRIMARY KEY("id"));
+CREATE UNIQUE INDEX "client_beneficiaries_owner_user_id_recipient_user_id_key" ON "client_beneficiaries"("owner_user_id","recipient_user_id");
+CREATE INDEX "client_beneficiaries_owner_user_id_status_is_favorite_idx" ON "client_beneficiaries"("owner_user_id","status","is_favorite");
+CREATE INDEX "client_beneficiary_audit_beneficiary_id_created_at_idx" ON "client_beneficiary_audit"("beneficiary_id","created_at");
+ALTER TABLE "client_beneficiaries" ADD CONSTRAINT "client_beneficiaries_owner_user_id_fkey" FOREIGN KEY("owner_user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "client_beneficiaries" ADD CONSTRAINT "client_beneficiaries_recipient_user_id_fkey" FOREIGN KEY("recipient_user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "client_beneficiary_audit" ADD CONSTRAINT "client_beneficiary_audit_beneficiary_id_fkey" FOREIGN KEY("beneficiary_id") REFERENCES "client_beneficiaries"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "client_beneficiary_audit" ADD CONSTRAINT "client_beneficiary_audit_actor_user_id_fkey" FOREIGN KEY("actor_user_id") REFERENCES "users"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

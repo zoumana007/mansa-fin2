@@ -46,6 +46,13 @@ export interface ClientPaymentRequest {
   audience?: "SENT" | "RECEIVED";
   requester?: { firstName: string; mansaIdentifier: string } | null;
 }
+export interface ClientBeneficiary {
+  id: string;
+  nickname: string | null;
+  isFavorite: boolean;
+  status: string;
+  recipient: { profile: { firstName: string; mansaIdentifier: string; username: string } | null };
+}
 
 type Fetcher = typeof fetch;
 
@@ -138,6 +145,19 @@ export function createClientPaymentRequest(
     method: "POST",
     body: input,
   });
+}
+export function getClientBeneficiaries(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientBeneficiary[]> {
+  return request(session, "/v1/transfers/beneficiaries/me", fetcher);
+}
+export function createClientBeneficiary(
+  session: ClientSession,
+  input: { recipientHandle: string; nickname?: string },
+  fetcher: Fetcher = fetch,
+): Promise<ClientBeneficiary> {
+  return request(session, "/v1/transfers/beneficiaries", fetcher, { method: "POST", body: input });
 }
 
 export function acceptClientPaymentRequest(
