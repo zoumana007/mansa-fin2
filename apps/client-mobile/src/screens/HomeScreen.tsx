@@ -6,6 +6,7 @@ import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-pref
 import type { WalletSnapshot } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function HomeScreen({
@@ -72,9 +73,12 @@ export function HomeScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Bonjour
-      </Text>
+      <GlassPanel>
+        <Text accessibilityRole="header" style={styles.title}>
+          Bonjour
+        </Text>
+        <Text style={styles.subtitle}>Votre espace Mansa personnel et sécurisé.</Text>
+      </GlassPanel>
       {snapshot === null ? null : (
         <View
           accessibilityLabel={balanceVisible ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}` : "Solde disponible masqué"}
@@ -175,6 +179,7 @@ export function HomeScreen({
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  subtitle: { color: colors.textMuted, fontSize: typography.body, marginTop: spacing.xs },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
