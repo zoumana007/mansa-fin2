@@ -224,6 +224,19 @@ export function updateClientBeneficiary(
     body: input,
   });
 }
+export function reportClientBeneficiary(
+  session: ClientSession,
+  id: string,
+  input: { reason: string; countryCode: string; environment: string; locale: string },
+  fetcher: Fetcher = fetch,
+): Promise<{ publicReference: string }> {
+  return request(
+    session,
+    `/v1/transfers/beneficiaries/${encodeURIComponent(id)}/reports`,
+    fetcher,
+    { method: "POST", body: input },
+  );
+}
 
 export function acceptClientPaymentRequest(
   session: ClientSession,

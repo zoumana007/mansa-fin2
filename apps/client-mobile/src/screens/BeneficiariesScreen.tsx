@@ -4,15 +4,18 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   createClientBeneficiary,
   getClientBeneficiaries,
+  reportClientBeneficiary,
   updateClientBeneficiary,
 } from "../api/transfers";
 import type { ClientBeneficiary } from "../api/transfers";
+import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 export function BeneficiariesScreen({ session, connectionState }: ClientRuntime) {
   const [items, setItems] = useState<ClientBeneficiary[]>([]);
   const [handle, setHandle] = useState("");
   const [nicknameById, setNicknameById] = useState<Record<string, string>>({});
+  const [reportReasonById, setReportReasonById] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const load = async () => {
     if (session !== null) setItems(await getClientBeneficiaries(session));
@@ -118,6 +121,40 @@ export function BeneficiariesScreen({ session, connectionState }: ClientRuntime)
             variant="secondary"
           >
             Bloquer
+          </ActionButton>
+          <TextInput
+            accessibilityLabel="Motif du signalement"
+            onChangeText={(value) => {
+              setReportReasonById((current) => ({ ...current, [item.id]: value }));
+            }}
+            placeholder="Motif du signalement suspect"
+            value={reportReasonById[item.id] ?? ""}
+          />
+          <ActionButton
+            accessibilityHint="Signale ce bénéficiaire à Mansa Risk"
+            onPress={() => {
+              const reason = (reportReasonById[item.id] ?? "").trim();
+              if (reason.length < 5) {
+                setError("Décrivez le motif du signalement.");
+                return;
+              }
+              void getWalletContext(session)
+                .then((wallet) =>
+                  reportClientBeneficiary(session, item.id, {
+                    reason,
+                    countryCode: wallet.countryCode,
+                    environment: wallet.environment,
+                    locale: "fr-FR",
+                  }),
+                )
+                .then(load)
+                .catch(() => {
+                  setError("Signalement impossible.");
+                });
+            }}
+            variant="secondary"
+          >
+            Signaler
           </ActionButton>
         </View>
       ))}
