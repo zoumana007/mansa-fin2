@@ -3,6 +3,7 @@ import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
 import {
   acceptClientPaymentRequest,
+  cancelClientPaymentRequest,
   createMansaTransfer,
   createClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
@@ -179,6 +180,7 @@ void test("payment request decisions use authenticated, reference-scoped routes"
     fetcher,
   );
   await declineClientPaymentRequest(session, "cpr_reference", fetcher);
+  await cancelClientPaymentRequest(session, "cpr_reference", fetcher);
 
   assert.deepEqual(calls, [
     {
@@ -187,6 +189,10 @@ void test("payment request decisions use authenticated, reference-scoped routes"
     },
     {
       url: "https://api.mansa.test/v1/transfers/payment-requests/cpr_reference/decline",
+      body: {},
+    },
+    {
+      url: "https://api.mansa.test/v1/transfers/payment-requests/cpr_reference/cancel",
       body: {},
     },
   ]);

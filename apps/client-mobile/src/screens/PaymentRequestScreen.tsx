@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   acceptClientPaymentRequest,
+  cancelClientPaymentRequest,
   createClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
   declineClientPaymentRequest,
@@ -147,6 +148,19 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
     }
   };
 
+  const cancel = async (item: ClientPaymentRequest) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await cancelClientPaymentRequest(session, item.publicReference);
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Annulation de la demande impossible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text accessibilityRole="header" style={styles.title}>
@@ -277,6 +291,16 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
                   Refuser
                 </ActionButton>
               </>
+            )}
+            {item.audience !== "SENT" || item.status !== "ACTIVE" ? null : (
+              <ActionButton
+                accessibilityHint="Annule cette demande sans modifier le solde du wallet"
+                disabled={loading}
+                onPress={() => void cancel(item)}
+                variant="secondary"
+              >
+                Annuler la demande
+              </ActionButton>
             )}
           </View>
         ))

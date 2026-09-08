@@ -167,6 +167,19 @@ export function declineClientPaymentRequest(
   );
 }
 
+export function cancelClientPaymentRequest(
+  session: ClientSession,
+  publicReference: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentRequest> {
+  return request<ClientPaymentRequest>(
+    session,
+    `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/cancel`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
+}
+
 export function createClientPaymentRequestIdempotencyKey(
   now = Date.now(),
   random = Math.random(),
