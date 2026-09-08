@@ -40,6 +40,31 @@ export class CreateMansaTransferDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) message?: string;
 }
 
+export class CreateScheduledTransferDto extends CreateMansaTransferDto {
+  @ApiProperty({ enum: ["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"] })
+  @IsString()
+  frequency!: "ONCE" | "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+  @ApiProperty({ description: "Date et heure UTC de la première exécution" })
+  @IsDateString()
+  firstExecutionAt!: string;
+  @ApiPropertyOptional({ description: "Obligatoire pour CUSTOM_DAYS" })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(365)
+  intervalDays?: number;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString()
+  endsAt?: string;
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10_000)
+  maxOccurrences?: number;
+}
+
 export class CreateClientPaymentRequestDto {
   @ApiPropertyOptional({
     description: "Identifiant Mansa ou nom d’utilisateur; absent pour un lien personnel",

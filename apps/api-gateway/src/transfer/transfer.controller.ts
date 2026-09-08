@@ -7,6 +7,7 @@ import {
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
   CreateMansaTransferDto,
+  CreateScheduledTransferDto,
   QuoteMansaTransferDto,
   UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
@@ -28,6 +29,53 @@ export class TransferController {
   @ApiCreatedResponse()
   create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createMansa(input, request.authentication.userId);
+  }
+  @Post("scheduled")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiCreatedResponse()
+  createScheduled(@Body() input: CreateScheduledTransferDto, @Req() request: AuthenticatedRequest) {
+    return this.transfers.createScheduled(input, request.authentication.userId);
+  }
+  @Get("scheduled/me")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  listScheduled(@Req() request: AuthenticatedRequest) {
+    return this.transfers.listScheduled(request.authentication.userId);
+  }
+  @Post("scheduled/:publicReference/pause")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  pauseScheduled(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.transitionScheduled(
+      publicReference,
+      request.authentication.userId,
+      "PAUSED",
+    );
+  }
+  @Post("scheduled/:publicReference/resume")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  resumeScheduled(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.transitionScheduled(
+      publicReference,
+      request.authentication.userId,
+      "ACTIVE",
+    );
+  }
+  @Post("scheduled/:publicReference/cancel")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  cancelScheduled(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.transitionScheduled(
+      publicReference,
+      request.authentication.userId,
+      "CANCELLED",
+    );
   }
   @Post("beneficiaries")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

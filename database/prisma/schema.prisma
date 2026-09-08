@@ -436,6 +436,27 @@ enum TransferStatus {
   REVERSED
 }
 
+enum ScheduledTransferFrequency {
+  ONCE
+  WEEKLY
+  MONTHLY
+  CUSTOM_DAYS
+}
+
+enum ScheduledTransferStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+  FAILED
+}
+
+enum ScheduledTransferRunStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 enum ClientPaymentRequestStatus {
   ACTIVE
   ACCEPTED
@@ -717,72 +738,73 @@ model DatabaseSchemaVersion {
 }
 
 model User {
-  id                       String                        @id @default(uuid()) @db.Uuid
-  email                    String                        @unique @db.VarChar(320)
-  status                   UserStatus                    @default(PENDING_VERIFICATION)
-  countryCode              String?                       @map("country_code") @db.Char(2)
-  emailVerifiedAt          DateTime?                     @map("email_verified_at") @db.Timestamptz(6)
-  failedLoginAttempts      Int                           @default(0) @map("failed_login_attempts")
-  lockedUntil              DateTime?                     @map("locked_until") @db.Timestamptz(6)
-  version                  Int                           @default(1)
-  createdAt                DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  authentication           AuthenticationMethod[]
-  passkeyCredentials       PasskeyCredential[]
-  webAuthnChallenges       WebAuthnChallenge[]
-  devices                  UserDevice[]
-  sessions                 UserSession[]
-  roleAssignments          RoleAssignment[]
-  accessAuditEntries       AccessAudit[]                 @relation("AccessAuditActor")
-  ledgerTransactions       LedgerTransaction[]           @relation("LedgerTransactionCreator")
-  ledgerAuditEntries       LedgerAudit[]                 @relation("LedgerAuditActor")
-  wallets                  Wallet[]
-  walletAuditEntries       WalletAudit[]                 @relation("WalletAuditActor")
-  initiatedPayments        Payment[]                     @relation("PaymentInitiator")
-  paymentAuditEntries      PaymentAudit[]                @relation("PaymentAuditActor")
-  kycProfile               KycProfile?
-  kycAuditEntries          KycAudit[]                    @relation("KycAuditActor")
-  profile                  UserProfile?
-  profileAuditEntries      UserProfileAudit[]            @relation("UserProfileAuditActor")
-  initiatedTransfers       Transfer[]                    @relation("TransferInitiator")
-  receivedTransfers        Transfer[]                    @relation("TransferRecipient")
-  transferAuditEntries     TransferAudit[]               @relation("TransferAuditActor")
-  requestedClientPayments  ClientPaymentRequest[]        @relation("ClientPaymentRequestRequester")
-  receivedClientPayments   ClientPaymentRequest[]        @relation("ClientPaymentRequestRecipient")
-  clientPaymentRequestAudits ClientPaymentRequestAudit[] @relation("ClientPaymentRequestAuditActor")
-  ownedBeneficiaries ClientBeneficiary[] @relation("ClientBeneficiaryOwner")
-  savedAsBeneficiary ClientBeneficiary[] @relation("ClientBeneficiaryRecipient")
-  beneficiaryAuditEntries ClientBeneficiaryAudit[] @relation("ClientBeneficiaryAuditActor")
-  notifications            Notification[]                @relation("NotificationRecipient")
-  notificationAudits       NotificationAudit[]           @relation("NotificationAuditActor")
-  supportTickets           SupportTicket[]               @relation("SupportTicketRequester")
-  supportMessages          SupportMessage[]              @relation("SupportMessageAuthor")
-  supportAuditEntries      SupportAudit[]                @relation("SupportAuditActor")
-  cashAgent                CashAgent?                    @relation("CashAgentOwner")
-  cashAgentAudits          CashNetworkAudit[]            @relation("CashNetworkAuditActor")
-  openedCashRegisters      CashAgentCashRegister[]       @relation("CashRegisterOpenedBy")
-  closedCashRegisters      CashAgentCashRegister[]       @relation("CashRegisterClosedBy")
-  cashDeclarations         CashAgentCashDeclaration[]    @relation("CashDeclarationActor")
-  initiatedCashDeposits    CashDeposit[]                 @relation("CashDepositInitiator")
-  withdrawalAuthorizations CashWithdrawalAuthorization[] @relation("WithdrawalAuthorizationCustomer")
-  initiatedCashWithdrawals CashWithdrawal[]              @relation("CashWithdrawalInitiator")
-  createdCashFeeRules      CashFeeRule[]                 @relation("CashFeeRuleCreator")
-  approvedCashFeeRules     CashFeeRule[]                 @relation("CashFeeRuleApprover")
-  createdCashLimitRules    CashLimitRule[]               @relation("CashLimitRuleCreator")
-  approvedCashLimitRules   CashLimitRule[]               @relation("CashLimitRuleApprover")
-  cashReceipts             CashReceipt[]                 @relation("CashReceiptCustomer")
-  merchantProfile          MerchantProfile?              @relation("MerchantOwner")
-  merchantAuditEntries     MerchantAudit[]               @relation("MerchantAuditActor")
-  paymentReceipts          PaymentReceipt[]              @relation("PaymentReceiptPayer")
-  entitlementGrants        EntitlementGrant[]
-  payFoundationAudits      PayFoundationAudit[]          @relation("PayFoundationAuditActor")
-  createdTerminalBindings  TerminalBinding[]             @relation("TerminalBindingCreator")
-  createdPaymentRequests   PaymentRequest[]              @relation("PaymentRequestCreator")
-  organizationMemberships  OrganizationMember[]
-  createdInventoryCounts   InventoryCountSession[]       @relation("InventoryCountCreator")
-  validatedInventoryCounts InventoryCountSession[]       @relation("InventoryCountValidator")
-  countedInventoryLines    InventoryCountLine[]          @relation("InventoryCountLineCounter")
-  consentRecords           ConsentRecord[]
+  id                         String                        @id @default(uuid()) @db.Uuid
+  email                      String                        @unique @db.VarChar(320)
+  status                     UserStatus                    @default(PENDING_VERIFICATION)
+  countryCode                String?                       @map("country_code") @db.Char(2)
+  emailVerifiedAt            DateTime?                     @map("email_verified_at") @db.Timestamptz(6)
+  failedLoginAttempts        Int                           @default(0) @map("failed_login_attempts")
+  lockedUntil                DateTime?                     @map("locked_until") @db.Timestamptz(6)
+  version                    Int                           @default(1)
+  createdAt                  DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  authentication             AuthenticationMethod[]
+  passkeyCredentials         PasskeyCredential[]
+  webAuthnChallenges         WebAuthnChallenge[]
+  devices                    UserDevice[]
+  sessions                   UserSession[]
+  roleAssignments            RoleAssignment[]
+  accessAuditEntries         AccessAudit[]                 @relation("AccessAuditActor")
+  ledgerTransactions         LedgerTransaction[]           @relation("LedgerTransactionCreator")
+  ledgerAuditEntries         LedgerAudit[]                 @relation("LedgerAuditActor")
+  wallets                    Wallet[]
+  walletAuditEntries         WalletAudit[]                 @relation("WalletAuditActor")
+  initiatedPayments          Payment[]                     @relation("PaymentInitiator")
+  paymentAuditEntries        PaymentAudit[]                @relation("PaymentAuditActor")
+  kycProfile                 KycProfile?
+  kycAuditEntries            KycAudit[]                    @relation("KycAuditActor")
+  profile                    UserProfile?
+  profileAuditEntries        UserProfileAudit[]            @relation("UserProfileAuditActor")
+  initiatedTransfers         Transfer[]                    @relation("TransferInitiator")
+  receivedTransfers          Transfer[]                    @relation("TransferRecipient")
+  transferAuditEntries       TransferAudit[]               @relation("TransferAuditActor")
+  requestedClientPayments    ClientPaymentRequest[]        @relation("ClientPaymentRequestRequester")
+  receivedClientPayments     ClientPaymentRequest[]        @relation("ClientPaymentRequestRecipient")
+  clientPaymentRequestAudits ClientPaymentRequestAudit[]   @relation("ClientPaymentRequestAuditActor")
+  ownedBeneficiaries         ClientBeneficiary[]           @relation("ClientBeneficiaryOwner")
+  savedAsBeneficiary         ClientBeneficiary[]           @relation("ClientBeneficiaryRecipient")
+  beneficiaryAuditEntries    ClientBeneficiaryAudit[]      @relation("ClientBeneficiaryAuditActor")
+  scheduledTransfers         ScheduledTransfer[]           @relation("ScheduledTransferOwner")
+  notifications              Notification[]                @relation("NotificationRecipient")
+  notificationAudits         NotificationAudit[]           @relation("NotificationAuditActor")
+  supportTickets             SupportTicket[]               @relation("SupportTicketRequester")
+  supportMessages            SupportMessage[]              @relation("SupportMessageAuthor")
+  supportAuditEntries        SupportAudit[]                @relation("SupportAuditActor")
+  cashAgent                  CashAgent?                    @relation("CashAgentOwner")
+  cashAgentAudits            CashNetworkAudit[]            @relation("CashNetworkAuditActor")
+  openedCashRegisters        CashAgentCashRegister[]       @relation("CashRegisterOpenedBy")
+  closedCashRegisters        CashAgentCashRegister[]       @relation("CashRegisterClosedBy")
+  cashDeclarations           CashAgentCashDeclaration[]    @relation("CashDeclarationActor")
+  initiatedCashDeposits      CashDeposit[]                 @relation("CashDepositInitiator")
+  withdrawalAuthorizations   CashWithdrawalAuthorization[] @relation("WithdrawalAuthorizationCustomer")
+  initiatedCashWithdrawals   CashWithdrawal[]              @relation("CashWithdrawalInitiator")
+  createdCashFeeRules        CashFeeRule[]                 @relation("CashFeeRuleCreator")
+  approvedCashFeeRules       CashFeeRule[]                 @relation("CashFeeRuleApprover")
+  createdCashLimitRules      CashLimitRule[]               @relation("CashLimitRuleCreator")
+  approvedCashLimitRules     CashLimitRule[]               @relation("CashLimitRuleApprover")
+  cashReceipts               CashReceipt[]                 @relation("CashReceiptCustomer")
+  merchantProfile            MerchantProfile?              @relation("MerchantOwner")
+  merchantAuditEntries       MerchantAudit[]               @relation("MerchantAuditActor")
+  paymentReceipts            PaymentReceipt[]              @relation("PaymentReceiptPayer")
+  entitlementGrants          EntitlementGrant[]
+  payFoundationAudits        PayFoundationAudit[]          @relation("PayFoundationAuditActor")
+  createdTerminalBindings    TerminalBinding[]             @relation("TerminalBindingCreator")
+  createdPaymentRequests     PaymentRequest[]              @relation("PaymentRequestCreator")
+  organizationMemberships    OrganizationMember[]
+  createdInventoryCounts     InventoryCountSession[]       @relation("InventoryCountCreator")
+  validatedInventoryCounts   InventoryCountSession[]       @relation("InventoryCountValidator")
+  countedInventoryLines      InventoryCountLine[]          @relation("InventoryCountLineCounter")
+  consentRecords             ConsentRecord[]
 
   @@index([status])
   @@map("users")
@@ -1400,6 +1422,7 @@ model Wallet {
   outgoingPayments         Payment[]                     @relation("PaymentPayerWallet")
   incomingPayments         Payment[]                     @relation("PaymentPayeeWallet")
   sentTransfers            Transfer[]
+  scheduledTransfers       ScheduledTransfer[]
 
   @@unique([ownerType, ownerId, type, currencyCode, environment])
   @@index([ownerUserId, status])
@@ -1425,35 +1448,35 @@ model WalletAudit {
 }
 
 model Payment {
-  id                  String             @id @default(uuid()) @db.Uuid
-  publicReference     String             @unique @map("public_reference") @db.VarChar(50)
-  type                PaymentType        @default(INTERNAL)
-  status              PaymentStatus      @default(INITIATED)
-  payerWalletId       String             @map("payer_wallet_id") @db.Uuid
-  payeeWalletId       String             @map("payee_wallet_id") @db.Uuid
-  amount              BigInt             @db.BigInt
-  feeAmount           BigInt             @default(0) @map("fee_amount") @db.BigInt
-  currencyCode        String             @map("currency_code") @db.Char(3)
-  countryCode         String             @map("country_code") @db.Char(2)
-  environment         String             @db.VarChar(30)
-  idempotencyKey      String             @map("idempotency_key") @db.VarChar(150)
-  requestHash         String             @map("request_hash") @db.Char(64)
-  description         String             @db.VarChar(500)
-  initiatedByUserId   String             @map("initiated_by_user_id") @db.Uuid
-  ledgerTransactionId String?            @unique @map("ledger_transaction_id") @db.Uuid
-  completedAt         DateTime?          @map("completed_at") @db.Timestamptz(6)
-  failureCode         String?            @map("failure_code") @db.VarChar(100)
-  createdAt           DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  payerWallet         Wallet             @relation("PaymentPayerWallet", fields: [payerWalletId], references: [id], onDelete: Restrict)
-  payeeWallet         Wallet             @relation("PaymentPayeeWallet", fields: [payeeWalletId], references: [id], onDelete: Restrict)
-  initiatedBy         User               @relation("PaymentInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
-  ledgerTransaction   LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
-  auditEntries        PaymentAudit[]
-  transfer            Transfer?
-  merchantQrCode      MerchantQrCode?
-  receipt             PaymentReceipt?
-  paymentRequest      PaymentRequest?
+  id                   String                @id @default(uuid()) @db.Uuid
+  publicReference      String                @unique @map("public_reference") @db.VarChar(50)
+  type                 PaymentType           @default(INTERNAL)
+  status               PaymentStatus         @default(INITIATED)
+  payerWalletId        String                @map("payer_wallet_id") @db.Uuid
+  payeeWalletId        String                @map("payee_wallet_id") @db.Uuid
+  amount               BigInt                @db.BigInt
+  feeAmount            BigInt                @default(0) @map("fee_amount") @db.BigInt
+  currencyCode         String                @map("currency_code") @db.Char(3)
+  countryCode          String                @map("country_code") @db.Char(2)
+  environment          String                @db.VarChar(30)
+  idempotencyKey       String                @map("idempotency_key") @db.VarChar(150)
+  requestHash          String                @map("request_hash") @db.Char(64)
+  description          String                @db.VarChar(500)
+  initiatedByUserId    String                @map("initiated_by_user_id") @db.Uuid
+  ledgerTransactionId  String?               @unique @map("ledger_transaction_id") @db.Uuid
+  completedAt          DateTime?             @map("completed_at") @db.Timestamptz(6)
+  failureCode          String?               @map("failure_code") @db.VarChar(100)
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  payerWallet          Wallet                @relation("PaymentPayerWallet", fields: [payerWalletId], references: [id], onDelete: Restrict)
+  payeeWallet          Wallet                @relation("PaymentPayeeWallet", fields: [payeeWalletId], references: [id], onDelete: Restrict)
+  initiatedBy          User                  @relation("PaymentInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  ledgerTransaction    LedgerTransaction?    @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  auditEntries         PaymentAudit[]
+  transfer             Transfer?
+  merchantQrCode       MerchantQrCode?
+  receipt              PaymentReceipt?
+  paymentRequest       PaymentRequest?
   clientPaymentRequest ClientPaymentRequest? @relation("ClientPaymentRequestPayment")
 
   @@unique([environment, initiatedByUserId, idempotencyKey])
@@ -2748,37 +2771,90 @@ model UserProfileAudit {
 }
 
 model Transfer {
-  id                String          @id @default(uuid()) @db.Uuid
-  publicReference   String          @unique @map("public_reference") @db.VarChar(50)
-  type              TransferType    @default(MANSA_TO_MANSA)
-  status            TransferStatus  @default(PENDING)
-  paymentId         String?         @unique @map("payment_id") @db.Uuid
-  senderWalletId    String          @map("sender_wallet_id") @db.Uuid
-  recipientUserId   String          @map("recipient_user_id") @db.Uuid
-  recipientHandle   String          @map("recipient_handle") @db.VarChar(30)
-  amount            BigInt          @db.BigInt
-  currencyCode      String          @map("currency_code") @db.Char(3)
-  countryCode       String          @map("country_code") @db.Char(2)
-  environment       String          @db.VarChar(30)
-  idempotencyKey    String          @map("idempotency_key") @db.VarChar(150)
-  requestHash       String          @map("request_hash") @db.Char(64)
-  message           String?         @db.VarChar(280)
-  initiatedByUserId String          @map("initiated_by_user_id") @db.Uuid
-  completedAt       DateTime?       @map("completed_at") @db.Timestamptz(6)
-  failureCode       String?         @map("failure_code") @db.VarChar(100)
-  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
-  payment           Payment?        @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  senderWallet      Wallet          @relation(fields: [senderWalletId], references: [id], onDelete: Restrict)
-  recipientUser     User            @relation("TransferRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
-  initiatedBy       User            @relation("TransferInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  id                String                @id @default(uuid()) @db.Uuid
+  publicReference   String                @unique @map("public_reference") @db.VarChar(50)
+  type              TransferType          @default(MANSA_TO_MANSA)
+  status            TransferStatus        @default(PENDING)
+  paymentId         String?               @unique @map("payment_id") @db.Uuid
+  senderWalletId    String                @map("sender_wallet_id") @db.Uuid
+  recipientUserId   String                @map("recipient_user_id") @db.Uuid
+  recipientHandle   String                @map("recipient_handle") @db.VarChar(30)
+  amount            BigInt                @db.BigInt
+  currencyCode      String                @map("currency_code") @db.Char(3)
+  countryCode       String                @map("country_code") @db.Char(2)
+  environment       String                @db.VarChar(30)
+  idempotencyKey    String                @map("idempotency_key") @db.VarChar(150)
+  requestHash       String                @map("request_hash") @db.Char(64)
+  message           String?               @db.VarChar(280)
+  initiatedByUserId String                @map("initiated_by_user_id") @db.Uuid
+  completedAt       DateTime?             @map("completed_at") @db.Timestamptz(6)
+  failureCode       String?               @map("failure_code") @db.VarChar(100)
+  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  payment           Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  senderWallet      Wallet                @relation(fields: [senderWalletId], references: [id], onDelete: Restrict)
+  recipientUser     User                  @relation("TransferRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  initiatedBy       User                  @relation("TransferInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   auditEntries      TransferAudit[]
+  scheduledRun      ScheduledTransferRun?
 
   @@unique([environment, initiatedByUserId, idempotencyKey])
   @@index([initiatedByUserId, createdAt])
   @@index([recipientUserId, createdAt])
   @@index([status, createdAt])
   @@map("transfers")
+}
+
+model ScheduledTransfer {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  publicReference      String                     @unique @map("public_reference") @db.VarChar(50)
+  ownerUserId          String                     @map("owner_user_id") @db.Uuid
+  senderWalletId       String                     @map("sender_wallet_id") @db.Uuid
+  recipientHandle      String                     @map("recipient_handle") @db.VarChar(30)
+  amount               BigInt                     @db.BigInt
+  currencyCode         String                     @map("currency_code") @db.Char(3)
+  countryCode          String                     @map("country_code") @db.Char(2)
+  environment          String                     @db.VarChar(30)
+  message              String?                    @db.VarChar(280)
+  frequency            ScheduledTransferFrequency
+  intervalDays         Int?                       @map("interval_days")
+  nextExecutionAt      DateTime                   @map("next_execution_at") @db.Timestamptz(6)
+  endsAt               DateTime?                  @map("ends_at") @db.Timestamptz(6)
+  maxOccurrences       Int?                       @map("max_occurrences")
+  completedOccurrences Int                        @default(0) @map("completed_occurrences")
+  failureAttempts      Int                        @default(0) @map("failure_attempts")
+  status               ScheduledTransferStatus    @default(ACTIVE)
+  idempotencyKey       String                     @map("idempotency_key") @db.VarChar(150)
+  requestHash          String                     @map("request_hash") @db.Char(64)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner                User                       @relation("ScheduledTransferOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  senderWallet         Wallet                     @relation(fields: [senderWalletId], references: [id], onDelete: Restrict)
+  runs                 ScheduledTransferRun[]
+
+  @@unique([environment, ownerUserId, idempotencyKey])
+  @@index([status, nextExecutionAt])
+  @@index([ownerUserId, createdAt])
+  @@map("scheduled_transfers")
+}
+
+model ScheduledTransferRun {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  scheduledTransferId String                     @map("scheduled_transfer_id") @db.Uuid
+  scheduledAt         DateTime                   @map("scheduled_at") @db.Timestamptz(6)
+  status              ScheduledTransferRunStatus @default(PROCESSING)
+  transferId          String?                    @unique @map("transfer_id") @db.Uuid
+  failureCode         String?                    @map("failure_code") @db.VarChar(100)
+  failureMessage      String?                    @map("failure_message") @db.VarChar(280)
+  completedAt         DateTime?                  @map("completed_at") @db.Timestamptz(6)
+  createdAt           DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  scheduledTransfer   ScheduledTransfer          @relation(fields: [scheduledTransferId], references: [id], onDelete: Restrict)
+  transfer            Transfer?                  @relation(fields: [transferId], references: [id], onDelete: Restrict)
+
+  @@unique([scheduledTransferId, scheduledAt])
+  @@index([status, updatedAt])
+  @@map("scheduled_transfer_runs")
 }
 
 model TransferAudit {
@@ -2797,31 +2873,31 @@ model TransferAudit {
 }
 
 model ClientPaymentRequest {
-  id                String                     @id @default(uuid()) @db.Uuid
-  publicReference   String                     @unique @map("public_reference") @db.VarChar(50)
-  requesterUserId   String                     @map("requester_user_id") @db.Uuid
-  recipientUserId   String?                    @map("recipient_user_id") @db.Uuid
-  recipientHandle   String?                    @map("recipient_handle") @db.VarChar(30)
-  amount            BigInt?                    @db.BigInt
-  currencyCode      String                     @map("currency_code") @db.Char(3)
-  countryCode       String                     @map("country_code") @db.Char(2)
-  environment       String                     @db.VarChar(30)
-  reason            String?                    @db.VarChar(280)
-  reference         String?                    @map("reference") @db.VarChar(100)
-  expiresAt         DateTime                   @map("expires_at") @db.Timestamptz(6)
-  maxUses           Int                        @default(1) @map("max_uses")
-  acceptedPaymentId String?                    @unique @map("accepted_payment_id") @db.Uuid
-  status            ClientPaymentRequestStatus @default(ACTIVE)
-  idempotencyKey    String                     @map("idempotency_key") @db.VarChar(150)
-  requestHash       String                     @map("request_hash") @db.Char(64)
-  acceptedAt        DateTime?                  @map("accepted_at") @db.Timestamptz(6)
-  declinedAt        DateTime?                  @map("declined_at") @db.Timestamptz(6)
-  cancelledAt       DateTime?                  @map("cancelled_at") @db.Timestamptz(6)
-  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
-  requester         User                       @relation("ClientPaymentRequestRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
-  recipient         User?                      @relation("ClientPaymentRequestRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
-  acceptedPayment   Payment?                   @relation("ClientPaymentRequestPayment", fields: [acceptedPaymentId], references: [id], onDelete: Restrict)
+  id                String                      @id @default(uuid()) @db.Uuid
+  publicReference   String                      @unique @map("public_reference") @db.VarChar(50)
+  requesterUserId   String                      @map("requester_user_id") @db.Uuid
+  recipientUserId   String?                     @map("recipient_user_id") @db.Uuid
+  recipientHandle   String?                     @map("recipient_handle") @db.VarChar(30)
+  amount            BigInt?                     @db.BigInt
+  currencyCode      String                      @map("currency_code") @db.Char(3)
+  countryCode       String                      @map("country_code") @db.Char(2)
+  environment       String                      @db.VarChar(30)
+  reason            String?                     @db.VarChar(280)
+  reference         String?                     @map("reference") @db.VarChar(100)
+  expiresAt         DateTime                    @map("expires_at") @db.Timestamptz(6)
+  maxUses           Int                         @default(1) @map("max_uses")
+  acceptedPaymentId String?                     @unique @map("accepted_payment_id") @db.Uuid
+  status            ClientPaymentRequestStatus  @default(ACTIVE)
+  idempotencyKey    String                      @map("idempotency_key") @db.VarChar(150)
+  requestHash       String                      @map("request_hash") @db.Char(64)
+  acceptedAt        DateTime?                   @map("accepted_at") @db.Timestamptz(6)
+  declinedAt        DateTime?                   @map("declined_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?                   @map("cancelled_at") @db.Timestamptz(6)
+  createdAt         DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  requester         User                        @relation("ClientPaymentRequestRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  recipient         User?                       @relation("ClientPaymentRequestRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  acceptedPayment   Payment?                    @relation("ClientPaymentRequestPayment", fields: [acceptedPaymentId], references: [id], onDelete: Restrict)
   auditEntries      ClientPaymentRequestAudit[]
 
   @@unique([environment, requesterUserId, idempotencyKey])
@@ -2847,29 +2923,32 @@ model ClientPaymentRequestAudit {
 }
 
 model ClientBeneficiary {
-  id String @id @default(uuid()) @db.Uuid
-  ownerUserId String @map("owner_user_id") @db.Uuid
-  recipientUserId String @map("recipient_user_id") @db.Uuid
-  nickname String? @db.VarChar(80)
-  isFavorite Boolean @default(false) @map("is_favorite")
-  status ClientBeneficiaryStatus @default(ACTIVE)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner User @relation("ClientBeneficiaryOwner", fields:[ownerUserId], references:[id], onDelete:Restrict)
-  recipient User @relation("ClientBeneficiaryRecipient", fields:[recipientUserId], references:[id], onDelete:Restrict)
-  auditEntries ClientBeneficiaryAudit[]
+  id              String                   @id @default(uuid()) @db.Uuid
+  ownerUserId     String                   @map("owner_user_id") @db.Uuid
+  recipientUserId String                   @map("recipient_user_id") @db.Uuid
+  nickname        String?                  @db.VarChar(80)
+  isFavorite      Boolean                  @default(false) @map("is_favorite")
+  status          ClientBeneficiaryStatus  @default(ACTIVE)
+  createdAt       DateTime                 @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                 @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner           User                     @relation("ClientBeneficiaryOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  recipient       User                     @relation("ClientBeneficiaryRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  auditEntries    ClientBeneficiaryAudit[]
+
   @@unique([ownerUserId, recipientUserId])
   @@index([ownerUserId, status, isFavorite])
   @@map("client_beneficiaries")
 }
+
 model ClientBeneficiaryAudit {
-  id String @id @default(uuid()) @db.Uuid
-  beneficiaryId String @map("beneficiary_id") @db.Uuid
-  actorUserId String? @map("actor_user_id") @db.Uuid
-  action String @db.VarChar(150)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  beneficiary ClientBeneficiary @relation(fields:[beneficiaryId], references:[id], onDelete:Restrict)
-  actor User? @relation("ClientBeneficiaryAuditActor", fields:[actorUserId], references:[id], onDelete:Restrict)
+  id            String            @id @default(uuid()) @db.Uuid
+  beneficiaryId String            @map("beneficiary_id") @db.Uuid
+  actorUserId   String?           @map("actor_user_id") @db.Uuid
+  action        String            @db.VarChar(150)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  beneficiary   ClientBeneficiary @relation(fields: [beneficiaryId], references: [id], onDelete: Restrict)
+  actor         User?             @relation("ClientBeneficiaryAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
   @@index([beneficiaryId, createdAt])
   @@map("client_beneficiary_audit")
 }

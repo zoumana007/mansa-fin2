@@ -16,6 +16,7 @@ import type {
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
   CreateMansaTransferDto,
+  CreateScheduledTransferDto,
   QuoteMansaTransferDto,
   UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
@@ -52,6 +53,27 @@ function clientPaymentRequestHash(input: CreateClientPaymentRequestDto): string 
         input.reason,
         input.reference,
         input.maxUses ?? 1,
+      ]),
+    )
+    .digest("hex");
+}
+
+function scheduledTransferHash(input: CreateScheduledTransferDto): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        input.senderWalletId,
+        input.recipientHandle.toLowerCase(),
+        input.amount,
+        input.currencyCode,
+        input.countryCode,
+        input.environment,
+        input.message,
+        input.frequency,
+        input.firstExecutionAt,
+        input.intervalDays,
+        input.endsAt,
+        input.maxOccurrences,
       ]),
     )
     .digest("hex");
@@ -270,6 +292,180 @@ export class TransferService {
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash, userId);
     }
+  }
+
+  async createScheduled(input: CreateScheduledTransferDto, userId: string) {
+    const firstExecutionAt = new Date(input.firstExecutionAt);
+    const endsAt = input.endsAt === undefined ? null : new Date(input.endsAt);
+    if (firstExecutionAt <= new Date())
+      throw new BadRequestException("First execution must be in the future");
+    if (endsAt !== null && endsAt <= firstExecutionAt)
+      throw new BadRequestException("End date must follow first execution");
+    if (input.frequency === "CUSTOM_DAYS" && input.intervalDays === undefined)
+      throw new BadRequestException("A custom interval is required");
+    if (input.frequency !== "CUSTOM_DAYS" && input.intervalDays !== undefined)
+      throw new BadRequestException("A custom interval is only allowed for CUSTOM_DAYS");
+    const quote = await this.quoteMansa(input, userId);
+    if (!quote.canProceed)
+      throw new BadRequestException("Insufficient available balance for scheduled transfer");
+    const requestHash = scheduledTransferHash(input);
+    const existing = await this.prisma.scheduledTransfer.findUnique({
+      where: {
+        environment_ownerUserId_idempotencyKey: {
+          environment: input.environment,
+          ownerUserId: userId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+    });
+    if (existing !== null) {
+      if (existing.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another request");
+      return this.serializeScheduled(existing);
+    }
+    const item = await this.prisma.scheduledTransfer.create({
+      data: {
+        publicReference: `str_${randomUUID().replaceAll("-", "")}`,
+        ownerUserId: userId,
+        senderWalletId: input.senderWalletId,
+        recipientHandle: input.recipientHandle.toLowerCase(),
+        amount: BigInt(input.amount),
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        message: input.message ?? null,
+        frequency: input.frequency,
+        intervalDays: input.intervalDays ?? null,
+        nextExecutionAt: firstExecutionAt,
+        endsAt,
+        maxOccurrences: input.maxOccurrences ?? null,
+        idempotencyKey: input.idempotencyKey,
+        requestHash,
+      },
+    });
+    return this.serializeScheduled(item);
+  }
+
+  listScheduled(userId: string) {
+    return this.prisma.scheduledTransfer
+      .findMany({ where: { ownerUserId: userId }, orderBy: { nextExecutionAt: "asc" }, take: 100 })
+      .then((items) => items.map((item) => this.serializeScheduled(item)));
+  }
+
+  async transitionScheduled(
+    publicReference: string,
+    userId: string,
+    status: "ACTIVE" | "PAUSED" | "CANCELLED",
+  ) {
+    const item = await this.prisma.scheduledTransfer.findFirst({
+      where: { publicReference, ownerUserId: userId },
+    });
+    if (item === null) throw new NotFoundException("Scheduled transfer not found");
+    if (item.status === "COMPLETED" || item.status === "CANCELLED")
+      throw new ConflictException("Scheduled transfer is final");
+    return this.serializeScheduled(
+      await this.prisma.scheduledTransfer.update({ where: { id: item.id }, data: { status } }),
+    );
+  }
+
+  async runDueScheduledTransfers() {
+    const due = await this.prisma.scheduledTransfer.findMany({
+      where: { status: "ACTIVE", nextExecutionAt: { lte: new Date() } },
+      take: 50,
+      orderBy: { nextExecutionAt: "asc" },
+    });
+    for (const schedule of due) await this.runScheduledTransfer(schedule.id);
+  }
+
+  private async runScheduledTransfer(id: string) {
+    const schedule = await this.prisma.scheduledTransfer.findFirst({
+      where: { id, status: "ACTIVE", nextExecutionAt: { lte: new Date() } },
+    });
+    if (schedule === null) return;
+    const occurrenceAt = schedule.nextExecutionAt;
+    const run = await this.prisma.scheduledTransferRun.upsert({
+      where: {
+        scheduledTransferId_scheduledAt: { scheduledTransferId: id, scheduledAt: occurrenceAt },
+      },
+      update: {},
+      create: { scheduledTransferId: id, scheduledAt: occurrenceAt },
+    });
+    if (run.status === "COMPLETED") return;
+    try {
+      const transfer = await this.createMansa(
+        {
+          senderWalletId: schedule.senderWalletId,
+          recipientHandle: schedule.recipientHandle,
+          amount: schedule.amount.toString(),
+          currencyCode: schedule.currencyCode,
+          countryCode: schedule.countryCode,
+          environment: schedule.environment,
+          ...(schedule.message === null ? {} : { message: schedule.message }),
+          idempotencyKey: `scheduled:${schedule.id}:${occurrenceAt.toISOString()}`,
+        },
+        schedule.ownerUserId,
+      );
+      const nextExecutionAt = this.nextOccurrence(schedule, occurrenceAt);
+      await this.prisma.$transaction(async (database) => {
+        await database.scheduledTransferRun.update({
+          where: { id: run.id },
+          data: { status: "COMPLETED", transferId: transfer.id, completedAt: new Date() },
+        });
+        await database.scheduledTransfer.update({
+          where: { id },
+          data: {
+            completedOccurrences: { increment: 1 },
+            failureAttempts: 0,
+            nextExecutionAt: nextExecutionAt ?? occurrenceAt,
+            status: nextExecutionAt === null ? "COMPLETED" : "ACTIVE",
+          },
+        });
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message.slice(0, 280) : "Scheduled transfer failed";
+      await this.prisma.$transaction(async (database) => {
+        await database.scheduledTransferRun.update({
+          where: { id: run.id },
+          data: { status: "FAILED", failureCode: "EXECUTION_REJECTED", failureMessage: message },
+        });
+        await database.scheduledTransfer.update({
+          where: { id },
+          data: {
+            failureAttempts: { increment: 1 },
+            nextExecutionAt: new Date(Date.now() + 5 * 60_000),
+          },
+        });
+      });
+    }
+  }
+
+  private nextOccurrence(
+    schedule: {
+      frequency: "ONCE" | "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+      intervalDays: number | null;
+      endsAt: Date | null;
+      maxOccurrences: number | null;
+      completedOccurrences: number;
+    },
+    current: Date,
+  ) {
+    if (
+      schedule.frequency === "ONCE" ||
+      (schedule.maxOccurrences !== null &&
+        schedule.completedOccurrences + 1 >= schedule.maxOccurrences)
+    )
+      return null;
+    const next = new Date(current);
+    if (schedule.frequency === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
+    else if (schedule.frequency === "CUSTOM_DAYS")
+      next.setUTCDate(next.getUTCDate() + (schedule.intervalDays ?? 1));
+    else next.setUTCMonth(next.getUTCMonth() + 1);
+    return schedule.endsAt !== null && next > schedule.endsAt ? null : next;
+  }
+
+  private serializeScheduled<T extends { amount: bigint }>(item: T) {
+    return { ...item, amount: item.amount.toString() };
   }
 
   async createClientPaymentRequest(input: CreateClientPaymentRequestDto, userId: string) {
