@@ -43,6 +43,8 @@ export interface ClientPaymentRequest {
   expiresAt: string;
   status: string;
   createdAt: string;
+  audience?: "SENT" | "RECEIVED";
+  requester?: { firstName: string; mansaIdentifier: string } | null;
 }
 
 type Fetcher = typeof fetch;
@@ -136,6 +138,33 @@ export function createClientPaymentRequest(
     method: "POST",
     body: input,
   });
+}
+
+export function acceptClientPaymentRequest(
+  session: ClientSession,
+  publicReference: string,
+  input: { payerWalletId: string; idempotencyKey: string; amount?: string },
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentRequest> {
+  return request<ClientPaymentRequest>(
+    session,
+    `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/accept`,
+    fetcher,
+    { method: "POST", body: input },
+  );
+}
+
+export function declineClientPaymentRequest(
+  session: ClientSession,
+  publicReference: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentRequest> {
+  return request<ClientPaymentRequest>(
+    session,
+    `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/decline`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
 }
 
 export function createClientPaymentRequestIdempotencyKey(

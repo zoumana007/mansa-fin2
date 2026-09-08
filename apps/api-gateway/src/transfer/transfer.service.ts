@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationService } from "../notification/notification.service.js";
 import { PaymentService } from "../payment/payment.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { maskFamilyName } from "../profile/profile-policy.js";
@@ -67,6 +68,7 @@ export class TransferService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payments: PaymentService,
+    private readonly notifications: NotificationService,
   ) {}
 
   async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
@@ -337,6 +339,33 @@ export class TransferService {
               },
             },
           });
+          if (recipient !== null) {
+            await this.notifications.createWithClient(
+              database,
+              {
+                recipientUserId: recipient.userId,
+                type: "client.payment_request.received",
+                category: "TRANSACTION",
+                priority: "HIGH",
+                sensitivity: "PRIVATE",
+                title: "Demande d’argent reçue",
+                body: `Une demande de ${item.amount?.toString() ?? "montant libre"} ${item.currencyCode} vous attend.`,
+                locale: "fr-FR",
+                countryCode: item.countryCode,
+                environment: item.environment,
+                idempotencyKey: `client-payment-request-notification:${item.id}`,
+                source: "transfer-service",
+                businessReference: item.publicReference,
+                correlationId: item.id,
+                metadata: {
+                  kind: "CLIENT_PAYMENT_REQUEST",
+                  expiresAt: item.expiresAt.toISOString(),
+                },
+                expiresAt: item.expiresAt.toISOString(),
+              },
+              userId,
+            );
+          }
           return item;
         },
         { isolationLevel: "Serializable" },
@@ -491,10 +520,19 @@ export class TransferService {
   async listClientPaymentRequests(userId: string) {
     const items = await this.prisma.clientPaymentRequest.findMany({
       where: { OR: [{ requesterUserId: userId }, { recipientUserId: userId }] },
+      include: {
+        requester: {
+          select: { profile: { select: { firstName: true, mansaIdentifier: true } } },
+        },
+      },
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    return items.map((item) => this.serializeClientPaymentRequest(item));
+    return items.map((item) => ({
+      ...this.serializeClientPaymentRequest(item),
+      audience: item.requesterUserId === userId ? "SENT" : "RECEIVED",
+      requester: item.requester.profile,
+    }));
   }
 
   private async transitionClientPaymentRequest(

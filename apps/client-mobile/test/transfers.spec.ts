@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
 import {
+  acceptClientPaymentRequest,
   createMansaTransfer,
   createClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
+  declineClientPaymentRequest,
   createTransferIdempotencyKey,
   getClientTransfers,
   majorAmountToMinor,
@@ -150,4 +152,42 @@ void test("client payment requests preserve optional amount and use the self-ser
     },
   });
   assert.equal(createClientPaymentRequestIdempotencyKey(1000, 0.25), "client-payment-request-rs-9");
+});
+
+void test("payment request decisions use authenticated, reference-scoped routes", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
+  const calls: { url: string; body: Record<string, unknown> }[] = [];
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (typeof init?.body !== "string") assert.fail("Decision request must contain JSON");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    calls.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
+    return Promise.resolve(
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+
+  await acceptClientPaymentRequest(
+    session,
+    "cpr_reference",
+    { payerWalletId: "wallet-id", idempotencyKey: "accept-key", amount: "5000" },
+    fetcher,
+  );
+  await declineClientPaymentRequest(session, "cpr_reference", fetcher);
+
+  assert.deepEqual(calls, [
+    {
+      url: "https://api.mansa.test/v1/transfers/payment-requests/cpr_reference/accept",
+      body: { payerWalletId: "wallet-id", idempotencyKey: "accept-key", amount: "5000" },
+    },
+    {
+      url: "https://api.mansa.test/v1/transfers/payment-requests/cpr_reference/decline",
+      body: {},
+    },
+  ]);
 });

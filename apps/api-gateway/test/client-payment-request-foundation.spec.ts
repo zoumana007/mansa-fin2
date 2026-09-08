@@ -14,4 +14,5 @@ void test("client payment requests are additive, positive and auditable", async 
   assert.match(sql, /client_payment_requests_amount_positive/);
   assert.match(sql, /client_payment_request_audit_immutable/);
   assert.match(sql, /accepted_payment_id/);
+  assert.match(sql, /client_payment_requests_max_uses_positive/);
 });

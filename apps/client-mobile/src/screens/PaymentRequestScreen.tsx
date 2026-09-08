@@ -2,8 +2,10 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
+  acceptClientPaymentRequest,
   createClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
+  declineClientPaymentRequest,
   getClientPaymentRequests,
   majorAmountToMinor,
 } from "../api/transfers";
@@ -25,6 +27,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
   const [wallet, setWallet] = useState<Awaited<ReturnType<typeof getWalletContext>> | null>(null);
   const [items, setItems] = useState<ClientPaymentRequest[]>([]);
   const [created, setCreated] = useState<ClientPaymentRequest | null>(null);
+  const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -106,6 +109,44 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
     }
   };
 
+  const accept = async (item: ClientPaymentRequest) => {
+    if (wallet === null) return;
+    const enteredAmount = paymentAmounts[item.id] ?? "";
+    const amountMinor =
+      item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
+    if (item.amount === null && amountMinor === null) {
+      setError(`Saisissez le montant à payer en ${wallet.currencyCode}.`);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      await acceptClientPaymentRequest(session, item.publicReference, {
+        payerWalletId: session.payerWalletId,
+        idempotencyKey: createClientPaymentRequestIdempotencyKey(),
+        ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
+      });
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Paiement de la demande impossible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const decline = async (item: ClientPaymentRequest) => {
+    setLoading(true);
+    setError(null);
+    try {
+      await declineClientPaymentRequest(session, item.publicReference);
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Refus de la demande impossible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <Text accessibilityRole="header" style={styles.title}>
@@ -180,13 +221,21 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
         </View>
       )}
       <Text accessibilityRole="header" style={styles.heading}>
-        Mes demandes
+        Demandes reçues et envoyées
       </Text>
       {items.length === 0 ? (
         <ContentState message="Aucune demande reçue ou envoyée." state="empty" />
       ) : (
         items.map((item) => (
           <View key={item.id} style={styles.card}>
+            <Text style={styles.label}>
+              {item.audience === "RECEIVED" ? "Demande reçue" : "Demande envoyée"}
+            </Text>
+            {item.audience !== "RECEIVED" ? null : (
+              <Text style={styles.body}>
+                De : {item.requester?.firstName ?? item.requester?.mansaIdentifier ?? "Mansa"}
+              </Text>
+            )}
             <Text style={styles.body}>
               {item.amount === null
                 ? "Montant libre"
@@ -197,6 +246,38 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
             <Text selectable style={styles.reference}>
               {item.publicReference}
             </Text>
+            {item.audience !== "RECEIVED" || item.status !== "ACTIVE" ? null : (
+              <>
+                {item.amount !== null ? null : (
+                  <TextInput
+                    accessibilityLabel={`Montant à payer pour ${item.publicReference}`}
+                    keyboardType="decimal-pad"
+                    onChangeText={(value) => {
+                      setPaymentAmounts((current) => ({ ...current, [item.id]: value }));
+                    }}
+                    placeholder={`Montant en ${item.currencyCode}`}
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.input}
+                    value={paymentAmounts[item.id] ?? ""}
+                  />
+                )}
+                <ActionButton
+                  accessibilityHint="Confirme le paiement volontaire de cette demande"
+                  disabled={loading}
+                  onPress={() => void accept(item)}
+                >
+                  Accepter et payer
+                </ActionButton>
+                <ActionButton
+                  accessibilityHint="Refuse cette demande sans débiter votre wallet"
+                  disabled={loading}
+                  onPress={() => void decline(item)}
+                  variant="secondary"
+                >
+                  Refuser
+                </ActionButton>
+              </>
+            )}
           </View>
         ))
       )}
