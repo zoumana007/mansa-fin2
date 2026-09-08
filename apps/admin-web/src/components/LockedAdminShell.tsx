@@ -15,6 +15,7 @@ import { LedgerWorkspace } from "./LedgerWorkspace";
 import { PaymentWorkspace } from "./PaymentWorkspace";
 import { RbacWorkspace } from "./RbacWorkspace";
 import { SupportWorkspace } from "./SupportWorkspace";
+import { BeneficiaryReportsWorkspace } from "./BeneficiaryReportsWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -208,6 +209,9 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("payment.read") ? (
         <PaymentWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("transfer.beneficiary-report.read") ? (
+        <BeneficiaryReportsWorkspace session={session} />
       ) : null}
     </main>
   );
