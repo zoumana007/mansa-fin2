@@ -15,7 +15,7 @@ export function PaymentsScreen({
 }: ClientRuntime & { mode: "payment" | "transfer" }) {
   const initialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
-    mode === "payment" ? ["Payer", "Paiements"] : ["Envoyer", "Transferts"];
+    mode === "payment" ? ["Payer", "Paiements"] : ["Payer", "Envoyer", "Transferts"];
   const [view, setView] = useState<PaymentView>(initialView);
 
   useEffect(() => {

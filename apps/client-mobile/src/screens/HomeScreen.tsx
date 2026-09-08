@@ -14,11 +14,13 @@ export function HomeScreen({
   onOpenHistory,
   onOpenNotifications,
   onOpenPayments,
+  onOpenProfile,
   session,
 }: ClientRuntime & {
   onOpenNotifications: () => void;
   onOpenHistory: () => void;
-  onOpenPayments: (view: "Payer" | "Envoyer") => void;
+  onOpenPayments: () => void;
+  onOpenProfile: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
@@ -27,9 +29,11 @@ export function HomeScreen({
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
 
   useEffect(() => {
-    void loadBalanceVisibility().then(setBalanceVisible).catch(() => {
-      setBalanceVisible(true);
-    });
+    void loadBalanceVisibility()
+      .then(setBalanceVisible)
+      .catch(() => {
+        setBalanceVisible(true);
+      });
   }, []);
 
   const load = useCallback(async () => {
@@ -81,7 +85,11 @@ export function HomeScreen({
       </GlassPanel>
       {snapshot === null ? null : (
         <View
-          accessibilityLabel={balanceVisible ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}` : "Solde disponible masqué"}
+          accessibilityLabel={
+            balanceVisible
+              ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`
+              : "Solde disponible masqué"
+          }
           style={styles.card}
         >
           <Text style={styles.label}>Solde disponible</Text>
@@ -94,8 +102,7 @@ export function HomeScreen({
           </Text>
           {snapshot.balance.reservedBalance === "0" ? null : (
             <Text style={styles.notice}>
-              Réservé :{" "}
-              {amount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
+              Réservé : {amount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
             </Text>
           )}
         </View>
@@ -108,14 +115,20 @@ export function HomeScreen({
       >
         Actualiser
       </ActionButton>
-      <ActionButton accessibilityHint="Ouvre l’historique complet du wallet" onPress={() => { onOpenHistory(); }} variant="secondary">
+      <ActionButton
+        accessibilityHint="Ouvre l’historique complet du wallet"
+        onPress={() => {
+          onOpenHistory();
+        }}
+        variant="secondary"
+      >
         Voir tout l’historique
       </ActionButton>
       <View style={styles.quickActions}>
         <ActionButton
           accessibilityHint="Ouvre le paiement QR Mansa"
           onPress={() => {
-            onOpenPayments("Payer");
+            onOpenPayments();
           }}
         >
           Payer
@@ -123,7 +136,7 @@ export function HomeScreen({
         <ActionButton
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
           onPress={() => {
-            onOpenPayments("Envoyer");
+            onOpenPayments();
           }}
           variant="secondary"
         >
@@ -139,13 +152,22 @@ export function HomeScreen({
       >
         {balanceVisible ? "Masquer les montants" : "Afficher les montants"}
       </ActionButton>
-      {updatedAt === null ? null : <Text style={styles.notice}>Mis à jour à {new Date(updatedAt).toLocaleTimeString()}.</Text>}
+      {updatedAt === null ? null : (
+        <Text style={styles.notice}>Mis à jour à {new Date(updatedAt).toLocaleTimeString()}.</Text>
+      )}
       <ActionButton
         accessibilityHint="Ouvre le centre de notifications Mansa"
         onPress={onOpenNotifications}
         variant="secondary"
       >
         Voir mes notifications
+      </ActionButton>
+      <ActionButton
+        accessibilityHint="Ouvre le profil et les réglages de sécurité"
+        onPress={onOpenProfile}
+        variant="secondary"
+      >
+        Profil et sécurité
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
       <Text accessibilityRole="header" style={styles.heading}>

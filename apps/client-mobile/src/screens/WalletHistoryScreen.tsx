@@ -19,7 +19,8 @@ export function WalletHistoryScreen({
   connectionState,
   onBack,
   session,
-}: ClientRuntime & { onBack: () => void }) {
+  showBack = true,
+}: ClientRuntime & { onBack: () => void; showBack?: boolean }) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState<WalletHistoryDirectionFilter>("ALL");
@@ -152,13 +153,15 @@ export function WalletHistoryScreen({
           </View>
         ))
       )}
-      <ActionButton
-        accessibilityHint="Revient à l’accueil Mansa"
-        onPress={onBack}
-        variant="secondary"
-      >
-        Retour à l’accueil
-      </ActionButton>
+      {!showBack ? null : (
+        <ActionButton
+          accessibilityHint="Revient à l’accueil Mansa"
+          onPress={onBack}
+          variant="secondary"
+        >
+          Retour à l’accueil
+        </ActionButton>
+      )}
     </ScrollView>
   );
 }
