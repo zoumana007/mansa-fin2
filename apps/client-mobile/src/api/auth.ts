@@ -78,6 +78,8 @@ export async function register(
     countryCode: string;
     currencyCode: string;
     environment: string;
+    locale: string;
+    legalConsents: { purpose: "TERMS_OF_SERVICE" | "PRIVACY_POLICY"; policyVersion: string }[];
     deviceIdentifier: string;
   },
   fetcher: Fetcher = fetch,
@@ -92,6 +94,8 @@ export async function register(
         countryCode: input.countryCode.toUpperCase(),
         currencyCode: input.currencyCode.toUpperCase(),
         environment: input.environment,
+        locale: input.locale,
+        legalConsents: input.legalConsents,
         device: {
           identifier: input.deviceIdentifier,
           name: "Mansa Client",

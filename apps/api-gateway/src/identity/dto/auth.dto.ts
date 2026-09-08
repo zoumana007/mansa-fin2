@@ -1,7 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import { Type } from "class-transformer";
 import {
+  ArrayMinSize,
+  IsArray,
   IsEmail,
+  IsIn,
   IsOptional,
   IsString,
   Length,
@@ -9,6 +12,19 @@ import {
   MaxLength,
   ValidateNested,
 } from "class-validator";
+
+const requiredLegalPurposes = ["TERMS_OF_SERVICE", "PRIVACY_POLICY"] as const;
+
+export class LegalConsentDto {
+  @ApiProperty({ enum: requiredLegalPurposes })
+  @IsIn(requiredLegalPurposes)
+  purpose!: (typeof requiredLegalPurposes)[number];
+
+  @ApiProperty({ minLength: 2, maxLength: 100 })
+  @IsString()
+  @Length(2, 100)
+  policyVersion!: string;
+}
 
 export class DeviceDto {
   @ApiProperty({ minLength: 16, maxLength: 200 })
@@ -66,6 +82,17 @@ export class RegisterDto {
   @IsString()
   @Length(2, 30)
   environment!: string;
+
+  @ApiProperty({ example: "fr-FR" })
+  @Matches(/^[a-z]{2}(?:-[A-Z]{2})?$/)
+  locale!: string;
+
+  @ApiProperty({ type: [LegalConsentDto] })
+  @IsArray()
+  @ArrayMinSize(2)
+  @ValidateNested({ each: true })
+  @Type(() => LegalConsentDto)
+  legalConsents!: LegalConsentDto[];
 }
 
 export class LoginDto {

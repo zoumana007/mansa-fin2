@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PersistedClientSession } from "../api/client-session";
 import { register } from "../api/auth";
 import { getOrCreateDeviceIdentifier } from "../api/session-storage";
@@ -24,6 +24,8 @@ export function RegisterScreen({
   const [currencyCode, setCurrencyCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
   const submit = async () => {
     const country = countryCode.trim().toUpperCase();
@@ -41,6 +43,11 @@ export function RegisterScreen({
         countryCode: country,
         currencyCode: currency,
         environment,
+        locale: "fr-FR",
+        legalConsents: [
+          { purpose: "TERMS_OF_SERVICE", policyVersion: "mansa-terms-v1" },
+          { purpose: "PRIVACY_POLICY", policyVersion: "mansa-privacy-v1" },
+        ],
         deviceIdentifier: await getOrCreateDeviceIdentifier(),
       });
       setPassword("");
@@ -97,9 +104,42 @@ export function RegisterScreen({
         style={styles.input}
         value={currencyCode}
       />
+      <View accessibilityLabel="Documents légaux à accepter" style={styles.legalSection}>
+        <Text style={styles.legalTitle}>Avant de créer votre compte</Text>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: termsAccepted }}
+          onPress={() => {
+            setTermsAccepted((accepted) => !accepted);
+          }}
+          style={styles.consent}
+        >
+          <Text style={styles.checkbox}>{termsAccepted ? "✓" : ""}</Text>
+          <Text style={styles.consentText}>J’accepte les Conditions générales (version mansa-terms-v1).</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: privacyAccepted }}
+          onPress={() => {
+            setPrivacyAccepted((accepted) => !accepted);
+          }}
+          style={styles.consent}
+        >
+          <Text style={styles.checkbox}>{privacyAccepted ? "✓" : ""}</Text>
+          <Text style={styles.consentText}>
+            J’accepte la Politique de confidentialité (version mansa-privacy-v1).
+          </Text>
+        </Pressable>
+      </View>
       <ActionButton
         accessibilityHint="Crée le compte et le wallet principal Mansa"
-        disabled={loading || email.trim().length === 0 || password.length < 12}
+        disabled={
+          loading ||
+          email.trim().length === 0 ||
+          password.length < 12 ||
+          !termsAccepted ||
+          !privacyAccepted
+        }
         onPress={() => void submit()}
       >
         {loading ? "Création…" : "Créer mon compte"}
@@ -128,4 +168,18 @@ const styles = StyleSheet.create({
     color: colors.text,
     padding: spacing.md,
   },
+  legalSection: { gap: spacing.sm },
+  legalTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  consent: { alignItems: "flex-start", flexDirection: "row", gap: spacing.sm },
+  checkbox: {
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    color: colors.accent,
+    fontWeight: "800",
+    height: 24,
+    textAlign: "center",
+    width: 24,
+  },
+  consentText: { color: colors.textMuted, flex: 1, fontSize: typography.caption, lineHeight: 20 },
 });

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { argon2id, hash, verify } from "argon2";
 
 import { PrismaService } from "../database/prisma.service.js";
-import type { DeviceDto, LoginDto, RegisterDto } from "./dto/auth.dto.js";
+import type { DeviceDto, LegalConsentDto, LoginDto, RegisterDto } from "./dto/auth.dto.js";
 import { TokenService } from "./token.service.js";
 
 export interface AuthTokens {
@@ -21,6 +21,7 @@ export class AuthService {
 
   async register(input: RegisterDto): Promise<AuthTokens & { userId: string }> {
     const email = input.email.trim().toLowerCase();
+    this.assertRequiredLegalConsents(input.legalConsents);
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       throw new ConflictException("Unable to create account");
     }
@@ -38,6 +39,20 @@ export class AuthService {
           countryCode: input.countryCode,
           authentication: { create: { type: "PASSWORD", secretHash: passwordHash } },
         },
+      });
+      const device = await tx.userDevice.create({ data: this.deviceData(user.id, input.device) });
+      await tx.consentRecord.createMany({
+        data: input.legalConsents.map((consent) => ({
+          subjectId: user.id,
+          countryCode: input.countryCode,
+          purpose: consent.purpose,
+          policyVersion: consent.policyVersion,
+          status: "GRANTED",
+          channel: "MANSA_CLIENT_MOBILE",
+          locale: input.locale,
+          sourceDeviceId: device.id,
+          proofReference: `registration:${user.id}`,
+        })),
       });
       const ledgerAccount = await tx.ledgerAccount.create({
         data: {
@@ -77,7 +92,6 @@ export class AuthService {
           },
         },
       });
-      const device = await tx.userDevice.create({ data: this.deviceData(user.id, input.device) });
       const session = await tx.userSession.create({
         data: {
           userId: user.id,
@@ -189,6 +203,14 @@ export class AuthService {
       operatingSystem: device.operatingSystem ?? null,
       applicationVersion: device.applicationVersion ?? null,
     };
+  }
+
+  private assertRequiredLegalConsents(consents: LegalConsentDto[]): void {
+    const purposes = new Set(consents.map((consent) => consent.purpose));
+    if (!purposes.has("TERMS_OF_SERVICE") || !purposes.has("PRIVACY_POLICY")) {
+      throw new ConflictException("Required legal consents are missing");
+    }
+    if (purposes.size !== consents.length) throw new ConflictException("Duplicate legal consent");
   }
 
   private refreshExpiry(): Date {

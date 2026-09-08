@@ -66,6 +66,11 @@ void test("registration provisions and accepts a pending main wallet", async () 
       countryCode: "ml",
       currencyCode: "xof",
       environment: "pilot",
+      locale: "fr-FR",
+      legalConsents: [
+        { purpose: "TERMS_OF_SERVICE", policyVersion: "mansa-terms-v1" },
+        { purpose: "PRIVACY_POLICY", policyVersion: "mansa-privacy-v1" },
+      ],
       deviceIdentifier: "device-identifier-123",
     },
     fetcher,
@@ -82,6 +87,11 @@ void test("registration provisions and accepts a pending main wallet", async () 
     countryCode: "ML",
     currencyCode: "XOF",
     environment: "pilot",
+    locale: "fr-FR",
+    legalConsents: [
+      { purpose: "TERMS_OF_SERVICE", policyVersion: "mansa-terms-v1" },
+      { purpose: "PRIVACY_POLICY", policyVersion: "mansa-privacy-v1" },
+    ],
     device: {
       identifier: "device-identifier-123",
       name: "Mansa Client",

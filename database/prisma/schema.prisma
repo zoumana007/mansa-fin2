@@ -681,6 +681,14 @@ enum OperatorSessionStatus {
   REVOKED
 }
 
+enum ConsentStatus {
+  GRANTED
+  DENIED
+  WITHDRAWN
+  EXPIRED
+  NOT_REQUIRED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -754,9 +762,32 @@ model User {
   createdInventoryCounts   InventoryCountSession[]       @relation("InventoryCountCreator")
   validatedInventoryCounts InventoryCountSession[]       @relation("InventoryCountValidator")
   countedInventoryLines    InventoryCountLine[]          @relation("InventoryCountLineCounter")
+  consentRecords           ConsentRecord[]
 
   @@index([status])
   @@map("users")
+}
+
+model ConsentRecord {
+  id             String        @id @default(uuid()) @db.Uuid
+  subjectId      String        @map("subject_id") @db.Uuid
+  countryCode    String        @map("country_code") @db.Char(2)
+  purpose        String        @db.VarChar(80)
+  policyVersion  String        @map("policy_version") @db.VarChar(100)
+  status         ConsentStatus @default(GRANTED)
+  capturedAt     DateTime      @default(now()) @map("captured_at") @db.Timestamptz(6)
+  withdrawnAt    DateTime?     @map("withdrawn_at") @db.Timestamptz(6)
+  channel        String        @db.VarChar(50)
+  locale         String        @db.VarChar(15)
+  sourceDeviceId String?       @map("source_device_id") @db.Uuid
+  proofReference String?       @map("proof_reference") @db.VarChar(150)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  subject        User          @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+
+  @@unique([subjectId, purpose, policyVersion])
+  @@index([subjectId, purpose, status, capturedAt])
+  @@index([countryCode, purpose, status])
+  @@map("consent_records")
 }
 
 /// Droit produit explicite accordé à un utilisateur. Les permissions RBAC
