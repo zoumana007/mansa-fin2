@@ -12,6 +12,7 @@ import type { ControlSession } from "../auth/control-session";
 import { EnvironmentBadge } from "./EnvironmentBadge";
 import { KycWorkspace } from "./KycWorkspace";
 import { LedgerWorkspace } from "./LedgerWorkspace";
+import { PaymentWorkspace } from "./PaymentWorkspace";
 import { RbacWorkspace } from "./RbacWorkspace";
 import { SupportWorkspace } from "./SupportWorkspace";
 
@@ -203,6 +204,10 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("ledger.account.read") ? (
         <LedgerWorkspace session={session} />
+      ) : null}
+
+      {isAuthorized && session.access.permissions.has("payment.read") ? (
+        <PaymentWorkspace session={session} />
       ) : null}
     </main>
   );
