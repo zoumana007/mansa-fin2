@@ -12,12 +12,13 @@ import type { ClientProfile } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
+import { ActivityScreen } from "../screens/ActivityScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Virements", "Finances", "Crédit", "Mansa+", "Services"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support";
+type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support" | "Activity";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
@@ -35,6 +36,9 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             }}
             onOpenHistory={() => {
               setActive("Finances");
+            }}
+            onOpenActivity={() => {
+              setActive("Activity");
             }}
             onOpenPayment={() => {
               setTransferView("Payer");
@@ -56,6 +60,13 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           <PaymentsScreen initialView={transferView} {...runtime} mode="transfer" />
         ) : active === "Finances" ? (
           <FinanceScreen {...runtime} />
+        ) : active === "Activity" ? (
+          <ActivityScreen
+            {...runtime}
+            onBack={() => {
+              setActive("Accueil");
+            }}
+          />
         ) : active === "Crédit" || active === "Mansa+" || active === "Services" ? (
           <PlaceholderScreen title={active} />
         ) : active === "Profil" ? (

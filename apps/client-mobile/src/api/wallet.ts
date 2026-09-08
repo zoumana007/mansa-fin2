@@ -25,6 +25,8 @@ export interface WalletHistoryEntry {
   currencyCode: string;
   label: string;
   reference: string | null;
+  accountingBalanceBefore?: string;
+  accountingBalanceAfter?: string;
   createdAt: string;
   transaction: {
     id: string;

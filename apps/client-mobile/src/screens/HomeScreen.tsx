@@ -12,6 +12,7 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 export function HomeScreen({
   connectionState,
   onOpenHistory,
+  onOpenActivity,
   onOpenNotifications,
   onOpenPayment,
   onOpenProfile,
@@ -21,6 +22,7 @@ export function HomeScreen({
 }: ClientRuntime & {
   onOpenNotifications: () => void;
   onOpenHistory: () => void;
+  onOpenActivity: () => void;
   onOpenPayment: () => void;
   onOpenRequest: () => void;
   onOpenTransfer: () => void;
@@ -186,6 +188,13 @@ export function HomeScreen({
       <Text accessibilityRole="header" style={styles.heading}>
         Activité récente
       </Text>
+      <ActionButton
+        accessibilityHint="Ouvre l’activité complète du wallet"
+        onPress={onOpenActivity}
+        variant="secondary"
+      >
+        Tout afficher
+      </ActionButton>
       {snapshot === null && error !== null ? null : snapshot === null ||
         snapshot.history.length === 0 ? (
         <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />

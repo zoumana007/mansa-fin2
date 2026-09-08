@@ -131,24 +131,45 @@ export class WalletService {
 
   async getSelfHistory(walletId: string, userId: string) {
     const wallet = await this.getSelf(walletId, userId);
-    const entries = await this.prisma.ledgerEntry.findMany({
-      where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
-      include: {
-        transaction: {
-          select: {
-            id: true,
-            type: true,
-            description: true,
-            effectiveAt: true,
-            postedAt: true,
-            businessReference: true,
+    const [balances, entries] = await Promise.all([
+      this.prisma.ledgerEntry.groupBy({
+        by: ["direction"],
+        where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
+        _sum: { amount: true },
+      }),
+      this.prisma.ledgerEntry.findMany({
+        where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
+        include: {
+          transaction: {
+            select: {
+              id: true,
+              type: true,
+              description: true,
+              effectiveAt: true,
+              postedAt: true,
+              businessReference: true,
+            },
           },
         },
-      },
-      orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
-      take: 100,
+        orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
+        take: 100,
+      }),
+    ]);
+    const total = (direction: "CREDIT" | "DEBIT") =>
+      balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+    let balanceAfter = total("CREDIT") - total("DEBIT");
+    return entries.map((entry) => {
+      const signedAmount = entry.direction === "CREDIT" ? entry.amount : -entry.amount;
+      const balanceBefore = balanceAfter - signedAmount;
+      const result = {
+        ...entry,
+        amount: entry.amount.toString(),
+        accountingBalanceBefore: balanceBefore.toString(),
+        accountingBalanceAfter: balanceAfter.toString(),
+      };
+      balanceAfter = balanceBefore;
+      return result;
     });
-    return entries.map((entry) => ({ ...entry, amount: entry.amount.toString() }));
   }
 
   async updateStatus(walletId: string, input: UpdateWalletStatusDto, actorUserId: string) {
