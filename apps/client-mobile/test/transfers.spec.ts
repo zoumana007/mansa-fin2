@@ -7,6 +7,7 @@ import {
   getClientTransfers,
   majorAmountToMinor,
   quoteMansaTransfer,
+  transferEstimatedCompletionLabel,
   transferStatusLabel,
 } from "../src/api/transfers";
 
@@ -34,6 +35,11 @@ void test("transfer statuses remain forward compatible", () => {
   assert.equal(transferStatusLabel("COMPLETED"), "Terminé");
   assert.equal(transferStatusLabel("REVERSED"), "Reversé");
   assert.equal(transferStatusLabel("FUTURE_STATUS"), "FUTURE_STATUS");
+});
+
+void test("transfer completion labels preserve unknown server values", () => {
+  assert.equal(transferEstimatedCompletionLabel("IMMEDIATE"), "Immédiate");
+  assert.equal(transferEstimatedCompletionLabel("NEXT_BANKING_DAY"), "NEXT_BANKING_DAY");
 });
 
 void test("transfer preview and confirmation preserve the quoted context", async () => {

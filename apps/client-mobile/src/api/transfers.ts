@@ -124,3 +124,10 @@ export function transferStatusLabel(status: string): string {
   };
   return labels[status] ?? status;
 }
+
+export function transferEstimatedCompletionLabel(value: string): string {
+  const labels: Record<string, string> = {
+    IMMEDIATE: "Immédiate",
+  };
+  return labels[value] ?? value;
+}

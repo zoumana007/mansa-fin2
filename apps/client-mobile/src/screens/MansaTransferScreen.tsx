@@ -6,6 +6,7 @@ import {
   createTransferIdempotencyKey,
   majorAmountToMinor,
   quoteMansaTransfer,
+  transferEstimatedCompletionLabel,
   transferStatusLabel,
 } from "../api/transfers";
 import type { ClientTransfer, MansaTransferQuote } from "../api/transfers";
@@ -157,7 +158,11 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
           <Text selectable style={styles.body}>
             {quote.recipient.mansaIdentifier} · @{quote.recipient.username}
           </Text>
-          <Text style={styles.verified}>Identité KYC vérifiée</Text>
+          <Text style={quote.recipient.verified ? styles.verified : styles.warning}>
+            {quote.recipient.verified
+              ? "Identité KYC vérifiée"
+              : "Identité non vérifiée : le transfert ne peut pas être confirmé."}
+          </Text>
         </View>
         <View style={styles.card}>
           <Text style={styles.label}>Montant</Text>
@@ -172,14 +177,21 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
             Solde disponible :{" "}
             {formatMinorAmount(quote.senderWallet.availableBalance, quote.currencyCode)}
           </Text>
-          <Text style={styles.body}>Exécution estimée : immédiate</Text>
+          <Text style={styles.body}>
+            Exécution estimée : {transferEstimatedCompletionLabel(quote.estimatedCompletion)}
+          </Text>
           {message.trim().length === 0 ? null : (
             <Text style={styles.body}>Motif : {message.trim()}</Text>
           )}
         </View>
-        {quote.canProceed ? null : (
+        {!quote.recipient.verified ? (
+          <ContentState
+            message="Le bénéficiaire doit être vérifié avant la confirmation du transfert."
+            state="error"
+          />
+        ) : !quote.canProceed ? (
           <ContentState message="Le solde disponible ne permet pas ce transfert." state="error" />
-        )}
+        ) : null}
         <Text style={styles.warning}>
           Vérifiez le nom et l’identifiant du destinataire. La confirmation utilisera votre session
           Mansa authentifiée.
@@ -187,7 +199,7 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
         {error === null ? null : <ContentState message={error} state="error" />}
         <ActionButton
           accessibilityHint="Confirme et exécute le transfert affiché"
-          disabled={!quote.canProceed}
+          disabled={!quote.canProceed || !quote.recipient.verified}
           onPress={() => void confirm()}
         >
           Confirmer le transfert
