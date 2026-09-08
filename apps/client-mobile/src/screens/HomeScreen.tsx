@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { formatMinorAmount, getWalletSnapshot } from "../api/wallet";
+import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import type { WalletSnapshot } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -15,6 +16,14 @@ export function HomeScreen({
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [balanceVisible, setBalanceVisible] = useState(true);
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadBalanceVisibility().then(setBalanceVisible).catch(() => {
+      setBalanceVisible(true);
+    });
+  }, []);
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
@@ -22,6 +31,7 @@ export function HomeScreen({
     setError(null);
     try {
       setSnapshot(await getWalletSnapshot(session));
+      setUpdatedAt(new Date().toISOString());
     } catch (caught) {
       setSnapshot(null);
       setError(caught instanceof Error ? caught.message : "Wallet impossible à charger.");
@@ -29,6 +39,14 @@ export function HomeScreen({
       setLoading(false);
     }
   }, [connectionState, session]);
+
+  const setVisibility = (visible: boolean) => {
+    setBalanceVisible(visible);
+    void saveBalanceVisibility(visible);
+  };
+
+  const amount = (value: string, currencyCode: string) =>
+    balanceVisible ? formatMinorAmount(value, currencyCode) : "••••••";
 
   useEffect(() => {
     void load();
@@ -53,21 +71,21 @@ export function HomeScreen({
       </Text>
       {snapshot === null ? null : (
         <View
-          accessibilityLabel={`Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`}
+          accessibilityLabel={balanceVisible ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}` : "Solde disponible masqué"}
           style={styles.card}
         >
           <Text style={styles.label}>Solde disponible</Text>
           <Text style={styles.balance}>
-            {formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
+            {amount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
           </Text>
           <Text style={styles.notice}>
             Solde comptable :{" "}
-            {formatMinorAmount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
+            {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
           </Text>
           {snapshot.balance.reservedBalance === "0" ? null : (
             <Text style={styles.notice}>
               Réservé :{" "}
-              {formatMinorAmount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
+              {amount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
             </Text>
           )}
         </View>
@@ -78,6 +96,14 @@ export function HomeScreen({
       >
         Actualiser
       </ActionButton>
+      <ActionButton
+        accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
+        onPress={() => setVisibility(!balanceVisible)}
+        variant="secondary"
+      >
+        {balanceVisible ? "Masquer les montants" : "Afficher les montants"}
+      </ActionButton>
+      {updatedAt === null ? null : <Text style={styles.notice}>Mis à jour à {new Date(updatedAt).toLocaleTimeString()}.</Text>}
       <ActionButton
         accessibilityHint="Ouvre le centre de notifications Mansa"
         onPress={onOpenNotifications}
@@ -105,7 +131,7 @@ export function HomeScreen({
             </View>
             <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
               {entry.direction === "CREDIT" ? "+" : "−"}
-              {formatMinorAmount(entry.amount, entry.currencyCode)}
+              {amount(entry.amount, entry.currencyCode)}
             </Text>
           </View>
         ))
