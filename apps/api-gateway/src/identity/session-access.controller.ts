@@ -1,4 +1,4 @@
-import { Controller, Get, Req } from "@nestjs/common";
+import { Controller, Delete, Get, Param, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
@@ -15,5 +15,17 @@ export class SessionAccessController {
   @ApiOkResponse()
   getSelf(@Req() request: AuthenticatedRequest) {
     return this.access.getSelf(request.authentication);
+  }
+
+  @Get("sessions")
+  @RequireAuthenticated()
+  listSessions(@Req() request: AuthenticatedRequest) {
+    return this.access.listSessions(request.authentication);
+  }
+
+  @Delete("sessions/:sessionId")
+  @RequireAuthenticated()
+  revokeSession(@Param("sessionId") sessionId: string, @Req() request: AuthenticatedRequest) {
+    return this.access.revokeSession(sessionId, request.authentication);
   }
 }

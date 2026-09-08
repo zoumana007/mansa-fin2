@@ -54,4 +54,36 @@ export class SessionAccessService {
       permissions,
     };
   }
+
+  async listSessions(authentication: AuthenticationContext) {
+    const now = new Date();
+    const sessions = await this.prisma.userSession.findMany({
+      where: { userId: authentication.userId, status: "ACTIVE", revokedAt: null, expiresAt: { gt: now } },
+      orderBy: { lastActivityAt: "desc" },
+      select: {
+        id: true,
+        createdAt: true,
+        lastActivityAt: true,
+        expiresAt: true,
+        device: { select: { name: true, operatingSystem: true, applicationVersion: true, lastSeenAt: true } },
+      },
+    });
+    return sessions.map((session) => ({
+      id: session.id,
+      current: session.id === authentication.sessionId,
+      createdAt: session.createdAt,
+      lastActivityAt: session.lastActivityAt,
+      expiresAt: session.expiresAt,
+      device: session.device,
+    }));
+  }
+
+  async revokeSession(sessionId: string, authentication: AuthenticationContext) {
+    const revoked = await this.prisma.userSession.updateMany({
+      where: { id: sessionId, userId: authentication.userId, status: "ACTIVE", revokedAt: null },
+      data: { status: "REVOKED", revokedAt: new Date() },
+    });
+    if (revoked.count === 0) throw new UnauthorizedException("Session is no longer active");
+    return { id: sessionId, revoked: true, current: sessionId === authentication.sessionId };
+  }
 }

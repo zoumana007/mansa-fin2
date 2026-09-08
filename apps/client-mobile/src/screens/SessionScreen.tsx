@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientProfileOverview, kycStatusLabel } from "../api/profile";
+import {
+  listSecuritySessions,
+  revokeSecuritySession,
+  type ClientSecuritySession,
+} from "../api/security-sessions";
 import type { ClientProfileOverview } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -23,20 +28,43 @@ export function SessionScreen({
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [securitySessions, setSecuritySessions] = useState<ClientSecuritySession[]>([]);
+  const [revokingSessionId, setRevokingSessionId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
-      setOverview(await getClientProfileOverview(session));
+      const [nextOverview, nextSessions] = await Promise.all([
+        getClientProfileOverview(session),
+        listSecuritySessions(session),
+      ]);
+      setOverview(nextOverview);
+      setSecuritySessions(nextSessions);
     } catch (caught) {
       setOverview(null);
+      setSecuritySessions([]);
       setError(caught instanceof Error ? caught.message : "Profil impossible à charger.");
     } finally {
       setLoading(false);
     }
   }, [connectionState, session]);
+
+  const revoke = async (sessionId: string) => {
+    if (session === null) return;
+    setRevokingSessionId(sessionId);
+    setError(null);
+    try {
+      const result = await revokeSecuritySession(session, sessionId);
+      if (result.current) await onLogout();
+      else await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Session impossible à révoquer.");
+    } finally {
+      setRevokingSessionId(null);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -105,6 +133,32 @@ export function SessionScreen({
           >
             Actualiser
           </ActionButton>
+          <View style={styles.card}>
+            <Text style={styles.label}>Appareils et sessions</Text>
+            {securitySessions.length === 0 ? (
+              <Text style={styles.body}>Aucune session active détectée.</Text>
+            ) : (
+              securitySessions.map((securitySession) => (
+                <View key={securitySession.id} style={styles.sessionRow}>
+                  <Text style={styles.heading}>
+                    {securitySession.device.name ?? "Appareil Mansa"}
+                    {securitySession.current ? " · Cet appareil" : ""}
+                  </Text>
+                  <Text style={styles.body}>
+                    {securitySession.device.operatingSystem ?? "Système non communiqué"} · dernière activité {new Date(securitySession.lastActivityAt).toLocaleString()}
+                  </Text>
+                  <ActionButton
+                    accessibilityHint="Révoque cette session sur l’appareil concerné"
+                    disabled={revokingSessionId !== null}
+                    onPress={() => void revoke(securitySession.id)}
+                    variant="secondary"
+                  >
+                    {revokingSessionId === securitySession.id ? "Révocation…" : "Révoquer"}
+                  </ActionButton>
+                </View>
+              ))
+            )}
+          </View>
           <ActionButton
             accessibilityHint="Ouvre le formulaire du profil public Mansa"
             onPress={() => {
@@ -161,4 +215,5 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.lg,
   },
+  sessionRow: { borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, paddingTop: spacing.md },
 });
