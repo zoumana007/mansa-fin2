@@ -4,7 +4,7 @@ import { StyleSheet } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { MainNavigation } from "../navigation/MainNavigation";
-import { OnboardingScreen } from "../screens/OnboardingScreen";
+import { OnboardingScreen, type OnboardingContext } from "../screens/OnboardingScreen";
 import { colors } from "../theme/tokens";
 import type { PersistedClientSession } from "../api/client-session";
 import type { ConnectionState } from "../utils/connectivity";
@@ -31,6 +31,7 @@ export function ClientApp({
   const [session, setSession] = useState<PersistedClientSession | null>(null);
   const [restoring, setRestoring] = useState(true);
   const [authView, setAuthView] = useState<"login" | "register">("login");
+  const [onboardingContext, setOnboardingContext] = useState<OnboardingContext | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -107,8 +108,14 @@ export function ClientApp({
   else if (!onboardingComplete)
     content = (
       <OnboardingScreen
-        onContinue={() => {
+        onContinue={(context) => {
+          setOnboardingContext(context);
           setOnboardingComplete(true);
+          setAuthView("register");
+        }}
+        onLogin={() => {
+          setOnboardingComplete(true);
+          setAuthView("login");
         }}
       />
     );
@@ -119,6 +126,7 @@ export function ClientApp({
       authView === "register" ? (
         <RegisterScreen
           apiBaseUrl={apiBaseUrl}
+          onboarding={onboardingContext}
           environment={environment}
           onAuthenticated={authenticated}
           onLogin={() => {
@@ -130,6 +138,7 @@ export function ClientApp({
           apiBaseUrl={apiBaseUrl}
           onAuthenticated={authenticated}
           onRegister={() => {
+            if (onboardingContext === null) setOnboardingComplete(false);
             setAuthView("register");
           }}
         />

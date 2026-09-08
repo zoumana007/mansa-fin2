@@ -6,32 +6,31 @@ import { getOrCreateDeviceIdentifier } from "../api/session-storage";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import type { OnboardingContext } from "./OnboardingScreen";
 
 export function RegisterScreen({
   apiBaseUrl,
   environment,
+  onboarding,
   onAuthenticated,
   onLogin,
 }: {
   apiBaseUrl: string;
   environment: string;
+  onboarding: OnboardingContext | null;
   onAuthenticated: (session: PersistedClientSession) => Promise<void>;
   onLogin: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [countryCode, setCountryCode] = useState("");
-  const [currencyCode, setCurrencyCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
 
   const submit = async () => {
-    const country = countryCode.trim().toUpperCase();
-    const currency = currencyCode.trim().toUpperCase();
-    if (!/^[A-Z]{2}$/.test(country) || !/^[A-Z]{3}$/.test(currency)) {
-      setError("Vérifiez le code pays et la devise.");
+    if (onboarding === null) {
+      setError("Choisissez votre pays, votre devise et votre langue avant de créer le compte.");
       return;
     }
     setLoading(true);
@@ -40,10 +39,10 @@ export function RegisterScreen({
       const session = await register(apiBaseUrl, {
         email: email.trim(),
         password,
-        countryCode: country,
-        currencyCode: currency,
+        countryCode: onboarding.countryCode,
+        currencyCode: onboarding.currencyCode,
         environment,
-        locale: "fr-FR",
+        locale: onboarding.locale,
         legalConsents: [
           { purpose: "TERMS_OF_SERVICE", policyVersion: "mansa-terms-v1" },
           { purpose: "PRIVACY_POLICY", policyVersion: "mansa-privacy-v1" },
@@ -65,7 +64,9 @@ export function RegisterScreen({
       <Text accessibilityRole="header" style={styles.title}>
         Créer mon compte
       </Text>
-      <Text style={styles.body}>Votre wallet principal sera créé avec un solde nul.</Text>
+      <Text style={styles.body}>
+        Votre wallet principal sera créé avec un solde nul. Pays : {onboarding?.countryCode ?? "—"} · Devise : {onboarding?.currencyCode ?? "—"}.
+      </Text>
       <TextInput
         autoCapitalize="none"
         autoComplete="email"
@@ -85,24 +86,6 @@ export function RegisterScreen({
         secureTextEntry
         style={styles.input}
         value={password}
-      />
-      <TextInput
-        autoCapitalize="characters"
-        maxLength={2}
-        onChangeText={setCountryCode}
-        placeholder="Pays, ex. ML"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={countryCode}
-      />
-      <TextInput
-        autoCapitalize="characters"
-        maxLength={3}
-        onChangeText={setCurrencyCode}
-        placeholder="Devise, ex. XOF"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={currencyCode}
       />
       <View accessibilityLabel="Documents légaux à accepter" style={styles.legalSection}>
         <Text style={styles.legalTitle}>Avant de créer votre compte</Text>
