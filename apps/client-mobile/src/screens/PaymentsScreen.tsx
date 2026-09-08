@@ -8,15 +8,20 @@ import { PaymentRequestScreen } from "./PaymentRequestScreen";
 import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
-type PaymentView = "Payer" | "Envoyer" | "Demander" | "Paiements" | "Transferts";
+export type PaymentView = "Payer" | "Envoyer" | "Demander" | "Paiements" | "Transferts";
 
 export function PaymentsScreen({
+  initialView: requestedInitialView,
   mode,
   ...runtime
-}: ClientRuntime & { mode: "payment" | "transfer" }) {
-  const initialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
+}: ClientRuntime & { initialView?: PaymentView; mode: "payment" | "transfer" }) {
+  const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
     mode === "payment" ? ["Payer", "Paiements"] : ["Payer", "Envoyer", "Demander", "Transferts"];
+  const initialView =
+    requestedInitialView !== undefined && views.includes(requestedInitialView)
+      ? requestedInitialView
+      : defaultInitialView;
   const [view, setView] = useState<PaymentView>(initialView);
 
   useEffect(() => {

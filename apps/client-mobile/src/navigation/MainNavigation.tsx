@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HomeScreen } from "../screens/HomeScreen";
 import { PlaceholderScreen } from "../screens/PlaceholderScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
+import type { PaymentView } from "../screens/PaymentsScreen";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
 import { KycScreen } from "../screens/KycScreen";
@@ -20,6 +21,7 @@ type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Supp
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
+  const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   return (
@@ -34,7 +36,16 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             onOpenHistory={() => {
               setActive("Finances");
             }}
-            onOpenPayments={() => {
+            onOpenPayment={() => {
+              setTransferView("Payer");
+              setActive("Virements");
+            }}
+            onOpenTransfer={() => {
+              setTransferView("Envoyer");
+              setActive("Virements");
+            }}
+            onOpenRequest={() => {
+              setTransferView("Demander");
               setActive("Virements");
             }}
             onOpenProfile={() => {
@@ -42,7 +53,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             }}
           />
         ) : active === "Virements" ? (
-          <PaymentsScreen {...runtime} mode="transfer" />
+          <PaymentsScreen initialView={transferView} {...runtime} mode="transfer" />
         ) : active === "Finances" ? (
           <FinanceScreen {...runtime} />
         ) : active === "Crédit" || active === "Mansa+" || active === "Services" ? (

@@ -13,13 +13,17 @@ export function HomeScreen({
   connectionState,
   onOpenHistory,
   onOpenNotifications,
-  onOpenPayments,
+  onOpenPayment,
   onOpenProfile,
+  onOpenRequest,
+  onOpenTransfer,
   session,
 }: ClientRuntime & {
   onOpenNotifications: () => void;
   onOpenHistory: () => void;
-  onOpenPayments: () => void;
+  onOpenPayment: () => void;
+  onOpenRequest: () => void;
+  onOpenTransfer: () => void;
   onOpenProfile: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
@@ -128,7 +132,7 @@ export function HomeScreen({
         <ActionButton
           accessibilityHint="Ouvre le paiement QR Mansa"
           onPress={() => {
-            onOpenPayments();
+            onOpenPayment();
           }}
         >
           Payer
@@ -136,11 +140,20 @@ export function HomeScreen({
         <ActionButton
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
           onPress={() => {
-            onOpenPayments();
+            onOpenTransfer();
           }}
           variant="secondary"
         >
           Envoyer
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Ouvre la demande d’argent adressée à un contact Mansa"
+          onPress={() => {
+            onOpenRequest();
+          }}
+          variant="secondary"
+        >
+          Demander
         </ActionButton>
       </View>
       <ActionButton
