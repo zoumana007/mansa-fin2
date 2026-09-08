@@ -10,12 +10,13 @@ import type { ClientKycStatus } from "../api/profile";
 import type { ClientProfile } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { SupportScreen } from "../screens/SupportScreen";
+import { WalletHistoryScreen } from "../screens/WalletHistoryScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Paiements", "Cartes", "Hub", "Profil"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Notifications" | "KYC" | "EditProfile" | "Support";
+type ViewName = Tab | "Notifications" | "KYC" | "EditProfile" | "Support" | "WalletHistory";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
@@ -30,6 +31,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             onOpenNotifications={() => {
               setActive("Notifications");
             }}
+            onOpenHistory={() => { setActive("WalletHistory"); }}
           />
         ) : active === "Paiements" ? (
           <PaymentsScreen {...runtime} />
@@ -80,6 +82,8 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setActive("Profil");
             }}
           />
+        ) : active === "WalletHistory" ? (
+          <WalletHistoryScreen {...runtime} onBack={() => { setActive("Accueil"); }} />
         ) : (
           <PlaceholderScreen title={active} />
         )}

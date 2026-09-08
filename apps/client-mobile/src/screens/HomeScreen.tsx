@@ -10,9 +10,10 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function HomeScreen({
   connectionState,
+  onOpenHistory,
   onOpenNotifications,
   session,
-}: ClientRuntime & { onOpenNotifications: () => void }) {
+}: ClientRuntime & { onOpenNotifications: () => void; onOpenHistory: () => void }) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,13 +93,20 @@ export function HomeScreen({
       )}
       <ActionButton
         accessibilityHint="Recharge le solde et l’activité depuis Mansa"
-        onPress={() => void load()}
+        onPress={() => {
+          void load();
+        }}
       >
         Actualiser
       </ActionButton>
+      <ActionButton accessibilityHint="Ouvre l’historique complet du wallet" onPress={() => { onOpenHistory(); }} variant="secondary">
+        Voir tout l’historique
+      </ActionButton>
       <ActionButton
         accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
-        onPress={() => setVisibility(!balanceVisible)}
+        onPress={() => {
+          setVisibility(!balanceVisible);
+        }}
         variant="secondary"
       >
         {balanceVisible ? "Masquer les montants" : "Afficher les montants"}
