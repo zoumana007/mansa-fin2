@@ -6,6 +6,7 @@ import {
   createTransferIdempotencyKey,
   getScheduledTransfers,
   majorAmountToMinor,
+  transitionScheduledTransfer,
 } from "../api/transfers";
 import type { ScheduledTransfer } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
@@ -18,6 +19,10 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
   const [items, setItems] = useState<ScheduledTransfer[]>([]);
   const [handle, setHandle] = useState("");
   const [amount, setAmount] = useState("");
+  const [frequency, setFrequency] = useState<ScheduledTransfer["frequency"]>("ONCE");
+  const [intervalDays, setIntervalDays] = useState("");
+  const [endsAt, setEndsAt] = useState("");
+  const [maxOccurrences, setMaxOccurrences] = useState("");
   const [currency, setCurrency] = useState<string | null>(null);
   const [wallet, setWallet] = useState<ClientWalletContext | null>(null);
   const [loading, setLoading] = useState(false);
@@ -52,8 +57,20 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
       return;
     }
     const minor = majorAmountToMinor(amount, currency);
-    if (!/^[a-z0-9_.-]{3,30}$/.test(handle.trim()) || minor === null) {
+    const customDays = intervalDays.length === 0 ? undefined : Number(intervalDays);
+    const maximum = maxOccurrences.length === 0 ? undefined : Number(maxOccurrences);
+    if (
+      !/^[a-z0-9_.-]{3,30}$/.test(handle.trim()) ||
+      minor === null ||
+      (frequency === "CUSTOM_DAYS" &&
+        (customDays === undefined || !Number.isInteger(customDays) || customDays < 1)) ||
+      (maximum !== undefined && (!Number.isInteger(maximum) || maximum < 1))
+    ) {
       setError("Saisissez un bénéficiaire et un montant valides.");
+      return;
+    }
+    if (endsAt.length > 0 && Number.isNaN(Date.parse(endsAt))) {
+      setError("La date de fin doit être au format ISO, par exemple 2027-06-30T12:00:00Z.");
       return;
     }
     setLoading(true);
@@ -67,7 +84,10 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
         countryCode: wallet.countryCode,
         environment: wallet.environment,
         idempotencyKey: createTransferIdempotencyKey(),
-        frequency: "ONCE",
+        frequency,
+        ...(customDays === undefined ? {} : { intervalDays: customDays }),
+        ...(endsAt.length === 0 ? {} : { endsAt }),
+        ...(maximum === undefined ? {} : { maxOccurrences: maximum }),
         firstExecutionAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       });
       setHandle("");
@@ -94,9 +114,86 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
             {item.frequency} · {new Date(item.nextExecutionAt).toLocaleString("fr-FR")} ·{" "}
             {item.status}
           </Text>
+          {item.status === "ACTIVE" ? (
+            <ActionButton
+              accessibilityHint="Met en pause ce virement"
+              onPress={() =>
+                void transitionScheduledTransfer(session, item.publicReference, "pause").then(load)
+              }
+            >
+              Pause
+            </ActionButton>
+          ) : null}
+          {item.status === "PAUSED" ? (
+            <ActionButton
+              accessibilityHint="Reprend ce virement"
+              onPress={() =>
+                void transitionScheduledTransfer(session, item.publicReference, "resume").then(load)
+              }
+            >
+              Reprendre
+            </ActionButton>
+          ) : null}
+          {item.status !== "COMPLETED" && item.status !== "CANCELLED" ? (
+            <ActionButton
+              accessibilityHint="Annule ce virement"
+              onPress={() =>
+                void transitionScheduledTransfer(session, item.publicReference, "cancel").then(load)
+              }
+              variant="secondary"
+            >
+              Annuler
+            </ActionButton>
+          ) : null}
         </View>
       ))}
-      <Text style={styles.heading}>Programmer pour demain</Text>
+      <Text style={styles.heading}>Programmer une occurrence</Text>
+      <View style={styles.frequencies}>
+        {(["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"] as const).map((item) => (
+          <ActionButton
+            key={item}
+            accessibilityHint={`Choisit la fréquence ${item}`}
+            onPress={() => {
+              setFrequency(item);
+            }}
+            variant={frequency === item ? "primary" : "secondary"}
+          >
+            {item}
+          </ActionButton>
+        ))}
+      </View>
+      {frequency === "CUSTOM_DAYS" ? (
+        <TextInput
+          accessibilityLabel="Intervalle personnalisé en jours"
+          keyboardType="number-pad"
+          onChangeText={setIntervalDays}
+          placeholder="Tous les combien de jours ?"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={intervalDays}
+        />
+      ) : null}
+      {frequency === "ONCE" ? null : (
+        <>
+          <TextInput
+            accessibilityLabel="Date de fin ISO facultative"
+            onChangeText={setEndsAt}
+            placeholder="Fin ISO facultative : 2027-06-30T12:00:00Z"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={endsAt}
+          />
+          <TextInput
+            accessibilityLabel="Nombre maximal d’occurrences facultatif"
+            keyboardType="number-pad"
+            onChangeText={setMaxOccurrences}
+            placeholder="Nombre maximal d’occurrences"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={maxOccurrences}
+          />
+        </>
+      )}
       <TextInput
         accessibilityLabel="Bénéficiaire du virement planifié"
         autoCapitalize="none"
@@ -145,4 +242,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     padding: spacing.md,
   },
+  frequencies: { gap: spacing.xs },
 });

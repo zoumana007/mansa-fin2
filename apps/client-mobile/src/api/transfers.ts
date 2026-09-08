@@ -116,11 +116,26 @@ export function createScheduledTransfer(
     frequency: ScheduledTransfer["frequency"];
     firstExecutionAt: string;
     intervalDays?: number;
+    endsAt?: string;
+    maxOccurrences?: number;
     message?: string;
   },
   fetcher: Fetcher = fetch,
 ): Promise<ScheduledTransfer> {
   return request(session, "/v1/transfers/scheduled", fetcher, { method: "POST", body: input });
+}
+export function transitionScheduledTransfer(
+  session: ClientSession,
+  publicReference: string,
+  action: "pause" | "resume" | "cancel",
+  fetcher: Fetcher = fetch,
+): Promise<ScheduledTransfer> {
+  return request(
+    session,
+    `/v1/transfers/scheduled/${encodeURIComponent(publicReference)}/${action}`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
 }
 
 export function quoteMansaTransfer(
