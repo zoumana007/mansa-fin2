@@ -421,6 +421,7 @@ export class TransferService {
           },
         });
       });
+      await this.notifyScheduledTransfer(schedule, run.id, "completed", transfer.publicReference);
     } catch (error) {
       const message =
         error instanceof Error ? error.message.slice(0, 280) : "Scheduled transfer failed";
@@ -437,6 +438,52 @@ export class TransferService {
           },
         });
       });
+      await this.notifyScheduledTransfer(schedule, run.id, "failed", undefined, message);
+    }
+  }
+
+  private async notifyScheduledTransfer(
+    schedule: {
+      ownerUserId: string;
+      amount: bigint;
+      currencyCode: string;
+      countryCode: string;
+      environment: string;
+      publicReference: string;
+    },
+    runId: string,
+    outcome: "completed" | "failed",
+    transferReference?: string,
+    failureMessage?: string,
+  ) {
+    if (this.notifications === undefined) return;
+    try {
+      await this.notifications.create(
+        {
+          recipientUserId: schedule.ownerUserId,
+          type: `client.scheduled_transfer.${outcome}`,
+          category: "TRANSACTION",
+          priority: outcome === "failed" ? "HIGH" : "NORMAL",
+          sensitivity: "PRIVATE",
+          title:
+            outcome === "completed" ? "Virement planifié exécuté" : "Virement planifié non exécuté",
+          body:
+            outcome === "completed"
+              ? `Votre virement planifié de ${schedule.amount.toString()} ${schedule.currencyCode} a été exécuté.`
+              : `Votre virement planifié n’a pas été exécuté. Nouvelle tentative selon la politique Mansa. ${failureMessage ?? ""}`.trim(),
+          locale: "fr-FR",
+          countryCode: schedule.countryCode,
+          environment: schedule.environment,
+          idempotencyKey: `scheduled-transfer-notification:${runId}:${outcome}`,
+          source: "scheduled-transfer-processor",
+          businessReference: schedule.publicReference,
+          correlationId: transferReference ?? runId,
+          metadata: { runId, outcome, transferReference: transferReference ?? null },
+        },
+        schedule.ownerUserId,
+      );
+    } catch {
+      // Une notification ne doit jamais modifier le résultat financier déjà comptabilisé.
     }
   }
 
