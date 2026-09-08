@@ -70,7 +70,7 @@ async function request<T>(
   session: ClientSession,
   path: string,
   fetcher: Fetcher,
-  options?: { body: unknown; method: "POST" },
+  options?: { body: unknown; method: "POST" | "PATCH" },
 ): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
     method: options?.method ?? "GET",
@@ -208,6 +208,17 @@ export function createClientBeneficiary(
   fetcher: Fetcher = fetch,
 ): Promise<ClientBeneficiary> {
   return request(session, "/v1/transfers/beneficiaries", fetcher, { method: "POST", body: input });
+}
+export function updateClientBeneficiary(
+  session: ClientSession,
+  id: string,
+  input: { nickname?: string; isFavorite?: boolean; status?: "ACTIVE" | "HIDDEN" | "BLOCKED" },
+  fetcher: Fetcher = fetch,
+): Promise<ClientBeneficiary> {
+  return request(session, `/v1/transfers/beneficiaries/${encodeURIComponent(id)}`, fetcher, {
+    method: "PATCH",
+    body: input,
+  });
 }
 
 export function acceptClientPaymentRequest(

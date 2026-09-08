@@ -1,7 +1,11 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { createClientBeneficiary, getClientBeneficiaries } from "../api/transfers";
+import {
+  createClientBeneficiary,
+  getClientBeneficiaries,
+  updateClientBeneficiary,
+} from "../api/transfers";
 import type { ClientBeneficiary } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -44,6 +48,46 @@ export function BeneficiariesScreen({ session, connectionState }: ClientRuntime)
               item.recipient.profile?.mansaIdentifier}
           </Text>
           <Text>{item.status}</Text>
+          <ActionButton
+            accessibilityHint="Ajoute ou retire ce bénéficiaire des favoris"
+            onPress={() => {
+              void updateClientBeneficiary(session, item.id, { isFavorite: !item.isFavorite })
+                .then(load)
+                .catch(() => {
+                  setError("Modification impossible.");
+                });
+            }}
+          >
+            {item.isFavorite ? "Retirer des favoris" : "Favori"}
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Masque ce bénéficiaire"
+            onPress={() => {
+              void updateClientBeneficiary(session, item.id, {
+                status: item.status === "HIDDEN" ? "ACTIVE" : "HIDDEN",
+              })
+                .then(load)
+                .catch(() => {
+                  setError("Modification impossible.");
+                });
+            }}
+            variant="secondary"
+          >
+            {item.status === "HIDDEN" ? "Afficher" : "Masquer"}
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Bloque ce bénéficiaire"
+            onPress={() => {
+              void updateClientBeneficiary(session, item.id, { status: "BLOCKED" })
+                .then(load)
+                .catch(() => {
+                  setError("Modification impossible.");
+                });
+            }}
+            variant="secondary"
+          >
+            Bloquer
+          </ActionButton>
         </View>
       ))}
     </ScrollView>
