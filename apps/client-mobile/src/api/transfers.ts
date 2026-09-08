@@ -53,6 +53,16 @@ export interface ClientBeneficiary {
   status: string;
   recipient: { profile: { firstName: string; mansaIdentifier: string; username: string } | null };
 }
+export interface ScheduledTransfer {
+  publicReference: string;
+  recipientHandle: string;
+  amount: string;
+  currencyCode: string;
+  frequency: "ONCE" | "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+  nextExecutionAt: string;
+  status: string;
+  completedOccurrences: number;
+}
 
 type Fetcher = typeof fetch;
 
@@ -86,6 +96,31 @@ export function getClientTransfers(
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer[]> {
   return request<ClientTransfer[]>(session, "/v1/transfers/me", fetcher);
+}
+export function getScheduledTransfers(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ScheduledTransfer[]> {
+  return request(session, "/v1/transfers/scheduled/me", fetcher);
+}
+export function createScheduledTransfer(
+  session: ClientSession,
+  input: {
+    senderWalletId: string;
+    recipientHandle: string;
+    amount: string;
+    currencyCode: string;
+    countryCode: string;
+    environment: string;
+    idempotencyKey: string;
+    frequency: ScheduledTransfer["frequency"];
+    firstExecutionAt: string;
+    intervalDays?: number;
+    message?: string;
+  },
+  fetcher: Fetcher = fetch,
+): Promise<ScheduledTransfer> {
+  return request(session, "/v1/transfers/scheduled", fetcher, { method: "POST", body: input });
 }
 
 export function quoteMansaTransfer(

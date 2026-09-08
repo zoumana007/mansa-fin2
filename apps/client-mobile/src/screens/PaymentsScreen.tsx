@@ -8,9 +8,10 @@ import { PaymentRequestScreen } from "./PaymentRequestScreen";
 import { BeneficiariesScreen } from "./BeneficiariesScreen";
 import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
+import { ScheduledTransfersScreen } from "./ScheduledTransfersScreen";
 
 export type PaymentView =
-  "Payer" | "Envoyer" | "Demander" | "Bénéficiaires" | "Paiements" | "Transferts";
+  "Payer" | "Envoyer" | "Demander" | "Bénéficiaires" | "Planifiés" | "Paiements" | "Transferts";
 
 export function PaymentsScreen({
   initialView: requestedInitialView,
@@ -21,7 +22,7 @@ export function PaymentsScreen({
   const views: PaymentView[] =
     mode === "payment"
       ? ["Payer", "Paiements"]
-      : ["Payer", "Envoyer", "Demander", "Bénéficiaires", "Transferts"];
+      : ["Payer", "Envoyer", "Demander", "Bénéficiaires", "Planifiés", "Transferts"];
   const initialView =
     requestedInitialView !== undefined && views.includes(requestedInitialView)
       ? requestedInitialView
@@ -57,6 +58,8 @@ export function PaymentsScreen({
           <PaymentRequestScreen {...runtime} />
         ) : view === "Bénéficiaires" ? (
           <BeneficiariesScreen {...runtime} />
+        ) : view === "Planifiés" ? (
+          <ScheduledTransfersScreen {...runtime} />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (
