@@ -12,6 +12,7 @@ import { ContentState } from "../components/ContentState";
 export function BeneficiariesScreen({ session, connectionState }: ClientRuntime) {
   const [items, setItems] = useState<ClientBeneficiary[]>([]);
   const [handle, setHandle] = useState("");
+  const [nicknameById, setNicknameById] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const load = async () => {
     if (session !== null) setItems(await getClientBeneficiaries(session));
@@ -48,6 +49,29 @@ export function BeneficiariesScreen({ session, connectionState }: ClientRuntime)
               item.recipient.profile?.mansaIdentifier}
           </Text>
           <Text>{item.status}</Text>
+          <TextInput
+            accessibilityLabel="Surnom du bénéficiaire"
+            onChangeText={(value) => {
+              setNicknameById((current) => ({ ...current, [item.id]: value }));
+            }}
+            placeholder="Surnom facultatif"
+            value={nicknameById[item.id] ?? item.nickname ?? ""}
+          />
+          <ActionButton
+            accessibilityHint="Enregistre le surnom de ce bénéficiaire"
+            onPress={() => {
+              const nickname = (nicknameById[item.id] ?? item.nickname ?? "").trim();
+              if (nickname.length === 0) return;
+              void updateClientBeneficiary(session, item.id, { nickname })
+                .then(load)
+                .catch(() => {
+                  setError("Modification impossible.");
+                });
+            }}
+            variant="secondary"
+          >
+            Enregistrer le surnom
+          </ActionButton>
           <ActionButton
             accessibilityHint="Ajoute ou retire ce bénéficiaire des favoris"
             onPress={() => {
