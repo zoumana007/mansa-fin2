@@ -6,6 +6,7 @@ import {
   AcceptClientPaymentRequestDto,
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
+  CreateBeneficiaryReportDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -98,6 +99,11 @@ export class TransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.transfers.updateBeneficiary(id, input, request.authentication.userId);
+  }
+  @Post("beneficiaries/:beneficiaryId/reports")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  reportBeneficiary(@Param("beneficiaryId", new ParseUUIDPipe()) id: string, @Body() input: CreateBeneficiaryReportDto, @Req() request: AuthenticatedRequest) {
+    return this.transfers.reportBeneficiary(id, input, request.authentication.userId);
   }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

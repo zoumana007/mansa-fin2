@@ -15,6 +15,7 @@ import type {
   AcceptClientPaymentRequestDto,
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
+  CreateBeneficiaryReportDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -701,6 +702,11 @@ export class TransferService {
       data: { beneficiaryId: id, actorUserId: userId, action: "client.beneficiary.update" },
     });
     return updated;
+  }
+  async reportBeneficiary(id: string, input: CreateBeneficiaryReportDto, userId: string) {
+    const beneficiary = await this.prisma.clientBeneficiary.findFirst({ where: { id } });
+    if (beneficiary === null || beneficiary.ownerUserId === userId) throw new NotFoundException("Beneficiary not found");
+    return this.prisma.clientBeneficiaryReport.create({ data: { publicReference: `cbr_${randomUUID().replaceAll("-", "")}`, beneficiaryId: id, reporterUserId: userId, reason: input.reason.trim() } });
   }
 
   async acceptClientPaymentRequest(

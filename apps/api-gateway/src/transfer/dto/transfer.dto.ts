@@ -113,3 +113,6 @@ export class UpdateClientBeneficiaryDto {
   @ApiPropertyOptional() @IsOptional() isFavorite?: boolean;
   @ApiPropertyOptional() @IsOptional() status?: "ACTIVE" | "HIDDEN" | "BLOCKED";
 }
+export class CreateBeneficiaryReportDto {
+  @ApiProperty() @IsString() @Length(5, 500) reason!: string;
+}
