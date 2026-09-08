@@ -392,7 +392,17 @@ importers:
         specifier: 'catalog:'
         version: 6.0.3
 
+  packages/design-system:
+    devDependencies:
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
   packages/mobile-ui:
+    dependencies:
+      '@mansa/design-system':
+        specifier: workspace:*
+        version: link:../design-system
     devDependencies:
       '@types/react':
         specifier: 19.2.14

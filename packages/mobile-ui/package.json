@@ -23,6 +23,9 @@
     "react": "19.2.3",
     "react-native": "0.86.0"
   },
+  "dependencies": {
+    "@mansa/design-system": "workspace:*"
+  },
   "devDependencies": {
     "@types/react": "19.2.14",
     "react": "19.2.3",
