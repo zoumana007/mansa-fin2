@@ -2969,6 +2969,9 @@ model ClientBeneficiaryReport {
   beneficiaryId    String                        @map("beneficiary_id") @db.Uuid
   reporterUserId   String                        @map("reporter_user_id") @db.Uuid
   reason           String                        @db.VarChar(500)
+  countryCode      String                        @map("country_code") @db.Char(2)
+  environment      String                        @db.VarChar(30)
+  locale           String                        @db.VarChar(15)
   status           ClientBeneficiaryReportStatus @default(OPEN)
   resolutionNote   String?                       @map("resolution_note") @db.VarChar(1000)
   assignedToUserId String?                       @map("assigned_to_user_id") @db.Uuid

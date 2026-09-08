@@ -714,6 +714,9 @@ export class TransferService {
         beneficiaryId: id,
         reporterUserId: userId,
         reason: input.reason.trim(),
+        countryCode: input.countryCode,
+        environment: input.environment,
+        locale: input.locale,
       },
     });
   }
@@ -726,7 +729,7 @@ export class TransferService {
   async updateBeneficiaryReport(id: string, input: UpdateBeneficiaryReportDto, userId: string) {
     const report = await this.prisma.clientBeneficiaryReport.findUnique({ where: { id } });
     if (report === null) throw new NotFoundException("Beneficiary report not found");
-    return this.prisma.clientBeneficiaryReport.update({
+    const updated = await this.prisma.clientBeneficiaryReport.update({
       where: { id },
       data: {
         status: input.status,
@@ -734,6 +737,32 @@ export class TransferService {
         assignedToUserId: userId,
       },
     });
+    if (this.notifications !== undefined) {
+      try {
+        await this.notifications.create(
+          {
+            recipientUserId: report.reporterUserId,
+            type: `client.beneficiary_report.${input.status.toLowerCase()}`,
+            category: "SECURITY",
+            priority: "HIGH",
+            sensitivity: "PRIVATE",
+            title: "Mise à jour de votre signalement",
+            body: `Votre signalement ${report.publicReference} est maintenant ${input.status}.`,
+            locale: report.locale,
+            countryCode: report.countryCode,
+            environment: report.environment,
+            idempotencyKey: `beneficiary-report-status:${report.id}:${input.status}`,
+            source: "mansa-control",
+            businessReference: report.publicReference,
+            correlationId: report.id,
+          },
+          userId,
+        );
+      } catch {
+        /* la décision est déjà enregistrée */
+      }
+    }
+    return updated;
   }
 
   async acceptClientPaymentRequest(

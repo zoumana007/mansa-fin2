@@ -1,0 +1,1 @@
+ALTER TABLE "client_beneficiary_reports" ADD COLUMN "country_code" CHAR(2) NOT NULL DEFAULT 'ML', ADD COLUMN "environment" VARCHAR(30) NOT NULL DEFAULT 'development', ADD COLUMN "locale" VARCHAR(15) NOT NULL DEFAULT 'fr-FR';

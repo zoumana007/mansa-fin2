@@ -115,6 +115,9 @@ export class UpdateClientBeneficiaryDto {
 }
 export class CreateBeneficiaryReportDto {
   @ApiProperty() @IsString() @Length(5, 500) reason!: string;
+  @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
+  @ApiProperty() @IsString() @Length(2, 30) environment!: string;
+  @ApiProperty({ example: "fr-FR" }) @Matches(/^[a-z]{2}(?:-[A-Z]{2})?$/) locale!: string;
 }
 export class UpdateBeneficiaryReportDto {
   @ApiProperty({ enum: ["IN_REVIEW", "RESOLVED", "DISMISSED"] }) @IsString() status!:
