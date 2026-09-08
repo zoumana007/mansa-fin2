@@ -7,6 +7,7 @@ import {
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
   CreateBeneficiaryReportDto,
+  UpdateBeneficiaryReportDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -102,8 +103,26 @@ export class TransferController {
   }
   @Post("beneficiaries/:beneficiaryId/reports")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
-  reportBeneficiary(@Param("beneficiaryId", new ParseUUIDPipe()) id: string, @Body() input: CreateBeneficiaryReportDto, @Req() request: AuthenticatedRequest) {
+  reportBeneficiary(
+    @Param("beneficiaryId", new ParseUUIDPipe()) id: string,
+    @Body() input: CreateBeneficiaryReportDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.transfers.reportBeneficiary(id, input, request.authentication.userId);
+  }
+  @Get("beneficiary-reports")
+  @RequirePermissions(TRANSFER_PERMISSIONS.reportRead)
+  listBeneficiaryReports() {
+    return this.transfers.listBeneficiaryReports();
+  }
+  @Patch("beneficiary-reports/:reportId")
+  @RequirePermissions(TRANSFER_PERMISSIONS.reportManage)
+  updateBeneficiaryReport(
+    @Param("reportId", new ParseUUIDPipe()) id: string,
+    @Body() input: UpdateBeneficiaryReportDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.updateBeneficiaryReport(id, input, request.authentication.userId);
   }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

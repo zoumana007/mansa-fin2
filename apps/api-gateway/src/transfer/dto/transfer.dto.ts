@@ -116,3 +116,9 @@ export class UpdateClientBeneficiaryDto {
 export class CreateBeneficiaryReportDto {
   @ApiProperty() @IsString() @Length(5, 500) reason!: string;
 }
+export class UpdateBeneficiaryReportDto {
+  @ApiProperty({ enum: ["IN_REVIEW", "RESOLVED", "DISMISSED"] })
+  @IsString()
+  status!: "IN_REVIEW" | "RESOLVED" | "DISMISSED";
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 1000) resolutionNote?: string;
+}

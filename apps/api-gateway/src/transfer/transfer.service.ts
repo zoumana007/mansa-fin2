@@ -16,6 +16,7 @@ import type {
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
   CreateBeneficiaryReportDto,
+  UpdateBeneficiaryReportDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -705,8 +706,34 @@ export class TransferService {
   }
   async reportBeneficiary(id: string, input: CreateBeneficiaryReportDto, userId: string) {
     const beneficiary = await this.prisma.clientBeneficiary.findFirst({ where: { id } });
-    if (beneficiary === null || beneficiary.ownerUserId === userId) throw new NotFoundException("Beneficiary not found");
-    return this.prisma.clientBeneficiaryReport.create({ data: { publicReference: `cbr_${randomUUID().replaceAll("-", "")}`, beneficiaryId: id, reporterUserId: userId, reason: input.reason.trim() } });
+    if (beneficiary === null || beneficiary.ownerUserId === userId)
+      throw new NotFoundException("Beneficiary not found");
+    return this.prisma.clientBeneficiaryReport.create({
+      data: {
+        publicReference: `cbr_${randomUUID().replaceAll("-", "")}`,
+        beneficiaryId: id,
+        reporterUserId: userId,
+        reason: input.reason.trim(),
+      },
+    });
+  }
+  listBeneficiaryReports() {
+    return this.prisma.clientBeneficiaryReport.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+  }
+  async updateBeneficiaryReport(id: string, input: UpdateBeneficiaryReportDto, userId: string) {
+    const report = await this.prisma.clientBeneficiaryReport.findUnique({ where: { id } });
+    if (report === null) throw new NotFoundException("Beneficiary report not found");
+    return this.prisma.clientBeneficiaryReport.update({
+      where: { id },
+      data: {
+        status: input.status,
+        resolutionNote: input.resolutionNote?.trim() ?? null,
+        assignedToUserId: userId,
+      },
+    });
   }
 
   async acceptClientPaymentRequest(

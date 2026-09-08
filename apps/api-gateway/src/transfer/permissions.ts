@@ -3,4 +3,6 @@ export const TRANSFER_PERMISSIONS = {
   selfRead: "transfer.self.read",
   read: "transfer.read",
   auditRead: "transfer.audit.read",
+  reportRead: "transfer.beneficiary-report.read",
+  reportManage: "transfer.beneficiary-report.manage",
 } as const;
