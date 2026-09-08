@@ -9,7 +9,13 @@ import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
 type PaymentView = "Payer" | "Envoyer" | "Paiements" | "Transferts";
 
-export function PaymentsScreen({ initialView = "Payer", ...runtime }: ClientRuntime & { initialView?: "Payer" | "Envoyer" }) {
+export function PaymentsScreen({
+  mode,
+  ...runtime
+}: ClientRuntime & { mode: "payment" | "transfer" }) {
+  const initialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
+  const views: PaymentView[] =
+    mode === "payment" ? ["Payer", "Paiements"] : ["Envoyer", "Transferts"];
   const [view, setView] = useState<PaymentView>(initialView);
 
   useEffect(() => {
@@ -18,7 +24,7 @@ export function PaymentsScreen({ initialView = "Payer", ...runtime }: ClientRunt
   return (
     <View style={styles.container}>
       <View style={styles.switcher}>
-        {(["Payer", "Envoyer", "Paiements", "Transferts"] as const).map((item) => (
+        {views.map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}

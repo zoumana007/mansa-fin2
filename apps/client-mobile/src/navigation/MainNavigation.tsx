@@ -11,16 +11,17 @@ import type { ClientProfile } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { WalletHistoryScreen } from "../screens/WalletHistoryScreen";
+import { MoreScreen } from "../screens/MoreScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
-const tabs = ["Accueil", "Paiements", "Cartes", "Hub", "Profil"] as const;
+const tabs = ["Accueil", "Payer", "Transférer", "Cartes", "Plus"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Notifications" | "KYC" | "EditProfile" | "Support" | "WalletHistory";
+type ViewName =
+  Tab | "Hub" | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support" | "WalletHistory";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
-  const [paymentsView, setPaymentsView] = useState<"Payer" | "Envoyer">("Payer");
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   return (
@@ -32,14 +33,26 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             onOpenNotifications={() => {
               setActive("Notifications");
             }}
-            onOpenHistory={() => { setActive("WalletHistory"); }}
+            onOpenHistory={() => {
+              setActive("WalletHistory");
+            }}
             onOpenPayments={(view) => {
-              setPaymentsView(view);
-              setActive("Paiements");
+              setActive(view === "Payer" ? "Payer" : "Transférer");
             }}
           />
-        ) : active === "Paiements" ? (
-          <PaymentsScreen {...runtime} initialView={paymentsView} />
+        ) : active === "Payer" ? (
+          <PaymentsScreen {...runtime} mode="payment" />
+        ) : active === "Transférer" ? (
+          <PaymentsScreen {...runtime} mode="transfer" />
+        ) : active === "Plus" ? (
+          <MoreScreen
+            onOpenHub={() => {
+              setActive("Hub");
+            }}
+            onOpenProfile={() => {
+              setActive("Profil");
+            }}
+          />
         ) : active === "Profil" ? (
           <SessionScreen
             {...runtime}
@@ -88,7 +101,12 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             }}
           />
         ) : active === "WalletHistory" ? (
-          <WalletHistoryScreen {...runtime} onBack={() => { setActive("Accueil"); }} />
+          <WalletHistoryScreen
+            {...runtime}
+            onBack={() => {
+              setActive("Accueil");
+            }}
+          />
         ) : (
           <PlaceholderScreen title={active} />
         )}
