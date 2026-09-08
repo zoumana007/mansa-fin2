@@ -657,8 +657,8 @@ export class TransferService {
     });
     return item;
   }
-  listBeneficiaries(userId: string) {
-    return this.prisma.clientBeneficiary.findMany({
+  async listBeneficiaries(userId: string) {
+    const items = await this.prisma.clientBeneficiary.findMany({
       where: { ownerUserId: userId },
       include: {
         recipient: {
@@ -669,6 +669,20 @@ export class TransferService {
       },
       orderBy: [{ isFavorite: "desc" }, { updatedAt: "desc" }],
     });
+    return Promise.all(
+      items.map(async (item) => {
+        const lastTransfer = await this.prisma.transfer.findFirst({
+          where: { initiatedByUserId: userId, recipientUserId: item.recipientUserId },
+          select: { completedAt: true, createdAt: true },
+          orderBy: { createdAt: "desc" },
+        });
+        return {
+          ...item,
+          lastTransferAt: lastTransfer?.completedAt ?? lastTransfer?.createdAt ?? null,
+          availableTransferMethods: ["MANSA_INTERNAL"],
+        };
+      }),
+    );
   }
   async updateBeneficiary(id: string, input: UpdateClientBeneficiaryDto, userId: string) {
     const item = await this.prisma.clientBeneficiary.findFirst({

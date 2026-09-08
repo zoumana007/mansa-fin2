@@ -49,6 +49,13 @@ export function BeneficiariesScreen({ session, connectionState }: ClientRuntime)
               item.recipient.profile?.mansaIdentifier}
           </Text>
           <Text>{item.status}</Text>
+          <Text>
+            Dernier transfert :{" "}
+            {item.lastTransferAt === null
+              ? "aucun"
+              : new Date(item.lastTransferAt).toLocaleDateString("fr-FR")}
+          </Text>
+          <Text>Moyen disponible : {item.availableTransferMethods.join(", ")}</Text>
           <TextInput
             accessibilityLabel="Surnom du bénéficiaire"
             onChangeText={(value) => {

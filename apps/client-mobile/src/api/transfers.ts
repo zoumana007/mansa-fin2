@@ -4,6 +4,8 @@ export interface ClientTransfer {
   id: string;
   publicReference: string;
   status: string;
+  lastTransferAt: string | null;
+  availableTransferMethods: string[];
   recipientHandle: string;
   amount: string;
   currencyCode: string;
@@ -51,6 +53,8 @@ export interface ClientBeneficiary {
   nickname: string | null;
   isFavorite: boolean;
   status: string;
+  lastTransferAt: string | null;
+  availableTransferMethods: string[];
   recipient: { profile: { firstName: string; mansaIdentifier: string; username: string } | null };
 }
 export interface ScheduledTransfer {
