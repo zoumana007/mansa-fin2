@@ -49,6 +49,15 @@ export function ActivityScreen({
             {formatMinorAmount(entry.amount, entry.currencyCode)}
           </Text>
           <Text style={styles.meta}>
+            {new Date(entry.transaction.effectiveAt).toLocaleString("fr-FR")}
+          </Text>
+          <Text style={styles.meta}>Statut : comptabilisé</Text>
+          {entry.transaction.businessReference === null ? null : (
+            <Text selectable style={styles.meta}>
+              Référence : {entry.transaction.businessReference}
+            </Text>
+          )}
+          <Text style={styles.meta}>
             Avant : {formatMinorAmount(entry.accountingBalanceBefore ?? "0", entry.currencyCode)}
           </Text>
           <Text style={styles.meta}>
