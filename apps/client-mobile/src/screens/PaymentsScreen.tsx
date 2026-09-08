@@ -4,10 +4,11 @@ import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { MansaTransferScreen } from "./MansaTransferScreen";
+import { PaymentRequestScreen } from "./PaymentRequestScreen";
 import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
-type PaymentView = "Payer" | "Envoyer" | "Paiements" | "Transferts";
+type PaymentView = "Payer" | "Envoyer" | "Demander" | "Paiements" | "Transferts";
 
 export function PaymentsScreen({
   mode,
@@ -15,7 +16,7 @@ export function PaymentsScreen({
 }: ClientRuntime & { mode: "payment" | "transfer" }) {
   const initialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
-    mode === "payment" ? ["Payer", "Paiements"] : ["Payer", "Envoyer", "Transferts"];
+    mode === "payment" ? ["Payer", "Paiements"] : ["Payer", "Envoyer", "Demander", "Transferts"];
   const [view, setView] = useState<PaymentView>(initialView);
 
   useEffect(() => {
@@ -43,6 +44,8 @@ export function PaymentsScreen({
           <QrPaymentScreen {...runtime} />
         ) : view === "Envoyer" ? (
           <MansaTransferScreen {...runtime} />
+        ) : view === "Demander" ? (
+          <PaymentRequestScreen {...runtime} />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (

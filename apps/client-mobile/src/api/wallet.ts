@@ -14,6 +14,7 @@ export interface ClientWalletContext {
   publicReference: string;
   currencyCode: string;
   countryCode: string;
+  environment: string;
   status: string;
 }
 

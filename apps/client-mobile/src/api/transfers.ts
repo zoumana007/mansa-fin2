@@ -32,6 +32,19 @@ export interface MansaTransferQuote {
   canProceed: boolean;
 }
 
+export interface ClientPaymentRequest {
+  id: string;
+  publicReference: string;
+  recipientHandle: string | null;
+  amount: string | null;
+  currencyCode: string;
+  reason: string | null;
+  reference: string | null;
+  expiresAt: string;
+  status: string;
+  createdAt: string;
+}
+
 type Fetcher = typeof fetch;
 
 async function request<T>(
@@ -95,6 +108,41 @@ export function createMansaTransfer(
     method: "POST",
     body: input,
   });
+}
+
+export function getClientPaymentRequests(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentRequest[]> {
+  return request<ClientPaymentRequest[]>(session, "/v1/transfers/payment-requests/me", fetcher);
+}
+
+export function createClientPaymentRequest(
+  session: ClientSession,
+  input: {
+    recipientHandle?: string;
+    amount?: string;
+    currencyCode: string;
+    countryCode: string;
+    environment: string;
+    idempotencyKey: string;
+    expiresAt: string;
+    reason?: string;
+    reference?: string;
+  },
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentRequest> {
+  return request<ClientPaymentRequest>(session, "/v1/transfers/payment-requests", fetcher, {
+    method: "POST",
+    body: input,
+  });
+}
+
+export function createClientPaymentRequestIdempotencyKey(
+  now = Date.now(),
+  random = Math.random(),
+): string {
+  return `client-payment-request-${now.toString(36)}-${random.toString(36).slice(2, 14)}`;
 }
 
 export function createTransferIdempotencyKey(now = Date.now(), random = Math.random()): string {

@@ -1,0 +1,230 @@
+import { useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import type { ClientRuntime } from "../api/client-session";
+import {
+  createClientPaymentRequest,
+  createClientPaymentRequestIdempotencyKey,
+  getClientPaymentRequests,
+  majorAmountToMinor,
+} from "../api/transfers";
+import type { ClientPaymentRequest } from "../api/transfers";
+import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { ActionButton } from "../components/ActionButton";
+import { ContentState } from "../components/ContentState";
+import { colors, radius, spacing, typography } from "../theme/tokens";
+
+function defaultExpiry() {
+  const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+  return expiry.toISOString();
+}
+
+export function PaymentRequestScreen({ connectionState, session }: ClientRuntime) {
+  const [recipientHandle, setRecipientHandle] = useState("");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [wallet, setWallet] = useState<Awaited<ReturnType<typeof getWalletContext>> | null>(null);
+  const [items, setItems] = useState<ClientPaymentRequest[]>([]);
+  const [created, setCreated] = useState<ClientPaymentRequest | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = async () => {
+    if (session === null) return;
+    const [context, requests] = await Promise.all([
+      getWalletContext(session),
+      getClientPaymentRequests(session),
+    ]);
+    setWallet(context);
+    setItems(requests);
+  };
+
+  useEffect(() => {
+    if (session === null || connectionState !== "online") return;
+    let active = true;
+    setLoading(true);
+    reload()
+      .catch((caught: unknown) => {
+        if (active) setError(caught instanceof Error ? caught.message : "Demandes indisponibles.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [connectionState, session]);
+
+  if (session === null)
+    return <ContentState message="Connectez-vous pour demander de l’argent." state="empty" />;
+  if (connectionState !== "online")
+    return (
+      <ContentState message="Une demande d’argent est créée et vérifiée en ligne." state="empty" />
+    );
+
+  const submit = async () => {
+    const normalizedHandle = recipientHandle.trim().toLowerCase();
+    if (normalizedHandle.length > 0 && !/^[a-z0-9_.-]{3,30}$/.test(normalizedHandle)) {
+      setError(
+        "Saisissez un identifiant Mansa valide ou laissez vide pour créer un lien personnel.",
+      );
+      return;
+    }
+    if (wallet === null) {
+      setError("Le contexte du wallet est indisponible.");
+      return;
+    }
+    const amountMinor =
+      amount.trim().length === 0 ? undefined : majorAmountToMinor(amount, wallet.currencyCode);
+    if (amount.trim().length > 0 && amountMinor === null) {
+      setError(
+        `Saisissez un montant ${wallet.currencyCode} valide, ou laissez vide pour un montant libre.`,
+      );
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await createClientPaymentRequest(session, {
+        ...(normalizedHandle.length === 0 ? {} : { recipientHandle: normalizedHandle }),
+        ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
+        currencyCode: wallet.currencyCode,
+        countryCode: wallet.countryCode,
+        environment: wallet.environment,
+        idempotencyKey: createClientPaymentRequestIdempotencyKey(),
+        expiresAt: defaultExpiry(),
+        ...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
+      });
+      setCreated(result);
+      setRecipientHandle("");
+      setAmount("");
+      setReason("");
+      await reload();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Création de la demande impossible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <Text accessibilityRole="header" style={styles.title}>
+        Demander de l’argent
+      </Text>
+      <Text style={styles.body}>
+        Le destinataire choisit toujours d’accepter ou de refuser. Cette demande ne peut jamais
+        débiter son wallet automatiquement.
+      </Text>
+      <Text style={styles.label}>Identifiant Mansa (facultatif)</Text>
+      <TextInput
+        accessibilityLabel="Identifiant de la personne sollicitée"
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChangeText={setRecipientHandle}
+        placeholder="mansa_… ou utilisateur"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={recipientHandle}
+      />
+      <Text style={styles.label}>
+        Montant en {wallet?.currencyCode ?? "devise du wallet"} (facultatif)
+      </Text>
+      <TextInput
+        accessibilityLabel="Montant demandé"
+        keyboardType="decimal-pad"
+        onChangeText={setAmount}
+        placeholder="5000 ou montant libre"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={amount}
+      />
+      <Text style={styles.label}>Motif facultatif</Text>
+      <TextInput
+        accessibilityLabel="Motif de la demande"
+        maxLength={280}
+        onChangeText={setReason}
+        placeholder="Ex. participation au repas"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={reason}
+      />
+      <Text style={styles.note}>
+        Expiration : 7 jours. Le partage par QR et lien utilisera la référence créée par Mansa; il
+        sera présenté dans le parcours dédié.
+      </Text>
+      <ActionButton
+        accessibilityHint="Crée une demande qui nécessitera toujours l’accord du payeur"
+        disabled={loading}
+        onPress={() => void submit()}
+      >
+        Créer la demande
+      </ActionButton>
+      {loading ? (
+        <ContentState message="Vérification sécurisée par Mansa…" state="loading" />
+      ) : null}
+      {error === null ? null : <ContentState message={error} state="error" />}
+      {created === null ? null : (
+        <View style={styles.card}>
+          <Text style={styles.heading}>Demande créée</Text>
+          <Text style={styles.body}>
+            {created.amount === null
+              ? "Montant libre"
+              : formatMinorAmount(created.amount, created.currencyCode)}
+          </Text>
+          <Text selectable style={styles.body}>
+            Référence : {created.publicReference}
+          </Text>
+          <Text style={styles.body}>
+            Expire le {new Date(created.expiresAt).toLocaleDateString("fr-FR")}
+          </Text>
+        </View>
+      )}
+      <Text accessibilityRole="header" style={styles.heading}>
+        Mes demandes
+      </Text>
+      {items.length === 0 ? (
+        <ContentState message="Aucune demande reçue ou envoyée." state="empty" />
+      ) : (
+        items.map((item) => (
+          <View key={item.id} style={styles.card}>
+            <Text style={styles.body}>
+              {item.amount === null
+                ? "Montant libre"
+                : formatMinorAmount(item.amount, item.currencyCode)}
+            </Text>
+            <Text style={styles.body}>{item.reason ?? "Sans motif"}</Text>
+            <Text style={styles.status}>{item.status}</Text>
+            <Text selectable style={styles.reference}>
+              {item.publicReference}
+            </Text>
+          </View>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
+  label: { color: colors.textMuted, fontSize: typography.caption },
+  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  note: { color: colors.primary, fontSize: typography.caption, lineHeight: 20 },
+  input: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    padding: spacing.md,
+  },
+  card: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    gap: spacing.sm,
+    padding: spacing.lg,
+  },
+  status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
+  reference: { color: colors.textMuted, fontSize: typography.caption },
+});

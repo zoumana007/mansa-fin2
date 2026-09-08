@@ -2,7 +2,12 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { CreateMansaTransferDto, QuoteMansaTransferDto } from "./dto/transfer.dto.js";
+import {
+  AcceptClientPaymentRequestDto,
+  CreateClientPaymentRequestDto,
+  CreateMansaTransferDto,
+  QuoteMansaTransferDto,
+} from "./dto/transfer.dto.js";
 import { TRANSFER_PERMISSIONS } from "./permissions.js";
 import { TransferService } from "./transfer.service.js";
 
@@ -21,6 +26,59 @@ export class TransferController {
   @ApiCreatedResponse()
   create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createMansa(input, request.authentication.userId);
+  }
+  @Post("payment-requests")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiCreatedResponse()
+  createPaymentRequest(
+    @Body() input: CreateClientPaymentRequestDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.createClientPaymentRequest(input, request.authentication.userId);
+  }
+  @Get("payment-requests/me")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @ApiOkResponse()
+  listPaymentRequests(@Req() request: AuthenticatedRequest) {
+    return this.transfers.listClientPaymentRequests(request.authentication.userId);
+  }
+  @Post("payment-requests/:publicReference/accept")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiOkResponse()
+  acceptPaymentRequest(
+    @Param("publicReference") publicReference: string,
+    @Body() input: AcceptClientPaymentRequestDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.acceptClientPaymentRequest(
+      publicReference,
+      input,
+      request.authentication.userId,
+    );
+  }
+  @Post("payment-requests/:publicReference/decline")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiOkResponse()
+  declinePaymentRequest(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.declineClientPaymentRequest(
+      publicReference,
+      request.authentication.userId,
+    );
+  }
+  @Post("payment-requests/:publicReference/cancel")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiOkResponse()
+  cancelPaymentRequest(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.cancelClientPaymentRequest(
+      publicReference,
+      request.authentication.userId,
+    );
   }
   @Get("me")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)

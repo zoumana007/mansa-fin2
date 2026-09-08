@@ -10,7 +10,12 @@ import { PrismaService } from "../database/prisma.service.js";
 import { PaymentService } from "../payment/payment.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { maskFamilyName } from "../profile/profile-policy.js";
-import type { CreateMansaTransferDto, QuoteMansaTransferDto } from "./dto/transfer.dto.js";
+import type {
+  AcceptClientPaymentRequestDto,
+  CreateClientPaymentRequestDto,
+  CreateMansaTransferDto,
+  QuoteMansaTransferDto,
+} from "./dto/transfer.dto.js";
 import { isKycEligible } from "./transfer-policy.js";
 
 function requestHash(
@@ -26,6 +31,24 @@ function requestHash(
         input.countryCode,
         input.environment,
         input.message,
+      ]),
+    )
+    .digest("hex");
+}
+
+function clientPaymentRequestHash(input: CreateClientPaymentRequestDto): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        input.recipientHandle?.toLowerCase(),
+        input.amount,
+        input.currencyCode,
+        input.countryCode,
+        input.environment,
+        input.expiresAt,
+        input.reason,
+        input.reference,
+        input.maxUses ?? 1,
       ]),
     )
     .digest("hex");
@@ -243,6 +266,297 @@ export class TransferService {
       if (concurrent === null) throw error;
       return this.resolveIdempotent(concurrent, hash, userId);
     }
+  }
+
+  async createClientPaymentRequest(input: CreateClientPaymentRequestDto, userId: string) {
+    const expiresAt = new Date(input.expiresAt);
+    if (expiresAt <= new Date())
+      throw new BadRequestException("Payment request must expire in the future");
+    const hash = clientPaymentRequestHash(input);
+    const existing = await this.prisma.clientPaymentRequest.findUnique({
+      where: {
+        environment_requesterUserId_idempotencyKey: {
+          environment: input.environment,
+          requesterUserId: userId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+    });
+    if (existing !== null)
+      return this.resolveClientPaymentRequestIdempotency(existing, hash, userId);
+
+    try {
+      const created = await this.prisma.$transaction(
+        async (database) => {
+          const requesterKyc = await database.kycProfile.findUnique({ where: { userId } });
+          if (!isKycEligible(requesterKyc?.status, requesterKyc?.expiresAt))
+            throw new ForbiddenException("Requester KYC approval is required");
+          const handle = input.recipientHandle?.toLowerCase();
+          const recipient =
+            handle === undefined
+              ? null
+              : await database.userProfile.findFirst({
+                  where: { OR: [{ username: handle }, { mansaIdentifier: handle }] },
+                  include: {
+                    user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } },
+                  },
+                });
+          if (handle !== undefined && (recipient === null || recipient.userId === userId))
+            throw new NotFoundException("Recipient not found");
+          if (
+            recipient !== null &&
+            !isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt)
+          )
+            throw new BadRequestException("Recipient KYC approval is required");
+          const item = await database.clientPaymentRequest.create({
+            data: {
+              publicReference: `cpr_${randomUUID().replaceAll("-", "")}`,
+              requesterUserId: userId,
+              recipientUserId: recipient?.userId ?? null,
+              recipientHandle: handle ?? null,
+              amount: input.amount === undefined ? null : BigInt(input.amount),
+              currencyCode: input.currencyCode,
+              countryCode: input.countryCode,
+              environment: input.environment,
+              reason: input.reason?.trim() ?? null,
+              reference: input.reference?.trim() ?? null,
+              expiresAt,
+              maxUses: input.maxUses ?? 1,
+              idempotencyKey: input.idempotencyKey,
+              requestHash: hash,
+            },
+          });
+          await database.clientPaymentRequestAudit.create({
+            data: {
+              clientPaymentRequestId: item.id,
+              actorUserId: userId,
+              action: "client.payment_request.create",
+              details: {
+                recipientUserId: recipient?.userId ?? null,
+                hasFixedAmount: item.amount !== null,
+              },
+            },
+          });
+          return item;
+        },
+        { isolationLevel: "Serializable" },
+      );
+      return this.serializeClientPaymentRequest(created);
+    } catch (error) {
+      if (serializationError(error))
+        throw new ConflictException("Payment request was modified concurrently; retry safely");
+      if (!uniqueError(error)) throw error;
+      const concurrent = await this.prisma.clientPaymentRequest.findUnique({
+        where: {
+          environment_requesterUserId_idempotencyKey: {
+            environment: input.environment,
+            requesterUserId: userId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+      });
+      if (concurrent === null) throw error;
+      return this.resolveClientPaymentRequestIdempotency(concurrent, hash, userId);
+    }
+  }
+
+  async acceptClientPaymentRequest(
+    publicReference: string,
+    input: AcceptClientPaymentRequestDto,
+    userId: string,
+  ) {
+    return this.prisma.$transaction(
+      async (database) => {
+        const item = await database.clientPaymentRequest.findUnique({
+          where: { publicReference },
+          include: {
+            requester: {
+              select: {
+                kycProfile: { select: { status: true, expiresAt: true } },
+                wallets: {
+                  select: {
+                    id: true,
+                    status: true,
+                    currencyCode: true,
+                    countryCode: true,
+                    environment: true,
+                  },
+                },
+              },
+            },
+          },
+        });
+        if (item === null) throw new NotFoundException("Payment request not found");
+        if (item.status !== "ACTIVE")
+          throw new ConflictException("Payment request is no longer active");
+        if (item.expiresAt <= new Date()) {
+          await database.clientPaymentRequest.update({
+            where: { id: item.id },
+            data: { status: "EXPIRED" },
+          });
+          await database.clientPaymentRequestAudit.create({
+            data: {
+              clientPaymentRequestId: item.id,
+              actorUserId: userId,
+              action: "client.payment_request.expire",
+            },
+          });
+          throw new ConflictException("Payment request has expired");
+        }
+        if (
+          item.requesterUserId === userId ||
+          (item.recipientUserId !== null && item.recipientUserId !== userId)
+        )
+          throw new ForbiddenException("This payment request is not addressed to you");
+        const payerKyc = await database.kycProfile.findUnique({ where: { userId } });
+        if (!isKycEligible(payerKyc?.status, payerKyc?.expiresAt))
+          throw new ForbiddenException("Payer KYC approval is required");
+        if (!isKycEligible(item.requester.kycProfile?.status, item.requester.kycProfile?.expiresAt))
+          throw new BadRequestException("Requester KYC approval is required");
+        const amount = item.amount?.toString() ?? input.amount;
+        if (amount === undefined)
+          throw new BadRequestException("An amount is required for this payment request");
+        if (
+          item.amount !== null &&
+          input.amount !== undefined &&
+          input.amount !== item.amount.toString()
+        )
+          throw new BadRequestException("The requested amount cannot be changed");
+        const wallets = item.requester.wallets.filter(
+          (wallet) =>
+            wallet.currencyCode === item.currencyCode &&
+            wallet.countryCode === item.countryCode &&
+            wallet.environment === item.environment &&
+            (wallet.status === "ACTIVE" || wallet.status === "LIMITED"),
+        );
+        if (wallets.length !== 1 || wallets[0] === undefined)
+          throw new BadRequestException("A unique compatible requester wallet is required");
+        const payment = await this.payments.createInternalWithClient(
+          database,
+          {
+            payerWalletId: input.payerWalletId,
+            payeeWalletId: wallets[0].id,
+            amount,
+            currencyCode: item.currencyCode,
+            countryCode: item.countryCode,
+            environment: item.environment,
+            idempotencyKey: `client-payment-request:${item.id}:${input.idempotencyKey}`,
+            description: item.reason ?? `Demande d’argent ${item.publicReference}`,
+          },
+          userId,
+        );
+        const accepted = await database.clientPaymentRequest.update({
+          where: { id: item.id },
+          data: { status: "ACCEPTED", acceptedPaymentId: payment.id, acceptedAt: new Date() },
+        });
+        await database.clientPaymentRequestAudit.create({
+          data: {
+            clientPaymentRequestId: item.id,
+            actorUserId: userId,
+            action: "client.payment_request.accept",
+            details: { paymentId: payment.id },
+          },
+        });
+        return this.serializeClientPaymentRequest(accepted);
+      },
+      { isolationLevel: "Serializable" },
+    );
+  }
+
+  async declineClientPaymentRequest(publicReference: string, userId: string) {
+    return this.transitionClientPaymentRequest(publicReference, userId, "DECLINED");
+  }
+
+  async cancelClientPaymentRequest(publicReference: string, userId: string) {
+    const item = await this.prisma.clientPaymentRequest.findFirst({
+      where: { publicReference, requesterUserId: userId },
+    });
+    if (item === null) throw new NotFoundException("Payment request not found");
+    if (item.status !== "ACTIVE")
+      throw new ConflictException("Payment request is no longer active");
+    const updated = await this.prisma.clientPaymentRequest.update({
+      where: { id: item.id },
+      data: { status: "CANCELLED", cancelledAt: new Date() },
+    });
+    await this.prisma.clientPaymentRequestAudit.create({
+      data: {
+        clientPaymentRequestId: item.id,
+        actorUserId: userId,
+        action: "client.payment_request.cancel",
+      },
+    });
+    return this.serializeClientPaymentRequest(updated);
+  }
+
+  async listClientPaymentRequests(userId: string) {
+    const items = await this.prisma.clientPaymentRequest.findMany({
+      where: { OR: [{ requesterUserId: userId }, { recipientUserId: userId }] },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return items.map((item) => this.serializeClientPaymentRequest(item));
+  }
+
+  private async transitionClientPaymentRequest(
+    publicReference: string,
+    userId: string,
+    status: "DECLINED",
+  ) {
+    const item = await this.prisma.clientPaymentRequest.findFirst({
+      where: { publicReference, recipientUserId: userId },
+    });
+    if (item === null) throw new NotFoundException("Payment request not found");
+    if (item.status !== "ACTIVE")
+      throw new ConflictException("Payment request is no longer active");
+    if (item.expiresAt <= new Date()) {
+      await this.prisma.clientPaymentRequest.update({
+        where: { id: item.id },
+        data: { status: "EXPIRED" },
+      });
+      await this.prisma.clientPaymentRequestAudit.create({
+        data: {
+          clientPaymentRequestId: item.id,
+          actorUserId: userId,
+          action: "client.payment_request.expire",
+        },
+      });
+      throw new ConflictException("Payment request has expired");
+    }
+    const updated = await this.prisma.clientPaymentRequest.update({
+      where: { id: item.id },
+      data: { status, declinedAt: new Date() },
+    });
+    await this.prisma.clientPaymentRequestAudit.create({
+      data: {
+        clientPaymentRequestId: item.id,
+        actorUserId: userId,
+        action: "client.payment_request.decline",
+      },
+    });
+    return this.serializeClientPaymentRequest(updated);
+  }
+
+  private resolveClientPaymentRequestIdempotency<
+    T extends { requesterUserId: string; requestHash: string; amount: bigint | null },
+  >(item: T, hash: string, userId: string) {
+    if (item.requesterUserId !== userId) throw new NotFoundException("Payment request not found");
+    if (item.requestHash !== hash)
+      throw new ConflictException("Idempotency key was already used with another request");
+    return this.serializeClientPaymentRequest(item);
+  }
+
+  private serializeClientPaymentRequest<
+    T extends { amount: bigint | null; expiresAt?: Date; status?: string },
+  >(item: T) {
+    const status =
+      item.status === "ACTIVE" && item.expiresAt !== undefined && item.expiresAt <= new Date()
+        ? "EXPIRED"
+        : item.status;
+    return {
+      ...item,
+      ...(status === undefined ? {} : { status }),
+      amount: item.amount?.toString() ?? null,
+    };
   }
 
   listSelf(userId: string) {

@@ -3,6 +3,8 @@ import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
 import {
   createMansaTransfer,
+  createClientPaymentRequest,
+  createClientPaymentRequestIdempotencyKey,
   createTransferIdempotencyKey,
   getClientTransfers,
   majorAmountToMinor,
@@ -104,4 +106,48 @@ void test("transfer amounts convert to minor units without floating-point arithm
   assert.equal(majorAmountToMinor("12,345", "EUR"), null);
   assert.equal(majorAmountToMinor("0", "XOF"), null);
   assert.equal(createTransferIdempotencyKey(1000, 0.25), "client-transfer-rs-9");
+});
+
+void test("client payment requests preserve optional amount and use the self-service route", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
+  let call: { url: string; body: Record<string, unknown> } | null = null;
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (typeof init?.body !== "string") assert.fail("Payment request must contain JSON");
+    call = { url, body: JSON.parse(init.body) as Record<string, unknown> };
+    return Promise.resolve(
+      new Response("{}", { status: 201, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+
+  await createClientPaymentRequest(
+    session,
+    {
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "test",
+      idempotencyKey: "request-key",
+      expiresAt: "2026-10-01T00:00:00.000Z",
+      reason: "Partage",
+    },
+    fetcher,
+  );
+
+  assert.deepEqual(call, {
+    url: "https://api.mansa.test/v1/transfers/payment-requests",
+    body: {
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "test",
+      idempotencyKey: "request-key",
+      expiresAt: "2026-10-01T00:00:00.000Z",
+      reason: "Partage",
+    },
+  });
+  assert.equal(createClientPaymentRequestIdempotencyKey(1000, 0.25), "client-payment-request-rs-9");
 });
