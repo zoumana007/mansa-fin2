@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
@@ -9,8 +9,12 @@ import { TransferHistoryScreen } from "./TransferHistoryScreen";
 
 type PaymentView = "Payer" | "Envoyer" | "Paiements" | "Transferts";
 
-export function PaymentsScreen(runtime: ClientRuntime) {
-  const [view, setView] = useState<PaymentView>("Payer");
+export function PaymentsScreen({ initialView = "Payer", ...runtime }: ClientRuntime & { initialView?: "Payer" | "Envoyer" }) {
+  const [view, setView] = useState<PaymentView>(initialView);
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView]);
   return (
     <View style={styles.container}>
       <View style={styles.switcher}>

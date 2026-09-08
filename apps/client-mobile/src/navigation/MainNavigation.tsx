@@ -20,6 +20,7 @@ type ViewName = Tab | "Notifications" | "KYC" | "EditProfile" | "Support" | "Wal
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
+  const [paymentsView, setPaymentsView] = useState<"Payer" | "Envoyer">("Payer");
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   return (
@@ -32,9 +33,13 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setActive("Notifications");
             }}
             onOpenHistory={() => { setActive("WalletHistory"); }}
+            onOpenPayments={(view) => {
+              setPaymentsView(view);
+              setActive("Paiements");
+            }}
           />
         ) : active === "Paiements" ? (
-          <PaymentsScreen {...runtime} />
+          <PaymentsScreen {...runtime} initialView={paymentsView} />
         ) : active === "Profil" ? (
           <SessionScreen
             {...runtime}

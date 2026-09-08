@@ -12,8 +12,13 @@ export function HomeScreen({
   connectionState,
   onOpenHistory,
   onOpenNotifications,
+  onOpenPayments,
   session,
-}: ClientRuntime & { onOpenNotifications: () => void; onOpenHistory: () => void }) {
+}: ClientRuntime & {
+  onOpenNotifications: () => void;
+  onOpenHistory: () => void;
+  onOpenPayments: (view: "Payer" | "Envoyer") => void;
+}) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -102,6 +107,25 @@ export function HomeScreen({
       <ActionButton accessibilityHint="Ouvre l’historique complet du wallet" onPress={() => { onOpenHistory(); }} variant="secondary">
         Voir tout l’historique
       </ActionButton>
+      <View style={styles.quickActions}>
+        <ActionButton
+          accessibilityHint="Ouvre le paiement QR Mansa"
+          onPress={() => {
+            onOpenPayments("Payer");
+          }}
+        >
+          Payer
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
+          onPress={() => {
+            onOpenPayments("Envoyer");
+          }}
+          variant="secondary"
+        >
+          Envoyer
+        </ActionButton>
+      </View>
       <ActionButton
         accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
         onPress={() => {
@@ -171,6 +195,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   activityText: { flex: 1, gap: spacing.xs },
+  quickActions: { flexDirection: "row", gap: spacing.md },
   activityTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   credit: { color: colors.focus, fontSize: typography.body, fontWeight: "800" },
   debit: { color: colors.danger, fontSize: typography.body, fontWeight: "800" },
