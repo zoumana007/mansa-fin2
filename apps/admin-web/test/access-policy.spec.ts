@@ -30,4 +30,12 @@ void test("admin navigation is deny-by-default", () => {
     }),
     ["Tableau de bord"],
   );
+  assert.deepEqual(
+    visibleAdminSections({
+      authenticated: true,
+      mfaVerified: true,
+      permissions: new Set(["payment.read", "ledger.account.read"]),
+    }),
+    ["Paiements", "Ledger"],
+  );
 });

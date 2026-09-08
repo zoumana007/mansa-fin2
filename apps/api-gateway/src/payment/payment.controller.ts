@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import {
   Public,
+  RequireMfa,
   RequirePermissions,
   RequireSelfPermissions,
 } from "../security/access.decorators.js";
@@ -63,12 +64,14 @@ export class PaymentController {
     return this.payments.getSelf(id, request.authentication.userId);
   }
   @Get()
+  @RequireMfa()
   @RequirePermissions(PAYMENT_PERMISSIONS.read)
   @ApiOkResponse()
   listAll() {
     return this.payments.listAll();
   }
   @Get("audit")
+  @RequireMfa()
   @RequirePermissions(PAYMENT_PERMISSIONS.auditRead)
   @ApiOkResponse()
   listAudit() {

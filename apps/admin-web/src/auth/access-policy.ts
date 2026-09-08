@@ -16,6 +16,8 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["KYC", "kyc.read"],
     ["Support", "support.operator.read"],
     ["Rôles", "rbac.role.read"],
+    ["Paiements", "payment.read"],
+    ["Ledger", "ledger.account.read"],
     ["Audit", "access.audit.read"],
   ] as const;
   return sections
