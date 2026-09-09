@@ -859,6 +859,55 @@ export class TransferService {
     });
   }
 
+  async remindExpenseShareParticipant(publicReference: string, participantId: string, userId: string) {
+    const share = await this.prisma.expenseShare.findFirst({
+      where: { publicReference, creatorUserId: userId, status: "OPEN" },
+      include: { participants: { where: { id: participantId } } },
+    });
+    const participant = share?.participants[0];
+    if (share === null || participant === undefined)
+      throw new NotFoundException("Expense share participant not found");
+    if (participant.status !== "PENDING" || participant.userId === null)
+      throw new ConflictException("Participant is not eligible for a reminder");
+    if (participant.paymentRequestPublicReference === null)
+      throw new ConflictException("No payment request is linked to this participant");
+    if (participant.reminderCount >= 3) throw new ConflictException("Reminder limit reached");
+    if (
+      participant.lastRemindedAt !== null &&
+      Date.now() - participant.lastRemindedAt.getTime() < 24 * 60 * 60 * 1000
+    )
+      throw new ConflictException("A reminder was already sent recently");
+    if (this.notifications !== undefined) {
+      await this.notifications.create(
+        {
+          recipientUserId: participant.userId,
+          type: "client.expense_share.reminder",
+          category: "REMINDER",
+          priority: "NORMAL",
+          sensitivity: "PRIVATE",
+          title: "Rappel de partage de dépense",
+          body: `Votre participation de ${participant.amount.toString()} ${share.currencyCode} est toujours en attente.`,
+          locale: "fr-FR",
+          countryCode: share.countryCode,
+          environment: share.environment,
+          idempotencyKey: `expense-share-reminder:${participant.id}:${participant.reminderCount + 1}`,
+          source: "transfer-service",
+          businessReference: share.publicReference,
+          correlationId: participant.id,
+          metadata: {
+            kind: "EXPENSE_SHARE_REMINDER",
+            paymentRequestPublicReference: participant.paymentRequestPublicReference,
+          },
+        },
+        userId,
+      );
+    }
+    return this.prisma.expenseShareParticipant.update({
+      where: { id: participant.id },
+      data: { reminderCount: { increment: 1 }, lastRemindedAt: new Date() },
+    });
+  }
+
   async acceptClientPaymentRequest(
     publicReference: string,
     input: AcceptClientPaymentRequestDto,

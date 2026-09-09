@@ -145,6 +145,15 @@ export class TransferController {
   closeExpenseShare(@Param("publicReference") ref: string, @Req() request: AuthenticatedRequest) {
     return this.transfers.transitionExpenseShare(ref, request.authentication.userId, "CLOSED");
   }
+  @Post("expense-shares/:publicReference/remind/:participantId")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  remindExpenseShareParticipant(
+    @Param("publicReference") ref: string,
+    @Param("participantId", new ParseUUIDPipe()) participantId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.remindExpenseShareParticipant(ref, participantId, request.authentication.userId);
+  }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiCreatedResponse()
