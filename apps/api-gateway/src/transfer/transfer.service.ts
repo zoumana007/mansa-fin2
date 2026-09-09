@@ -771,7 +771,7 @@ export class TransferService {
     const total = BigInt(input.totalAmount);
     const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
     if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
-    return this.prisma.$transaction(async (database) => {
+    const share = await this.prisma.$transaction(async (database) => {
       const participants = [] as Array<{
         participantRef: string;
         amount: bigint;
@@ -802,37 +802,36 @@ export class TransferService {
         },
         include: { participants: true },
       });
-      if (this.notifications !== undefined) {
-        for (const participant of participants) {
-          if (participant.userId === null || participant.userId === userId) continue;
-          try {
-            await this.notifications.createWithClient(
-              database,
-              {
-                recipientUserId: participant.userId,
-                type: "client.expense_share.created",
-                category: "TRANSACTION",
-                priority: "NORMAL",
-                sensitivity: "PRIVATE",
-                title: "Partage de dépense",
-                body: `Une part de ${participant.amount.toString()} ${input.currencyCode} vous est attribuée.`,
-                locale: "fr-FR",
-                countryCode: input.countryCode,
-                environment: input.environment,
-                idempotencyKey: `expense-share-created:${share.id}:${participant.userId}`,
-                source: "transfer-service",
-                businessReference: share.publicReference,
-                correlationId: share.id,
-                metadata: { kind: "EXPENSE_SHARE", participantRef: participant.participantRef },
-              },
-              userId,
-            );
-          } catch {
-            // The share remains durable even if a notification cannot be created.
-          }
+      return share;
+    });
+    for (const participant of share.participants) {
+        if (participant.userId === null || participant.userId === userId) continue;
+        try {
+          const request = await this.createClientPaymentRequest(
+            {
+              recipientHandle: participant.participantRef,
+              amount: participant.amount.toString(),
+              currencyCode: input.currencyCode,
+              countryCode: input.countryCode,
+              environment: input.environment,
+              idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
+              expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+              reason: input.description?.trim() ?? "Partage de dépense",
+              reference: share.publicReference,
+            },
+            userId,
+          );
+          await this.prisma.expenseShareParticipant.update({
+            where: { expenseShareId_participantRef: { expenseShareId: share.id, participantRef: participant.participantRef } },
+            data: { paymentRequestPublicReference: request.publicReference },
+          });
+        } catch {
+          // A share remains durable when a participant cannot receive a request.
         }
       }
-      return share;
+    return this.prisma.expenseShare.findUniqueOrThrow({
+      where: { id: share.id },
+      include: { participants: true },
     });
   }
   listExpenseShares(userId: string) {

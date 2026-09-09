@@ -3021,16 +3021,17 @@ model ExpenseShare {
 }
 
 model ExpenseShareParticipant {
-  id             String                        @id @default(uuid()) @db.Uuid
-  expenseShareId String                        @map("expense_share_id") @db.Uuid
-  userId         String?                       @map("user_id") @db.Uuid
-  participantRef String                        @map("participant_ref") @db.VarChar(100)
-  amount         BigInt                        @db.BigInt
-  status         ExpenseShareParticipantStatus @default(PENDING)
-  createdAt      DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  expenseShare   ExpenseShare                  @relation(fields: [expenseShareId], references: [id], onDelete: Restrict)
-  user           User?                         @relation("ExpenseShareParticipantUser", fields: [userId], references: [id], onDelete: Restrict)
+  id                            String                        @id @default(uuid()) @db.Uuid
+  expenseShareId                String                        @map("expense_share_id") @db.Uuid
+  userId                        String?                       @map("user_id") @db.Uuid
+  participantRef                String                        @map("participant_ref") @db.VarChar(100)
+  amount                        BigInt                        @db.BigInt
+  paymentRequestPublicReference String?                       @unique @map("payment_request_public_reference") @db.VarChar(50)
+  status                        ExpenseShareParticipantStatus @default(PENDING)
+  createdAt                     DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  expenseShare                  ExpenseShare                  @relation(fields: [expenseShareId], references: [id], onDelete: Restrict)
+  user                          User?                         @relation("ExpenseShareParticipantUser", fields: [userId], references: [id], onDelete: Restrict)
 
   @@unique([expenseShareId, participantRef])
   @@index([userId, status])
