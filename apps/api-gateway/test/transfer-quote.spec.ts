@@ -40,6 +40,22 @@ function createService(credits: bigint, debits: bigint) {
           { direction: "DEBIT", _sum: { amount: debits } },
         ]),
     },
+    p2pLimitRule: {
+      findMany: () =>
+        Promise.resolve([
+          { id: "p2p-rule-id", version: 1, minimumAmount: 1n, maximumAmount: 10_000n, minimumKycLevel: "LEVEL_0" },
+        ]),
+    },
+    payOperatingContext: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            methodCapabilities: [{ enabled: true, countryReady: true, legalReady: true, complianceReady: true, riskReady: true, pricingReady: true, providerReady: true }],
+            pricingRules: [{ id: "pricing-rule-id", version: 1, fixedFeeAmount: 0n, variableFeeBps: 0, minimumFeeAmount: null, maximumFeeAmount: null, taxBps: 0, mansaCommissionBps: 0, merchantCommissionBps: 0, partnerCommissionBps: 0 }],
+            transferPricingLedgerBinding: { feeRevenueLedgerAccountId: "fee-ledger-account-id", taxLedgerAccountId: null, commissionLedgerAccountId: null },
+          },
+        ]),
+    },
   };
   return new TransferService(prisma as never, {} as never);
 }

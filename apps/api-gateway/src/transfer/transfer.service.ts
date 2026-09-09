@@ -27,6 +27,7 @@ import type {
   UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
 import { isKycEligible } from "./transfer-policy.js";
+import { decideP2pLimit, type P2pLimitDecision } from "./p2p-limit-policy.js";
 
 function requestHash(
   input: Omit<CreateMansaTransferDto, "message"> & { message: string | undefined },
@@ -250,6 +251,39 @@ export class TransferService {
     };
   }
 
+  private async resolveP2pLimitDecision(
+    database: PrismaService | Prisma.TransactionClient,
+    input: {
+      amount: bigint;
+      countryCode: string;
+      currencyCode: string;
+      environment: string;
+      kycLevel: string;
+    },
+  ): Promise<{ decision: P2pLimitDecision; ruleId: string | null; ruleVersion: number | null }> {
+    const now = new Date();
+    const rules = await database.p2pLimitRule.findMany({
+      where: {
+        countryCode: input.countryCode,
+        currencyCode: input.currencyCode,
+        environment: input.environment,
+        status: "ACTIVE",
+        effectiveFrom: { lte: now },
+        OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+      },
+      orderBy: { version: "desc" },
+      take: 2,
+    });
+    if (rules.length !== 1 || rules[0] === undefined)
+      return { decision: "UNDER_REVIEW", ruleId: null, ruleVersion: null };
+    const rule = rules[0];
+    return {
+      decision: decideP2pLimit({ amount: input.amount, kycLevel: input.kycLevel, rule }),
+      ruleId: rule.id,
+      ruleVersion: rule.version,
+    };
+  }
+
   async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
     const [senderKyc, senderWallet] = await Promise.all([
@@ -317,6 +351,13 @@ export class TransferService {
       countryCode: senderWallet.countryCode,
       environment: senderWallet.environment,
     });
+    const p2pLimit = await this.resolveP2pLimitDecision(this.prisma, {
+      amount,
+      countryCode: senderWallet.countryCode,
+      currencyCode: senderWallet.currencyCode,
+      environment: senderWallet.environment,
+      kycLevel: senderKyc?.level ?? "LEVEL_0",
+    });
     const feeAmount = pricing.totalFeeAmount;
     const totalDebit = amount + feeAmount;
     return {
@@ -343,7 +384,12 @@ export class TransferService {
       countryCode: senderWallet.countryCode,
       environment: senderWallet.environment,
       estimatedCompletion: "IMMEDIATE",
-      canProceed: hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit),
+      limitDecision: p2pLimit.decision,
+      limitRuleId: p2pLimit.ruleId,
+      limitRuleVersion: p2pLimit.ruleVersion,
+      canProceed:
+        p2pLimit.decision === "ALLOW" &&
+        hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit),
     };
   }
 
@@ -365,8 +411,12 @@ export class TransferService {
     try {
       const transfer = await this.prisma.$transaction(
         async (database) => {
-          const [senderKyc, recipient] = await Promise.all([
+          const [senderKyc, senderWallet, recipient] = await Promise.all([
             database.kycProfile.findUnique({ where: { userId } }),
+            database.wallet.findFirst({
+              where: { id: input.senderWalletId, ownerUserId: userId },
+              select: { countryCode: true, currencyCode: true, environment: true, status: true },
+            }),
             database.userProfile.findFirst({
               where: {
                 OR: [{ username: normalizedHandle }, { mansaIdentifier: normalizedHandle }],
@@ -392,6 +442,15 @@ export class TransferService {
           ]);
           if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
             throw new ForbiddenException("Sender KYC approval is required");
+          if (senderWallet === null) throw new NotFoundException("Sender wallet not found");
+          if (senderWallet.status !== "ACTIVE")
+            throw new BadRequestException("Sender wallet is not active");
+          if (
+            senderWallet.countryCode !== input.countryCode ||
+            senderWallet.currencyCode !== input.currencyCode ||
+            senderWallet.environment !== input.environment
+          )
+            throw new BadRequestException("Sender wallet context does not match the transfer");
           if (recipient === null || recipient.userId === userId)
             throw new NotFoundException("Recipient not found");
           if (
@@ -401,6 +460,47 @@ export class TransferService {
           const [recipientWallet] = recipient.user.wallets;
           if (recipient.user.wallets.length !== 1 || recipientWallet === undefined)
             throw new BadRequestException("A unique compatible recipient wallet is required");
+          const p2pLimit = await this.resolveP2pLimitDecision(database, {
+            amount: BigInt(input.amount),
+            countryCode: input.countryCode,
+            currencyCode: input.currencyCode,
+            environment: input.environment,
+            kycLevel: senderKyc?.level ?? "LEVEL_0",
+          });
+          if (p2pLimit.decision === "REJECT")
+            throw new BadRequestException("Transfer exceeds the applicable P2P limits");
+          if (p2pLimit.decision === "UNDER_REVIEW") {
+            const created = await database.transfer.create({
+              data: {
+                publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
+                status: "UNDER_REVIEW",
+                senderWalletId: input.senderWalletId,
+                recipientUserId: recipient.userId,
+                recipientHandle: normalizedHandle,
+                amount: BigInt(input.amount),
+                currencyCode: input.currencyCode,
+                countryCode: input.countryCode,
+                environment: input.environment,
+                idempotencyKey: input.idempotencyKey,
+                requestHash: hash,
+                message: input.message ?? null,
+                initiatedByUserId: userId,
+                failureCode: "P2P_LIMIT_REVIEW",
+              },
+            });
+            await database.transferAudit.create({
+              data: {
+                transferId: created.id,
+                actorUserId: userId,
+                action: "transfer.mansa.under_review",
+                details: {
+                  p2pLimitRuleId: p2pLimit.ruleId,
+                  p2pLimitRuleVersion: p2pLimit.ruleVersion,
+                },
+              },
+            });
+            return created;
+          }
           const pricing = await this.resolveInternalTransferPricing(database, input);
 
           const payment = await this.payments.createInternalWithClient(
