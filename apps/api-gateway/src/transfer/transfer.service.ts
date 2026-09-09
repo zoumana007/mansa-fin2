@@ -956,6 +956,10 @@ export class TransferService {
             details: { paymentId: payment.id },
           },
         });
+        await database.expenseShareParticipant.updateMany({
+          where: { paymentRequestPublicReference: item.publicReference, userId },
+          data: { status: "PAID" },
+        });
         return this.serializeClientPaymentRequest(accepted);
       },
       { isolationLevel: "Serializable" },
@@ -983,6 +987,10 @@ export class TransferService {
         actorUserId: userId,
         action: "client.payment_request.cancel",
       },
+    });
+    await this.prisma.expenseShareParticipant.updateMany({
+      where: { paymentRequestPublicReference: item.publicReference, userId },
+      data: { status: "DECLINED" },
     });
     return this.serializeClientPaymentRequest(updated);
   }
