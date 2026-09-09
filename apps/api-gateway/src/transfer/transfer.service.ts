@@ -824,6 +824,31 @@ export class TransferService {
         },
         schedule.ownerUserId,
       );
+      if (transfer.status === "UNDER_REVIEW") {
+        await this.prisma.$transaction(async (database) => {
+          await database.scheduledTransferRun.update({
+            where: { id: run.id },
+            data: {
+              status: "FAILED",
+              transferId: transfer.id,
+              failureCode: "P2P_LIMIT_REVIEW",
+              failureMessage: "Transfer requires compliance review",
+            },
+          });
+          await database.scheduledTransfer.update({
+            where: { id },
+            data: { status: "PAUSED" },
+          });
+        });
+        await this.notifyScheduledTransfer(
+          schedule,
+          run.id,
+          "failed",
+          transfer.publicReference,
+          "Le transfert nécessite une revue de conformité.",
+        );
+        return;
+      }
       const nextExecutionAt = this.nextOccurrence(schedule, occurrenceAt);
       await this.prisma.$transaction(async (database) => {
         await database.scheduledTransferRun.update({
