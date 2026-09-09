@@ -4,6 +4,7 @@ import { RequirePermissions, RequireSelfPermissions } from "../security/access.d
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   AcceptClientPaymentRequestDto,
+  QuoteClientPaymentRequestDto,
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
   CreateBeneficiaryReportDto,
@@ -171,6 +172,15 @@ export class TransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.transfers.createClientPaymentRequest(input, request.authentication.userId);
+  }
+  @Post("payment-requests/:publicReference/quote")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  quotePaymentRequest(
+    @Param("publicReference") publicReference: string,
+    @Body() input: QuoteClientPaymentRequestDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.quoteClientPaymentRequest(publicReference, input, request.authentication.userId);
   }
   @Get("payment-requests/me")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)

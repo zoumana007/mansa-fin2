@@ -107,6 +107,10 @@ export class AcceptClientPaymentRequestDto {
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
 }
 
+export class QuoteClientPaymentRequestDto {
+  @ApiPropertyOptional() @IsOptional() @Matches(/^[1-9]\d*$/) amount?: string;
+}
+
 export class CreateClientBeneficiaryDto {
   @ApiProperty() @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) recipientHandle!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 80) nickname?: string;

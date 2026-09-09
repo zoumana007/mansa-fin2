@@ -14,6 +14,7 @@ import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { maskFamilyName } from "../profile/profile-policy.js";
 import type {
   AcceptClientPaymentRequestDto,
+  QuoteClientPaymentRequestDto,
   CreateClientPaymentRequestDto,
   CreateClientBeneficiaryDto,
   CreateBeneficiaryReportDto,
@@ -802,6 +803,38 @@ export class TransferService {
       if (concurrent === null) throw error;
       return this.resolveClientPaymentRequestIdempotency(concurrent, hash, userId);
     }
+  }
+
+  async quoteClientPaymentRequest(
+    publicReference: string,
+    input: QuoteClientPaymentRequestDto,
+    userId: string,
+  ) {
+    const item = await this.prisma.clientPaymentRequest.findFirst({
+      where: { publicReference, recipientUserId: userId, status: "ACTIVE" },
+    });
+    if (item === null || item.expiresAt <= new Date())
+      throw new NotFoundException("Payment request is not available");
+    const amount = item.amount?.toString() ?? input.amount;
+    if (amount === undefined) throw new BadRequestException("An amount is required for this payment request");
+    const pricing = await this.resolveInternalTransferPricing(this.prisma, {
+      amount,
+      currencyCode: item.currencyCode,
+      countryCode: item.countryCode,
+      environment: item.environment,
+    });
+    return {
+      publicReference: item.publicReference,
+      amount,
+      feeAmount: pricing.feeAmount.toString(),
+      taxAmount: pricing.taxAmount.toString(),
+      totalDebit: (BigInt(amount) + pricing.totalFeeAmount).toString(),
+      currencyCode: item.currencyCode,
+      countryCode: item.countryCode,
+      environment: item.environment,
+      pricingRuleId: pricing.ruleId,
+      pricingRuleVersion: pricing.ruleVersion,
+    };
   }
 
   async createBeneficiary(input: CreateClientBeneficiaryDto, userId: string) {
