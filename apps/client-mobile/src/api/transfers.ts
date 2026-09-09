@@ -49,6 +49,14 @@ export interface ClientPaymentRequest {
   audience?: "SENT" | "RECEIVED";
   requester?: { firstName: string; mansaIdentifier: string } | null;
 }
+export interface ClientPaymentRequestQuote {
+  publicReference: string;
+  amount: string;
+  feeAmount: string;
+  taxAmount: string;
+  totalDebit: string;
+  currencyCode: string;
+}
 export interface ClientBeneficiary {
   id: string;
   nickname: string | null;
@@ -313,6 +321,17 @@ export function acceptClientPaymentRequest(
     fetcher,
     { method: "POST", body: input },
   );
+}
+export function quoteClientPaymentRequest(
+  session: ClientSession,
+  publicReference: string,
+  input: { amount?: string },
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentRequestQuote> {
+  return request(session, `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/quote`, fetcher, {
+    method: "POST",
+    body: input,
+  });
 }
 
 export function declineClientPaymentRequest(

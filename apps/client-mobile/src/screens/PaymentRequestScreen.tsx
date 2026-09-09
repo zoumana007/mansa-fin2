@@ -8,9 +8,11 @@ import {
   createClientPaymentRequestIdempotencyKey,
   declineClientPaymentRequest,
   getClientPaymentRequests,
+  quoteClientPaymentRequest,
   majorAmountToMinor,
 } from "../api/transfers";
 import type { ClientPaymentRequest } from "../api/transfers";
+import type { ClientPaymentRequestQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -29,6 +31,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
   const [items, setItems] = useState<ClientPaymentRequest[]>([]);
   const [created, setCreated] = useState<ClientPaymentRequest | null>(null);
   const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({});
+  const [paymentQuotes, setPaymentQuotes] = useState<Record<string, ClientPaymentRequestQuote>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,10 +125,33 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
     setLoading(true);
     setError(null);
     try {
+      const quote = await quoteClientPaymentRequest(session, item.publicReference, {
+        ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
+      });
+      setPaymentQuotes((current) => ({ ...current, [item.id]: quote }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Devis de la demande impossible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const confirmAcceptance = async (item: ClientPaymentRequest) => {
+    if (wallet === null) return;
+    const enteredAmount = paymentAmounts[item.id] ?? "";
+    const amountMinor = item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
+    setLoading(true);
+    setError(null);
+    try {
       await acceptClientPaymentRequest(session, item.publicReference, {
         payerWalletId: session.payerWalletId,
         idempotencyKey: createClientPaymentRequestIdempotencyKey(),
         ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
+      });
+      setPaymentQuotes((current) => {
+        const next = { ...current };
+        delete next[item.id];
+        return next;
       });
       await reload();
     } catch (caught) {
@@ -280,8 +306,33 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
                   disabled={loading}
                   onPress={() => void accept(item)}
                 >
-                  Accepter et payer
+                  Voir le devis
                 </ActionButton>
+                {paymentQuotes[item.id] ? (
+                  <View style={styles.card}>
+                    <Text style={styles.body}>
+                      Montant : {formatMinorAmount(paymentQuotes[item.id].amount, item.currencyCode)}
+                    </Text>
+                    <Text style={styles.body}>
+                      Frais : {formatMinorAmount(paymentQuotes[item.id].feeAmount, item.currencyCode)}
+                    </Text>
+                    {paymentQuotes[item.id].taxAmount !== "0" ? (
+                      <Text style={styles.body}>
+                        Taxes : {formatMinorAmount(paymentQuotes[item.id].taxAmount, item.currencyCode)}
+                      </Text>
+                    ) : null}
+                    <Text style={styles.body}>
+                      Total débité : {formatMinorAmount(paymentQuotes[item.id].totalDebit, item.currencyCode)}
+                    </Text>
+                    <ActionButton
+                      accessibilityHint="Confirme le montant total et autorise le paiement"
+                      disabled={loading}
+                      onPress={() => void confirmAcceptance(item)}
+                    >
+                      Confirmer et payer
+                    </ActionButton>
+                  </View>
+                ) : null}
                 <ActionButton
                   accessibilityHint="Refuse cette demande sans débiter votre wallet"
                   disabled={loading}
