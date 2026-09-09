@@ -175,7 +175,7 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
     return (
       <View style={styles.container}>
         <Text accessibilityRole="header" style={styles.title}>
-          Transfert confirmé
+          {completed.status === "UNDER_REVIEW" ? "Transfert en revue" : "Transfert confirmé"}
         </Text>
         <View style={styles.card}>
           <Text style={styles.amount}>
@@ -188,6 +188,11 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
           <Text style={styles.verified}>
             Statut confirmé par Mansa : {transferStatusLabel(completed.status)}
           </Text>
+          {completed.status === "UNDER_REVIEW" ? (
+            <Text style={styles.warning}>
+              Aucun montant n’a été débité. Mansa vous notifiera de la décision de conformité.
+            </Text>
+          ) : null}
         </View>
         <ActionButton accessibilityHint="Prépare un nouveau transfert" onPress={reset}>
           Nouveau transfert
