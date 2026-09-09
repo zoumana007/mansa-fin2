@@ -142,6 +142,34 @@ export function transitionScheduledTransfer(
   );
 }
 
+export interface ExpenseShare {
+  publicReference: string;
+  totalAmount: string;
+  currencyCode: string;
+  description: string | null;
+  status: string;
+  participants: { participantRef: string; amount: string; status: string }[];
+}
+export function listExpenseShares(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ExpenseShare[]> {
+  return request(session, "/v1/transfers/expense-shares/me", fetcher);
+}
+export function createExpenseShare(
+  session: ClientSession,
+  input: {
+    totalAmount: string;
+    currencyCode: string;
+    countryCode: string;
+    environment: string;
+    participants: { participantRef: string; amount: string }[];
+  },
+  fetcher: Fetcher = fetch,
+): Promise<ExpenseShare> {
+  return request(session, "/v1/transfers/expense-shares", fetcher, { method: "POST", body: input });
+}
+
 export function quoteMansaTransfer(
   session: ClientSession,
   input: { senderWalletId: string; recipientHandle: string; amount: string },
