@@ -871,6 +871,12 @@ export class TransferService {
       throw new ConflictException("Participant is not eligible for a reminder");
     if (participant.paymentRequestPublicReference === null)
       throw new ConflictException("No payment request is linked to this participant");
+    const paymentRequest = await this.prisma.clientPaymentRequest.findUnique({
+      where: { publicReference: participant.paymentRequestPublicReference },
+      select: { status: true, expiresAt: true },
+    });
+    if (paymentRequest === null || paymentRequest.status !== "ACTIVE" || paymentRequest.expiresAt <= new Date())
+      throw new ConflictException("The linked payment request is no longer active");
     if (participant.reminderCount >= 3) throw new ConflictException("Reminder limit reached");
     if (
       participant.lastRemindedAt !== null &&
