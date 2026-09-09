@@ -772,11 +772,11 @@ export class TransferService {
     const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
     if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
     const share = await this.prisma.$transaction(async (database) => {
-      const participants = [] as Array<{
+      const participants = [] as {
         participantRef: string;
         amount: bigint;
         userId: string | null;
-      }>;
+      }[];
       for (const item of input.participants) {
         const participantRef = item.participantRef.trim().toLowerCase();
         const profile = await database.userProfile.findFirst({
@@ -875,7 +875,9 @@ export class TransferService {
       where: { publicReference: participant.paymentRequestPublicReference },
       select: { status: true, expiresAt: true },
     });
-    if (paymentRequest === null || paymentRequest.status !== "ACTIVE" || paymentRequest.expiresAt <= new Date())
+    if (paymentRequest === null)
+      throw new ConflictException("The linked payment request is no longer active");
+    if (paymentRequest.status !== "ACTIVE" || paymentRequest.expiresAt <= new Date())
       throw new ConflictException("The linked payment request is no longer active");
     if (participant.reminderCount >= 3) throw new ConflictException("Reminder limit reached");
     if (
@@ -896,7 +898,7 @@ export class TransferService {
           locale: "fr-FR",
           countryCode: share.countryCode,
           environment: share.environment,
-          idempotencyKey: `expense-share-reminder:${participant.id}:${participant.reminderCount + 1}`,
+          idempotencyKey: `expense-share-reminder:${participant.id}:${String(participant.reminderCount + 1)}`,
           source: "transfer-service",
           businessReference: share.publicReference,
           correlationId: participant.id,
