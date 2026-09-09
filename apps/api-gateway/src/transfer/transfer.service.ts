@@ -771,23 +771,68 @@ export class TransferService {
     const total = BigInt(input.totalAmount);
     const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
     if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
-    return this.prisma.expenseShare.create({
-      data: {
-        publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
-        creatorUserId: userId,
-        totalAmount: total,
-        currencyCode: input.currencyCode,
-        countryCode: input.countryCode,
-        environment: input.environment,
-        description: input.description?.trim() ?? null,
-        participants: {
-          create: input.participants.map((item) => ({
-            participantRef: item.participantRef.trim(),
-            amount: BigInt(item.amount),
-          })),
+    return this.prisma.$transaction(async (database) => {
+      const participants = [] as Array<{
+        participantRef: string;
+        amount: bigint;
+        userId: string | null;
+      }>;
+      for (const item of input.participants) {
+        const participantRef = item.participantRef.trim().toLowerCase();
+        const profile = await database.userProfile.findFirst({
+          where: { OR: [{ username: participantRef }, { mansaIdentifier: participantRef }] },
+          select: { userId: true },
+        });
+        participants.push({
+          participantRef,
+          amount: BigInt(item.amount),
+          userId: profile?.userId ?? null,
+        });
+      }
+      const share = await database.expenseShare.create({
+        data: {
+          publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
+          creatorUserId: userId,
+          totalAmount: total,
+          currencyCode: input.currencyCode,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          description: input.description?.trim() ?? null,
+          participants: { create: participants },
         },
-      },
-      include: { participants: true },
+        include: { participants: true },
+      });
+      if (this.notifications !== undefined) {
+        for (const participant of participants) {
+          if (participant.userId === null || participant.userId === userId) continue;
+          try {
+            await this.notifications.createWithClient(
+              database,
+              {
+                recipientUserId: participant.userId,
+                type: "client.expense_share.created",
+                category: "TRANSACTION",
+                priority: "NORMAL",
+                sensitivity: "PRIVATE",
+                title: "Partage de dépense",
+                body: `Une part de ${participant.amount.toString()} ${input.currencyCode} vous est attribuée.`,
+                locale: "fr-FR",
+                countryCode: input.countryCode,
+                environment: input.environment,
+                idempotencyKey: `expense-share-created:${share.id}:${participant.userId}`,
+                source: "transfer-service",
+                businessReference: share.publicReference,
+                correlationId: share.id,
+                metadata: { kind: "EXPENSE_SHARE", participantRef: participant.participantRef },
+              },
+              userId,
+            );
+          } catch {
+            // The share remains durable even if a notification cannot be created.
+          }
+        }
+      }
+      return share;
     });
   }
   listExpenseShares(userId: string) {
