@@ -11,7 +11,13 @@ import {
   Min,
 } from "class-validator";
 
-const PAY_METHODS = ["MANSA_QR", "CARD_CONTACTLESS", "CARD_CHIP", "MOBILE_MONEY"] as const;
+const PAY_METHODS = [
+  "MANSA_QR",
+  "MANSA_INTERNAL_TRANSFER",
+  "CARD_CONTACTLESS",
+  "CARD_CHIP",
+  "MOBILE_MONEY",
+] as const;
 
 export class CreatePayPricingRuleDto {
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;

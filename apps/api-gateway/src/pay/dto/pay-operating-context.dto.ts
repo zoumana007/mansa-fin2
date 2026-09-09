@@ -12,7 +12,13 @@ import {
   Matches,
 } from "class-validator";
 
-const PAY_METHODS = ["MANSA_QR", "CARD_CONTACTLESS", "CARD_CHIP", "MOBILE_MONEY"] as const;
+const PAY_METHODS = [
+  "MANSA_QR",
+  "MANSA_INTERNAL_TRANSFER",
+  "CARD_CONTACTLESS",
+  "CARD_CHIP",
+  "MOBILE_MONEY",
+] as const;
 
 export class PayOperatingContextQueryDto {
   @ApiProperty() @IsString() @Length(1, 30) environment!: string;

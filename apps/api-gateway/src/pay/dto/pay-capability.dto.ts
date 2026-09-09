@@ -12,7 +12,13 @@ import {
   Min,
 } from "class-validator";
 
-const PAY_METHODS = ["MANSA_QR", "CARD_CONTACTLESS", "CARD_CHIP", "MOBILE_MONEY"] as const;
+const PAY_METHODS = [
+  "MANSA_QR",
+  "MANSA_INTERNAL_TRANSFER",
+  "CARD_CONTACTLESS",
+  "CARD_CHIP",
+  "MOBILE_MONEY",
+] as const;
 const ENTITLEMENT_LEVELS = ["PILOT", "LIMITED"] as const;
 
 export class ConfigurePayMethodCapabilityDto {
