@@ -1699,6 +1699,71 @@ export class TransferService {
     if (item === null) throw new NotFoundException("Transfer not found");
     return this.serialize(item);
   }
+  async getAdminTransfer(id: string) {
+    const transfer = await this.prisma.transfer.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        publicReference: true,
+        type: true,
+        status: true,
+        recipientHandle: true,
+        amount: true,
+        currencyCode: true,
+        countryCode: true,
+        environment: true,
+        message: true,
+        completedAt: true,
+        failureCode: true,
+        createdAt: true,
+        updatedAt: true,
+        senderWallet: { select: { publicReference: true } },
+        recipientUser: {
+          select: {
+            profile: { select: { mansaIdentifier: true, username: true, firstName: true } },
+          },
+        },
+        payment: {
+          select: {
+            publicReference: true,
+            status: true,
+            amount: true,
+            feeAmount: true,
+            currencyCode: true,
+            completedAt: true,
+            failureCode: true,
+            ledgerTransaction: {
+              select: {
+                id: true,
+                businessReference: true,
+                status: true,
+                currencyCode: true,
+                postedAt: true,
+                entries: {
+                  select: {
+                    direction: true,
+                    amount: true,
+                    currencyCode: true,
+                    sequence: true,
+                    status: true,
+                    label: true,
+                    reference: true,
+                  },
+                  orderBy: { sequence: "asc" },
+                },
+              },
+            },
+          },
+        },
+        auditEntries: {
+          select: { action: true, details: true, createdAt: true, actorUserId: true },
+          orderBy: { createdAt: "asc" },
+        },
+      },
+    });
+    if (transfer === null) throw new NotFoundException("Transfer not found");
+    return this.serializeAdminTransfer(transfer);
+  }
   private findIdempotent(environment: string, initiatedByUserId: string, idempotencyKey: string) {
     return this.prisma.transfer.findUnique({
       where: {
@@ -1720,5 +1785,38 @@ export class TransferService {
   }
   private serialize<T extends { amount: bigint }>(transfer: T) {
     return { ...transfer, amount: transfer.amount.toString() };
+  }
+  private serializeAdminTransfer<
+    T extends {
+      amount: bigint;
+      payment: {
+        amount: bigint;
+        feeAmount: bigint;
+        ledgerTransaction: { entries: { amount: bigint }[] } | null;
+      } | null;
+    },
+  >(transfer: T) {
+    return {
+      ...transfer,
+      amount: transfer.amount.toString(),
+      payment:
+        transfer.payment === null
+          ? null
+          : {
+              ...transfer.payment,
+              amount: transfer.payment.amount.toString(),
+              feeAmount: transfer.payment.feeAmount.toString(),
+              ledgerTransaction:
+                transfer.payment.ledgerTransaction === null
+                  ? null
+                  : {
+                      ...transfer.payment.ledgerTransaction,
+                      entries: transfer.payment.ledgerTransaction.entries.map((entry) => ({
+                        ...entry,
+                        amount: entry.amount.toString(),
+                      })),
+                    },
+            },
+    };
   }
 }

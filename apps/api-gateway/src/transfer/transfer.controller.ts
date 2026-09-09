@@ -162,7 +162,11 @@ export class TransferController {
     @Param("participantId", new ParseUUIDPipe()) participantId: string,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.transfers.remindExpenseShareParticipant(ref, participantId, request.authentication.userId);
+    return this.transfers.remindExpenseShareParticipant(
+      ref,
+      participantId,
+      request.authentication.userId,
+    );
   }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
@@ -180,7 +184,11 @@ export class TransferController {
     @Body() input: QuoteClientPaymentRequestDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.transfers.quoteClientPaymentRequest(publicReference, input, request.authentication.userId);
+    return this.transfers.quoteClientPaymentRequest(
+      publicReference,
+      input,
+      request.authentication.userId,
+    );
   }
   @Get("payment-requests/me")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
@@ -240,6 +248,12 @@ export class TransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.transfers.getSelf(id, request.authentication.userId);
+  }
+  @Get(":transferId/admin")
+  @RequirePermissions(TRANSFER_PERMISSIONS.read, TRANSFER_PERMISSIONS.auditRead)
+  @ApiOkResponse()
+  getAdminTransfer(@Param("transferId", new ParseUUIDPipe()) id: string) {
+    return this.transfers.getAdminTransfer(id);
   }
   @Get("audit")
   @RequirePermissions(TRANSFER_PERMISSIONS.auditRead)
