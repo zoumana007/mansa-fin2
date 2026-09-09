@@ -65,6 +65,19 @@ function clientPaymentRequestHash(input: CreateClientPaymentRequestDto): string 
     .digest("hex");
 }
 
+type P2pLimitWindow = "DAILY" | "WEEKLY" | "MONTHLY";
+
+function p2pWindowStart(windowType: P2pLimitWindow, now: Date): Date {
+  const year = now.getUTCFullYear();
+  const month = now.getUTCMonth();
+  const day = now.getUTCDate();
+  if (windowType === "MONTHLY") return new Date(Date.UTC(year, month, 1));
+  if (windowType === "DAILY") return new Date(Date.UTC(year, month, day));
+  const weekday = now.getUTCDay();
+  const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
+  return new Date(Date.UTC(year, month, day + mondayOffset));
+}
+
 function scheduledTransferHash(input: CreateScheduledTransferDto): string {
   return createHash("sha256")
     .update(
@@ -116,7 +129,8 @@ export class TransferService {
         allowedPaymentMethods: true,
       },
     });
-    if (context === null) throw new NotFoundException("Internal transfer pricing context not found");
+    if (context === null)
+      throw new NotFoundException("Internal transfer pricing context not found");
     if (!context.allowedPaymentMethods.includes("MANSA_INTERNAL_TRANSFER"))
       throw new NotFoundException("Internal transfer pricing context not found");
     const accountIds = [
@@ -128,11 +142,21 @@ export class TransferService {
       throw new BadRequestException("Pricing ledger accounts must be distinct");
     const accounts = await this.prisma.ledgerAccount.findMany({
       where: { id: { in: accountIds } },
-      select: { id: true, ownerType: true, type: true, status: true, countryCode: true, currencyCode: true, environment: true },
+      select: {
+        id: true,
+        ownerType: true,
+        type: true,
+        status: true,
+        countryCode: true,
+        currencyCode: true,
+        environment: true,
+      },
     });
     const account = accounts.find((item) => item.id === input.feeRevenueLedgerAccountId);
     if (account === undefined)
-      throw new BadRequestException("Fee revenue ledger account does not match the pricing context");
+      throw new BadRequestException(
+        "Fee revenue ledger account does not match the pricing context",
+      );
     if (
       account.ownerType !== "MANSA" ||
       (account.type !== "FEE" && account.type !== "REVENUE") ||
@@ -141,7 +165,9 @@ export class TransferService {
       account.currencyCode !== context.currencyCode ||
       account.environment !== context.environment
     )
-      throw new BadRequestException("Fee revenue ledger account does not match the pricing context");
+      throw new BadRequestException(
+        "Fee revenue ledger account does not match the pricing context",
+      );
     const validateOptionalAccount = (id: string | undefined, expectedType: "TAX" | "LIABILITY") => {
       if (id === undefined) return;
       const optionalAccount = accounts.find((item) => item.id === id);
@@ -236,7 +262,11 @@ export class TransferService {
       (feeAmount *
         BigInt(rule.mansaCommissionBps + rule.merchantCommissionBps + rule.partnerCommissionBps)) /
       10_000n;
-    if (commissionAmount > feeAmount || (taxAmount > 0n && binding.taxLedgerAccountId === null) || (commissionAmount > 0n && binding.commissionLedgerAccountId === null))
+    if (
+      commissionAmount > feeAmount ||
+      (taxAmount > 0n && binding.taxLedgerAccountId === null) ||
+      (commissionAmount > 0n && binding.commissionLedgerAccountId === null)
+    )
       throw new ConflictException("Internal transfer pricing ledger configuration is incomplete");
     return {
       feeAmount,
@@ -259,6 +289,7 @@ export class TransferService {
       currencyCode: string;
       environment: string;
       kycLevel: string;
+      walletId?: string;
     },
   ): Promise<{ decision: P2pLimitDecision; ruleId: string | null; ruleVersion: number | null }> {
     const now = new Date();
@@ -277,11 +308,107 @@ export class TransferService {
     if (rules.length !== 1 || rules[0] === undefined)
       return { decision: "UNDER_REVIEW", ruleId: null, ruleVersion: null };
     const rule = rules[0];
+    const decision = decideP2pLimit({ amount: input.amount, kycLevel: input.kycLevel, rule });
+    if (decision !== "ALLOW" || input.walletId === undefined)
+      return { decision, ruleId: rule.id, ruleVersion: rule.version };
+    const limits: { windowType: P2pLimitWindow; limit: bigint | null }[] = [
+      { windowType: "DAILY", limit: rule.dailyAmountLimit },
+      { windowType: "WEEKLY", limit: rule.weeklyAmountLimit },
+      { windowType: "MONTHLY", limit: rule.monthlyAmountLimit },
+    ];
+    const activeLimits = limits.filter(
+      (item): item is { windowType: P2pLimitWindow; limit: bigint } => item.limit !== null,
+    );
+    if (activeLimits.length === 0) return { decision, ruleId: rule.id, ruleVersion: rule.version };
+    const counters = await database.p2pLimitCounter.findMany({
+      where: {
+        walletId: input.walletId,
+        countryCode: input.countryCode,
+        currencyCode: input.currencyCode,
+        environment: input.environment,
+        OR: activeLimits.map((item) => ({
+          windowType: item.windowType,
+          windowStart: p2pWindowStart(item.windowType, now),
+        })),
+      },
+      select: { windowType: true, consumedAmount: true },
+    });
+    const exceedsWindowLimit = activeLimits.some((item) => {
+      const consumed =
+        counters.find((counter) => counter.windowType === item.windowType)?.consumedAmount ?? 0n;
+      return consumed + input.amount > item.limit;
+    });
     return {
-      decision: decideP2pLimit({ amount: input.amount, kycLevel: input.kycLevel, rule }),
+      decision: exceedsWindowLimit ? "REJECT" : decision,
       ruleId: rule.id,
       ruleVersion: rule.version,
     };
+  }
+
+  private async consumeP2pLimits(
+    database: Prisma.TransactionClient,
+    input: {
+      amount: bigint;
+      walletId: string;
+      countryCode: string;
+      currencyCode: string;
+      environment: string;
+      ruleId: string;
+    },
+  ) {
+    const now = new Date();
+    const rule = await database.p2pLimitRule.findUnique({
+      where: { id: input.ruleId },
+      select: { dailyAmountLimit: true, weeklyAmountLimit: true, monthlyAmountLimit: true },
+    });
+    if (rule === null) throw new ConflictException("Applicable P2P limit rule is unavailable");
+    const limits: { windowType: P2pLimitWindow; limit: bigint | null }[] = [
+      { windowType: "DAILY", limit: rule.dailyAmountLimit },
+      { windowType: "WEEKLY", limit: rule.weeklyAmountLimit },
+      { windowType: "MONTHLY", limit: rule.monthlyAmountLimit },
+    ];
+    for (const item of limits) {
+      if (item.limit === null) continue;
+      const windowStart = p2pWindowStart(item.windowType, now);
+      const counter = await database.p2pLimitCounter.findUnique({
+        where: {
+          walletId_countryCode_currencyCode_environment_windowType_windowStart: {
+            walletId: input.walletId,
+            countryCode: input.countryCode,
+            currencyCode: input.currencyCode,
+            environment: input.environment,
+            windowType: item.windowType,
+            windowStart,
+          },
+        },
+        select: { consumedAmount: true },
+      });
+      if ((counter?.consumedAmount ?? 0n) + input.amount > item.limit)
+        throw new BadRequestException("Transfer exceeds the applicable P2P limits");
+      await database.p2pLimitCounter.upsert({
+        where: {
+          walletId_countryCode_currencyCode_environment_windowType_windowStart: {
+            walletId: input.walletId,
+            countryCode: input.countryCode,
+            currencyCode: input.currencyCode,
+            environment: input.environment,
+            windowType: item.windowType,
+            windowStart,
+          },
+        },
+        create: {
+          walletId: input.walletId,
+          countryCode: input.countryCode,
+          currencyCode: input.currencyCode,
+          environment: input.environment,
+          windowType: item.windowType,
+          windowStart,
+          consumedAmount: input.amount,
+          consumedCount: 1,
+        },
+        update: { consumedAmount: { increment: input.amount }, consumedCount: { increment: 1 } },
+      });
+    }
   }
 
   async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
@@ -357,6 +484,7 @@ export class TransferService {
       currencyCode: senderWallet.currencyCode,
       environment: senderWallet.environment,
       kycLevel: senderKyc?.level ?? "LEVEL_0",
+      walletId: senderWallet.id,
     });
     const feeAmount = pricing.totalFeeAmount;
     const totalDebit = amount + feeAmount;
@@ -466,6 +594,7 @@ export class TransferService {
             currencyCode: input.currencyCode,
             environment: input.environment,
             kycLevel: senderKyc?.level ?? "LEVEL_0",
+            walletId: input.senderWalletId,
           });
           if (p2pLimit.decision === "REJECT")
             throw new BadRequestException("Transfer exceeds the applicable P2P limits");
@@ -501,6 +630,16 @@ export class TransferService {
             });
             return created;
           }
+          if (p2pLimit.ruleId === null)
+            throw new ConflictException("Applicable P2P limit rule is unavailable");
+          await this.consumeP2pLimits(database, {
+            amount: BigInt(input.amount),
+            walletId: input.senderWalletId,
+            countryCode: input.countryCode,
+            currencyCode: input.currencyCode,
+            environment: input.environment,
+            ruleId: p2pLimit.ruleId,
+          });
           const pricing = await this.resolveInternalTransferPricing(database, input);
 
           const payment = await this.payments.createInternalWithClient(
@@ -925,7 +1064,8 @@ export class TransferService {
     if (item === null || item.expiresAt <= new Date())
       throw new NotFoundException("Payment request is not available");
     const amount = item.amount?.toString() ?? input.amount;
-    if (amount === undefined) throw new BadRequestException("An amount is required for this payment request");
+    if (amount === undefined)
+      throw new BadRequestException("An amount is required for this payment request");
     const pricing = await this.resolveInternalTransferPricing(this.prisma, {
       amount,
       currencyCode: item.currencyCode,
@@ -1114,30 +1254,35 @@ export class TransferService {
       return share;
     });
     for (const participant of share.participants) {
-        if (participant.userId === null || participant.userId === userId) continue;
-        try {
-          const request = await this.createClientPaymentRequest(
-            {
-              recipientHandle: participant.participantRef,
-              amount: participant.amount.toString(),
-              currencyCode: input.currencyCode,
-              countryCode: input.countryCode,
-              environment: input.environment,
-              idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
-              expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-              reason: input.description?.trim() ?? "Partage de dépense",
-              reference: share.publicReference,
+      if (participant.userId === null || participant.userId === userId) continue;
+      try {
+        const request = await this.createClientPaymentRequest(
+          {
+            recipientHandle: participant.participantRef,
+            amount: participant.amount.toString(),
+            currencyCode: input.currencyCode,
+            countryCode: input.countryCode,
+            environment: input.environment,
+            idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
+            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+            reason: input.description?.trim() ?? "Partage de dépense",
+            reference: share.publicReference,
+          },
+          userId,
+        );
+        await this.prisma.expenseShareParticipant.update({
+          where: {
+            expenseShareId_participantRef: {
+              expenseShareId: share.id,
+              participantRef: participant.participantRef,
             },
-            userId,
-          );
-          await this.prisma.expenseShareParticipant.update({
-            where: { expenseShareId_participantRef: { expenseShareId: share.id, participantRef: participant.participantRef } },
-            data: { paymentRequestPublicReference: request.publicReference },
-          });
-        } catch {
-          // A share remains durable when a participant cannot receive a request.
-        }
+          },
+          data: { paymentRequestPublicReference: request.publicReference },
+        });
+      } catch {
+        // A share remains durable when a participant cannot receive a request.
       }
+    }
     return this.prisma.expenseShare.findUniqueOrThrow({
       where: { id: share.id },
       include: { participants: true },
@@ -1197,7 +1342,11 @@ export class TransferService {
     return updated;
   }
 
-  async remindExpenseShareParticipant(publicReference: string, participantId: string, userId: string) {
+  async remindExpenseShareParticipant(
+    publicReference: string,
+    participantId: string,
+    userId: string,
+  ) {
     const share = await this.prisma.expenseShare.findFirst({
       where: { publicReference, creatorUserId: userId, status: "OPEN" },
       include: { participants: { where: { id: participantId } } },

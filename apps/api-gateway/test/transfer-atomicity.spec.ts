@@ -24,7 +24,14 @@ const recipient = {
   },
 };
 
-function createHarness(options: { failAudit?: boolean; serializationFailure?: boolean } = {}) {
+function createHarness(
+  options: {
+    failAudit?: boolean;
+    serializationFailure?: boolean;
+    dailyAmountLimit?: bigint;
+    consumedAmount?: bigint;
+  } = {},
+) {
   let committedPayment = false;
   let committedTransfer: Record<string, unknown> | null = null;
   let transactionClient: object | undefined;
@@ -37,21 +44,83 @@ function createHarness(options: { failAudit?: boolean; serializationFailure?: bo
     },
     wallet: {
       findFirst: () =>
-        Promise.resolve({ countryCode: "ML", currencyCode: "XOF", environment: "test", status: "ACTIVE" }),
+        Promise.resolve({
+          countryCode: "ML",
+          currencyCode: "XOF",
+          environment: "test",
+          status: "ACTIVE",
+        }),
     },
     p2pLimitRule: {
       findMany: () =>
         Promise.resolve([
-          { id: "p2p-rule-id", version: 1, minimumAmount: 1n, maximumAmount: 10_000n, minimumKycLevel: "LEVEL_0" },
+          {
+            id: "p2p-rule-id",
+            version: 1,
+            minimumAmount: 1n,
+            maximumAmount: 10_000n,
+            minimumKycLevel: "LEVEL_0",
+            dailyAmountLimit: options.dailyAmountLimit ?? null,
+            weeklyAmountLimit: null,
+            monthlyAmountLimit: null,
+          },
         ]),
+      findUnique: () =>
+        Promise.resolve({
+          dailyAmountLimit: options.dailyAmountLimit ?? null,
+          weeklyAmountLimit: null,
+          monthlyAmountLimit: null,
+        }),
+    },
+    p2pLimitCounter: {
+      findMany: () =>
+        Promise.resolve(
+          options.dailyAmountLimit === undefined
+            ? []
+            : [{ windowType: "DAILY", consumedAmount: options.consumedAmount ?? 0n }],
+        ),
+      findUnique: () =>
+        Promise.resolve(
+          options.dailyAmountLimit === undefined
+            ? null
+            : { consumedAmount: options.consumedAmount ?? 0n },
+        ),
+      upsert: () => Promise.resolve({}),
     },
     payOperatingContext: {
       findMany: () =>
         Promise.resolve([
           {
-            methodCapabilities: [{ enabled: true, countryReady: true, legalReady: true, complianceReady: true, riskReady: true, pricingReady: true, providerReady: true }],
-            pricingRules: [{ id: "pricing-rule-id", version: 1, fixedFeeAmount: 0n, variableFeeBps: 0, minimumFeeAmount: null, maximumFeeAmount: null, taxBps: 0, mansaCommissionBps: 0, merchantCommissionBps: 0, partnerCommissionBps: 0 }],
-            transferPricingLedgerBinding: { feeRevenueLedgerAccountId: "fee-ledger-account-id", taxLedgerAccountId: null, commissionLedgerAccountId: null },
+            methodCapabilities: [
+              {
+                enabled: true,
+                countryReady: true,
+                legalReady: true,
+                complianceReady: true,
+                riskReady: true,
+                pricingReady: true,
+                providerReady: true,
+              },
+            ],
+            pricingRules: [
+              {
+                id: "pricing-rule-id",
+                version: 1,
+                fixedFeeAmount: 0n,
+                variableFeeBps: 0,
+                minimumFeeAmount: null,
+                maximumFeeAmount: null,
+                taxBps: 0,
+                mansaCommissionBps: 0,
+                merchantCommissionBps: 0,
+                partnerCommissionBps: 0,
+              },
+            ],
+            transferPricingLedgerBinding: {
+              feeRevenueLedgerAccountId: "fee-ledger-account-id",
+              taxLedgerAccountId: null,
+              commissionLedgerAccountId: null,
+            },
           },
         ]),
     },
@@ -157,4 +226,12 @@ void test("a serialization conflict asks the caller to retry safely", async () =
     (error: unknown) =>
       error instanceof ConflictException && error.message.includes("retry safely"),
   );
+});
+
+void test("a P2P daily limit rejects before payment posting", async () => {
+  const harness = createHarness({ dailyAmountLimit: 1_000n, consumedAmount: 1n });
+
+  await assert.rejects(harness.service.createMansa(input, "sender-user-id"), /P2P limits/);
+
+  assert.equal(harness.state().paymentCalls, 0);
 });
