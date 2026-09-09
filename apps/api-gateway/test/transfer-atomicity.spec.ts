@@ -30,6 +30,8 @@ function createHarness(
     serializationFailure?: boolean;
     dailyAmountLimit?: bigint;
     consumedAmount?: bigint;
+    minimumKycLevel?: "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
+    senderKycLevel?: "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
   } = {},
 ) {
   let committedPayment = false;
@@ -40,7 +42,12 @@ function createHarness(
 
   const database = {
     kycProfile: {
-      findUnique: () => Promise.resolve({ status: "APPROVED", expiresAt: null }),
+      findUnique: () =>
+        Promise.resolve({
+          status: "APPROVED",
+          level: options.senderKycLevel ?? "LEVEL_0",
+          expiresAt: null,
+        }),
     },
     wallet: {
       findFirst: () =>
@@ -59,7 +66,7 @@ function createHarness(
             version: 1,
             minimumAmount: 1n,
             maximumAmount: 10_000n,
-            minimumKycLevel: "LEVEL_0",
+            minimumKycLevel: options.minimumKycLevel ?? "LEVEL_0",
             dailyAmountLimit: options.dailyAmountLimit ?? null,
             weeklyAmountLimit: null,
             monthlyAmountLimit: null,
@@ -233,5 +240,14 @@ void test("a P2P daily limit rejects before payment posting", async () => {
 
   await assert.rejects(harness.service.createMansa(input, "sender-user-id"), /P2P limits/);
 
+  assert.equal(harness.state().paymentCalls, 0);
+});
+
+void test("insufficient P2P KYC holds the transfer for review without payment posting", async () => {
+  const harness = createHarness({ minimumKycLevel: "LEVEL_2", senderKycLevel: "LEVEL_1" });
+
+  const transfer = await harness.service.createMansa(input, "sender-user-id");
+
+  assert.equal(transfer.status, "UNDER_REVIEW");
   assert.equal(harness.state().paymentCalls, 0);
 });
