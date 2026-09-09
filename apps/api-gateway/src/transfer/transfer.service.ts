@@ -311,7 +311,12 @@ export class TransferService {
       balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
     const availableBalance = total("CREDIT") - total("DEBIT");
     const amount = BigInt(input.amount);
-    const pricing = await this.resolveInternalTransferPricing(this.prisma, input);
+    const pricing = await this.resolveInternalTransferPricing(this.prisma, {
+      amount: input.amount,
+      currencyCode: senderWallet.currencyCode,
+      countryCode: senderWallet.countryCode,
+      environment: senderWallet.environment,
+    });
     const feeAmount = pricing.totalFeeAmount;
     const totalDebit = amount + feeAmount;
     return {
@@ -412,9 +417,13 @@ export class TransferService {
               feeAmount: pricing.feeAmount.toString(),
               feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId,
               taxAmount: pricing.taxAmount.toString(),
-              taxLedgerAccountId: pricing.taxLedgerAccountId ?? undefined,
+              ...(pricing.taxLedgerAccountId === null
+                ? {}
+                : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
               commissionAmount: pricing.commissionAmount.toString(),
-              commissionLedgerAccountId: pricing.commissionLedgerAccountId ?? undefined,
+              ...(pricing.commissionLedgerAccountId === null
+                ? {}
+                : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
             },
             userId,
           );
@@ -1238,9 +1247,13 @@ export class TransferService {
             feeAmount: pricing.feeAmount.toString(),
             feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId,
             taxAmount: pricing.taxAmount.toString(),
-            taxLedgerAccountId: pricing.taxLedgerAccountId ?? undefined,
+            ...(pricing.taxLedgerAccountId === null
+              ? {}
+              : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
             commissionAmount: pricing.commissionAmount.toString(),
-            commissionLedgerAccountId: pricing.commissionLedgerAccountId ?? undefined,
+            ...(pricing.commissionLedgerAccountId === null
+              ? {}
+              : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
           },
           userId,
         );
