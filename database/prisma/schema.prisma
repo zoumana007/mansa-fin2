@@ -674,6 +674,7 @@ enum PaymentRequestStatus {
 
 enum PayAcceptedMethod {
   MANSA_QR
+  MANSA_INTERNAL_TRANSFER
   CARD_CONTACTLESS
   CARD_CHIP
   MOBILE_MONEY
