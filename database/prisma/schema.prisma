@@ -436,6 +436,9 @@ enum TransferStatus {
   REVERSED
 }
 
+enum P2pLimitRuleStatus { DRAFT ACTIVE RETIRED }
+enum P2pLimitDecision { ALLOW REJECT UNDER_REVIEW }
+
 enum ScheduledTransferFrequency {
   ONCE
   WEEKLY
@@ -2850,6 +2853,28 @@ model Transfer {
   @@index([recipientUserId, createdAt])
   @@index([status, createdAt])
   @@map("transfers")
+}
+
+model P2pLimitRule {
+  id String @id @default(uuid()) @db.Uuid
+  countryCode String @db.Char(2)
+  currencyCode String @db.Char(3)
+  environment String @db.VarChar(30)
+  minimumKycLevel String @default("LEVEL_0") @db.VarChar(30)
+  minimumAmount BigInt @default(1) @db.BigInt
+  maximumAmount BigInt @db.BigInt
+  dailyAmountLimit BigInt? @db.BigInt
+  weeklyAmountLimit BigInt? @db.BigInt
+  monthlyAmountLimit BigInt? @db.BigInt
+  status P2pLimitRuleStatus @default(DRAFT)
+  version Int
+  effectiveFrom DateTime @db.Timestamptz(6)
+  effectiveTo DateTime? @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+  @@unique([countryCode, currencyCode, environment, version])
+  @@index([countryCode, currencyCode, environment, status, effectiveFrom])
+  @@map("p2p_limit_rules")
 }
 
 model ScheduledTransfer {
