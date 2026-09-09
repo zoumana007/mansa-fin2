@@ -758,77 +758,78 @@ model DatabaseSchemaVersion {
 }
 
 model User {
-  id                         String                        @id @default(uuid()) @db.Uuid
-  email                      String                        @unique @db.VarChar(320)
-  status                     UserStatus                    @default(PENDING_VERIFICATION)
-  countryCode                String?                       @map("country_code") @db.Char(2)
-  emailVerifiedAt            DateTime?                     @map("email_verified_at") @db.Timestamptz(6)
-  failedLoginAttempts        Int                           @default(0) @map("failed_login_attempts")
-  lockedUntil                DateTime?                     @map("locked_until") @db.Timestamptz(6)
-  version                    Int                           @default(1)
-  createdAt                  DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                  DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  authentication             AuthenticationMethod[]
-  passkeyCredentials         PasskeyCredential[]
-  webAuthnChallenges         WebAuthnChallenge[]
-  devices                    UserDevice[]
-  sessions                   UserSession[]
-  roleAssignments            RoleAssignment[]
-  accessAuditEntries         AccessAudit[]                 @relation("AccessAuditActor")
-  ledgerTransactions         LedgerTransaction[]           @relation("LedgerTransactionCreator")
-  ledgerAuditEntries         LedgerAudit[]                 @relation("LedgerAuditActor")
-  wallets                    Wallet[]
-  walletAuditEntries         WalletAudit[]                 @relation("WalletAuditActor")
-  initiatedPayments          Payment[]                     @relation("PaymentInitiator")
-  paymentAuditEntries        PaymentAudit[]                @relation("PaymentAuditActor")
-  kycProfile                 KycProfile?
-  kycAuditEntries            KycAudit[]                    @relation("KycAuditActor")
-  profile                    UserProfile?
-  profileAuditEntries        UserProfileAudit[]            @relation("UserProfileAuditActor")
-  initiatedTransfers         Transfer[]                    @relation("TransferInitiator")
-  receivedTransfers          Transfer[]                    @relation("TransferRecipient")
-  transferAuditEntries       TransferAudit[]               @relation("TransferAuditActor")
-  requestedClientPayments    ClientPaymentRequest[]        @relation("ClientPaymentRequestRequester")
-  receivedClientPayments     ClientPaymentRequest[]        @relation("ClientPaymentRequestRecipient")
-  clientPaymentRequestAudits ClientPaymentRequestAudit[]   @relation("ClientPaymentRequestAuditActor")
-  ownedBeneficiaries         ClientBeneficiary[]           @relation("ClientBeneficiaryOwner")
-  savedAsBeneficiary         ClientBeneficiary[]           @relation("ClientBeneficiaryRecipient")
-  beneficiaryAuditEntries    ClientBeneficiaryAudit[]      @relation("ClientBeneficiaryAuditActor")
-  beneficiaryReports         ClientBeneficiaryReport[]     @relation("BeneficiaryReportReporter")
-  assignedBeneficiaryReports ClientBeneficiaryReport[]     @relation("BeneficiaryReportAssignee")
-  createdExpenseShares       ExpenseShare[]                @relation("ExpenseShareCreator")
-  expenseShareParticipants   ExpenseShareParticipant[]     @relation("ExpenseShareParticipantUser")
-  scheduledTransfers         ScheduledTransfer[]           @relation("ScheduledTransferOwner")
-  notifications              Notification[]                @relation("NotificationRecipient")
-  notificationAudits         NotificationAudit[]           @relation("NotificationAuditActor")
-  supportTickets             SupportTicket[]               @relation("SupportTicketRequester")
-  supportMessages            SupportMessage[]              @relation("SupportMessageAuthor")
-  supportAuditEntries        SupportAudit[]                @relation("SupportAuditActor")
-  cashAgent                  CashAgent?                    @relation("CashAgentOwner")
-  cashAgentAudits            CashNetworkAudit[]            @relation("CashNetworkAuditActor")
-  openedCashRegisters        CashAgentCashRegister[]       @relation("CashRegisterOpenedBy")
-  closedCashRegisters        CashAgentCashRegister[]       @relation("CashRegisterClosedBy")
-  cashDeclarations           CashAgentCashDeclaration[]    @relation("CashDeclarationActor")
-  initiatedCashDeposits      CashDeposit[]                 @relation("CashDepositInitiator")
-  withdrawalAuthorizations   CashWithdrawalAuthorization[] @relation("WithdrawalAuthorizationCustomer")
-  initiatedCashWithdrawals   CashWithdrawal[]              @relation("CashWithdrawalInitiator")
-  createdCashFeeRules        CashFeeRule[]                 @relation("CashFeeRuleCreator")
-  approvedCashFeeRules       CashFeeRule[]                 @relation("CashFeeRuleApprover")
-  createdCashLimitRules      CashLimitRule[]               @relation("CashLimitRuleCreator")
-  approvedCashLimitRules     CashLimitRule[]               @relation("CashLimitRuleApprover")
-  cashReceipts               CashReceipt[]                 @relation("CashReceiptCustomer")
-  merchantProfile            MerchantProfile?              @relation("MerchantOwner")
-  merchantAuditEntries       MerchantAudit[]               @relation("MerchantAuditActor")
-  paymentReceipts            PaymentReceipt[]              @relation("PaymentReceiptPayer")
-  entitlementGrants          EntitlementGrant[]
-  payFoundationAudits        PayFoundationAudit[]          @relation("PayFoundationAuditActor")
-  createdTerminalBindings    TerminalBinding[]             @relation("TerminalBindingCreator")
-  createdPaymentRequests     PaymentRequest[]              @relation("PaymentRequestCreator")
-  organizationMemberships    OrganizationMember[]
-  createdInventoryCounts     InventoryCountSession[]       @relation("InventoryCountCreator")
-  validatedInventoryCounts   InventoryCountSession[]       @relation("InventoryCountValidator")
-  countedInventoryLines      InventoryCountLine[]          @relation("InventoryCountLineCounter")
-  consentRecords             ConsentRecord[]
+  id                                   String                              @id @default(uuid()) @db.Uuid
+  email                                String                              @unique @db.VarChar(320)
+  status                               UserStatus                          @default(PENDING_VERIFICATION)
+  countryCode                          String?                             @map("country_code") @db.Char(2)
+  emailVerifiedAt                      DateTime?                           @map("email_verified_at") @db.Timestamptz(6)
+  failedLoginAttempts                  Int                                 @default(0) @map("failed_login_attempts")
+  lockedUntil                          DateTime?                           @map("locked_until") @db.Timestamptz(6)
+  version                              Int                                 @default(1)
+  createdAt                            DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                            DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  authentication                       AuthenticationMethod[]
+  passkeyCredentials                   PasskeyCredential[]
+  webAuthnChallenges                   WebAuthnChallenge[]
+  devices                              UserDevice[]
+  sessions                             UserSession[]
+  roleAssignments                      RoleAssignment[]
+  accessAuditEntries                   AccessAudit[]                       @relation("AccessAuditActor")
+  ledgerTransactions                   LedgerTransaction[]                 @relation("LedgerTransactionCreator")
+  ledgerAuditEntries                   LedgerAudit[]                       @relation("LedgerAuditActor")
+  wallets                              Wallet[]
+  walletAuditEntries                   WalletAudit[]                       @relation("WalletAuditActor")
+  initiatedPayments                    Payment[]                           @relation("PaymentInitiator")
+  paymentAuditEntries                  PaymentAudit[]                      @relation("PaymentAuditActor")
+  kycProfile                           KycProfile?
+  kycAuditEntries                      KycAudit[]                          @relation("KycAuditActor")
+  profile                              UserProfile?
+  profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
+  initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
+  receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
+  transferAuditEntries                 TransferAudit[]                     @relation("TransferAuditActor")
+  createdTransferPricingLedgerBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingLedgerBindingCreator")
+  requestedClientPayments              ClientPaymentRequest[]              @relation("ClientPaymentRequestRequester")
+  receivedClientPayments               ClientPaymentRequest[]              @relation("ClientPaymentRequestRecipient")
+  clientPaymentRequestAudits           ClientPaymentRequestAudit[]         @relation("ClientPaymentRequestAuditActor")
+  ownedBeneficiaries                   ClientBeneficiary[]                 @relation("ClientBeneficiaryOwner")
+  savedAsBeneficiary                   ClientBeneficiary[]                 @relation("ClientBeneficiaryRecipient")
+  beneficiaryAuditEntries              ClientBeneficiaryAudit[]            @relation("ClientBeneficiaryAuditActor")
+  beneficiaryReports                   ClientBeneficiaryReport[]           @relation("BeneficiaryReportReporter")
+  assignedBeneficiaryReports           ClientBeneficiaryReport[]           @relation("BeneficiaryReportAssignee")
+  createdExpenseShares                 ExpenseShare[]                      @relation("ExpenseShareCreator")
+  expenseShareParticipants             ExpenseShareParticipant[]           @relation("ExpenseShareParticipantUser")
+  scheduledTransfers                   ScheduledTransfer[]                 @relation("ScheduledTransferOwner")
+  notifications                        Notification[]                      @relation("NotificationRecipient")
+  notificationAudits                   NotificationAudit[]                 @relation("NotificationAuditActor")
+  supportTickets                       SupportTicket[]                     @relation("SupportTicketRequester")
+  supportMessages                      SupportMessage[]                    @relation("SupportMessageAuthor")
+  supportAuditEntries                  SupportAudit[]                      @relation("SupportAuditActor")
+  cashAgent                            CashAgent?                          @relation("CashAgentOwner")
+  cashAgentAudits                      CashNetworkAudit[]                  @relation("CashNetworkAuditActor")
+  openedCashRegisters                  CashAgentCashRegister[]             @relation("CashRegisterOpenedBy")
+  closedCashRegisters                  CashAgentCashRegister[]             @relation("CashRegisterClosedBy")
+  cashDeclarations                     CashAgentCashDeclaration[]          @relation("CashDeclarationActor")
+  initiatedCashDeposits                CashDeposit[]                       @relation("CashDepositInitiator")
+  withdrawalAuthorizations             CashWithdrawalAuthorization[]       @relation("WithdrawalAuthorizationCustomer")
+  initiatedCashWithdrawals             CashWithdrawal[]                    @relation("CashWithdrawalInitiator")
+  createdCashFeeRules                  CashFeeRule[]                       @relation("CashFeeRuleCreator")
+  approvedCashFeeRules                 CashFeeRule[]                       @relation("CashFeeRuleApprover")
+  createdCashLimitRules                CashLimitRule[]                     @relation("CashLimitRuleCreator")
+  approvedCashLimitRules               CashLimitRule[]                     @relation("CashLimitRuleApprover")
+  cashReceipts                         CashReceipt[]                       @relation("CashReceiptCustomer")
+  merchantProfile                      MerchantProfile?                    @relation("MerchantOwner")
+  merchantAuditEntries                 MerchantAudit[]                     @relation("MerchantAuditActor")
+  paymentReceipts                      PaymentReceipt[]                    @relation("PaymentReceiptPayer")
+  entitlementGrants                    EntitlementGrant[]
+  payFoundationAudits                  PayFoundationAudit[]                @relation("PayFoundationAuditActor")
+  createdTerminalBindings              TerminalBinding[]                   @relation("TerminalBindingCreator")
+  createdPaymentRequests               PaymentRequest[]                    @relation("PaymentRequestCreator")
+  organizationMemberships              OrganizationMember[]
+  createdInventoryCounts               InventoryCountSession[]             @relation("InventoryCountCreator")
+  validatedInventoryCounts             InventoryCountSession[]             @relation("InventoryCountValidator")
+  countedInventoryLines                InventoryCountLine[]                @relation("InventoryCountLineCounter")
+  consentRecords                       ConsentRecord[]
 
   @@index([status])
   @@map("users")
@@ -968,27 +969,28 @@ model LedgerJournal {
 }
 
 model LedgerAccount {
-  id                         String                 @id @default(uuid()) @db.Uuid
-  publicReference            String                 @unique @map("public_reference") @db.VarChar(50)
-  ownerType                  LedgerAccountOwnerType @map("owner_type")
-  ownerId                    String?                @map("owner_id") @db.VarChar(100)
+  id                         String                              @id @default(uuid()) @db.Uuid
+  publicReference            String                              @unique @map("public_reference") @db.VarChar(50)
+  ownerType                  LedgerAccountOwnerType              @map("owner_type")
+  ownerId                    String?                             @map("owner_id") @db.VarChar(100)
   type                       LedgerAccountType
-  subtype                    String?                @db.VarChar(100)
-  currencyCode               String                 @map("currency_code") @db.Char(3)
-  countryCode                String                 @map("country_code") @db.Char(2)
-  environment                String                 @db.VarChar(30)
-  status                     LedgerAccountStatus    @default(ACTIVE)
-  normalBalance              LedgerNormalBalance    @map("normal_balance")
+  subtype                    String?                             @db.VarChar(100)
+  currencyCode               String                              @map("currency_code") @db.Char(3)
+  countryCode                String                              @map("country_code") @db.Char(2)
+  environment                String                              @db.VarChar(30)
+  status                     LedgerAccountStatus                 @default(ACTIVE)
+  normalBalance              LedgerNormalBalance                 @map("normal_balance")
   restrictions               Json?
   metadata                   Json?
-  version                    Int                    @default(1)
-  createdAt                  DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  closedAt                   DateTime?              @map("closed_at") @db.Timestamptz(6)
+  version                    Int                                 @default(1)
+  createdAt                  DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt                   DateTime?                           @map("closed_at") @db.Timestamptz(6)
   entries                    LedgerEntry[]
   wallet                     Wallet?
   cashAgentFloat             CashAgentFloatAccount?
-  cashFeeRevenueRules        CashFeeRule[]          @relation("CashFeeRevenueAccount")
-  cashCommissionExpenseRules CashFeeRule[]          @relation("CashCommissionExpenseAccount")
+  cashFeeRevenueRules        CashFeeRule[]                       @relation("CashFeeRevenueAccount")
+  cashCommissionExpenseRules CashFeeRule[]                       @relation("CashCommissionExpenseAccount")
+  transferPricingFeeBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingFeeRevenueAccount")
 
   @@index([ownerType, ownerId, status])
   @@index([currencyCode, countryCode, environment, status])
@@ -2454,33 +2456,34 @@ model PayFoundationAudit {
 }
 
 model PayOperatingContext {
-  id                    String                    @id @default(uuid()) @db.Uuid
-  organizationId        String                    @map("organization_id") @db.Uuid
-  countryCode           String                    @map("country_code") @db.Char(2)
-  currencyCode          String                    @map("currency_code") @db.Char(3)
-  environment           String                    @db.VarChar(30)
-  mansaLegalEntityId    String                    @map("mansa_legal_entity_id") @db.VarChar(100)
-  merchantLegalEntityId String                    @map("merchant_legal_entity_id") @db.VarChar(100)
-  allowedPaymentMethods PayAcceptedMethod[]       @map("allowed_payment_methods")
-  status                PayOperatingContextStatus @default(DRAFT)
-  policyVersion         Int                       @map("policy_version")
-  effectiveFrom         DateTime                  @map("effective_from") @db.Timestamptz(6)
-  effectiveTo           DateTime?                 @map("effective_to") @db.Timestamptz(6)
-  createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  idempotencyKey        String?                   @map("idempotency_key") @db.VarChar(150)
-  requestHash           String?                   @map("request_hash") @db.Char(64)
-  createdByUserId       String?                   @map("created_by_user_id") @db.Uuid
-  submittedByUserId     String?                   @map("submitted_by_user_id") @db.Uuid
-  approvedByUserId      String?                   @map("approved_by_user_id") @db.Uuid
-  activatedByUserId     String?                   @map("activated_by_user_id") @db.Uuid
-  suspendedByUserId     String?                   @map("suspended_by_user_id") @db.Uuid
-  retiredByUserId       String?                   @map("retired_by_user_id") @db.Uuid
-  lastChangeReason      String?                   @map("last_change_reason") @db.VarChar(500)
-  organization          Organization              @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
-  paymentRequests       PaymentRequest[]
-  methodCapabilities    PayMethodCapability[]
-  pricingRules          PayPricingRule[]
+  id                           String                             @id @default(uuid()) @db.Uuid
+  organizationId               String                             @map("organization_id") @db.Uuid
+  countryCode                  String                             @map("country_code") @db.Char(2)
+  currencyCode                 String                             @map("currency_code") @db.Char(3)
+  environment                  String                             @db.VarChar(30)
+  mansaLegalEntityId           String                             @map("mansa_legal_entity_id") @db.VarChar(100)
+  merchantLegalEntityId        String                             @map("merchant_legal_entity_id") @db.VarChar(100)
+  allowedPaymentMethods        PayAcceptedMethod[]                @map("allowed_payment_methods")
+  status                       PayOperatingContextStatus          @default(DRAFT)
+  policyVersion                Int                                @map("policy_version")
+  effectiveFrom                DateTime                           @map("effective_from") @db.Timestamptz(6)
+  effectiveTo                  DateTime?                          @map("effective_to") @db.Timestamptz(6)
+  createdAt                    DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                    DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  idempotencyKey               String?                            @map("idempotency_key") @db.VarChar(150)
+  requestHash                  String?                            @map("request_hash") @db.Char(64)
+  createdByUserId              String?                            @map("created_by_user_id") @db.Uuid
+  submittedByUserId            String?                            @map("submitted_by_user_id") @db.Uuid
+  approvedByUserId             String?                            @map("approved_by_user_id") @db.Uuid
+  activatedByUserId            String?                            @map("activated_by_user_id") @db.Uuid
+  suspendedByUserId            String?                            @map("suspended_by_user_id") @db.Uuid
+  retiredByUserId              String?                            @map("retired_by_user_id") @db.Uuid
+  lastChangeReason             String?                            @map("last_change_reason") @db.VarChar(500)
+  organization                 Organization                       @relation(fields: [organizationId, environment], references: [id, environment], onDelete: Restrict)
+  paymentRequests              PaymentRequest[]
+  methodCapabilities           PayMethodCapability[]
+  pricingRules                 PayPricingRule[]
+  transferPricingLedgerBinding MansaTransferPricingLedgerBinding?
 
   @@unique([id, organizationId, environment])
   @@unique([id, organizationId, environment, countryCode, currencyCode, mansaLegalEntityId, merchantLegalEntityId])
@@ -2582,6 +2585,20 @@ model PayPricingRule {
   @@unique([operatingContextId, method, version])
   @@index([operatingContextId, method, status, effectiveFrom])
   @@map("pay_pricing_rules")
+}
+
+model MansaTransferPricingLedgerBinding {
+  id                        String              @id @default(uuid()) @db.Uuid
+  operatingContextId        String              @unique @map("operating_context_id") @db.Uuid
+  feeRevenueLedgerAccountId String              @map("fee_revenue_ledger_account_id") @db.Uuid
+  createdByUserId           String              @map("created_by_user_id") @db.Uuid
+  createdAt                 DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  operatingContext          PayOperatingContext @relation(fields: [operatingContextId], references: [id], onDelete: Restrict)
+  feeRevenueLedgerAccount   LedgerAccount       @relation("MansaTransferPricingFeeRevenueAccount", fields: [feeRevenueLedgerAccountId], references: [id], onDelete: Restrict)
+  createdBy                 User                @relation("MansaTransferPricingLedgerBindingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+
+  @@map("mansa_transfer_pricing_ledger_bindings")
 }
 
 model OrganizationMember {
