@@ -17,6 +17,7 @@ import type {
   CreateClientBeneficiaryDto,
   CreateBeneficiaryReportDto,
   UpdateBeneficiaryReportDto,
+  CreateExpenseShareDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -763,6 +764,39 @@ export class TransferService {
       }
     }
     return updated;
+  }
+  async createExpenseShare(input: CreateExpenseShareDto, userId: string) {
+    if (input.participants.length === 0)
+      throw new BadRequestException("At least one participant is required");
+    const total = BigInt(input.totalAmount);
+    const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
+    if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
+    return this.prisma.expenseShare.create({
+      data: {
+        publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
+        creatorUserId: userId,
+        totalAmount: total,
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        description: input.description?.trim() ?? null,
+        participants: {
+          create: input.participants.map((item) => ({
+            participantRef: item.participantRef.trim(),
+            amount: BigInt(item.amount),
+          })),
+        },
+      },
+      include: { participants: true },
+    });
+  }
+  listExpenseShares(userId: string) {
+    return this.prisma.expenseShare.findMany({
+      where: { creatorUserId: userId },
+      include: { participants: true },
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
   }
 
   async acceptClientPaymentRequest(

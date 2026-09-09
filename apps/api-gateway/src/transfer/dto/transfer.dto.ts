@@ -9,7 +9,10 @@ import {
   Matches,
   Max,
   Min,
+  IsArray,
+  ValidateNested,
 } from "class-validator";
+import { Type } from "class-transformer";
 
 export class QuoteMansaTransferDto {
   @ApiProperty() @IsUUID() senderWalletId!: string;
@@ -123,4 +126,20 @@ export class UpdateBeneficiaryReportDto {
   @ApiProperty({ enum: ["IN_REVIEW", "RESOLVED", "DISMISSED"] }) @IsString() status!:
     "IN_REVIEW" | "RESOLVED" | "DISMISSED";
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 1000) resolutionNote?: string;
+}
+export class ExpenseShareParticipantDto {
+  @ApiProperty() @IsString() @Length(1, 100) participantRef!: string;
+  @ApiProperty() @Matches(/^[1-9]\d*$/) amount!: string;
+}
+export class CreateExpenseShareDto {
+  @ApiProperty() @Matches(/^[1-9]\d*$/) totalAmount!: string;
+  @ApiProperty({ pattern: "^[A-Z]{3}$" }) @Matches(/^[A-Z]{3}$/) currencyCode!: string;
+  @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
+  @ApiProperty() @IsString() @Length(2, 30) environment!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) description?: string;
+  @ApiProperty({ type: [ExpenseShareParticipantDto] })
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => ExpenseShareParticipantDto)
+  participants!: ExpenseShareParticipantDto[];
 }

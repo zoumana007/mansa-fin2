@@ -8,6 +8,7 @@ import {
   CreateClientBeneficiaryDto,
   CreateBeneficiaryReportDto,
   UpdateBeneficiaryReportDto,
+  CreateExpenseShareDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -123,6 +124,16 @@ export class TransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.transfers.updateBeneficiaryReport(id, input, request.authentication.userId);
+  }
+  @Post("expense-shares")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  createExpenseShare(@Body() input: CreateExpenseShareDto, @Req() request: AuthenticatedRequest) {
+    return this.transfers.createExpenseShare(input, request.authentication.userId);
+  }
+  @Get("expense-shares/me")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  listExpenseShares(@Req() request: AuthenticatedRequest) {
+    return this.transfers.listExpenseShares(request.authentication.userId);
   }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
