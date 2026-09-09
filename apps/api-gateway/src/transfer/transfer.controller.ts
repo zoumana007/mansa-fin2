@@ -135,6 +135,16 @@ export class TransferController {
   listExpenseShares(@Req() request: AuthenticatedRequest) {
     return this.transfers.listExpenseShares(request.authentication.userId);
   }
+  @Post("expense-shares/:publicReference/cancel")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  cancelExpenseShare(@Param("publicReference") ref: string, @Req() request: AuthenticatedRequest) {
+    return this.transfers.transitionExpenseShare(ref, request.authentication.userId, "CANCELLED");
+  }
+  @Post("expense-shares/:publicReference/close")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  closeExpenseShare(@Param("publicReference") ref: string, @Req() request: AuthenticatedRequest) {
+    return this.transfers.transitionExpenseShare(ref, request.authentication.userId, "CLOSED");
+  }
   @Post("payment-requests")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiCreatedResponse()

@@ -798,6 +798,22 @@ export class TransferService {
       take: 100,
     });
   }
+  async transitionExpenseShare(
+    publicReference: string,
+    userId: string,
+    status: "CLOSED" | "CANCELLED",
+  ) {
+    const share = await this.prisma.expenseShare.findFirst({
+      where: { publicReference, creatorUserId: userId },
+    });
+    if (share === null) throw new NotFoundException("Expense share not found");
+    if (share.status !== "OPEN") throw new ConflictException("Expense share is already final");
+    return this.prisma.expenseShare.update({
+      where: { id: share.id },
+      data: { status },
+      include: { participants: true },
+    });
+  }
 
   async acceptClientPaymentRequest(
     publicReference: string,
