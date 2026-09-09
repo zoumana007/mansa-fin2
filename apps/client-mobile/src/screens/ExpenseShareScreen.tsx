@@ -4,6 +4,7 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
   listExpenseShares,
+  remindExpenseShareParticipant,
   transitionExpenseShare,
   type ExpenseShare,
 } from "../api/transfers";
@@ -98,6 +99,27 @@ export function ExpenseShareScreen({ session, connectionState }: ClientRuntime) 
             {formatMinorAmount(item.totalAmount, item.currencyCode)} · {item.status} ·{" "}
             {item.publicReference}
           </Text>
+          {item.participants.map((participant) => (
+            <Text key={participant.id} style={styles.body}>
+              {participant.participantRef} · {formatMinorAmount(participant.amount, item.currencyCode)} · {participant.status}
+            </Text>
+          ))}
+          {item.status === "OPEN"
+            ? item.participants
+                .filter((participant) => participant.status === "PENDING" && participant.userId !== null)
+                .map((participant) => (
+                  <ActionButton
+                    key={`remind-${participant.id}`}
+                    accessibilityHint="Envoie une relance bornée au participant"
+                    onPress={() =>
+                      void remindExpenseShareParticipant(session, item.publicReference, participant.id).then(load)
+                    }
+                    variant="secondary"
+                  >
+                    Relancer {participant.participantRef}
+                  </ActionButton>
+                ))
+            : null}
           {item.status === "OPEN" ? (
             <>
               <ActionButton

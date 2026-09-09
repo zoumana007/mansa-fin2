@@ -148,7 +148,15 @@ export interface ExpenseShare {
   currencyCode: string;
   description: string | null;
   status: string;
-  participants: { participantRef: string; amount: string; status: string }[];
+  participants: {
+    id: string;
+    participantRef: string;
+    amount: string;
+    status: string;
+    userId: string | null;
+    reminderCount: number;
+    lastRemindedAt: string | null;
+  }[];
 }
 export function listExpenseShares(
   session: ClientSession,
@@ -178,6 +186,19 @@ export function transitionExpenseShare(
   return request(
     session,
     `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/${action}`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
+}
+export function remindExpenseShareParticipant(
+  session: ClientSession,
+  ref: string,
+  participantId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ExpenseShare["participants"][number]> {
+  return request(
+    session,
+    `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/remind/${encodeURIComponent(participantId)}`,
     fetcher,
     { method: "POST", body: {} },
   );
