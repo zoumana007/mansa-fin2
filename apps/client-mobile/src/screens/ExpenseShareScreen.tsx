@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { createExpenseShare, listExpenseShares, type ExpenseShare } from "../api/transfers";
+import {
+  createExpenseShare,
+  listExpenseShares,
+  transitionExpenseShare,
+  type ExpenseShare,
+} from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -88,10 +93,33 @@ export function ExpenseShareScreen({ session, connectionState }: ClientRuntime) 
         Créer le partage
       </ActionButton>
       {items.map((item) => (
-        <Text key={item.publicReference} style={styles.body}>
-          {formatMinorAmount(item.totalAmount, item.currencyCode)} · {item.status} ·{" "}
-          {item.publicReference}
-        </Text>
+        <ScrollView key={item.publicReference}>
+          <Text style={styles.body}>
+            {formatMinorAmount(item.totalAmount, item.currencyCode)} · {item.status} ·{" "}
+            {item.publicReference}
+          </Text>
+          {item.status === "OPEN" ? (
+            <>
+              <ActionButton
+                accessibilityHint="Clôture le partage"
+                onPress={() =>
+                  void transitionExpenseShare(session, item.publicReference, "close").then(load)
+                }
+              >
+                Clôturer
+              </ActionButton>
+              <ActionButton
+                accessibilityHint="Annule le partage"
+                onPress={() =>
+                  void transitionExpenseShare(session, item.publicReference, "cancel").then(load)
+                }
+                variant="secondary"
+              >
+                Annuler
+              </ActionButton>
+            </>
+          ) : null}
+        </ScrollView>
       ))}
     </ScrollView>
   );

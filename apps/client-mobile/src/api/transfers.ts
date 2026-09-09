@@ -169,6 +169,19 @@ export function createExpenseShare(
 ): Promise<ExpenseShare> {
   return request(session, "/v1/transfers/expense-shares", fetcher, { method: "POST", body: input });
 }
+export function transitionExpenseShare(
+  session: ClientSession,
+  ref: string,
+  action: "cancel" | "close",
+  fetcher: Fetcher = fetch,
+): Promise<ExpenseShare> {
+  return request(
+    session,
+    `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/${action}`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
+}
 
 export function quoteMansaTransfer(
   session: ClientSession,
