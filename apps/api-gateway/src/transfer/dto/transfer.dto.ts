@@ -143,3 +143,7 @@ export class CreateExpenseShareDto {
   @Type(() => ExpenseShareParticipantDto)
   participants!: ExpenseShareParticipantDto[];
 }
+export class BindMansaTransferPricingLedgerDto {
+  @ApiProperty() @IsUUID() operatingContextId!: string;
+  @ApiProperty() @IsUUID() feeRevenueLedgerAccountId!: string;
+}

@@ -9,6 +9,7 @@ import {
   CreateBeneficiaryReportDto,
   UpdateBeneficiaryReportDto,
   CreateExpenseShareDto,
+  BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -21,6 +22,14 @@ import { TransferService } from "./transfer.service.js";
 @Controller("v1/transfers")
 export class TransferController {
   constructor(private readonly transfers: TransferService) {}
+  @Post("pricing/internal-transfer/ledger-binding")
+  @RequirePermissions(TRANSFER_PERMISSIONS.pricingManage)
+  bindInternalTransferPricingLedger(
+    @Body() input: BindMansaTransferPricingLedgerDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.bindInternalTransferPricingLedger(input, request.authentication.userId);
+  }
   @Post("mansa/quote")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiOkResponse()

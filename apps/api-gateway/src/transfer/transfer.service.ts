@@ -18,6 +18,7 @@ import type {
   CreateBeneficiaryReportDto,
   UpdateBeneficiaryReportDto,
   CreateExpenseShareDto,
+  BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
@@ -97,6 +98,49 @@ export class TransferService {
     private readonly payments: PaymentService,
     private readonly notifications?: NotificationService,
   ) {}
+
+  async bindInternalTransferPricingLedger(
+    input: BindMansaTransferPricingLedgerDto,
+    userId: string,
+  ) {
+    const context = await this.prisma.payOperatingContext.findUnique({
+      where: { id: input.operatingContextId },
+      select: {
+        id: true,
+        countryCode: true,
+        currencyCode: true,
+        environment: true,
+        allowedPaymentMethods: true,
+      },
+    });
+    if (context === null) throw new NotFoundException("Internal transfer pricing context not found");
+    if (!context.allowedPaymentMethods.includes("MANSA_INTERNAL_TRANSFER"))
+      throw new NotFoundException("Internal transfer pricing context not found");
+    const account = await this.prisma.ledgerAccount.findUnique({
+      where: { id: input.feeRevenueLedgerAccountId },
+      select: { id: true, ownerType: true, type: true, status: true, countryCode: true, currencyCode: true, environment: true },
+    });
+    if (account === null)
+      throw new BadRequestException("Fee revenue ledger account does not match the pricing context");
+    if (
+      account.ownerType !== "MANSA" ||
+      (account.type !== "FEE" && account.type !== "REVENUE") ||
+      account.status !== "ACTIVE" ||
+      account.countryCode !== context.countryCode ||
+      account.currencyCode !== context.currencyCode ||
+      account.environment !== context.environment
+    )
+      throw new BadRequestException("Fee revenue ledger account does not match the pricing context");
+    return this.prisma.mansaTransferPricingLedgerBinding.upsert({
+      where: { operatingContextId: context.id },
+      create: {
+        operatingContextId: context.id,
+        feeRevenueLedgerAccountId: account.id,
+        createdByUserId: userId,
+      },
+      update: { feeRevenueLedgerAccountId: account.id, createdByUserId: userId },
+    });
+  }
 
   async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
