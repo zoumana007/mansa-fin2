@@ -19,7 +19,16 @@ import { hasSufficientBalance } from "./payment-policy.js";
 import { buildQrPaymentNotification } from "./payment-qr-notification.js";
 import { isPaymentReceiptVerificationCode, serializePaymentReceipt } from "./payment-receipt.js";
 
-function hashRequest(input: CreateInternalPaymentDto): string {
+export type CreateInternalPaymentWithFee = CreateInternalPaymentDto & {
+  feeAmount?: string;
+  feeRevenueLedgerAccountId?: string;
+  taxAmount?: string;
+  taxLedgerAccountId?: string;
+  commissionAmount?: string;
+  commissionLedgerAccountId?: string;
+};
+
+function hashRequest(input: CreateInternalPaymentWithFee): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
@@ -30,6 +39,12 @@ function hashRequest(input: CreateInternalPaymentDto): string {
         input.countryCode,
         input.environment,
         input.description,
+        input.feeAmount,
+        input.feeRevenueLedgerAccountId,
+        input.taxAmount,
+        input.taxLedgerAccountId,
+        input.commissionAmount,
+        input.commissionLedgerAccountId,
       ]),
     )
     .digest("hex");
@@ -81,7 +96,7 @@ export class PaymentService {
 
   async createInternalWithClient(
     database: Prisma.TransactionClient,
-    input: CreateInternalPaymentDto,
+    input: CreateInternalPaymentWithFee,
     userId: string,
     hash = hashRequest(input),
   ) {
@@ -122,7 +137,20 @@ export class PaymentService {
     });
     const total = (direction: "CREDIT" | "DEBIT") =>
       balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-    if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), BigInt(input.amount)))
+    const feeAmount = BigInt(input.feeAmount ?? "0");
+    const taxAmount = BigInt(input.taxAmount ?? "0");
+    const commissionAmount = BigInt(input.commissionAmount ?? "0");
+    if (
+      feeAmount < commissionAmount ||
+      (feeAmount === 0n && (input.feeRevenueLedgerAccountId !== undefined || commissionAmount !== 0n)) ||
+      (taxAmount === 0n && input.taxLedgerAccountId !== undefined) ||
+      (feeAmount > 0n && input.feeRevenueLedgerAccountId === undefined) ||
+      (taxAmount > 0n && input.taxLedgerAccountId === undefined) ||
+      (commissionAmount > 0n && input.commissionLedgerAccountId === undefined)
+    )
+      throw new BadRequestException("Invalid internal payment pricing configuration");
+    const totalDebit = BigInt(input.amount) + feeAmount + taxAmount;
+    if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit))
       throw new BadRequestException("Insufficient available balance");
     const payment = await database.payment.create({
       data: {
@@ -131,6 +159,7 @@ export class PaymentService {
         payerWalletId: payer.id,
         payeeWalletId: payee.id,
         amount: BigInt(input.amount),
+        feeAmount: feeAmount + taxAmount,
         currencyCode: input.currencyCode,
         countryCode: input.countryCode,
         environment: input.environment,
@@ -159,9 +188,33 @@ export class PaymentService {
           {
             accountId: payer.ledgerAccountId,
             direction: "DEBIT",
-            amount: input.amount,
+            amount: totalDebit.toString(),
             label: input.description,
           },
+          ...(feeAmount > commissionAmount
+            ? [{
+                accountId: input.feeRevenueLedgerAccountId!,
+                direction: "CREDIT" as const,
+                amount: (feeAmount - commissionAmount).toString(),
+                label: `Frais ${input.description}`,
+              }]
+            : []),
+          ...(commissionAmount > 0n
+            ? [{
+                accountId: input.commissionLedgerAccountId!,
+                direction: "CREDIT" as const,
+                amount: commissionAmount.toString(),
+                label: `Commission ${input.description}`,
+              }]
+            : []),
+          ...(taxAmount > 0n
+            ? [{
+                accountId: input.taxLedgerAccountId!,
+                direction: "CREDIT" as const,
+                amount: taxAmount.toString(),
+                label: `Taxe ${input.description}`,
+              }]
+            : []),
           {
             accountId: payee.ledgerAccountId,
             direction: "CREDIT",

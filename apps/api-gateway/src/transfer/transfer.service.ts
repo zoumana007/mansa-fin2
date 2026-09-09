@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { PaymentService } from "../payment/payment.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
@@ -174,6 +175,80 @@ export class TransferService {
     });
   }
 
+  private async resolveInternalTransferPricing(
+    database: PrismaService | Prisma.TransactionClient,
+    input: Pick<CreateMansaTransferDto, "amount" | "currencyCode" | "countryCode" | "environment">,
+  ) {
+    const now = new Date();
+    const contexts = await database.payOperatingContext.findMany({
+      where: {
+        countryCode: input.countryCode,
+        currencyCode: input.currencyCode,
+        environment: input.environment,
+        status: "ACTIVE",
+        allowedPaymentMethods: { has: "MANSA_INTERNAL_TRANSFER" },
+      },
+      include: {
+        methodCapabilities: { where: { method: "MANSA_INTERNAL_TRANSFER" } },
+        pricingRules: {
+          where: {
+            method: "MANSA_INTERNAL_TRANSFER",
+            status: "ACTIVE",
+            effectiveFrom: { lte: now },
+            OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }],
+          },
+        },
+        transferPricingLedgerBinding: true,
+      },
+      take: 2,
+    });
+    if (contexts.length !== 1 || contexts[0] === undefined)
+      throw new ConflictException("Internal transfer pricing is not transactionally available");
+    const context = contexts[0];
+    const capability = context.methodCapabilities[0];
+    const rule = context.pricingRules[0];
+    const binding = context.transferPricingLedgerBinding;
+    if (
+      context.methodCapabilities.length !== 1 ||
+      capability === undefined ||
+      !capability.enabled ||
+      !capability.countryReady ||
+      !capability.legalReady ||
+      !capability.complianceReady ||
+      !capability.riskReady ||
+      !capability.pricingReady ||
+      !capability.providerReady ||
+      context.pricingRules.length !== 1 ||
+      rule === undefined ||
+      binding === null
+    )
+      throw new ConflictException("Internal transfer pricing is not transactionally available");
+    const amount = BigInt(input.amount);
+    let feeAmount = rule.fixedFeeAmount + (amount * BigInt(rule.variableFeeBps)) / 10_000n;
+    if (rule.minimumFeeAmount !== null && feeAmount < rule.minimumFeeAmount)
+      feeAmount = rule.minimumFeeAmount;
+    if (rule.maximumFeeAmount !== null && feeAmount > rule.maximumFeeAmount)
+      feeAmount = rule.maximumFeeAmount;
+    const taxAmount = (feeAmount * BigInt(rule.taxBps)) / 10_000n;
+    const commissionAmount =
+      (feeAmount *
+        BigInt(rule.mansaCommissionBps + rule.merchantCommissionBps + rule.partnerCommissionBps)) /
+      10_000n;
+    if (commissionAmount > feeAmount || (taxAmount > 0n && binding.taxLedgerAccountId === null) || (commissionAmount > 0n && binding.commissionLedgerAccountId === null))
+      throw new ConflictException("Internal transfer pricing ledger configuration is incomplete");
+    return {
+      feeAmount,
+      taxAmount,
+      commissionAmount,
+      totalFeeAmount: feeAmount + taxAmount,
+      feeRevenueLedgerAccountId: binding.feeRevenueLedgerAccountId,
+      taxLedgerAccountId: binding.taxLedgerAccountId,
+      commissionLedgerAccountId: binding.commissionLedgerAccountId,
+      ruleId: rule.id,
+      ruleVersion: rule.version,
+    };
+  }
+
   async quoteMansa(input: QuoteMansaTransferDto, userId: string) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
     const [senderKyc, senderWallet] = await Promise.all([
@@ -235,7 +310,8 @@ export class TransferService {
       balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
     const availableBalance = total("CREDIT") - total("DEBIT");
     const amount = BigInt(input.amount);
-    const feeAmount = 0n;
+    const pricing = await this.resolveInternalTransferPricing(this.prisma, input);
+    const feeAmount = pricing.totalFeeAmount;
     const totalDebit = amount + feeAmount;
     return {
       senderWallet: {
@@ -253,6 +329,9 @@ export class TransferService {
       },
       amount: amount.toString(),
       feeAmount: feeAmount.toString(),
+      taxAmount: pricing.taxAmount.toString(),
+      pricingRuleId: pricing.ruleId,
+      pricingRuleVersion: pricing.ruleVersion,
       totalDebit: totalDebit.toString(),
       currencyCode: senderWallet.currencyCode,
       countryCode: senderWallet.countryCode,
@@ -316,6 +395,7 @@ export class TransferService {
           const [recipientWallet] = recipient.user.wallets;
           if (recipient.user.wallets.length !== 1 || recipientWallet === undefined)
             throw new BadRequestException("A unique compatible recipient wallet is required");
+          const pricing = await this.resolveInternalTransferPricing(database, input);
 
           const payment = await this.payments.createInternalWithClient(
             database,
@@ -328,6 +408,12 @@ export class TransferService {
               environment: input.environment,
               idempotencyKey: `transfer:${input.idempotencyKey}`,
               description: input.message ?? `Transfert vers ${recipient.mansaIdentifier}`,
+              feeAmount: pricing.feeAmount.toString(),
+              feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId,
+              taxAmount: pricing.taxAmount.toString(),
+              taxLedgerAccountId: pricing.taxLedgerAccountId ?? undefined,
+              commissionAmount: pricing.commissionAmount.toString(),
+              commissionLedgerAccountId: pricing.commissionLedgerAccountId ?? undefined,
             },
             userId,
           );
@@ -355,7 +441,12 @@ export class TransferService {
               transferId: created.id,
               actorUserId: userId,
               action: "transfer.mansa.complete",
-              details: { paymentId: payment.id, recipientUserId: recipient.userId },
+              details: {
+                paymentId: payment.id,
+                recipientUserId: recipient.userId,
+                pricingRuleId: pricing.ruleId,
+                pricingRuleVersion: pricing.ruleVersion,
+              },
             },
           });
           return created;
