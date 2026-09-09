@@ -852,11 +852,40 @@ export class TransferService {
     });
     if (share === null) throw new NotFoundException("Expense share not found");
     if (share.status !== "OPEN") throw new ConflictException("Expense share is already final");
-    return this.prisma.expenseShare.update({
+    const updated = await this.prisma.expenseShare.update({
       where: { id: share.id },
       data: { status },
       include: { participants: true },
     });
+    if (status === "CANCELLED" && this.notifications !== undefined) {
+      for (const participant of updated.participants) {
+        if (participant.userId === null || participant.status !== "PENDING") continue;
+        try {
+          await this.notifications.create(
+            {
+              recipientUserId: participant.userId,
+              type: "client.expense_share.cancelled",
+              category: "TRANSACTION",
+              priority: "NORMAL",
+              sensitivity: "PRIVATE",
+              title: "Partage de dépense annulé",
+              body: "Le partage de dépense auquel vous participiez a été annulé.",
+              locale: "fr-FR",
+              countryCode: updated.countryCode,
+              environment: updated.environment,
+              idempotencyKey: `expense-share-cancelled:${updated.id}:${participant.id}`,
+              source: "transfer-service",
+              businessReference: updated.publicReference,
+              correlationId: participant.id,
+            },
+            userId,
+          );
+        } catch {
+          // Cancellation remains authoritative even if notification delivery fails.
+        }
+      }
+    }
+    return updated;
   }
 
   async remindExpenseShareParticipant(publicReference: string, participantId: string, userId: string) {
