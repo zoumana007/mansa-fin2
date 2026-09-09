@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
+  clearPendingMansaTransfer,
+  loadPendingMansaTransfer,
+  savePendingMansaTransfer,
+} from "../api/pending-transfer";
+import type { PendingMansaTransfer } from "../api/pending-transfer";
+import {
   createMansaTransfer,
   createTransferIdempotencyKey,
   majorAmountToMinor,
@@ -22,6 +28,7 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
   const [quote, setQuote] = useState<MansaTransferQuote | null>(null);
   const [completed, setCompleted] = useState<ClientTransfer | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState("");
+  const [pendingTransfer, setPendingTransfer] = useState<PendingMansaTransfer | null>(null);
   const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -46,6 +53,22 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
     };
   }, [connectionState, session]);
 
+  useEffect(() => {
+    if (session === null || connectionState !== "online") return;
+    let active = true;
+    void loadPendingMansaTransfer()
+      .then((pending) => {
+        if (active && pending?.senderWalletId === session.payerWalletId)
+          setPendingTransfer(pending);
+      })
+      .catch(() => {
+        // L’absence du stockage sécurisé ne doit jamais déclencher un nouveau débit.
+      });
+    return () => {
+      active = false;
+    };
+  }, [connectionState, session]);
+
   if (session === null)
     return <ContentState message="Connectez-vous pour effectuer un transfert." state="empty" />;
   if (connectionState !== "online")
@@ -60,6 +83,8 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
     setQuote(null);
     setCompleted(null);
     setIdempotencyKey("");
+    setPendingTransfer(null);
+    void clearPendingMansaTransfer();
     setError(null);
   };
 
@@ -99,21 +124,47 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
     if (quote === null || !quote.canProceed || idempotencyKey.length === 0) return;
     setLoading(true);
     setError(null);
+    const pending: PendingMansaTransfer = {
+      senderWalletId: quote.senderWallet.id,
+      recipientHandle: quote.recipient.mansaIdentifier,
+      amount: quote.amount,
+      currencyCode: quote.currencyCode,
+      countryCode: quote.countryCode,
+      environment: quote.environment,
+      idempotencyKey,
+      ...(message.trim().length === 0 ? {} : { message: message.trim() }),
+    };
+    let stored = false;
     try {
-      setCompleted(
-        await createMansaTransfer(session, {
-          senderWalletId: quote.senderWallet.id,
-          recipientHandle: quote.recipient.mansaIdentifier,
-          amount: quote.amount,
-          currencyCode: quote.currencyCode,
-          countryCode: quote.countryCode,
-          environment: quote.environment,
-          idempotencyKey,
-          ...(message.trim().length === 0 ? {} : { message: message.trim() }),
-        }),
-      );
+      await savePendingMansaTransfer(pending);
+      stored = true;
+      const transfer = await createMansaTransfer(session, pending);
+      setPendingTransfer(null);
+      setCompleted(transfer);
+      void clearPendingMansaTransfer().catch(() => undefined);
     } catch (caught) {
+      if (stored) setPendingTransfer(pending);
       setError(caught instanceof Error ? caught.message : "Transfert impossible à confirmer.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const verifyPending = async () => {
+    if (pendingTransfer === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const transfer = await createMansaTransfer(session, pendingTransfer);
+      setPendingTransfer(null);
+      setCompleted(transfer);
+      void clearPendingMansaTransfer().catch(() => undefined);
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "La vérification du transfert reste indisponible.",
+      );
     } finally {
       setLoading(false);
     }
@@ -140,6 +191,30 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
         </View>
         <ActionButton accessibilityHint="Prépare un nouveau transfert" onPress={reset}>
           Nouveau transfert
+        </ActionButton>
+      </View>
+    );
+
+  if (pendingTransfer !== null)
+    return (
+      <View style={styles.container}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Vérification du transfert en cours
+        </Text>
+        <Text style={styles.body}>
+          Mansa vérifie le résultat avec la même référence sécurisée. Ne créez pas un nouveau
+          transfert pendant cette vérification.
+        </Text>
+        <Text style={styles.body}>
+          Montant : {formatMinorAmount(pendingTransfer.amount, pendingTransfer.currencyCode)}
+        </Text>
+        {error === null ? null : <ContentState message={error} state="error" />}
+        <ActionButton
+          accessibilityHint="Interroge Mansa avec la même référence pour vérifier le transfert"
+          disabled={loading}
+          onPress={() => void verifyPending()}
+        >
+          Vérifier le transfert
         </ActionButton>
       </View>
     );
