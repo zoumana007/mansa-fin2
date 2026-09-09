@@ -105,6 +105,7 @@ export class AcceptClientPaymentRequestDto {
   @Matches(/^[1-9]\d*$/)
   amount?: string;
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
+  @ApiProperty() @IsUUID() pricingRuleId!: string;
 }
 
 export class QuoteClientPaymentRequestDto {

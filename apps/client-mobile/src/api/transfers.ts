@@ -56,6 +56,7 @@ export interface ClientPaymentRequestQuote {
   taxAmount: string;
   totalDebit: string;
   currencyCode: string;
+  pricingRuleId: string;
 }
 export interface ClientBeneficiary {
   id: string;
@@ -312,7 +313,7 @@ export function reportClientBeneficiary(
 export function acceptClientPaymentRequest(
   session: ClientSession,
   publicReference: string,
-  input: { payerWalletId: string; idempotencyKey: string; amount?: string },
+  input: { payerWalletId: string; idempotencyKey: string; pricingRuleId: string; amount?: string },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
   return request<ClientPaymentRequest>(

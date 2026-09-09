@@ -1207,6 +1207,14 @@ export class TransferService {
           input.amount !== item.amount.toString()
         )
           throw new BadRequestException("The requested amount cannot be changed");
+        const pricing = await this.resolveInternalTransferPricing(database, {
+          amount,
+          currencyCode: item.currencyCode,
+          countryCode: item.countryCode,
+          environment: item.environment,
+        });
+        if (pricing.ruleId !== input.pricingRuleId)
+          throw new ConflictException("Payment request pricing changed; review the updated quote");
         const wallets = item.requester.wallets.filter(
           (wallet) =>
             wallet.currencyCode === item.currencyCode &&
@@ -1227,6 +1235,12 @@ export class TransferService {
             environment: item.environment,
             idempotencyKey: `client-payment-request:${item.id}:${input.idempotencyKey}`,
             description: item.reason ?? `Demande d’argent ${item.publicReference}`,
+            feeAmount: pricing.feeAmount.toString(),
+            feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId,
+            taxAmount: pricing.taxAmount.toString(),
+            taxLedgerAccountId: pricing.taxLedgerAccountId ?? undefined,
+            commissionAmount: pricing.commissionAmount.toString(),
+            commissionLedgerAccountId: pricing.commissionLedgerAccountId ?? undefined,
           },
           userId,
         );
@@ -1239,7 +1253,11 @@ export class TransferService {
             clientPaymentRequestId: item.id,
             actorUserId: userId,
             action: "client.payment_request.accept",
-            details: { paymentId: payment.id },
+            details: {
+              paymentId: payment.id,
+              pricingRuleId: pricing.ruleId,
+              pricingRuleVersion: pricing.ruleVersion,
+            },
           },
         });
         await database.expenseShareParticipant.updateMany({

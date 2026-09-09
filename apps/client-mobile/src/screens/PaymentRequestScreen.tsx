@@ -146,6 +146,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
       await acceptClientPaymentRequest(session, item.publicReference, {
         payerWalletId: session.payerWalletId,
         idempotencyKey: createClientPaymentRequestIdempotencyKey(),
+        pricingRuleId: paymentQuotes[item.id]?.pricingRuleId ?? "",
         ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
       });
       setPaymentQuotes((current) => {
