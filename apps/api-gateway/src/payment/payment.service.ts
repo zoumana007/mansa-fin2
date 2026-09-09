@@ -39,12 +39,16 @@ function hashRequest(input: CreateInternalPaymentWithFee): string {
         input.countryCode,
         input.environment,
         input.description,
-        input.feeAmount,
-        input.feeRevenueLedgerAccountId,
-        input.taxAmount,
-        input.taxLedgerAccountId,
-        input.commissionAmount,
-        input.commissionLedgerAccountId,
+        ...(input.feeAmount === undefined
+          ? []
+          : [
+              input.feeAmount,
+              input.feeRevenueLedgerAccountId,
+              input.taxAmount,
+              input.taxLedgerAccountId,
+              input.commissionAmount,
+              input.commissionLedgerAccountId,
+            ]),
       ]),
     )
     .digest("hex");
