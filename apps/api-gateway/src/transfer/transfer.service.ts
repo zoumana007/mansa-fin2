@@ -116,11 +116,19 @@ export class TransferService {
     if (context === null) throw new NotFoundException("Internal transfer pricing context not found");
     if (!context.allowedPaymentMethods.includes("MANSA_INTERNAL_TRANSFER"))
       throw new NotFoundException("Internal transfer pricing context not found");
-    const account = await this.prisma.ledgerAccount.findUnique({
-      where: { id: input.feeRevenueLedgerAccountId },
+    const accountIds = [
+      input.feeRevenueLedgerAccountId,
+      input.taxLedgerAccountId,
+      input.commissionLedgerAccountId,
+    ].filter((id): id is string => id !== undefined);
+    if (new Set(accountIds).size !== accountIds.length)
+      throw new BadRequestException("Pricing ledger accounts must be distinct");
+    const accounts = await this.prisma.ledgerAccount.findMany({
+      where: { id: { in: accountIds } },
       select: { id: true, ownerType: true, type: true, status: true, countryCode: true, currencyCode: true, environment: true },
     });
-    if (account === null)
+    const account = accounts.find((item) => item.id === input.feeRevenueLedgerAccountId);
+    if (account === undefined)
       throw new BadRequestException("Fee revenue ledger account does not match the pricing context");
     if (
       account.ownerType !== "MANSA" ||
@@ -131,14 +139,38 @@ export class TransferService {
       account.environment !== context.environment
     )
       throw new BadRequestException("Fee revenue ledger account does not match the pricing context");
+    const validateOptionalAccount = (id: string | undefined, expectedType: "TAX" | "LIABILITY") => {
+      if (id === undefined) return;
+      const optionalAccount = accounts.find((item) => item.id === id);
+      if (optionalAccount === undefined)
+        throw new BadRequestException("Pricing ledger account does not match the pricing context");
+      if (
+        optionalAccount.ownerType !== "MANSA" ||
+        optionalAccount.type !== expectedType ||
+        optionalAccount.status !== "ACTIVE" ||
+        optionalAccount.countryCode !== context.countryCode ||
+        optionalAccount.currencyCode !== context.currencyCode ||
+        optionalAccount.environment !== context.environment
+      )
+        throw new BadRequestException("Pricing ledger account does not match the pricing context");
+    };
+    validateOptionalAccount(input.taxLedgerAccountId, "TAX");
+    validateOptionalAccount(input.commissionLedgerAccountId, "LIABILITY");
     return this.prisma.mansaTransferPricingLedgerBinding.upsert({
       where: { operatingContextId: context.id },
       create: {
         operatingContextId: context.id,
         feeRevenueLedgerAccountId: account.id,
+        taxLedgerAccountId: input.taxLedgerAccountId ?? null,
+        commissionLedgerAccountId: input.commissionLedgerAccountId ?? null,
         createdByUserId: userId,
       },
-      update: { feeRevenueLedgerAccountId: account.id, createdByUserId: userId },
+      update: {
+        feeRevenueLedgerAccountId: account.id,
+        taxLedgerAccountId: input.taxLedgerAccountId ?? null,
+        commissionLedgerAccountId: input.commissionLedgerAccountId ?? null,
+        createdByUserId: userId,
+      },
     });
   }
 

@@ -146,4 +146,6 @@ export class CreateExpenseShareDto {
 export class BindMansaTransferPricingLedgerDto {
   @ApiProperty() @IsUUID() operatingContextId!: string;
   @ApiProperty() @IsUUID() feeRevenueLedgerAccountId!: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() taxLedgerAccountId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsUUID() commissionLedgerAccountId?: string;
 }
