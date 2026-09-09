@@ -969,28 +969,30 @@ model LedgerJournal {
 }
 
 model LedgerAccount {
-  id                         String                              @id @default(uuid()) @db.Uuid
-  publicReference            String                              @unique @map("public_reference") @db.VarChar(50)
-  ownerType                  LedgerAccountOwnerType              @map("owner_type")
-  ownerId                    String?                             @map("owner_id") @db.VarChar(100)
-  type                       LedgerAccountType
-  subtype                    String?                             @db.VarChar(100)
-  currencyCode               String                              @map("currency_code") @db.Char(3)
-  countryCode                String                              @map("country_code") @db.Char(2)
-  environment                String                              @db.VarChar(30)
-  status                     LedgerAccountStatus                 @default(ACTIVE)
-  normalBalance              LedgerNormalBalance                 @map("normal_balance")
-  restrictions               Json?
-  metadata                   Json?
-  version                    Int                                 @default(1)
-  createdAt                  DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
-  closedAt                   DateTime?                           @map("closed_at") @db.Timestamptz(6)
-  entries                    LedgerEntry[]
-  wallet                     Wallet?
-  cashAgentFloat             CashAgentFloatAccount?
-  cashFeeRevenueRules        CashFeeRule[]                       @relation("CashFeeRevenueAccount")
-  cashCommissionExpenseRules CashFeeRule[]                       @relation("CashCommissionExpenseAccount")
-  transferPricingFeeBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingFeeRevenueAccount")
+  id                                String                              @id @default(uuid()) @db.Uuid
+  publicReference                   String                              @unique @map("public_reference") @db.VarChar(50)
+  ownerType                         LedgerAccountOwnerType              @map("owner_type")
+  ownerId                           String?                             @map("owner_id") @db.VarChar(100)
+  type                              LedgerAccountType
+  subtype                           String?                             @db.VarChar(100)
+  currencyCode                      String                              @map("currency_code") @db.Char(3)
+  countryCode                       String                              @map("country_code") @db.Char(2)
+  environment                       String                              @db.VarChar(30)
+  status                            LedgerAccountStatus                 @default(ACTIVE)
+  normalBalance                     LedgerNormalBalance                 @map("normal_balance")
+  restrictions                      Json?
+  metadata                          Json?
+  version                           Int                                 @default(1)
+  createdAt                         DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt                          DateTime?                           @map("closed_at") @db.Timestamptz(6)
+  entries                           LedgerEntry[]
+  wallet                            Wallet?
+  cashAgentFloat                    CashAgentFloatAccount?
+  cashFeeRevenueRules               CashFeeRule[]                       @relation("CashFeeRevenueAccount")
+  cashCommissionExpenseRules        CashFeeRule[]                       @relation("CashCommissionExpenseAccount")
+  transferPricingFeeBindings        MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingFeeRevenueAccount")
+  transferPricingTaxBindings        MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingTaxAccount")
+  transferPricingCommissionBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingCommissionAccount")
 
   @@index([ownerType, ownerId, status])
   @@index([currencyCode, countryCode, environment, status])
@@ -2591,11 +2593,15 @@ model MansaTransferPricingLedgerBinding {
   id                        String              @id @default(uuid()) @db.Uuid
   operatingContextId        String              @unique @map("operating_context_id") @db.Uuid
   feeRevenueLedgerAccountId String              @map("fee_revenue_ledger_account_id") @db.Uuid
+  taxLedgerAccountId        String?             @map("tax_ledger_account_id") @db.Uuid
+  commissionLedgerAccountId String?             @map("commission_ledger_account_id") @db.Uuid
   createdByUserId           String              @map("created_by_user_id") @db.Uuid
   createdAt                 DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   operatingContext          PayOperatingContext @relation(fields: [operatingContextId], references: [id], onDelete: Restrict)
   feeRevenueLedgerAccount   LedgerAccount       @relation("MansaTransferPricingFeeRevenueAccount", fields: [feeRevenueLedgerAccountId], references: [id], onDelete: Restrict)
+  taxLedgerAccount          LedgerAccount?      @relation("MansaTransferPricingTaxAccount", fields: [taxLedgerAccountId], references: [id], onDelete: Restrict)
+  commissionLedgerAccount   LedgerAccount?      @relation("MansaTransferPricingCommissionAccount", fields: [commissionLedgerAccountId], references: [id], onDelete: Restrict)
   createdBy                 User                @relation("MansaTransferPricingLedgerBindingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
 
   @@map("mansa_transfer_pricing_ledger_bindings")
