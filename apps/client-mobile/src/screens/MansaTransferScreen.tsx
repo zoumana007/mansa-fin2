@@ -170,6 +170,11 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
           <Text style={styles.body}>
             Frais : {formatMinorAmount(quote.feeAmount, quote.currencyCode)}
           </Text>
+          {quote.taxAmount && quote.taxAmount !== "0" ? (
+            <Text style={styles.body}>
+              Dont taxes : {formatMinorAmount(quote.taxAmount, quote.currencyCode)}
+            </Text>
+          ) : null}
           <Text style={styles.body}>
             Total débité : {formatMinorAmount(quote.totalDebit, quote.currencyCode)}
           </Text>

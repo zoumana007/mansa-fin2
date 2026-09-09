@@ -26,6 +26,7 @@ export interface MansaTransferQuote {
   };
   amount: string;
   feeAmount: string;
+  taxAmount?: string;
   totalDebit: string;
   currencyCode: string;
   countryCode: string;
