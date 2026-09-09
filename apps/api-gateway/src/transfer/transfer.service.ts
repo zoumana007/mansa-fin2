@@ -1017,6 +1017,21 @@ export class TransferService {
           where: { paymentRequestPublicReference: item.publicReference, userId },
           data: { status: "PAID" },
         });
+        const linkedParticipant = await database.expenseShareParticipant.findFirst({
+          where: { paymentRequestPublicReference: item.publicReference, userId },
+          select: { expenseShareId: true },
+        });
+        if (linkedParticipant !== null) {
+          const remaining = await database.expenseShareParticipant.count({
+            where: { expenseShareId: linkedParticipant.expenseShareId, status: { not: "PAID" } },
+          });
+          if (remaining === 0) {
+            await database.expenseShare.updateMany({
+              where: { id: linkedParticipant.expenseShareId, status: "OPEN" },
+              data: { status: "CLOSED" },
+            });
+          }
+        }
         return this.serializeClientPaymentRequest(accepted);
       },
       { isolationLevel: "Serializable" },
