@@ -27,11 +27,16 @@ export interface MansaTransferQuote {
   amount: string;
   feeAmount: string;
   taxAmount?: string;
+  pricingRuleId: string;
+  pricingRuleVersion: number;
   totalDebit: string;
   currencyCode: string;
   countryCode: string;
   environment: string;
   estimatedCompletion: string;
+  limitDecision: "ALLOW" | "REJECT" | "UNDER_REVIEW";
+  limitRuleId: string | null;
+  limitRuleVersion: number | null;
   canProceed: boolean;
 }
 
@@ -329,10 +334,15 @@ export function quoteClientPaymentRequest(
   input: { amount?: string },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequestQuote> {
-  return request(session, `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/quote`, fetcher, {
-    method: "POST",
-    body: input,
-  });
+  return request(
+    session,
+    `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/quote`,
+    fetcher,
+    {
+      method: "POST",
+      body: input,
+    },
+  );
 }
 
 export function declineClientPaymentRequest(

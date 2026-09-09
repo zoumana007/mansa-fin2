@@ -176,7 +176,12 @@ void test("payment request decisions use authenticated, reference-scoped routes"
   await acceptClientPaymentRequest(
     session,
     "cpr_reference",
-    { payerWalletId: "wallet-id", idempotencyKey: "accept-key", amount: "5000" },
+    {
+      payerWalletId: "wallet-id",
+      idempotencyKey: "accept-key",
+      pricingRuleId: "pricing-rule-id",
+      amount: "5000",
+    },
     fetcher,
   );
   await declineClientPaymentRequest(session, "cpr_reference", fetcher);
@@ -185,7 +190,12 @@ void test("payment request decisions use authenticated, reference-scoped routes"
   assert.deepEqual(calls, [
     {
       url: "https://api.mansa.test/v1/transfers/payment-requests/cpr_reference/accept",
-      body: { payerWalletId: "wallet-id", idempotencyKey: "accept-key", amount: "5000" },
+      body: {
+        payerWalletId: "wallet-id",
+        idempotencyKey: "accept-key",
+        pricingRuleId: "pricing-rule-id",
+        amount: "5000",
+      },
     },
     {
       url: "https://api.mansa.test/v1/transfers/payment-requests/cpr_reference/decline",

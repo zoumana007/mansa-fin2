@@ -139,7 +139,8 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
   const confirmAcceptance = async (item: ClientPaymentRequest) => {
     if (wallet === null) return;
     const enteredAmount = paymentAmounts[item.id] ?? "";
-    const amountMinor = item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
+    const amountMinor =
+      item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
     setLoading(true);
     setError(null);
     try {
@@ -149,11 +150,9 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
         pricingRuleId: paymentQuotes[item.id]?.pricingRuleId ?? "",
         ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
       });
-      setPaymentQuotes((current) => {
-        const next = { ...current };
-        delete next[item.id];
-        return next;
-      });
+      setPaymentQuotes((current) =>
+        Object.fromEntries(Object.entries(current).filter(([id]) => id !== item.id)),
+      );
       await reload();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Paiement de la demande impossible.");
@@ -267,95 +266,99 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
       {items.length === 0 ? (
         <ContentState message="Aucune demande reçue ou envoyée." state="empty" />
       ) : (
-        items.map((item) => (
-          <View key={item.id} style={styles.card}>
-            <Text style={styles.label}>
-              {item.audience === "RECEIVED" ? "Demande reçue" : "Demande envoyée"}
-            </Text>
-            {item.audience !== "RECEIVED" ? null : (
-              <Text style={styles.body}>
-                De : {item.requester?.firstName ?? item.requester?.mansaIdentifier ?? "Mansa"}
+        items.map((item) => {
+          const paymentQuote = paymentQuotes[item.id];
+          return (
+            <View key={item.id} style={styles.card}>
+              <Text style={styles.label}>
+                {item.audience === "RECEIVED" ? "Demande reçue" : "Demande envoyée"}
               </Text>
-            )}
-            <Text style={styles.body}>
-              {item.amount === null
-                ? "Montant libre"
-                : formatMinorAmount(item.amount, item.currencyCode)}
-            </Text>
-            <Text style={styles.body}>{item.reason ?? "Sans motif"}</Text>
-            <Text style={styles.status}>{item.status}</Text>
-            <Text selectable style={styles.reference}>
-              {item.publicReference}
-            </Text>
-            {item.audience !== "RECEIVED" || item.status !== "ACTIVE" ? null : (
-              <>
-                {item.amount !== null ? null : (
-                  <TextInput
-                    accessibilityLabel={`Montant à payer pour ${item.publicReference}`}
-                    keyboardType="decimal-pad"
-                    onChangeText={(value) => {
-                      setPaymentAmounts((current) => ({ ...current, [item.id]: value }));
-                    }}
-                    placeholder={`Montant en ${item.currencyCode}`}
-                    placeholderTextColor={colors.textMuted}
-                    style={styles.input}
-                    value={paymentAmounts[item.id] ?? ""}
-                  />
-                )}
-                <ActionButton
-                  accessibilityHint="Confirme le paiement volontaire de cette demande"
-                  disabled={loading}
-                  onPress={() => void accept(item)}
-                >
-                  Voir le devis
-                </ActionButton>
-                {paymentQuotes[item.id] ? (
-                  <View style={styles.card}>
-                    <Text style={styles.body}>
-                      Montant : {formatMinorAmount(paymentQuotes[item.id].amount, item.currencyCode)}
-                    </Text>
-                    <Text style={styles.body}>
-                      Frais : {formatMinorAmount(paymentQuotes[item.id].feeAmount, item.currencyCode)}
-                    </Text>
-                    {paymentQuotes[item.id].taxAmount !== "0" ? (
+              {item.audience !== "RECEIVED" ? null : (
+                <Text style={styles.body}>
+                  De : {item.requester?.firstName ?? item.requester?.mansaIdentifier ?? "Mansa"}
+                </Text>
+              )}
+              <Text style={styles.body}>
+                {item.amount === null
+                  ? "Montant libre"
+                  : formatMinorAmount(item.amount, item.currencyCode)}
+              </Text>
+              <Text style={styles.body}>{item.reason ?? "Sans motif"}</Text>
+              <Text style={styles.status}>{item.status}</Text>
+              <Text selectable style={styles.reference}>
+                {item.publicReference}
+              </Text>
+              {item.audience !== "RECEIVED" || item.status !== "ACTIVE" ? null : (
+                <>
+                  {item.amount !== null ? null : (
+                    <TextInput
+                      accessibilityLabel={`Montant à payer pour ${item.publicReference}`}
+                      keyboardType="decimal-pad"
+                      onChangeText={(value) => {
+                        setPaymentAmounts((current) => ({ ...current, [item.id]: value }));
+                      }}
+                      placeholder={`Montant en ${item.currencyCode}`}
+                      placeholderTextColor={colors.textMuted}
+                      style={styles.input}
+                      value={paymentAmounts[item.id] ?? ""}
+                    />
+                  )}
+                  <ActionButton
+                    accessibilityHint="Confirme le paiement volontaire de cette demande"
+                    disabled={loading}
+                    onPress={() => void accept(item)}
+                  >
+                    Voir le devis
+                  </ActionButton>
+                  {paymentQuote === undefined ? null : (
+                    <View style={styles.card}>
                       <Text style={styles.body}>
-                        Taxes : {formatMinorAmount(paymentQuotes[item.id].taxAmount, item.currencyCode)}
+                        Montant : {formatMinorAmount(paymentQuote.amount, item.currencyCode)}
                       </Text>
-                    ) : null}
-                    <Text style={styles.body}>
-                      Total débité : {formatMinorAmount(paymentQuotes[item.id].totalDebit, item.currencyCode)}
-                    </Text>
-                    <ActionButton
-                      accessibilityHint="Confirme le montant total et autorise le paiement"
-                      disabled={loading}
-                      onPress={() => void confirmAcceptance(item)}
-                    >
-                      Confirmer et payer
-                    </ActionButton>
-                  </View>
-                ) : null}
+                      <Text style={styles.body}>
+                        Frais : {formatMinorAmount(paymentQuote.feeAmount, item.currencyCode)}
+                      </Text>
+                      {paymentQuote.taxAmount !== "0" ? (
+                        <Text style={styles.body}>
+                          Taxes : {formatMinorAmount(paymentQuote.taxAmount, item.currencyCode)}
+                        </Text>
+                      ) : null}
+                      <Text style={styles.body}>
+                        Total débité :{" "}
+                        {formatMinorAmount(paymentQuote.totalDebit, item.currencyCode)}
+                      </Text>
+                      <ActionButton
+                        accessibilityHint="Confirme le montant total et autorise le paiement"
+                        disabled={loading}
+                        onPress={() => void confirmAcceptance(item)}
+                      >
+                        Confirmer et payer
+                      </ActionButton>
+                    </View>
+                  )}
+                  <ActionButton
+                    accessibilityHint="Refuse cette demande sans débiter votre wallet"
+                    disabled={loading}
+                    onPress={() => void decline(item)}
+                    variant="secondary"
+                  >
+                    Refuser
+                  </ActionButton>
+                </>
+              )}
+              {item.audience !== "SENT" || item.status !== "ACTIVE" ? null : (
                 <ActionButton
-                  accessibilityHint="Refuse cette demande sans débiter votre wallet"
+                  accessibilityHint="Annule cette demande sans modifier le solde du wallet"
                   disabled={loading}
-                  onPress={() => void decline(item)}
+                  onPress={() => void cancel(item)}
                   variant="secondary"
                 >
-                  Refuser
+                  Annuler la demande
                 </ActionButton>
-              </>
-            )}
-            {item.audience !== "SENT" || item.status !== "ACTIVE" ? null : (
-              <ActionButton
-                accessibilityHint="Annule cette demande sans modifier le solde du wallet"
-                disabled={loading}
-                onPress={() => void cancel(item)}
-                variant="secondary"
-              >
-                Annuler la demande
-              </ActionButton>
-            )}
-          </View>
-        ))
+              )}
+            </View>
+          );
+        })
       )}
     </ScrollView>
   );

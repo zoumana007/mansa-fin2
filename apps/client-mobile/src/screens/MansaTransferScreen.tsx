@@ -194,6 +194,16 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
             message="Le bénéficiaire doit être vérifié avant la confirmation du transfert."
             state="error"
           />
+        ) : quote.limitDecision === "UNDER_REVIEW" ? (
+          <ContentState
+            message="Ce transfert nécessite une revue de conformité. Aucun montant ne sera débité tant que cette revue n’est pas terminée."
+            state="empty"
+          />
+        ) : quote.limitDecision === "REJECT" ? (
+          <ContentState
+            message="Ce transfert dépasse les plafonds applicables à votre compte."
+            state="error"
+          />
         ) : !quote.canProceed ? (
           <ContentState message="Le solde disponible ne permet pas ce transfert." state="error" />
         ) : null}
