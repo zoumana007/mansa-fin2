@@ -1699,9 +1699,9 @@ export class TransferService {
     if (item === null) throw new NotFoundException("Transfer not found");
     return this.serialize(item);
   }
-  async getAdminTransfer(id: string) {
-    const transfer = await this.prisma.transfer.findUnique({
-      where: { id },
+  async getAdminTransfer(reference: string) {
+    const transfer = await this.prisma.transfer.findFirst({
+      where: { OR: [{ id: reference }, { publicReference: reference }] },
       select: {
         id: true,
         publicReference: true,

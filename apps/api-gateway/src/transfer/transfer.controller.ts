@@ -252,8 +252,8 @@ export class TransferController {
   @Get(":transferId/admin")
   @RequirePermissions(TRANSFER_PERMISSIONS.read, TRANSFER_PERMISSIONS.auditRead)
   @ApiOkResponse()
-  getAdminTransfer(@Param("transferId", new ParseUUIDPipe()) id: string) {
-    return this.transfers.getAdminTransfer(id);
+  getAdminTransfer(@Param("transferId") reference: string) {
+    return this.transfers.getAdminTransfer(reference);
   }
   @Get("audit")
   @RequirePermissions(TRANSFER_PERMISSIONS.auditRead)

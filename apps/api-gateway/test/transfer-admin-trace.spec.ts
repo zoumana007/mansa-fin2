@@ -5,7 +5,7 @@ import { TransferService } from "../src/transfer/transfer.service.js";
 void test("admin transfer trace exposes ledger evidence without request secrets", async () => {
   const prisma = {
     transfer: {
-      findUnique: () =>
+      findFirst: () =>
         Promise.resolve({
           id: "transfer-id",
           publicReference: "trf_reference",
@@ -62,11 +62,13 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
   };
   const service = new TransferService(prisma as never, {} as never);
 
-  const trace = await service.getAdminTransfer("00000000-0000-4000-8000-000000000001");
+  const trace = await service.getAdminTransfer("trf_reference");
+  if (trace.payment === null) assert.fail("Missing payment trace");
+  if (trace.payment.ledgerTransaction === null) assert.fail("Missing Ledger trace");
 
   assert.equal(trace.amount, "5000");
-  assert.equal(trace.payment?.amount, "5000");
-  assert.equal(trace.payment?.feeAmount, "100");
-  assert.equal(trace.payment?.ledgerTransaction?.entries[0]?.amount, "5100");
+  assert.equal(trace.payment.amount, "5000");
+  assert.equal(trace.payment.feeAmount, "100");
+  assert.equal(trace.payment.ledgerTransaction.entries[0]?.amount, "5100");
   assert.doesNotMatch(JSON.stringify(trace), /idempotencyKey|requestHash/);
 });

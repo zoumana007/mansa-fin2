@@ -41,7 +41,7 @@ export function TransferTraceWorkspace({ session }: { session: ControlSession })
           void submit(event);
         }}
       >
-        <label htmlFor="transfer-id">Identifiant UUID du transfert</label>
+        <label htmlFor="transfer-id">UUID ou référence publique du transfert</label>
         <input
           id="transfer-id"
           required
