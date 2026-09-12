@@ -168,6 +168,30 @@ enum TransferReceiptStatus {
   ISSUED
 }
 
+enum FinancialDocumentType {
+  TRANSFER_RECEIPT
+  PAYMENT_RECEIPT
+  ACCOUNT_STATEMENT
+  TRANSACTION_STATEMENT
+  BALANCE_CERTIFICATE
+  ACCOUNT_OWNERSHIP_CERTIFICATE
+  RIB_OR_ACCOUNT_DETAILS
+  WALLET_ACTIVITY_STATEMENT
+  CUSTOM_EXPORT
+}
+
+enum FinancialDocumentStatus {
+  DRAFT
+  GENERATING
+  ISSUED
+  AVAILABLE
+  VOIDED
+  REPLACED
+  EXPIRED
+  ARCHIVED
+  FAILED
+}
+
 enum MerchantStatus {
   PENDING_APPROVAL
   ACTIVE
@@ -806,6 +830,7 @@ model User {
   receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
   sentTransferReceipts                 TransferReceipt[]                   @relation("TransferReceiptSender")
   receivedTransferReceipts             TransferReceipt[]                   @relation("TransferReceiptRecipient")
+  financialDocuments                   FinancialDocument[]
   transferAuditEntries                 TransferAudit[]                     @relation("TransferAuditActor")
   createdTransferPricingLedgerBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingLedgerBindingCreator")
   requestedClientPayments              ClientPaymentRequest[]              @relation("ClientPaymentRequestRequester")
@@ -849,6 +874,7 @@ model User {
   validatedInventoryCounts             InventoryCountSession[]             @relation("InventoryCountValidator")
   countedInventoryLines                InventoryCountLine[]                @relation("InventoryCountLineCounter")
   consentRecords                       ConsentRecord[]
+  financialDocumentAudits              FinancialDocumentAudit[]
 
   @@index([status])
   @@map("users")
@@ -1471,6 +1497,7 @@ model Wallet {
   incomingPayments         Payment[]                     @relation("PaymentPayeeWallet")
   sentTransfers            Transfer[]
   scheduledTransfers       ScheduledTransfer[]
+  financialDocuments       FinancialDocument[]
 
   @@unique([ownerType, ownerId, type, currencyCode, environment])
   @@index([ownerUserId, status])
@@ -2897,6 +2924,65 @@ model TransferReceipt {
   @@index([recipientUserId, issuedAt])
   @@index([environment, issuedAt])
   @@map("transfer_receipts")
+}
+
+model FinancialDocument {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  publicReference    String                     @unique @map("public_reference") @db.VarChar(50)
+  userId             String?                    @map("user_id") @db.Uuid
+  walletId           String?                    @map("wallet_id") @db.Uuid
+  documentType       FinancialDocumentType      @map("document_type")
+  status             FinancialDocumentStatus    @default(DRAFT)
+  countryCode        String                     @map("country_code") @db.Char(2)
+  currencyCode       String?                    @map("currency_code") @db.Char(3)
+  periodStart        DateTime?                  @map("period_start") @db.Timestamptz(6)
+  periodEnd          DateTime?                  @map("period_end") @db.Timestamptz(6)
+  sourceSnapshotHash String?                    @map("source_snapshot_hash") @db.Char(64)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  issuedAt           DateTime?                  @map("issued_at") @db.Timestamptz(6)
+  voidedAt           DateTime?                  @map("voided_at") @db.Timestamptz(6)
+  user               User?                      @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet             Wallet?                    @relation(fields: [walletId], references: [id], onDelete: Restrict)
+  versions           FinancialDocumentVersion[]
+  auditEntries       FinancialDocumentAudit[]
+
+  @@index([userId, createdAt])
+  @@index([walletId, createdAt])
+  @@index([documentType, status, createdAt])
+  @@map("financial_documents")
+}
+
+model FinancialDocumentVersion {
+  id                  String            @id @default(uuid()) @db.Uuid
+  documentId          String            @map("document_id") @db.Uuid
+  versionNumber       Int               @map("version_number")
+  templateVersion     String            @map("template_version") @db.VarChar(100)
+  locale              String            @db.VarChar(15)
+  brandingVersion     String?           @map("branding_version") @db.VarChar(100)
+  contentHash         String            @map("content_hash") @db.Char(64)
+  artifactStorageKey  String            @map("artifact_storage_key") @db.VarChar(500)
+  artifactContentType String            @map("artifact_content_type") @db.VarChar(100)
+  artifactByteSize    BigInt            @map("artifact_byte_size") @db.BigInt
+  generatedAt         DateTime          @default(now()) @map("generated_at") @db.Timestamptz(6)
+  reason              String?           @db.VarChar(500)
+  document            FinancialDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, versionNumber])
+  @@map("financial_document_versions")
+}
+
+model FinancialDocumentAudit {
+  id          String            @id @default(uuid()) @db.Uuid
+  documentId  String            @map("document_id") @db.Uuid
+  actorUserId String?           @map("actor_user_id") @db.Uuid
+  action      String            @db.VarChar(100)
+  details     Json?
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  document    FinancialDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  actor       User?             @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([documentId, createdAt])
+  @@map("financial_document_audit")
 }
 
 model P2pLimitRule {
