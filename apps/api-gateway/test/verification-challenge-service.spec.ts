@@ -62,3 +62,45 @@ void test("an invalid code consumes an attempt and never verifies the challenge"
   assert.equal(updates.length, 1);
   assert.deepEqual(updates[0]?.data, { attempts: 5, status: "BLOCKED" });
 });
+
+void test("a verified challenge promotes exactly one auditable contact proof", async () => {
+  const audit: unknown[] = [];
+  const service = new VerificationChallengeService(
+    {
+      $transaction: (work: (tx: unknown) => Promise<unknown>) =>
+        work({
+          verificationChallenge: {
+            findFirst: () =>
+              Promise.resolve({
+                application: "MANSA_CLIENT_MOBILE",
+                contactHash: "hash:+22376123456",
+                contactProof: null,
+                contactType: "PHONE",
+                countryCode: "ML",
+                id: "challenge-id",
+                maskedContact: "+223 •• •• 34 56",
+                policyVersion: "2026-09",
+                purpose: "SIGNUP_PHONE_VERIFY",
+              }),
+          },
+          contactProof: {
+            findFirst: () => Promise.resolve(null),
+            create: () => Promise.resolve({ id: "proof-id", status: "ACTIVE" }),
+          },
+          contactProofAudit: { create: (input: unknown) => (audit.push(input), Promise.resolve()) },
+        }),
+    } as never,
+    { hash: (value: string) => `hash:${value}` } as never,
+  );
+
+  assert.deepEqual(
+    await service.promoteContactProof({
+      challengeId: "challenge-id",
+      proofStrength: "CONTACT_OWNERSHIP_BASIC",
+      userId: "user-id",
+    }),
+    { id: "proof-id", status: "ACTIVE" },
+  );
+  assert.equal(JSON.stringify(audit).includes("+22376123456"), false);
+  assert.equal(audit.length, 1);
+});
