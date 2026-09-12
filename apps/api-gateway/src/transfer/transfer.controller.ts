@@ -44,6 +44,20 @@ export class TransferController {
   create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createMansa(input, request.authentication.userId);
   }
+  @Post("mansa/:transferId/reconfirm")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiCreatedResponse()
+  reconfirm(
+    @Param("transferId", new ParseUUIDPipe()) transferId: string,
+    @Body() input: CreateMansaTransferDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.reconfirmReviewedMansa(
+      transferId,
+      input,
+      request.authentication.userId,
+    );
+  }
   @Post(":transferId/review")
   @RequireMfa()
   @RequirePermissions(TRANSFER_PERMISSIONS.reviewManage)

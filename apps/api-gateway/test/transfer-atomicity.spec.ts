@@ -33,6 +33,7 @@ function createHarness(
     minimumKycLevel?: "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
     senderKycLevel?: "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
     withNotifications?: boolean;
+    reviewedTransfer?: boolean;
   } = {},
 ) {
   let committedPayment = false;
@@ -41,6 +42,7 @@ function createHarness(
   let paymentClient: object | undefined;
   let paymentCalls = 0;
   let createdReceipt: Record<string, unknown> | null = null;
+  let reviewedTransferUpdate: { where: unknown; data: unknown } | null = null;
   const notificationCalls: { input: { recipientUserId: string; type: string }; client: object }[] = [];
 
   const database = {
@@ -138,6 +140,21 @@ function createHarness(
       findFirst: () => Promise.resolve(recipient),
     },
     transfer: {
+      findFirst: () =>
+        Promise.resolve(
+          options.reviewedTransfer
+            ? {
+                id: "reviewed-transfer-id",
+                senderWalletId: input.senderWalletId,
+                recipientHandle: input.recipientHandle,
+                amount: BigInt(input.amount),
+                currencyCode: input.currencyCode,
+                countryCode: input.countryCode,
+                environment: input.environment,
+                message: input.message,
+              }
+            : null,
+        ),
       create: ({ data }: { data: Record<string, unknown> }) =>
         Promise.resolve({
           id: "transfer-id",
@@ -145,6 +162,10 @@ function createHarness(
           createdAt: new Date("2026-08-21T12:00:00.000Z"),
           ...data,
         }),
+      updateMany: ({ where, data }: { where: unknown; data: unknown }) => {
+        reviewedTransferUpdate = { where, data };
+        return Promise.resolve({ count: 1 });
+      },
     },
     transferReceipt: {
       create: ({ data }: { data: Record<string, unknown> }) => {
@@ -211,6 +232,7 @@ function createHarness(
       paymentClient,
       transactionClient,
       createdReceipt,
+      reviewedTransferUpdate,
       notificationCalls,
     }),
   };
@@ -253,6 +275,23 @@ void test("a completed transfer notifies both parties through its transaction cl
   );
   assert.equal(harness.state().notificationCalls[0]?.client, harness.state().transactionClient);
   assert.equal(harness.state().notificationCalls[1]?.client, harness.state().transactionClient);
+});
+
+void test("a reviewed transfer is reconfirmed once and replaced atomically", async () => {
+  const harness = createHarness({ reviewedTransfer: true });
+
+  const transfer = await harness.service.reconfirmReviewedMansa(
+    "reviewed-transfer-id",
+    { ...input, idempotencyKey: "reviewed-transfer-reconfirm" },
+    "sender-user-id",
+  );
+
+  assert.equal(transfer.reviewedTransferId, "reviewed-transfer-id");
+  assert.equal(harness.state().paymentCalls, 1);
+  assert.deepEqual(harness.state().reviewedTransferUpdate, {
+    where: { id: "reviewed-transfer-id", status: "PENDING_CONFIRMATION" },
+    data: { status: "CANCELLED", failureCode: "REPLACED_AFTER_REVIEW" },
+  });
 });
 
 void test("an idempotent replay returns the committed transfer without reposting Payment", async () => {

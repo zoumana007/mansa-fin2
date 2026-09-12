@@ -40,6 +40,7 @@ import {
 
 function requestHash(
   input: Omit<CreateMansaTransferDto, "message"> & { message: string | undefined },
+  reviewedTransferId?: string,
 ): string {
   return createHash("sha256")
     .update(
@@ -51,6 +52,7 @@ function requestHash(
         input.countryCode,
         input.environment,
         input.message,
+        reviewedTransferId,
       ]),
     )
     .digest("hex");
@@ -531,6 +533,22 @@ export class TransferService {
   }
 
   async createMansa(input: CreateMansaTransferDto, userId: string) {
+    return this.createMansaWithReview(input, userId);
+  }
+
+  async reconfirmReviewedMansa(
+    reviewedTransferId: string,
+    input: CreateMansaTransferDto,
+    userId: string,
+  ) {
+    return this.createMansaWithReview(input, userId, reviewedTransferId);
+  }
+
+  private async createMansaWithReview(
+    input: CreateMansaTransferDto,
+    userId: string,
+    reviewedTransferId?: string,
+  ) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
     const hash = requestHash({
       senderWalletId: input.senderWalletId,
@@ -541,7 +559,7 @@ export class TransferService {
       environment: input.environment,
       idempotencyKey: input.idempotencyKey,
       message: input.message,
-    });
+    }, reviewedTransferId);
     const existing = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
@@ -579,6 +597,29 @@ export class TransferService {
           ]);
           if (!isKycEligible(senderKyc?.status, senderKyc?.expiresAt))
             throw new ForbiddenException("Sender KYC approval is required");
+          const reviewedTransfer =
+            reviewedTransferId === undefined
+              ? null
+              : await database.transfer.findFirst({
+                  where: {
+                    id: reviewedTransferId,
+                    initiatedByUserId: userId,
+                    status: "PENDING_CONFIRMATION",
+                  },
+                });
+          if (
+            reviewedTransfer !== null &&
+            (reviewedTransfer.senderWalletId !== input.senderWalletId ||
+              reviewedTransfer.recipientHandle !== normalizedHandle ||
+              reviewedTransfer.amount !== BigInt(input.amount) ||
+              reviewedTransfer.currencyCode !== input.currencyCode ||
+              reviewedTransfer.countryCode !== input.countryCode ||
+              reviewedTransfer.environment !== input.environment ||
+              reviewedTransfer.message !== (input.message ?? null))
+          )
+            throw new ConflictException("Reviewed transfer context no longer matches the confirmation");
+          if (reviewedTransferId !== undefined && reviewedTransfer === null)
+            throw new ConflictException("Reviewed transfer is not awaiting confirmation");
           if (senderWallet === null) throw new NotFoundException("Sender wallet not found");
           if (senderWallet.status !== "ACTIVE")
             throw new BadRequestException("Sender wallet is not active");
@@ -608,6 +649,8 @@ export class TransferService {
           if (p2pLimit.decision === "REJECT")
             throw new BadRequestException("Transfer exceeds the applicable P2P limits");
           if (p2pLimit.decision === "UNDER_REVIEW") {
+            if (reviewedTransfer !== null)
+              throw new ConflictException("Transfer requires a new compliance review");
             const created = await database.transfer.create({
               data: {
                 publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
@@ -680,6 +723,7 @@ export class TransferService {
               publicReference: `trf_${randomUUID().replaceAll("-", "")}`,
               status: "COMPLETED",
               paymentId: payment.id,
+              ...(reviewedTransferId === undefined ? {} : { reviewedTransferId }),
               senderWalletId: input.senderWalletId,
               recipientUserId: recipient.userId,
               recipientHandle: normalizedHandle,
@@ -694,6 +738,22 @@ export class TransferService {
               completedAt: new Date(),
             },
           });
+          if (reviewedTransfer !== null) {
+            const replaced = await database.transfer.updateMany({
+              where: { id: reviewedTransfer.id, status: "PENDING_CONFIRMATION" },
+              data: { status: "CANCELLED", failureCode: "REPLACED_AFTER_REVIEW" },
+            });
+            if (replaced.count !== 1)
+              throw new ConflictException("Reviewed transfer was modified concurrently");
+            await database.transferAudit.create({
+              data: {
+                transferId: reviewedTransfer.id,
+                actorUserId: userId,
+                action: "transfer.review.reconfirmed",
+                details: { replacementTransferId: created.id },
+              },
+            });
+          }
           const receipt = await database.transferReceipt.create({
             data: {
               publicReference: `trr_${randomUUID().replaceAll("-", "")}`,

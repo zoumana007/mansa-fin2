@@ -2867,33 +2867,36 @@ model UserProfileAudit {
 }
 
 model Transfer {
-  id                String                @id @default(uuid()) @db.Uuid
-  publicReference   String                @unique @map("public_reference") @db.VarChar(50)
-  type              TransferType          @default(MANSA_TO_MANSA)
-  status            TransferStatus        @default(PENDING)
-  paymentId         String?               @unique @map("payment_id") @db.Uuid
-  senderWalletId    String                @map("sender_wallet_id") @db.Uuid
-  recipientUserId   String                @map("recipient_user_id") @db.Uuid
-  recipientHandle   String                @map("recipient_handle") @db.VarChar(30)
-  amount            BigInt                @db.BigInt
-  currencyCode      String                @map("currency_code") @db.Char(3)
-  countryCode       String                @map("country_code") @db.Char(2)
-  environment       String                @db.VarChar(30)
-  idempotencyKey    String                @map("idempotency_key") @db.VarChar(150)
-  requestHash       String                @map("request_hash") @db.Char(64)
-  message           String?               @db.VarChar(280)
-  initiatedByUserId String                @map("initiated_by_user_id") @db.Uuid
-  completedAt       DateTime?             @map("completed_at") @db.Timestamptz(6)
-  failureCode       String?               @map("failure_code") @db.VarChar(100)
-  createdAt         DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
-  payment           Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  senderWallet      Wallet                @relation(fields: [senderWalletId], references: [id], onDelete: Restrict)
-  recipientUser     User                  @relation("TransferRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
-  initiatedBy       User                  @relation("TransferInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
-  auditEntries      TransferAudit[]
-  scheduledRun      ScheduledTransferRun?
-  receipt           TransferReceipt?
+  id                 String                @id @default(uuid()) @db.Uuid
+  publicReference    String                @unique @map("public_reference") @db.VarChar(50)
+  type               TransferType          @default(MANSA_TO_MANSA)
+  status             TransferStatus        @default(PENDING)
+  paymentId          String?               @unique @map("payment_id") @db.Uuid
+  reviewedTransferId String?               @unique @map("reviewed_transfer_id") @db.Uuid
+  senderWalletId     String                @map("sender_wallet_id") @db.Uuid
+  recipientUserId    String                @map("recipient_user_id") @db.Uuid
+  recipientHandle    String                @map("recipient_handle") @db.VarChar(30)
+  amount             BigInt                @db.BigInt
+  currencyCode       String                @map("currency_code") @db.Char(3)
+  countryCode        String                @map("country_code") @db.Char(2)
+  environment        String                @db.VarChar(30)
+  idempotencyKey     String                @map("idempotency_key") @db.VarChar(150)
+  requestHash        String                @map("request_hash") @db.Char(64)
+  message            String?               @db.VarChar(280)
+  initiatedByUserId  String                @map("initiated_by_user_id") @db.Uuid
+  completedAt        DateTime?             @map("completed_at") @db.Timestamptz(6)
+  failureCode        String?               @map("failure_code") @db.VarChar(100)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  payment            Payment?              @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  reviewedTransfer   Transfer?             @relation("TransferReviewReplacement", fields: [reviewedTransferId], references: [id], onDelete: Restrict)
+  reviewReplacement  Transfer?             @relation("TransferReviewReplacement")
+  senderWallet       Wallet                @relation(fields: [senderWalletId], references: [id], onDelete: Restrict)
+  recipientUser      User                  @relation("TransferRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  initiatedBy        User                  @relation("TransferInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
+  auditEntries       TransferAudit[]
+  scheduledRun       ScheduledTransferRun?
+  receipt            TransferReceipt?
 
   @@unique([environment, initiatedByUserId, idempotencyKey])
   @@index([initiatedByUserId, createdAt])
