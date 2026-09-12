@@ -44,6 +44,16 @@ export interface ControlTransferTrace {
     currencyCode: string;
     issuedAt: string;
   } | null;
+  reviewedTransfer: {
+    publicReference: string;
+    status: string;
+    createdAt: string;
+  } | null;
+  reviewReplacement: {
+    publicReference: string;
+    status: string;
+    createdAt: string;
+  } | null;
   notifications: {
     type: string;
     status: string;

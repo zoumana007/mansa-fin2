@@ -102,6 +102,25 @@ export function TransferTraceWorkspace({ session }: { session: ControlSession })
             )}
           </article>
           <article className="trace-card">
+            <h3>Revue de conformité</h3>
+            {trace.reviewedTransfer === null && trace.reviewReplacement === null ? (
+              <p>Aucune reprise de transfert associée.</p>
+            ) : (
+              <ul className="trace-list">
+                {trace.reviewedTransfer === null ? null : (
+                  <li>
+                    Reprise de {trace.reviewedTransfer.publicReference} · {trace.reviewedTransfer.status}
+                  </li>
+                )}
+                {trace.reviewReplacement === null ? null : (
+                  <li>
+                    Remplacé par {trace.reviewReplacement.publicReference} · {trace.reviewReplacement.status}
+                  </li>
+                )}
+              </ul>
+            )}
+          </article>
+          <article className="trace-card">
             <h3>Notifications</h3>
             {trace.notifications.length === 0 ? (
               <p>Aucune notification associée.</p>

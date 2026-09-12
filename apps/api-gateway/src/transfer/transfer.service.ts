@@ -1988,6 +1988,12 @@ export class TransferService {
             issuedAt: true,
           },
         },
+        reviewedTransfer: {
+          select: { publicReference: true, status: true, createdAt: true },
+        },
+        reviewReplacement: {
+          select: { publicReference: true, status: true, createdAt: true },
+        },
         auditEntries: {
           select: { action: true, details: true, createdAt: true, actorUserId: true },
           orderBy: { createdAt: "asc" },

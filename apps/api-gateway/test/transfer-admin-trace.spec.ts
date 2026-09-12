@@ -63,6 +63,12 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
             currencyCode: "XOF",
             issuedAt: new Date("2026-09-10T00:00:00.000Z"),
           },
+          reviewedTransfer: {
+            publicReference: "trf_reviewed",
+            status: "CANCELLED",
+            createdAt: new Date("2026-09-09T00:00:00.000Z"),
+          },
+          reviewReplacement: null,
           auditEntries: [],
         }),
     },
@@ -92,5 +98,6 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
   assert.equal(trace.receipt.publicReference, "trr_reference");
   assert.equal(trace.receipt.totalAmount, "5100");
   assert.equal(trace.notifications[0]?.type, "transfer.mansa.completed");
+  assert.equal(trace.reviewedTransfer?.publicReference, "trf_reviewed");
   assert.doesNotMatch(JSON.stringify(trace), /idempotencyKey|requestHash/);
 });
