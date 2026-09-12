@@ -32,6 +32,7 @@ function createHarness(
     consumedAmount?: bigint;
     minimumKycLevel?: "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
     senderKycLevel?: "LEVEL_0" | "LEVEL_1" | "LEVEL_2" | "LEVEL_3";
+    withNotifications?: boolean;
   } = {},
 ) {
   let committedPayment = false;
@@ -40,6 +41,7 @@ function createHarness(
   let paymentClient: object | undefined;
   let paymentCalls = 0;
   let createdReceipt: Record<string, unknown> | null = null;
+  const notificationCalls: { input: { recipientUserId: string; type: string }; client: object }[] = [];
 
   const database = {
     kycProfile: {
@@ -187,7 +189,21 @@ function createHarness(
   };
 
   return {
-    service: new TransferService(prisma as never, payments as never),
+    service: new TransferService(
+      prisma as never,
+      payments as never,
+      options.withNotifications
+        ? ({
+            createWithClient: (
+              client: object,
+              input: { recipientUserId: string; type: string },
+            ) => {
+              notificationCalls.push({ client, input });
+              return Promise.resolve({ id: "notification-id" });
+            },
+          } as never)
+        : undefined,
+    ),
     state: () => ({
       committedPayment,
       committedTransfer,
@@ -195,6 +211,7 @@ function createHarness(
       paymentClient,
       transactionClient,
       createdReceipt,
+      notificationCalls,
     }),
   };
 }
@@ -223,6 +240,19 @@ void test("a transfer audit failure rejects the enclosing transaction callback",
   assert.equal(harness.state().committedPayment, false);
   assert.equal(harness.state().committedTransfer, null);
   assert.equal(harness.state().paymentClient, harness.state().transactionClient);
+});
+
+void test("a completed transfer notifies both parties through its transaction client", async () => {
+  const harness = createHarness({ withNotifications: true });
+
+  await harness.service.createMansa(input, "sender-user-id");
+
+  assert.deepEqual(
+    harness.state().notificationCalls.map((call) => call.input.type),
+    ["transfer.mansa.completed", "transfer.mansa.received"],
+  );
+  assert.equal(harness.state().notificationCalls[0]?.client, harness.state().transactionClient);
+  assert.equal(harness.state().notificationCalls[1]?.client, harness.state().transactionClient);
 });
 
 void test("an idempotent replay returns the committed transfer without reposting Payment", async () => {

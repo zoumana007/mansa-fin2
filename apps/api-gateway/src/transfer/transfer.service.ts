@@ -33,6 +33,7 @@ import {
   serializePublicTransferReceipt,
   serializeTransferReceipt,
 } from "./transfer-receipt.js";
+import { buildCompletedTransferNotification } from "./transfer-notification.js";
 
 function requestHash(
   input: Omit<CreateMansaTransferDto, "message"> & { message: string | undefined },
@@ -706,6 +707,38 @@ export class TransferService {
               environment: created.environment,
             },
           });
+          if (this.notifications !== undefined) {
+            await this.notifications.createWithClient(
+              database,
+              buildCompletedTransferNotification({
+                audience: "SENDER",
+                recipientUserId: userId,
+                transferId: created.id,
+                transferReference: created.publicReference,
+                receiptReference: receipt.publicReference,
+                amount: created.amount,
+                currencyCode: created.currencyCode,
+                countryCode: created.countryCode,
+                environment: created.environment,
+              }),
+              userId,
+            );
+            await this.notifications.createWithClient(
+              database,
+              buildCompletedTransferNotification({
+                audience: "RECIPIENT",
+                recipientUserId: recipient.userId,
+                transferId: created.id,
+                transferReference: created.publicReference,
+                receiptReference: receipt.publicReference,
+                amount: created.amount,
+                currencyCode: created.currencyCode,
+                countryCode: created.countryCode,
+                environment: created.environment,
+              }),
+              userId,
+            );
+          }
           await database.transferAudit.create({
             data: {
               transferId: created.id,
