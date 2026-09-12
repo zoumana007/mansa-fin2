@@ -33,7 +33,10 @@ import {
   serializePublicTransferReceipt,
   serializeTransferReceipt,
 } from "./transfer-receipt.js";
-import { buildCompletedTransferNotification } from "./transfer-notification.js";
+import {
+  buildCompletedTransferNotification,
+  buildTransferReviewNotification,
+} from "./transfer-notification.js";
 
 function requestHash(
   input: Omit<CreateMansaTransferDto, "message"> & { message: string | undefined },
@@ -789,6 +792,20 @@ export class TransferService {
       });
       const transfer = await database.transfer.findUnique({ where: { id } });
       if (transfer === null) throw new NotFoundException("Transfer not found");
+      if (this.notifications !== undefined) {
+        await this.notifications.createWithClient(
+          database,
+          buildTransferReviewNotification({
+            recipientUserId: transfer.initiatedByUserId,
+            transferId: transfer.id,
+            transferReference: transfer.publicReference,
+            decision: input.decision,
+            countryCode: transfer.countryCode,
+            environment: transfer.environment,
+          }),
+          userId,
+        );
+      }
       return this.serialize(transfer);
     });
   }

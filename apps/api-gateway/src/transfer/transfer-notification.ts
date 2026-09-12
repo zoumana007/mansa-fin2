@@ -12,6 +12,15 @@ interface TransferNotificationInput {
   environment: string;
 }
 
+interface TransferReviewNotificationInput {
+  recipientUserId: string;
+  transferId: string;
+  transferReference: string;
+  decision: "APPROVE" | "REJECT";
+  countryCode: string;
+  environment: string;
+}
+
 export function buildCompletedTransferNotification(
   input: TransferNotificationInput,
 ): CreateNotificationDto {
@@ -39,5 +48,30 @@ export function buildCompletedTransferNotification(
       amount: input.amount.toString(),
       currencyCode: input.currencyCode,
     },
+  };
+}
+
+export function buildTransferReviewNotification(
+  input: TransferReviewNotificationInput,
+): CreateNotificationDto {
+  const approved = input.decision === "APPROVE";
+  return {
+    recipientUserId: input.recipientUserId,
+    type: approved ? "transfer.mansa.review_approved" : "transfer.mansa.review_rejected",
+    category: "TRANSACTION",
+    priority: "HIGH",
+    sensitivity: "PRIVATE",
+    title: approved ? "Transfert à confirmer" : "Transfert non autorisé",
+    body: approved
+      ? "Votre transfert a été examiné. Vérifiez le nouveau devis et confirmez-le pour continuer."
+      : "Votre transfert n’a pas été autorisé. Aucun montant n’a été débité.",
+    locale: "fr-FR",
+    countryCode: input.countryCode,
+    environment: input.environment,
+    idempotencyKey: `mansa-transfer-review:${input.transferId}:${input.decision.toLowerCase()}`,
+    source: "transfer-service",
+    businessReference: input.transferReference,
+    correlationId: input.transferId,
+    metadata: { decision: input.decision },
   };
 }
