@@ -58,6 +58,15 @@ export class TransferController {
       request.authentication.userId,
     );
   }
+  @Post(":transferId/cancel")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  @ApiOkResponse()
+  cancel(
+    @Param("transferId", new ParseUUIDPipe()) transferId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.cancelSelf(transferId, request.authentication.userId);
+  }
   @Post(":transferId/review")
   @RequireMfa()
   @RequirePermissions(TRANSFER_PERMISSIONS.reviewManage)

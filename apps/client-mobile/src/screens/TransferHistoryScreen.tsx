@@ -1,7 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { getClientTransferReceipts, getClientTransfers, transferStatusLabel } from "../api/transfers";
+import {
+  cancelClientTransfer,
+  getClientTransferReceipts,
+  getClientTransfers,
+  transferStatusLabel,
+} from "../api/transfers";
 import type { ClientTransfer, ClientTransferReceipt } from "../api/transfers";
 import { formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
@@ -18,6 +23,20 @@ export function TransferHistoryScreen({
   const [selectedReceipt, setSelectedReceipt] = useState<ClientTransferReceipt | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const cancel = async (transferId: string) => {
+    if (session === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      await cancelClientTransfer(session, transferId);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Annulation impossible.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
@@ -137,6 +156,16 @@ export function TransferHistoryScreen({
                   }}
                 >
                   Obtenir un nouveau devis
+                </ActionButton>
+              ) : null}
+              {transfer.status === "UNDER_REVIEW" || transfer.status === "PENDING_CONFIRMATION" ? (
+                <ActionButton
+                  accessibilityHint="Annule ce transfert non exécuté"
+                  disabled={loading}
+                  onPress={() => void cancel(transfer.id)}
+                  variant="secondary"
+                >
+                  Annuler le transfert
                 </ActionButton>
               ) : null}
               {receipt === undefined ? null : (

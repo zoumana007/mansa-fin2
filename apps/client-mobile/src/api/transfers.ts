@@ -315,6 +315,19 @@ export function reconfirmReviewedMansaTransfer(
   );
 }
 
+export function cancelClientTransfer(
+  session: ClientSession,
+  transferId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientTransfer> {
+  return request<ClientTransfer>(
+    session,
+    `/v1/transfers/${encodeURIComponent(transferId)}/cancel`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
+}
+
 export function getClientPaymentRequests(
   session: ClientSession,
   fetcher: Fetcher = fetch,

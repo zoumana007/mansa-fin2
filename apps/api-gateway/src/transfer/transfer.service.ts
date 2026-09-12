@@ -870,6 +870,31 @@ export class TransferService {
     });
   }
 
+  async cancelSelf(id: string, userId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const changed = await database.transfer.updateMany({
+        where: {
+          id,
+          initiatedByUserId: userId,
+          status: { in: ["UNDER_REVIEW", "PENDING_CONFIRMATION"] },
+        },
+        data: { status: "CANCELLED", failureCode: "CANCELLED_BY_USER" },
+      });
+      if (changed.count !== 1) throw new ConflictException("Transfer cannot be cancelled");
+      const transfer = await database.transfer.findFirst({ where: { id, initiatedByUserId: userId } });
+      if (transfer === null) throw new NotFoundException("Transfer not found");
+      await database.transferAudit.create({
+        data: {
+          transferId: transfer.id,
+          actorUserId: userId,
+          action: "transfer.mansa.cancel",
+          details: { previousStatus: "PENDING_OR_REVIEW" },
+        },
+      });
+      return this.serialize(transfer);
+    });
+  }
+
   async createScheduled(input: CreateScheduledTransferDto, userId: string) {
     const firstExecutionAt = new Date(input.firstExecutionAt);
     const endsAt = input.endsAt === undefined ? null : new Date(input.endsAt);
