@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
@@ -28,6 +28,11 @@ import type {
 } from "./dto/transfer.dto.js";
 import { isKycEligible } from "./transfer-policy.js";
 import { decideP2pLimit, type P2pLimitDecision } from "./p2p-limit-policy.js";
+import {
+  isTransferReceiptVerificationCode,
+  serializePublicTransferReceipt,
+  serializeTransferReceipt,
+} from "./transfer-receipt.js";
 
 function requestHash(
   input: Omit<CreateMansaTransferDto, "message"> & { message: string | undefined },
@@ -685,6 +690,22 @@ export class TransferService {
               completedAt: new Date(),
             },
           });
+          const receipt = await database.transferReceipt.create({
+            data: {
+              publicReference: `trr_${randomUUID().replaceAll("-", "")}`,
+              verificationCode: randomBytes(32).toString("base64url"),
+              transferId: created.id,
+              senderUserId: userId,
+              recipientUserId: recipient.userId,
+              amount: created.amount,
+              feeAmount: pricing.feeAmount,
+              taxAmount: pricing.taxAmount,
+              totalAmount: created.amount + pricing.feeAmount + pricing.taxAmount,
+              currencyCode: created.currencyCode,
+              countryCode: created.countryCode,
+              environment: created.environment,
+            },
+          });
           await database.transferAudit.create({
             data: {
               transferId: created.id,
@@ -695,6 +716,7 @@ export class TransferService {
                 recipientUserId: recipient.userId,
                 pricingRuleId: pricing.ruleId,
                 pricingRuleVersion: pricing.ruleVersion,
+                receiptReference: receipt.publicReference,
               },
             },
           });
@@ -1698,6 +1720,73 @@ export class TransferService {
     const item = await this.prisma.transfer.findFirst({ where: { id, initiatedByUserId: userId } });
     if (item === null) throw new NotFoundException("Transfer not found");
     return this.serialize(item);
+  }
+  listSelfReceipts(userId: string) {
+    return this.prisma.transferReceipt
+      .findMany({
+        where: { OR: [{ senderUserId: userId }, { recipientUserId: userId }] },
+        include: {
+          transfer: {
+            select: {
+              publicReference: true,
+              status: true,
+              completedAt: true,
+              message: true,
+            },
+          },
+          sender: { select: { profile: { select: { firstName: true, lastName: true } } } },
+          recipient: {
+            select: { profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } } },
+          },
+        },
+        orderBy: { issuedAt: "desc" },
+        take: 100,
+      })
+      .then((receipts) => receipts.map((receipt) => serializeTransferReceipt(receipt)));
+  }
+  async getSelfReceipt(receiptId: string, userId: string) {
+    const receipt = await this.prisma.transferReceipt.findFirst({
+      where: { id: receiptId, OR: [{ senderUserId: userId }, { recipientUserId: userId }] },
+      include: {
+        transfer: {
+          select: {
+            publicReference: true,
+            status: true,
+            completedAt: true,
+            message: true,
+          },
+        },
+        sender: { select: { profile: { select: { firstName: true, lastName: true } } } },
+        recipient: {
+          select: { profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } } },
+        },
+      },
+    });
+    if (receipt === null) throw new NotFoundException("Transfer receipt not found");
+    return serializeTransferReceipt(receipt);
+  }
+  async verifyReceipt(verificationCode: string) {
+    if (!isTransferReceiptVerificationCode(verificationCode))
+      throw new NotFoundException("Transfer receipt not found");
+    const receipt = await this.prisma.transferReceipt.findUnique({
+      where: { verificationCode },
+      include: {
+        transfer: {
+          select: {
+            publicReference: true,
+            status: true,
+            completedAt: true,
+            message: true,
+          },
+        },
+        sender: { select: { profile: { select: { firstName: true, lastName: true } } } },
+        recipient: {
+          select: { profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } } },
+        },
+      },
+    });
+    if (receipt === null) throw new NotFoundException("Transfer receipt not found");
+    return serializePublicTransferReceipt(receipt);
   }
   async getAdminTransfer(reference: string) {
     const transfer = await this.prisma.transfer.findFirst({

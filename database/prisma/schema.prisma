@@ -164,6 +164,10 @@ enum PaymentReceiptStatus {
   ISSUED
 }
 
+enum TransferReceiptStatus {
+  ISSUED
+}
+
 enum MerchantStatus {
   PENDING_APPROVAL
   ACTIVE
@@ -800,6 +804,8 @@ model User {
   profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
+  sentTransferReceipts                 TransferReceipt[]                   @relation("TransferReceiptSender")
+  receivedTransferReceipts             TransferReceipt[]                   @relation("TransferReceiptRecipient")
   transferAuditEntries                 TransferAudit[]                     @relation("TransferAuditActor")
   createdTransferPricingLedgerBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingLedgerBindingCreator")
   requestedClientPayments              ClientPaymentRequest[]              @relation("ClientPaymentRequestRequester")
@@ -2858,12 +2864,39 @@ model Transfer {
   initiatedBy       User                  @relation("TransferInitiator", fields: [initiatedByUserId], references: [id], onDelete: Restrict)
   auditEntries      TransferAudit[]
   scheduledRun      ScheduledTransferRun?
+  receipt           TransferReceipt?
 
   @@unique([environment, initiatedByUserId, idempotencyKey])
   @@index([initiatedByUserId, createdAt])
   @@index([recipientUserId, createdAt])
   @@index([status, createdAt])
   @@map("transfers")
+}
+
+model TransferReceipt {
+  id               String                @id @default(uuid()) @db.Uuid
+  publicReference  String                @unique @map("public_reference") @db.VarChar(50)
+  verificationCode String                @unique @map("verification_code") @db.VarChar(64)
+  transferId       String                @unique @map("transfer_id") @db.Uuid
+  senderUserId     String                @map("sender_user_id") @db.Uuid
+  recipientUserId  String                @map("recipient_user_id") @db.Uuid
+  amount           BigInt                @db.BigInt
+  feeAmount        BigInt                @map("fee_amount") @db.BigInt
+  taxAmount        BigInt                @map("tax_amount") @db.BigInt
+  totalAmount      BigInt                @map("total_amount") @db.BigInt
+  currencyCode     String                @map("currency_code") @db.Char(3)
+  countryCode      String                @map("country_code") @db.Char(2)
+  environment      String                @db.VarChar(30)
+  status           TransferReceiptStatus @default(ISSUED)
+  issuedAt         DateTime              @default(now()) @map("issued_at") @db.Timestamptz(6)
+  transfer         Transfer              @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  sender           User                  @relation("TransferReceiptSender", fields: [senderUserId], references: [id], onDelete: Restrict)
+  recipient        User                  @relation("TransferReceiptRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+
+  @@index([senderUserId, issuedAt])
+  @@index([recipientUserId, issuedAt])
+  @@index([environment, issuedAt])
+  @@map("transfer_receipts")
 }
 
 model P2pLimitRule {

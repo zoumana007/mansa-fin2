@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
+import { Public, RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   AcceptClientPaymentRequestDto,
@@ -239,6 +239,27 @@ export class TransferController {
   @ApiOkResponse()
   listSelf(@Req() request: AuthenticatedRequest) {
     return this.transfers.listSelf(request.authentication.userId);
+  }
+  @Get("me/receipts")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @ApiOkResponse()
+  listSelfReceipts(@Req() request: AuthenticatedRequest) {
+    return this.transfers.listSelfReceipts(request.authentication.userId);
+  }
+  @Get("me/receipts/:receiptId")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @ApiOkResponse()
+  getSelfReceipt(
+    @Param("receiptId", new ParseUUIDPipe()) receiptId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.getSelfReceipt(receiptId, request.authentication.userId);
+  }
+  @Public()
+  @Get("receipts/verify/:verificationCode")
+  @ApiOkResponse()
+  verifyReceipt(@Param("verificationCode") verificationCode: string) {
+    return this.transfers.verifyReceipt(verificationCode);
   }
   @Get("me/:transferId")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)

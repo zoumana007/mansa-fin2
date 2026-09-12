@@ -39,6 +39,7 @@ function createHarness(
   let transactionClient: object | undefined;
   let paymentClient: object | undefined;
   let paymentCalls = 0;
+  let createdReceipt: Record<string, unknown> | null = null;
 
   const database = {
     kycProfile: {
@@ -143,6 +144,12 @@ function createHarness(
           ...data,
         }),
     },
+    transferReceipt: {
+      create: ({ data }: { data: Record<string, unknown> }) => {
+        createdReceipt = { id: "receipt-id", ...data };
+        return Promise.resolve(createdReceipt);
+      },
+    },
     transferAudit: {
       create: () =>
         options.failAudit
@@ -187,6 +194,7 @@ function createHarness(
       paymentCalls,
       paymentClient,
       transactionClient,
+      createdReceipt,
     }),
   };
 }
@@ -200,6 +208,8 @@ void test("Transfer delegates Payment posting to the same serializable transacti
   assert.equal(harness.state().committedPayment, true);
   assert.equal(harness.state().paymentCalls, 1);
   assert.equal(harness.state().paymentClient, harness.state().transactionClient);
+  assert.equal(harness.state().createdReceipt?.transferId, "transfer-id");
+  assert.equal(harness.state().createdReceipt?.totalAmount, 1_000n);
 });
 
 void test("a transfer audit failure rejects the enclosing transaction callback", async () => {
