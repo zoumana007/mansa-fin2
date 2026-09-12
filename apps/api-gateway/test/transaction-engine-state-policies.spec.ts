@@ -21,6 +21,10 @@ const allowedPaymentTransitions = new Set([
 const allowedTransferTransitions = new Set([
   `${TransferStatus.PENDING}:${TransferStatus.PROCESSING}`,
   `${TransferStatus.PENDING}:${TransferStatus.CANCELLED}`,
+  `${TransferStatus.UNDER_REVIEW}:${TransferStatus.PENDING_CONFIRMATION}`,
+  `${TransferStatus.UNDER_REVIEW}:${TransferStatus.REJECTED}`,
+  `${TransferStatus.PENDING_CONFIRMATION}:${TransferStatus.PENDING}`,
+  `${TransferStatus.PENDING_CONFIRMATION}:${TransferStatus.CANCELLED}`,
   `${TransferStatus.PROCESSING}:${TransferStatus.COMPLETED}`,
   `${TransferStatus.PROCESSING}:${TransferStatus.FAILED}`,
   `${TransferStatus.COMPLETED}:${TransferStatus.REVERSED}`,

@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { Public, RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
+import { Public, RequireMfa, RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   AcceptClientPaymentRequestDto,
@@ -13,6 +13,7 @@ import {
   BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
+  DecideTransferReviewDto,
   QuoteMansaTransferDto,
   UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
@@ -42,6 +43,16 @@ export class TransferController {
   @ApiCreatedResponse()
   create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createMansa(input, request.authentication.userId);
+  }
+  @Post(":transferId/review")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.reviewManage)
+  decideReview(
+    @Param("transferId", new ParseUUIDPipe()) id: string,
+    @Body() input: DecideTransferReviewDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.decideReview(id, input, request.authentication.userId);
   }
   @Post("scheduled")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

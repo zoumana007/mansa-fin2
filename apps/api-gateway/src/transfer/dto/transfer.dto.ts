@@ -25,6 +25,10 @@ export class QuoteMansaTransferDto {
   @Matches(/^[1-9]\d*$/)
   amount!: string;
 }
+export class DecideTransferReviewDto {
+  @ApiProperty({ enum: ["APPROVE", "REJECT"] }) @IsString() decision!: "APPROVE" | "REJECT";
+  @ApiProperty() @IsString() @Length(5, 500) reason!: string;
+}
 
 export class CreateMansaTransferDto {
   @ApiProperty() @IsUUID() senderWalletId!: string;

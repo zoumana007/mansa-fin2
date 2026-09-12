@@ -767,6 +767,31 @@ export class TransferService {
       return this.resolveIdempotent(concurrent, hash, userId);
     }
   }
+  async decideReview(
+    id: string,
+    input: { decision: "APPROVE" | "REJECT"; reason: string },
+    userId: string,
+  ) {
+    return this.prisma.$transaction(async (database) => {
+      const status = input.decision === "APPROVE" ? "PENDING_CONFIRMATION" : "REJECTED";
+      const changed = await database.transfer.updateMany({
+        where: { id, status: "UNDER_REVIEW" },
+        data: { status, failureCode: input.decision === "REJECT" ? "COMPLIANCE_REJECTED" : null },
+      });
+      if (changed.count !== 1) throw new ConflictException("Transfer review is not allowed");
+      await database.transferAudit.create({
+        data: {
+          transferId: id,
+          actorUserId: userId,
+          action: `transfer.review.${input.decision.toLowerCase()}`,
+          details: { reason: input.reason.trim() },
+        },
+      });
+      const transfer = await database.transfer.findUnique({ where: { id } });
+      if (transfer === null) throw new NotFoundException("Transfer not found");
+      return this.serialize(transfer);
+    });
+  }
 
   async createScheduled(input: CreateScheduledTransferDto, userId: string) {
     const firstExecutionAt = new Date(input.firstExecutionAt);
