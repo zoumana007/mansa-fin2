@@ -8,10 +8,18 @@ import { PasskeyController } from "./passkey.controller.js";
 import { PasskeyService } from "./passkey.service.js";
 import { SessionAccessController } from "./session-access.controller.js";
 import { SessionAccessService } from "./session-access.service.js";
+import { VerificationChallengeService } from "./verification-challenge.service.js";
 
 @Module({
   controllers: [AuthController, PasskeyController, SessionAccessController],
-  providers: [AuthService, PasskeyService, SessionAccessService, TokenService, PrismaService],
+  providers: [
+    AuthService,
+    PasskeyService,
+    SessionAccessService,
+    VerificationChallengeService,
+    TokenService,
+    PrismaService,
+  ],
   exports: [TokenService],
 })
 export class IdentityModule {}
