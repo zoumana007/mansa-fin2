@@ -8,7 +8,11 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
-export function TransferHistoryScreen({ connectionState, session }: ClientRuntime) {
+export function TransferHistoryScreen({
+  connectionState,
+  onReconfirmReviewedTransfer,
+  session,
+}: ClientRuntime & { onReconfirmReviewedTransfer: (transfer: ClientTransfer) => void }) {
   const [transfers, setTransfers] = useState<ClientTransfer[] | null>(null);
   const [receipts, setReceipts] = useState<ClientTransferReceipt[] | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ClientTransferReceipt | null>(null);
@@ -125,6 +129,16 @@ export function TransferHistoryScreen({ connectionState, session }: ClientRuntim
                 Référence : {transfer.publicReference}
               </Text>
               <Text style={styles.body}>{new Date(transfer.createdAt).toLocaleString()}</Text>
+              {transfer.status === "PENDING_CONFIRMATION" ? (
+                <ActionButton
+                  accessibilityHint="Affiche un nouveau devis avant de confirmer ce transfert approuvé"
+                  onPress={() => {
+                    onReconfirmReviewedTransfer(transfer);
+                  }}
+                >
+                  Obtenir un nouveau devis
+                </ActionButton>
+              ) : null}
               {receipt === undefined ? null : (
                 <ActionButton
                   accessibilityHint="Affiche les détails officiels du reçu de transfert"

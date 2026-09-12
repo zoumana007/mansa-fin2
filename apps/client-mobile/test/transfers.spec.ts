@@ -14,6 +14,7 @@ import {
   getClientTransfers,
   majorAmountToMinor,
   quoteMansaTransfer,
+  reconfirmReviewedMansaTransfer,
   transferEstimatedCompletionLabel,
   transferStatusLabel,
 } from "../src/api/transfers";
@@ -133,6 +134,44 @@ void test("transfer preview and confirmation preserve the quoted context", async
       },
     },
   ]);
+});
+
+void test("approved transfers use a distinct authenticated reconfirmation route", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
+  let requestUrl = "";
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    requestUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    assert.ok(init);
+    assert.equal(init.method, "POST");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    return Promise.resolve(
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+
+  await reconfirmReviewedMansaTransfer(
+    session,
+    "00000000-0000-4000-8000-000000000001",
+    {
+      senderWalletId: "wallet-id",
+      recipientHandle: "recipient",
+      amount: "5000",
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "test",
+      idempotencyKey: "review-reconfirm-key",
+    },
+    fetcher,
+  );
+  assert.equal(
+    requestUrl,
+    "https://api.mansa.test/v1/transfers/mansa/00000000-0000-4000-8000-000000000001/reconfirm",
+  );
 });
 
 void test("transfer amounts convert to minor units without floating-point arithmetic", () => {

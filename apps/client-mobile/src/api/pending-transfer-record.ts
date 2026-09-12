@@ -7,6 +7,7 @@ export interface PendingMansaTransfer {
   environment: string;
   idempotencyKey: string;
   message?: string;
+  reviewedTransferId?: string;
 }
 
 export function parsePendingMansaTransfer(raw: string | null): PendingMansaTransfer | null {
@@ -23,7 +24,8 @@ export function parsePendingMansaTransfer(raw: string | null): PendingMansaTrans
       typeof candidate.countryCode !== "string" ||
       typeof candidate.environment !== "string" ||
       typeof candidate.idempotencyKey !== "string" ||
-      (candidate.message !== undefined && typeof candidate.message !== "string")
+      (candidate.message !== undefined && typeof candidate.message !== "string") ||
+      (candidate.reviewedTransferId !== undefined && typeof candidate.reviewedTransferId !== "string")
     )
       return null;
     return {
@@ -35,6 +37,9 @@ export function parsePendingMansaTransfer(raw: string | null): PendingMansaTrans
       environment: candidate.environment,
       idempotencyKey: candidate.idempotencyKey,
       ...(candidate.message === undefined ? {} : { message: candidate.message }),
+      ...(candidate.reviewedTransferId === undefined
+        ? {}
+        : { reviewedTransferId: candidate.reviewedTransferId }),
     };
   } catch {
     return null;

@@ -4,6 +4,7 @@ export interface ClientTransfer {
   id: string;
   publicReference: string;
   status: string;
+  senderWalletId: string;
   lastTransferAt: string | null;
   availableTransferMethods: string[];
   recipientHandle: string;
@@ -289,6 +290,29 @@ export function createMansaTransfer(
     method: "POST",
     body: input,
   });
+}
+
+export function reconfirmReviewedMansaTransfer(
+  session: ClientSession,
+  reviewedTransferId: string,
+  input: {
+    senderWalletId: string;
+    recipientHandle: string;
+    amount: string;
+    currencyCode: string;
+    countryCode: string;
+    environment: string;
+    idempotencyKey: string;
+    message?: string;
+  },
+  fetcher: Fetcher = fetch,
+): Promise<ClientTransfer> {
+  return request<ClientTransfer>(
+    session,
+    `/v1/transfers/mansa/${encodeURIComponent(reviewedTransferId)}/reconfirm`,
+    fetcher,
+    { method: "POST", body: input },
+  );
 }
 
 export function getClientPaymentRequests(

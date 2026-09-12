@@ -12,6 +12,7 @@ import {
   createTransferIdempotencyKey,
   majorAmountToMinor,
   quoteMansaTransfer,
+  reconfirmReviewedMansaTransfer,
   transferEstimatedCompletionLabel,
   transferStatusLabel,
 } from "../api/transfers";
@@ -21,7 +22,15 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
-export function MansaTransferScreen({ connectionState, session }: ClientRuntime) {
+export function MansaTransferScreen({
+  connectionState,
+  onClearReviewedTransfer,
+  reviewedTransfer,
+  session,
+}: ClientRuntime & {
+  onClearReviewedTransfer: () => void;
+  reviewedTransfer: ClientTransfer | null;
+}) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState("");
@@ -86,6 +95,27 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
     setPendingTransfer(null);
     void clearPendingMansaTransfer();
     setError(null);
+    onClearReviewedTransfer();
+  };
+
+  const previewReviewed = async () => {
+    if (reviewedTransfer === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await quoteMansaTransfer(session, {
+        senderWalletId: reviewedTransfer.senderWalletId,
+        recipientHandle: reviewedTransfer.recipientHandle,
+        amount: reviewedTransfer.amount,
+      });
+      setMessage(reviewedTransfer.message ?? "");
+      setQuote(result);
+      setIdempotencyKey(createTransferIdempotencyKey());
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Nouveau devis impossible.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const preview = async () => {
@@ -133,12 +163,16 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
       environment: quote.environment,
       idempotencyKey,
       ...(message.trim().length === 0 ? {} : { message: message.trim() }),
+      ...(reviewedTransfer === null ? {} : { reviewedTransferId: reviewedTransfer.id }),
     };
     let stored = false;
     try {
       await savePendingMansaTransfer(pending);
       stored = true;
-      const transfer = await createMansaTransfer(session, pending);
+      const transfer =
+        pending.reviewedTransferId === undefined
+          ? await createMansaTransfer(session, pending)
+          : await reconfirmReviewedMansaTransfer(session, pending.reviewedTransferId, pending);
       setPendingTransfer(null);
       setCompleted(transfer);
       void clearPendingMansaTransfer().catch(() => undefined);
@@ -155,7 +189,14 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
     setLoading(true);
     setError(null);
     try {
-      const transfer = await createMansaTransfer(session, pendingTransfer);
+      const transfer =
+        pendingTransfer.reviewedTransferId === undefined
+          ? await createMansaTransfer(session, pendingTransfer)
+          : await reconfirmReviewedMansaTransfer(
+              session,
+              pendingTransfer.reviewedTransferId,
+              pendingTransfer,
+            );
       setPendingTransfer(null);
       setCompleted(transfer);
       void clearPendingMansaTransfer().catch(() => undefined);
@@ -220,6 +261,34 @@ export function MansaTransferScreen({ connectionState, session }: ClientRuntime)
           onPress={() => void verifyPending()}
         >
           Vérifier le transfert
+        </ActionButton>
+      </View>
+    );
+
+  if (reviewedTransfer !== null && quote === null)
+    return (
+      <View style={styles.container}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Transfert approuvé
+        </Text>
+        <View style={styles.card}>
+          <Text style={styles.amount}>
+            {formatMinorAmount(reviewedTransfer.amount, reviewedTransfer.currencyCode)}
+          </Text>
+          <Text style={styles.body}>Destinataire : {reviewedTransfer.recipientHandle}</Text>
+          <Text style={styles.warning}>
+            Un nouveau devis et une nouvelle confirmation sont requis avant tout débit.
+          </Text>
+        </View>
+        {error === null ? null : <ContentState message={error} state="error" />}
+        <ActionButton
+          accessibilityHint="Vérifie le nouveau devis du transfert approuvé"
+          onPress={() => void previewReviewed()}
+        >
+          Obtenir le nouveau devis
+        </ActionButton>
+        <ActionButton accessibilityHint="Retourne au nouveau transfert" onPress={reset} variant="secondary">
+          Annuler
         </ActionButton>
       </View>
     );

@@ -10,6 +10,7 @@ import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
 import { ScheduledTransfersScreen } from "./ScheduledTransfersScreen";
 import { ExpenseShareScreen } from "./ExpenseShareScreen";
+import type { ClientTransfer } from "../api/transfers";
 
 export type PaymentView =
   | "Payer"
@@ -36,6 +37,7 @@ export function PaymentsScreen({
       ? requestedInitialView
       : defaultInitialView;
   const [view, setView] = useState<PaymentView>(initialView);
+  const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
 
   useEffect(() => {
     setView(initialView);
@@ -61,7 +63,13 @@ export function PaymentsScreen({
         {view === "Payer" ? (
           <QrPaymentScreen {...runtime} />
         ) : view === "Envoyer" ? (
-          <MansaTransferScreen {...runtime} />
+          <MansaTransferScreen
+            {...runtime}
+            reviewedTransfer={reviewedTransfer}
+            onClearReviewedTransfer={() => {
+              setReviewedTransfer(null);
+            }}
+          />
         ) : view === "Demander" ? (
           <PaymentRequestScreen {...runtime} />
         ) : view === "Bénéficiaires" ? (
@@ -73,7 +81,13 @@ export function PaymentsScreen({
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (
-          <TransferHistoryScreen {...runtime} />
+          <TransferHistoryScreen
+            {...runtime}
+            onReconfirmReviewedTransfer={(transfer) => {
+              setReviewedTransfer(transfer);
+              setView("Envoyer");
+            }}
+          />
         )}
       </View>
     </View>
