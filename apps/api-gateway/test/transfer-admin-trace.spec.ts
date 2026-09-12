@@ -66,6 +66,17 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
           auditEntries: [],
         }),
     },
+    notification: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            type: "transfer.mansa.completed",
+            status: "CREATED",
+            createdAt: new Date("2026-09-10T00:00:00.000Z"),
+            recipientUserId: "sender-user-id",
+          },
+        ]),
+    },
   };
   const service = new TransferService(prisma as never, {} as never);
 
@@ -80,5 +91,6 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
   if (trace.receipt === null) assert.fail("Missing transfer receipt trace");
   assert.equal(trace.receipt.publicReference, "trr_reference");
   assert.equal(trace.receipt.totalAmount, "5100");
+  assert.equal(trace.notifications[0]?.type, "transfer.mansa.completed");
   assert.doesNotMatch(JSON.stringify(trace), /idempotencyKey|requestHash/);
 });

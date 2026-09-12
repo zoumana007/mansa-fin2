@@ -44,6 +44,12 @@ export interface ControlTransferTrace {
     currencyCode: string;
     issuedAt: string;
   } | null;
+  notifications: {
+    type: string;
+    status: string;
+    createdAt: string;
+    recipientUserId: string;
+  }[];
   auditEntries: { action: string; createdAt: string; actorUserId: string | null }[];
 }
 

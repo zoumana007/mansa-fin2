@@ -1893,7 +1893,13 @@ export class TransferService {
       },
     });
     if (transfer === null) throw new NotFoundException("Transfer not found");
-    return this.serializeAdminTransfer(transfer);
+    const notifications = await this.prisma.notification.findMany({
+      where: { correlationId: transfer.id, category: "TRANSACTION" },
+      select: { type: true, status: true, createdAt: true, recipientUserId: true },
+      orderBy: { createdAt: "asc" },
+      take: 20,
+    });
+    return { ...this.serializeAdminTransfer(transfer), notifications };
   }
   private findIdempotent(environment: string, initiatedByUserId: string, idempotencyKey: string) {
     return this.prisma.transfer.findUnique({

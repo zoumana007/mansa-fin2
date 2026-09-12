@@ -102,6 +102,20 @@ export function TransferTraceWorkspace({ session }: { session: ControlSession })
             )}
           </article>
           <article className="trace-card">
+            <h3>Notifications</h3>
+            {trace.notifications.length === 0 ? (
+              <p>Aucune notification associée.</p>
+            ) : (
+              <ul className="trace-list">
+                {trace.notifications.map((notification) => (
+                  <li key={`${notification.type}:${notification.recipientUserId}`}>
+                    {notification.type} · {notification.status} · {new Date(notification.createdAt).toLocaleString("fr-FR")}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+          <article className="trace-card">
             <h3>Audit</h3>
             <ul className="trace-list">
               {trace.auditEntries.map((entry) => (
