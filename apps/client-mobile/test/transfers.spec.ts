@@ -72,6 +72,9 @@ void test("transfer receipts use the authenticated self-service endpoint", async
 
 void test("transfer statuses remain forward compatible", () => {
   assert.equal(transferStatusLabel("COMPLETED"), "Terminé");
+  assert.equal(transferStatusLabel("PENDING_CONFIRMATION"), "À confirmer");
+  assert.equal(transferStatusLabel("UNDER_REVIEW"), "En revue de conformité");
+  assert.equal(transferStatusLabel("REJECTED"), "Refusé");
   assert.equal(transferStatusLabel("REVERSED"), "Reversé");
   assert.equal(transferStatusLabel("FUTURE_STATUS"), "FUTURE_STATUS");
 });

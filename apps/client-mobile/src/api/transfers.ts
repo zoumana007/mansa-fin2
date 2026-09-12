@@ -478,8 +478,11 @@ export function transferStatusLabel(status: string): string {
     COMPLETED: "Terminé",
     FAILED: "Échoué",
     PENDING: "En attente",
+    PENDING_CONFIRMATION: "À confirmer",
     PROCESSING: "En cours",
+    REJECTED: "Refusé",
     REVERSED: "Reversé",
+    UNDER_REVIEW: "En revue de conformité",
   };
   return labels[status] ?? status;
 }
