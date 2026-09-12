@@ -808,6 +808,29 @@ enum ContactProofStrength {
   PROFESSIONAL_INVITE_PROOF
 }
 
+enum VerificationChallengeChannel {
+  SMS
+  WHATSAPP
+  EMAIL_OTP
+  EMAIL_MAGIC_LINK
+}
+
+enum VerificationChallengeStatus {
+  PENDING
+  VERIFIED
+  EXPIRED
+  CANCELLED
+  BLOCKED
+  SUPERSEDED
+}
+
+enum VerificationDeliveryStatus {
+  REQUESTED
+  SENT
+  DELIVERED
+  FAILED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -840,11 +863,58 @@ model ContactProof {
   createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                    User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  verificationChallenge   VerificationChallenge? @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
   auditEntries            ContactProofAudit[]
 
   @@index([userId, contactType, status])
   @@index([contactHash, contactType, status])
   @@map("contact_proofs")
+}
+
+model VerificationChallenge {
+  id                   String                       @id @default(uuid()) @db.Uuid
+  userId               String                       @map("user_id") @db.Uuid
+  contactType          ContactProofType             @map("contact_type")
+  contactHash          String                       @map("contact_hash") @db.Char(64)
+  maskedContact        String                       @map("masked_contact") @db.VarChar(320)
+  countryCode          String?                      @map("country_code") @db.Char(2)
+  purpose              String                       @db.VarChar(80)
+  application          String                       @db.VarChar(80)
+  policyVersion        String                       @map("policy_version") @db.VarChar(100)
+  channel              VerificationChallengeChannel
+  challengeHash        String                       @map("challenge_hash") @db.Char(64)
+  status               VerificationChallengeStatus @default(PENDING)
+  attempts             Int                          @default(0)
+  maxAttempts          Int                          @default(5) @map("max_attempts")
+  resendCount          Int                          @default(0) @map("resend_count")
+  maxResends           Int                          @default(3) @map("max_resends")
+  resendAvailableAt    DateTime                     @map("resend_available_at") @db.Timestamptz(6)
+  expiresAt            DateTime                     @map("expires_at") @db.Timestamptz(6)
+  verifiedAt           DateTime?                    @map("verified_at") @db.Timestamptz(6)
+  createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                 User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  contactProof         ContactProof?
+  deliveryAttempts     VerificationDeliveryAttempt[]
+
+  @@index([userId, purpose, status, expiresAt])
+  @@index([contactHash, contactType, purpose, application, status, expiresAt])
+  @@map("verification_challenges")
+}
+
+model VerificationDeliveryAttempt {
+  id                    String                       @id @default(uuid()) @db.Uuid
+  verificationChallengeId String                     @map("verification_challenge_id") @db.Uuid
+  channel               VerificationChallengeChannel
+  status                VerificationDeliveryStatus  @default(REQUESTED)
+  providerReferenceHash String?                      @map("provider_reference_hash") @db.Char(64)
+  errorCode             String?                      @map("error_code") @db.VarChar(100)
+  requestedAt           DateTime                     @default(now()) @map("requested_at") @db.Timestamptz(6)
+  completedAt           DateTime?                    @map("completed_at") @db.Timestamptz(6)
+  challenge             VerificationChallenge       @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
+
+  @@index([verificationChallengeId, requestedAt])
+  @@map("verification_delivery_attempts")
 }
 
 model ContactProofAudit {
@@ -890,6 +960,7 @@ model User {
   kycAuditEntries                      KycAudit[]                          @relation("KycAuditActor")
   profile                              UserProfile?
   contactProofs                        ContactProof[]
+  verificationChallenges                VerificationChallenge[]
   contactProofAuditEntries             ContactProofAudit[]                 @relation("ContactProofAuditActor")
   profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
