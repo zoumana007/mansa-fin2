@@ -104,3 +104,53 @@ void test("a verified challenge promotes exactly one auditable contact proof", a
   assert.equal(JSON.stringify(audit).includes("+22376123456"), false);
   assert.equal(audit.length, 1);
 });
+
+void test("issuing a challenge stores only hashes and never returns the OTP", async () => {
+  let created: { data: Record<string, unknown> } | undefined;
+  const transaction = {
+    verificationChallenge: {
+      updateMany: () => Promise.resolve({ count: 0 }),
+      create: (input: { data: Record<string, unknown> }) => {
+        created = input;
+        return Promise.resolve({
+          expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+          id: "challenge-id",
+          maskedContact: "+223 •• •• 34 56",
+        });
+      },
+    },
+  };
+  type TransactionWork = (tx: typeof transaction) => Promise<unknown>;
+  const service = new VerificationChallengeService(
+    {
+      $transaction: (work: TransactionWork | Promise<unknown>[]) =>
+        typeof work === "function"
+          ? work(transaction)
+          : Promise.all(work),
+      verificationChallenge: { updateMany: () => Promise.resolve({ count: 1 }) },
+      verificationDeliveryAttempt: { updateMany: () => Promise.resolve({ count: 1 }) },
+    } as never,
+    { hash: (value: string) => `digest-${String(value.length)}` } as never,
+    { deliver: () => Promise.resolve({ providerReference: "provider-reference" }) },
+  );
+
+  const result = await service.issue({
+    application: "MANSA_CLIENT_MOBILE",
+    channel: "SMS",
+    contact: "+22376123456",
+    contactType: "PHONE",
+    countryCode: "ML",
+    maskedContact: "+223 •• •• 34 56",
+    policyVersion: "2026-09",
+    purpose: "SIGNUP_PHONE_VERIFY",
+    userId: "user-id",
+  });
+
+  assert.deepEqual(result, {
+    challengeId: "challenge-id",
+    expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+    maskedContact: "+223 •• •• 34 56",
+  });
+  assert.equal("code" in result, false);
+  assert.equal(JSON.stringify(created).includes("+22376123456"), false);
+});

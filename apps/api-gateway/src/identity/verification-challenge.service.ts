@@ -1,8 +1,14 @@
+import { randomInt } from "node:crypto";
+
 import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
-import type { ContactProofStrength } from "../generated/prisma/client.js";
+import type {
+  ContactProofStrength,
+  VerificationChallengeChannel,
+} from "../generated/prisma/client.js";
 import { TokenService } from "./token.service.js";
+import { VerificationDeliveryService } from "./verification-delivery.service.js";
 
 export interface VerifyContactChallengeInput {
   challengeId: string;
@@ -17,12 +23,95 @@ export interface PromoteContactProofInput {
   userId: string;
 }
 
+export interface IssueVerificationChallengeInput {
+  application: string;
+  channel: VerificationChallengeChannel;
+  contact: string;
+  contactType: "PHONE" | "EMAIL";
+  countryCode?: string;
+  maskedContact: string;
+  policyVersion: string;
+  purpose: string;
+  userId: string;
+}
+
 @Injectable()
 export class VerificationChallengeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
+    private readonly delivery = new VerificationDeliveryService(),
   ) {}
+
+  async issue(input: IssueVerificationChallengeInput) {
+    this.assertChannelMatchesContact(input.contactType, input.channel);
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+    const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
+    const challenge = await this.prisma.$transaction(async (tx) => {
+      const contactHash = this.tokens.hash(input.contact);
+      await tx.verificationChallenge.updateMany({
+        where: {
+          userId: input.userId,
+          contactHash,
+          contactType: input.contactType,
+          purpose: input.purpose,
+          application: input.application,
+          status: "PENDING",
+        },
+        data: { status: "SUPERSEDED" },
+      });
+      return tx.verificationChallenge.create({
+        data: {
+          userId: input.userId,
+          contactType: input.contactType,
+          contactHash,
+          maskedContact: input.maskedContact,
+          countryCode: input.countryCode ?? null,
+          purpose: input.purpose,
+          application: input.application,
+          policyVersion: input.policyVersion,
+          channel: input.channel,
+          challengeHash: this.tokens.hash(code),
+          resendAvailableAt: new Date(now.getTime() + 60 * 1000),
+          expiresAt,
+          deliveryAttempts: { create: { channel: input.channel } },
+        },
+        select: { id: true, expiresAt: true, maskedContact: true },
+      });
+    });
+    try {
+      const delivery = await this.delivery.deliver({
+        challengeId: challenge.id,
+        channel: input.channel,
+        code,
+        contact: input.contact,
+        purpose: input.purpose,
+      });
+      await this.prisma.verificationDeliveryAttempt.updateMany({
+        where: { verificationChallengeId: challenge.id, status: "REQUESTED" },
+        data: {
+          status: "SENT",
+          completedAt: new Date(),
+          providerReferenceHash:
+            delivery.providerReference === undefined ? null : this.tokens.hash(delivery.providerReference),
+        },
+      });
+    } catch (error) {
+      await this.prisma.$transaction([
+        this.prisma.verificationDeliveryAttempt.updateMany({
+          where: { verificationChallengeId: challenge.id, status: "REQUESTED" },
+          data: { status: "FAILED", completedAt: new Date(), errorCode: "DELIVERY_UNAVAILABLE" },
+        }),
+        this.prisma.verificationChallenge.updateMany({
+          where: { id: challenge.id, status: "PENDING" },
+          data: { status: "CANCELLED" },
+        }),
+      ]);
+      throw error;
+    }
+    return { challengeId: challenge.id, expiresAt: challenge.expiresAt, maskedContact: challenge.maskedContact };
+  }
 
   async verify(input: VerifyContactChallengeInput): Promise<{ challengeId: string; verified: true }> {
     const now = new Date();
@@ -138,5 +227,16 @@ export class VerificationChallengeService {
       });
       return proof;
     });
+  }
+
+  private assertChannelMatchesContact(
+    contactType: IssueVerificationChallengeInput["contactType"],
+    channel: VerificationChallengeChannel,
+  ): void {
+    const isPhoneChannel = channel === "SMS" || channel === "WHATSAPP";
+    const isEmailChannel = channel === "EMAIL_OTP" || channel === "EMAIL_MAGIC_LINK";
+    if ((contactType === "PHONE" && !isPhoneChannel) || (contactType === "EMAIL" && !isEmailChannel)) {
+      throw new BadRequestException("Verification channel does not match contact type");
+    }
   }
 }

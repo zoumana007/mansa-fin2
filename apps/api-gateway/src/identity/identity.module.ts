@@ -9,6 +9,7 @@ import { PasskeyService } from "./passkey.service.js";
 import { SessionAccessController } from "./session-access.controller.js";
 import { SessionAccessService } from "./session-access.service.js";
 import { VerificationChallengeService } from "./verification-challenge.service.js";
+import { VerificationDeliveryService } from "./verification-delivery.service.js";
 
 @Module({
   controllers: [AuthController, PasskeyController, SessionAccessController],
@@ -17,6 +18,7 @@ import { VerificationChallengeService } from "./verification-challenge.service.j
     PasskeyService,
     SessionAccessService,
     VerificationChallengeService,
+    VerificationDeliveryService,
     TokenService,
     PrismaService,
   ],
