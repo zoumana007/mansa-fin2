@@ -14,6 +14,28 @@ export interface ClientTransfer {
   createdAt: string;
 }
 
+export interface ClientTransferReceipt {
+  id: string;
+  reference: string;
+  transferReference: string;
+  transferStatus: string;
+  completedAt: string | null;
+  message: string | null;
+  senderMasked: string;
+  recipientMasked: string;
+  recipientHandle: string | null;
+  amount: string;
+  feeAmount: string;
+  taxAmount: string;
+  totalAmount: string;
+  currencyCode: string;
+  countryCode: string;
+  status: string;
+  issuedAt: string;
+  verificationPayload: string;
+  supportReference: string;
+}
+
 export interface MansaTransferQuote {
   senderWallet: { id: string; publicReference: string; availableBalance: string };
   recipient: {
@@ -115,6 +137,13 @@ export function getClientTransfers(
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer[]> {
   return request<ClientTransfer[]>(session, "/v1/transfers/me", fetcher);
+}
+
+export function getClientTransferReceipts(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientTransferReceipt[]> {
+  return request<ClientTransferReceipt[]>(session, "/v1/transfers/me/receipts", fetcher);
 }
 export function getScheduledTransfers(
   session: ClientSession,

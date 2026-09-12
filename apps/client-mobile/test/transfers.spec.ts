@@ -9,6 +9,7 @@ import {
   createClientPaymentRequestIdempotencyKey,
   declineClientPaymentRequest,
   createTransferIdempotencyKey,
+  getClientTransferReceipts,
   getClientTransfers,
   majorAmountToMinor,
   quoteMansaTransfer,
@@ -34,6 +35,25 @@ void test("transfer history uses the authenticated self-service endpoint", async
 
   assert.deepEqual(await getClientTransfers(session, fetcher), []);
   assert.equal(requestUrl, "https://api.mansa.test/v1/transfers/me");
+});
+
+void test("transfer receipts use the authenticated self-service endpoint", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
+  let requestUrl = "";
+  const fetcher = ((input: URL | RequestInfo) => {
+    requestUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    return Promise.resolve(
+      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+
+  assert.deepEqual(await getClientTransferReceipts(session, fetcher), []);
+  assert.equal(requestUrl, "https://api.mansa.test/v1/transfers/me/receipts");
 });
 
 void test("transfer statuses remain forward compatible", () => {
