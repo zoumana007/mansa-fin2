@@ -458,6 +458,7 @@ enum TransferType {
 enum TransferStatus {
   PENDING
   UNDER_REVIEW
+  PENDING_CONFIRMATION
   PROCESSING
   COMPLETED
   FAILED
