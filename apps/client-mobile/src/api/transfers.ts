@@ -139,6 +139,18 @@ export function getClientTransfers(
   return request<ClientTransfer[]>(session, "/v1/transfers/me", fetcher);
 }
 
+export function getClientTransfer(
+  session: ClientSession,
+  transferId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientTransfer> {
+  return request<ClientTransfer>(
+    session,
+    `/v1/transfers/me/${encodeURIComponent(transferId)}`,
+    fetcher,
+  );
+}
+
 export function getClientTransferReceipts(
   session: ClientSession,
   fetcher: Fetcher = fetch,
