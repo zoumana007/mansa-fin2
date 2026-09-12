@@ -1,0 +1,104 @@
+"use client";
+
+import { useState, type SyntheticEvent } from "react";
+import type { ControlSession } from "../auth/control-session";
+import { getControlTransferTrace, type ControlTransferTrace } from "../transfer/transfer-client";
+
+export function TransferTraceWorkspace({ session }: { session: ControlSession }) {
+  const [transferId, setTransferId] = useState("");
+  const [trace, setTrace] = useState<ControlTransferTrace | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(event: SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+    try {
+      setTrace(await getControlTransferTrace(session, transferId.trim()));
+    } catch (caught) {
+      setTrace(null);
+      setError(
+        caught instanceof Error ? caught.message : "Le transfert ne peut pas être consulté.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="workspace" aria-labelledby="transfer-trace-title">
+      <div className="workspace-heading">
+        <div>
+          <p className="eyebrow">Support</p>
+          <h2 id="transfer-trace-title">Traçabilité des transferts</h2>
+        </div>
+        <span className="count">Lecture seule</span>
+      </div>
+      <form
+        className="trace-form"
+        onSubmit={(event) => {
+          void submit(event);
+        }}
+      >
+        <label htmlFor="transfer-id">Identifiant UUID du transfert</label>
+        <input
+          id="transfer-id"
+          required
+          value={transferId}
+          onChange={(event) => {
+            setTransferId(event.target.value);
+          }}
+        />
+        <button type="submit" disabled={loading}>
+          {loading ? "Recherche…" : "Consulter"}
+        </button>
+      </form>
+      {error === null ? null : (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {trace === null ? null : (
+        <div className="trace-layout">
+          <article className="trace-card">
+            <h3>{trace.publicReference}</h3>
+            <p>{trace.status}</p>
+            <p>
+              {trace.amount} {trace.currencyCode}
+            </p>
+            <p>Émetteur : {trace.senderWallet.publicReference}</p>
+            <p>
+              Destinataire : {trace.recipientUser.profile?.mansaIdentifier ?? trace.recipientHandle}
+            </p>
+            {trace.failureCode === null ? null : <p>Motif : {trace.failureCode}</p>}
+          </article>
+          <article className="trace-card">
+            <h3>Ledger</h3>
+            {trace.payment?.ledgerTransaction === null || trace.payment === null ? (
+              <p>Aucune écriture Ledger associée.</p>
+            ) : (
+              <ul className="trace-list">
+                {trace.payment.ledgerTransaction.entries.map((entry) => (
+                  <li key={entry.sequence}>
+                    {entry.direction} · {entry.amount} {entry.currencyCode} · {entry.label}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </article>
+          <article className="trace-card">
+            <h3>Audit</h3>
+            <ul className="trace-list">
+              {trace.auditEntries.map((entry) => (
+                <li key={`${entry.action}:${entry.createdAt}`}>
+                  {entry.action} · {new Date(entry.createdAt).toLocaleString("fr-FR")}
+                </li>
+              ))}
+            </ul>
+          </article>
+        </div>
+      )}
+    </section>
+  );
+}

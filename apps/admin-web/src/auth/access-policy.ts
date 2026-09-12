@@ -20,6 +20,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Ledger", "ledger.account.read"],
     ["Audit", "access.audit.read"],
     ["Tarification P2P", "transfer.pricing.manage"],
+    ["Transferts", "transfer.audit.read"],
   ] as const;
   return sections
     .filter(([, permission]) => context.permissions.has(permission))
