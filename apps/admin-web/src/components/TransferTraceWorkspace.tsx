@@ -88,6 +88,20 @@ export function TransferTraceWorkspace({ session }: { session: ControlSession })
             )}
           </article>
           <article className="trace-card">
+            <h3>Reçu</h3>
+            {trace.receipt === null ? (
+              <p>Aucun reçu émis pour ce transfert.</p>
+            ) : (
+              <>
+                <p>{trace.receipt.publicReference}</p>
+                <p>
+                  {trace.receipt.totalAmount} {trace.receipt.currencyCode} · {trace.receipt.status}
+                </p>
+                <p>Émis le {new Date(trace.receipt.issuedAt).toLocaleString("fr-FR")}</p>
+              </>
+            )}
+          </article>
+          <article className="trace-card">
             <h3>Audit</h3>
             <ul className="trace-list">
               {trace.auditEntries.map((entry) => (

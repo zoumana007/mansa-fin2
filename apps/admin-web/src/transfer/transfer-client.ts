@@ -37,6 +37,13 @@ export interface ControlTransferTrace {
       }[];
     } | null;
   } | null;
+  receipt: {
+    publicReference: string;
+    status: string;
+    totalAmount: string;
+    currencyCode: string;
+    issuedAt: string;
+  } | null;
   auditEntries: { action: string; createdAt: string; actorUserId: string | null }[];
 }
 

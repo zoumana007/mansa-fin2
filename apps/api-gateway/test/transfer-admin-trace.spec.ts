@@ -56,6 +56,13 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
               ],
             },
           },
+          receipt: {
+            publicReference: "trr_reference",
+            status: "ISSUED",
+            totalAmount: 5_100n,
+            currencyCode: "XOF",
+            issuedAt: new Date("2026-09-10T00:00:00.000Z"),
+          },
           auditEntries: [],
         }),
     },
@@ -70,5 +77,8 @@ void test("admin transfer trace exposes ledger evidence without request secrets"
   assert.equal(trace.payment.amount, "5000");
   assert.equal(trace.payment.feeAmount, "100");
   assert.equal(trace.payment.ledgerTransaction.entries[0]?.amount, "5100");
+  if (trace.receipt === null) assert.fail("Missing transfer receipt trace");
+  assert.equal(trace.receipt.publicReference, "trr_reference");
+  assert.equal(trace.receipt.totalAmount, "5100");
   assert.doesNotMatch(JSON.stringify(trace), /idempotencyKey|requestHash/);
 });

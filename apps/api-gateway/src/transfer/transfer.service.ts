@@ -1844,6 +1844,15 @@ export class TransferService {
             },
           },
         },
+        receipt: {
+          select: {
+            publicReference: true,
+            status: true,
+            totalAmount: true,
+            currencyCode: true,
+            issuedAt: true,
+          },
+        },
         auditEntries: {
           select: { action: true, details: true, createdAt: true, actorUserId: true },
           orderBy: { createdAt: "asc" },
@@ -1883,6 +1892,7 @@ export class TransferService {
         feeAmount: bigint;
         ledgerTransaction: { entries: { amount: bigint }[] } | null;
       } | null;
+      receipt: { totalAmount: bigint } | null;
     },
   >(transfer: T) {
     return {
@@ -1906,6 +1916,10 @@ export class TransferService {
                       })),
                     },
             },
+      receipt:
+        transfer.receipt === null
+          ? null
+          : { ...transfer.receipt, totalAmount: transfer.receipt.totalAmount.toString() },
     };
   }
 }
