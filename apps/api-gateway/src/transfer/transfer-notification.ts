@@ -21,6 +21,14 @@ interface TransferReviewNotificationInput {
   environment: string;
 }
 
+interface TransferCancellationNotificationInput {
+  recipientUserId: string;
+  transferId: string;
+  transferReference: string;
+  countryCode: string;
+  environment: string;
+}
+
 export function buildCompletedTransferNotification(
   input: TransferNotificationInput,
 ): CreateNotificationDto {
@@ -73,5 +81,27 @@ export function buildTransferReviewNotification(
     businessReference: input.transferReference,
     correlationId: input.transferId,
     metadata: { decision: input.decision },
+  };
+}
+
+export function buildTransferCancellationNotification(
+  input: TransferCancellationNotificationInput,
+): CreateNotificationDto {
+  return {
+    recipientUserId: input.recipientUserId,
+    type: "transfer.mansa.cancelled",
+    category: "TRANSACTION",
+    priority: "NORMAL",
+    sensitivity: "PRIVATE",
+    title: "Transfert annulé",
+    body: "Votre transfert non exécuté a été annulé. Aucun montant n’a été débité.",
+    locale: "fr-FR",
+    countryCode: input.countryCode,
+    environment: input.environment,
+    idempotencyKey: `mansa-transfer-cancelled:${input.transferId}`,
+    source: "transfer-service",
+    businessReference: input.transferReference,
+    correlationId: input.transferId,
+    metadata: { outcome: "CANCELLED" },
   };
 }

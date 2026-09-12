@@ -34,6 +34,7 @@ import {
   serializeTransferReceipt,
 } from "./transfer-receipt.js";
 import {
+  buildTransferCancellationNotification,
   buildCompletedTransferNotification,
   buildTransferReviewNotification,
 } from "./transfer-notification.js";
@@ -891,6 +892,19 @@ export class TransferService {
           details: { previousStatus: "PENDING_OR_REVIEW" },
         },
       });
+      if (this.notifications !== undefined) {
+        await this.notifications.createWithClient(
+          database,
+          buildTransferCancellationNotification({
+            recipientUserId: userId,
+            transferId: transfer.id,
+            transferReference: transfer.publicReference,
+            countryCode: transfer.countryCode,
+            environment: transfer.environment,
+          }),
+          userId,
+        );
+      }
       return this.serialize(transfer);
     });
   }

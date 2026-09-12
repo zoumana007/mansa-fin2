@@ -3,6 +3,7 @@ import test from "node:test";
 
 import {
   buildCompletedTransferNotification,
+  buildTransferCancellationNotification,
   buildTransferReviewNotification,
 } from "../src/transfer/transfer-notification.js";
 
@@ -38,4 +39,12 @@ void test("review notifications disclose the client action but never the complia
   assert.match(rejected.body, /Aucun montant n’a été débité/);
   assert.doesNotMatch(JSON.stringify(approved), /reason|motif|compliance/i);
   assert.notEqual(approved.idempotencyKey, rejected.idempotencyKey);
+});
+
+void test("cancellation notification confirms no debit without exposing review data", () => {
+  const notification = buildTransferCancellationNotification(base);
+
+  assert.equal(notification.sensitivity, "PRIVATE");
+  assert.match(notification.body, /Aucun montant n’a été débité/);
+  assert.doesNotMatch(JSON.stringify(notification), /reason|motif|compliance/i);
 });
