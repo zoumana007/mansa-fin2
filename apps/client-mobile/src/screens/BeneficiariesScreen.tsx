@@ -1,6 +1,9 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
+import * as Contacts from "expo-contacts";
 import type { ClientRuntime } from "../api/client-session";
+import { resolveMansaPhoneContacts } from "../api/profile";
+import type { MansaPhoneContact } from "../api/profile";
 import {
   createClientBeneficiary,
   getClientBeneficiaries,
@@ -11,11 +14,17 @@ import type { ClientBeneficiary } from "../api/transfers";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-export function BeneficiariesScreen({ session, connectionState }: ClientRuntime) {
+export function BeneficiariesScreen({
+  session,
+  connectionState,
+  onSendToRecipient,
+}: ClientRuntime & { onSendToRecipient: (recipientHandle: string) => void }) {
   const [items, setItems] = useState<ClientBeneficiary[]>([]);
   const [handle, setHandle] = useState("");
   const [nicknameById, setNicknameById] = useState<Record<string, string>>({});
   const [reportReasonById, setReportReasonById] = useState<Record<string, string>>({});
+  const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const load = async () => {
     if (session !== null) setItems(await getClientBeneficiaries(session));
@@ -30,6 +39,71 @@ export function BeneficiariesScreen({ session, connectionState }: ClientRuntime)
   return (
     <ScrollView>
       <Text>Bénéficiaires</Text>
+      <Text>
+        Recherchez vos contacts déjà sur Mansa. Le répertoire n’est ni enregistré ni partagé avec
+        un tiers.
+      </Text>
+      <ActionButton
+        accessibilityHint="Demande l’autorisation puis recherche les contacts déjà sur Mansa"
+        disabled={loadingContacts}
+        onPress={() => {
+          void (async () => {
+            setLoadingContacts(true);
+            setError(null);
+            try {
+              const permission = await Contacts.requestPermissionsAsync();
+              if (!permission.granted) {
+                setError("L’accès aux contacts est nécessaire pour cette recherche.");
+                return;
+              }
+              const deviceContacts = await Contacts.Contact.getAll({ limit: 500 });
+              const phoneGroups = await Promise.all(
+                deviceContacts.map((contact) => contact.getPhones()),
+              );
+              const phoneNumbers = [
+                ...new Set(
+                  phoneGroups.flatMap((phoneNumbersForContact) =>
+                    phoneNumbersForContact.flatMap((phoneNumber) =>
+                      phoneNumber.number === undefined ? [] : [phoneNumber.number],
+                    ),
+                  ),
+                ),
+              ].slice(0, 500);
+              if (phoneNumbers.length === 0) {
+                setMansaContacts([]);
+                setError("Aucun numéro de téléphone n’a été trouvé dans vos contacts.");
+                return;
+              }
+              const wallet = await getWalletContext(session);
+              setMansaContacts(
+                await resolveMansaPhoneContacts(session, phoneNumbers, wallet.countryCode),
+              );
+            } catch (caught) {
+              setError(caught instanceof Error ? caught.message : "Recherche des contacts impossible.");
+            } finally {
+              setLoadingContacts(false);
+            }
+          })();
+        }}
+      >
+        {loadingContacts ? "Recherche en cours…" : "Trouver mes contacts Mansa"}
+      </ActionButton>
+      {mansaContacts.map((contact) => (
+        <View key={contact.mansaIdentifier}>
+          <Text>
+            {contact.firstName} {contact.lastNameMasked} · sur Mansa
+          </Text>
+          <Text>{contact.phoneNumber}</Text>
+          <ActionButton
+            accessibilityHint={`Prépare un transfert vers ${contact.firstName}`}
+            onPress={() => {
+              onSendToRecipient(contact.mansaIdentifier);
+            }}
+          >
+            Envoyer
+          </ActionButton>
+        </View>
+      ))}
       <TextInput value={handle} onChangeText={setHandle} placeholder="Identifiant Mansa" />
       <ActionButton
         accessibilityHint="Enregistre un bénéficiaire Mansa vérifié"

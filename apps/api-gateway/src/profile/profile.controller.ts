@@ -1,8 +1,9 @@
-import { Body, Controller, Get, Param, Put, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { Throttle } from "@nestjs/throttler";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { UpsertProfileDto } from "./dto/profile.dto.js";
+import { ResolvePhoneContactsDto, UpsertProfileDto } from "./dto/profile.dto.js";
 import { PROFILE_PERMISSIONS } from "./permissions.js";
 import { ProfileService } from "./profile.service.js";
 @ApiTags("profile")
@@ -25,5 +26,18 @@ export class ProfileController {
     @Req() r: AuthenticatedRequest,
   ) {
     return this.profiles.resolve(h.toLowerCase(), r.authentication.userId);
+  }
+  @Post("recipients/contacts")
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @RequireSelfPermissions(PROFILE_PERMISSIONS.recipientResolve)
+  resolveContacts(
+    @Body() input: ResolvePhoneContactsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profiles.resolvePhoneContacts(
+      input.contacts,
+      request.authentication.userId,
+      input.defaultCountryCode,
+    );
   }
 }

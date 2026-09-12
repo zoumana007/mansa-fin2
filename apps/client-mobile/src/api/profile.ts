@@ -25,6 +25,16 @@ export interface ClientProfileOverview {
   kyc: ClientKycStatus | null;
 }
 
+export interface MansaPhoneContact {
+  phoneNumber: string;
+  mansaIdentifier: string;
+  username: string;
+  firstName: string;
+  lastNameMasked: string;
+  verified: true;
+  verificationLevel: string;
+}
+
 type Fetcher = typeof fetch;
 
 async function get<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
@@ -67,6 +77,31 @@ async function put<T>(
   return payload as T;
 }
 
+async function post<T>(
+  session: ClientSession,
+  path: string,
+  body: Record<string, unknown>,
+  fetcher: Fetcher,
+): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "La recherche de contacts Mansa est indisponible.";
+    throw new Error(message);
+  }
+  return payload as T;
+}
+
 export async function getClientProfileOverview(
   session: ClientSession,
   fetcher: Fetcher = fetch,
@@ -91,6 +126,20 @@ export async function saveClientProfile(
       firstName: input.firstName.trim(),
       lastName: input.lastName.trim(),
     },
+    fetcher,
+  );
+}
+
+export function resolveMansaPhoneContacts(
+  session: ClientSession,
+  contacts: string[],
+  defaultCountryCode: string,
+  fetcher: Fetcher = fetch,
+): Promise<MansaPhoneContact[]> {
+  return post<MansaPhoneContact[]>(
+    session,
+    "/v1/profiles/recipients/contacts",
+    { contacts, defaultCountryCode },
     fetcher,
   );
 }

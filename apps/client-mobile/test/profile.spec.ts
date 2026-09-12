@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
-import { getClientProfileOverview, kycStatusLabel, saveClientProfile } from "../src/api/profile";
+import {
+  getClientProfileOverview,
+  kycStatusLabel,
+  resolveMansaPhoneContacts,
+  saveClientProfile,
+} from "../src/api/profile";
 
 void test("profile and KYC status use authenticated self-service endpoints", async () => {
   const session: ClientSession = {
@@ -65,6 +70,33 @@ void test("profile creation normalizes the public username and uses the self-ser
   );
   assert.equal(profile.username, "zou_mansa");
   assert.deepEqual(body, { username: "zou_mansa", firstName: "Zou", lastName: "Camara" });
+});
+
+void test("phone contact resolution posts only the selected phone numbers to the authenticated endpoint", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
+  let requestUrl = "";
+  let requestBody: unknown;
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    requestUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    assert.equal(init.method, "POST");
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    requestBody = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
+    return Promise.resolve(
+      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+
+  assert.deepEqual(
+    await resolveMansaPhoneContacts(session, ["76 12 34 56"], "ML", fetcher),
+    [],
+  );
+  assert.equal(requestUrl, "https://api.mansa.test/v1/profiles/recipients/contacts");
+  assert.deepEqual(requestBody, { contacts: ["76 12 34 56"], defaultCountryCode: "ML" });
 });
 
 void test("KYC statuses have explicit user-facing labels without changing unknown values", () => {

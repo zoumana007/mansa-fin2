@@ -1,13 +1,16 @@
 import { randomUUID } from "node:crypto";
+import { parsePhoneNumberFromString } from "libphonenumber-js";
+import type { CountryCode } from "libphonenumber-js";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
+import { TokenService } from "../identity/token.service.js";
 import type { UpsertProfileDto } from "./dto/profile.dto.js";
 import { maskFamilyName } from "./profile-policy.js";
 const unique = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e && e.code === "P2002";
 @Injectable()
 export class ProfileService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly tokens: TokenService) {}
   getSelf(userId: string) {
     return this.prisma.userProfile.findUnique({ where: { userId } });
   }
@@ -60,5 +63,42 @@ export class ProfileService {
       verified: profile.user.kycProfile?.status === "APPROVED",
       verificationLevel: profile.user.kycProfile?.level ?? "LEVEL_0",
     };
+  }
+  async resolvePhoneContacts(contacts: string[], userId: string, defaultCountryCode?: string) {
+    const normalized = [
+      ...new Set(
+        contacts.flatMap((contact) => {
+          const normalizedContact = this.normalizePhone(contact, defaultCountryCode);
+          return normalizedContact === null ? [] : [normalizedContact];
+        }),
+      ),
+    ];
+    if (normalized.length === 0) return [];
+    const hashes = normalized.map((contact) => this.tokens.hash(contact));
+    const proofs = await this.prisma.contactProof.findMany({
+      where: {
+        contactType: "PHONE",
+        status: "ACTIVE",
+        contactHash: { in: hashes },
+        userId: { not: userId },
+        OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
+      },
+      include: { user: { include: { profile: true, kycProfile: { select: { status: true, level: true } } } } },
+      take: 500,
+    });
+    const phonesByHash = new Map(normalized.map((contact) => [this.tokens.hash(contact), contact]));
+    return proofs.flatMap((proof) => {
+      const phoneNumber = phonesByHash.get(proof.contactHash);
+      const profile = proof.user.profile;
+      if (phoneNumber === undefined || profile === null || proof.user.kycProfile?.status !== "APPROVED") return [];
+      return [{ phoneNumber, mansaIdentifier: profile.mansaIdentifier, username: profile.username, firstName: profile.firstName, lastNameMasked: maskFamilyName(profile.lastName), verified: true, verificationLevel: proof.user.kycProfile.level }];
+    });
+  }
+  private normalizePhone(value: string, defaultCountryCode?: string): string | null {
+    const parsed = parsePhoneNumberFromString(
+      value.trim(),
+      defaultCountryCode as CountryCode | undefined,
+    );
+    return parsed?.isValid() && parsed.number.startsWith("+") ? parsed.number : null;
   }
 }

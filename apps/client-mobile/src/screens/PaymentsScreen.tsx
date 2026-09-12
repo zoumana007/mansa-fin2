@@ -38,6 +38,7 @@ export function PaymentsScreen({
       : defaultInitialView;
   const [view, setView] = useState<PaymentView>(initialView);
   const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
+  const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
 
   useEffect(() => {
     setView(initialView);
@@ -65,6 +66,7 @@ export function PaymentsScreen({
         ) : view === "Envoyer" ? (
           <MansaTransferScreen
             {...runtime}
+            initialRecipientHandle={selectedRecipientHandle}
             reviewedTransfer={reviewedTransfer}
             onClearReviewedTransfer={() => {
               setReviewedTransfer(null);
@@ -73,7 +75,13 @@ export function PaymentsScreen({
         ) : view === "Demander" ? (
           <PaymentRequestScreen {...runtime} />
         ) : view === "Bénéficiaires" ? (
-          <BeneficiariesScreen {...runtime} />
+          <BeneficiariesScreen
+            {...runtime}
+            onSendToRecipient={(recipientHandle) => {
+              setSelectedRecipientHandle(recipientHandle);
+              setView("Envoyer");
+            }}
+          />
         ) : view === "Planifiés" ? (
           <ScheduledTransfersScreen {...runtime} />
         ) : view === "Dépenses" ? (

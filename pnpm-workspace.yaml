@@ -64,6 +64,8 @@ catalog:
   "@simplewebauthn/server": 13.3.2
   "@simplewebauthn/browser": 13.2.2
   '@nestjs/schedule': 6.1.0
+  libphonenumber-js: ^1.13.12
+  expo-contacts: ^57.0.4
 
 catalogMode: strict
 

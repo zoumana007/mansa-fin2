@@ -24,10 +24,12 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function MansaTransferScreen({
   connectionState,
+  initialRecipientHandle,
   onClearReviewedTransfer,
   reviewedTransfer,
   session,
 }: ClientRuntime & {
+  initialRecipientHandle: string | null;
   onClearReviewedTransfer: () => void;
   reviewedTransfer: ClientTransfer | null;
 }) {
@@ -61,6 +63,10 @@ export function MansaTransferScreen({
       active = false;
     };
   }, [connectionState, session]);
+
+  useEffect(() => {
+    if (initialRecipientHandle !== null) setRecipientHandle(initialRecipientHandle);
+  }, [initialRecipientHandle]);
 
   useEffect(() => {
     if (session === null || connectionState !== "online") return;

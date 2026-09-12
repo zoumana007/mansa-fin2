@@ -29,6 +29,7 @@
     "class-validator": "catalog:",
     "helmet": "catalog:",
     "jose": "catalog:",
+    "libphonenumber-js": "catalog:",
     "pg": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"

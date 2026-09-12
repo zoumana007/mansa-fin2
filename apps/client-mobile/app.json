@@ -13,6 +13,12 @@
         {
           "cameraPermission": "Autoriser Mansa à utiliser la caméra pour scanner un QR de paiement."
         }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Autoriser Mansa à consulter vos contacts afin de trouver uniquement les personnes déjà sur Mansa."
+        }
       ]
     ],
     "scheme": "mansa",
