@@ -878,6 +878,15 @@ enum CapabilityDecisionMode {
   MAINTENANCE
 }
 
+enum ClientProjectStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  COMPLETED
+  CANCELLED
+  ARCHIVED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1057,6 +1066,25 @@ model CapabilityRule {
   @@map("capability_rules")
 }
 
+model ClientProject {
+  id              String              @id @default(uuid()) @db.Uuid
+  ownerUserId     String              @map("owner_user_id") @db.Uuid
+  title           String              @db.VarChar(150)
+  category        String              @db.VarChar(80)
+  targetAmount    BigInt              @map("target_amount")
+  currentAmount   BigInt              @default(0) @map("current_amount")
+  currencyCode    String              @map("currency_code") @db.Char(3)
+  countryCode     String              @map("country_code") @db.Char(2)
+  targetDate      DateTime?           @map("target_date") @db.Timestamptz(6)
+  status          ClientProjectStatus @default(DRAFT)
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner           User                @relation("ClientProjectOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([ownerUserId, status, createdAt])
+  @@map("client_projects")
+}
+
 model User {
   id                                   String                              @id @default(uuid()) @db.Uuid
   email                                String                              @unique @db.VarChar(320)
@@ -1089,6 +1117,7 @@ model User {
   contactProofAuditEntries             ContactProofAudit[]                 @relation("ContactProofAuditActor")
   createdCapabilityRules               CapabilityRule[]                    @relation("CapabilityRuleCreator")
   approvedCapabilityRules              CapabilityRule[]                    @relation("CapabilityRuleApprover")
+  clientProjects                       ClientProject[]                     @relation("ClientProjectOwner")
   profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
