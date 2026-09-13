@@ -816,12 +816,18 @@ enum VerificationChallengeChannel {
 }
 
 enum VerificationChallengeStatus {
-  PENDING
+  CREATED
+  DISPATCHING
+  SENT
+  DELIVERED
+  VERIFYING
   VERIFIED
   EXPIRED
   CANCELLED
-  BLOCKED
+  LOCKED
   SUPERSEDED
+  DELIVERY_FAILED
+  BLOCKED_BY_POLICY
 }
 
 enum VerificationDeliveryStatus {
@@ -883,7 +889,7 @@ model VerificationChallenge {
   policyVersion        String                       @map("policy_version") @db.VarChar(100)
   channel              VerificationChallengeChannel
   challengeHash        String                       @map("challenge_hash") @db.Char(64)
-  status               VerificationChallengeStatus @default(PENDING)
+  status               VerificationChallengeStatus @default(CREATED)
   attempts             Int                          @default(0)
   maxAttempts          Int                          @default(5) @map("max_attempts")
   resendCount          Int                          @default(0) @map("resend_count")

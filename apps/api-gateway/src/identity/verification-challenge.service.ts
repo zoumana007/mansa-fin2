@@ -57,7 +57,7 @@ export class VerificationChallengeService {
           contactType: input.contactType,
           purpose: input.purpose,
           application: input.application,
-          status: "PENDING",
+          status: { in: ["CREATED", "DISPATCHING", "SENT", "DELIVERED", "VERIFYING"] },
         },
         data: { status: "SUPERSEDED" },
       });
@@ -81,6 +81,10 @@ export class VerificationChallengeService {
       });
     });
     try {
+      await this.prisma.verificationChallenge.updateMany({
+        where: { id: challenge.id, status: "CREATED" },
+        data: { status: "DISPATCHING" },
+      });
       const delivery = await this.delivery.deliver({
         challengeId: challenge.id,
         channel: input.channel,
@@ -97,6 +101,10 @@ export class VerificationChallengeService {
             delivery.providerReference === undefined ? null : this.tokens.hash(delivery.providerReference),
         },
       });
+      await this.prisma.verificationChallenge.updateMany({
+        where: { id: challenge.id, status: "DISPATCHING" },
+        data: { status: "SENT" },
+      });
     } catch (error) {
       await this.prisma.$transaction([
         this.prisma.verificationDeliveryAttempt.updateMany({
@@ -104,8 +112,8 @@ export class VerificationChallengeService {
           data: { status: "FAILED", completedAt: new Date(), errorCode: "DELIVERY_UNAVAILABLE" },
         }),
         this.prisma.verificationChallenge.updateMany({
-          where: { id: challenge.id, status: "PENDING" },
-          data: { status: "CANCELLED" },
+          where: { id: challenge.id, status: { in: ["CREATED", "DISPATCHING"] } },
+          data: { status: "DELIVERY_FAILED" },
         }),
       ]);
       throw error;
@@ -126,12 +134,12 @@ export class VerificationChallengeService {
         status: true,
       },
     });
-    if (challenge?.status !== "PENDING") {
+    if (challenge?.status !== "SENT" && challenge?.status !== "DELIVERED") {
       throw new BadRequestException("Invalid verification challenge");
     }
     if (challenge.expiresAt <= now) {
       await this.prisma.verificationChallenge.updateMany({
-        where: { id: challenge.id, status: "PENDING", expiresAt: { lte: now } },
+        where: { id: challenge.id, status: { in: ["SENT", "DELIVERED"] }, expiresAt: { lte: now } },
         data: { status: "EXPIRED" },
       });
       throw new BadRequestException("Verification challenge expired");
@@ -140,10 +148,14 @@ export class VerificationChallengeService {
     if (this.tokens.hash(input.code) !== challenge.challengeHash) {
       const attempts = challenge.attempts + 1;
       const recorded = await this.prisma.verificationChallenge.updateMany({
-        where: { id: challenge.id, status: "PENDING", attempts: challenge.attempts },
+        where: {
+          id: challenge.id,
+          status: { in: ["SENT", "DELIVERED"] },
+          attempts: challenge.attempts,
+        },
         data: {
           attempts,
-          ...(attempts >= challenge.maxAttempts ? { status: "BLOCKED" } : {}),
+          ...(attempts >= challenge.maxAttempts ? { status: "LOCKED" } : {}),
         },
       });
       if (recorded.count !== 1) throw new ConflictException("Verification challenge changed");
@@ -153,7 +165,7 @@ export class VerificationChallengeService {
     const verified = await this.prisma.verificationChallenge.updateMany({
       where: {
         id: challenge.id,
-        status: "PENDING",
+        status: { in: ["SENT", "DELIVERED"] },
         attempts: challenge.attempts,
         expiresAt: { gt: now },
       },

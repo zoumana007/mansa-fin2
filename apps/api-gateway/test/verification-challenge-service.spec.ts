@@ -15,7 +15,7 @@ void test("contact verification is one-time, bounded and never returns the submi
             expiresAt: new Date(Date.now() + 60_000),
             id: "challenge-id",
             maxAttempts: 5,
-            status: "PENDING",
+            status: "SENT",
           }),
         updateMany: (input: unknown) => {
           updates.push(input);
@@ -45,7 +45,7 @@ void test("an invalid code consumes an attempt and never verifies the challenge"
             expiresAt: new Date(Date.now() + 60_000),
             id: "challenge-id",
             maxAttempts: 5,
-            status: "PENDING",
+            status: "SENT",
           }),
         updateMany: (input: { data: { attempts?: number; status?: string } }) => {
           updates.push(input);
@@ -60,7 +60,7 @@ void test("an invalid code consumes an attempt and never verifies the challenge"
     service.verify({ challengeId: "challenge-id", code: "000000", userId: "user-id" }),
   );
   assert.equal(updates.length, 1);
-  assert.deepEqual(updates[0]?.data, { attempts: 5, status: "BLOCKED" });
+  assert.deepEqual(updates[0]?.data, { attempts: 5, status: "LOCKED" });
 });
 
 void test("a verified challenge promotes exactly one auditable contact proof", async () => {
