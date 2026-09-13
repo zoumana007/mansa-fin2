@@ -11,9 +11,11 @@ void test("verification challenge API is authenticated, throttled and OTP-free",
   ]);
   assert.match(controller, /@Controller\("v1\/verification-challenges"\)/);
   assert.match(controller, /@RequireAuthenticated\(\)/);
-  assert.equal([...controller.matchAll(/@Throttle\(/g)].length, 2);
+  assert.equal([...controller.matchAll(/@Throttle\(/g)].length, 3);
   assert.match(controller, /@Post\(":challengeId\/verify"\)/);
+  assert.match(controller, /@Post\(":challengeId\/contact-proof"\)/);
   assert.match(controller, /@Get\(":challengeId"\)/);
+  assert.match(controller, /proofStrength: "CONTACT_OWNERSHIP_BASIC"/);
   assert.match(dto, /clientRequestId/);
   assert.match(dto, /verificationRequestId/);
   assert.doesNotMatch(controller, /console\.log|contactHash|challengeHash/);

@@ -54,6 +54,19 @@ export class VerificationChallengeController {
     });
   }
 
+  @Post(":challengeId/contact-proof")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  promoteContactProof(
+    @Param("challengeId", new ParseUUIDPipe()) challengeId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.challenges.promoteContactProof({
+      challengeId,
+      proofStrength: "CONTACT_OWNERSHIP_BASIC",
+      userId: request.authentication.userId,
+    });
+  }
+
   @Get(":challengeId")
   @ApiOkResponse()
   get(@Param("challengeId", new ParseUUIDPipe()) challengeId: string, @Req() request: AuthenticatedRequest) {
