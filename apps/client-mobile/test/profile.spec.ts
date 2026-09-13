@@ -83,6 +83,7 @@ void test("phone contact resolution posts only the selected phone numbers to the
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
     requestUrl =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    if (init === undefined) assert.fail("Verification request must include options");
     assert.equal(init.method, "POST");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
     requestBody = typeof init.body === "string" ? JSON.parse(init.body) : undefined;

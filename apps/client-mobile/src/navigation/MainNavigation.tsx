@@ -13,12 +13,13 @@ import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
+import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Virements", "Finances", "Crédit", "Mansa+", "Services"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support" | "Activity";
+type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support" | "Activity" | "ContactVerification";
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
@@ -83,6 +84,9 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             onOpenSupport={() => {
               setActive("Support");
             }}
+            onOpenContactVerification={() => {
+              setActive("ContactVerification");
+            }}
           />
         ) : active === "EditProfile" ? (
           <ProfileEditorScreen
@@ -102,6 +106,8 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             }}
             onStatusChanged={setKycStatus}
           />
+        ) : active === "ContactVerification" ? (
+          <ContactVerificationScreen {...runtime} />
         ) : active === "Notifications" ? (
           <NotificationsScreen
             {...runtime}
