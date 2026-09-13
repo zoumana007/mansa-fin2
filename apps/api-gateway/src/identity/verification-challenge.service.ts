@@ -276,6 +276,7 @@ export class VerificationChallengeService {
       channel: challenge.channel,
       expiresAt: challenge.expiresAt,
       maskedContact: challenge.maskedContact,
+      nextAction: this.nextActionForStatus(challenge.status),
       remainingAttempts: Math.max(0, challenge.maxAttempts - challenge.attempts),
       resendAvailableAt: challenge.resendAvailableAt,
       status: challenge.status,
@@ -376,5 +377,18 @@ export class VerificationChallengeService {
     ) {
       throw new BadRequestException("Verification purpose does not match contact type");
     }
+  }
+
+  private nextActionForStatus(status: string):
+    | "CONTACT_SUPPORT"
+    | "DONE"
+    | "ENTER_CODE"
+    | "RESTART"
+    | "WAIT" {
+    if (status === "SENT" || status === "DELIVERED") return "ENTER_CODE";
+    if (status === "VERIFIED") return "DONE";
+    if (status === "CREATED" || status === "DISPATCHING" || status === "VERIFYING") return "WAIT";
+    if (status === "LOCKED" || status === "BLOCKED_BY_POLICY") return "CONTACT_SUPPORT";
+    return "RESTART";
   }
 }

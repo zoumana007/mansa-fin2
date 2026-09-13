@@ -277,3 +277,33 @@ void test("a phone verification purpose cannot be used to verify an email", asyn
     }),
   );
 });
+
+void test("challenge status exposes a safe next action for client recovery", async () => {
+  const service = new VerificationChallengeService(
+    {
+      verificationChallenge: {
+        findFirst: () =>
+          Promise.resolve({
+            attempts: 1,
+            channel: "SMS",
+            expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+            maskedContact: "+223 •• •• 34 56",
+            maxAttempts: 5,
+            resendAvailableAt: new Date("2026-09-13T12:01:00.000Z"),
+            status: "SENT",
+          }),
+      },
+    } as never,
+    {} as never,
+  );
+
+  assert.deepEqual(await service.getStatus("challenge-id", "user-id"), {
+    channel: "SMS",
+    expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+    maskedContact: "+223 •• •• 34 56",
+    nextAction: "ENTER_CODE",
+    remainingAttempts: 4,
+    resendAvailableAt: new Date("2026-09-13T12:01:00.000Z"),
+    status: "SENT",
+  });
+});
