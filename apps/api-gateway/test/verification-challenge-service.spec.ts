@@ -307,3 +307,30 @@ void test("challenge status exposes a safe next action for client recovery", asy
     status: "SENT",
   });
 });
+
+void test("a stale active challenge becomes expired when its status is recovered", async () => {
+  const updates: unknown[] = [];
+  const service = new VerificationChallengeService(
+    {
+      verificationChallenge: {
+        findFirst: () =>
+          Promise.resolve({
+            attempts: 0,
+            channel: "SMS",
+            expiresAt: new Date(Date.now() - 1),
+            maskedContact: "+223 •• •• 34 56",
+            maxAttempts: 5,
+            resendAvailableAt: new Date("2026-09-13T12:01:00.000Z"),
+            status: "SENT",
+          }),
+        updateMany: (input: unknown) => (updates.push(input), Promise.resolve({ count: 1 })),
+      },
+    } as never,
+    {} as never,
+  );
+
+  const status = await service.getStatus("challenge-id", "user-id");
+  assert.equal(status.status, "EXPIRED");
+  assert.equal(status.nextAction, "RESTART");
+  assert.equal(updates.length, 1);
+});

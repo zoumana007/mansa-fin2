@@ -272,14 +272,27 @@ export class VerificationChallengeService {
       },
     });
     if (challenge === null) throw new BadRequestException("Invalid verification challenge");
+    const hasExpired =
+      challenge.expiresAt <= new Date() && (challenge.status === "SENT" || challenge.status === "DELIVERED");
+    if (hasExpired) {
+      await this.prisma.verificationChallenge.updateMany({
+        where: {
+          id: challengeId,
+          status: { in: ["SENT", "DELIVERED"] },
+          expiresAt: { lte: new Date() },
+        },
+        data: { status: "EXPIRED" },
+      });
+    }
+    const status = hasExpired ? "EXPIRED" : challenge.status;
     return {
       channel: challenge.channel,
       expiresAt: challenge.expiresAt,
       maskedContact: challenge.maskedContact,
-      nextAction: this.nextActionForStatus(challenge.status),
+      nextAction: this.nextActionForStatus(status),
       remainingAttempts: Math.max(0, challenge.maxAttempts - challenge.attempts),
       resendAvailableAt: challenge.resendAvailableAt,
-      status: challenge.status,
+      status,
     };
   }
 
