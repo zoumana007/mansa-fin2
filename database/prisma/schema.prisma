@@ -838,6 +838,7 @@ enum VerificationDeliveryStatus {
 }
 
 enum VerificationAttemptResult {
+  SUBMITTED
   VERIFIED
   INVALID
   EXPIRED

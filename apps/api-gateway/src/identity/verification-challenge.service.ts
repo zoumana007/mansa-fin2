@@ -6,6 +6,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import type {
   ContactProofStrength,
   VerificationChallengeChannel,
+  VerificationSubmissionSource,
 } from "../generated/prisma/client.js";
 import { TokenService } from "./token.service.js";
 import { VerificationDeliveryService } from "./verification-delivery.service.js";
@@ -13,7 +14,9 @@ import { VerificationDeliveryService } from "./verification-delivery.service.js"
 export interface VerifyContactChallengeInput {
   challengeId: string;
   code: string;
+  source?: VerificationSubmissionSource;
   userId: string;
+  verificationRequestId: string;
 }
 
 export interface PromoteContactProofInput {
@@ -168,6 +171,32 @@ export class VerificationChallengeService {
 
   async verify(input: VerifyContactChallengeInput): Promise<{ challengeId: string; verified: true }> {
     const now = new Date();
+    const previous = await this.prisma.verificationAttempt.findUnique({
+      where: {
+        verificationChallengeId_verificationRequestId: {
+          verificationChallengeId: input.challengeId,
+          verificationRequestId: input.verificationRequestId,
+        },
+      },
+      include: { challenge: { select: { userId: true } } },
+    });
+    if (previous !== null) {
+      if (previous.challenge.userId !== input.userId)
+        throw new BadRequestException("Invalid verification challenge");
+      if (previous.result === "VERIFIED" || previous.result === "ALREADY_VERIFIED") {
+        return { challengeId: input.challengeId, verified: true };
+      }
+      throw new BadRequestException("Verification request already processed");
+    }
+    const attempt = await this.prisma.verificationAttempt.create({
+      data: {
+        verificationChallengeId: input.challengeId,
+        verificationRequestId: input.verificationRequestId,
+        result: "SUBMITTED",
+        source: input.source ?? "UNKNOWN",
+      },
+      select: { id: true },
+    });
     const challenge = await this.prisma.verificationChallenge.findFirst({
       where: { id: input.challengeId, userId: input.userId },
       select: {
@@ -179,7 +208,12 @@ export class VerificationChallengeService {
         status: true,
       },
     });
+    if (challenge?.status === "VERIFIED") {
+      await this.recordAttemptResult(attempt.id, "ALREADY_VERIFIED");
+      return { challengeId: challenge.id, verified: true };
+    }
     if (challenge?.status !== "SENT" && challenge?.status !== "DELIVERED") {
+      await this.recordAttemptResult(attempt.id, "LOCKED");
       throw new BadRequestException("Invalid verification challenge");
     }
     if (challenge.expiresAt <= now) {
@@ -187,6 +221,7 @@ export class VerificationChallengeService {
         where: { id: challenge.id, status: { in: ["SENT", "DELIVERED"] }, expiresAt: { lte: now } },
         data: { status: "EXPIRED" },
       });
+      await this.recordAttemptResult(attempt.id, "EXPIRED");
       throw new BadRequestException("Verification challenge expired");
     }
 
@@ -204,6 +239,7 @@ export class VerificationChallengeService {
         },
       });
       if (recorded.count !== 1) throw new ConflictException("Verification challenge changed");
+      await this.recordAttemptResult(attempt.id, attempts >= challenge.maxAttempts ? "LOCKED" : "INVALID");
       throw new BadRequestException("Invalid verification code");
     }
 
@@ -217,6 +253,7 @@ export class VerificationChallengeService {
       data: { status: "VERIFIED", verifiedAt: now },
     });
     if (verified.count !== 1) throw new ConflictException("Verification challenge changed");
+    await this.recordAttemptResult(attempt.id, "VERIFIED");
     return { challengeId: challenge.id, verified: true };
   }
 
@@ -295,5 +332,12 @@ export class VerificationChallengeService {
     if ((contactType === "PHONE" && !isPhoneChannel) || (contactType === "EMAIL" && !isEmailChannel)) {
       throw new BadRequestException("Verification channel does not match contact type");
     }
+  }
+
+  private recordAttemptResult(
+    attemptId: string,
+    result: "ALREADY_VERIFIED" | "EXPIRED" | "INVALID" | "LOCKED" | "VERIFIED",
+  ): Promise<unknown> {
+    return this.prisma.verificationAttempt.update({ where: { id: attemptId }, data: { result } });
   }
 }

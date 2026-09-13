@@ -22,12 +22,22 @@ void test("contact verification is one-time, bounded and never returns the submi
           return Promise.resolve({ count: 1 });
         },
       },
+      verificationAttempt: {
+        create: () => Promise.resolve({ id: "attempt-id" }),
+        findUnique: () => Promise.resolve(null),
+        update: () => Promise.resolve({}),
+      },
     } as never,
     { hash: (value: string) => `hash:${value}` } as never,
   );
 
   assert.deepEqual(
-    await service.verify({ challengeId: "challenge-id", code: "123456", userId: "user-id" }),
+    await service.verify({
+      challengeId: "challenge-id",
+      code: "123456",
+      userId: "user-id",
+      verificationRequestId: "request-id",
+    }),
     { challengeId: "challenge-id", verified: true },
   );
   assert.equal(JSON.stringify(updates).includes("123456"), false);
@@ -52,12 +62,22 @@ void test("an invalid code consumes an attempt and never verifies the challenge"
           return Promise.resolve({ count: 1 });
         },
       },
+      verificationAttempt: {
+        create: () => Promise.resolve({ id: "attempt-id" }),
+        findUnique: () => Promise.resolve(null),
+        update: () => Promise.resolve({}),
+      },
     } as never,
     { hash: (value: string) => `hash:${value}` } as never,
   );
 
   await assert.rejects(
-    service.verify({ challengeId: "challenge-id", code: "000000", userId: "user-id" }),
+    service.verify({
+      challengeId: "challenge-id",
+      code: "000000",
+      userId: "user-id",
+      verificationRequestId: "request-id",
+    }),
   );
   assert.equal(updates.length, 1);
   assert.deepEqual(updates[0]?.data, { attempts: 5, status: "LOCKED" });

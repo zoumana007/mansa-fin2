@@ -1,0 +1,1 @@
+ALTER TYPE "VerificationAttemptResult" ADD VALUE 'SUBMITTED' BEFORE 'VERIFIED';
