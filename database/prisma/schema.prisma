@@ -837,6 +837,23 @@ enum VerificationDeliveryStatus {
   FAILED
 }
 
+enum VerificationAttemptResult {
+  VERIFIED
+  INVALID
+  EXPIRED
+  LOCKED
+  ALREADY_VERIFIED
+}
+
+enum VerificationSubmissionSource {
+  OS_AUTOFILL
+  ANDROID_RETRIEVAL
+  KEYBOARD_SUGGESTION
+  PASTE
+  MANUAL_ENTRY
+  UNKNOWN
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -887,6 +904,8 @@ model VerificationChallenge {
   purpose              String                       @db.VarChar(80)
   application          String                       @db.VarChar(80)
   policyVersion        String                       @map("policy_version") @db.VarChar(100)
+  clientRequestId      String?                      @map("client_request_id") @db.VarChar(100)
+  requestFingerprint   String?                      @map("request_fingerprint") @db.Char(64)
   channel              VerificationChallengeChannel
   challengeHash        String                       @map("challenge_hash") @db.Char(64)
   status               VerificationChallengeStatus @default(CREATED)
@@ -902,10 +921,26 @@ model VerificationChallenge {
   user                 User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
   contactProof         ContactProof?
   deliveryAttempts     VerificationDeliveryAttempt[]
+  verificationAttempts VerificationAttempt[]
 
+  @@unique([userId, application, purpose, clientRequestId])
   @@index([userId, purpose, status, expiresAt])
   @@index([contactHash, contactType, purpose, application, status, expiresAt])
   @@map("verification_challenges")
+}
+
+model VerificationAttempt {
+  id                      String                       @id @default(uuid()) @db.Uuid
+  verificationChallengeId String                       @map("verification_challenge_id") @db.Uuid
+  verificationRequestId   String                       @map("verification_request_id") @db.VarChar(100)
+  result                  VerificationAttemptResult
+  source                  VerificationSubmissionSource @default(UNKNOWN)
+  createdAt               DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  challenge               VerificationChallenge        @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
+
+  @@unique([verificationChallengeId, verificationRequestId])
+  @@index([verificationChallengeId, createdAt])
+  @@map("verification_attempts")
 }
 
 model VerificationDeliveryAttempt {
