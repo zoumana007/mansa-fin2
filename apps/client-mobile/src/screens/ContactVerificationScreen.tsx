@@ -5,6 +5,7 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   createClientVerificationChallenge,
   createVerificationRequestId,
+  getClientVerificationChallenge,
   promoteClientContactProof,
   verifyClientVerificationChallenge,
 } from "../api/verification";
@@ -69,6 +70,31 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
     }
   };
 
+  const refreshStatus = async () => {
+    if (challengeId === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const challenge = await getClientVerificationChallenge(session, challengeId);
+      setMaskedContact(challenge.maskedContact);
+      if (challenge.nextAction === "DONE") {
+        await promoteClientContactProof(session, challengeId);
+        setComplete(true);
+      } else if (challenge.nextAction === "RESTART") {
+        setChallengeId(null);
+        setCode("");
+        setRequestId(null);
+        setError("Ce code n’est plus utilisable. Demandez un nouveau code.");
+      } else if (challenge.nextAction === "CONTACT_SUPPORT") {
+        setError("La vérification nécessite l’assistance Mansa.");
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Statut de vérification indisponible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   if (complete) return <ContentState message="Votre numéro est vérifié par Mansa." state="empty" />;
 
   return (
@@ -121,6 +147,14 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
             onPress={() => void verify()}
           >
             {loading ? "Vérification…" : "Vérifier le code"}
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Recharge le statut autoritatif du challenge de vérification"
+            disabled={loading}
+            onPress={() => void refreshStatus()}
+            variant="secondary"
+          >
+            Actualiser le statut
           </ActionButton>
         </>
       )}

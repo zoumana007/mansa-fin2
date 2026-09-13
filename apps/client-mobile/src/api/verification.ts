@@ -5,6 +5,7 @@ export interface ClientVerificationChallenge {
   channel: string;
   expiresAt: string;
   maskedContact: string;
+  nextAction?: "CONTACT_SUPPORT" | "DONE" | "ENTER_CODE" | "RESTART" | "WAIT";
   remainingAttempts?: number;
   resendAvailableAt?: string;
   status: string;
@@ -77,4 +78,12 @@ export function promoteClientContactProof(
   fetcher?: Fetcher,
 ): Promise<{ id: string; status: string }> {
   return request(session, `/v1/verification-challenges/${encodeURIComponent(challengeId)}/contact-proof`, "POST", {}, fetcher);
+}
+
+export function getClientVerificationChallenge(
+  session: ClientSession,
+  challengeId: string,
+  fetcher?: Fetcher,
+): Promise<ClientVerificationChallenge> {
+  return request(session, `/v1/verification-challenges/${encodeURIComponent(challengeId)}`, "GET", undefined, fetcher);
 }
