@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { canTransitionProject } from "./project-policy.js";
 
 @Injectable()
 export class ProjectService {
@@ -9,6 +10,12 @@ export class ProjectService {
   async list(userId: string, countryCode?: string) {
     await this.guard(userId, countryCode, false);
     return this.prisma.clientProject.findMany({ where: { ownerUserId: userId }, orderBy: { createdAt: "desc" } });
+  }
+
+  async transition(userId: string, projectId: string, status: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED") {
+    const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId } });
+    if (project === null || !canTransitionProject(project.status, status)) throw new ConflictException("Project status cannot transition");
+    return this.prisma.clientProject.update({ where: { id: project.id }, data: { status } });
   }
 
   async create(userId: string, input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string }) {

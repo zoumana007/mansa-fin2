@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { IsISO8601, IsOptional, IsString, Length, Matches } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -12,6 +12,7 @@ class CreateProjectDto {
   @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @IsOptional() @IsISO8601() targetDate?: string;
 }
+class TransitionProjectDto { @Matches(/^(ACTIVE|PAUSED|COMPLETED|CANCELLED|ARCHIVED)$/) status!: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED"; }
 
 @Controller("v1/projects")
 @RequireAuthenticated()
@@ -19,4 +20,5 @@ export class ProjectController {
   constructor(private readonly projects: ProjectService) {}
   @Get() list(@Req() request: AuthenticatedRequest) { return this.projects.list(request.authentication.userId); }
   @Post() create(@Body() input: CreateProjectDto, @Req() request: AuthenticatedRequest) { return this.projects.create(request.authentication.userId, input); }
+  @Post(":projectId/status") transition(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Body() input: TransitionProjectDto, @Req() request: AuthenticatedRequest) { return this.projects.transition(request.authentication.userId, projectId, input.status); }
 }
