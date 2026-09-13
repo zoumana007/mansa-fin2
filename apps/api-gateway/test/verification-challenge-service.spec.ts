@@ -83,6 +83,45 @@ void test("an invalid code consumes an attempt and never verifies the challenge"
   assert.deepEqual(updates[0]?.data, { attempts: 5, status: "LOCKED" });
 });
 
+void test("a lost success response can be retried without consuming another attempt", async () => {
+  let challengeReads = 0;
+  let attemptCreates = 0;
+  const service = new VerificationChallengeService(
+    {
+      verificationAttempt: {
+        create: () => {
+          attemptCreates += 1;
+          return Promise.resolve({ id: "unexpected" });
+        },
+        findUnique: () =>
+          Promise.resolve({
+            challenge: { userId: "user-id" },
+            result: "VERIFIED",
+          }),
+      },
+      verificationChallenge: {
+        findFirst: () => {
+          challengeReads += 1;
+          return Promise.resolve(null);
+        },
+      },
+    } as never,
+    { hash: () => "unused" } as never,
+  );
+
+  assert.deepEqual(
+    await service.verify({
+      challengeId: "challenge-id",
+      code: "123456",
+      userId: "user-id",
+      verificationRequestId: "request-id",
+    }),
+    { challengeId: "challenge-id", verified: true },
+  );
+  assert.equal(attemptCreates, 0);
+  assert.equal(challengeReads, 0);
+});
+
 void test("a verified challenge promotes exactly one auditable contact proof", async () => {
   const audit: unknown[] = [];
   const service = new VerificationChallengeService(
