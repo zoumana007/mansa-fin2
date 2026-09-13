@@ -279,6 +279,7 @@ void test("a phone verification purpose cannot be used to verify an email", asyn
 });
 
 void test("challenge status exposes a safe next action for client recovery", async () => {
+  const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
   const service = new VerificationChallengeService(
     {
       verificationChallenge: {
@@ -286,7 +287,7 @@ void test("challenge status exposes a safe next action for client recovery", asy
           Promise.resolve({
             attempts: 1,
             channel: "SMS",
-            expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+            expiresAt,
             maskedContact: "+223 •• •• 34 56",
             maxAttempts: 5,
             resendAvailableAt: new Date("2026-09-13T12:01:00.000Z"),
@@ -299,7 +300,7 @@ void test("challenge status exposes a safe next action for client recovery", asy
 
   assert.deepEqual(await service.getStatus("challenge-id", "user-id"), {
     channel: "SMS",
-    expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+    expiresAt,
     maskedContact: "+223 •• •• 34 56",
     nextAction: "ENTER_CODE",
     remainingAttempts: 4,
