@@ -42,6 +42,9 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
         purpose: "SIGNUP_PHONE_VERIFY",
       });
       if (challenge.challengeId === undefined) throw new Error("Challenge de vérification indisponible.");
+      if (challenge.status !== "SENT" && challenge.status !== "DELIVERED") {
+        throw new Error("Le code n’a pas pu être envoyé. Réessayez dans quelques instants.");
+      }
       setChallengeId(challenge.challengeId);
       setMaskedContact(challenge.maskedContact);
       setRequestId(null);
