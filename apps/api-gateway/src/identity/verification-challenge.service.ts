@@ -25,6 +25,7 @@ export interface PromoteContactProofInput {
 
 export interface IssueVerificationChallengeInput {
   application: string;
+  clientRequestId: string;
   channel: VerificationChallengeChannel;
   contact: string;
   contactType: "PHONE" | "EMAIL";
@@ -48,8 +49,35 @@ export class VerificationChallengeService {
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
-    const challenge = await this.prisma.$transaction(async (tx) => {
-      const contactHash = this.tokens.hash(input.contact);
+    const contactHash = this.tokens.hash(input.contact);
+    const requestFingerprint = this.tokens.hash(
+      [
+        input.application,
+        input.channel,
+        contactHash,
+        input.contactType,
+        input.countryCode ?? "",
+        input.policyVersion,
+        input.purpose,
+      ].join("\u0000"),
+    );
+    const issued = await this.prisma.$transaction(async (tx) => {
+      const previous = await tx.verificationChallenge.findUnique({
+        where: {
+          userId_application_purpose_clientRequestId: {
+            userId: input.userId,
+            application: input.application,
+            purpose: input.purpose,
+            clientRequestId: input.clientRequestId,
+          },
+        },
+        select: { expiresAt: true, id: true, maskedContact: true, requestFingerprint: true, status: true },
+      });
+      if (previous !== null) {
+        if (previous.requestFingerprint !== requestFingerprint)
+          throw new ConflictException("Verification request id is already in use");
+        return { challenge: previous, reused: true };
+      }
       await tx.verificationChallenge.updateMany({
         where: {
           userId: input.userId,
@@ -61,7 +89,7 @@ export class VerificationChallengeService {
         },
         data: { status: "SUPERSEDED" },
       });
-      return tx.verificationChallenge.create({
+      const challenge = await tx.verificationChallenge.create({
         data: {
           userId: input.userId,
           contactType: input.contactType,
@@ -71,15 +99,27 @@ export class VerificationChallengeService {
           purpose: input.purpose,
           application: input.application,
           policyVersion: input.policyVersion,
+          clientRequestId: input.clientRequestId,
+          requestFingerprint,
           channel: input.channel,
           challengeHash: this.tokens.hash(code),
           resendAvailableAt: new Date(now.getTime() + 60 * 1000),
           expiresAt,
           deliveryAttempts: { create: { channel: input.channel } },
         },
-        select: { id: true, expiresAt: true, maskedContact: true },
+        select: { id: true, expiresAt: true, maskedContact: true, status: true },
       });
+      return { challenge, reused: false } as const;
     });
+    const { challenge } = issued;
+    if (issued.reused) {
+      return {
+        challengeId: challenge.id,
+        expiresAt: challenge.expiresAt,
+        maskedContact: challenge.maskedContact,
+        status: challenge.status,
+      };
+    }
     try {
       await this.prisma.verificationChallenge.updateMany({
         where: { id: challenge.id, status: "CREATED" },
@@ -118,7 +158,12 @@ export class VerificationChallengeService {
       ]);
       throw error;
     }
-    return { challengeId: challenge.id, expiresAt: challenge.expiresAt, maskedContact: challenge.maskedContact };
+    return {
+      challengeId: challenge.id,
+      expiresAt: challenge.expiresAt,
+      maskedContact: challenge.maskedContact,
+      status: "SENT" as const,
+    };
   }
 
   async verify(input: VerifyContactChallengeInput): Promise<{ challengeId: string; verified: true }> {

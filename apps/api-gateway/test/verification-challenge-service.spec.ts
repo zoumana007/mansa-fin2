@@ -109,6 +109,7 @@ void test("issuing a challenge stores only hashes and never returns the OTP", as
   let created: { data: Record<string, unknown> } | undefined;
   const transaction = {
     verificationChallenge: {
+      findUnique: () => Promise.resolve(null),
       updateMany: () => Promise.resolve({ count: 0 }),
       create: (input: { data: Record<string, unknown> }) => {
         created = input;
@@ -116,6 +117,7 @@ void test("issuing a challenge stores only hashes and never returns the OTP", as
           expiresAt: new Date("2026-09-13T12:05:00.000Z"),
           id: "challenge-id",
           maskedContact: "+223 •• •• 34 56",
+          status: "CREATED",
         });
       },
     },
@@ -136,6 +138,7 @@ void test("issuing a challenge stores only hashes and never returns the OTP", as
 
   const result = await service.issue({
     application: "MANSA_CLIENT_MOBILE",
+    clientRequestId: "client-request-id",
     channel: "SMS",
     contact: "+22376123456",
     contactType: "PHONE",
@@ -150,7 +153,51 @@ void test("issuing a challenge stores only hashes and never returns the OTP", as
     challengeId: "challenge-id",
     expiresAt: new Date("2026-09-13T12:05:00.000Z"),
     maskedContact: "+223 •• •• 34 56",
+    status: "SENT",
   });
   assert.equal("code" in result, false);
   assert.equal(JSON.stringify(created).includes("+22376123456"), false);
+});
+
+void test("replaying the same client request reuses its challenge without another delivery", async () => {
+  let deliveries = 0;
+  const existing = {
+    expiresAt: new Date("2026-09-13T12:05:00.000Z"),
+    id: "challenge-id",
+    maskedContact: "+223 •• •• 34 56",
+    requestFingerprint: "digest",
+    status: "SENT",
+  };
+  const service = new VerificationChallengeService(
+    {
+      $transaction: (work: (tx: unknown) => Promise<unknown>) =>
+        work({ verificationChallenge: { findUnique: () => Promise.resolve(existing) } }),
+    } as never,
+    { hash: () => "digest" } as never,
+    {
+      deliver: () => {
+        deliveries += 1;
+        return Promise.resolve({});
+      },
+    },
+  );
+
+  assert.equal(
+    (
+      await service.issue({
+        application: "MANSA_CLIENT_MOBILE",
+        clientRequestId: "client-request-id",
+        channel: "SMS",
+        contact: "+22376123456",
+        contactType: "PHONE",
+        countryCode: "ML",
+        maskedContact: "+223 •• •• 34 56",
+        policyVersion: "2026-09",
+        purpose: "SIGNUP_PHONE_VERIFY",
+        userId: "user-id",
+      })
+    ).challengeId,
+    "challenge-id",
+  );
+  assert.equal(deliveries, 0);
 });
