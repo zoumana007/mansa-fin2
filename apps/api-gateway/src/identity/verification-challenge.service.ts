@@ -49,6 +49,7 @@ export class VerificationChallengeService {
 
   async issue(input: IssueVerificationChallengeInput) {
     this.assertChannelMatchesContact(input.contactType, input.channel);
+    this.assertPurposeMatchesContact(input.contactType, input.purpose);
     const now = new Date();
     const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
@@ -363,5 +364,17 @@ export class VerificationChallengeService {
     result: "ALREADY_VERIFIED" | "EXPIRED" | "INVALID" | "LOCKED" | "VERIFIED",
   ): Promise<unknown> {
     return this.prisma.verificationAttempt.update({ where: { id: attemptId }, data: { result } });
+  }
+
+  private assertPurposeMatchesContact(
+    contactType: IssueVerificationChallengeInput["contactType"],
+    purpose: string,
+  ): void {
+    if (
+      (purpose === "SIGNUP_PHONE_VERIFY" && contactType !== "PHONE") ||
+      (purpose === "SIGNUP_EMAIL_VERIFY" && contactType !== "EMAIL")
+    ) {
+      throw new BadRequestException("Verification purpose does not match contact type");
+    }
   }
 }

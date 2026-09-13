@@ -260,3 +260,20 @@ void test("replaying the same client request reuses its challenge without anothe
   );
   assert.equal(deliveries, 0);
 });
+
+void test("a phone verification purpose cannot be used to verify an email", async () => {
+  const service = new VerificationChallengeService({} as never, { hash: () => "hash" } as never);
+  await assert.rejects(
+    service.issue({
+      application: "CLIENT",
+      channel: "EMAIL_OTP",
+      clientRequestId: "request-id-1234567890",
+      contact: "person@example.com",
+      contactType: "EMAIL",
+      maskedContact: "p•••@example.com",
+      policyVersion: "2026-09",
+      purpose: "SIGNUP_PHONE_VERIFY",
+      userId: "user-id",
+    }),
+  );
+});
