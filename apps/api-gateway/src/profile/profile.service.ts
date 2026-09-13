@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { parsePhoneNumberFromString } from "libphonenumber-js";
-import type { CountryCode } from "libphonenumber-js";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import { TokenService } from "../identity/token.service.js";
+import { normalizePhoneContact } from "../identity/contact-normalization.js";
 import type { UpsertProfileDto } from "./dto/profile.dto.js";
 import { maskFamilyName } from "./profile-policy.js";
 const unique = (e: unknown) =>
@@ -68,7 +67,7 @@ export class ProfileService {
     const normalized = [
       ...new Set(
         contacts.flatMap((contact) => {
-          const normalizedContact = this.normalizePhone(contact, defaultCountryCode);
+          const normalizedContact = normalizePhoneContact(contact, defaultCountryCode);
           return normalizedContact === null ? [] : [normalizedContact];
         }),
       ),
@@ -93,12 +92,5 @@ export class ProfileService {
       if (phoneNumber === undefined || profile === null || proof.user.kycProfile?.status !== "APPROVED") return [];
       return [{ phoneNumber, mansaIdentifier: profile.mansaIdentifier, username: profile.username, firstName: profile.firstName, lastNameMasked: maskFamilyName(profile.lastName), verified: true, verificationLevel: proof.user.kycProfile.level }];
     });
-  }
-  private normalizePhone(value: string, defaultCountryCode?: string): string | null {
-    const parsed = parsePhoneNumberFromString(
-      value.trim(),
-      defaultCountryCode as CountryCode | undefined,
-    );
-    return parsed?.isValid() && parsed.number.startsWith("+") ? parsed.number : null;
   }
 }

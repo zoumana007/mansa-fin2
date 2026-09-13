@@ -257,6 +257,30 @@ export class VerificationChallengeService {
     return { challengeId: challenge.id, verified: true };
   }
 
+  async getStatus(challengeId: string, userId: string) {
+    const challenge = await this.prisma.verificationChallenge.findFirst({
+      where: { id: challengeId, userId },
+      select: {
+        attempts: true,
+        channel: true,
+        expiresAt: true,
+        maskedContact: true,
+        maxAttempts: true,
+        resendAvailableAt: true,
+        status: true,
+      },
+    });
+    if (challenge === null) throw new BadRequestException("Invalid verification challenge");
+    return {
+      channel: challenge.channel,
+      expiresAt: challenge.expiresAt,
+      maskedContact: challenge.maskedContact,
+      remainingAttempts: Math.max(0, challenge.maxAttempts - challenge.attempts),
+      resendAvailableAt: challenge.resendAvailableAt,
+      status: challenge.status,
+    };
+  }
+
   async promoteContactProof(input: PromoteContactProofInput) {
     return this.prisma.$transaction(async (tx) => {
       const challenge = await tx.verificationChallenge.findFirst({

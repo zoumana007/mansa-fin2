@@ -10,9 +10,10 @@ import { SessionAccessController } from "./session-access.controller.js";
 import { SessionAccessService } from "./session-access.service.js";
 import { VerificationChallengeService } from "./verification-challenge.service.js";
 import { VerificationDeliveryService } from "./verification-delivery.service.js";
+import { VerificationChallengeController } from "./verification-challenge.controller.js";
 
 @Module({
-  controllers: [AuthController, PasskeyController, SessionAccessController],
+  controllers: [AuthController, PasskeyController, SessionAccessController, VerificationChallengeController],
   providers: [
     AuthService,
     PasskeyService,
