@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { ScheduleModule } from "@nestjs/schedule";
 
 import { AgentModule } from "./agent/agent.module.js";
+import { CapabilityModule } from "./capability/capability.module.js";
 import { validateEnvironment } from "./config/environment.js";
 import { PrismaService } from "./database/prisma.service.js";
 import { HealthController } from "./health/health.controller.js";
@@ -30,6 +31,7 @@ import { SupportModule } from "./support/support.module.js";
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     ScheduleModule.forRoot(),
     AgentModule,
+    CapabilityModule,
     IdentityModule,
     KycModule,
     LedgerModule,
