@@ -229,20 +229,31 @@ test("project checklist is owner-scoped and enabled by its own capability", asyn
 
 test("project checklist completion can only update an item belonging to the project", async () => {
   let data: Record<string, unknown> | undefined;
+  const database = {
+    clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
+    clientProjectChecklistItem: {
+      findFirst: () => Promise.resolve({ id: "item-a" }),
+      update: ({ data: value }: { data: Record<string, unknown> }) => { data = value; return Promise.resolve({}); },
+    },
+    clientProjectAudit: { create: () => Promise.resolve({}) },
+  };
   const service = new ProjectService(
-    {
-      clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
-      clientProjectChecklistItem: {
-        findFirst: () => Promise.resolve({ id: "item-a" }),
-        update: ({ data: value }: { data: Record<string, unknown> }) => {
-          data = value;
-          return Promise.resolve({});
-        },
-      },
-    } as never,
+    { ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never,
     { evaluate: () => Promise.resolve(enabled) } as never,
   );
 
   await service.setChecklistItemCompleted("user-a", "project-a", "item-a", true);
   assert.ok(data?.completedAt instanceof Date);
+});
+
+test("project checklist completion and audit are committed together", async () => {
+  let audit: Record<string, unknown> | undefined;
+  const database = {
+    clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
+    clientProjectChecklistItem: { findFirst: () => Promise.resolve({ id: "item-a" }), update: () => Promise.resolve({}) },
+    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+  };
+  const service = new ProjectService({ ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, { evaluate: () => Promise.resolve(enabled) } as never);
+  await service.setChecklistItemCompleted("user-a", "project-a", "item-a", false);
+  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.checklist_item.reopened" });
 });

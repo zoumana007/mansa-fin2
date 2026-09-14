@@ -146,8 +146,10 @@ export class ProjectService {
   async createChecklistItem(userId: string, projectId: string, title: string) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectChecklist", project.countryCode, false, true);
-    return this.prisma.clientProjectChecklistItem.create({
-      data: { projectId: project.id, title: title.trim() },
+    return this.prisma.$transaction(async (database) => {
+      const item = await database.clientProjectChecklistItem.create({ data: { projectId: project.id, title: title.trim() } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.checklist_item.created" } });
+      return item;
     });
   }
 
@@ -163,9 +165,10 @@ export class ProjectService {
       where: { id: itemId, projectId: project.id },
     });
     if (item === null) throw new ConflictException("Checklist item was not found");
-    return this.prisma.clientProjectChecklistItem.update({
-      where: { id: item.id },
-      data: { completedAt: completed ? new Date() : null },
+    return this.prisma.$transaction(async (database) => {
+      const updated = await database.clientProjectChecklistItem.update({ where: { id: item.id }, data: { completedAt: completed ? new Date() : null } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: completed ? "project.checklist_item.completed" : "project.checklist_item.reopened" } });
+      return updated;
     });
   }
 
