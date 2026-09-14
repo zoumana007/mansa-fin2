@@ -5,6 +5,7 @@ import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   CreateSavingsVaultDto,
+  CreateSavingsRuleDto,
   SavingsVaultMovementDto,
   UpdateSavingsVaultStatusDto,
 } from "./dto/savings.dto.js";
@@ -53,5 +54,22 @@ export class SavingsController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.savings.setStatus(request.authentication.userId, vaultId, input.status);
+  }
+
+  @Get(":vaultId/rules")
+  rules(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.listRules(request.authentication.userId, vaultId);
+  }
+
+  @Post(":vaultId/rules")
+  createRule(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Body() input: CreateSavingsRuleDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.createRule(request.authentication.userId, vaultId, input);
   }
 }

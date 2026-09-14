@@ -12,7 +12,11 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { LedgerService } from "../ledger/ledger.service.js";
-import type { CreateSavingsVaultDto, SavingsVaultMovementDto } from "./dto/savings.dto.js";
+import type {
+  CreateSavingsRuleDto,
+  CreateSavingsVaultDto,
+  SavingsVaultMovementDto,
+} from "./dto/savings.dto.js";
 
 type VaultStatus = "ACTIVE" | "PAUSED" | "ARCHIVED";
 type VaultWithWallet = {
@@ -53,6 +57,22 @@ function vaultRequestHash(input: CreateSavingsVaultDto) {
 
 function uniqueError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
+}
+
+function ruleRequestHash(input: CreateSavingsRuleDto) {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        input.sourceWalletId,
+        input.amount,
+        input.frequency,
+        input.firstExecutionAt,
+        input.intervalDays,
+        input.endsAt,
+        input.maxOccurrences,
+      ]),
+    )
+    .digest("hex");
 }
 
 @Injectable()
@@ -288,6 +308,185 @@ export class SavingsService {
     if (vault.status === "ARCHIVED" && status !== "ARCHIVED")
       throw new ConflictException("An archived savings vault cannot be reopened");
     return this.prisma.clientSavingsVault.update({ where: { id: vault.id }, data: { status } });
+  }
+
+  async listRules(userId: string, vaultId: string) {
+    await this.vault(userId, vaultId);
+    return this.prisma.clientSavingsRule.findMany({
+      where: { vaultId },
+      orderBy: { nextExecutionAt: "asc" },
+    });
+  }
+
+  async createRule(userId: string, vaultId: string, input: CreateSavingsRuleDto) {
+    const vault = await this.vault(userId, vaultId);
+    await this.guard(vault.wallet.countryCode, true, false);
+    if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
+    const source = await this.sourceWallet(userId, input.sourceWalletId);
+    if (
+      source.currencyCode !== vault.wallet.currencyCode ||
+      source.countryCode !== vault.wallet.countryCode ||
+      source.environment !== vault.wallet.environment
+    )
+      throw new BadRequestException("Funding wallet context must match savings vault");
+    const firstExecutionAt = new Date(input.firstExecutionAt);
+    const endsAt = input.endsAt === undefined ? null : new Date(input.endsAt);
+    const intervalDays = input.intervalDays === undefined ? null : Number(input.intervalDays);
+    if (
+      firstExecutionAt <= new Date() ||
+      Number.isNaN(firstExecutionAt.getTime()) ||
+      (endsAt !== null && (Number.isNaN(endsAt.getTime()) || endsAt <= firstExecutionAt)) ||
+      (input.frequency === "CUSTOM_DAYS" && (intervalDays === null || intervalDays < 1)) ||
+      (input.frequency !== "CUSTOM_DAYS" && intervalDays !== null)
+    )
+      throw new BadRequestException("Savings rule inputs are invalid");
+    const hash = ruleRequestHash(input);
+    const existing = await this.prisma.clientSavingsRule.findUnique({
+      where: { vaultId_idempotencyKey: { vaultId, idempotencyKey: input.idempotencyKey } },
+    });
+    if (existing !== null) {
+      if (existing.requestHash !== hash)
+        throw new ConflictException("Idempotency key was already used with another request");
+      return existing;
+    }
+    return this.prisma.clientSavingsRule.create({
+      data: {
+        vaultId,
+        sourceWalletId: source.id,
+        amount: BigInt(input.amount),
+        frequency: input.frequency,
+        intervalDays,
+        nextExecutionAt: firstExecutionAt,
+        endsAt,
+        maxOccurrences: input.maxOccurrences === undefined ? null : Number(input.maxOccurrences),
+        idempotencyKey: input.idempotencyKey,
+        requestHash: hash,
+      },
+    });
+  }
+
+  async runDueRules() {
+    const due = await this.prisma.clientSavingsRule.findMany({
+      where: { status: "ACTIVE", nextExecutionAt: { lte: new Date() } },
+      take: 50,
+      orderBy: { nextExecutionAt: "asc" },
+    });
+    for (const rule of due) await this.runRule(rule.id);
+  }
+
+  private async runRule(ruleId: string) {
+    const rule = await this.prisma.clientSavingsRule.findFirst({
+      where: { id: ruleId, status: "ACTIVE", nextExecutionAt: { lte: new Date() } },
+      include: {
+        vault: {
+          include: {
+            wallet: {
+              select: {
+                id: true,
+                ledgerAccountId: true,
+                currencyCode: true,
+                countryCode: true,
+                environment: true,
+              },
+            },
+          },
+        },
+        sourceWallet: {
+          select: {
+            id: true,
+            ledgerAccountId: true,
+            currencyCode: true,
+            countryCode: true,
+            environment: true,
+          },
+        },
+      },
+    });
+    if (rule === null) return;
+    const occurrenceAt = rule.nextExecutionAt;
+    const run = await this.prisma.clientSavingsRuleRun.upsert({
+      where: { ruleId_scheduledAt: { ruleId, scheduledAt: occurrenceAt } },
+      update: {},
+      create: { ruleId, scheduledAt: occurrenceAt },
+    });
+    if (run.status === "COMPLETED") return;
+    try {
+      await this.guard(rule.vault.wallet.countryCode, false, true);
+      if (rule.vault.status !== "ACTIVE")
+        throw new ConflictException("Savings vault is not active");
+      const transaction = await this.prisma.$transaction(
+        (database) =>
+          this.move(
+            database,
+            rule.vault.ownerUserId,
+            rule.vault,
+            rule.sourceWallet,
+            rule.amount,
+            `savings:rule:${rule.id}:${occurrenceAt.toISOString()}`,
+            "SAVINGS_VAULT_RULE_FUND",
+            "Alimentation automatique du coffre",
+          ),
+        { isolationLevel: "Serializable" },
+      );
+      if (transaction === null)
+        throw new ConflictException("Savings rule Ledger transaction is unavailable");
+      const next = this.nextRuleOccurrence(rule, occurrenceAt);
+      await this.prisma.$transaction((database) =>
+        Promise.all([
+          database.clientSavingsRuleRun.update({
+            where: { id: run.id },
+            data: {
+              status: "COMPLETED",
+              ledgerTransactionId: transaction.id,
+              completedAt: new Date(),
+            },
+          }),
+          database.clientSavingsRule.update({
+            where: { id: rule.id },
+            data: {
+              completedOccurrences: { increment: 1 },
+              failureAttempts: 0,
+              nextExecutionAt: next ?? occurrenceAt,
+              status: next === null ? "COMPLETED" : "ACTIVE",
+            },
+          }),
+        ]),
+      );
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message.slice(0, 280) : "Savings rule execution failed";
+      await this.prisma.$transaction((database) =>
+        Promise.all([
+          database.clientSavingsRuleRun.update({
+            where: { id: run.id },
+            data: { status: "FAILED", failureCode: "EXECUTION_REJECTED", failureMessage: message },
+          }),
+          database.clientSavingsRule.update({
+            where: { id: rule.id },
+            data: { status: "PAUSED", failureAttempts: { increment: 1 } },
+          }),
+        ]),
+      );
+    }
+  }
+
+  private nextRuleOccurrence(
+    rule: {
+      frequency: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+      intervalDays: number | null;
+      endsAt: Date | null;
+      maxOccurrences: number | null;
+      completedOccurrences: number;
+    },
+    occurrenceAt: Date,
+  ) {
+    if (rule.maxOccurrences !== null && rule.completedOccurrences + 1 >= rule.maxOccurrences)
+      return null;
+    const next = new Date(occurrenceAt);
+    if (rule.frequency === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
+    else if (rule.frequency === "MONTHLY") next.setUTCMonth(next.getUTCMonth() + 1);
+    else next.setUTCDate(next.getUTCDate() + (rule.intervalDays ?? 1));
+    return rule.endsAt !== null && next > rule.endsAt ? null : next;
   }
 
   private async move(

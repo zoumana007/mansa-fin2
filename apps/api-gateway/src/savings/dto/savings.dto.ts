@@ -71,3 +71,26 @@ export class UpdateSavingsVaultStatusDto {
   @Matches(/^(ACTIVE|PAUSED|ARCHIVED)$/)
   status!: "ACTIVE" | "PAUSED" | "ARCHIVED";
 }
+
+export class CreateSavingsRuleDto {
+  @IsUUID()
+  sourceWalletId!: string;
+  @Matches(/^[1-9]\d*$/)
+  amount!: string;
+  @Matches(/^(WEEKLY|MONTHLY|CUSTOM_DAYS)$/)
+  frequency!: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+  @IsISO8601()
+  firstExecutionAt!: string;
+  @IsOptional()
+  @Matches(/^\d+$/)
+  intervalDays?: string;
+  @IsOptional()
+  @IsISO8601()
+  endsAt?: string;
+  @IsOptional()
+  @Matches(/^[1-9]\d*$/)
+  maxOccurrences?: string;
+  @IsString()
+  @Length(8, 100)
+  idempotencyKey!: string;
+}
