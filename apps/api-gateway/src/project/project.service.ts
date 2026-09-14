@@ -6,26 +6,53 @@ import { calculateProjectPlan } from "./project-calculator.js";
 
 @Injectable()
 export class ProjectService {
-  constructor(private readonly prisma: PrismaService, private readonly capabilities: CapabilityDecisionService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly capabilities: CapabilityDecisionService,
+  ) {}
 
   async list(userId: string, countryCode?: string) {
     await this.guard("projects", countryCode, false, false);
-    return this.prisma.clientProject.findMany({ where: { ownerUserId: userId }, orderBy: { createdAt: "desc" } });
+    return this.prisma.clientProject.findMany({
+      where: { ownerUserId: userId },
+      orderBy: { createdAt: "desc" },
+    });
   }
 
-  async transition(userId: string, projectId: string, status: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED") {
-    const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId } });
-    if (project === null || !canTransitionProject(project.status, status)) throw new ConflictException("Project status cannot transition");
+  async transition(
+    userId: string,
+    projectId: string,
+    status: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED",
+  ) {
+    const project = await this.prisma.clientProject.findFirst({
+      where: { id: projectId, ownerUserId: userId },
+    });
+    if (project === null || !canTransitionProject(project.status, status))
+      throw new ConflictException("Project status cannot transition");
     await this.guard("projects", project.countryCode, false, true);
     return this.prisma.$transaction(async (database) => {
-      const updated = await database.clientProject.update({ where: { id: project.id }, data: { status, statusChangedAt: new Date() } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.status.changed", fromStatus: project.status, toStatus: status } });
+      const updated = await database.clientProject.update({
+        where: { id: project.id },
+        data: { status, statusChangedAt: new Date() },
+      });
+      await database.clientProjectAudit.create({
+        data: {
+          projectId: project.id,
+          actorUserId: userId,
+          action: "project.status.changed",
+          fromStatus: project.status,
+          toStatus: status,
+        },
+      });
       return updated;
     });
   }
 
   async history(userId: string, projectId: string) {
-    const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId }, select: { id: true, countryCode: true } });
+    const project = await this.prisma.clientProject.findFirst({
+      where: { id: projectId, ownerUserId: userId },
+      select: { id: true, countryCode: true },
+    });
     if (project === null) throw new ConflictException("Project was not found");
     await this.guard("projects", project.countryCode, false, true);
     return this.prisma.clientProjectAudit.findMany({
@@ -39,40 +66,138 @@ export class ProjectService {
   async listReminders(userId: string, projectId: string) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectDeadlines", project.countryCode, false, true);
-    return this.prisma.clientProjectReminder.findMany({ where: { projectId: project.id }, orderBy: { scheduledAt: "asc" } });
+    return this.prisma.clientProjectReminder.findMany({
+      where: { projectId: project.id },
+      orderBy: { scheduledAt: "asc" },
+    });
   }
 
-  async createReminder(userId: string, projectId: string, input: { title: string; scheduledAt: string }) {
+  async createReminder(
+    userId: string,
+    projectId: string,
+    input: { title: string; scheduledAt: string },
+  ) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectDeadlines", project.countryCode, false, true);
     const scheduledAt = new Date(input.scheduledAt);
-    if (Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date()) throw new ConflictException("Reminder date must be in the future");
-    return this.prisma.clientProjectReminder.create({ data: { projectId: project.id, title: input.title.trim(), scheduledAt } });
+    if (Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date())
+      throw new ConflictException("Reminder date must be in the future");
+    return this.prisma.clientProjectReminder.create({
+      data: { projectId: project.id, title: input.title.trim(), scheduledAt },
+    });
   }
 
   async dismissReminder(userId: string, projectId: string, reminderId: string) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectDeadlines", project.countryCode, false, true);
-    const reminder = await this.prisma.clientProjectReminder.findFirst({ where: { id: reminderId, projectId: project.id } });
-    if (reminder === null || reminder.status !== "PENDING") throw new ConflictException("Reminder cannot be dismissed");
-    return this.prisma.clientProjectReminder.update({ where: { id: reminder.id }, data: { status: "DISMISSED" } });
+    const reminder = await this.prisma.clientProjectReminder.findFirst({
+      where: { id: reminderId, projectId: project.id },
+    });
+    if (reminder === null || reminder.status !== "PENDING")
+      throw new ConflictException("Reminder cannot be dismissed");
+    return this.prisma.clientProjectReminder.update({
+      where: { id: reminder.id },
+      data: { status: "DISMISSED" },
+    });
   }
 
-  async create(userId: string, input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string; priority?: number; notes?: string }) {
+  async checklist(userId: string, projectId: string) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectChecklist", project.countryCode, false, true);
+    return this.prisma.clientProjectChecklistItem.findMany({
+      where: { projectId: project.id },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+
+  async createChecklistItem(userId: string, projectId: string, title: string) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectChecklist", project.countryCode, false, true);
+    return this.prisma.clientProjectChecklistItem.create({
+      data: { projectId: project.id, title: title.trim() },
+    });
+  }
+
+  async setChecklistItemCompleted(
+    userId: string,
+    projectId: string,
+    itemId: string,
+    completed: boolean,
+  ) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectChecklist", project.countryCode, false, true);
+    const item = await this.prisma.clientProjectChecklistItem.findFirst({
+      where: { id: itemId, projectId: project.id },
+    });
+    if (item === null) throw new ConflictException("Checklist item was not found");
+    return this.prisma.clientProjectChecklistItem.update({
+      where: { id: item.id },
+      data: { completedAt: completed ? new Date() : null },
+    });
+  }
+
+  async create(
+    userId: string,
+    input: {
+      title: string;
+      category: string;
+      targetAmount: string;
+      currencyCode: string;
+      countryCode: string;
+      targetDate?: string;
+      priority?: number;
+      notes?: string;
+    },
+  ) {
     await this.guard("projects", input.countryCode, true, false);
     const targetAmount = BigInt(input.targetAmount);
     if (targetAmount <= 0n) throw new ConflictException("Project target must be positive");
     const targetDate = input.targetDate === undefined ? undefined : new Date(input.targetDate);
-    if (targetDate !== undefined && (Number.isNaN(targetDate.getTime()) || targetDate <= new Date())) throw new ConflictException("Project target date must be in the future");
-    if (input.priority !== undefined && (!Number.isInteger(input.priority) || input.priority < 1 || input.priority > 5)) throw new ConflictException("Project priority must be between 1 and 5");
+    if (
+      targetDate !== undefined &&
+      (Number.isNaN(targetDate.getTime()) || targetDate <= new Date())
+    )
+      throw new ConflictException("Project target date must be in the future");
+    if (
+      input.priority !== undefined &&
+      (!Number.isInteger(input.priority) || input.priority < 1 || input.priority > 5)
+    )
+      throw new ConflictException("Project priority must be between 1 and 5");
     return this.prisma.$transaction(async (database) => {
-      const project = await database.clientProject.create({ data: { ownerUserId: userId, title: input.title.trim(), category: input.category.trim(), targetAmount, currencyCode: input.currencyCode, countryCode: input.countryCode, ...(targetDate === undefined ? {} : { targetDate }), ...(input.priority === undefined ? {} : { priority: input.priority }), ...(input.notes === undefined ? {} : { notes: input.notes.trim() || null }) } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.created", toStatus: project.status } });
+      const project = await database.clientProject.create({
+        data: {
+          ownerUserId: userId,
+          title: input.title.trim(),
+          category: input.category.trim(),
+          targetAmount,
+          currencyCode: input.currencyCode,
+          countryCode: input.countryCode,
+          ...(targetDate === undefined ? {} : { targetDate }),
+          ...(input.priority === undefined ? {} : { priority: input.priority }),
+          ...(input.notes === undefined ? {} : { notes: input.notes.trim() || null }),
+        },
+      });
+      await database.clientProjectAudit.create({
+        data: {
+          projectId: project.id,
+          actorUserId: userId,
+          action: "project.created",
+          toStatus: project.status,
+        },
+      });
       return project;
     });
   }
 
-  async calculate(userId: string, input: { targetAmount: string; currentAmount: string; targetDate: string; countryCode?: string }) {
+  async calculate(
+    userId: string,
+    input: {
+      targetAmount: string;
+      currentAmount: string;
+      targetDate: string;
+      countryCode?: string;
+    },
+  ) {
     void userId;
     await this.guard("projectCalculator", input.countryCode, false, false);
     try {
@@ -86,15 +211,32 @@ export class ProjectService {
     }
   }
 
-  private async guard(capabilityKey: string, countryCode: string | undefined, creating: boolean, servicing: boolean) {
-    const decision = await this.capabilities.evaluate({ capabilityKey, environment: "DEVELOPMENT", surface: "CLIENT", ...(countryCode === undefined ? {} : { countryCode }) });
-    if (!decision.allowed || (creating && !decision.newOperationsEnabled) || (servicing && !decision.servicingEnabled)) {
+  private async guard(
+    capabilityKey: string,
+    countryCode: string | undefined,
+    creating: boolean,
+    servicing: boolean,
+  ) {
+    const decision = await this.capabilities.evaluate({
+      capabilityKey,
+      environment: "DEVELOPMENT",
+      surface: "CLIENT",
+      ...(countryCode === undefined ? {} : { countryCode }),
+    });
+    if (
+      !decision.allowed ||
+      (creating && !decision.newOperationsEnabled) ||
+      (servicing && !decision.servicingEnabled)
+    ) {
       throw new ConflictException("This project capability is not available");
     }
   }
 
   private async ownedProject(userId: string, projectId: string) {
-    const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId }, select: { id: true, countryCode: true } });
+    const project = await this.prisma.clientProject.findFirst({
+      where: { id: projectId, ownerUserId: userId },
+      select: { id: true, countryCode: true },
+    });
     if (project === null) throw new ConflictException("Project was not found");
     return project;
   }

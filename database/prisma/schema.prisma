@@ -1090,9 +1090,23 @@ model ClientProject {
   owner           User                @relation("ClientProjectOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   auditEntries    ClientProjectAudit[]
   reminders       ClientProjectReminder[]
+  checklistItems  ClientProjectChecklistItem[]
 
   @@index([ownerUserId, status, createdAt])
   @@map("client_projects")
+}
+
+model ClientProjectChecklistItem {
+  id          String        @id @default(uuid()) @db.Uuid
+  projectId   String        @map("project_id") @db.Uuid
+  title       String        @db.VarChar(240)
+  completedAt DateTime?     @map("completed_at") @db.Timestamptz(6)
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project     ClientProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@map("client_project_checklist_items")
 }
 
 model ClientProjectReminder {
