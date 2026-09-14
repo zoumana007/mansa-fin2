@@ -29,6 +29,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [titleInput, setTitleInput] = useState("");
   const [categoryInput, setCategoryInput] = useState("");
   const [targetInput, setTargetInput] = useState("");
+  const [currentInput, setCurrentInput] = useState("0");
   const [dateInput, setDateInput] = useState("");
   const [plan, setPlan] = useState<ClientProjectPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
@@ -66,15 +67,15 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     }
   };
   const calculate = async () => {
-    if (session === null || !/^\d+$/.test(targetInput) || dateInput.trim() === "") {
-      setError("Renseignez un montant cible et une date pour calculer votre effort.");
+    if (session === null || !/^\d+$/.test(targetInput) || !/^\d+$/.test(currentInput) || dateInput.trim() === "") {
+      setError("Renseignez l’épargne actuelle, le montant cible et une date.");
       return;
     }
     setPlanLoading(true);
     setError(null);
     try {
       const wallet = await getWalletContext(session);
-      setPlan(await calculateClientProjectPlan(session, { targetAmount: targetInput, currentAmount: "0", targetDate: dateInput, countryCode: wallet.countryCode }));
+      setPlan(await calculateClientProjectPlan(session, { targetAmount: targetInput, currentAmount: currentInput, targetDate: dateInput, countryCode: wallet.countryCode }));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Calcul impossible.");
     } finally {
@@ -99,6 +100,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
         <TextInput accessibilityLabel="Titre du projet" onChangeText={setTitleInput} placeholder="Titre du projet" placeholderTextColor={colors.textMuted} style={styles.input} value={titleInput} />
         <TextInput accessibilityLabel="Catégorie du projet" onChangeText={setCategoryInput} placeholder="Catégorie (moto, études…)" placeholderTextColor={colors.textMuted} style={styles.input} value={categoryInput} />
         <TextInput accessibilityLabel="Montant cible du projet" keyboardType="numeric" onChangeText={setTargetInput} placeholder="Montant cible en unité mineure" placeholderTextColor={colors.textMuted} style={styles.input} value={targetInput} />
+        <TextInput accessibilityLabel="Épargne actuelle du projet" keyboardType="numeric" onChangeText={setCurrentInput} placeholder="Épargne actuelle en unité mineure" placeholderTextColor={colors.textMuted} style={styles.input} value={currentInput} />
         <TextInput accessibilityLabel="Date cible du projet" onChangeText={setDateInput} placeholder="2027-06-30T12:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={dateInput} />
         <ActionButton accessibilityHint="Crée un projet d’épargne indicatif" disabled={creating} onPress={() => void create()}>{creating ? "Création…" : "Créer un projet"}</ActionButton>
         <ActionButton accessibilityHint="Calcule un effort d’épargne indicatif" disabled={planLoading} onPress={() => void calculate()} variant="secondary">{planLoading ? "Calcul…" : "Calculer mon effort"}</ActionButton>
