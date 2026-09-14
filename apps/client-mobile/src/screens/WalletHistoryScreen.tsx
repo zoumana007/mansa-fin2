@@ -16,6 +16,19 @@ const periodOptions = [
   { label: "90 jours", value: 90 },
 ] as const;
 
+const expenseCategoryOptions = [
+  { label: "Alimentation", value: "alimentation" },
+  { label: "Transport", value: "transport" },
+  { label: "Logement", value: "logement" },
+  { label: "Loisirs", value: "loisirs" },
+  { label: "Santé", value: "santé" },
+  { label: "Études", value: "études" },
+  { label: "Famille", value: "famille" },
+  { label: "Abonnements", value: "abonnements" },
+  { label: "Voyages", value: "voyages" },
+  { label: "Autres", value: "autres" },
+] as const;
+
 export function WalletHistoryScreen({
   connectionState,
   onBack,
@@ -155,9 +168,11 @@ export function WalletHistoryScreen({
               Référence :{" "}
               {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
             </Text>
-            <Text style={styles.body}>Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}</Text>
-            <FilterRow options={[{ label: "Transport", value: "transport" }, { label: "Alimentation", value: "alimentation" }, { label: "Autre", value: "autre" }]} selected={categories[entry.transaction.id]?.category ?? ""} onSelect={(category) => { void setCategory(entry.transaction.id, category); }} />
-            {updatingCategoryId === entry.transaction.id ? <Text style={styles.body}>Enregistrement…</Text> : null}
+            {entry.direction !== "DEBIT" ? null : <>
+              <Text style={styles.body}>Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}</Text>
+              <FilterRow options={expenseCategoryOptions} selected={categories[entry.transaction.id]?.category ?? ""} onSelect={(category) => { void setCategory(entry.transaction.id, category); }} />
+              {updatingCategoryId === entry.transaction.id ? <Text style={styles.body}>Enregistrement…</Text> : null}
+            </>}
           </View>
         ))
       )}
@@ -180,7 +195,7 @@ function FilterRow({
   selected,
 }: {
   onSelect: (value: string) => void;
-  options: { label: string; value: string }[];
+  options: readonly { label: string; value: string }[];
   selected: string;
 }) {
   return (

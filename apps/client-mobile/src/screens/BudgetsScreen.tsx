@@ -122,8 +122,9 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
         />
         <ActionButton accessibilityHint="Crée un plafond de budget indicatif" onPress={() => void create()}>Créer le budget</ActionButton>
       </View>
-      {budgets?.map((budget) => (
-        <View key={budget.id} style={styles.card}>
+      {budgets?.map((budget) => {
+        const usage = usageByBudgetId[budget.id];
+        return <View key={budget.id} style={styles.card}>
           <Text style={styles.name}>{budget.title}</Text>
           <Text style={styles.text}>
             {budget.scope} · {formatMinorAmount(budget.limitAmount, budget.currencyCode)}
@@ -134,14 +135,14 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
             {new Date(budget.periodEnd).toLocaleDateString()}
           </Text>
           <Text style={styles.text}>{budget.status === "ACTIVE" ? "Actif" : budget.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
-          {usageByBudgetId[budget.id] === undefined ? null : <>
-            <Text style={styles.text}>Dépensé : {formatMinorAmount(usageByBudgetId[budget.id].spentAmount, budget.currencyCode)} sur {formatMinorAmount(usageByBudgetId[budget.id].limitAmount, budget.currencyCode)}</Text>
-            <Text style={usageByBudgetId[budget.id].exceeded ? styles.exceeded : styles.text}>{usageByBudgetId[budget.id].exceeded ? "Plafond dépassé" : `Reste : ${formatMinorAmount(usageByBudgetId[budget.id].remainingAmount, budget.currencyCode)}`}</Text>
+          {usage === undefined ? null : <>
+            <Text style={styles.text}>Dépensé : {formatMinorAmount(usage.spentAmount, budget.currencyCode)} sur {formatMinorAmount(usage.limitAmount, budget.currencyCode)}</Text>
+            <Text style={usage.exceeded ? styles.exceeded : styles.text}>{usage.exceeded ? "Plafond dépassé" : `Reste : ${formatMinorAmount(usage.remainingAmount, budget.currencyCode)}`}</Text>
           </>}
           {budget.status === "ACTIVE" ? <><ActionButton accessibilityHint="Met ce budget en pause" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "PAUSED")} variant="secondary">Mettre en pause</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
           {budget.status === "PAUSED" ? <><ActionButton accessibilityHint="Reprend ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ACTIVE")} variant="secondary">Reprendre</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
-        </View>
-      ))}
+        </View>;
+      })}
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
   );
