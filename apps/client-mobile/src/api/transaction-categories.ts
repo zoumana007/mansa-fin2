@@ -1,7 +1,7 @@
 import type { ClientSession } from "./client-session";
 export interface ClientTransactionCategory { id: string; transactionId: string; category: string; source: "USER" | "SYSTEM_SUGGESTION"; }
 export interface ClientSpendingCategoryTotal { category: string; currencyCode: string; amount: string; }
-export interface ClientSpendingPeriodComparison { currencyCode: string; currentAmount: string; previousAmount: string; differenceAmount: string; }
+export interface ClientSpendingPeriodComparison { currencyCode: string; currentAmount: string; previousAmount: string; differenceAmount: string; averageDailyAmount: string; }
 export interface ClientMerchantSpendingTotal { merchantId: string; merchantName: string; currencyCode: string; amount: string; }
 export interface ClientSubscriptionCandidate { merchantId: string; merchantName: string; currencyCode: string; amount: string; lastChargedAt: string; nextExpectedAt: string; }
 export interface ClientUnusualMerchantSpending { merchantId: string; merchantName: string; currencyCode: string; amount: string; typicalAmount: string; chargedAt: string; }

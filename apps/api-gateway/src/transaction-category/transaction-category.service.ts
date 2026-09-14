@@ -27,7 +27,7 @@ export class TransactionCategoryService {
     const entries = await this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { createdByUserId: userId, effectiveAt: { gte: previousStart, lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
     const totals = new Map<string, { currencyCode: string; currentAmount: bigint; previousAmount: bigint }>();
     for (const entry of entries) { const current = totals.get(entry.currencyCode) ?? { currencyCode: entry.currencyCode, currentAmount: 0n, previousAmount: 0n }; if (entry.transaction.effectiveAt >= currentStart) current.currentAmount += entry.amount; else current.previousAmount += entry.amount; totals.set(entry.currencyCode, current); }
-    return Array.from(totals.values(), (item) => ({ currencyCode: item.currencyCode, currentAmount: item.currentAmount.toString(), previousAmount: item.previousAmount.toString(), differenceAmount: (item.currentAmount - item.previousAmount).toString() })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
+    return Array.from(totals.values(), (item) => ({ currencyCode: item.currencyCode, currentAmount: item.currentAmount.toString(), previousAmount: item.previousAmount.toString(), differenceAmount: (item.currentAmount - item.previousAmount).toString(), averageDailyAmount: (item.currentAmount / 30n).toString() })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
   }
   async merchantSummary(userId: string) {
     await this.guard(userId);
