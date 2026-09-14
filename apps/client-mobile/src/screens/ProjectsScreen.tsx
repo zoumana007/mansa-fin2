@@ -65,9 +65,16 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       const decision = await getClientCapability(session, CLIENT_CAPABILITY_KEYS.projects);
       setCapability(decision);
       if (!decision.visible || !decision.allowed) return;
-      setChecklistCapability(await getClientCapability(session, CLIENT_CAPABILITY_KEYS.projectChecklist));
-      setPurchasePlannerCapability(await getClientCapability(session, CLIENT_CAPABILITY_KEYS.purchasePlanner));
-      setProjects(await listClientProjects(session));
+      const [secondaryCapabilities, projectList] = await Promise.all([
+        Promise.allSettled([
+          getClientCapability(session, CLIENT_CAPABILITY_KEYS.projectChecklist),
+          getClientCapability(session, CLIENT_CAPABILITY_KEYS.purchasePlanner),
+        ]),
+        listClientProjects(session),
+      ]);
+      setChecklistCapability(secondaryCapabilities[0].status === "fulfilled" ? secondaryCapabilities[0].value : null);
+      setPurchasePlannerCapability(secondaryCapabilities[1].status === "fulfilled" ? secondaryCapabilities[1].value : null);
+      setProjects(projectList);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Projets indisponibles.");
     } finally {
