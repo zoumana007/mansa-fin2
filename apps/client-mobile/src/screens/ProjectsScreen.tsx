@@ -3,6 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
+import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { listClientProjects, type ClientProject } from "../api/projects";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
@@ -27,7 +28,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     setLoading(true);
     setError(null);
     try {
-      const decision = await getClientCapability(session, "projects");
+      const decision = await getClientCapability(session, CLIENT_CAPABILITY_KEYS.projects);
       setCapability(decision);
       if (!decision.visible || !decision.allowed) return;
       setProjects(await listClientProjects(session));

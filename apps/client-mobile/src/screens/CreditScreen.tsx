@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
+import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { ContentState } from "../components/ContentState";
 import { ProjectsScreen } from "./ProjectsScreen";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -13,7 +14,7 @@ export function CreditScreen(runtime: ClientRuntime) {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
-    void getClientCapabilities(session, ["creditModule", "creditComingSoonCard"])
+    void getClientCapabilities(session, [CLIENT_CAPABILITY_KEYS.creditModule, CLIENT_CAPABILITY_KEYS.creditComingSoonCard])
       .then((values) => { if (!cancelled) { setDecision(values.creditModule ?? null); setComingSoon(values.creditComingSoonCard ?? null); } })
       .catch(() => { if (!cancelled) { setDecision(null); setComingSoon(null); } });
     return () => { cancelled = true; };

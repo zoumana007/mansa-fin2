@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
+import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
@@ -15,7 +16,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
-    void getClientCapabilities(session, ["budgets", "savingsVaults", "spendingAnalysis"])
+    void getClientCapabilities(session, [CLIENT_CAPABILITY_KEYS.budgets, CLIENT_CAPABILITY_KEYS.savingsVaults, CLIENT_CAPABILITY_KEYS.spendingAnalysis])
       .then((entries) => { if (!cancelled) setCapabilities(entries); })
       .catch(() => { if (!cancelled) setCapabilities({}); });
     return () => { cancelled = true; };

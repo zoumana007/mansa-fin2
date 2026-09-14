@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
+import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { ContentState } from "../components/ContentState";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
@@ -52,12 +53,12 @@ export function PaymentsScreen({
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
     setCapabilitiesLoaded(false);
-    void getClientCapabilities(session, ["payments", "transfers"])
+    void getClientCapabilities(session, [CLIENT_CAPABILITY_KEYS.payments, CLIENT_CAPABILITY_KEYS.transfers])
       .then((entries) => { if (!cancelled) { setDecisions(entries); setCapabilitiesLoaded(true); } })
       .catch(() => { if (!cancelled) { setDecisions({}); setCapabilitiesLoaded(true); } });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
-  const capabilityKey = view === "Payer" || view === "Paiements" ? "payments" : "transfers";
+  const capabilityKey = view === "Payer" || view === "Paiements" ? CLIENT_CAPABILITY_KEYS.payments : CLIENT_CAPABILITY_KEYS.transfers;
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
