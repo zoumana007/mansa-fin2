@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
+import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { listClientProjects, type ClientProject } from "../api/projects";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -16,6 +17,7 @@ const statusLabels: Record<ClientProject["status"], string> = {
 
 export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [projects, setProjects] = useState<ClientProject[] | null>(null);
+  const [capability, setCapability] = useState<ClientCapabilityDecision | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -23,6 +25,9 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     setLoading(true);
     setError(null);
     try {
+      const decision = await getClientCapability(session, "projects");
+      setCapability(decision);
+      if (!decision.visible || !decision.allowed) return;
       setProjects(await listClientProjects(session));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Projets indisponibles.");
@@ -34,7 +39,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
 
   if (session === null) return <ContentState message="Connectez-vous pour accéder à vos projets." state="empty" />;
   if (connectionState !== "online") return <ContentState message="Les projets nécessitent une connexion pour rester à jour." state="empty" />;
-  if (loading && projects === null) return <ContentState message="Chargement de vos projets…" state="loading" />;
+  if (loading && capability === null) return <ContentState message="Chargement de vos projets…" state="loading" />;
+  if (capability !== null && !capability.visible) return <ContentState message="Cette fonctionnalité n’est pas proposée pour votre compte." state="empty" />;
+  if (capability !== null && capability.mode === "MAINTENANCE") return <ContentState message="Les projets sont temporairement en maintenance." state="empty" />;
+  if (capability !== null && !capability.allowed) return <ContentState message="Les projets sont actuellement indisponibles." state="empty" />;
   if (error !== null && projects === null) return <ContentState message={error} state="error" />;
 
   return (

@@ -6,10 +6,11 @@ import type { ClientSession } from "../src/api/client-session.js";
 
 const session: ClientSession = { accessToken: "access-token", apiBaseUrl: "https://api.mansa.test/", payerWalletId: "wallet-a" };
 
-test("project API uses the authenticated client routes and does not expose credit semantics", async () => {
-  const requests: Array<{ url: string; init?: RequestInit }> = [];
+void test("project API uses the authenticated client routes and does not expose credit semantics", async () => {
+  const requests: { url: string; init?: RequestInit }[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
-    requests.push(init === undefined ? { url: String(input) } : { url: String(input), init });
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requests.push(init === undefined ? { url } : { url, init });
     return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
   }) as typeof fetch;
 
@@ -22,5 +23,7 @@ test("project API uses the authenticated client routes and does not expose credi
   assert.equal(requests[1]?.init?.method, "POST");
   assert.match(String(requests[2]?.url), /project%2Fa\/status$/);
   assert.equal(requests[3]?.url, "https://api.mansa.test/v1/projects/calculator");
-  assert.equal((requests[3]?.init?.headers as Record<string, string>).authorization, "Bearer access-token");
+  const headers = requests[3]?.init?.headers;
+  const authorization = headers instanceof Headers ? headers.get("authorization") : Array.isArray(headers) ? Object.fromEntries(headers).authorization : headers?.authorization;
+  assert.equal(authorization, "Bearer access-token");
 });
