@@ -51,6 +51,16 @@ export interface ClientProjectChecklistItem {
   completedAt: string | null;
 }
 
+export interface ClientProjectDeadline {
+  id: string;
+  title: string;
+  plannedAmount: string;
+  currencyCode: string;
+  scheduledAt: string;
+  reminderAt: string | null;
+  status: "PLANNED" | "COMPLETED" | "CANCELLED";
+}
+
 async function request<T>(session: ClientSession, path: string, method: "GET" | "POST", body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, { method, headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const payload: unknown = await response.json();
@@ -105,6 +115,18 @@ export function createClientProjectChecklistItem(session: ClientSession, project
 
 export function updateClientProjectChecklistItem(session: ClientSession, projectId: string, itemId: string, completed: boolean, fetcher?: typeof fetch) {
   return request<ClientProjectChecklistItem>(session, `/v1/projects/${encodeURIComponent(projectId)}/checklist/${encodeURIComponent(itemId)}`, "POST", { completed }, fetcher);
+}
+
+export function getClientProjectDeadlines(session: ClientSession, projectId: string, fetcher?: typeof fetch) {
+  return request<ClientProjectDeadline[]>(session, `/v1/projects/${encodeURIComponent(projectId)}/deadlines`, "GET", undefined, fetcher);
+}
+
+export function createClientProjectDeadline(session: ClientSession, projectId: string, input: { title: string; plannedAmount: string; currencyCode: string; scheduledAt: string; reminderAt?: string }, fetcher?: typeof fetch) {
+  return request<ClientProjectDeadline>(session, `/v1/projects/${encodeURIComponent(projectId)}/deadlines`, "POST", input, fetcher);
+}
+
+export function updateClientProjectDeadline(session: ClientSession, projectId: string, deadlineId: string, status: "COMPLETED" | "CANCELLED", fetcher?: typeof fetch) {
+  return request<ClientProjectDeadline>(session, `/v1/projects/${encodeURIComponent(projectId)}/deadlines/${encodeURIComponent(deadlineId)}/status`, "POST", { status }, fetcher);
 }
 
 export function calculateClientProjectPlan(
