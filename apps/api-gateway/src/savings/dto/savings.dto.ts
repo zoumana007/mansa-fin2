@@ -1,0 +1,73 @@
+import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import {
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  MaxLength,
+} from "class-validator";
+
+export class CreateSavingsVaultDto {
+  @ApiProperty()
+  @IsUUID()
+  sourceWalletId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(1, 150)
+  title!: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(1, 80)
+  category!: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  imageUrl?: string;
+
+  @ApiPropertyOptional({ description: "Montant cible en unité mineure" })
+  @IsOptional()
+  @Matches(/^[1-9]\d*$/)
+  targetAmount?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsISO8601()
+  targetDate?: string;
+
+  @ApiPropertyOptional({ description: "Contribution initiale en unité mineure" })
+  @IsOptional()
+  @Matches(/^[1-9]\d*$/)
+  initialContribution?: string;
+
+  @ApiProperty({ description: "Clé d'idempotence de création du coffre" })
+  @IsString()
+  @Length(8, 100)
+  idempotencyKey!: string;
+}
+
+export class SavingsVaultMovementDto {
+  @ApiProperty()
+  @IsUUID()
+  walletId!: string;
+
+  @ApiProperty({ description: "Montant en unité mineure" })
+  @Matches(/^[1-9]\d*$/)
+  amount!: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(8, 100)
+  idempotencyKey!: string;
+}
+
+export class UpdateSavingsVaultStatusDto {
+  @ApiProperty({ enum: ["ACTIVE", "PAUSED", "ARCHIVED"] })
+  @Matches(/^(ACTIVE|PAUSED|ARCHIVED)$/)
+  status!: "ACTIVE" | "PAUSED" | "ARCHIVED";
+}

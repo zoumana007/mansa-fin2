@@ -914,6 +914,20 @@ enum ClientBudgetStatus {
   ARCHIVED
 }
 
+enum ClientSavingsVaultStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum ClientSavingsVaultVisibility {
+  PRIVATE
+}
+
+enum ClientSavingsVaultWithdrawalPolicy {
+  FREE
+}
+
 enum ClientTransactionCategorySource {
   USER
   SYSTEM_SUGGESTION
@@ -933,24 +947,24 @@ model DatabaseSchemaVersion {
 }
 
 model ContactProof {
-  id                      String               @id @default(uuid()) @db.Uuid
-  userId                  String               @map("user_id") @db.Uuid
-  contactType             ContactProofType     @map("contact_type")
-  contactHash             String               @map("contact_hash") @db.Char(64)
-  maskedContact           String               @map("masked_contact") @db.VarChar(320)
-  countryCode             String?              @map("country_code") @db.Char(2)
-  verificationChallengeId String?              @unique @map("verification_challenge_id") @db.Uuid
-  verificationPurpose     String               @map("verification_purpose") @db.VarChar(80)
-  proofStrength           ContactProofStrength @map("proof_strength")
-  policyVersion           String               @map("policy_version") @db.VarChar(100)
-  application             String               @db.VarChar(80)
-  riskDecisionReference   String?              @map("risk_decision_reference") @db.VarChar(100)
-  status                  ContactProofStatus   @default(ACTIVE)
-  validUntil              DateTime?            @map("valid_until") @db.Timestamptz(6)
-  verifiedAt              DateTime             @default(now()) @map("verified_at") @db.Timestamptz(6)
-  createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user                    User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                      String                 @id @default(uuid()) @db.Uuid
+  userId                  String                 @map("user_id") @db.Uuid
+  contactType             ContactProofType       @map("contact_type")
+  contactHash             String                 @map("contact_hash") @db.Char(64)
+  maskedContact           String                 @map("masked_contact") @db.VarChar(320)
+  countryCode             String?                @map("country_code") @db.Char(2)
+  verificationChallengeId String?                @unique @map("verification_challenge_id") @db.Uuid
+  verificationPurpose     String                 @map("verification_purpose") @db.VarChar(80)
+  proofStrength           ContactProofStrength   @map("proof_strength")
+  policyVersion           String                 @map("policy_version") @db.VarChar(100)
+  application             String                 @db.VarChar(80)
+  riskDecisionReference   String?                @map("risk_decision_reference") @db.VarChar(100)
+  status                  ContactProofStatus     @default(ACTIVE)
+  validUntil              DateTime?              @map("valid_until") @db.Timestamptz(6)
+  verifiedAt              DateTime               @default(now()) @map("verified_at") @db.Timestamptz(6)
+  createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                    User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   verificationChallenge   VerificationChallenge? @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
   auditEntries            ContactProofAudit[]
 
@@ -960,30 +974,30 @@ model ContactProof {
 }
 
 model VerificationChallenge {
-  id                   String                       @id @default(uuid()) @db.Uuid
-  userId               String                       @map("user_id") @db.Uuid
-  contactType          ContactProofType             @map("contact_type")
-  contactHash          String                       @map("contact_hash") @db.Char(64)
-  maskedContact        String                       @map("masked_contact") @db.VarChar(320)
-  countryCode          String?                      @map("country_code") @db.Char(2)
-  purpose              String                       @db.VarChar(80)
-  application          String                       @db.VarChar(80)
-  policyVersion        String                       @map("policy_version") @db.VarChar(100)
-  clientRequestId      String?                      @map("client_request_id") @db.VarChar(100)
-  requestFingerprint   String?                      @map("request_fingerprint") @db.Char(64)
+  id                   String                        @id @default(uuid()) @db.Uuid
+  userId               String                        @map("user_id") @db.Uuid
+  contactType          ContactProofType              @map("contact_type")
+  contactHash          String                        @map("contact_hash") @db.Char(64)
+  maskedContact        String                        @map("masked_contact") @db.VarChar(320)
+  countryCode          String?                       @map("country_code") @db.Char(2)
+  purpose              String                        @db.VarChar(80)
+  application          String                        @db.VarChar(80)
+  policyVersion        String                        @map("policy_version") @db.VarChar(100)
+  clientRequestId      String?                       @map("client_request_id") @db.VarChar(100)
+  requestFingerprint   String?                       @map("request_fingerprint") @db.Char(64)
   channel              VerificationChallengeChannel
-  challengeHash        String                       @map("challenge_hash") @db.Char(64)
-  status               VerificationChallengeStatus @default(CREATED)
-  attempts             Int                          @default(0)
-  maxAttempts          Int                          @default(5) @map("max_attempts")
-  resendCount          Int                          @default(0) @map("resend_count")
-  maxResends           Int                          @default(3) @map("max_resends")
-  resendAvailableAt    DateTime                     @map("resend_available_at") @db.Timestamptz(6)
-  expiresAt            DateTime                     @map("expires_at") @db.Timestamptz(6)
-  verifiedAt           DateTime?                    @map("verified_at") @db.Timestamptz(6)
-  createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user                 User                         @relation(fields: [userId], references: [id], onDelete: Restrict)
+  challengeHash        String                        @map("challenge_hash") @db.Char(64)
+  status               VerificationChallengeStatus   @default(CREATED)
+  attempts             Int                           @default(0)
+  maxAttempts          Int                           @default(5) @map("max_attempts")
+  resendCount          Int                           @default(0) @map("resend_count")
+  maxResends           Int                           @default(3) @map("max_resends")
+  resendAvailableAt    DateTime                      @map("resend_available_at") @db.Timestamptz(6)
+  expiresAt            DateTime                      @map("expires_at") @db.Timestamptz(6)
+  verifiedAt           DateTime?                     @map("verified_at") @db.Timestamptz(6)
+  createdAt            DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                 User                          @relation(fields: [userId], references: [id], onDelete: Restrict)
   contactProof         ContactProof?
   deliveryAttempts     VerificationDeliveryAttempt[]
   verificationAttempts VerificationAttempt[]
@@ -1009,15 +1023,15 @@ model VerificationAttempt {
 }
 
 model VerificationDeliveryAttempt {
-  id                    String                       @id @default(uuid()) @db.Uuid
-  verificationChallengeId String                     @map("verification_challenge_id") @db.Uuid
-  channel               VerificationChallengeChannel
-  status                VerificationDeliveryStatus  @default(REQUESTED)
-  providerReferenceHash String?                      @map("provider_reference_hash") @db.Char(64)
-  errorCode             String?                      @map("error_code") @db.VarChar(100)
-  requestedAt           DateTime                     @default(now()) @map("requested_at") @db.Timestamptz(6)
-  completedAt           DateTime?                    @map("completed_at") @db.Timestamptz(6)
-  challenge             VerificationChallenge       @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
+  id                      String                       @id @default(uuid()) @db.Uuid
+  verificationChallengeId String                       @map("verification_challenge_id") @db.Uuid
+  channel                 VerificationChallengeChannel
+  status                  VerificationDeliveryStatus   @default(REQUESTED)
+  providerReferenceHash   String?                      @map("provider_reference_hash") @db.Char(64)
+  errorCode               String?                      @map("error_code") @db.VarChar(100)
+  requestedAt             DateTime                     @default(now()) @map("requested_at") @db.Timestamptz(6)
+  completedAt             DateTime?                    @map("completed_at") @db.Timestamptz(6)
+  challenge               VerificationChallenge        @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
 
   @@index([verificationChallengeId, requestedAt])
   @@map("verification_delivery_attempts")
@@ -1099,22 +1113,22 @@ model CapabilityRule {
 }
 
 model ClientProject {
-  id              String              @id @default(uuid()) @db.Uuid
-  ownerUserId     String              @map("owner_user_id") @db.Uuid
-  title           String              @db.VarChar(150)
-  category        String              @db.VarChar(80)
-  targetAmount    BigInt              @map("target_amount")
-  currentAmount   BigInt              @default(0) @map("current_amount")
-  currencyCode    String              @map("currency_code") @db.Char(3)
-  countryCode     String              @map("country_code") @db.Char(2)
-  targetDate      DateTime?           @map("target_date") @db.Timestamptz(6)
+  id              String                       @id @default(uuid()) @db.Uuid
+  ownerUserId     String                       @map("owner_user_id") @db.Uuid
+  title           String                       @db.VarChar(150)
+  category        String                       @db.VarChar(80)
+  targetAmount    BigInt                       @map("target_amount")
+  currentAmount   BigInt                       @default(0) @map("current_amount")
+  currencyCode    String                       @map("currency_code") @db.Char(3)
+  countryCode     String                       @map("country_code") @db.Char(2)
+  targetDate      DateTime?                    @map("target_date") @db.Timestamptz(6)
   priority        Int?
-  notes           String?             @db.Text
-  status          ClientProjectStatus @default(DRAFT)
-  statusChangedAt DateTime            @default(now()) @map("status_changed_at") @db.Timestamptz(6)
-  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner           User                @relation("ClientProjectOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  notes           String?                      @db.Text
+  status          ClientProjectStatus          @default(DRAFT)
+  statusChangedAt DateTime                     @default(now()) @map("status_changed_at") @db.Timestamptz(6)
+  createdAt       DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner           User                         @relation("ClientProjectOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   auditEntries    ClientProjectAudit[]
   reminders       ClientProjectReminder[]
   checklistItems  ClientProjectChecklistItem[]
@@ -1155,29 +1169,29 @@ model ClientProjectChecklistItem {
 }
 
 model ClientProjectReminder {
-  id          String                     @id @default(uuid()) @db.Uuid
-  projectId   String                     @map("project_id") @db.Uuid
-  title       String                     @db.VarChar(160)
-  scheduledAt DateTime                   @map("scheduled_at") @db.Timestamptz(6)
+  id          String                      @id @default(uuid()) @db.Uuid
+  projectId   String                      @map("project_id") @db.Uuid
+  title       String                      @db.VarChar(160)
+  scheduledAt DateTime                    @map("scheduled_at") @db.Timestamptz(6)
   status      ClientProjectReminderStatus @default(PENDING)
-  createdAt   DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
-  project     ClientProject              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  createdAt   DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project     ClientProject               @relation(fields: [projectId], references: [id], onDelete: Restrict)
 
   @@index([projectId, status, scheduledAt])
   @@map("client_project_reminders")
 }
 
 model ClientProjectAudit {
-  id          String        @id @default(uuid()) @db.Uuid
-  projectId   String        @map("project_id") @db.Uuid
-  actorUserId String        @map("actor_user_id") @db.Uuid
-  action      String        @db.VarChar(80)
+  id          String               @id @default(uuid()) @db.Uuid
+  projectId   String               @map("project_id") @db.Uuid
+  actorUserId String               @map("actor_user_id") @db.Uuid
+  action      String               @db.VarChar(80)
   fromStatus  ClientProjectStatus? @map("from_status")
   toStatus    ClientProjectStatus? @map("to_status")
-  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  project     ClientProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
-  actor       User          @relation("ClientProjectAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  createdAt   DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  project     ClientProject        @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  actor       User                 @relation("ClientProjectAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
   @@index([projectId, createdAt])
   @@index([actorUserId, createdAt])
@@ -1213,12 +1227,13 @@ model User {
   kycAuditEntries                      KycAudit[]                          @relation("KycAuditActor")
   profile                              UserProfile?
   contactProofs                        ContactProof[]
-  verificationChallenges                VerificationChallenge[]
+  verificationChallenges               VerificationChallenge[]
   contactProofAuditEntries             ContactProofAudit[]                 @relation("ContactProofAuditActor")
   createdCapabilityRules               CapabilityRule[]                    @relation("CapabilityRuleCreator")
   approvedCapabilityRules              CapabilityRule[]                    @relation("CapabilityRuleApprover")
   clientProjects                       ClientProject[]                     @relation("ClientProjectOwner")
   clientBudgets                        ClientBudget[]                      @relation("ClientBudgetOwner")
+  clientSavingsVaults                  ClientSavingsVault[]                @relation("ClientSavingsVaultOwner")
   transactionCategories                ClientTransactionCategory[]         @relation("ClientTransactionCategoryOwner")
   profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
@@ -1276,15 +1291,15 @@ model User {
 }
 
 model ClientTransactionCategory {
-  id            String                        @id @default(uuid()) @db.Uuid
-  ownerUserId   String                        @map("owner_user_id") @db.Uuid
-  transactionId String                        @map("transaction_id") @db.Uuid
-  category      String                        @db.VarChar(80)
+  id            String                          @id @default(uuid()) @db.Uuid
+  ownerUserId   String                          @map("owner_user_id") @db.Uuid
+  transactionId String                          @map("transaction_id") @db.Uuid
+  category      String                          @db.VarChar(80)
   source        ClientTransactionCategorySource @default(USER)
-  createdAt     DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt     DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner         User                          @relation("ClientTransactionCategoryOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  transaction   LedgerTransaction             @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  createdAt     DateTime                        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner         User                            @relation("ClientTransactionCategoryOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction   LedgerTransaction               @relation(fields: [transactionId], references: [id], onDelete: Restrict)
 
   @@unique([ownerUserId, transactionId])
   @@index([ownerUserId, category, createdAt])
@@ -1292,25 +1307,49 @@ model ClientTransactionCategory {
 }
 
 model ClientBudget {
-  id          String             @id @default(uuid()) @db.Uuid
-  ownerUserId String             @map("owner_user_id") @db.Uuid
-  walletId    String?            @map("wallet_id") @db.Uuid
-  title       String             @db.VarChar(120)
-  scope       ClientBudgetScope
-  scopeValue  String?            @map("scope_value") @db.VarChar(160)
-  currencyCode String            @map("currency_code") @db.Char(3)
-  limitAmount BigInt             @map("limit_amount")
-  periodStart DateTime           @map("period_start") @db.Timestamptz(6)
-  periodEnd   DateTime           @map("period_end") @db.Timestamptz(6)
-  status      ClientBudgetStatus @default(ACTIVE)
-  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner       User               @relation("ClientBudgetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  wallet      Wallet?            @relation("ClientBudgetWallet", fields: [walletId], references: [id], onDelete: Restrict)
+  id           String             @id @default(uuid()) @db.Uuid
+  ownerUserId  String             @map("owner_user_id") @db.Uuid
+  walletId     String?            @map("wallet_id") @db.Uuid
+  title        String             @db.VarChar(120)
+  scope        ClientBudgetScope
+  scopeValue   String?            @map("scope_value") @db.VarChar(160)
+  currencyCode String             @map("currency_code") @db.Char(3)
+  limitAmount  BigInt             @map("limit_amount")
+  periodStart  DateTime           @map("period_start") @db.Timestamptz(6)
+  periodEnd    DateTime           @map("period_end") @db.Timestamptz(6)
+  status       ClientBudgetStatus @default(ACTIVE)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner        User               @relation("ClientBudgetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  wallet       Wallet?            @relation("ClientBudgetWallet", fields: [walletId], references: [id], onDelete: Restrict)
 
   @@index([ownerUserId, status, periodEnd])
   @@index([ownerUserId, walletId, status])
   @@map("client_budgets")
+}
+
+model ClientSavingsVault {
+  id               String                             @id @default(uuid()) @db.Uuid
+  ownerUserId      String                             @map("owner_user_id") @db.Uuid
+  walletId         String                             @unique @map("wallet_id") @db.Uuid
+  title            String                             @db.VarChar(150)
+  category         String                             @db.VarChar(80)
+  imageUrl         String?                            @map("image_url") @db.VarChar(500)
+  targetAmount     BigInt?                            @map("target_amount")
+  targetDate       DateTime?                          @map("target_date") @db.Timestamptz(6)
+  idempotencyKey   String                             @map("idempotency_key") @db.VarChar(100)
+  requestHash      String                             @map("request_hash") @db.Char(64)
+  visibility       ClientSavingsVaultVisibility       @default(PRIVATE)
+  withdrawalPolicy ClientSavingsVaultWithdrawalPolicy @default(FREE) @map("withdrawal_policy")
+  status           ClientSavingsVaultStatus           @default(ACTIVE)
+  createdAt        DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner            User                               @relation("ClientSavingsVaultOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  wallet           Wallet                             @relation("ClientSavingsVaultWallet", fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@unique([ownerUserId, idempotencyKey])
+  @@index([ownerUserId, status, createdAt])
+  @@map("client_savings_vaults")
 }
 
 model ConsentRecord {
@@ -1824,29 +1863,29 @@ model CashReceipt {
 }
 
 model LedgerTransaction {
-  id                String                  @id @default(uuid()) @db.Uuid
-  journalId         String                  @map("journal_id") @db.Uuid
-  type              String                  @db.VarChar(100)
-  businessReference String?                 @map("business_reference") @db.VarChar(100)
-  idempotencyKey    String                  @map("idempotency_key") @db.VarChar(150)
-  requestHash       String                  @map("request_hash") @db.Char(64)
-  status            LedgerTransactionStatus @default(DRAFT)
-  currencyCode      String                  @map("currency_code") @db.Char(3)
-  countryCode       String                  @map("country_code") @db.Char(2)
-  environment       String                  @db.VarChar(30)
-  description       String                  @db.VarChar(500)
-  correlationId     String?                 @map("correlation_id") @db.VarChar(100)
-  source            String                  @db.VarChar(100)
-  createdByUserId   String                  @map("created_by_user_id") @db.Uuid
-  effectiveAt       DateTime                @map("effective_at") @db.Timestamptz(6)
-  postedAt          DateTime?               @map("posted_at") @db.Timestamptz(6)
-  parentId          String?                 @map("parent_id") @db.Uuid
+  id                String                      @id @default(uuid()) @db.Uuid
+  journalId         String                      @map("journal_id") @db.Uuid
+  type              String                      @db.VarChar(100)
+  businessReference String?                     @map("business_reference") @db.VarChar(100)
+  idempotencyKey    String                      @map("idempotency_key") @db.VarChar(150)
+  requestHash       String                      @map("request_hash") @db.Char(64)
+  status            LedgerTransactionStatus     @default(DRAFT)
+  currencyCode      String                      @map("currency_code") @db.Char(3)
+  countryCode       String                      @map("country_code") @db.Char(2)
+  environment       String                      @db.VarChar(30)
+  description       String                      @db.VarChar(500)
+  correlationId     String?                     @map("correlation_id") @db.VarChar(100)
+  source            String                      @db.VarChar(100)
+  createdByUserId   String                      @map("created_by_user_id") @db.Uuid
+  effectiveAt       DateTime                    @map("effective_at") @db.Timestamptz(6)
+  postedAt          DateTime?                   @map("posted_at") @db.Timestamptz(6)
+  parentId          String?                     @map("parent_id") @db.Uuid
   metadata          Json?
-  createdAt         DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  journal           LedgerJournal           @relation(fields: [journalId], references: [id], onDelete: Restrict)
-  createdBy         User                    @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  parent            LedgerTransaction?      @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
-  children          LedgerTransaction[]     @relation("LedgerTransactionParent")
+  createdAt         DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  journal           LedgerJournal               @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  createdBy         User                        @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  parent            LedgerTransaction?          @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
+  children          LedgerTransaction[]         @relation("LedgerTransactionParent")
   entries           LedgerEntry[]
   auditEntries      LedgerAudit[]
   payment           Payment?
@@ -1920,6 +1959,7 @@ model Wallet {
   updatedAt                DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
   ownerUser                User?                         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   clientBudgets            ClientBudget[]                @relation("ClientBudgetWallet")
+  savingsVault             ClientSavingsVault?           @relation("ClientSavingsVaultWallet")
   ledgerAccount            LedgerAccount                 @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
   p2pLimitCounters         P2pLimitCounter[]
   auditEntries             WalletAudit[]

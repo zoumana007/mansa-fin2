@@ -1,0 +1,131 @@
+/* eslint-disable @typescript-eslint/no-floating-promises -- node:test registers tests synchronously. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ConflictException } from "@nestjs/common";
+
+import { SavingsService } from "../src/savings/savings.service.js";
+
+const allowed = { allowed: true, newOperationsEnabled: true, servicingEnabled: true };
+const vault = {
+  id: "vault-a",
+  status: "ACTIVE",
+  withdrawalPolicy: "FREE",
+  wallet: {
+    id: "savings-wallet",
+    ledgerAccountId: "savings-account",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "DEVELOPMENT",
+  },
+};
+const source = {
+  id: "main-wallet",
+  ledgerAccountId: "main-account",
+  currencyCode: "XOF",
+  countryCode: "ML",
+  environment: "DEVELOPMENT",
+};
+
+test("savings vault funding posts a balanced transfer from the source wallet", async () => {
+  let posted: Record<string, unknown> | undefined;
+  const database = {
+    ledgerEntry: {
+      groupBy: () =>
+        Promise.resolve([
+          { direction: "CREDIT", _sum: { amount: 800n } },
+          { direction: "DEBIT", _sum: { amount: 100n } },
+        ]),
+    },
+  };
+  const service = new SavingsService(
+    {
+      clientSavingsVault: { findFirst: () => Promise.resolve(vault) },
+      wallet: { findFirst: () => Promise.resolve(source) },
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
+    { evaluate: () => Promise.resolve(allowed) } as never,
+    {
+      postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => {
+        posted = input;
+        return Promise.resolve({ id: "ledger-a" });
+      },
+    } as never,
+  );
+
+  await service.fund("user-a", "vault-a", {
+    walletId: "main-wallet",
+    amount: "300",
+    idempotencyKey: "fund-vault-a",
+  });
+
+  assert.equal(posted?.type, "SAVINGS_VAULT_FUND");
+  assert.deepEqual(posted?.entries, [
+    {
+      accountId: "main-account",
+      direction: "DEBIT",
+      amount: "300",
+      label: "Alimentation du coffre",
+    },
+    {
+      accountId: "savings-account",
+      direction: "CREDIT",
+      amount: "300",
+      label: "Alimentation du coffre",
+    },
+  ]);
+});
+
+test("savings vault withdrawal posts the inverse balanced transfer", async () => {
+  let posted: Record<string, unknown> | undefined;
+  const database = {
+    ledgerEntry: {
+      groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 300n } }]),
+    },
+  };
+  const service = new SavingsService(
+    {
+      clientSavingsVault: { findFirst: () => Promise.resolve(vault) },
+      wallet: { findFirst: () => Promise.resolve(source) },
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
+    { evaluate: () => Promise.resolve(allowed) } as never,
+    {
+      postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => {
+        posted = input;
+        return Promise.resolve({ id: "ledger-a" });
+      },
+    } as never,
+  );
+
+  await service.withdraw("user-a", "vault-a", {
+    walletId: "main-wallet",
+    amount: "300",
+    idempotencyKey: "withdraw-vault-a",
+  });
+
+  assert.equal(posted?.type, "SAVINGS_VAULT_WITHDRAWAL");
+  assert.deepEqual(posted?.entries, [
+    { accountId: "savings-account", direction: "DEBIT", amount: "300", label: "Retrait du coffre" },
+    { accountId: "main-account", direction: "CREDIT", amount: "300", label: "Retrait du coffre" },
+  ]);
+});
+
+test("savings vault creation never bypasses its capability decision", async () => {
+  const service = new SavingsService(
+    {
+      clientSavingsVault: { findUnique: () => Promise.resolve(null) },
+      wallet: { findFirst: () => Promise.resolve(source) },
+    } as never,
+    { evaluate: () => Promise.resolve({ ...allowed, newOperationsEnabled: false }) } as never,
+    {} as never,
+  );
+  await assert.rejects(
+    service.create("user-a", {
+      sourceWalletId: "main-wallet",
+      title: "Urgence",
+      category: "urgence",
+      idempotencyKey: "create-vault-a",
+    }),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});

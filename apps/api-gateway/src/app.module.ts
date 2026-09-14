@@ -27,6 +27,7 @@ import { WalletModule } from "./wallet/wallet.module.js";
 import { TransferModule } from "./transfer/transfer.module.js";
 import { TransactionCategoryModule } from "./transaction-category/transaction-category.module.js";
 import { SupportModule } from "./support/support.module.js";
+import { SavingsModule } from "./savings/savings.module.js";
 
 @Module({
   imports: [
@@ -47,6 +48,7 @@ import { SupportModule } from "./support/support.module.js";
     ProjectModule,
     RbacModule,
     SupportModule,
+    SavingsModule,
     TransferModule,
     TransactionCategoryModule,
     WalletModule,
