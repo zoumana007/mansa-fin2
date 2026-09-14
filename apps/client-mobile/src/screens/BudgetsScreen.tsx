@@ -141,6 +141,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
             <Text style={styles.text}>Dépensé : {formatMinorAmount(usage.spentAmount, budget.currencyCode)} sur {formatMinorAmount(usage.limitAmount, budget.currencyCode)}</Text>
             <Text style={usage.exceeded ? styles.exceeded : styles.text}>{usage.exceeded ? "Plafond dépassé" : `Reste : ${formatMinorAmount(usage.remainingAmount, budget.currencyCode)}`}</Text>
           </>}
+          {usage !== undefined || budget.scope === "CATEGORY" || budget.scope === "PERIOD" ? null : <Text style={styles.text}>Le suivi sera disponible quand ce périmètre sera relié à sa source vérifiée.</Text>}
           {budget.status === "ACTIVE" ? <><ActionButton accessibilityHint="Met ce budget en pause" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "PAUSED")} variant="secondary">Mettre en pause</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
           {budget.status === "PAUSED" ? <><ActionButton accessibilityHint="Reprend ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ACTIVE")} variant="secondary">Reprendre</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
         </View>;

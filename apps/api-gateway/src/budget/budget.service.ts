@@ -29,22 +29,23 @@ export class BudgetService {
   async usage(userId: string) {
     await this.guard(userId, false);
     const budgets = await this.prisma.clientBudget.findMany({ where: { ownerUserId: userId, status: { not: "ARCHIVED" } } });
-    const categoryBudgets = budgets.flatMap((budget) => budget.scope === "CATEGORY" && budget.scopeValue !== null && budget.walletId !== null ? [{ ...budget, scopeValue: budget.scopeValue, walletId: budget.walletId }] : []);
-    if (categoryBudgets.length === 0) return [];
+    const trackableBudgets = budgets.flatMap((budget) => budget.walletId === null ? [] : budget.scope === "PERIOD" ? [{ ...budget, walletId: budget.walletId }] : budget.scope === "CATEGORY" && budget.scopeValue !== null ? [{ ...budget, walletId: budget.walletId, scopeValue: budget.scopeValue }] : []);
+    if (trackableBudgets.length === 0) return [];
+    const walletIds = [...new Set(trackableBudgets.map((budget) => budget.walletId))];
     const [categories, entries] = await Promise.all([
       this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true } }),
       this.prisma.ledgerEntry.findMany({
-        where: { status: "POSTED", direction: "DEBIT", account: { wallet: { id: { in: categoryBudgets.map((budget) => budget.walletId) }, ownerUserId: userId } }, transaction: { createdByUserId: userId } },
+        where: { status: "POSTED", direction: "DEBIT", account: { wallet: { id: { in: walletIds }, ownerUserId: userId } }, transaction: { createdByUserId: userId } },
         select: { transactionId: true, amount: true, currencyCode: true, account: { select: { wallet: { select: { id: true } } }, }, transaction: { select: { effectiveAt: true } } },
       }),
     ]);
     const categoryByTransaction = new Map(categories.map((item) => [item.transactionId, item.category]));
-    return categoryBudgets.map((budget) => {
-      const normalizedScope = budget.scopeValue.toLocaleLowerCase();
+    return trackableBudgets.map((budget) => {
+      const normalizedScope = budget.scope === "CATEGORY" ? budget.scopeValue?.toLocaleLowerCase() ?? null : null;
       let spent = 0n;
       for (const entry of entries) {
         const category = categoryByTransaction.get(entry.transactionId)?.toLocaleLowerCase();
-        if (entry.account.wallet?.id === budget.walletId && entry.currencyCode === budget.currencyCode && category === normalizedScope && entry.transaction.effectiveAt >= budget.periodStart && entry.transaction.effectiveAt <= budget.periodEnd) spent += entry.amount;
+        if (entry.account.wallet?.id === budget.walletId && entry.currencyCode === budget.currencyCode && (budget.scope === "PERIOD" || category === normalizedScope) && entry.transaction.effectiveAt >= budget.periodStart && entry.transaction.effectiveAt <= budget.periodEnd) spent += entry.amount;
       }
       return { budgetId: budget.id, limitAmount: budget.limitAmount.toString(), spentAmount: spent.toString(), remainingAmount: (budget.limitAmount > spent ? budget.limitAmount - spent : 0n).toString(), exceeded: spent > budget.limitAmount };
     });

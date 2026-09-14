@@ -54,17 +54,17 @@ test("an archived budget is terminal and every transition remains owner-scoped",
   assert.deepEqual(query, { where: { id: "budget-a", ownerUserId: "user-a" } });
 });
 
-test("category budget usage only counts the owner's posted categorized debits in its period and currency", async () => {
+test("category and period budget usage only count the owner's posted debits in their period and currency", async () => {
   let ledgerQuery: unknown;
   const service = new BudgetService(
     {
-      clientBudget: { findMany: () => Promise.resolve([{ id: "budget-a", walletId: "wallet-a", scope: "CATEGORY", scopeValue: "Transport", currencyCode: "XOF", limitAmount: 2_000n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }]) },
+      clientBudget: { findMany: () => Promise.resolve([{ id: "budget-a", walletId: "wallet-a", scope: "CATEGORY", scopeValue: "Transport", currencyCode: "XOF", limitAmount: 2_000n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }, { id: "budget-b", walletId: "wallet-a", scope: "PERIOD", scopeValue: null, currencyCode: "XOF", limitAmount: 1_500n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }]) },
       clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }, { transactionId: "transaction-b", category: "transport" }]) },
       ledgerEntry: { findMany: (value: unknown) => { ledgerQuery = value; return Promise.resolve([{ transactionId: "transaction-a", amount: 1_200n, currencyCode: "XOF", account: { wallet: { id: "wallet-a" } }, transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") } }, { transactionId: "transaction-b", amount: 900n, currencyCode: "XOF", account: { wallet: { id: "wallet-a" } }, transaction: { effectiveAt: new Date("2027-02-02T00:00:00.000Z") } }]); } },
     } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
-  assert.deepEqual(await service.usage("user-a"), [{ budgetId: "budget-a", limitAmount: "2000", spentAmount: "1200", remainingAmount: "800", exceeded: false }]);
+  assert.deepEqual(await service.usage("user-a"), [{ budgetId: "budget-a", limitAmount: "2000", spentAmount: "1200", remainingAmount: "800", exceeded: false }, { budgetId: "budget-b", limitAmount: "1500", spentAmount: "1200", remainingAmount: "300", exceeded: false }]);
   assert.deepEqual(ledgerQuery, {
     where: { status: "POSTED", direction: "DEBIT", account: { wallet: { id: { in: ["wallet-a"] }, ownerUserId: "user-a" } }, transaction: { createdByUserId: "user-a" } },
     select: { transactionId: true, amount: true, currencyCode: true, account: { select: { wallet: { select: { id: true } } } }, transaction: { select: { effectiveAt: true } } },
