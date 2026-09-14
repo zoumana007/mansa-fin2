@@ -928,6 +928,24 @@ enum ClientSavingsVaultWithdrawalPolicy {
   FREE
 }
 
+enum ClientSavingsRuleFrequency {
+  WEEKLY
+  MONTHLY
+  CUSTOM_DAYS
+}
+
+enum ClientSavingsRuleStatus {
+  ACTIVE
+  PAUSED
+  COMPLETED
+}
+
+enum ClientSavingsRuleRunStatus {
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
 enum ClientTransactionCategorySource {
   USER
   SYSTEM_SUGGESTION
@@ -1346,10 +1364,56 @@ model ClientSavingsVault {
   updatedAt        DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner            User                               @relation("ClientSavingsVaultOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   wallet           Wallet                             @relation("ClientSavingsVaultWallet", fields: [walletId], references: [id], onDelete: Restrict)
+  rules            ClientSavingsRule[]
 
   @@unique([ownerUserId, idempotencyKey])
   @@index([ownerUserId, status, createdAt])
   @@map("client_savings_vaults")
+}
+
+model ClientSavingsRule {
+  id                   String                     @id @default(uuid()) @db.Uuid
+  vaultId              String                     @map("vault_id") @db.Uuid
+  sourceWalletId       String                     @map("source_wallet_id") @db.Uuid
+  amount               BigInt                     @db.BigInt
+  frequency            ClientSavingsRuleFrequency
+  intervalDays         Int?                       @map("interval_days")
+  nextExecutionAt      DateTime                   @map("next_execution_at") @db.Timestamptz(6)
+  endsAt               DateTime?                  @map("ends_at") @db.Timestamptz(6)
+  maxOccurrences       Int?                       @map("max_occurrences")
+  completedOccurrences Int                        @default(0) @map("completed_occurrences")
+  failureAttempts      Int                        @default(0) @map("failure_attempts")
+  status               ClientSavingsRuleStatus    @default(ACTIVE)
+  idempotencyKey       String                     @map("idempotency_key") @db.VarChar(100)
+  requestHash          String                     @map("request_hash") @db.Char(64)
+  createdAt            DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vault                ClientSavingsVault         @relation(fields: [vaultId], references: [id], onDelete: Restrict)
+  sourceWallet         Wallet                     @relation("ClientSavingsRuleSourceWallet", fields: [sourceWalletId], references: [id], onDelete: Restrict)
+  runs                 ClientSavingsRuleRun[]
+
+  @@unique([vaultId, idempotencyKey])
+  @@index([status, nextExecutionAt])
+  @@map("client_savings_rules")
+}
+
+model ClientSavingsRuleRun {
+  id                  String                     @id @default(uuid()) @db.Uuid
+  ruleId              String                     @map("rule_id") @db.Uuid
+  scheduledAt         DateTime                   @map("scheduled_at") @db.Timestamptz(6)
+  status              ClientSavingsRuleRunStatus @default(PROCESSING)
+  ledgerTransactionId String?                    @unique @map("ledger_transaction_id") @db.Uuid
+  failureCode         String?                    @map("failure_code") @db.VarChar(100)
+  failureMessage      String?                    @map("failure_message") @db.VarChar(280)
+  completedAt         DateTime?                  @map("completed_at") @db.Timestamptz(6)
+  createdAt           DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  rule                ClientSavingsRule          @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  ledgerTransaction   LedgerTransaction?         @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+
+  @@unique([ruleId, scheduledAt])
+  @@index([status, updatedAt])
+  @@map("client_savings_rule_runs")
 }
 
 model ConsentRecord {
@@ -1863,35 +1927,36 @@ model CashReceipt {
 }
 
 model LedgerTransaction {
-  id                String                      @id @default(uuid()) @db.Uuid
-  journalId         String                      @map("journal_id") @db.Uuid
-  type              String                      @db.VarChar(100)
-  businessReference String?                     @map("business_reference") @db.VarChar(100)
-  idempotencyKey    String                      @map("idempotency_key") @db.VarChar(150)
-  requestHash       String                      @map("request_hash") @db.Char(64)
-  status            LedgerTransactionStatus     @default(DRAFT)
-  currencyCode      String                      @map("currency_code") @db.Char(3)
-  countryCode       String                      @map("country_code") @db.Char(2)
-  environment       String                      @db.VarChar(30)
-  description       String                      @db.VarChar(500)
-  correlationId     String?                     @map("correlation_id") @db.VarChar(100)
-  source            String                      @db.VarChar(100)
-  createdByUserId   String                      @map("created_by_user_id") @db.Uuid
-  effectiveAt       DateTime                    @map("effective_at") @db.Timestamptz(6)
-  postedAt          DateTime?                   @map("posted_at") @db.Timestamptz(6)
-  parentId          String?                     @map("parent_id") @db.Uuid
-  metadata          Json?
-  createdAt         DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
-  journal           LedgerJournal               @relation(fields: [journalId], references: [id], onDelete: Restrict)
-  createdBy         User                        @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  parent            LedgerTransaction?          @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
-  children          LedgerTransaction[]         @relation("LedgerTransactionParent")
-  entries           LedgerEntry[]
-  auditEntries      LedgerAudit[]
-  payment           Payment?
-  cashDeposit       CashDeposit?
-  cashWithdrawal    CashWithdrawal?
-  clientCategories  ClientTransactionCategory[]
+  id                    String                      @id @default(uuid()) @db.Uuid
+  journalId             String                      @map("journal_id") @db.Uuid
+  type                  String                      @db.VarChar(100)
+  businessReference     String?                     @map("business_reference") @db.VarChar(100)
+  idempotencyKey        String                      @map("idempotency_key") @db.VarChar(150)
+  requestHash           String                      @map("request_hash") @db.Char(64)
+  status                LedgerTransactionStatus     @default(DRAFT)
+  currencyCode          String                      @map("currency_code") @db.Char(3)
+  countryCode           String                      @map("country_code") @db.Char(2)
+  environment           String                      @db.VarChar(30)
+  description           String                      @db.VarChar(500)
+  correlationId         String?                     @map("correlation_id") @db.VarChar(100)
+  source                String                      @db.VarChar(100)
+  createdByUserId       String                      @map("created_by_user_id") @db.Uuid
+  effectiveAt           DateTime                    @map("effective_at") @db.Timestamptz(6)
+  postedAt              DateTime?                   @map("posted_at") @db.Timestamptz(6)
+  parentId              String?                     @map("parent_id") @db.Uuid
+  metadata              Json?
+  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  journal               LedgerJournal               @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  createdBy             User                        @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  parent                LedgerTransaction?          @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
+  children              LedgerTransaction[]         @relation("LedgerTransactionParent")
+  entries               LedgerEntry[]
+  auditEntries          LedgerAudit[]
+  payment               Payment?
+  cashDeposit           CashDeposit?
+  cashWithdrawal        CashWithdrawal?
+  clientCategories      ClientTransactionCategory[]
+  clientSavingsRuleRuns ClientSavingsRuleRun[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
@@ -1960,6 +2025,7 @@ model Wallet {
   ownerUser                User?                         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   clientBudgets            ClientBudget[]                @relation("ClientBudgetWallet")
   savingsVault             ClientSavingsVault?           @relation("ClientSavingsVaultWallet")
+  savingsRules             ClientSavingsRule[]           @relation("ClientSavingsRuleSourceWallet")
   ledgerAccount            LedgerAccount                 @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
   p2pLimitCounters         P2pLimitCounter[]
   auditEntries             WalletAudit[]
