@@ -24,6 +24,18 @@ export class ProjectService {
     });
   }
 
+  async history(userId: string, projectId: string) {
+    const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId }, select: { id: true, countryCode: true } });
+    if (project === null) throw new ConflictException("Project was not found");
+    await this.guard("projects", project.countryCode, false, true);
+    return this.prisma.clientProjectAudit.findMany({
+      where: { projectId: project.id },
+      orderBy: { createdAt: "desc" },
+      select: { action: true, fromStatus: true, toStatus: true, createdAt: true },
+      take: 100,
+    });
+  }
+
   async create(userId: string, input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string; priority?: number; notes?: string }) {
     await this.guard("projects", input.countryCode, true, false);
     const targetAmount = BigInt(input.targetAmount);

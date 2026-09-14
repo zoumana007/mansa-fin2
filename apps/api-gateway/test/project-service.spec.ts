@@ -82,3 +82,16 @@ test("project status changes and their audit are committed together", async () =
   await service.transition("user-a", "project-a", "PAUSED");
   assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.status.changed", fromStatus: "ACTIVE", toStatus: "PAUSED" });
 });
+
+test("project history is owner-scoped and returns only safe audit fields", async () => {
+  let query: unknown;
+  const service = new ProjectService(
+    {
+      clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
+      clientProjectAudit: { findMany: (value: unknown) => { query = value; return Promise.resolve([]); } },
+    } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.history("user-a", "project-a"), []);
+  assert.deepEqual(query, { where: { projectId: "project-a" }, orderBy: { createdAt: "desc" }, select: { action: true, fromStatus: true, toStatus: true, createdAt: true }, take: 100 });
+});

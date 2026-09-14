@@ -29,5 +29,6 @@ export class ProjectController {
   @Get() list(@Req() request: AuthenticatedRequest) { return this.projects.list(request.authentication.userId); }
   @Post() create(@Body() input: CreateProjectDto, @Req() request: AuthenticatedRequest) { return this.projects.create(request.authentication.userId, input); }
   @Post("calculator") calculate(@Body() input: ProjectCalculatorDto, @Req() request: AuthenticatedRequest) { return this.projects.calculate(request.authentication.userId, input); }
+  @Get(":projectId/history") history(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Req() request: AuthenticatedRequest) { return this.projects.history(request.authentication.userId, projectId); }
   @Post(":projectId/status") transition(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Body() input: TransitionProjectDto, @Req() request: AuthenticatedRequest) { return this.projects.transition(request.authentication.userId, projectId, input.status); }
 }
