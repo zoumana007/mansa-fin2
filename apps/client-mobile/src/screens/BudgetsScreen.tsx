@@ -10,6 +10,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const [budgets, setBudgets] = useState<ClientBudget[] | null>(null);
   const [title, setTitle] = useState("");
   const [scope, setScope] = useState("CATEGORY");
+  const [scopeValue, setScopeValue] = useState("");
   const [limit, setLimit] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -42,6 +43,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       await createClientBudget(session, {
         title,
         scope: scope as ClientBudget["scope"],
+        ...(scopeValue.trim() === "" ? {} : { scopeValue }),
         currencyCode: wallet.currencyCode,
         limitAmount: limit,
         periodStart: new Date(start).toISOString(),
@@ -50,6 +52,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       });
       setTitle("");
       setLimit("");
+      setScopeValue("");
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création impossible.");
@@ -80,6 +83,14 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
           placeholderTextColor={colors.textMuted}
           style={styles.input}
           value={scope}
+        />
+        <TextInput
+          accessibilityLabel="Valeur du périmètre du budget"
+          onChangeText={setScopeValue}
+          placeholder="Ex. transport, marchand ou projet"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={scopeValue}
         />
         <TextInput
           accessibilityLabel="Limite du budget"
@@ -114,6 +125,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
           <Text style={styles.text}>
             {budget.scope} · {formatMinorAmount(budget.limitAmount, budget.currencyCode)}
           </Text>
+          {budget.scopeValue === null ? null : <Text style={styles.text}>{budget.scopeValue}</Text>}
           <Text style={styles.text}>
             {new Date(budget.periodStart).toLocaleDateString()} —{" "}
             {new Date(budget.periodEnd).toLocaleDateString()}
