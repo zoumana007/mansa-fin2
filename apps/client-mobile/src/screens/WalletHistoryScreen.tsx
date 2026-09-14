@@ -7,6 +7,7 @@ import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { filterWalletHistory } from "../utils/wallet-history";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
+import { listClientTransactionCategories, setClientTransactionCategory, type ClientTransactionCategory } from "../api/transaction-categories";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -29,18 +30,22 @@ export function WalletHistoryScreen({
   const [sort, setSort] = useState<WalletHistorySort>("NEWEST");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [categories, setCategories] = useState<Record<string, ClientTransactionCategory>>({});
+  const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
-      setEntries((await getWalletSnapshot(session)).history);
+      const [snapshot, categoryList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session)]);
+      setEntries(snapshot.history); setCategories(Object.fromEntries(categoryList.map((category) => [category.transactionId, category])));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
     } finally {
       setLoading(false);
     }
   }, [connectionState, session]);
+  const setCategory = async (transactionId: string, category: string) => { if (session === null) return; setUpdatingCategoryId(transactionId); try { const updated = await setClientTransactionCategory(session, transactionId, category); setCategories((current) => ({ ...current, [transactionId]: updated })); } catch (caught) { setError(caught instanceof Error ? caught.message : "Catégorie impossible à enregistrer."); } finally { setUpdatingCategoryId(null); } };
   useEffect(() => {
     void load();
   }, [load]);
@@ -150,6 +155,9 @@ export function WalletHistoryScreen({
               Référence :{" "}
               {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
             </Text>
+            <Text style={styles.body}>Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}</Text>
+            <FilterRow options={[{ label: "Transport", value: "transport" }, { label: "Alimentation", value: "alimentation" }, { label: "Autre", value: "autre" }]} selected={categories[entry.transaction.id]?.category ?? ""} onSelect={(category) => { void setCategory(entry.transaction.id, category); }} />
+            {updatingCategoryId === entry.transaction.id ? <Text style={styles.body}>Enregistrement…</Text> : null}
           </View>
         ))
       )}
