@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { listClientProjects, type ClientProject } from "../api/projects";
+import { createClientProject, listClientProjects, type ClientProject } from "../api/projects";
+import { getWalletContext } from "../api/wallet";
+import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -23,6 +25,11 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [capability, setCapability] = useState<ClientCapabilityDecision | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [titleInput, setTitleInput] = useState("");
+  const [categoryInput, setCategoryInput] = useState("");
+  const [targetInput, setTargetInput] = useState("");
+  const [dateInput, setDateInput] = useState("");
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -38,6 +45,24 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setLoading(false);
     }
   }, [connectionState, session]);
+  const create = async () => {
+    if (session === null || titleInput.trim() === "" || categoryInput.trim() === "" || !/^\d+$/.test(targetInput) || dateInput.trim() === "") {
+      setError("Renseignez un titre, une catégorie, un montant entier et une date cible.");
+      return;
+    }
+    setCreating(true);
+    setError(null);
+    try {
+      const wallet = await getWalletContext(session);
+      await createClientProject(session, { title: titleInput, category: categoryInput, targetAmount: targetInput, currencyCode: wallet.currencyCode, countryCode: wallet.countryCode, targetDate: dateInput });
+      setTitleInput(""); setCategoryInput(""); setTargetInput(""); setDateInput("");
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Création du projet impossible.");
+    } finally {
+      setCreating(false);
+    }
+  };
   useEffect(() => { void load(); }, [load]);
 
   if (session === null) return <ContentState message="Connectez-vous pour accéder à vos projets." state="empty" />;
@@ -52,6 +77,13 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     <ScrollView contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>Mes projets</Text>
       <Text style={styles.subtitle}>Planifiez une dépense sans promesse de crédit.</Text>
+      <View style={styles.form}>
+        <TextInput accessibilityLabel="Titre du projet" onChangeText={setTitleInput} placeholder="Titre du projet" placeholderTextColor={colors.textMuted} style={styles.input} value={titleInput} />
+        <TextInput accessibilityLabel="Catégorie du projet" onChangeText={setCategoryInput} placeholder="Catégorie (moto, études…)" placeholderTextColor={colors.textMuted} style={styles.input} value={categoryInput} />
+        <TextInput accessibilityLabel="Montant cible du projet" keyboardType="numeric" onChangeText={setTargetInput} placeholder="Montant cible en unité mineure" placeholderTextColor={colors.textMuted} style={styles.input} value={targetInput} />
+        <TextInput accessibilityLabel="Date cible du projet" onChangeText={setDateInput} placeholder="2027-06-30T12:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={dateInput} />
+        <ActionButton accessibilityHint="Crée un projet d’épargne indicatif" disabled={creating} onPress={() => void create()}>{creating ? "Création…" : "Créer un projet"}</ActionButton>
+      </View>
       {projects?.length === 0 ? (
         <ContentState message="Aucun projet pour le moment. Créez un objectif depuis l’espace Projets." state="empty" />
       ) : projects?.map((project) => (
@@ -85,6 +117,8 @@ const styles = StyleSheet.create({
   amount: { color: colors.text, fontSize: typography.body },
   date: { color: colors.textMuted, fontSize: typography.caption },
   error: { color: colors.danger, fontSize: typography.caption },
+  form: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.md },
+  input: { borderColor: colors.border, borderRadius: radius.sm, borderWidth: 1, color: colors.text, padding: spacing.sm },
   progressTrack: { backgroundColor: colors.border, borderRadius: radius.sm, height: 8, overflow: "hidden" },
   progress: { backgroundColor: colors.primary, borderRadius: radius.sm, height: "100%" },
 });
