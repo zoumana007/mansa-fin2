@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ClientRuntime } from "../api/client-session";
-import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
+import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { ContentState } from "../components/ContentState";
 import { ProjectsScreen } from "./ProjectsScreen";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -8,13 +8,14 @@ import { StyleSheet, Text, View } from "react-native";
 
 export function CreditScreen(runtime: ClientRuntime) {
   const [decision, setDecision] = useState<ClientCapabilityDecision | null>(null);
+  const [comingSoon, setComingSoon] = useState<ClientCapabilityDecision | null>(null);
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
-    void getClientCapability(session, "creditModule")
-      .then((value) => { if (!cancelled) setDecision(value); })
-      .catch(() => { if (!cancelled) setDecision(null); });
+    void getClientCapabilities(session, ["creditModule", "creditComingSoonCard"])
+      .then((values) => { if (!cancelled) { setDecision(values.creditModule ?? null); setComingSoon(values.creditComingSoonCard ?? null); } })
+      .catch(() => { if (!cancelled) { setDecision(null); setComingSoon(null); } });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
 
@@ -22,7 +23,7 @@ export function CreditScreen(runtime: ClientRuntime) {
     {decision === null && runtime.session !== null && runtime.connectionState === "online" ? <ContentState message="Vérification de la disponibilité du crédit…" state="loading" /> : null}
     {decision !== null && decision.mode === "MAINTENANCE" ? <ContentState message="Le crédit est temporairement en maintenance." state="empty" /> : null}
     {decision !== null && decision.allowed && decision.servicingEnabled ? <Text style={styles.notice}>Vos crédits existants restent accessibles selon votre contrat.</Text> : null}
-    {decision !== null && (!decision.allowed || !decision.visible) ? <View style={styles.card}><Text style={styles.title}>Crédit bientôt disponible</Text><Text style={styles.body}>Aucune offre, taux ou partenaire n’est annoncé tant que les conditions réglementaires et opérationnelles ne sont pas réunies.</Text></View> : null}
+    {decision !== null && (!decision.allowed || !decision.visible) && comingSoon?.allowed === true && comingSoon.visible ? <View style={styles.card}><Text style={styles.title}>Crédit bientôt disponible</Text><Text style={styles.body}>Aucune offre, taux ou partenaire n’est annoncé tant que les conditions réglementaires et opérationnelles ne sont pas réunies.</Text></View> : null}
     <ProjectsScreen {...runtime} />
   </View>;
 }
