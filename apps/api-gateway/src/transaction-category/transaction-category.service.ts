@@ -2,6 +2,8 @@ import { ConflictException, Injectable } from "@nestjs/common";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { BudgetService } from "../budget/budget.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+
+function median(values: bigint[]) { const sorted = [...values].toSorted((left, right) => left < right ? -1 : left > right ? 1 : 0); return sorted[Math.floor(sorted.length / 2)]!; }
 @Injectable()
 export class TransactionCategoryService {
   constructor(private readonly prisma: PrismaService, private readonly capabilities: CapabilityDecisionService, private readonly budgets?: BudgetService) {}
@@ -42,6 +44,15 @@ export class TransactionCategoryService {
     const candidates = [] as { merchantId: string; merchantName: string; currencyCode: string; amount: string; lastChargedAt: string; nextExpectedAt: string }[];
     for (const entries of byMerchant.values()) { const sorted = entries.toSorted((left, right) => right.completedAt!.getTime() - left.completedAt!.getTime()); const [latest, previous] = sorted; if (latest === undefined || previous === undefined || latest.completedAt === null || previous.completedAt === null) continue; const intervalDays = (latest.completedAt.getTime() - previous.completedAt.getTime()) / (24 * 60 * 60 * 1_000); if (intervalDays < 25 || intervalDays > 35) continue; const merchant = latest.payeeWallet.merchantProfile; if (merchant === null) continue; candidates.push({ merchantId: merchant.id, merchantName: merchant.tradeName, currencyCode: latest.currencyCode, amount: latest.amount.toString(), lastChargedAt: latest.completedAt.toISOString(), nextExpectedAt: new Date(latest.completedAt.getTime() + 30 * 24 * 60 * 60 * 1_000).toISOString() }); }
     return candidates.toSorted((left, right) => left.nextExpectedAt.localeCompare(right.nextExpectedAt));
+  }
+  async unusualMerchantSpending(userId: string) {
+    await this.guard(userId);
+    const payments = await this.prisma.payment.findMany({ where: { initiatedByUserId: userId, status: "COMPLETED", completedAt: { not: null }, payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, completedAt: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
+    const byMerchant = new Map<string, typeof payments>();
+    for (const payment of payments) { const merchant = payment.payeeWallet.merchantProfile; if (merchant === null) continue; const key = `${merchant.id}\u0000${payment.currencyCode}`; byMerchant.set(key, [...(byMerchant.get(key) ?? []), payment]); }
+    const unusual = [] as { merchantId: string; merchantName: string; currencyCode: string; amount: string; typicalAmount: string; chargedAt: string }[];
+    for (const entries of byMerchant.values()) { const sorted = entries.toSorted((left, right) => right.completedAt!.getTime() - left.completedAt!.getTime()); const [latest, ...previous] = sorted; if (latest === undefined || latest.completedAt === null || previous.length < 3) continue; const typicalAmount = median(previous.slice(0, 3).map((payment) => payment.amount)); if (latest.amount < typicalAmount * 3n) continue; const merchant = latest.payeeWallet.merchantProfile; if (merchant === null) continue; unusual.push({ merchantId: merchant.id, merchantName: merchant.tradeName, currencyCode: latest.currencyCode, amount: latest.amount.toString(), typicalAmount: typicalAmount.toString(), chargedAt: latest.completedAt.toISOString() }); }
+    return unusual.toSorted((left, right) => right.chargedAt.localeCompare(left.chargedAt));
   }
   private async guard(userId: string) { const decision = await this.capabilities.evaluateForClient(userId, "spendingAnalysis"); if (!decision.allowed || !decision.servicingEnabled) throw new ConflictException("Spending analysis is not available"); }
 }
