@@ -6,5 +6,16 @@ export class TransactionCategoryService {
   constructor(private readonly prisma: PrismaService, private readonly capabilities: CapabilityDecisionService) {}
   async list(userId: string) { await this.guard(userId); return this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, orderBy: { updatedAt: "desc" } }); }
   async set(userId: string, transactionId: string, category: string) { await this.guard(userId); const transaction = await this.prisma.ledgerTransaction.findFirst({ where: { id: transactionId, createdByUserId: userId }, select: { id: true } }); if (transaction === null) throw new ConflictException("Transaction category cannot be changed"); return this.prisma.clientTransactionCategory.upsert({ where: { ownerUserId_transactionId: { ownerUserId: userId, transactionId } }, create: { ownerUserId: userId, transactionId, category: category.trim(), source: "USER" }, update: { category: category.trim(), source: "USER" } }); }
+  async summary(userId: string) {
+    await this.guard(userId);
+    const [categories, entries] = await Promise.all([
+      this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true } }),
+      this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { createdByUserId: userId } }, select: { transactionId: true, amount: true, currencyCode: true } }),
+    ]);
+    const categoryByTransaction = new Map(categories.map((item) => [item.transactionId, item.category]));
+    const totals = new Map<string, { category: string; currencyCode: string; amount: bigint }>();
+    for (const entry of entries) { const category = categoryByTransaction.get(entry.transactionId) ?? "Non catégorisé"; const key = `${category}\u0000${entry.currencyCode}`; const current = totals.get(key); totals.set(key, { category, currencyCode: entry.currencyCode, amount: (current?.amount ?? 0n) + entry.amount }); }
+    return Array.from(totals.values(), (item) => ({ ...item, amount: item.amount.toString() })).toSorted((left, right) => left.category.localeCompare(right.category));
+  }
   private async guard(userId: string) { const decision = await this.capabilities.evaluateForClient(userId, "spendingAnalysis"); if (!decision.allowed || !decision.servicingEnabled) throw new ConflictException("Spending analysis is not available"); }
 }
