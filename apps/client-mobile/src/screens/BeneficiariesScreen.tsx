@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ScrollView, Text, TextInput, View } from "react-native";
 import * as Contacts from "expo-contacts";
 import type { ClientRuntime } from "../api/client-session";
@@ -26,14 +26,14 @@ export function BeneficiariesScreen({
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const load = async () => {
-    if (session !== null) setItems(await getClientBeneficiaries(session));
-  };
+  const load = useCallback(async () => {
+    if (session !== null && connectionState === "online") setItems(await getClientBeneficiaries(session));
+  }, [connectionState, session]);
   useEffect(() => {
     void load().catch(() => {
       setError("Bénéficiaires indisponibles.");
     });
-  }, []);
+  }, [load]);
   if (session === null || connectionState !== "online")
     return <ContentState state="empty" message="Les bénéficiaires nécessitent une connexion." />;
   return (
