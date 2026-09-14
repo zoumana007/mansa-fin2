@@ -65,3 +65,20 @@ test("project calculator uses its own capability and cannot imply credit availab
   assert.equal(plan.remaining, "100000");
   assert.equal("creditOffer" in plan, false);
 });
+
+test("project status changes and their audit are committed together", async () => {
+  let audit: Record<string, unknown> | undefined;
+  const database = {
+    clientProject: {
+      findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML", status: "ACTIVE" }),
+      update: () => Promise.resolve({ id: "project-a", status: "PAUSED" }),
+    },
+    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+  };
+  const service = new ProjectService(
+    { ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
+  await service.transition("user-a", "project-a", "PAUSED");
+  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.status.changed", fromStatus: "ACTIVE", toStatus: "PAUSED" });
+});

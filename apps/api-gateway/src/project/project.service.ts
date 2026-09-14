@@ -17,16 +17,25 @@ export class ProjectService {
     const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId } });
     if (project === null || !canTransitionProject(project.status, status)) throw new ConflictException("Project status cannot transition");
     await this.guard("projects", project.countryCode, false, true);
-    return this.prisma.clientProject.update({ where: { id: project.id }, data: { status } });
+    return this.prisma.$transaction(async (database) => {
+      const updated = await database.clientProject.update({ where: { id: project.id }, data: { status, statusChangedAt: new Date() } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.status.changed", fromStatus: project.status, toStatus: status } });
+      return updated;
+    });
   }
 
-  async create(userId: string, input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string }) {
+  async create(userId: string, input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string; priority?: number; notes?: string }) {
     await this.guard("projects", input.countryCode, true, false);
     const targetAmount = BigInt(input.targetAmount);
     if (targetAmount <= 0n) throw new ConflictException("Project target must be positive");
     const targetDate = input.targetDate === undefined ? undefined : new Date(input.targetDate);
     if (targetDate !== undefined && (Number.isNaN(targetDate.getTime()) || targetDate <= new Date())) throw new ConflictException("Project target date must be in the future");
-    return this.prisma.clientProject.create({ data: { ownerUserId: userId, title: input.title.trim(), category: input.category.trim(), targetAmount, currencyCode: input.currencyCode, countryCode: input.countryCode, ...(targetDate === undefined ? {} : { targetDate }) } });
+    if (input.priority !== undefined && (!Number.isInteger(input.priority) || input.priority < 1 || input.priority > 5)) throw new ConflictException("Project priority must be between 1 and 5");
+    return this.prisma.$transaction(async (database) => {
+      const project = await database.clientProject.create({ data: { ownerUserId: userId, title: input.title.trim(), category: input.category.trim(), targetAmount, currencyCode: input.currencyCode, countryCode: input.countryCode, ...(targetDate === undefined ? {} : { targetDate }), ...(input.priority === undefined ? {} : { priority: input.priority }), ...(input.notes === undefined ? {} : { notes: input.notes.trim() || null }) } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.created", toStatus: project.status } });
+      return project;
+    });
   }
 
   async calculate(userId: string, input: { targetAmount: string; currentAmount: string; targetDate: string; countryCode?: string }) {

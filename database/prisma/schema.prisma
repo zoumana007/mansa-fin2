@@ -1076,13 +1076,33 @@ model ClientProject {
   currencyCode    String              @map("currency_code") @db.Char(3)
   countryCode     String              @map("country_code") @db.Char(2)
   targetDate      DateTime?           @map("target_date") @db.Timestamptz(6)
+  priority        Int?
+  notes           String?             @db.Text
   status          ClientProjectStatus @default(DRAFT)
+  statusChangedAt DateTime            @default(now()) @map("status_changed_at") @db.Timestamptz(6)
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner           User                @relation("ClientProjectOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  auditEntries    ClientProjectAudit[]
 
   @@index([ownerUserId, status, createdAt])
   @@map("client_projects")
+}
+
+model ClientProjectAudit {
+  id          String        @id @default(uuid()) @db.Uuid
+  projectId   String        @map("project_id") @db.Uuid
+  actorUserId String        @map("actor_user_id") @db.Uuid
+  action      String        @db.VarChar(80)
+  fromStatus  ClientProjectStatus? @map("from_status")
+  toStatus    ClientProjectStatus? @map("to_status")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  project     ClientProject @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  actor       User          @relation("ClientProjectAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("client_project_audit")
 }
 
 model User {
@@ -1106,6 +1126,7 @@ model User {
   ledgerTransactions                   LedgerTransaction[]                 @relation("LedgerTransactionCreator")
   ledgerAuditEntries                   LedgerAudit[]                       @relation("LedgerAuditActor")
   wallets                              Wallet[]
+  clientProjectAudits                  ClientProjectAudit[]                @relation("ClientProjectAuditActor")
   walletAuditEntries                   WalletAudit[]                       @relation("WalletAuditActor")
   initiatedPayments                    Payment[]                           @relation("PaymentInitiator")
   paymentAuditEntries                  PaymentAudit[]                      @relation("PaymentAuditActor")

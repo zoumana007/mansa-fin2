@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
-import { IsISO8601, IsOptional, IsString, Length, Matches } from "class-validator";
+import { IsISO8601, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { ProjectService } from "./project.service.js";
@@ -11,6 +11,8 @@ class CreateProjectDto {
   @Matches(/^[A-Z]{3}$/) currencyCode!: string;
   @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @IsOptional() @IsISO8601() targetDate?: string;
+  @IsOptional() @IsInt() @Min(1) @Max(5) priority?: number;
+  @IsOptional() @IsString() @Length(1, 2_000) notes?: string;
 }
 class TransitionProjectDto { @Matches(/^(ACTIVE|PAUSED|COMPLETED|CANCELLED|ARCHIVED)$/) status!: "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED"; }
 class ProjectCalculatorDto {
