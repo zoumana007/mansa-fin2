@@ -14,6 +14,7 @@ import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
+import { ProjectsScreen } from "../screens/ProjectsScreen";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
@@ -68,7 +69,9 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setActive("Accueil");
             }}
           />
-        ) : active === "Crédit" || active === "Mansa+" || active === "Services" ? (
+        ) : active === "Crédit" ? (
+          <ProjectsScreen {...runtime} />
+        ) : active === "Mansa+" || active === "Services" ? (
           <PlaceholderScreen title={active} />
         ) : active === "Profil" ? (
           <SessionScreen
