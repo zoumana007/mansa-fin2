@@ -32,6 +32,13 @@ export interface ClientProjectHistoryEntry {
   createdAt: string;
 }
 
+export interface ClientProjectReminder {
+  id: string;
+  title: string;
+  scheduledAt: string;
+  status: "PENDING" | "DISMISSED";
+}
+
 async function request<T>(session: ClientSession, path: string, method: "GET" | "POST", body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, { method, headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const payload: unknown = await response.json();
@@ -62,6 +69,18 @@ export function updateClientProjectStatus(
 
 export function getClientProjectHistory(session: ClientSession, projectId: string, fetcher?: typeof fetch) {
   return request<ClientProjectHistoryEntry[]>(session, `/v1/projects/${encodeURIComponent(projectId)}/history`, "GET", undefined, fetcher);
+}
+
+export function getClientProjectReminders(session: ClientSession, projectId: string, fetcher?: typeof fetch) {
+  return request<ClientProjectReminder[]>(session, `/v1/projects/${encodeURIComponent(projectId)}/reminders`, "GET", undefined, fetcher);
+}
+
+export function createClientProjectReminder(session: ClientSession, projectId: string, input: { title: string; scheduledAt: string }, fetcher?: typeof fetch) {
+  return request<ClientProjectReminder>(session, `/v1/projects/${encodeURIComponent(projectId)}/reminders`, "POST", input, fetcher);
+}
+
+export function dismissClientProjectReminder(session: ClientSession, projectId: string, reminderId: string, fetcher?: typeof fetch) {
+  return request<ClientProjectReminder>(session, `/v1/projects/${encodeURIComponent(projectId)}/reminders/${encodeURIComponent(reminderId)}/dismiss`, "POST", undefined, fetcher);
 }
 
 export function calculateClientProjectPlan(

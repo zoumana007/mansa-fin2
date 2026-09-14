@@ -4,7 +4,7 @@ import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { calculateClientProjectPlan, createClientProject, getClientProjectHistory, listClientProjects, updateClientProjectStatus, type ClientProject, type ClientProjectHistoryEntry, type ClientProjectPlan } from "../api/projects";
+import { calculateClientProjectPlan, createClientProject, createClientProjectReminder, dismissClientProjectReminder, getClientProjectHistory, getClientProjectReminders, listClientProjects, updateClientProjectStatus, type ClientProject, type ClientProjectHistoryEntry, type ClientProjectPlan, type ClientProjectReminder } from "../api/projects";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
@@ -45,6 +45,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [updatingProjectId, setUpdatingProjectId] = useState<string | null>(null);
   const [historyByProjectId, setHistoryByProjectId] = useState<Record<string, ClientProjectHistoryEntry[]>>({});
   const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
+  const [remindersByProjectId, setRemindersByProjectId] = useState<Record<string, ClientProjectReminder[]>>({});
+  const [reminderTitle, setReminderTitle] = useState("");
+  const [reminderDate, setReminderDate] = useState("");
+  const [reminderLoadingId, setReminderLoadingId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -125,6 +129,31 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setHistoryLoadingId(null);
     }
   };
+  const loadReminders = async (projectId: string) => {
+    if (session === null) return;
+    setReminderLoadingId(projectId);
+    try {
+      const reminders = await getClientProjectReminders(session, projectId);
+      setRemindersByProjectId((current) => ({ ...current, [projectId]: reminders }));
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Rappels indisponibles."); }
+    finally { setReminderLoadingId(null); }
+  };
+  const createReminder = async (projectId: string) => {
+    if (session === null || reminderTitle.trim() === "" || Number.isNaN(new Date(reminderDate).getTime()) || new Date(reminderDate) <= new Date()) { setError("Renseignez un rappel et une date future valide."); return; }
+    setReminderLoadingId(projectId);
+    try {
+      await createClientProjectReminder(session, projectId, { title: reminderTitle, scheduledAt: new Date(reminderDate).toISOString() });
+      setReminderTitle(""); setReminderDate(""); await loadReminders(projectId);
+    } catch (caught) { setError(caught instanceof Error ? caught.message : "Création du rappel impossible."); }
+    finally { setReminderLoadingId(null); }
+  };
+  const dismissReminder = async (projectId: string, reminderId: string) => {
+    if (session === null) return;
+    setReminderLoadingId(projectId);
+    try { await dismissClientProjectReminder(session, projectId, reminderId); await loadReminders(projectId); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Mise à jour du rappel impossible."); }
+    finally { setReminderLoadingId(null); }
+  };
   useEffect(() => { void load(); }, [load]);
 
   if (session === null) return <ContentState message="Connectez-vous pour accéder à vos projets." state="empty" />;
@@ -155,6 +184,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
         <ContentState message="Aucun projet pour le moment. Créez un objectif depuis l’espace Projets." state="empty" />
       ) : projects?.map((project) => {
         const actions = projectActions(project.status);
+        const reminders = remindersByProjectId[project.id];
         return <View accessibilityLabel={`Projet ${project.title}`} key={project.id} style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.cardTitle}>{project.title}</Text>
@@ -171,6 +201,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
           {actions.map((action) => <ActionButton accessibilityHint={`${action.label} le projet`} disabled={updatingProjectId === project.id} key={action.status} onPress={() => void updateStatus(project, action.status)} variant="secondary">{updatingProjectId === project.id ? "Mise à jour…" : action.label}</ActionButton>)}
           <ActionButton accessibilityHint="Affiche les changements de statut du projet" disabled={historyLoadingId === project.id} onPress={() => void showHistory(project.id)} variant="secondary">{historyLoadingId === project.id ? "Chargement…" : historyByProjectId[project.id] === undefined ? "Voir l’historique" : "Masquer l’historique"}</ActionButton>
           {historyByProjectId[project.id]?.map((entry) => <Text key={`${entry.action}-${entry.createdAt}`} style={styles.history}>{new Date(entry.createdAt).toLocaleDateString()} · {entry.fromStatus ?? "—"} → {entry.toStatus ?? "—"}</Text>)}
+          <ActionButton accessibilityHint="Charge les rappels du projet" disabled={reminderLoadingId === project.id} onPress={() => void loadReminders(project.id)} variant="secondary">{reminderLoadingId === project.id ? "Chargement…" : "Gérer les rappels"}</ActionButton>
+          {reminders === undefined ? null : <View style={styles.reminders}><TextInput accessibilityLabel="Titre du rappel" onChangeText={setReminderTitle} placeholder="Titre du rappel" placeholderTextColor={colors.textMuted} style={styles.input} value={reminderTitle} /><TextInput accessibilityLabel="Date du rappel" onChangeText={setReminderDate} placeholder="2027-06-01T09:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={reminderDate} /><ActionButton accessibilityHint="Ajoute un rappel au projet" disabled={reminderLoadingId === project.id} onPress={() => void createReminder(project.id)} variant="secondary">Ajouter un rappel</ActionButton>{reminders.map((reminder) => <View key={reminder.id} style={styles.reminder}><Text style={styles.history}>{reminder.title} · {new Date(reminder.scheduledAt).toLocaleDateString()}</Text>{reminder.status === "DISMISSED" ? null : <ActionButton accessibilityHint="Désactive ce rappel" disabled={reminderLoadingId === project.id} onPress={() => void dismissReminder(project.id, reminder.id)} variant="secondary">Désactiver</ActionButton>}</View>)}</View>}
         </View>;
       })}
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -191,6 +223,8 @@ const styles = StyleSheet.create({
   date: { color: colors.textMuted, fontSize: typography.caption },
   notes: { color: colors.text, fontSize: typography.caption },
   history: { color: colors.textMuted, fontSize: typography.caption },
+  reminders: { gap: spacing.sm },
+  reminder: { gap: spacing.xs },
   error: { color: colors.danger, fontSize: typography.caption },
   form: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.md },
   input: { borderColor: colors.border, borderRadius: radius.sm, borderWidth: 1, color: colors.text, padding: spacing.sm },
