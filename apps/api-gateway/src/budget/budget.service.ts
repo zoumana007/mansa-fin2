@@ -11,5 +11,11 @@ export class BudgetService {
     if (BigInt(input.limitAmount) <= 0n || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) throw new ConflictException("Budget inputs are invalid");
     return this.prisma.clientBudget.create({ data: { ownerUserId: userId, title: input.title.trim(), scope: input.scope, ...(input.scopeValue === undefined ? {} : { scopeValue: input.scopeValue.trim() || null }), currencyCode: input.currencyCode, limitAmount: BigInt(input.limitAmount), periodStart: start, periodEnd: end } });
   }
+  async updateStatus(userId: string, budgetId: string, status: "ACTIVE" | "PAUSED" | "ARCHIVED") {
+    const budget = await this.prisma.clientBudget.findFirst({ where: { id: budgetId, ownerUserId: userId } });
+    if (budget === null || budget.status === status || budget.status === "ARCHIVED") throw new ConflictException("Budget status cannot transition");
+    await this.guard(undefined, false);
+    return this.prisma.clientBudget.update({ where: { id: budget.id }, data: { status } });
+  }
   private async guard(countryCode: string | undefined, creating: boolean) { const decision = await this.capabilities.evaluate({ capabilityKey: "budgets", environment: "DEVELOPMENT", surface: "CLIENT", ...(countryCode === undefined ? {} : { countryCode }) }); if (!decision.allowed || (creating && !decision.newOperationsEnabled)) throw new ConflictException("Budget capability is not available"); }
 }
