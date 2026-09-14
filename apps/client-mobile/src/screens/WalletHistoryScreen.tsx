@@ -4,6 +4,7 @@ import type { ClientRuntime } from "../api/client-session";
 import { formatMinorAmount, getWalletSnapshot, type WalletHistoryEntry } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { filterWalletHistory } from "../utils/wallet-history";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
@@ -14,19 +15,6 @@ const periodOptions = [
   { label: "7 jours", value: 7 },
   { label: "30 jours", value: 30 },
   { label: "90 jours", value: 90 },
-] as const;
-
-const expenseCategoryOptions = [
-  { label: "Alimentation", value: "alimentation" },
-  { label: "Transport", value: "transport" },
-  { label: "Logement", value: "logement" },
-  { label: "Loisirs", value: "loisirs" },
-  { label: "Santé", value: "santé" },
-  { label: "Études", value: "études" },
-  { label: "Famille", value: "famille" },
-  { label: "Abonnements", value: "abonnements" },
-  { label: "Voyages", value: "voyages" },
-  { label: "Autres", value: "autres" },
 ] as const;
 
 export function WalletHistoryScreen({

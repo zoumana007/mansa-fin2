@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { createClientBudget, getClientBudgetUsage, listClientBudgets, updateClientBudgetStatus, type ClientBudget, type ClientBudgetUsage } from "../api/budgets";
 import { getWalletContext, formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const [budgets, setBudgets] = useState<ClientBudget[] | null>(null);
@@ -35,6 +36,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       session === null ||
       title.trim() === "" ||
       !/^\d+$/.test(limit) ||
+      (scope === "CATEGORY" && scopeValue.trim() === "") ||
       Number.isNaN(new Date(start).getTime()) ||
       new Date(end) <= new Date(start)
     ) {
@@ -79,21 +81,20 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
           style={styles.input}
           value={title}
         />
-        <TextInput
-          accessibilityLabel="Périmètre du budget"
-          onChangeText={setScope}
-          placeholder="CATEGORY"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={scope}
-        />
+        <Text style={styles.label}>Périmètre</Text>
+        <ScopeRow selected={scope} onSelect={(value) => { setScope(value); if (value === "CATEGORY") setScopeValue(""); }} />
+        {scope !== "CATEGORY" ? null : <>
+          <Text style={styles.label}>Catégorie</Text>
+          <ScopeRow selected={scopeValue} onSelect={setScopeValue} options={expenseCategoryOptions} />
+        </>}
         <TextInput
           accessibilityLabel="Valeur du périmètre du budget"
           onChangeText={setScopeValue}
-          placeholder="Ex. transport, marchand ou projet"
+          placeholder={scope === "CATEGORY" ? "Choisissez une catégorie ci-dessus" : "Ex. marchand ou projet"}
           placeholderTextColor={colors.textMuted}
           style={styles.input}
-          value={scopeValue}
+          value={scope === "CATEGORY" ? "" : scopeValue}
+          editable={scope !== "CATEGORY"}
         />
         <TextInput
           accessibilityLabel="Limite du budget"
@@ -147,6 +148,20 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
     </ScrollView>
   );
 }
+
+const budgetScopeOptions = [
+  { label: "Catégorie", value: "CATEGORY" },
+  { label: "Période", value: "PERIOD" },
+  { label: "Marchand", value: "MERCHANT" },
+  { label: "Carte", value: "CARD" },
+  { label: "Projet", value: "PROJECT" },
+  { label: "Groupe", value: "GROUP" },
+  { label: "Pays", value: "COUNTRY" },
+] as const;
+
+function ScopeRow({ selected, onSelect, options = budgetScopeOptions }: { selected: string; onSelect: (value: string) => void; options?: readonly { label: string; value: string }[] }) {
+  return <ScrollView contentContainerStyle={styles.scopeRow} horizontal showsHorizontalScrollIndicator={false}>{options.map((option) => <Pressable accessibilityRole="radio" accessibilityState={{ selected: selected === option.value }} key={option.value} onPress={() => { onSelect(option.value); }} style={[styles.scope, selected === option.value && styles.scopeSelected]}><Text style={[styles.scopeText, selected === option.value && styles.scopeTextSelected]}>{option.label}</Text></Pressable>)}</ScrollView>;
+}
 const styles = StyleSheet.create({
   container: { gap: spacing.md, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
@@ -167,6 +182,12 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
   },
   name: { color: colors.text, fontWeight: "700" },
+  label: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  scopeRow: { gap: spacing.sm },
+  scope: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  scopeSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  scopeText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
+  scopeTextSelected: { color: colors.primaryText },
   text: { color: colors.textMuted },
   exceeded: { color: colors.danger, fontWeight: "700" },
   error: { color: colors.danger },
