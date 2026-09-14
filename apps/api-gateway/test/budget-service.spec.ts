@@ -2,9 +2,31 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
-import { BudgetService } from "../src/budget/budget.service.js";
+import { BudgetService, budgetAlertThreshold } from "../src/budget/budget.service.js";
 
 const enabled = { allowed: true, newOperationsEnabled: true };
+
+test("budget alert thresholds select only the highest reached threshold", () => {
+  assert.equal(budgetAlertThreshold(499n, 1_000n), null);
+  assert.equal(budgetAlertThreshold(750n, 1_000n), "75");
+  assert.equal(budgetAlertThreshold(1_000n, 1_000n), "100");
+  assert.equal(budgetAlertThreshold(1_001n, 1_000n), "EXCEEDED");
+});
+
+test("a category update produces one private idempotent budget alert at the reached threshold", async () => {
+  const notifications: unknown[] = [];
+  const service = new BudgetService(
+    {
+      clientBudget: { findMany: (query: { select?: unknown }) => Promise.resolve(query.select === undefined ? [{ id: "budget-a", walletId: "wallet-a", scope: "CATEGORY", scopeValue: "transport", currencyCode: "XOF", limitAmount: 1_000n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }] : [{ id: "budget-a", title: "Transport", scopeValue: "transport", wallet: { countryCode: "ML", environment: "test" } }]) },
+      clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }]) },
+      ledgerEntry: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", amount: 900n, currencyCode: "XOF", account: { wallet: { id: "wallet-a" } }, transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") } }]) },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+    { create: (input: unknown) => { notifications.push(input); return Promise.resolve({}); } } as never,
+  );
+  await service.notifyCategoryUsage("user-a", "transport");
+  assert.deepEqual(notifications, [{ recipientUserId: "user-a", type: "client.budget.threshold", category: "REMINDER", priority: "NORMAL", sensitivity: "PRIVATE", title: "Budget Transport : 90 % atteint", body: "Votre budget approche de son plafond.", locale: "fr-FR", countryCode: "ML", environment: "test", idempotencyKey: "budget-alert:budget-a:90", source: "client-budget", businessReference: "budget-a", metadata: { budgetId: "budget-a", threshold: "90" } }]);
+});
 
 test("budgets are owner-scoped and cannot bypass disabled creation", async () => {
   let query: unknown;
