@@ -179,6 +179,18 @@ test("project reminders are owner-scoped and reject past dates", async () => {
   );
 });
 
+test("project reminder dismissal and audit are committed together", async () => {
+  let audit: Record<string, unknown> | undefined;
+  const database = {
+    clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
+    clientProjectReminder: { findFirst: () => Promise.resolve({ id: "reminder-a", status: "PENDING" }), update: () => Promise.resolve({}) },
+    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+  };
+  const service = new ProjectService({ ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, { evaluate: () => Promise.resolve(enabled) } as never);
+  await service.dismissReminder("user-a", "project-a", "reminder-a");
+  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.reminder.dismissed" });
+});
+
 test("project deadlines are owner-scoped, capability-gated and cannot create debt", async () => {
   let capabilityKey: string | undefined;
   const service = new ProjectService(

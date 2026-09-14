@@ -84,8 +84,10 @@ export class ProjectService {
     const scheduledAt = new Date(input.scheduledAt);
     if (Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date())
       throw new ConflictException("Reminder date must be in the future");
-    return this.prisma.clientProjectReminder.create({
-      data: { projectId: project.id, title: input.title.trim(), scheduledAt },
+    return this.prisma.$transaction(async (database) => {
+      const reminder = await database.clientProjectReminder.create({ data: { projectId: project.id, title: input.title.trim(), scheduledAt } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.reminder.created" } });
+      return reminder;
     });
   }
 
@@ -97,9 +99,10 @@ export class ProjectService {
     });
     if (reminder?.status !== "PENDING")
       throw new ConflictException("Reminder cannot be dismissed");
-    return this.prisma.clientProjectReminder.update({
-      where: { id: reminder.id },
-      data: { status: "DISMISSED" },
+    return this.prisma.$transaction(async (database) => {
+      const updated = await database.clientProjectReminder.update({ where: { id: reminder.id }, data: { status: "DISMISSED" } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.reminder.dismissed" } });
+      return updated;
     });
   }
 
