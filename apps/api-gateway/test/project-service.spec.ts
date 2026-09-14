@@ -94,6 +94,20 @@ test("project calculator uses its own capability and cannot imply credit availab
   assert.equal("creditOffer" in plan, false);
 });
 
+test("purchase planner derives available funds from the authenticated wallet without creating a payment", async () => {
+  let key: string | undefined;
+  const service = new ProjectService(
+    {} as never,
+    { evaluate: ({ capabilityKey }: { capabilityKey: string }) => { key = capabilityKey; return Promise.resolve(enabled); } } as never,
+    { getSelf: () => Promise.resolve({ countryCode: "ML" }), getSelfBalance: () => Promise.resolve({ availableBalance: "120000" }) } as never,
+  );
+  const plan = await service.purchasePlan("user-a", { walletId: "wallet-a", targetAmount: "100000", targetDate: "2026-12-14T12:00:00.000Z" });
+  assert.equal(key, "purchasePlanner");
+  assert.equal(plan.canBuyNow, true);
+  assert.equal(plan.availableAmount, "120000");
+  assert.equal("creditOffer" in plan, false);
+});
+
 test("project status changes and their audit are committed together", async () => {
   let audit: Record<string, unknown> | undefined;
   const database = {

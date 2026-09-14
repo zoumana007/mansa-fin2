@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { WalletService } from "../wallet/wallet.service.js";
 import { canTransitionProject } from "./project-policy.js";
 import { calculateProjectPlan } from "./project-calculator.js";
 
@@ -9,6 +10,7 @@ export class ProjectService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly capabilities: CapabilityDecisionService,
+    private readonly wallets: WalletService = undefined as never,
   ) {}
 
   async list(userId: string, countryCode?: string) {
@@ -209,6 +211,21 @@ export class ProjectService {
     } catch {
       throw new ConflictException("Project plan inputs are invalid");
     }
+  }
+
+  async purchasePlan(userId: string, input: { walletId: string; targetAmount: string; targetDate: string }) {
+    const wallet = await this.wallets.getSelf(input.walletId, userId);
+    const balance = await this.wallets.getSelfBalance(input.walletId, userId);
+    await this.guard("purchasePlanner", wallet.countryCode, false, false);
+    try {
+      const availableAmount = BigInt(balance.availableBalance);
+      const targetAmount = BigInt(input.targetAmount);
+      return {
+        availableAmount: availableAmount.toString(),
+        canBuyNow: availableAmount >= targetAmount,
+        savingsPlan: calculateProjectPlan({ currentAmount: availableAmount, targetAmount, targetDate: new Date(input.targetDate) }),
+      };
+    } catch { throw new ConflictException("Purchase plan inputs are invalid"); }
   }
 
   private async guard(

@@ -34,6 +34,7 @@ class ProjectCalculatorDto {
   @IsISO8601() targetDate!: string;
   @IsOptional() @Matches(/^[A-Z]{2}$/) countryCode?: string;
 }
+class PurchasePlannerDto { @Matches(/^\d+$/) targetAmount!: string; @IsISO8601() targetDate!: string; @IsString() walletId!: string; }
 class CreateProjectReminderDto {
   @IsString() @Length(1, 160) title!: string;
   @IsISO8601() scheduledAt!: string;
@@ -61,6 +62,7 @@ export class ProjectController {
   ) {
     return this.projects.calculate(request.authentication.userId, input);
   }
+  @Post("purchase-planner") purchasePlan(@Body() input: PurchasePlannerDto, @Req() request: AuthenticatedRequest) { return this.projects.purchasePlan(request.authentication.userId, input); }
   @Get(":projectId/history") history(
     @Param("projectId", new ParseUUIDPipe()) projectId: string,
     @Req() request: AuthenticatedRequest,
