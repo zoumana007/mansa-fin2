@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { getClientCapability } from "../src/api/capabilities.js";
+import { getClientCapability, getClientCapabilities } from "../src/api/capabilities.js";
 
 void test("client capability API uses an authenticated opaque key route", async () => {
   let calledUrl = "";
@@ -18,4 +18,16 @@ void test("client capability API uses an authenticated opaque key route", async 
   );
   assert.equal(calledUrl, "https://api.mansa.test/v1/capabilities/projectCalculator");
   assert.equal(decision.allowed, true);
+});
+
+void test("batch capability loading preserves stable keys", async () => {
+  const result = await getClientCapabilities(
+    { accessToken: "token", apiBaseUrl: "https://api.mansa.test", payerWalletId: "wallet" },
+    ["budgets", "projects"],
+    ((_input, init) => {
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer token");
+      return Promise.resolve(new Response(JSON.stringify({ allowed: false, visible: false, mode: "DISABLED" }), { status: 200 }));
+    }),
+  );
+  assert.deepEqual(Object.keys(result), ["budgets", "projects"]);
 });

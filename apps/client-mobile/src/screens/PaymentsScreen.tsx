@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
+import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { ContentState } from "../components/ContentState";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
@@ -52,8 +52,8 @@ export function PaymentsScreen({
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
     setCapabilitiesLoaded(false);
-    void Promise.all(["payments", "transfers"].map(async (key) => [key, await getClientCapability(session, key)] as const))
-      .then((entries) => { if (!cancelled) { setDecisions(Object.fromEntries(entries)); setCapabilitiesLoaded(true); } })
+    void getClientCapabilities(session, ["payments", "transfers"])
+      .then((entries) => { if (!cancelled) { setDecisions(entries); setCapabilitiesLoaded(true); } })
       .catch(() => { if (!cancelled) { setDecisions({}); setCapabilitiesLoaded(true); } });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);

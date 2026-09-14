@@ -24,3 +24,14 @@ export async function getClientCapability(
   if (!response.ok) throw new Error("La configuration de cette fonctionnalité est indisponible.");
   return payload as ClientCapabilityDecision;
 }
+
+export async function getClientCapabilities(
+  session: ClientSession,
+  capabilityKeys: readonly string[],
+  fetcher: typeof fetch = fetch,
+): Promise<Record<string, ClientCapabilityDecision>> {
+  const entries = await Promise.all(
+    capabilityKeys.map(async (capabilityKey) => [capabilityKey, await getClientCapability(session, capabilityKey, fetcher)] as const),
+  );
+  return Object.fromEntries(entries);
+}

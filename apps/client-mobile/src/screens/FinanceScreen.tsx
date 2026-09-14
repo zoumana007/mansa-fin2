@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
+import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
@@ -15,8 +15,8 @@ export function FinanceScreen(runtime: ClientRuntime) {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
-    void Promise.all(["budgets", "savingsVaults", "spendingAnalysis"].map(async (key) => [key, await getClientCapability(session, key)] as const))
-      .then((entries) => { if (!cancelled) setCapabilities(Object.fromEntries(entries)); })
+    void getClientCapabilities(session, ["budgets", "savingsVaults", "spendingAnalysis"])
+      .then((entries) => { if (!cancelled) setCapabilities(entries); })
       .catch(() => { if (!cancelled) setCapabilities({}); });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
