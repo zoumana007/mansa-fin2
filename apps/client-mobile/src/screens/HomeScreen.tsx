@@ -59,7 +59,9 @@ export function HomeScreen({
 
   const setVisibility = (visible: boolean) => {
     setBalanceVisible(visible);
-    void saveBalanceVisibility(visible);
+    void saveBalanceVisibility(visible).catch(() => {
+      setError("La préférence d’affichage n’a pas pu être enregistrée.");
+    });
   };
 
   const amount = (value: string, currencyCode: string) =>
