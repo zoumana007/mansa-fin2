@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { HomeScreen } from "../screens/HomeScreen";
-import { PlaceholderScreen } from "../screens/PlaceholderScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
@@ -15,6 +14,8 @@ import { FinanceScreen } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { CreditScreen } from "../screens/CreditScreen";
+import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
+import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
@@ -71,8 +72,10 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           />
         ) : active === "Crédit" ? (
           <CreditScreen {...runtime} />
-        ) : active === "Mansa+" || active === "Services" ? (
-          <PlaceholderScreen title={active} />
+        ) : active === "Mansa+" ? (
+          <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
+        ) : active === "Services" ? (
+          <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
         ) : active === "Profil" ? (
           <SessionScreen
             {...runtime}

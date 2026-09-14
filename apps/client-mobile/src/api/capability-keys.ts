@@ -4,9 +4,11 @@ export const CLIENT_CAPABILITY_KEYS = {
   creditComingSoonCard: "creditComingSoonCard",
   creditModule: "creditModule",
   payments: "payments",
+  mansaPlus: "mansaPlus",
   projectCalculator: "projectCalculator",
   projects: "projects",
   savingsVaults: "savingsVaults",
   spendingAnalysis: "spendingAnalysis",
   transfers: "transfers",
+  services: "services",
 } as const;
