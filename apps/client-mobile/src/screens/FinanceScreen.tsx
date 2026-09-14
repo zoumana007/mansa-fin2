@@ -6,7 +6,7 @@ import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
-import { getClientMerchantSpendingSummary, getClientSpendingPeriodComparison, getClientSpendingSummary, type ClientMerchantSpendingTotal, type ClientSpendingCategoryTotal, type ClientSpendingPeriodComparison } from "../api/transaction-categories";
+import { getClientMerchantSpendingSummary, getClientSpendingPeriodComparison, getClientSpendingSummary, getClientSubscriptionCandidates, type ClientMerchantSpendingTotal, type ClientSpendingCategoryTotal, type ClientSpendingPeriodComparison, type ClientSubscriptionCandidate } from "../api/transaction-categories";
 import { formatMinorAmount } from "../api/wallet";
 import { BudgetsScreen } from "./BudgetsScreen";
 
@@ -18,6 +18,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
   const [merchantSummary, setMerchantSummary] = useState<ClientMerchantSpendingTotal[]>([]);
+  const [subscriptionCandidates, setSubscriptionCandidates] = useState<ClientSubscriptionCandidate[]>([]);
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
@@ -28,6 +29,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
     void getClientSpendingSummary(session).then((summary) => { if (!cancelled) setSpendingSummary(summary); }).catch(() => { if (!cancelled) setSpendingSummary([]); });
     void getClientSpendingPeriodComparison(session).then((comparison) => { if (!cancelled) setPeriodComparison(comparison); }).catch(() => { if (!cancelled) setPeriodComparison([]); });
     void getClientMerchantSpendingSummary(session).then((summary) => { if (!cancelled) setMerchantSummary(summary); }).catch(() => { if (!cancelled) setMerchantSummary([]); });
+    void getClientSubscriptionCandidates(session).then((candidates) => { if (!cancelled) setSubscriptionCandidates(candidates); }).catch(() => { if (!cancelled) setSubscriptionCandidates([]); });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
   return (
@@ -62,6 +64,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
       {capabilities.spendingAnalysis?.allowed !== true ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses catégorisées</Text>{spendingSummary.length === 0 ? <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text> : spendingSummary.map((item) => <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>{item.category} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}</View>}
       {capabilities.spendingAnalysis?.allowed !== true || periodComparison.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Évolution des dépenses</Text>{periodComparison.map((item) => <Text key={item.currencyCode} style={styles.summaryText}>30 derniers jours : {formatMinorAmount(item.currentAmount, item.currencyCode)} · période précédente : {formatMinorAmount(item.previousAmount, item.currencyCode)} · écart : {item.differenceAmount.startsWith("-") ? "−" : "+"}{formatMinorAmount(item.differenceAmount.startsWith("-") ? item.differenceAmount.slice(1) : item.differenceAmount, item.currencyCode)}</Text>)}</View>}
       {capabilities.spendingAnalysis?.allowed !== true || merchantSummary.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>{merchantSummary.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}</View>}
+      {capabilities.spendingAnalysis?.allowed !== true || subscriptionCandidates.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Abonnements détectés</Text><Text style={styles.summaryText}>Estimations basées sur des paiements mensuels répétés.</Text>{subscriptionCandidates.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}</Text>)}</View>}
     </View>
   );
 }

@@ -40,3 +40,11 @@ test("merchant summary only aggregates the client's completed payments to known 
   assert.deepEqual(await service.merchantSummary("user-a"), [{ merchantId: "merchant-a", merchantName: "Marché Mansa", currencyCode: "XOF", amount: "2000" }]);
   assert.deepEqual(paymentQuery, { where: { initiatedByUserId: "user-a", status: "COMPLETED", payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
 });
+
+test("subscription detection remains an estimate based on repeated completed merchant payments", async () => {
+  const service = new TransactionCategoryService(
+    { payment: { findMany: () => Promise.resolve([{ amount: 3_000n, currencyCode: "XOF", completedAt: new Date("2027-02-28T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }, { amount: 3_000n, currencyCode: "XOF", completedAt: new Date("2027-01-30T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }]) } } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.subscriptionCandidates("user-a"), [{ merchantId: "merchant-a", merchantName: "Mansa Plus", currencyCode: "XOF", amount: "3000", lastChargedAt: "2027-02-28T00:00:00.000Z", nextExpectedAt: "2027-03-30T00:00:00.000Z" }]);
+});
