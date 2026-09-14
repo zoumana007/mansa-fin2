@@ -28,6 +28,21 @@ function projectActions(status: ClientProject["status"]): { label: string; statu
   return [];
 }
 
+function historyLabel(entry: ClientProjectHistoryEntry): string {
+  if (entry.fromStatus !== null || entry.toStatus !== null) return `${entry.fromStatus ?? "—"} → ${entry.toStatus ?? "—"}`;
+  const labels: Record<string, string> = {
+    "project.checklist_item.completed": "Étape terminée",
+    "project.checklist_item.created": "Étape ajoutée",
+    "project.checklist_item.reopened": "Étape rouverte",
+    "project.deadline.cancelled": "Échéance annulée",
+    "project.deadline.completed": "Échéance terminée",
+    "project.deadline.created": "Échéance ajoutée",
+    "project.reminder.created": "Rappel ajouté",
+    "project.reminder.dismissed": "Rappel désactivé",
+  };
+  return labels[entry.action] ?? "Mise à jour du projet";
+}
+
 export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [projects, setProjects] = useState<ClientProject[] | null>(null);
   const [capability, setCapability] = useState<ClientCapabilityDecision | null>(null);
@@ -276,7 +291,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
           {project.targetDate === null ? null : <Text style={styles.date}>Objectif : {new Date(project.targetDate).toLocaleDateString()}</Text>}
           {actions.map((action) => <ActionButton accessibilityHint={`${action.label} le projet`} disabled={updatingProjectId === project.id} key={action.status} onPress={() => void updateStatus(project, action.status)} variant="secondary">{updatingProjectId === project.id ? "Mise à jour…" : action.label}</ActionButton>)}
           <ActionButton accessibilityHint="Affiche les changements de statut du projet" disabled={historyLoadingId === project.id} onPress={() => void showHistory(project.id)} variant="secondary">{historyLoadingId === project.id ? "Chargement…" : historyByProjectId[project.id] === undefined ? "Voir l’historique" : "Masquer l’historique"}</ActionButton>
-          {historyByProjectId[project.id]?.map((entry) => <Text key={`${entry.action}-${entry.createdAt}`} style={styles.history}>{new Date(entry.createdAt).toLocaleDateString()} · {entry.fromStatus ?? "—"} → {entry.toStatus ?? "—"}</Text>)}
+          {historyByProjectId[project.id]?.map((entry) => <Text key={`${entry.action}-${entry.createdAt}`} style={styles.history}>{new Date(entry.createdAt).toLocaleDateString()} · {historyLabel(entry)}</Text>)}
           <ActionButton accessibilityHint="Charge les rappels du projet" disabled={reminderLoadingId === project.id} onPress={() => void loadReminders(project.id)} variant="secondary">{reminderLoadingId === project.id ? "Chargement…" : "Gérer les rappels"}</ActionButton>
           {reminders === undefined ? null : <View style={styles.reminders}><TextInput accessibilityLabel="Titre du rappel" onChangeText={setReminderTitle} placeholder="Titre du rappel" placeholderTextColor={colors.textMuted} style={styles.input} value={reminderTitle} /><TextInput accessibilityLabel="Date du rappel" onChangeText={setReminderDate} placeholder="2027-06-01T09:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={reminderDate} /><ActionButton accessibilityHint="Ajoute un rappel au projet" disabled={reminderLoadingId === project.id} onPress={() => void createReminder(project.id)} variant="secondary">Ajouter un rappel</ActionButton>{reminders.map((reminder) => <View key={reminder.id} style={styles.reminder}><Text style={styles.history}>{reminder.title} · {new Date(reminder.scheduledAt).toLocaleDateString()}</Text>{reminder.status === "DISMISSED" ? null : <ActionButton accessibilityHint="Désactive ce rappel" disabled={reminderLoadingId === project.id} onPress={() => void dismissReminder(project.id, reminder.id)} variant="secondary">Désactiver</ActionButton>}</View>)}</View>}
           {deadlinesCapability !== null && deadlinesCapability.visible && deadlinesCapability.allowed ? <><ActionButton accessibilityHint="Affiche les dépenses futures du projet" disabled={deadlineLoadingId === project.id} onPress={() => void loadDeadlines(project.id)} variant="secondary">{deadlineLoadingId === project.id ? "Chargement…" : "Gérer les échéances"}</ActionButton>{deadlines === undefined ? null : <View style={styles.deadlines}><TextInput accessibilityLabel="Titre de l’échéance" onChangeText={setDeadlineTitle} placeholder="Ex. frais de dossier" placeholderTextColor={colors.textMuted} style={styles.input} value={deadlineTitle} /><TextInput accessibilityLabel="Montant de l’échéance" keyboardType="numeric" onChangeText={setDeadlineAmount} placeholder="Montant en unité mineure" placeholderTextColor={colors.textMuted} style={styles.input} value={deadlineAmount} /><TextInput accessibilityLabel="Date de l’échéance" onChangeText={setDeadlineDate} placeholder="2027-06-01T09:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={deadlineDate} /><ActionButton accessibilityHint="Ajoute une dépense future au projet" disabled={deadlineLoadingId === project.id} onPress={() => void createDeadline(project)} variant="secondary">Ajouter une échéance</ActionButton>{deadlines.map((deadline) => <View key={deadline.id} style={styles.reminder}><Text style={styles.history}>{deadline.title} · {formatMinorAmount(deadline.plannedAmount, deadline.currencyCode)} · {new Date(deadline.scheduledAt).toLocaleDateString()}</Text>{deadline.status !== "PLANNED" ? <Text style={styles.history}>{deadline.status === "COMPLETED" ? "Terminée" : "Annulée"}</Text> : <><ActionButton accessibilityHint="Marque cette échéance comme terminée" disabled={deadlineLoadingId === project.id} onPress={() => void updateDeadline(project.id, deadline.id, "COMPLETED")} variant="secondary">Terminer</ActionButton><ActionButton accessibilityHint="Annule cette échéance" disabled={deadlineLoadingId === project.id} onPress={() => void updateDeadline(project.id, deadline.id, "CANCELLED")} variant="secondary">Annuler</ActionButton></>}</View>)}</View>}</> : null}
