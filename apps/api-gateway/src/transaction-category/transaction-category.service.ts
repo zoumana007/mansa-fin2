@@ -27,5 +27,12 @@ export class TransactionCategoryService {
     for (const entry of entries) { const current = totals.get(entry.currencyCode) ?? { currencyCode: entry.currencyCode, currentAmount: 0n, previousAmount: 0n }; if (entry.transaction.effectiveAt >= currentStart) current.currentAmount += entry.amount; else current.previousAmount += entry.amount; totals.set(entry.currencyCode, current); }
     return Array.from(totals.values(), (item) => ({ currencyCode: item.currencyCode, currentAmount: item.currentAmount.toString(), previousAmount: item.previousAmount.toString(), differenceAmount: (item.currentAmount - item.previousAmount).toString() })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
   }
+  async merchantSummary(userId: string) {
+    await this.guard(userId);
+    const payments = await this.prisma.payment.findMany({ where: { initiatedByUserId: userId, status: "COMPLETED", payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
+    const totals = new Map<string, { merchantId: string; merchantName: string; currencyCode: string; amount: bigint }>();
+    for (const payment of payments) { const merchant = payment.payeeWallet.merchantProfile; if (merchant === null) continue; const key = `${merchant.id}\u0000${payment.currencyCode}`; const current = totals.get(key); totals.set(key, { merchantId: merchant.id, merchantName: merchant.tradeName, currencyCode: payment.currencyCode, amount: (current?.amount ?? 0n) + payment.amount }); }
+    return Array.from(totals.values(), (item) => ({ ...item, amount: item.amount.toString() })).toSorted((left, right) => right.amount.localeCompare(left.amount));
+  }
   private async guard(userId: string) { const decision = await this.capabilities.evaluateForClient(userId, "spendingAnalysis"); if (!decision.allowed || !decision.servicingEnabled) throw new ConflictException("Spending analysis is not available"); }
 }
