@@ -21,9 +21,10 @@ const statusLabels: Record<ClientProject["status"], string> = {
 };
 
 function projectActions(status: ClientProject["status"]): { label: string; status: ClientProject["status"] }[] {
-  if (status === "DRAFT") return [{ label: "Activer", status: "ACTIVE" }];
-  if (status === "ACTIVE") return [{ label: "Mettre en pause", status: "PAUSED" }, { label: "Terminer", status: "COMPLETED" }];
-  if (status === "PAUSED") return [{ label: "Reprendre", status: "ACTIVE" }];
+  if (status === "DRAFT") return [{ label: "Activer", status: "ACTIVE" }, { label: "Abandonner", status: "CANCELLED" }, { label: "Archiver", status: "ARCHIVED" }];
+  if (status === "ACTIVE") return [{ label: "Mettre en pause", status: "PAUSED" }, { label: "Terminer", status: "COMPLETED" }, { label: "Abandonner", status: "CANCELLED" }];
+  if (status === "PAUSED") return [{ label: "Reprendre", status: "ACTIVE" }, { label: "Abandonner", status: "CANCELLED" }, { label: "Archiver", status: "ARCHIVED" }];
+  if (status === "COMPLETED" || status === "CANCELLED") return [{ label: "Archiver", status: "ARCHIVED" }];
   return [];
 }
 
