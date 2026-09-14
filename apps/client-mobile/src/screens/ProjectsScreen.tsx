@@ -20,11 +20,11 @@ const statusLabels: Record<ClientProject["status"], string> = {
   ARCHIVED: "Archivé",
 };
 
-function nextProjectAction(status: ClientProject["status"]): { label: string; status: ClientProject["status"] } | null {
-  if (status === "DRAFT") return { label: "Activer", status: "ACTIVE" };
-  if (status === "ACTIVE") return { label: "Mettre en pause", status: "PAUSED" };
-  if (status === "PAUSED") return { label: "Reprendre", status: "ACTIVE" };
-  return null;
+function projectActions(status: ClientProject["status"]): { label: string; status: ClientProject["status"] }[] {
+  if (status === "DRAFT") return [{ label: "Activer", status: "ACTIVE" }];
+  if (status === "ACTIVE") return [{ label: "Mettre en pause", status: "PAUSED" }, { label: "Terminer", status: "COMPLETED" }];
+  if (status === "PAUSED") return [{ label: "Reprendre", status: "ACTIVE" }];
+  return [];
 }
 
 export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
@@ -131,7 +131,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       {projects?.length === 0 ? (
         <ContentState message="Aucun projet pour le moment. Créez un objectif depuis l’espace Projets." state="empty" />
       ) : projects?.map((project) => {
-        const action = nextProjectAction(project.status);
+        const actions = projectActions(project.status);
         return <View accessibilityLabel={`Projet ${project.title}`} key={project.id} style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.cardTitle}>{project.title}</Text>
@@ -143,7 +143,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             <View style={[styles.progress, { width: `${String(Math.min(100, Number((BigInt(project.currentAmount) * 100n) / BigInt(project.targetAmount))))}%` as DimensionValue }]} />
           </View>
           {project.targetDate === null ? null : <Text style={styles.date}>Objectif : {new Date(project.targetDate).toLocaleDateString()}</Text>}
-          {action === null ? null : <ActionButton accessibilityHint={`${action.label} le projet`} disabled={updatingProjectId === project.id} onPress={() => void updateStatus(project, action.status)} variant="secondary">{updatingProjectId === project.id ? "Mise à jour…" : action.label}</ActionButton>}
+          {actions.map((action) => <ActionButton accessibilityHint={`${action.label} le projet`} disabled={updatingProjectId === project.id} key={action.status} onPress={() => void updateStatus(project, action.status)} variant="secondary">{updatingProjectId === project.id ? "Mise à jour…" : action.label}</ActionButton>)}
         </View>;
       })}
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
