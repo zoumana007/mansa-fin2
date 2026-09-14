@@ -25,6 +25,7 @@ import { PermissionsGuard } from "./security/permissions.guard.js";
 import { MfaGuard } from "./security/mfa.guard.js";
 import { WalletModule } from "./wallet/wallet.module.js";
 import { TransferModule } from "./transfer/transfer.module.js";
+import { TransactionCategoryModule } from "./transaction-category/transaction-category.module.js";
 import { SupportModule } from "./support/support.module.js";
 
 @Module({
@@ -47,6 +48,7 @@ import { SupportModule } from "./support/support.module.js";
     RbacModule,
     SupportModule,
     TransferModule,
+    TransactionCategoryModule,
     WalletModule,
   ],
   controllers: [HealthController],

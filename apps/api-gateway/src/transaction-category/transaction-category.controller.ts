@@ -1,0 +1,8 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { IsString, Length } from "class-validator";
+import { RequireAuthenticated } from "../security/access.decorators.js";
+import type { AuthenticatedRequest } from "../security/authenticated-request.js";
+import { TransactionCategoryService } from "./transaction-category.service.js";
+class SetCategoryDto { @IsString() @Length(1, 80) category!: string; }
+@Controller("v1/transaction-categories") @RequireAuthenticated()
+export class TransactionCategoryController { constructor(private readonly categories: TransactionCategoryService) {} @Get() list(@Req() request: AuthenticatedRequest) { return this.categories.list(request.authentication.userId); } @Post(":transactionId") set(@Param("transactionId", new ParseUUIDPipe()) transactionId: string, @Body() input: SetCategoryDto, @Req() request: AuthenticatedRequest) { return this.categories.set(request.authentication.userId, transactionId, input.category); } }

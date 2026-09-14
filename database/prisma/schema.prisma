@@ -914,6 +914,11 @@ enum ClientBudgetStatus {
   ARCHIVED
 }
 
+enum ClientTransactionCategorySource {
+  USER
+  SYSTEM_SUGGESTION
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1214,6 +1219,7 @@ model User {
   approvedCapabilityRules              CapabilityRule[]                    @relation("CapabilityRuleApprover")
   clientProjects                       ClientProject[]                     @relation("ClientProjectOwner")
   clientBudgets                        ClientBudget[]                      @relation("ClientBudgetOwner")
+  transactionCategories                ClientTransactionCategory[]         @relation("ClientTransactionCategoryOwner")
   profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
@@ -1267,6 +1273,22 @@ model User {
 
   @@index([status])
   @@map("users")
+}
+
+model ClientTransactionCategory {
+  id            String                        @id @default(uuid()) @db.Uuid
+  ownerUserId   String                        @map("owner_user_id") @db.Uuid
+  transactionId String                        @map("transaction_id") @db.Uuid
+  category      String                        @db.VarChar(80)
+  source        ClientTransactionCategorySource @default(USER)
+  createdAt     DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner         User                          @relation("ClientTransactionCategoryOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction   LedgerTransaction             @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@unique([ownerUserId, transactionId])
+  @@index([ownerUserId, category, createdAt])
+  @@map("client_transaction_categories")
 }
 
 model ClientBudget {
@@ -1827,6 +1849,7 @@ model LedgerTransaction {
   payment           Payment?
   cashDeposit       CashDeposit?
   cashWithdrawal    CashWithdrawal?
+  clientCategories  ClientTransactionCategory[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
