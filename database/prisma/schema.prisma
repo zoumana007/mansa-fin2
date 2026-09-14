@@ -898,6 +898,22 @@ enum ClientProjectDeadlineStatus {
   CANCELLED
 }
 
+enum ClientBudgetScope {
+  CATEGORY
+  PERIOD
+  MERCHANT
+  CARD
+  PROJECT
+  GROUP
+  COUNTRY
+}
+
+enum ClientBudgetStatus {
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1197,6 +1213,7 @@ model User {
   createdCapabilityRules               CapabilityRule[]                    @relation("CapabilityRuleCreator")
   approvedCapabilityRules              CapabilityRule[]                    @relation("CapabilityRuleApprover")
   clientProjects                       ClientProject[]                     @relation("ClientProjectOwner")
+  clientBudgets                        ClientBudget[]                      @relation("ClientBudgetOwner")
   profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
@@ -1250,6 +1267,25 @@ model User {
 
   @@index([status])
   @@map("users")
+}
+
+model ClientBudget {
+  id          String             @id @default(uuid()) @db.Uuid
+  ownerUserId String             @map("owner_user_id") @db.Uuid
+  title       String             @db.VarChar(120)
+  scope       ClientBudgetScope
+  scopeValue  String?            @map("scope_value") @db.VarChar(160)
+  currencyCode String            @map("currency_code") @db.Char(3)
+  limitAmount BigInt             @map("limit_amount")
+  periodStart DateTime           @map("period_start") @db.Timestamptz(6)
+  periodEnd   DateTime           @map("period_end") @db.Timestamptz(6)
+  status      ClientBudgetStatus @default(ACTIVE)
+  createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner       User               @relation("ClientBudgetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([ownerUserId, status, periodEnd])
+  @@map("client_budgets")
 }
 
 model ConsentRecord {
