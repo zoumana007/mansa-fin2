@@ -7,6 +7,8 @@ export interface ClientProject {
   targetAmount: string;
   currentAmount: string;
   currencyCode: string;
+  priority: number | null;
+  notes: string | null;
   status: "DRAFT" | "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED";
   targetDate: string | null;
 }
@@ -36,7 +38,7 @@ export function listClientProjects(session: ClientSession, fetcher?: typeof fetc
 
 export function createClientProject(
   session: ClientSession,
-  input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string },
+  input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string; priority?: number; notes?: string },
   fetcher?: typeof fetch,
 ) {
   return request<ClientProject>(session, "/v1/projects", "POST", input, fetcher);

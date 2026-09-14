@@ -38,6 +38,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [targetInput, setTargetInput] = useState("");
   const [currentInput, setCurrentInput] = useState("0");
   const [dateInput, setDateInput] = useState("");
+  const [priorityInput, setPriorityInput] = useState("");
+  const [notesInput, setNotesInput] = useState("");
   const [plan, setPlan] = useState<ClientProjectPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [updatingProjectId, setUpdatingProjectId] = useState<string | null>(null);
@@ -58,7 +60,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   }, [connectionState, session]);
   const create = async () => {
     const targetDate = new Date(dateInput);
-    if (session === null || titleInput.trim() === "" || categoryInput.trim() === "" || !/^\d+$/.test(targetInput) || dateInput.trim() === "" || Number.isNaN(targetDate.getTime()) || targetDate <= new Date()) {
+    const priority = priorityInput.trim() === "" ? undefined : Number(priorityInput);
+    if (session === null || titleInput.trim() === "" || categoryInput.trim() === "" || !/^\d+$/.test(targetInput) || dateInput.trim() === "" || Number.isNaN(targetDate.getTime()) || targetDate <= new Date() || (priority !== undefined && (!Number.isInteger(priority) || priority < 1 || priority > 5))) {
       setError("Renseignez un titre, une catégorie, un montant entier et une date cible future valide.");
       return;
     }
@@ -66,8 +69,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     setError(null);
     try {
       const wallet = await getWalletContext(session);
-      await createClientProject(session, { title: titleInput, category: categoryInput, targetAmount: targetInput, currencyCode: wallet.currencyCode, countryCode: wallet.countryCode, targetDate: targetDate.toISOString() });
-      setTitleInput(""); setCategoryInput(""); setTargetInput(""); setDateInput("");
+      await createClientProject(session, { title: titleInput, category: categoryInput, targetAmount: targetInput, currencyCode: wallet.currencyCode, countryCode: wallet.countryCode, targetDate: targetDate.toISOString(), ...(priority === undefined ? {} : { priority }), ...(notesInput.trim() === "" ? {} : { notes: notesInput }) });
+      setTitleInput(""); setCategoryInput(""); setTargetInput(""); setDateInput(""); setPriorityInput(""); setNotesInput("");
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création du projet impossible.");
@@ -124,6 +127,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
         <TextInput accessibilityLabel="Montant cible du projet" keyboardType="numeric" onChangeText={setTargetInput} placeholder="Montant cible en unité mineure" placeholderTextColor={colors.textMuted} style={styles.input} value={targetInput} />
         <TextInput accessibilityLabel="Épargne actuelle du projet" keyboardType="numeric" onChangeText={setCurrentInput} placeholder="Épargne actuelle en unité mineure" placeholderTextColor={colors.textMuted} style={styles.input} value={currentInput} />
         <TextInput accessibilityLabel="Date cible du projet" onChangeText={setDateInput} placeholder="2027-06-30T12:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={dateInput} />
+        <TextInput accessibilityLabel="Priorité du projet" keyboardType="numeric" onChangeText={setPriorityInput} placeholder="Priorité facultative : 1 à 5" placeholderTextColor={colors.textMuted} style={styles.input} value={priorityInput} />
+        <TextInput accessibilityLabel="Notes du projet" multiline onChangeText={setNotesInput} placeholder="Notes facultatives" placeholderTextColor={colors.textMuted} style={styles.input} value={notesInput} />
         <ActionButton accessibilityHint="Crée un projet d’épargne indicatif" disabled={creating} onPress={() => void create()}>{creating ? "Création…" : "Créer un projet"}</ActionButton>
         <ActionButton accessibilityHint="Calcule un effort d’épargne indicatif" disabled={planLoading} onPress={() => void calculate()} variant="secondary">{planLoading ? "Calcul…" : "Calculer mon effort"}</ActionButton>
       </View>
@@ -138,6 +143,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             <Text style={styles.status}>{statusLabels[project.status]}</Text>
           </View>
           <Text style={styles.category}>{project.category}</Text>
+          {project.priority === null ? null : <Text style={styles.category}>Priorité : {project.priority}/5</Text>}
+          {project.notes === null ? null : <Text style={styles.notes}>{project.notes}</Text>}
           <Text style={styles.amount}>{formatMinorAmount(project.currentAmount, project.currencyCode)} / {formatMinorAmount(project.targetAmount, project.currencyCode)}</Text>
           <View accessibilityLabel="Progression du projet" style={styles.progressTrack}>
             <View style={[styles.progress, { width: `${String(Math.min(100, Number((BigInt(project.currentAmount) * 100n) / BigInt(project.targetAmount))))}%` as DimensionValue }]} />
@@ -162,6 +169,7 @@ const styles = StyleSheet.create({
   category: { color: colors.textMuted, fontSize: typography.caption },
   amount: { color: colors.text, fontSize: typography.body },
   date: { color: colors.textMuted, fontSize: typography.caption },
+  notes: { color: colors.text, fontSize: typography.caption },
   error: { color: colors.danger, fontSize: typography.caption },
   form: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.md },
   input: { borderColor: colors.border, borderRadius: radius.sm, borderWidth: 1, color: colors.text, padding: spacing.sm },
