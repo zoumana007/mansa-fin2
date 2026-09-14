@@ -21,6 +21,7 @@ class ProjectCalculatorDto {
   @IsISO8601() targetDate!: string;
   @IsOptional() @Matches(/^[A-Z]{2}$/) countryCode?: string;
 }
+class CreateProjectReminderDto { @IsString() @Length(1, 160) title!: string; @IsISO8601() scheduledAt!: string; }
 
 @Controller("v1/projects")
 @RequireAuthenticated()
@@ -30,5 +31,8 @@ export class ProjectController {
   @Post() create(@Body() input: CreateProjectDto, @Req() request: AuthenticatedRequest) { return this.projects.create(request.authentication.userId, input); }
   @Post("calculator") calculate(@Body() input: ProjectCalculatorDto, @Req() request: AuthenticatedRequest) { return this.projects.calculate(request.authentication.userId, input); }
   @Get(":projectId/history") history(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Req() request: AuthenticatedRequest) { return this.projects.history(request.authentication.userId, projectId); }
+  @Get(":projectId/reminders") reminders(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Req() request: AuthenticatedRequest) { return this.projects.listReminders(request.authentication.userId, projectId); }
+  @Post(":projectId/reminders") createReminder(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Body() input: CreateProjectReminderDto, @Req() request: AuthenticatedRequest) { return this.projects.createReminder(request.authentication.userId, projectId, input); }
+  @Post(":projectId/reminders/:reminderId/dismiss") dismissReminder(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Param("reminderId", new ParseUUIDPipe()) reminderId: string, @Req() request: AuthenticatedRequest) { return this.projects.dismissReminder(request.authentication.userId, projectId, reminderId); }
   @Post(":projectId/status") transition(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Body() input: TransitionProjectDto, @Req() request: AuthenticatedRequest) { return this.projects.transition(request.authentication.userId, projectId, input.status); }
 }

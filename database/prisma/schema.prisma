@@ -887,6 +887,11 @@ enum ClientProjectStatus {
   ARCHIVED
 }
 
+enum ClientProjectReminderStatus {
+  PENDING
+  DISMISSED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1084,9 +1089,24 @@ model ClientProject {
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner           User                @relation("ClientProjectOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   auditEntries    ClientProjectAudit[]
+  reminders       ClientProjectReminder[]
 
   @@index([ownerUserId, status, createdAt])
   @@map("client_projects")
+}
+
+model ClientProjectReminder {
+  id          String                     @id @default(uuid()) @db.Uuid
+  projectId   String                     @map("project_id") @db.Uuid
+  title       String                     @db.VarChar(160)
+  scheduledAt DateTime                   @map("scheduled_at") @db.Timestamptz(6)
+  status      ClientProjectReminderStatus @default(PENDING)
+  createdAt   DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project     ClientProject              @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, status, scheduledAt])
+  @@map("client_project_reminders")
 }
 
 model ClientProjectAudit {

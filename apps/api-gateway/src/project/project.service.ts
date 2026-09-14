@@ -36,6 +36,28 @@ export class ProjectService {
     });
   }
 
+  async listReminders(userId: string, projectId: string) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectDeadlines", project.countryCode, false, true);
+    return this.prisma.clientProjectReminder.findMany({ where: { projectId: project.id }, orderBy: { scheduledAt: "asc" } });
+  }
+
+  async createReminder(userId: string, projectId: string, input: { title: string; scheduledAt: string }) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectDeadlines", project.countryCode, false, true);
+    const scheduledAt = new Date(input.scheduledAt);
+    if (Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date()) throw new ConflictException("Reminder date must be in the future");
+    return this.prisma.clientProjectReminder.create({ data: { projectId: project.id, title: input.title.trim(), scheduledAt } });
+  }
+
+  async dismissReminder(userId: string, projectId: string, reminderId: string) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectDeadlines", project.countryCode, false, true);
+    const reminder = await this.prisma.clientProjectReminder.findFirst({ where: { id: reminderId, projectId: project.id } });
+    if (reminder === null || reminder.status !== "PENDING") throw new ConflictException("Reminder cannot be dismissed");
+    return this.prisma.clientProjectReminder.update({ where: { id: reminder.id }, data: { status: "DISMISSED" } });
+  }
+
   async create(userId: string, input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string; priority?: number; notes?: string }) {
     await this.guard("projects", input.countryCode, true, false);
     const targetAmount = BigInt(input.targetAmount);
@@ -69,5 +91,11 @@ export class ProjectService {
     if (!decision.allowed || (creating && !decision.newOperationsEnabled) || (servicing && !decision.servicingEnabled)) {
       throw new ConflictException("This project capability is not available");
     }
+  }
+
+  private async ownedProject(userId: string, projectId: string) {
+    const project = await this.prisma.clientProject.findFirst({ where: { id: projectId, ownerUserId: userId }, select: { id: true, countryCode: true } });
+    if (project === null) throw new ConflictException("Project was not found");
+    return project;
   }
 }

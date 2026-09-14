@@ -95,3 +95,14 @@ test("project history is owner-scoped and returns only safe audit fields", async
   assert.deepEqual(await service.history("user-a", "project-a"), []);
   assert.deepEqual(query, { where: { projectId: "project-a" }, orderBy: { createdAt: "desc" }, select: { action: true, fromStatus: true, toStatus: true, createdAt: true }, take: 100 });
 });
+
+test("project reminders are owner-scoped and reject past dates", async () => {
+  const service = new ProjectService(
+    { clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) }, clientProjectReminder: { create: () => Promise.resolve({}) } } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
+  await assert.rejects(
+    service.createReminder("user-a", "project-a", { title: "Préparer les documents", scheduledAt: "2020-01-01T00:00:00.000Z" }),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});
