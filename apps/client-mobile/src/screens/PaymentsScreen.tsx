@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
+import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
+import { ContentState } from "../components/ContentState";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { MansaTransferScreen } from "./MansaTransferScreen";
@@ -39,10 +41,22 @@ export function PaymentsScreen({
   const [view, setView] = useState<PaymentView>(initialView);
   const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
+  const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
 
   useEffect(() => {
     setView(initialView);
   }, [initialView]);
+  useEffect(() => {
+    const session = runtime.session;
+    if (session === null || runtime.connectionState !== "online") return;
+    let cancelled = false;
+    void Promise.all(["payments", "transfers"].map(async (key) => [key, await getClientCapability(session, key)] as const))
+      .then((entries) => { if (!cancelled) setDecisions(Object.fromEntries(entries)); })
+      .catch(() => { if (!cancelled) setDecisions({}); });
+    return () => { cancelled = true; };
+  }, [runtime.connectionState, runtime.session]);
+  const capabilityKey = view === "Payer" || view === "Paiements" ? "payments" : "transfers";
+  const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
       <View style={styles.switcher}>
@@ -61,7 +75,9 @@ export function PaymentsScreen({
         ))}
       </View>
       <View style={styles.content}>
-        {view === "Payer" ? (
+        {decision !== undefined && (!decision.visible || !decision.allowed) ? (
+          <ContentState message="Ce parcours est temporairement indisponible selon la configuration de votre compte." state="empty" />
+        ) : view === "Payer" ? (
           <QrPaymentScreen {...runtime} />
         ) : view === "Envoyer" ? (
           <MansaTransferScreen
