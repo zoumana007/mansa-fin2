@@ -95,12 +95,35 @@ export class ProjectService {
     const reminder = await this.prisma.clientProjectReminder.findFirst({
       where: { id: reminderId, projectId: project.id },
     });
-    if (reminder === null || reminder.status !== "PENDING")
+    if (reminder?.status !== "PENDING")
       throw new ConflictException("Reminder cannot be dismissed");
     return this.prisma.clientProjectReminder.update({
       where: { id: reminder.id },
       data: { status: "DISMISSED" },
     });
+  }
+
+  async deadlines(userId: string, projectId: string) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectDeadlines", project.countryCode, false, true);
+    return this.prisma.clientProjectDeadline.findMany({ where: { projectId: project.id }, orderBy: { scheduledAt: "asc" } });
+  }
+
+  async createDeadline(userId: string, projectId: string, input: { title: string; plannedAmount: string; currencyCode: string; scheduledAt: string; reminderAt?: string }) {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectDeadlines", project.countryCode, true, false);
+    const scheduledAt = new Date(input.scheduledAt);
+    const reminderAt = input.reminderAt === undefined ? undefined : new Date(input.reminderAt);
+    if (BigInt(input.plannedAmount) <= 0n || Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date() || (reminderAt !== undefined && (Number.isNaN(reminderAt.getTime()) || reminderAt >= scheduledAt))) throw new ConflictException("Deadline inputs are invalid");
+    return this.prisma.clientProjectDeadline.create({ data: { projectId: project.id, title: input.title.trim(), plannedAmount: BigInt(input.plannedAmount), currencyCode: input.currencyCode, scheduledAt, ...(reminderAt === undefined ? {} : { reminderAt }) } });
+  }
+
+  async setDeadlineStatus(userId: string, projectId: string, deadlineId: string, status: "COMPLETED" | "CANCELLED") {
+    const project = await this.ownedProject(userId, projectId);
+    await this.guard("projectDeadlines", project.countryCode, false, true);
+    const deadline = await this.prisma.clientProjectDeadline.findFirst({ where: { id: deadlineId, projectId: project.id } });
+    if (deadline?.status !== "PLANNED") throw new ConflictException("Deadline cannot transition");
+    return this.prisma.clientProjectDeadline.update({ where: { id: deadline.id }, data: { status } });
   }
 
   async checklist(userId: string, projectId: string) {

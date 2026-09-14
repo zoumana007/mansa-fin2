@@ -39,6 +39,8 @@ class CreateProjectReminderDto {
   @IsString() @Length(1, 160) title!: string;
   @IsISO8601() scheduledAt!: string;
 }
+class CreateProjectDeadlineDto { @IsString() @Length(1, 160) title!: string; @Matches(/^\d+$/) plannedAmount!: string; @Matches(/^[A-Z]{3}$/) currencyCode!: string; @IsISO8601() scheduledAt!: string; @IsOptional() @IsISO8601() reminderAt?: string; }
+class UpdateProjectDeadlineDto { @Matches(/^(COMPLETED|CANCELLED)$/) status!: "COMPLETED" | "CANCELLED"; }
 class CreateProjectChecklistItemDto {
   @IsString() @Length(1, 240) title!: string;
 }
@@ -89,6 +91,9 @@ export class ProjectController {
   ) {
     return this.projects.dismissReminder(request.authentication.userId, projectId, reminderId);
   }
+  @Get(":projectId/deadlines") deadlines(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Req() request: AuthenticatedRequest) { return this.projects.deadlines(request.authentication.userId, projectId); }
+  @Post(":projectId/deadlines") createDeadline(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Body() input: CreateProjectDeadlineDto, @Req() request: AuthenticatedRequest) { return this.projects.createDeadline(request.authentication.userId, projectId, input); }
+  @Post(":projectId/deadlines/:deadlineId/status") updateDeadline(@Param("projectId", new ParseUUIDPipe()) projectId: string, @Param("deadlineId", new ParseUUIDPipe()) deadlineId: string, @Body() input: UpdateProjectDeadlineDto, @Req() request: AuthenticatedRequest) { return this.projects.setDeadlineStatus(request.authentication.userId, projectId, deadlineId, input.status); }
   @Get(":projectId/checklist") checklist(
     @Param("projectId", new ParseUUIDPipe()) projectId: string,
     @Req() request: AuthenticatedRequest,

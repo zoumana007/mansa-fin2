@@ -892,6 +892,12 @@ enum ClientProjectReminderStatus {
   DISMISSED
 }
 
+enum ClientProjectDeadlineStatus {
+  PLANNED
+  COMPLETED
+  CANCELLED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1091,9 +1097,27 @@ model ClientProject {
   auditEntries    ClientProjectAudit[]
   reminders       ClientProjectReminder[]
   checklistItems  ClientProjectChecklistItem[]
+  deadlines       ClientProjectDeadline[]
 
   @@index([ownerUserId, status, createdAt])
   @@map("client_projects")
+}
+
+model ClientProjectDeadline {
+  id            String                      @id @default(uuid()) @db.Uuid
+  projectId     String                      @map("project_id") @db.Uuid
+  title         String                      @db.VarChar(160)
+  plannedAmount BigInt                      @map("planned_amount")
+  currencyCode  String                      @map("currency_code") @db.Char(3)
+  scheduledAt   DateTime                    @map("scheduled_at") @db.Timestamptz(6)
+  reminderAt    DateTime?                   @map("reminder_at") @db.Timestamptz(6)
+  status        ClientProjectDeadlineStatus @default(PLANNED)
+  createdAt     DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  project       ClientProject               @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@index([projectId, status, scheduledAt])
+  @@map("client_project_deadlines")
 }
 
 model ClientProjectChecklistItem {

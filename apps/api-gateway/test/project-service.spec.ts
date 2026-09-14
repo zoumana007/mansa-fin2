@@ -179,6 +179,16 @@ test("project reminders are owner-scoped and reject past dates", async () => {
   );
 });
 
+test("project deadlines are owner-scoped, capability-gated and cannot create debt", async () => {
+  let capabilityKey: string | undefined;
+  const service = new ProjectService(
+    { clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) }, clientProjectDeadline: { create: () => Promise.resolve({}) } } as never,
+    { evaluate: ({ capabilityKey: value }: { capabilityKey: string }) => { capabilityKey = value; return Promise.resolve(enabled); } } as never,
+  );
+  await assert.rejects(service.createDeadline("user-a", "project-a", { title: "Frais", plannedAmount: "0", currencyCode: "XOF", scheduledAt: "2027-01-01T12:00:00.000Z" }), (error: unknown) => error instanceof ConflictException);
+  assert.equal(capabilityKey, "projectDeadlines");
+});
+
 test("project checklist is owner-scoped and enabled by its own capability", async () => {
   let capabilityKey: string | undefined;
   let query: unknown;
