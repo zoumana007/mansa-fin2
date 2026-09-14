@@ -14,6 +14,11 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { hashMerchantQrNonce, verifyMerchantQr } from "../merchant/merchant-qr.js";
 import { NotificationService } from "../notification/notification.service.js";
+
+function requiredLedgerAccount(accountId: string | undefined): string {
+  if (accountId === undefined) throw new BadRequestException("Ledger account configuration is incomplete");
+  return accountId;
+}
 import type { CreateInternalPaymentDto, CreateQrPaymentDto } from "./dto/payment.dto.js";
 import { hasSufficientBalance } from "./payment-policy.js";
 import { buildQrPaymentNotification } from "./payment-qr-notification.js";
@@ -197,7 +202,7 @@ export class PaymentService {
           },
           ...(feeAmount > commissionAmount
             ? [{
-                accountId: input.feeRevenueLedgerAccountId!,
+                accountId: requiredLedgerAccount(input.feeRevenueLedgerAccountId),
                 direction: "CREDIT" as const,
                 amount: (feeAmount - commissionAmount).toString(),
                 label: `Frais ${input.description}`,
@@ -205,7 +210,7 @@ export class PaymentService {
             : []),
           ...(commissionAmount > 0n
             ? [{
-                accountId: input.commissionLedgerAccountId!,
+                accountId: requiredLedgerAccount(input.commissionLedgerAccountId),
                 direction: "CREDIT" as const,
                 amount: commissionAmount.toString(),
                 label: `Commission ${input.description}`,
@@ -213,7 +218,7 @@ export class PaymentService {
             : []),
           ...(taxAmount > 0n
             ? [{
-                accountId: input.taxLedgerAccountId!,
+                accountId: requiredLedgerAccount(input.taxLedgerAccountId),
                 direction: "CREDIT" as const,
                 amount: taxAmount.toString(),
                 label: `Taxe ${input.description}`,

@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { CapabilityDecisionService } from "../src/capability/capability-decision.service.js";
 
-test("client capability evaluation derives country from the authenticated user", async () => {
+void test("client capability evaluation derives country from the authenticated user", async () => {
   let context: unknown;
   const service = new CapabilityDecisionService({
     user: { findUnique: () => Promise.resolve({ countryCode: "ML" }) },
