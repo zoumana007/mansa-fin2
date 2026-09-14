@@ -6,8 +6,9 @@ import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
+import { BudgetsScreen } from "./BudgetsScreen";
 
-type FinanceView = "Wallet" | "Paiements";
+type FinanceView = "Wallet" | "Paiements" | "Budgets";
 
 export function FinanceScreen(runtime: ClientRuntime) {
   const [view, setView] = useState<FinanceView>("Wallet");
@@ -24,7 +25,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
   return (
     <View style={styles.container}>
       <View accessibilityRole="tablist" style={styles.switcher}>
-        {(["Wallet", "Paiements"] as const).map((item) => (
+        {(["Wallet", "Paiements", "Budgets"] as const).map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}
@@ -41,9 +42,9 @@ export function FinanceScreen(runtime: ClientRuntime) {
       <View style={styles.content}>
         {view === "Wallet" ? (
           <WalletHistoryScreen {...runtime} onBack={() => undefined} showBack={false} />
-        ) : (
+        ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
-        )}
+        ) : <BudgetsScreen {...runtime} />}
       </View>
       <View accessibilityRole="list" style={styles.capabilityRow}>
         <FinanceCapabilityCard decision={capabilities.budgets} label="Budgets" />
