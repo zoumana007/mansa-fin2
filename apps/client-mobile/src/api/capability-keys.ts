@@ -11,6 +11,7 @@ export const CLIENT_CAPABILITY_KEYS = {
   mansaPlus: "mansaPlus",
   projectCalculator: "projectCalculator",
   projectChecklist: "projectChecklist",
+  projectDeadlines: "projectDeadlines",
   purchasePlanner: "purchasePlanner",
   projects: "projects",
   savingsVaults: "savingsVaults",
