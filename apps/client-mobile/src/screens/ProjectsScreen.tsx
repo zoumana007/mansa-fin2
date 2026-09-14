@@ -4,7 +4,7 @@ import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { calculateClientProjectPlan, createClientProject, listClientProjects, updateClientProjectStatus, type ClientProject, type ClientProjectPlan } from "../api/projects";
+import { calculateClientProjectPlan, createClientProject, getClientProjectHistory, listClientProjects, updateClientProjectStatus, type ClientProject, type ClientProjectHistoryEntry, type ClientProjectPlan } from "../api/projects";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
@@ -43,6 +43,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [plan, setPlan] = useState<ClientProjectPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
   const [updatingProjectId, setUpdatingProjectId] = useState<string | null>(null);
+  const [historyByProjectId, setHistoryByProjectId] = useState<Record<string, ClientProjectHistoryEntry[]>>({});
+  const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -107,6 +109,22 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setUpdatingProjectId(null);
     }
   };
+  const showHistory = async (projectId: string) => {
+    if (session === null) return;
+    if (historyByProjectId[projectId] !== undefined) {
+      setHistoryByProjectId((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== projectId)));
+      return;
+    }
+    setHistoryLoadingId(projectId);
+    try {
+      const history = await getClientProjectHistory(session, projectId);
+      setHistoryByProjectId((current) => ({ ...current, [projectId]: history }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Historique indisponible.");
+    } finally {
+      setHistoryLoadingId(null);
+    }
+  };
   useEffect(() => { void load(); }, [load]);
 
   if (session === null) return <ContentState message="Connectez-vous pour accéder à vos projets." state="empty" />;
@@ -151,6 +169,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
           </View>
           {project.targetDate === null ? null : <Text style={styles.date}>Objectif : {new Date(project.targetDate).toLocaleDateString()}</Text>}
           {actions.map((action) => <ActionButton accessibilityHint={`${action.label} le projet`} disabled={updatingProjectId === project.id} key={action.status} onPress={() => void updateStatus(project, action.status)} variant="secondary">{updatingProjectId === project.id ? "Mise à jour…" : action.label}</ActionButton>)}
+          <ActionButton accessibilityHint="Affiche les changements de statut du projet" disabled={historyLoadingId === project.id} onPress={() => void showHistory(project.id)} variant="secondary">{historyLoadingId === project.id ? "Chargement…" : historyByProjectId[project.id] === undefined ? "Voir l’historique" : "Masquer l’historique"}</ActionButton>
+          {historyByProjectId[project.id]?.map((entry) => <Text key={`${entry.action}-${entry.createdAt}`} style={styles.history}>{new Date(entry.createdAt).toLocaleDateString()} · {entry.fromStatus ?? "—"} → {entry.toStatus ?? "—"}</Text>)}
         </View>;
       })}
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -170,6 +190,7 @@ const styles = StyleSheet.create({
   amount: { color: colors.text, fontSize: typography.body },
   date: { color: colors.textMuted, fontSize: typography.caption },
   notes: { color: colors.text, fontSize: typography.caption },
+  history: { color: colors.textMuted, fontSize: typography.caption },
   error: { color: colors.danger, fontSize: typography.caption },
   form: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.md },
   input: { borderColor: colors.border, borderRadius: radius.sm, borderWidth: 1, color: colors.text, padding: spacing.sm },

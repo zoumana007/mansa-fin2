@@ -25,6 +25,13 @@ export interface ClientProjectPlan {
   weeklyAmount: string;
 }
 
+export interface ClientProjectHistoryEntry {
+  action: string;
+  fromStatus: ClientProject["status"] | null;
+  toStatus: ClientProject["status"] | null;
+  createdAt: string;
+}
+
 async function request<T>(session: ClientSession, path: string, method: "GET" | "POST", body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, { method, headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const payload: unknown = await response.json();
@@ -51,6 +58,10 @@ export function updateClientProjectStatus(
   fetcher?: typeof fetch,
 ) {
   return request<ClientProject>(session, `/v1/projects/${encodeURIComponent(projectId)}/status`, "POST", { status }, fetcher);
+}
+
+export function getClientProjectHistory(session: ClientSession, projectId: string, fetcher?: typeof fetch) {
+  return request<ClientProjectHistoryEntry[]>(session, `/v1/projects/${encodeURIComponent(projectId)}/history`, "GET", undefined, fetcher);
 }
 
 export function calculateClientProjectPlan(
