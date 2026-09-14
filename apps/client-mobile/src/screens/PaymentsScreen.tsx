@@ -53,12 +53,32 @@ export function PaymentsScreen({
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
     setCapabilitiesLoaded(false);
-    void getClientCapabilities(session, [CLIENT_CAPABILITY_KEYS.payments, CLIENT_CAPABILITY_KEYS.transfers])
+    void getClientCapabilities(session, [
+      CLIENT_CAPABILITY_KEYS.payments,
+      CLIENT_CAPABILITY_KEYS.transfers,
+      CLIENT_CAPABILITY_KEYS.paymentRequests,
+      CLIENT_CAPABILITY_KEYS.beneficiaries,
+      CLIENT_CAPABILITY_KEYS.scheduledTransfers,
+      CLIENT_CAPABILITY_KEYS.expenseSharing,
+      CLIENT_CAPABILITY_KEYS.qrPayments,
+    ])
       .then((entries) => { if (!cancelled) { setDecisions(entries); setCapabilitiesLoaded(true); } })
       .catch(() => { if (!cancelled) { setDecisions({}); setCapabilitiesLoaded(true); } });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
-  const capabilityKey = view === "Payer" || view === "Paiements" ? CLIENT_CAPABILITY_KEYS.payments : CLIENT_CAPABILITY_KEYS.transfers;
+  const capabilityKey = view === "Payer"
+    ? CLIENT_CAPABILITY_KEYS.qrPayments
+    : view === "Paiements"
+      ? CLIENT_CAPABILITY_KEYS.payments
+      : view === "Demander"
+        ? CLIENT_CAPABILITY_KEYS.paymentRequests
+        : view === "Bénéficiaires"
+          ? CLIENT_CAPABILITY_KEYS.beneficiaries
+          : view === "Planifiés"
+            ? CLIENT_CAPABILITY_KEYS.scheduledTransfers
+            : view === "Dépenses"
+              ? CLIENT_CAPABILITY_KEYS.expenseSharing
+              : CLIENT_CAPABILITY_KEYS.transfers;
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
