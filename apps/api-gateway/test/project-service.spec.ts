@@ -38,6 +38,17 @@ test("project creation never bypasses a disabled new-operation capability", asyn
   );
 });
 
+test("project creation rejects a past target date server-side", async () => {
+  const service = new ProjectService(
+    { clientProject: { create: () => Promise.resolve({}) } } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
+  await assert.rejects(
+    service.create("user-a", { title: "Moto", category: "moto", targetAmount: "120000", currencyCode: "XOF", countryCode: "ML", targetDate: "2020-01-01T00:00:00.000Z" }),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});
+
 test("project calculator uses its own capability and cannot imply credit availability", async () => {
   let key: string | undefined;
   const service = new ProjectService(

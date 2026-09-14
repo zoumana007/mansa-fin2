@@ -163,6 +163,7 @@ test("create derives legal entities and methods from the active operating contex
     "user-a",
   );
   assert.equal(result.amount, "1000");
+  assert.ok(written);
   assert.equal(written.mansaLegalEntityId, "mansa-legal-ml");
   assert.equal(written.merchantLegalEntityId, "merchant-legal-a");
   assert.equal(written.operatingContextId, "context-a");

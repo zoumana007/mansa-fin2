@@ -24,7 +24,9 @@ export class ProjectService {
     await this.guard("projects", input.countryCode, true, false);
     const targetAmount = BigInt(input.targetAmount);
     if (targetAmount <= 0n) throw new ConflictException("Project target must be positive");
-    return this.prisma.clientProject.create({ data: { ownerUserId: userId, title: input.title.trim(), category: input.category.trim(), targetAmount, currencyCode: input.currencyCode, countryCode: input.countryCode, ...(input.targetDate === undefined ? {} : { targetDate: new Date(input.targetDate) }) } });
+    const targetDate = input.targetDate === undefined ? undefined : new Date(input.targetDate);
+    if (targetDate !== undefined && (Number.isNaN(targetDate.getTime()) || targetDate <= new Date())) throw new ConflictException("Project target date must be in the future");
+    return this.prisma.clientProject.create({ data: { ownerUserId: userId, title: input.title.trim(), category: input.category.trim(), targetAmount, currencyCode: input.currencyCode, countryCode: input.countryCode, ...(targetDate === undefined ? {} : { targetDate }) } });
   }
 
   async calculate(userId: string, input: { targetAmount: string; currentAmount: string; targetDate: string; countryCode?: string }) {
