@@ -115,7 +115,11 @@ export class ProjectService {
     const scheduledAt = new Date(input.scheduledAt);
     const reminderAt = input.reminderAt === undefined ? undefined : new Date(input.reminderAt);
     if (BigInt(input.plannedAmount) <= 0n || Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date() || (reminderAt !== undefined && (Number.isNaN(reminderAt.getTime()) || reminderAt >= scheduledAt))) throw new ConflictException("Deadline inputs are invalid");
-    return this.prisma.clientProjectDeadline.create({ data: { projectId: project.id, title: input.title.trim(), plannedAmount: BigInt(input.plannedAmount), currencyCode: input.currencyCode, scheduledAt, ...(reminderAt === undefined ? {} : { reminderAt }) } });
+    return this.prisma.$transaction(async (database) => {
+      const deadline = await database.clientProjectDeadline.create({ data: { projectId: project.id, title: input.title.trim(), plannedAmount: BigInt(input.plannedAmount), currencyCode: input.currencyCode, scheduledAt, ...(reminderAt === undefined ? {} : { reminderAt }) } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.deadline.created" } });
+      return deadline;
+    });
   }
 
   async setDeadlineStatus(userId: string, projectId: string, deadlineId: string, status: "COMPLETED" | "CANCELLED") {
@@ -123,7 +127,11 @@ export class ProjectService {
     await this.guard("projectDeadlines", project.countryCode, false, true);
     const deadline = await this.prisma.clientProjectDeadline.findFirst({ where: { id: deadlineId, projectId: project.id } });
     if (deadline?.status !== "PLANNED") throw new ConflictException("Deadline cannot transition");
-    return this.prisma.clientProjectDeadline.update({ where: { id: deadline.id }, data: { status } });
+    return this.prisma.$transaction(async (database) => {
+      const updated = await database.clientProjectDeadline.update({ where: { id: deadline.id }, data: { status } });
+      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: `project.deadline.${status.toLowerCase()}` } });
+      return updated;
+    });
   }
 
   async checklist(userId: string, projectId: string) {

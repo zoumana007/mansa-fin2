@@ -189,6 +189,18 @@ test("project deadlines are owner-scoped, capability-gated and cannot create deb
   assert.equal(capabilityKey, "projectDeadlines");
 });
 
+test("project deadline changes and their audit are committed together", async () => {
+  let audit: Record<string, unknown> | undefined;
+  const database = {
+    clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
+    clientProjectDeadline: { findFirst: () => Promise.resolve({ id: "deadline-a", status: "PLANNED" }), update: () => Promise.resolve({}) },
+    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+  };
+  const service = new ProjectService({ ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, { evaluate: () => Promise.resolve(enabled) } as never);
+  await service.setDeadlineStatus("user-a", "project-a", "deadline-a", "COMPLETED");
+  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.deadline.completed" });
+});
+
 test("project checklist is owner-scoped and enabled by its own capability", async () => {
   let capabilityKey: string | undefined;
   let query: unknown;
