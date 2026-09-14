@@ -31,3 +31,20 @@ test("an archived budget is terminal and every transition remains owner-scoped",
   await assert.rejects(service.updateStatus("user-a", "budget-a", "ACTIVE"), (error: unknown) => error instanceof ConflictException);
   assert.deepEqual(query, { where: { id: "budget-a", ownerUserId: "user-a" } });
 });
+
+test("category budget usage only counts the owner's posted categorized debits in its period and currency", async () => {
+  let ledgerQuery: unknown;
+  const service = new BudgetService(
+    {
+      clientBudget: { findMany: () => Promise.resolve([{ id: "budget-a", scope: "CATEGORY", scopeValue: "Transport", currencyCode: "XOF", limitAmount: 2_000n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }]) },
+      clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }, { transactionId: "transaction-b", category: "transport" }]) },
+      ledgerEntry: { findMany: (value: unknown) => { ledgerQuery = value; return Promise.resolve([{ transactionId: "transaction-a", amount: 1_200n, currencyCode: "XOF", transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") } }, { transactionId: "transaction-b", amount: 900n, currencyCode: "XOF", transaction: { effectiveAt: new Date("2027-02-02T00:00:00.000Z") } }]); } },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.usage("user-a"), [{ budgetId: "budget-a", limitAmount: "2000", spentAmount: "1200", remainingAmount: "800", exceeded: false }]);
+  assert.deepEqual(ledgerQuery, {
+    where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { createdByUserId: "user-a" } },
+    select: { transactionId: true, amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } },
+  });
+});
