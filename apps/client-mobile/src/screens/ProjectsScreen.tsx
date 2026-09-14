@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { calculateClientProjectPlan, createClientProject, listClientProjects, type ClientProject, type ClientProjectPlan } from "../api/projects";
+import { calculateClientProjectPlan, createClientProject, listClientProjects, updateClientProjectStatus, type ClientProject, type ClientProjectPlan } from "../api/projects";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
@@ -20,6 +20,13 @@ const statusLabels: Record<ClientProject["status"], string> = {
   ARCHIVED: "Archivé",
 };
 
+function nextProjectAction(status: ClientProject["status"]): { label: string; status: ClientProject["status"] } | null {
+  if (status === "DRAFT") return { label: "Activer", status: "ACTIVE" };
+  if (status === "ACTIVE") return { label: "Mettre en pause", status: "PAUSED" };
+  if (status === "PAUSED") return { label: "Reprendre", status: "ACTIVE" };
+  return null;
+}
+
 export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [projects, setProjects] = useState<ClientProject[] | null>(null);
   const [capability, setCapability] = useState<ClientCapabilityDecision | null>(null);
@@ -33,6 +40,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [dateInput, setDateInput] = useState("");
   const [plan, setPlan] = useState<ClientProjectPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
+  const [updatingProjectId, setUpdatingProjectId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -83,6 +91,19 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setPlanLoading(false);
     }
   };
+  const updateStatus = async (project: ClientProject, status: ClientProject["status"]) => {
+    if (session === null) return;
+    setUpdatingProjectId(project.id);
+    setError(null);
+    try {
+      await updateClientProjectStatus(session, project.id, status);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Modification du projet impossible.");
+    } finally {
+      setUpdatingProjectId(null);
+    }
+  };
   useEffect(() => { void load(); }, [load]);
 
   if (session === null) return <ContentState message="Connectez-vous pour accéder à vos projets." state="empty" />;
@@ -109,8 +130,9 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       {plan === null ? null : <View style={styles.plan}><Text style={styles.planTitle}>Plan indicatif</Text><Text style={styles.planText}>À épargner : {plan.weeklyAmount} par semaine ou {plan.monthlyAmount} par mois</Text><Text style={styles.planText}>Progression : {plan.progressPercent}% · durée : {plan.estimatedDurationDays} jours</Text><Text style={styles.disclaimer}>Ce calcul est une aide à la planification et ne constitue ni une offre ni une garantie de crédit.</Text></View>}
       {projects?.length === 0 ? (
         <ContentState message="Aucun projet pour le moment. Créez un objectif depuis l’espace Projets." state="empty" />
-      ) : projects?.map((project) => (
-        <Pressable accessibilityLabel={`Projet ${project.title}`} key={project.id} style={styles.card}>
+      ) : projects?.map((project) => {
+        const action = nextProjectAction(project.status);
+        return <View accessibilityLabel={`Projet ${project.title}`} key={project.id} style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.cardTitle}>{project.title}</Text>
             <Text style={styles.status}>{statusLabels[project.status]}</Text>
@@ -121,8 +143,9 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             <View style={[styles.progress, { width: `${String(Math.min(100, Number((BigInt(project.currentAmount) * 100n) / BigInt(project.targetAmount))))}%` as DimensionValue }]} />
           </View>
           {project.targetDate === null ? null : <Text style={styles.date}>Objectif : {new Date(project.targetDate).toLocaleDateString()}</Text>}
-        </Pressable>
-      ))}
+          {action === null ? null : <ActionButton accessibilityHint={`${action.label} le projet`} disabled={updatingProjectId === project.id} onPress={() => void updateStatus(project, action.status)} variant="secondary">{updatingProjectId === project.id ? "Mise à jour…" : action.label}</ActionButton>}
+        </View>;
+      })}
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
     </ScrollView>
   );
