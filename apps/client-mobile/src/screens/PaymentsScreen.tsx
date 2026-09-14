@@ -42,6 +42,7 @@ export function PaymentsScreen({
   const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
+  const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
 
   useEffect(() => {
     setView(initialView);
@@ -50,9 +51,10 @@ export function PaymentsScreen({
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
+    setCapabilitiesLoaded(false);
     void Promise.all(["payments", "transfers"].map(async (key) => [key, await getClientCapability(session, key)] as const))
-      .then((entries) => { if (!cancelled) setDecisions(Object.fromEntries(entries)); })
-      .catch(() => { if (!cancelled) setDecisions({}); });
+      .then((entries) => { if (!cancelled) { setDecisions(Object.fromEntries(entries)); setCapabilitiesLoaded(true); } })
+      .catch(() => { if (!cancelled) { setDecisions({}); setCapabilitiesLoaded(true); } });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
   const capabilityKey = view === "Payer" || view === "Paiements" ? "payments" : "transfers";
@@ -75,7 +77,9 @@ export function PaymentsScreen({
         ))}
       </View>
       <View style={styles.content}>
-        {decision !== undefined && (!decision.visible || !decision.allowed) ? (
+        {runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
+          <ContentState message="Vérification de la disponibilité des services…" state="loading" />
+        ) : decision !== undefined && (!decision.visible || !decision.allowed) ? (
           <ContentState message="Ce parcours est temporairement indisponible selon la configuration de votre compte." state="empty" />
         ) : view === "Payer" ? (
           <QrPaymentScreen {...runtime} />
