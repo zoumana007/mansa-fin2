@@ -1,0 +1,247 @@
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+
+import type { ClientRuntime } from "../api/client-session";
+import {
+  createClientSavingsVault,
+  fundClientSavingsVault,
+  listClientSavingsVaults,
+  updateClientSavingsVaultStatus,
+  withdrawClientSavingsVault,
+  type ClientSavingsVault,
+} from "../api/savings";
+import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { ActionButton } from "../components/ActionButton";
+import { ContentState } from "../components/ContentState";
+import { colors, radius, spacing, typography } from "../theme/tokens";
+
+export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime) {
+  const [vaults, setVaults] = useState<ClientSavingsVault[] | null>(null);
+  const [title, setTitle] = useState("");
+  const [category, setCategory] = useState("");
+  const [targetAmount, setTargetAmount] = useState("");
+  const [initialContribution, setInitialContribution] = useState("");
+  const [movementAmounts, setMovementAmounts] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const load = useCallback(async () => {
+    if (session === null || connectionState !== "online") return;
+    try {
+      setVaults(await listClientSavingsVaults(session));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Coffres indisponibles.");
+    }
+  }, [connectionState, session]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const create = async () => {
+    if (
+      session === null ||
+      title.trim() === "" ||
+      category.trim() === "" ||
+      (targetAmount !== "" && !/^\d+$/.test(targetAmount)) ||
+      (initialContribution !== "" && !/^\d+$/.test(initialContribution))
+    ) {
+      setError("Renseignez un nom, une catégorie et des montants valides.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const wallet = await getWalletContext(session);
+      await createClientSavingsVault(session, {
+        sourceWalletId: wallet.id,
+        title: title.trim(),
+        category: category.trim(),
+        ...(targetAmount === "" ? {} : { targetAmount }),
+        ...(initialContribution === "" ? {} : { initialContribution }),
+        idempotencyKey: `mobile-vault-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+      });
+      setTitle("");
+      setCategory("");
+      setTargetAmount("");
+      setInitialContribution("");
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Création impossible.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const move = async (vault: ClientSavingsVault, direction: "fund" | "withdraw") => {
+    if (session === null) return;
+    const amount = movementAmounts[vault.id] ?? "";
+    if (!/^[1-9]\d*$/.test(amount)) {
+      setError("Renseignez un montant positif.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const wallet = await getWalletContext(session);
+      const input = {
+        walletId: wallet.id,
+        amount,
+        idempotencyKey: `mobile-vault-${direction}-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+      };
+      if (direction === "fund") await fundClientSavingsVault(session, vault.id, input);
+      else await withdrawClientSavingsVault(session, vault.id, input);
+      setMovementAmounts((current) => ({ ...current, [vault.id]: "" }));
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Mouvement impossible.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (session === null)
+    return <ContentState message="Connectez-vous pour gérer vos coffres." state="empty" />;
+  if (connectionState !== "online")
+    return <ContentState message="Les coffres nécessitent une connexion." state="empty" />;
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text style={styles.title}>Coffres d’épargne</Text>
+      <Text style={styles.subtitle}>
+        Les fonds sont séparés dans un wallet d’épargne dédié. Aucun rendement n’est simulé.
+      </Text>
+      <View style={styles.card}>
+        <TextInput
+          accessibilityLabel="Nom du coffre"
+          onChangeText={setTitle}
+          placeholder="Ex. Urgence"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={title}
+        />
+        <TextInput
+          accessibilityLabel="Catégorie du coffre"
+          onChangeText={setCategory}
+          placeholder="Ex. urgence, voyage, études"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={category}
+        />
+        <TextInput
+          accessibilityLabel="Montant cible du coffre"
+          keyboardType="numeric"
+          onChangeText={setTargetAmount}
+          placeholder="Objectif en unité mineure (facultatif)"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={targetAmount}
+        />
+        <TextInput
+          accessibilityLabel="Contribution initiale"
+          keyboardType="numeric"
+          onChangeText={setInitialContribution}
+          placeholder="Versement initial (facultatif)"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={initialContribution}
+        />
+        <ActionButton
+          accessibilityHint="Crée un coffre d’épargne privé avec un wallet dédié"
+          disabled={submitting}
+          onPress={() => void create()}
+        >
+          {submitting ? "Création…" : "Créer le coffre"}
+        </ActionButton>
+      </View>
+      {vaults?.map((vault) => (
+        <View key={vault.id} style={styles.card}>
+          <Text style={styles.name}>{vault.title}</Text>
+          <Text style={styles.text}>
+            {vault.category} · {formatMinorAmount(vault.balance, vault.wallet.currencyCode)}
+          </Text>
+          {vault.targetAmount === null ? null : (
+            <Text style={styles.text}>
+              Objectif : {formatMinorAmount(vault.targetAmount, vault.wallet.currencyCode)}
+            </Text>
+          )}
+          <Text style={styles.text}>
+            {vault.status === "ACTIVE"
+              ? "Actif · retrait libre"
+              : vault.status === "PAUSED"
+                ? "En pause"
+                : "Archivé"}
+          </Text>
+          {vault.status !== "ACTIVE" ? null : (
+            <>
+              <TextInput
+                accessibilityLabel={`Montant pour ${vault.title}`}
+                keyboardType="numeric"
+                onChangeText={(value) => {
+                  setMovementAmounts((current) => ({ ...current, [vault.id]: value }));
+                }}
+                placeholder="Montant en unité mineure"
+                placeholderTextColor={colors.textMuted}
+                style={styles.input}
+                value={movementAmounts[vault.id] ?? ""}
+              />
+              <ActionButton
+                accessibilityHint="Alimente ce coffre"
+                disabled={submitting}
+                onPress={() => void move(vault, "fund")}
+              >
+                Ajouter de l’argent
+              </ActionButton>
+              <ActionButton
+                accessibilityHint="Retire les fonds de ce coffre vers votre wallet principal"
+                disabled={submitting}
+                onPress={() => void move(vault, "withdraw")}
+                variant="secondary"
+              >
+                Retirer
+              </ActionButton>
+              <ActionButton
+                accessibilityHint="Met ce coffre en pause"
+                disabled={submitting}
+                onPress={() => {
+                  void updateClientSavingsVaultStatus(session, vault.id, "PAUSED")
+                    .then(load)
+                    .catch((caught: unknown) => {
+                      setError(
+                        caught instanceof Error ? caught.message : "Mise à jour impossible.",
+                      );
+                    });
+                }}
+                variant="secondary"
+              >
+                Mettre en pause
+              </ActionButton>
+            </>
+          )}
+        </View>
+      ))}
+      {error === null ? null : <Text style={styles.error}>{error}</Text>}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { gap: spacing.md, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  subtitle: { color: colors.textMuted, fontSize: typography.body },
+  card: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
+  input: {
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    color: colors.text,
+    padding: spacing.sm,
+  },
+  name: { color: colors.text, fontWeight: "700" },
+  text: { color: colors.textMuted },
+  error: { color: colors.danger },
+});
