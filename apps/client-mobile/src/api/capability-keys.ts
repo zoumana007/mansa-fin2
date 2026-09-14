@@ -10,6 +10,7 @@ export const CLIENT_CAPABILITY_KEYS = {
   qrPayments: "qrPayments",
   mansaPlus: "mansaPlus",
   projectCalculator: "projectCalculator",
+  projectChecklist: "projectChecklist",
   projects: "projects",
   savingsVaults: "savingsVaults",
   spendingAnalysis: "spendingAnalysis",

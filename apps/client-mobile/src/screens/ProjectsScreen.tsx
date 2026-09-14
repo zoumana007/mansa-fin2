@@ -4,7 +4,7 @@ import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { calculateClientProjectPlan, createClientProject, createClientProjectReminder, dismissClientProjectReminder, getClientProjectHistory, getClientProjectReminders, listClientProjects, updateClientProjectStatus, type ClientProject, type ClientProjectHistoryEntry, type ClientProjectPlan, type ClientProjectReminder } from "../api/projects";
+import { calculateClientProjectPlan, createClientProject, createClientProjectChecklistItem, createClientProjectReminder, dismissClientProjectReminder, getClientProjectChecklist, getClientProjectHistory, getClientProjectReminders, listClientProjects, updateClientProjectChecklistItem, type ClientProject, type ClientProjectChecklistItem, type ClientProjectHistoryEntry, type ClientProjectPlan, type ClientProjectReminder, updateClientProjectStatus } from "../api/projects";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
@@ -30,6 +30,7 @@ function projectActions(status: ClientProject["status"]): { label: string; statu
 export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [projects, setProjects] = useState<ClientProject[] | null>(null);
   const [capability, setCapability] = useState<ClientCapabilityDecision | null>(null);
+  const [checklistCapability, setChecklistCapability] = useState<ClientCapabilityDecision | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -49,6 +50,9 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [reminderTitle, setReminderTitle] = useState("");
   const [reminderDate, setReminderDate] = useState("");
   const [reminderLoadingId, setReminderLoadingId] = useState<string | null>(null);
+  const [checklistByProjectId, setChecklistByProjectId] = useState<Record<string, ClientProjectChecklistItem[]>>({});
+  const [checklistTitle, setChecklistTitle] = useState("");
+  const [checklistLoadingId, setChecklistLoadingId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -57,6 +61,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       const decision = await getClientCapability(session, CLIENT_CAPABILITY_KEYS.projects);
       setCapability(decision);
       if (!decision.visible || !decision.allowed) return;
+      setChecklistCapability(await getClientCapability(session, CLIENT_CAPABILITY_KEYS.projectChecklist));
       setProjects(await listClientProjects(session));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Projets indisponibles.");
@@ -154,6 +159,28 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     catch (caught) { setError(caught instanceof Error ? caught.message : "Mise à jour du rappel impossible."); }
     finally { setReminderLoadingId(null); }
   };
+  const loadChecklist = async (projectId: string) => {
+    if (session === null) return;
+    if (checklistByProjectId[projectId] !== undefined) { setChecklistByProjectId((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== projectId))); return; }
+    setChecklistLoadingId(projectId);
+    try { const checklist = await getClientProjectChecklist(session, projectId); setChecklistByProjectId((current) => ({ ...current, [projectId]: checklist })); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Checklist indisponible."); }
+    finally { setChecklistLoadingId(null); }
+  };
+  const createChecklistItem = async (projectId: string) => {
+    if (session === null || checklistTitle.trim() === "") { setError("Renseignez une étape à préparer."); return; }
+    setChecklistLoadingId(projectId);
+    try { await createClientProjectChecklistItem(session, projectId, checklistTitle); const checklist = await getClientProjectChecklist(session, projectId); setChecklistTitle(""); setChecklistByProjectId((current) => ({ ...current, [projectId]: checklist })); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Ajout à la checklist impossible."); }
+    finally { setChecklistLoadingId(null); }
+  };
+  const toggleChecklistItem = async (projectId: string, item: ClientProjectChecklistItem) => {
+    if (session === null) return;
+    setChecklistLoadingId(projectId);
+    try { await updateClientProjectChecklistItem(session, projectId, item.id, item.completedAt === null); const checklist = await getClientProjectChecklist(session, projectId); setChecklistByProjectId((current) => ({ ...current, [projectId]: checklist })); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Mise à jour de la checklist impossible."); }
+    finally { setChecklistLoadingId(null); }
+  };
   useEffect(() => { void load(); }, [load]);
 
   if (session === null) return <ContentState message="Connectez-vous pour accéder à vos projets." state="empty" />;
@@ -185,6 +212,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       ) : projects?.map((project) => {
         const actions = projectActions(project.status);
         const reminders = remindersByProjectId[project.id];
+        const checklist = checklistByProjectId[project.id];
         return <View accessibilityLabel={`Projet ${project.title}`} key={project.id} style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.cardTitle}>{project.title}</Text>
@@ -203,6 +231,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
           {historyByProjectId[project.id]?.map((entry) => <Text key={`${entry.action}-${entry.createdAt}`} style={styles.history}>{new Date(entry.createdAt).toLocaleDateString()} · {entry.fromStatus ?? "—"} → {entry.toStatus ?? "—"}</Text>)}
           <ActionButton accessibilityHint="Charge les rappels du projet" disabled={reminderLoadingId === project.id} onPress={() => void loadReminders(project.id)} variant="secondary">{reminderLoadingId === project.id ? "Chargement…" : "Gérer les rappels"}</ActionButton>
           {reminders === undefined ? null : <View style={styles.reminders}><TextInput accessibilityLabel="Titre du rappel" onChangeText={setReminderTitle} placeholder="Titre du rappel" placeholderTextColor={colors.textMuted} style={styles.input} value={reminderTitle} /><TextInput accessibilityLabel="Date du rappel" onChangeText={setReminderDate} placeholder="2027-06-01T09:00:00Z" placeholderTextColor={colors.textMuted} style={styles.input} value={reminderDate} /><ActionButton accessibilityHint="Ajoute un rappel au projet" disabled={reminderLoadingId === project.id} onPress={() => void createReminder(project.id)} variant="secondary">Ajouter un rappel</ActionButton>{reminders.map((reminder) => <View key={reminder.id} style={styles.reminder}><Text style={styles.history}>{reminder.title} · {new Date(reminder.scheduledAt).toLocaleDateString()}</Text>{reminder.status === "DISMISSED" ? null : <ActionButton accessibilityHint="Désactive ce rappel" disabled={reminderLoadingId === project.id} onPress={() => void dismissReminder(project.id, reminder.id)} variant="secondary">Désactiver</ActionButton>}</View>)}</View>}
+          {checklistCapability !== null && checklistCapability.visible && checklistCapability.allowed ? <><ActionButton accessibilityHint="Affiche les étapes de préparation du projet" disabled={checklistLoadingId === project.id} onPress={() => void loadChecklist(project.id)} variant="secondary">{checklistLoadingId === project.id ? "Chargement…" : checklist === undefined ? "Préparer mon projet" : "Masquer la checklist"}</ActionButton>{checklist === undefined ? null : <View style={styles.checklist}><TextInput accessibilityLabel="Nouvelle étape du projet" onChangeText={setChecklistTitle} placeholder="Ex. comparer les offres" placeholderTextColor={colors.textMuted} style={styles.input} value={checklistTitle} /><ActionButton accessibilityHint="Ajoute une étape au projet" disabled={checklistLoadingId === project.id} onPress={() => void createChecklistItem(project.id)} variant="secondary">Ajouter une étape</ActionButton>{checklist.map((item) => <View key={item.id} style={styles.reminder}><Text style={styles.history}>{item.completedAt === null ? "○" : "✓"} {item.title}</Text><ActionButton accessibilityHint="Marque cette étape comme réalisée ou à faire" disabled={checklistLoadingId === project.id} onPress={() => void toggleChecklistItem(project.id, item)} variant="secondary">{item.completedAt === null ? "Terminer" : "Rouvrir"}</ActionButton></View>)}</View>}</> : null}
         </View>;
       })}
       {error === null ? null : <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
@@ -224,6 +253,7 @@ const styles = StyleSheet.create({
   notes: { color: colors.text, fontSize: typography.caption },
   history: { color: colors.textMuted, fontSize: typography.caption },
   reminders: { gap: spacing.sm },
+  checklist: { gap: spacing.sm },
   reminder: { gap: spacing.xs },
   error: { color: colors.danger, fontSize: typography.caption },
   form: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.md },

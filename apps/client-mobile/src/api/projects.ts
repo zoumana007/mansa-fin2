@@ -39,6 +39,12 @@ export interface ClientProjectReminder {
   status: "PENDING" | "DISMISSED";
 }
 
+export interface ClientProjectChecklistItem {
+  id: string;
+  title: string;
+  completedAt: string | null;
+}
+
 async function request<T>(session: ClientSession, path: string, method: "GET" | "POST", body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, { method, headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const payload: unknown = await response.json();
@@ -81,6 +87,18 @@ export function createClientProjectReminder(session: ClientSession, projectId: s
 
 export function dismissClientProjectReminder(session: ClientSession, projectId: string, reminderId: string, fetcher?: typeof fetch) {
   return request<ClientProjectReminder>(session, `/v1/projects/${encodeURIComponent(projectId)}/reminders/${encodeURIComponent(reminderId)}/dismiss`, "POST", undefined, fetcher);
+}
+
+export function getClientProjectChecklist(session: ClientSession, projectId: string, fetcher?: typeof fetch) {
+  return request<ClientProjectChecklistItem[]>(session, `/v1/projects/${encodeURIComponent(projectId)}/checklist`, "GET", undefined, fetcher);
+}
+
+export function createClientProjectChecklistItem(session: ClientSession, projectId: string, title: string, fetcher?: typeof fetch) {
+  return request<ClientProjectChecklistItem>(session, `/v1/projects/${encodeURIComponent(projectId)}/checklist`, "POST", { title }, fetcher);
+}
+
+export function updateClientProjectChecklistItem(session: ClientSession, projectId: string, itemId: string, completed: boolean, fetcher?: typeof fetch) {
+  return request<ClientProjectChecklistItem>(session, `/v1/projects/${encodeURIComponent(projectId)}/checklist/${encodeURIComponent(itemId)}`, "POST", { completed }, fetcher);
 }
 
 export function calculateClientProjectPlan(
