@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { createClientBudget, listClientBudgets, type ClientBudget } from "../api/budgets";
+import { createClientBudget, listClientBudgets, updateClientBudgetStatus, type ClientBudget } from "../api/budgets";
 import { getWalletContext, formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -14,6 +14,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     try {
@@ -54,6 +55,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       setError(caught instanceof Error ? caught.message : "Création impossible.");
     }
   };
+  const updateStatus = async (budget: ClientBudget, status: ClientBudget["status"]) => { if (session === null) return; setUpdatingId(budget.id); try { await updateClientBudgetStatus(session, budget.id, status); await load(); } catch (caught) { setError(caught instanceof Error ? caught.message : "Mise à jour impossible."); } finally { setUpdatingId(null); } };
   if (session === null)
     return <ContentState message="Connectez-vous pour gérer vos budgets." state="empty" />;
   if (connectionState !== "online")
@@ -116,6 +118,9 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
             {new Date(budget.periodStart).toLocaleDateString()} —{" "}
             {new Date(budget.periodEnd).toLocaleDateString()}
           </Text>
+          <Text style={styles.text}>{budget.status === "ACTIVE" ? "Actif" : budget.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+          {budget.status === "ACTIVE" ? <><ActionButton accessibilityHint="Met ce budget en pause" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "PAUSED")} variant="secondary">Mettre en pause</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
+          {budget.status === "PAUSED" ? <><ActionButton accessibilityHint="Reprend ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ACTIVE")} variant="secondary">Reprendre</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
         </View>
       ))}
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
