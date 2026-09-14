@@ -49,15 +49,16 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     }
   }, [connectionState, session]);
   const create = async () => {
-    if (session === null || titleInput.trim() === "" || categoryInput.trim() === "" || !/^\d+$/.test(targetInput) || dateInput.trim() === "") {
-      setError("Renseignez un titre, une catégorie, un montant entier et une date cible.");
+    const targetDate = new Date(dateInput);
+    if (session === null || titleInput.trim() === "" || categoryInput.trim() === "" || !/^\d+$/.test(targetInput) || dateInput.trim() === "" || Number.isNaN(targetDate.getTime()) || targetDate <= new Date()) {
+      setError("Renseignez un titre, une catégorie, un montant entier et une date cible future valide.");
       return;
     }
     setCreating(true);
     setError(null);
     try {
       const wallet = await getWalletContext(session);
-      await createClientProject(session, { title: titleInput, category: categoryInput, targetAmount: targetInput, currencyCode: wallet.currencyCode, countryCode: wallet.countryCode, targetDate: dateInput });
+      await createClientProject(session, { title: titleInput, category: categoryInput, targetAmount: targetInput, currencyCode: wallet.currencyCode, countryCode: wallet.countryCode, targetDate: targetDate.toISOString() });
       setTitleInput(""); setCategoryInput(""); setTargetInput(""); setDateInput("");
       await load();
     } catch (caught) {
