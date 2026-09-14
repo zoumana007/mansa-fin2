@@ -1294,6 +1294,7 @@ model ClientTransactionCategory {
 model ClientBudget {
   id          String             @id @default(uuid()) @db.Uuid
   ownerUserId String             @map("owner_user_id") @db.Uuid
+  walletId    String?            @map("wallet_id") @db.Uuid
   title       String             @db.VarChar(120)
   scope       ClientBudgetScope
   scopeValue  String?            @map("scope_value") @db.VarChar(160)
@@ -1305,8 +1306,10 @@ model ClientBudget {
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner       User               @relation("ClientBudgetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  wallet      Wallet?            @relation("ClientBudgetWallet", fields: [walletId], references: [id], onDelete: Restrict)
 
   @@index([ownerUserId, status, periodEnd])
+  @@index([ownerUserId, walletId, status])
   @@map("client_budgets")
 }
 
@@ -1916,6 +1919,7 @@ model Wallet {
   createdAt                DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
   ownerUser                User?                         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  clientBudgets            ClientBudget[]                @relation("ClientBudgetWallet")
   ledgerAccount            LedgerAccount                 @relation(fields: [ledgerAccountId], references: [id], onDelete: Restrict)
   p2pLimitCounters         P2pLimitCounter[]
   auditEntries             WalletAudit[]

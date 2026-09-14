@@ -48,6 +48,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       await createClientBudget(session, {
         title,
         scope: scope as ClientBudget["scope"],
+        walletId: wallet.id,
         ...(scopeValue.trim() === "" ? {} : { scopeValue }),
         currencyCode: wallet.currencyCode,
         limitAmount: limit,
