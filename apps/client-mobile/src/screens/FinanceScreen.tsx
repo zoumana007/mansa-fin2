@@ -6,6 +6,8 @@ import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { colors, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
+import { getClientSpendingSummary, type ClientSpendingCategoryTotal } from "../api/transaction-categories";
+import { formatMinorAmount } from "../api/wallet";
 import { BudgetsScreen } from "./BudgetsScreen";
 
 type FinanceView = "Wallet" | "Paiements" | "Budgets";
@@ -13,6 +15,7 @@ type FinanceView = "Wallet" | "Paiements" | "Budgets";
 export function FinanceScreen(runtime: ClientRuntime) {
   const [view, setView] = useState<FinanceView>("Wallet");
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
+  const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
@@ -20,6 +23,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
     void getClientCapabilities(session, [CLIENT_CAPABILITY_KEYS.budgets, CLIENT_CAPABILITY_KEYS.savingsVaults, CLIENT_CAPABILITY_KEYS.spendingAnalysis])
       .then((entries) => { if (!cancelled) setCapabilities(entries); })
       .catch(() => { if (!cancelled) setCapabilities({}); });
+    void getClientSpendingSummary(session).then((summary) => { if (!cancelled) setSpendingSummary(summary); }).catch(() => { if (!cancelled) setSpendingSummary([]); });
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
   return (
@@ -51,6 +55,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
         <FinanceCapabilityCard decision={capabilities.savingsVaults} label="Coffres" />
         <FinanceCapabilityCard decision={capabilities.spendingAnalysis} label="Analyse" />
       </View>
+      {capabilities.spendingAnalysis?.allowed !== true ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses catégorisées</Text>{spendingSummary.length === 0 ? <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text> : spendingSummary.map((item) => <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>{item.category} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}</View>}
     </View>
   );
 }
@@ -75,4 +80,7 @@ const styles = StyleSheet.create({
   capabilityCard: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 16, borderWidth: 1, flex: 1, gap: spacing.xs, padding: spacing.sm },
   capabilityLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
   capabilityState: { color: colors.textMuted, fontSize: typography.caption },
+  summary: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 16, borderWidth: 1, gap: spacing.xs, margin: spacing.md, padding: spacing.md },
+  summaryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  summaryText: { color: colors.textMuted, fontSize: typography.caption },
 });
