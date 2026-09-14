@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { listClientProjects, type ClientProject } from "../api/projects";
+import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -58,7 +60,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             <Text style={styles.status}>{statusLabels[project.status]}</Text>
           </View>
           <Text style={styles.category}>{project.category}</Text>
-          <Text style={styles.amount}>{project.currentAmount} / {project.targetAmount} {project.currencyCode}</Text>
+          <Text style={styles.amount}>{formatMinorAmount(project.currentAmount, project.currencyCode)} / {formatMinorAmount(project.targetAmount, project.currencyCode)}</Text>
+          <View accessibilityLabel="Progression du projet" style={styles.progressTrack}>
+            <View style={[styles.progress, { width: `${String(Math.min(100, Number((BigInt(project.currentAmount) * 100n) / BigInt(project.targetAmount))))}%` as DimensionValue }]} />
+          </View>
           {project.targetDate === null ? null : <Text style={styles.date}>Objectif : {new Date(project.targetDate).toLocaleDateString()}</Text>}
         </Pressable>
       ))}
@@ -79,4 +84,6 @@ const styles = StyleSheet.create({
   amount: { color: colors.text, fontSize: typography.body },
   date: { color: colors.textMuted, fontSize: typography.caption },
   error: { color: colors.danger, fontSize: typography.caption },
+  progressTrack: { backgroundColor: colors.border, borderRadius: radius.sm, height: 8, overflow: "hidden" },
+  progress: { backgroundColor: colors.primary, borderRadius: radius.sm, height: "100%" },
 });

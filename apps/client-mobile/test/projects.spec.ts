@@ -23,7 +23,9 @@ void test("project API uses the authenticated client routes and does not expose 
   assert.equal(requests[1]?.init?.method, "POST");
   assert.match(String(requests[2]?.url), /project%2Fa\/status$/);
   assert.equal(requests[3]?.url, "https://api.mansa.test/v1/projects/calculator");
-  const headers = requests[3]?.init?.headers;
+  const calculatorRequest = requests[3];
+  assert.ok(calculatorRequest);
+  const headers = calculatorRequest.init?.headers;
   const authorization = headers instanceof Headers ? headers.get("authorization") : Array.isArray(headers) ? Object.fromEntries(headers).authorization : headers?.authorization;
   assert.equal(authorization, "Bearer access-token");
 });
