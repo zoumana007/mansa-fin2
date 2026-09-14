@@ -12,6 +12,14 @@ export interface ClientBudget {
   status: "ACTIVE" | "PAUSED" | "ARCHIVED";
 }
 
+export interface ClientBudgetUsage {
+  budgetId: string;
+  limitAmount: string;
+  spentAmount: string;
+  remainingAmount: string;
+  exceeded: boolean;
+}
+
 async function request<T>(session: ClientSession, path: string, method: "GET" | "POST", body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, { method, headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   const payload: unknown = await response.json();
@@ -20,5 +28,6 @@ async function request<T>(session: ClientSession, path: string, method: "GET" | 
 }
 
 export function listClientBudgets(session: ClientSession, fetcher?: typeof fetch) { return request<ClientBudget[]>(session, "/v1/budgets", "GET", undefined, fetcher); }
+export function getClientBudgetUsage(session: ClientSession, fetcher?: typeof fetch) { return request<ClientBudgetUsage[]>(session, "/v1/budgets/usage", "GET", undefined, fetcher); }
 export function createClientBudget(session: ClientSession, input: Omit<ClientBudget, "id" | "status" | "scopeValue"> & { scopeValue?: string; countryCode?: string }, fetcher?: typeof fetch) { return request<ClientBudget>(session, "/v1/budgets", "POST", input, fetcher); }
 export function updateClientBudgetStatus(session: ClientSession, budgetId: string, status: ClientBudget["status"], fetcher?: typeof fetch) { return request<ClientBudget>(session, `/v1/budgets/${encodeURIComponent(budgetId)}/status`, "POST", { status }, fetcher); }

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { createClientBudget, listClientBudgets, updateClientBudgetStatus, type ClientBudget } from "../api/budgets";
+import { createClientBudget, getClientBudgetUsage, listClientBudgets, updateClientBudgetStatus, type ClientBudget, type ClientBudgetUsage } from "../api/budgets";
 import { getWalletContext, formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const [budgets, setBudgets] = useState<ClientBudget[] | null>(null);
+  const [usageByBudgetId, setUsageByBudgetId] = useState<Record<string, ClientBudgetUsage>>({});
   const [title, setTitle] = useState("");
   const [scope, setScope] = useState("CATEGORY");
   const [scopeValue, setScopeValue] = useState("");
@@ -19,7 +20,9 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     try {
-      setBudgets(await listClientBudgets(session));
+      const [nextBudgets, usage] = await Promise.all([listClientBudgets(session), getClientBudgetUsage(session)]);
+      setBudgets(nextBudgets);
+      setUsageByBudgetId(Object.fromEntries(usage.map((item) => [item.budgetId, item])));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Budgets indisponibles.");
     }
@@ -131,6 +134,10 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
             {new Date(budget.periodEnd).toLocaleDateString()}
           </Text>
           <Text style={styles.text}>{budget.status === "ACTIVE" ? "Actif" : budget.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+          {usageByBudgetId[budget.id] === undefined ? null : <>
+            <Text style={styles.text}>Dépensé : {formatMinorAmount(usageByBudgetId[budget.id].spentAmount, budget.currencyCode)} sur {formatMinorAmount(usageByBudgetId[budget.id].limitAmount, budget.currencyCode)}</Text>
+            <Text style={usageByBudgetId[budget.id].exceeded ? styles.exceeded : styles.text}>{usageByBudgetId[budget.id].exceeded ? "Plafond dépassé" : `Reste : ${formatMinorAmount(usageByBudgetId[budget.id].remainingAmount, budget.currencyCode)}`}</Text>
+          </>}
           {budget.status === "ACTIVE" ? <><ActionButton accessibilityHint="Met ce budget en pause" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "PAUSED")} variant="secondary">Mettre en pause</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
           {budget.status === "PAUSED" ? <><ActionButton accessibilityHint="Reprend ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ACTIVE")} variant="secondary">Reprendre</ActionButton><ActionButton accessibilityHint="Archive ce budget" disabled={updatingId === budget.id} onPress={() => void updateStatus(budget, "ARCHIVED")} variant="secondary">Archiver</ActionButton></> : null}
         </View>
@@ -160,5 +167,6 @@ const styles = StyleSheet.create({
   },
   name: { color: colors.text, fontWeight: "700" },
   text: { color: colors.textMuted },
+  exceeded: { color: colors.danger, fontWeight: "700" },
   error: { color: colors.danger },
 });
