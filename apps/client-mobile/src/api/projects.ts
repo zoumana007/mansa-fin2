@@ -25,6 +25,12 @@ export interface ClientProjectPlan {
   weeklyAmount: string;
 }
 
+export interface ClientProjectPurchasePlan {
+  availableAmount: string;
+  canBuyNow: boolean;
+  savingsPlan: ClientProjectPlan;
+}
+
 export interface ClientProjectHistoryEntry {
   action: string;
   fromStatus: ClientProject["status"] | null;
@@ -107,4 +113,8 @@ export function calculateClientProjectPlan(
   fetcher?: typeof fetch,
 ) {
   return request<ClientProjectPlan>(session, "/v1/projects/calculator", "POST", input, fetcher);
+}
+
+export function calculateClientProjectPurchasePlan(session: ClientSession, input: { walletId: string; targetAmount: string; targetDate: string }, fetcher?: typeof fetch) {
+  return request<ClientProjectPurchasePlan>(session, "/v1/projects/purchase-planner", "POST", input, fetcher);
 }

@@ -4,7 +4,7 @@ import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapability, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { calculateClientProjectPlan, createClientProject, createClientProjectChecklistItem, createClientProjectReminder, dismissClientProjectReminder, getClientProjectChecklist, getClientProjectHistory, getClientProjectReminders, listClientProjects, updateClientProjectChecklistItem, type ClientProject, type ClientProjectChecklistItem, type ClientProjectHistoryEntry, type ClientProjectPlan, type ClientProjectReminder, updateClientProjectStatus } from "../api/projects";
+import { calculateClientProjectPlan, calculateClientProjectPurchasePlan, createClientProject, createClientProjectChecklistItem, createClientProjectReminder, dismissClientProjectReminder, getClientProjectChecklist, getClientProjectHistory, getClientProjectReminders, listClientProjects, updateClientProjectChecklistItem, type ClientProject, type ClientProjectChecklistItem, type ClientProjectHistoryEntry, type ClientProjectPlan, type ClientProjectPurchasePlan, type ClientProjectReminder, updateClientProjectStatus } from "../api/projects";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
@@ -31,6 +31,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [projects, setProjects] = useState<ClientProject[] | null>(null);
   const [capability, setCapability] = useState<ClientCapabilityDecision | null>(null);
   const [checklistCapability, setChecklistCapability] = useState<ClientCapabilityDecision | null>(null);
+  const [purchasePlannerCapability, setPurchasePlannerCapability] = useState<ClientCapabilityDecision | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -43,6 +44,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [notesInput, setNotesInput] = useState("");
   const [plan, setPlan] = useState<ClientProjectPlan | null>(null);
   const [planLoading, setPlanLoading] = useState(false);
+  const [purchasePlan, setPurchasePlan] = useState<ClientProjectPurchasePlan | null>(null);
+  const [purchasePlanLoading, setPurchasePlanLoading] = useState(false);
   const [updatingProjectId, setUpdatingProjectId] = useState<string | null>(null);
   const [historyByProjectId, setHistoryByProjectId] = useState<Record<string, ClientProjectHistoryEntry[]>>({});
   const [historyLoadingId, setHistoryLoadingId] = useState<string | null>(null);
@@ -62,6 +65,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setCapability(decision);
       if (!decision.visible || !decision.allowed) return;
       setChecklistCapability(await getClientCapability(session, CLIENT_CAPABILITY_KEYS.projectChecklist));
+      setPurchasePlannerCapability(await getClientCapability(session, CLIENT_CAPABILITY_KEYS.purchasePlanner));
       setProjects(await listClientProjects(session));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Projets indisponibles.");
@@ -104,6 +108,13 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     } finally {
       setPlanLoading(false);
     }
+  };
+  const calculatePurchasePlan = async () => {
+    if (session === null || !/^\d+$/.test(targetInput) || dateInput.trim() === "") { setError("Renseignez un montant cible et une date future."); return; }
+    setPurchasePlanLoading(true); setError(null);
+    try { setPurchasePlan(await calculateClientProjectPurchasePlan(session, { walletId: session.payerWalletId, targetAmount: targetInput, targetDate: dateInput })); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Planificateur indisponible."); }
+    finally { setPurchasePlanLoading(false); }
   };
   const updateStatus = async (project: ClientProject, status: ClientProject["status"]) => {
     if (session === null) return;
@@ -205,8 +216,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
         <TextInput accessibilityLabel="Notes du projet" multiline onChangeText={setNotesInput} placeholder="Notes facultatives" placeholderTextColor={colors.textMuted} style={styles.input} value={notesInput} />
         <ActionButton accessibilityHint="Crée un projet d’épargne indicatif" disabled={creating} onPress={() => void create()}>{creating ? "Création…" : "Créer un projet"}</ActionButton>
         <ActionButton accessibilityHint="Calcule un effort d’épargne indicatif" disabled={planLoading} onPress={() => void calculate()} variant="secondary">{planLoading ? "Calcul…" : "Calculer mon effort"}</ActionButton>
+        {purchasePlannerCapability !== null && purchasePlannerCapability.visible && purchasePlannerCapability.allowed ? <ActionButton accessibilityHint="Compare les fonds disponibles avec votre objectif" disabled={purchasePlanLoading} onPress={() => void calculatePurchasePlan()} variant="secondary">{purchasePlanLoading ? "Comparaison…" : "Comparer avec mes fonds disponibles"}</ActionButton> : null}
       </View>
       {plan === null ? null : <View style={styles.plan}><Text style={styles.planTitle}>Plan indicatif</Text><Text style={styles.planText}>À épargner : {plan.weeklyAmount} par semaine ou {plan.monthlyAmount} par mois</Text><Text style={styles.planText}>Progression : {plan.progressPercent}% · durée : {plan.estimatedDurationDays} jours</Text><Text style={styles.disclaimer}>Ce calcul est une aide à la planification et ne constitue ni une offre ni une garantie de crédit.</Text></View>}
+      {purchasePlan === null ? null : <View style={styles.plan}><Text style={styles.planTitle}>Comparaison indicative</Text><Text style={styles.planText}>{purchasePlan.canBuyNow ? "Vos fonds disponibles couvrent actuellement cet objectif." : `Il resterait ${purchasePlan.savingsPlan.remaining} à épargner.`}</Text><Text style={styles.planText}>Effort estimé : {purchasePlan.savingsPlan.monthlyAmount} par mois.</Text><Text style={styles.disclaimer}>Cette comparaison ne réserve aucun fonds et ne constitue ni une offre ni une garantie de crédit.</Text></View>}
       {projects?.length === 0 ? (
         <ContentState message="Aucun projet pour le moment. Créez un objectif depuis l’espace Projets." state="empty" />
       ) : projects?.map((project) => {
