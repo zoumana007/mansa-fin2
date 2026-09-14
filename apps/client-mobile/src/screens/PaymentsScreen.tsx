@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
@@ -44,6 +44,16 @@ export function PaymentsScreen({
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
+  const capabilityKeys = useMemo(() => mode === "payment"
+    ? [CLIENT_CAPABILITY_KEYS.payments, CLIENT_CAPABILITY_KEYS.qrPayments]
+    : [
+        CLIENT_CAPABILITY_KEYS.transfers,
+        CLIENT_CAPABILITY_KEYS.paymentRequests,
+        CLIENT_CAPABILITY_KEYS.beneficiaries,
+        CLIENT_CAPABILITY_KEYS.scheduledTransfers,
+        CLIENT_CAPABILITY_KEYS.expenseSharing,
+        CLIENT_CAPABILITY_KEYS.qrPayments,
+      ], [mode]);
 
   useEffect(() => {
     setView(initialView);
@@ -53,19 +63,11 @@ export function PaymentsScreen({
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
     setCapabilitiesLoaded(false);
-    void getClientCapabilities(session, [
-      CLIENT_CAPABILITY_KEYS.payments,
-      CLIENT_CAPABILITY_KEYS.transfers,
-      CLIENT_CAPABILITY_KEYS.paymentRequests,
-      CLIENT_CAPABILITY_KEYS.beneficiaries,
-      CLIENT_CAPABILITY_KEYS.scheduledTransfers,
-      CLIENT_CAPABILITY_KEYS.expenseSharing,
-      CLIENT_CAPABILITY_KEYS.qrPayments,
-    ])
+    void getClientCapabilities(session, capabilityKeys)
       .then((entries) => { if (!cancelled) { setDecisions(entries); setCapabilitiesLoaded(true); } })
       .catch(() => { if (!cancelled) { setDecisions({}); setCapabilitiesLoaded(true); } });
     return () => { cancelled = true; };
-  }, [runtime.connectionState, runtime.session]);
+  }, [capabilityKeys, runtime.connectionState, runtime.session]);
   const capabilityKey = view === "Payer"
     ? CLIENT_CAPABILITY_KEYS.qrPayments
     : view === "Paiements"
