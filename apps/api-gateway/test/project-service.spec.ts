@@ -1,0 +1,56 @@
+/* eslint-disable @typescript-eslint/no-floating-promises -- node:test registers tests synchronously. */
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { ConflictException } from "@nestjs/common";
+
+import { ProjectService } from "../src/project/project.service.js";
+
+const enabled = { allowed: true, newOperationsEnabled: true, servicingEnabled: true };
+
+test("project transitions require servicing capability in the project's country", async () => {
+  let context: unknown;
+  const service = new ProjectService(
+    {
+      clientProject: {
+        findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML", status: "ACTIVE" }),
+        update: () => Promise.resolve({}),
+      },
+    } as never,
+    { evaluate: (value: unknown) => { context = value; return Promise.resolve({ ...enabled, servicingEnabled: false }); } } as never,
+  );
+
+  await assert.rejects(
+    service.transition("user-a", "project-a", "PAUSED"),
+    (error: unknown) => error instanceof ConflictException,
+  );
+  assert.deepEqual(context, { capabilityKey: "projects", countryCode: "ML", environment: "DEVELOPMENT", surface: "CLIENT" });
+});
+
+test("project creation never bypasses a disabled new-operation capability", async () => {
+  const service = new ProjectService(
+    { clientProject: { create: () => Promise.resolve({}) } } as never,
+    { evaluate: () => Promise.resolve({ ...enabled, newOperationsEnabled: false }) } as never,
+  );
+
+  await assert.rejects(
+    service.create("user-a", { title: "Moto", category: "moto", targetAmount: "120000", currencyCode: "XOF", countryCode: "ML" }),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});
+
+test("project calculator uses its own capability and cannot imply credit availability", async () => {
+  let key: string | undefined;
+  const service = new ProjectService(
+    {} as never,
+    { evaluate: ({ capabilityKey }: { capabilityKey: string }) => { key = capabilityKey; return Promise.resolve(enabled); } } as never,
+  );
+  const plan = await service.calculate("user-a", {
+    targetAmount: "100000",
+    currentAmount: "0",
+    targetDate: "2026-10-14T12:00:00.000Z",
+    countryCode: "ML",
+  });
+  assert.equal(key, "projectCalculator");
+  assert.equal(plan.remaining, "100000");
+  assert.equal("creditOffer" in plan, false);
+});

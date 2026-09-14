@@ -1,0 +1,60 @@
+import type { ClientSession } from "./client-session";
+
+export interface ClientProject {
+  id: string;
+  title: string;
+  category: string;
+  targetAmount: string;
+  currentAmount: string;
+  currencyCode: string;
+  status: "DRAFT" | "ACTIVE" | "PAUSED" | "COMPLETED" | "CANCELLED" | "ARCHIVED";
+  targetDate: string | null;
+}
+
+export interface ClientProjectPlan {
+  currentAmount: string;
+  estimatedDurationDays: number;
+  monthlyAmount: string;
+  progressPercent: number;
+  remaining: string;
+  scenarios: { acceleratedMonthlyAmount: string; standardMonthlyAmount: string };
+  targetAmount: string;
+  targetDate: string;
+  weeklyAmount: string;
+}
+
+async function request<T>(session: ClientSession, path: string, method: "GET" | "POST", body?: unknown, fetcher: typeof fetch = fetch): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, { method, headers: { authorization: `Bearer ${session.accessToken}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+  const payload: unknown = await response.json();
+  if (!response.ok) throw new Error(typeof payload === "object" && payload !== null && "message" in payload ? String(payload.message) : "Les projets Mansa sont indisponibles.");
+  return payload as T;
+}
+
+export function listClientProjects(session: ClientSession, fetcher?: typeof fetch) {
+  return request<ClientProject[]>(session, "/v1/projects", "GET", undefined, fetcher);
+}
+
+export function createClientProject(
+  session: ClientSession,
+  input: { title: string; category: string; targetAmount: string; currencyCode: string; countryCode: string; targetDate?: string },
+  fetcher?: typeof fetch,
+) {
+  return request<ClientProject>(session, "/v1/projects", "POST", input, fetcher);
+}
+
+export function updateClientProjectStatus(
+  session: ClientSession,
+  projectId: string,
+  status: ClientProject["status"],
+  fetcher?: typeof fetch,
+) {
+  return request<ClientProject>(session, `/v1/projects/${encodeURIComponent(projectId)}/status`, "POST", { status }, fetcher);
+}
+
+export function calculateClientProjectPlan(
+  session: ClientSession,
+  input: { targetAmount: string; currentAmount: string; targetDate: string; countryCode?: string },
+  fetcher?: typeof fetch,
+) {
+  return request<ClientProjectPlan>(session, "/v1/projects/calculator", "POST", input, fetcher);
+}
