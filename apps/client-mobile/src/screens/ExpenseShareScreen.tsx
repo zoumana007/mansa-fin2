@@ -14,6 +14,8 @@ import { ContentState } from "../components/ContentState";
 import { colors, spacing, typography } from "../theme/tokens";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
+import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
+import type { MansaPhoneContact } from "../api/profile";
 
 export function ExpenseShareScreen({
   session,
@@ -29,6 +31,8 @@ export function ExpenseShareScreen({
   const [participants, setParticipants] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [currency, setCurrency] = useState("XOF");
+  const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
     try {
@@ -121,6 +125,51 @@ export function ExpenseShareScreen({
         style={styles.input}
         value={participants}
       />
+      <ActionButton
+        accessibilityHint="Demande l’autorisation puis affiche les contacts déjà sur Mansa"
+        disabled={loadingContacts}
+        onPress={() => {
+          void (async () => {
+            setLoadingContacts(true);
+            setError(null);
+            try {
+              const contacts = await findMansaPhoneContacts(session);
+              setMansaContacts(contacts);
+              if (contacts.length === 0) setError("Aucun contact Mansa n’a été trouvé.");
+            } catch (caught) {
+              setError(caught instanceof Error ? caught.message : "Recherche des contacts impossible.");
+            } finally {
+              setLoadingContacts(false);
+            }
+          })();
+        }}
+        variant="secondary"
+      >
+        {loadingContacts ? "Recherche des contacts…" : "Ajouter des contacts Mansa"}
+      </ActionButton>
+      {mansaContacts.map((contact) => (
+        <GlassPanel key={contact.mansaIdentifier}>
+          <View style={styles.contactRow}>
+            <View style={styles.contactCopy}>
+              <Text style={styles.sourceTitle}>{contact.firstName} {contact.lastNameMasked}</Text>
+              <Text style={styles.body}>Sur Mansa · {contact.mansaIdentifier}</Text>
+            </View>
+            <ActionButton
+              accessibilityHint={`Ajoute ${contact.firstName} au partage`}
+              onPress={() => {
+                setParticipants((current) =>
+                  current.includes(`${contact.mansaIdentifier}:`)
+                    ? current
+                    : `${current}${current.length === 0 ? "" : ", "}${contact.mansaIdentifier}:`,
+                );
+              }}
+              variant="secondary"
+            >
+              Ajouter
+            </ActionButton>
+          </View>
+        </GlassPanel>
+      ))}
       {error ? <ContentState state="error" message={error} /> : null}
       <ActionButton accessibilityHint="Crée le partage de dépense" onPress={() => void submit()}>
         Créer le partage
@@ -186,6 +235,8 @@ const styles = StyleSheet.create({
   sourceLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   sourceTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   sourceAmount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  contactRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  contactCopy: { flex: 1, gap: spacing.xs },
   input: {
     borderColor: colors.border,
     borderWidth: 1,

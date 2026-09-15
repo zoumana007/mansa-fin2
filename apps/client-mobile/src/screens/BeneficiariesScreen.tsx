@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import * as Contacts from "expo-contacts";
 import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
-import { resolveMansaPhoneContacts } from "../api/profile";
 import type { MansaPhoneContact } from "../api/profile";
 import {
   createClientBeneficiary,
@@ -12,6 +10,7 @@ import {
   updateClientBeneficiary,
 } from "../api/transfers";
 import type { ClientBeneficiary } from "../api/transfers";
+import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -55,33 +54,9 @@ export function BeneficiariesScreen({
             setLoadingContacts(true);
             setError(null);
             try {
-              const permission = await Contacts.requestPermissionsAsync();
-              if (!permission.granted) {
-                setError("L’accès aux contacts est nécessaire pour cette recherche.");
-                return;
-              }
-              const deviceContacts = await Contacts.Contact.getAll({ limit: 500 });
-              const phoneGroups = await Promise.all(
-                deviceContacts.map((contact) => contact.getPhones()),
-              );
-              const phoneNumbers = [
-                ...new Set(
-                  phoneGroups.flatMap((phoneNumbersForContact) =>
-                    phoneNumbersForContact.flatMap((phoneNumber) =>
-                      phoneNumber.number === undefined ? [] : [phoneNumber.number],
-                    ),
-                  ),
-                ),
-              ].slice(0, 500);
-              if (phoneNumbers.length === 0) {
-                setMansaContacts([]);
-                setError("Aucun numéro de téléphone n’a été trouvé dans vos contacts.");
-                return;
-              }
-              const wallet = await getWalletContext(session);
-              setMansaContacts(
-                await resolveMansaPhoneContacts(session, phoneNumbers, wallet.countryCode),
-              );
+              const contacts = await findMansaPhoneContacts(session);
+              setMansaContacts(contacts);
+              if (contacts.length === 0) setError("Aucun contact Mansa n’a été trouvé.");
             } catch (caught) {
               setError(caught instanceof Error ? caught.message : "Recherche des contacts impossible.");
             } finally {
