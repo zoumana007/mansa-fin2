@@ -136,6 +136,11 @@ export function ExpenseShareScreen({
       setError(caught instanceof Error ? caught.message : "Répartition impossible.");
     }
   };
+  const allocatedMinor = participants.split(",").reduce((sum, value) => {
+    const amount = value.split(":")[1]?.trim() ?? "";
+    return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum;
+  }, 0n);
+  const remainingMinor = /^\d+$/.test(total) ? BigInt(total) - allocatedMinor : null;
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Partager une dépense</Text>
@@ -176,6 +181,17 @@ export function ExpenseShareScreen({
         <ActionButton accessibilityHint="Partage le total équitablement" onPress={() => { setSplitMode("EQUAL"); splitEqually(); }} variant="secondary">Égal</ActionButton>
         <ActionButton accessibilityHint="Utilisez des pourcentages par participant" onPress={() => { setSplitMode("PERCENTAGE"); setParticipants(""); }} variant="secondary">Pourcentage</ActionButton>
       </View>
+      {remainingMinor === null || remainingMinor < 0n ? null : (
+        <GlassPanel>
+          <Text style={styles.sourceLabel}>Votre part restante</Text>
+          <Text style={styles.sourceAmount}>
+            {formatMinorAmount(remainingMinor.toString(), currency)}
+          </Text>
+          <Text style={styles.body}>
+            Elle reste à votre charge ; aucune demande n’est créée pour ce montant.
+          </Text>
+        </GlassPanel>
+      )}
       <ActionButton
         accessibilityHint="Demande l’autorisation puis affiche les contacts déjà sur Mansa"
         disabled={loadingContacts}
