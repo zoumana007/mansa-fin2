@@ -77,6 +77,10 @@ export function WalletHistoryScreen({
   const [analyticalSplit, setAnalyticalSplit] = useState<AnalyticalSplitRevision | null>(null);
   const [splitDraft, setSplitDraft] = useState("");
   const [splitSaving, setSplitSaving] = useState(false);
+  useEffect(() => {
+    setAnalyticalSplit(null);
+    setSplitDraft("");
+  }, [selectedEntry?.transaction.id]);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
