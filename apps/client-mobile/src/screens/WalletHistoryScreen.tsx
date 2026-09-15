@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   formatMinorAmount,
@@ -46,6 +46,7 @@ export function WalletHistoryScreen({
   const [historicalEntryId, setHistoricalEntryId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(!activityMode);
   const [filtersOpen, setFiltersOpen] = useState(!activityMode);
+  const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -223,31 +224,52 @@ export function WalletHistoryScreen({
           <View key={month.label} style={styles.monthSection}>
             <Text style={styles.monthTitle}>{month.label}</Text>
             {month.entries.map((entry) => (
-          <View
-            key={entry.id}
-            onLayout={(event) => {
-              entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
-            }}
-            style={styles.card}
-          >
-            <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
-            <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-              {entry.direction === "CREDIT" ? "+" : "−"}
-              {formatMinorAmount(entry.amount, entry.currencyCode)}
-            </Text>
-            <Text style={styles.body}>
-              {activityDayLabel(entry.transaction.effectiveAt)} · {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
-            </Text>
-            <Text selectable style={styles.body}>
-              Référence :{" "}
-              {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
-            </Text>
-            {entry.direction !== "DEBIT" ? null : <>
-              <Text style={styles.body}>Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}</Text>
-              <FilterRow options={expenseCategoryOptions} selected={categories[entry.transaction.id]?.category ?? ""} onSelect={(category) => { void setCategory(entry.transaction.id, category); }} />
-              {updatingCategoryId === entry.transaction.id ? <Text style={styles.body}>Enregistrement…</Text> : null}
-            </>}
-          </View>
+              <Pressable
+                accessibilityHint="Ouvre le détail de cette opération"
+                accessibilityRole="button"
+                key={entry.id}
+                onLayout={(event) => {
+                  entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
+                }}
+                onPress={() => {
+                  setSelectedEntry(entry);
+                }}
+                style={styles.card}
+              >
+                <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
+                <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                  {entry.direction === "CREDIT" ? "+" : "−"}
+                  {formatMinorAmount(entry.amount, entry.currencyCode)}
+                </Text>
+                <Text style={styles.body}>
+                  {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
+                  {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}
+                </Text>
+                <Text selectable style={styles.body}>
+                  Référence :{" "}
+                  {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
+                </Text>
+                {entry.direction !== "DEBIT" ? null : (
+                  <>
+                    <Text style={styles.body}>
+                      Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
+                    </Text>
+                    <FilterRow
+                      onSelect={(category) => {
+                        void setCategory(entry.transaction.id, category);
+                      }}
+                      options={expenseCategoryOptions}
+                      selected={categories[entry.transaction.id]?.category ?? ""}
+                    />
+                    {updatingCategoryId === entry.transaction.id ? (
+                      <Text style={styles.body}>Enregistrement…</Text>
+                    ) : null}
+                  </>
+                )}
+              </Pressable>
             ))}
           </View>
         ))
@@ -269,6 +291,53 @@ export function WalletHistoryScreen({
           Retour à l’accueil
         </ActionButton>
       )}
+      <Modal
+        animationType="slide"
+        onRequestClose={() => {
+          setSelectedEntry(null);
+        }}
+        transparent
+        visible={selectedEntry !== null}
+      >
+        <View style={styles.modalBackdrop}>
+          <View accessibilityViewIsModal style={styles.detailSheet}>
+            <Pressable
+              accessibilityLabel="Fermer le détail"
+              accessibilityRole="button"
+              onPress={() => {
+                setSelectedEntry(null);
+              }}
+              style={styles.close}
+            >
+              <Text style={styles.closeText}>×</Text>
+            </Pressable>
+            {selectedEntry === null ? null : (
+              <>
+                <Text accessibilityRole="header" style={styles.heading}>
+                  {selectedEntry.transaction.description || selectedEntry.label}
+                </Text>
+                <Text style={selectedEntry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                  {selectedEntry.direction === "CREDIT" ? "+" : "−"}
+                  {formatMinorAmount(selectedEntry.amount, selectedEntry.currencyCode)}
+                </Text>
+                <Text style={styles.body}>
+                  Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
+                </Text>
+                <Text selectable style={styles.body}>
+                  Référence :{" "}
+                  {selectedEntry.reference ?? selectedEntry.transaction.businessReference ?? "Non disponible"}
+                </Text>
+                <Text style={styles.body}>
+                  Solde après opération :{" "}
+                  {selectedEntry.accountingBalanceAfter === undefined
+                    ? "Non disponible"
+                    : formatMinorAmount(selectedEntry.accountingBalanceAfter, selectedEntry.currencyCode)}
+                </Text>
+              </>
+            )}
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
@@ -367,4 +436,26 @@ const styles = StyleSheet.create({
   balanceHint: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   monthSection: { gap: spacing.sm },
   monthTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800", textTransform: "capitalize" },
+  modalBackdrop: { backgroundColor: "rgba(3, 8, 20, 0.62)", flex: 1, justifyContent: "flex-end" },
+  detailSheet: {
+    backgroundColor: colors.surfaceRaised,
+    borderColor: colors.border,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.md,
+    padding: spacing.lg,
+  },
+  close: {
+    alignItems: "center",
+    alignSelf: "flex-end",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: 44,
+    justifyContent: "center",
+    width: 44,
+  },
+  closeText: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
 });
