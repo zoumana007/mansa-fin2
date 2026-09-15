@@ -1,7 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import { formatMinorAmount, getWalletSnapshot, type WalletHistoryEntry } from "../api/wallet";
+import {
+  formatMinorAmount,
+  getWalletSnapshot,
+  type WalletBalance,
+  type WalletHistoryEntry,
+} from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { expenseCategoryOptions } from "../constants/expense-categories";
@@ -22,8 +27,10 @@ export function WalletHistoryScreen({
   onBack,
   session,
   showBack = true,
-}: ClientRuntime & { onBack: () => void; showBack?: boolean }) {
+  activityMode = false,
+}: ClientRuntime & { onBack: () => void; showBack?: boolean; activityMode?: boolean }) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
+  const [balance, setBalance] = useState<WalletBalance | null>(null);
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState<WalletHistoryDirectionFilter>("ALL");
   const [operationType, setOperationType] = useState("ALL");
@@ -33,13 +40,21 @@ export function WalletHistoryScreen({
   const [error, setError] = useState<string | null>(null);
   const [categories, setCategories] = useState<Record<string, ClientTransactionCategory>>({});
   const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null);
+  const entryOffsets = useRef<Record<string, number>>({});
+  const visibleEntryId = useRef<string | null>(null);
+  const [historicalEntryId, setHistoricalEntryId] = useState<string | null>(null);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
       const [snapshot, categoryList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session)]);
-      setEntries(snapshot.history); setCategories(Object.fromEntries(categoryList.map((category) => [category.transactionId, category])));
+      entryOffsets.current = {};
+      visibleEntryId.current = null;
+      setHistoricalEntryId(null);
+      setBalance(snapshot.balance);
+      setEntries(snapshot.history);
+      setCategories(Object.fromEntries(categoryList.map((category) => [category.transactionId, category])));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
     } finally {
@@ -58,6 +73,28 @@ export function WalletHistoryScreen({
     () => filterWalletHistory(entries ?? [], { direction, operationType, periodDays, query, sort }),
     [direction, entries, operationType, periodDays, query, sort],
   );
+  const historicalEntry = useMemo(
+    () => filtered.find((entry) => entry.id === historicalEntryId) ?? null,
+    [filtered, historicalEntryId],
+  );
+  const historicalBalance = historicalEntry?.accountingBalanceAfter ?? null;
+  const historicalCurrency = historicalEntry?.currencyCode ?? balance?.currencyCode;
+  const updateVisibleHistoricalBalance = useCallback(
+    (offsetY: number) => {
+      if (!activityMode || filtered.length === 0) return;
+      const viewportTop = offsetY + 12;
+      let candidate: string | null = null;
+      for (const entry of filtered) {
+        const entryOffset = entryOffsets.current[entry.id];
+        if (entryOffset !== undefined && entryOffset <= viewportTop) candidate = entry.id;
+      }
+      if (candidate !== visibleEntryId.current) {
+        visibleEntryId.current = candidate;
+        setHistoricalEntryId(candidate);
+      }
+    },
+    [activityMode, filtered],
+  );
   if (session === null)
     return <ContentState message="Connectez-vous pour consulter votre historique." state="empty" />;
   if (connectionState !== "online")
@@ -68,10 +105,36 @@ export function WalletHistoryScreen({
       />
     );
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView
+      contentContainerStyle={styles.container}
+      onScroll={(event) => {
+        updateVisibleHistoricalBalance(event.nativeEvent.contentOffset.y);
+      }}
+      scrollEventThrottle={16}
+    >
+      {!showBack ? null : (
+        <ActionButton accessibilityHint="Retourne à l’accueil" onPress={onBack} variant="secondary">
+          Retour
+        </ActionButton>
+      )}
       <Text accessibilityRole="header" style={styles.title}>
-        Historique du wallet
+        {activityMode ? "Activité" : "Historique du wallet"}
       </Text>
+      {!activityMode || balance === null ? null : (
+        <View accessibilityLabel="Solde comptable historique" style={styles.balanceCard}>
+          <Text style={styles.balanceLabel}>
+            {historicalBalance === null ? "Solde comptable actuel" : "Solde après l’opération visible"}
+          </Text>
+          <Text style={styles.balanceValue}>
+            {formatMinorAmount(historicalBalance ?? balance.accountingBalance, historicalCurrency ?? balance.currencyCode)}
+          </Text>
+          <Text style={styles.balanceHint}>
+            {historicalBalance === null
+              ? "Faites défiler l’activité pour consulter les soldes historiques."
+              : "Montant issu du Ledger, sans calcul effectué par l’application."}
+          </Text>
+        </View>
+      )}
       <TextInput
         accessibilityLabel="Rechercher une transaction"
         onChangeText={setQuery}
@@ -143,7 +206,13 @@ export function WalletHistoryScreen({
         <ContentState message="Aucune transaction ne correspond à cette recherche." state="empty" />
       ) : (
         filtered.map((entry) => (
-          <View key={entry.id} style={styles.card}>
+          <View
+            key={entry.id}
+            onLayout={(event) => {
+              entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
+            }}
+            style={styles.card}
+          >
             <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
             <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
               {entry.direction === "CREDIT" ? "+" : "−"}
@@ -245,4 +314,15 @@ const styles = StyleSheet.create({
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   credit: { color: colors.focus, fontSize: typography.heading, fontWeight: "800" },
   debit: { color: colors.danger, fontSize: typography.heading, fontWeight: "800" },
+  balanceCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.xs,
+    padding: spacing.lg,
+  },
+  balanceLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  balanceValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  balanceHint: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
 });
