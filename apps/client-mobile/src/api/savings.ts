@@ -23,6 +23,15 @@ export interface ClientSavingsVaultParticipant {
   createdAt: string;
 }
 
+export interface ClientSavingsRule {
+  id: string;
+  amount: string;
+  frequency: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+  intervalDays: number | null;
+  nextExecutionAt: string;
+  status: "ACTIVE" | "PAUSED" | "COMPLETED";
+}
+
 type Fetcher = typeof fetch;
 
 async function request<T>(
@@ -139,4 +148,17 @@ export function requestClientSavingsVaultWithdrawal(
   fetcher?: Fetcher,
 ) {
   return request(session, `/v1/savings/${encodeURIComponent(vaultId)}/withdrawal-requests`, "POST", input, fetcher);
+}
+
+export function listClientSavingsRules(session: ClientSession, vaultId: string, fetcher?: Fetcher) {
+  return request<ClientSavingsRule[]>(session, `/v1/savings/${encodeURIComponent(vaultId)}/rules`, "GET", undefined, fetcher);
+}
+
+export function createClientSavingsRule(
+  session: ClientSession,
+  vaultId: string,
+  input: { sourceWalletId: string; amount: string; frequency: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS"; firstExecutionAt: string; intervalDays?: string; idempotencyKey: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientSavingsRule>(session, `/v1/savings/${encodeURIComponent(vaultId)}/rules`, "POST", input, fetcher);
 }

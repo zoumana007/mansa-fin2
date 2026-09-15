@@ -5,6 +5,7 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   createClientSavingsVault,
   addClientSavingsVaultParticipant,
+  createClientSavingsRule,
   fundClientSavingsVault,
   listClientSavingsVaults,
   requestClientSavingsVaultWithdrawal,
@@ -26,6 +27,8 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
   const [initialContribution, setInitialContribution] = useState("");
   const [movementAmounts, setMovementAmounts] = useState<Record<string, string>>({});
   const [participantIds, setParticipantIds] = useState<Record<string, string>>({});
+  const [ruleAmounts, setRuleAmounts] = useState<Record<string, string>>({});
+  const [ruleDates, setRuleDates] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -99,6 +102,33 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Mouvement impossible.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const createWeeklyRule = async (vault: ClientSavingsVault) => {
+    if (session === null) return;
+    const amount = ruleAmounts[vault.id] ?? "";
+    const firstExecutionAt = ruleDates[vault.id] ?? "";
+    if (!/^[1-9]\d*$/.test(amount) || Number.isNaN(new Date(firstExecutionAt).getTime())) {
+      setError("Indiquez un montant positif et une première date valide.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const wallet = await getWalletContext(session);
+      await createClientSavingsRule(session, vault.id, {
+        sourceWalletId: wallet.id,
+        amount,
+        frequency: "WEEKLY",
+        firstExecutionAt: new Date(firstExecutionAt).toISOString(),
+        idempotencyKey: `mobile-vault-rule-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+      });
+      setRuleAmounts((current) => ({ ...current, [vault.id]: "" }));
+      setRuleDates((current) => ({ ...current, [vault.id]: "" }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Règle automatique impossible.");
     } finally {
       setSubmitting(false);
     }
@@ -206,6 +236,32 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
               >
                 {vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Demander un retrait" : "Retirer"}
               </ActionButton>
+              <Text style={styles.sectionLabel}>Alimentation automatique hebdomadaire</Text>
+              <TextInput
+                accessibilityLabel={`Montant automatique pour ${vault.title}`}
+                keyboardType="numeric"
+                onChangeText={(value) => { setRuleAmounts((current) => ({ ...current, [vault.id]: value })); }}
+                placeholder="Montant en unité mineure"
+                placeholderTextColor={colors.textMuted}
+                style={styles.input}
+                value={ruleAmounts[vault.id] ?? ""}
+              />
+              <TextInput
+                accessibilityLabel={`Première date automatique pour ${vault.title}`}
+                onChangeText={(value) => { setRuleDates((current) => ({ ...current, [vault.id]: value })); }}
+                placeholder="Première date, ex. 2027-06-01"
+                placeholderTextColor={colors.textMuted}
+                style={styles.input}
+                value={ruleDates[vault.id] ?? ""}
+              />
+              <ActionButton
+                accessibilityHint="Crée une règle hebdomadaire à partir de la première date choisie"
+                disabled={submitting}
+                onPress={() => void createWeeklyRule(vault)}
+                variant="secondary"
+              >
+                Programmer chaque semaine
+              </ActionButton>
               {(
                 <>
                   <TextInput
@@ -291,4 +347,5 @@ const styles = StyleSheet.create({
   statusPill: { backgroundColor: colors.success, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   statusPillMuted: { backgroundColor: colors.surfaceRaised },
   statusText: { color: colors.primaryText, fontSize: typography.caption, fontWeight: "700" },
+  sectionLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "700", marginTop: spacing.sm },
 });

@@ -50,7 +50,7 @@ export function ActivityScreen({
         <Text style={styles.meta}>
           {snapshot.history.length === 0
             ? "Aucune opération comptabilisée"
-            : `${snapshot.history.length} opération${snapshot.history.length > 1 ? "s" : ""} récente${snapshot.history.length > 1 ? "s" : ""}`}
+            : `${String(snapshot.history.length)} opération${snapshot.history.length > 1 ? "s" : ""} récente${snapshot.history.length > 1 ? "s" : ""}`}
         </Text>
       </GlassPanel>
       {snapshot.history.length === 0 ? (
