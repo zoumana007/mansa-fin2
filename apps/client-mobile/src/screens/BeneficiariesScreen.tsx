@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import * as Contacts from "expo-contacts";
+import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { resolveMansaPhoneContacts } from "../api/profile";
 import type { MansaPhoneContact } from "../api/profile";
@@ -14,6 +15,7 @@ import type { ClientBeneficiary } from "../api/transfers";
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { colors, radius, spacing, typography } from "../theme/tokens";
 export function BeneficiariesScreen({
   session,
   connectionState,
@@ -37,12 +39,14 @@ export function BeneficiariesScreen({
   if (session === null || connectionState !== "online")
     return <ContentState state="empty" message="Les bénéficiaires nécessitent une connexion." />;
   return (
-    <ScrollView>
-      <Text>Bénéficiaires</Text>
-      <Text>
+    <ScrollView contentContainerStyle={styles.container}>
+      <GlassPanel>
+        <Text accessibilityRole="header" style={styles.title}>Bénéficiaires</Text>
+        <Text style={styles.body}>
         Recherchez vos contacts déjà sur Mansa. Le répertoire n’est ni enregistré ni partagé avec
         un tiers.
-      </Text>
+        </Text>
+      </GlassPanel>
       <ActionButton
         accessibilityHint="Demande l’autorisation puis recherche les contacts déjà sur Mansa"
         disabled={loadingContacts}
@@ -89,11 +93,11 @@ export function BeneficiariesScreen({
         {loadingContacts ? "Recherche en cours…" : "Trouver mes contacts Mansa"}
       </ActionButton>
       {mansaContacts.map((contact) => (
-        <View key={contact.mansaIdentifier}>
-          <Text>
+        <View key={contact.mansaIdentifier} style={styles.card}>
+          <Text style={styles.heading}>
             {contact.firstName} {contact.lastNameMasked} · sur Mansa
           </Text>
-          <Text>{contact.phoneNumber}</Text>
+          <Text selectable style={styles.body}>{contact.phoneNumber}</Text>
           <ActionButton
             accessibilityHint={`Prépare un transfert vers ${contact.firstName}`}
             onPress={() => {
@@ -104,7 +108,8 @@ export function BeneficiariesScreen({
           </ActionButton>
         </View>
       ))}
-      <TextInput value={handle} onChangeText={setHandle} placeholder="Identifiant Mansa" />
+      <Text style={styles.sectionTitle}>Ajouter un bénéficiaire</Text>
+      <TextInput accessibilityLabel="Identifiant Mansa du bénéficiaire" value={handle} onChangeText={setHandle} placeholder="Identifiant Mansa" placeholderTextColor={colors.textMuted} style={styles.input} />
       <ActionButton
         accessibilityHint="Enregistre un bénéficiaire Mansa vérifié"
         onPress={() => {
@@ -119,26 +124,28 @@ export function BeneficiariesScreen({
       </ActionButton>
       {error === null ? null : <ContentState state="error" message={error} />}{" "}
       {items.map((item) => (
-        <View key={item.id}>
-          <Text>
+        <View key={item.id} style={styles.card}>
+          <Text style={styles.heading}>
             {item.nickname ??
               item.recipient.profile?.firstName ??
               item.recipient.profile?.mansaIdentifier}
           </Text>
-          <Text>{item.status}</Text>
-          <Text>
+          <Text style={styles.status}>{item.status}</Text>
+          <Text style={styles.body}>
             Dernier transfert :{" "}
             {item.lastTransferAt === null
               ? "aucun"
               : new Date(item.lastTransferAt).toLocaleDateString("fr-FR")}
           </Text>
-          <Text>Moyen disponible : {item.availableTransferMethods.join(", ")}</Text>
+          <Text style={styles.body}>Moyen disponible : {item.availableTransferMethods.join(", ")}</Text>
           <TextInput
             accessibilityLabel="Surnom du bénéficiaire"
             onChangeText={(value) => {
               setNicknameById((current) => ({ ...current, [item.id]: value }));
             }}
             placeholder="Surnom facultatif"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
             value={nicknameById[item.id] ?? item.nickname ?? ""}
           />
           <ActionButton
@@ -202,6 +209,8 @@ export function BeneficiariesScreen({
               setReportReasonById((current) => ({ ...current, [item.id]: value }));
             }}
             placeholder="Motif du signalement suspect"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
             value={reportReasonById[item.id] ?? ""}
           />
           <ActionButton
@@ -235,3 +244,14 @@ export function BeneficiariesScreen({
     </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  heading: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
+  status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
+  card: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.lg },
+  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, color: colors.text, minHeight: 48, paddingHorizontal: spacing.md },
+});
