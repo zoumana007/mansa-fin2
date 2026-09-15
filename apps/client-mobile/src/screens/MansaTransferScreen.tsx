@@ -18,6 +18,7 @@ import {
 } from "../api/transfers";
 import type { ClientTransfer, MansaTransferQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -390,12 +391,14 @@ export function MansaTransferScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>
-        Envoyer à un compte Mansa
-      </Text>
-      <Text style={styles.body}>
-        Le bénéficiaire, le solde et les frais seront vérifiés avant toute confirmation.
-      </Text>
+      <GlassPanel>
+        <Text accessibilityRole="header" style={styles.title}>
+          Envoyer à un compte Mansa
+        </Text>
+        <Text style={styles.body}>
+          Le bénéficiaire, le solde et les frais seront vérifiés avant toute confirmation.
+        </Text>
+      </GlassPanel>
       <Text style={styles.label}>Identifiant Mansa ou nom d’utilisateur</Text>
       <TextInput
         accessibilityLabel="Identifiant du destinataire"
