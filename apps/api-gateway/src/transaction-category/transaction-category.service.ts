@@ -11,13 +11,16 @@ export class TransactionCategoryService {
   async set(userId: string, transactionId: string, category: string) { await this.guard(userId); const normalized = category.normalize("NFC").trim(); if (normalized.length === 0 || normalized.length > 80) throw new ConflictException("Transaction category is invalid"); const entry = await this.prisma.ledgerEntry.findFirst({ where: { transactionId, direction: "DEBIT", status: "POSTED", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED" } }, select: { transactionId: true } }); if (entry === null) throw new ConflictException("Transaction category cannot be changed"); const updated = await this.prisma.clientTransactionCategory.upsert({ where: { ownerUserId_transactionId: { ownerUserId: userId, transactionId } }, create: { ownerUserId: userId, transactionId, category: normalized, source: "USER" }, update: { category: normalized, source: "USER" } }); await this.budgets?.notifyCategoryUsage(userId, updated.category); return updated; }
   async summary(userId: string) {
     await this.guard(userId);
-    const [categories, entries] = await Promise.all([
+    const [categories, entries, splits] = await Promise.all([
       this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true } }),
       this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED" } }, select: { transactionId: true, amount: true, currencyCode: true } }),
+      this.prisma.clientTransactionCategorySplit.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true, amount: true, currencyCode: true } }),
     ]);
     const categoryByTransaction = new Map(categories.map((item) => [item.transactionId, item.category]));
+    const splitsByTransaction = new Map<string, typeof splits>();
+    for (const split of splits) splitsByTransaction.set(split.transactionId, [...(splitsByTransaction.get(split.transactionId) ?? []), split]);
     const totals = new Map<string, { category: string; currencyCode: string; amount: bigint }>();
-    for (const entry of entries) { const category = categoryByTransaction.get(entry.transactionId) ?? "Non catégorisé"; const key = `${category}\u0000${entry.currencyCode}`; const current = totals.get(key); totals.set(key, { category, currencyCode: entry.currencyCode, amount: (current?.amount ?? 0n) + entry.amount }); }
+    for (const entry of entries) { const allocations = splitsByTransaction.get(entry.transactionId); if (allocations !== undefined && allocations.reduce((sum, line) => sum + line.amount, 0n) === entry.amount && allocations.every((line) => line.currencyCode === entry.currencyCode)) { for (const line of allocations) { const key = `${line.category}\u0000${line.currencyCode}`; const current = totals.get(key); totals.set(key, { category: line.category, currencyCode: line.currencyCode, amount: (current?.amount ?? 0n) + line.amount }); } continue; } const category = categoryByTransaction.get(entry.transactionId) ?? "Non catégorisé"; const key = `${category}\u0000${entry.currencyCode}`; const current = totals.get(key); totals.set(key, { category, currencyCode: entry.currencyCode, amount: (current?.amount ?? 0n) + entry.amount }); }
     return Array.from(totals.values(), (item) => ({ ...item, amount: item.amount.toString() })).toSorted((left, right) => left.category.localeCompare(right.category));
   }
   async periodComparison(userId: string, now = new Date()) {

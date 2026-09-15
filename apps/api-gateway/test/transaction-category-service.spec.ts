@@ -13,7 +13,7 @@ test("transaction categories remain private and only apply to an owned transacti
 test("spending summary only aggregates posted debits from the owner's wallet", async () => {
   let entryQuery: unknown;
   const service = new TransactionCategoryService(
-    { clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }]) }, ledgerEntry: { findMany: (value: unknown) => { entryQuery = value; return Promise.resolve([{ transactionId: "transaction-a", amount: 1200n, currencyCode: "XOF" }]); } } } as never,
+    { clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }]) }, clientTransactionCategorySplit: { findMany: () => Promise.resolve([]) }, ledgerEntry: { findMany: (value: unknown) => { entryQuery = value; return Promise.resolve([{ transactionId: "transaction-a", amount: 1200n, currencyCode: "XOF" }]); } } } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
   assert.deepEqual(await service.summary("user-a"), [{ category: "transport", currencyCode: "XOF", amount: "1200" }]);
