@@ -63,10 +63,16 @@ export function WalletHistoryScreen({
   const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
+  const [detailActionsOpen, setDetailActionsOpen] = useState(false);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
   );
+  const hasDetailActions =
+    selectedEntry?.operation?.receiptReference !== null &&
+    selectedEntry?.operation?.receiptReference !== undefined
+      ? true
+      : selectedSupportDraft !== null;
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -290,6 +296,7 @@ export function WalletHistoryScreen({
                     entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
                   }}
                   onPress={() => {
+                    setDetailActionsOpen(false);
                     setSelectedReceipt(null);
                     setSelectedEntry(entry);
                   }}
@@ -354,6 +361,7 @@ export function WalletHistoryScreen({
       <Modal
         animationType="slide"
         onRequestClose={() => {
+          setDetailActionsOpen(false);
           setSelectedReceipt(null);
           setSelectedEntry(null);
         }}
@@ -362,19 +370,63 @@ export function WalletHistoryScreen({
       >
         <View style={styles.modalBackdrop}>
           <View accessibilityViewIsModal style={styles.detailSheet}>
-            <Pressable
-              accessibilityLabel="Fermer le détail"
-              accessibilityRole="button"
-              onPress={() => {
-                setSelectedReceipt(null);
-                setSelectedEntry(null);
-              }}
-              style={styles.close}
-            >
-              <Text style={styles.closeText}>×</Text>
-            </Pressable>
+            <View style={styles.detailHeader}>
+              <GlassActionButton
+                accessibilityLabel="Retour à l’activité"
+                onPress={() => {
+                  setDetailActionsOpen(false);
+                  setSelectedReceipt(null);
+                  setSelectedEntry(null);
+                }}
+                shape="circle"
+              >
+                ‹
+              </GlassActionButton>
+              <Text accessibilityRole="header" style={styles.heading}>Détail</Text>
+              {hasDetailActions ? (
+                <GlassActionButton
+                  accessibilityLabel="Afficher les actions de l’opération"
+                  onPress={() => {
+                    setDetailActionsOpen((current) => !current);
+                  }}
+                  shape="circle"
+                >
+                  •••
+                </GlassActionButton>
+              ) : (
+                <View style={styles.actionPlaceholder} />
+              )}
+            </View>
             {selectedEntry === null ? null : (
               <>
+                {!detailActionsOpen ? null : (
+                  <GlassPanel>
+                    {selectedEntry.operation?.receiptReference === null ||
+                    selectedEntry.operation?.receiptReference === undefined ? null : (
+                      <ActionButton
+                        accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
+                        disabled={receiptLoading}
+                        onPress={() => {
+                          void openReceipt();
+                        }}
+                        variant="secondary"
+                      >
+                        {receiptLoading ? "Chargement du reçu…" : "Ouvrir le reçu"}
+                      </ActionButton>
+                    )}
+                    {onOpenSupport === undefined || selectedSupportDraft === null ? null : (
+                      <ActionButton
+                        accessibilityHint="Préremplit une demande de support sans l’envoyer"
+                        onPress={() => {
+                          onOpenSupport(selectedSupportDraft);
+                        }}
+                        variant="secondary"
+                      >
+                        Obtenir de l’aide
+                      </ActionButton>
+                    )}
+                  </GlassPanel>
+                )}
                 <Text accessibilityRole="header" style={styles.heading}>
                   {selectedEntry.transaction.description || selectedEntry.label}
                 </Text>
@@ -407,21 +459,9 @@ export function WalletHistoryScreen({
                       Référence de l’opération : {selectedEntry.operation.reference}
                     </Text>
                     {selectedEntry.operation.receiptReference === null ? null : (
-                      <>
-                        <Text selectable style={styles.body}>
-                          Reçu : {selectedEntry.operation.receiptReference}
-                        </Text>
-                        <ActionButton
-                          accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
-                          disabled={receiptLoading}
-                          onPress={() => {
-                            void openReceipt();
-                          }}
-                          variant="secondary"
-                        >
-                          {receiptLoading ? "Chargement du reçu…" : "Consulter le reçu"}
-                        </ActionButton>
-                      </>
+                      <Text selectable style={styles.body}>
+                        Reçu : {selectedEntry.operation.receiptReference}
+                      </Text>
                     )}
                   </>
                 )}
@@ -431,17 +471,6 @@ export function WalletHistoryScreen({
                     ? "Non disponible"
                     : formatMinorAmount(selectedEntry.accountingBalanceAfter, selectedEntry.currencyCode)}
                 </Text>
-                {onOpenSupport === undefined || selectedSupportDraft === null ? null : (
-                  <ActionButton
-                    accessibilityHint="Préremplit une demande de support sans l’envoyer"
-                    onPress={() => {
-                      onOpenSupport(selectedSupportDraft);
-                    }}
-                    variant="secondary"
-                  >
-                    Obtenir de l’aide
-                  </ActionButton>
-                )}
               </>
             )}
           </View>
@@ -567,16 +596,6 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     padding: spacing.lg,
   },
-  close: {
-    alignItems: "center",
-    alignSelf: "flex-end",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    height: 44,
-    justifyContent: "center",
-    width: 44,
-  },
-  closeText: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  detailHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  actionPlaceholder: { height: 44, width: 44 },
 });
