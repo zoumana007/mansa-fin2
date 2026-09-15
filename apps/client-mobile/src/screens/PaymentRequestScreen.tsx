@@ -14,6 +14,7 @@ import {
 import type { ClientPaymentRequest } from "../api/transfers";
 import type { ClientPaymentRequestQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -189,13 +190,15 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>
-        Demander de l’argent
-      </Text>
-      <Text style={styles.body}>
-        Le destinataire choisit toujours d’accepter ou de refuser. Cette demande ne peut jamais
-        débiter son wallet automatiquement.
-      </Text>
+      <GlassPanel>
+        <Text accessibilityRole="header" style={styles.title}>
+          Demander de l’argent
+        </Text>
+        <Text style={styles.body}>
+          Le destinataire choisit toujours d’accepter ou de refuser. Cette demande ne peut jamais
+          débiter son wallet automatiquement.
+        </Text>
+      </GlassPanel>
       <Text style={styles.label}>Identifiant Mansa (facultatif)</Text>
       <TextInput
         accessibilityLabel="Identifiant de la personne sollicitée"
