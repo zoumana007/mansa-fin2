@@ -16,6 +16,7 @@ import { ContactVerificationScreen } from "../screens/ContactVerificationScreen"
 import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
+import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Virements", "Finances", "Mansa+", "Services"] as const;
@@ -25,6 +26,8 @@ type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Supp
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
+  const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
+  const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
@@ -72,6 +75,11 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setActivityEntryId(null);
               setActive("Accueil");
             }}
+            onOpenSupport={(draft) => {
+              setSupportDraft(draft);
+              setSupportReturnTo("Activity");
+              setActive("Support");
+            }}
           />
         ) : active === "Mansa+" ? (
           <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
@@ -89,6 +97,8 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setActive("EditProfile");
             }}
             onOpenSupport={() => {
+              setSupportDraft(null);
+              setSupportReturnTo("Profil");
               setActive("Support");
             }}
             onOpenContactVerification={() => {
@@ -125,8 +135,11 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         ) : (
           <SupportScreen
             {...runtime}
+            backLabel={supportReturnTo === "Activity" ? "Retour à l’activité" : "Retour au profil"}
+            {...(supportDraft === null ? {} : { initialDraft: supportDraft })}
             onBack={() => {
-              setActive("Profil");
+              setSupportDraft(null);
+              setActive(supportReturnTo);
             }}
           />
         )}

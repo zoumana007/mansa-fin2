@@ -14,6 +14,8 @@ import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { filterWalletHistory } from "../utils/wallet-history";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
+import { buildWalletHistorySupportDraft } from "../utils/transaction-support";
+import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { listClientTransactionCategories, setClientTransactionCategory, type ClientTransactionCategory } from "../api/transaction-categories";
 
 const periodOptions = [
@@ -30,11 +32,13 @@ export function WalletHistoryScreen({
   showBack = true,
   activityMode = false,
   initialSelectedEntryId,
+  onOpenSupport,
 }: ClientRuntime & {
   onBack: () => void;
   showBack?: boolean;
   activityMode?: boolean;
   initialSelectedEntryId?: string | null;
+  onOpenSupport?: (draft: TransactionSupportDraft) => void;
 }) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
@@ -53,6 +57,10 @@ export function WalletHistoryScreen({
   const [searchOpen, setSearchOpen] = useState(!activityMode);
   const [filtersOpen, setFiltersOpen] = useState(!activityMode);
   const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
+  const selectedSupportDraft = useMemo(
+    () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
+    [selectedEntry],
+  );
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -365,6 +373,17 @@ export function WalletHistoryScreen({
                     ? "Non disponible"
                     : formatMinorAmount(selectedEntry.accountingBalanceAfter, selectedEntry.currencyCode)}
                 </Text>
+                {onOpenSupport === undefined || selectedSupportDraft === null ? null : (
+                  <ActionButton
+                    accessibilityHint="Préremplit une demande de support sans l’envoyer"
+                    onPress={() => {
+                      onOpenSupport(selectedSupportDraft);
+                    }}
+                    variant="secondary"
+                  >
+                    Obtenir de l’aide
+                  </ActionButton>
+                )}
               </>
             )}
           </View>
