@@ -141,11 +141,15 @@ export function ExpenseShareScreen({
       setError(caught instanceof Error ? caught.message : "Répartition impossible.");
     }
   };
-  const allocatedMinor = participants.split(",").reduce((sum, value) => {
-    const amount = value.split(":")[1]?.trim() ?? "";
-    return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum;
-  }, 0n);
-  const remainingMinor = /^\d+$/.test(total) ? BigInt(total) - allocatedMinor : null;
+  const allocatedMinor = (() => {
+    if (!/^\d+$/.test(total)) return null;
+    if (splitMode === "PERCENTAGE") {
+      const percentages = Object.fromEntries(participants.split(",").map((value) => { const [id, raw] = value.split(":"); return [id?.trim() ?? "", Number(raw?.trim() ?? "")]; }));
+      try { return splitByPercentage(BigInt(total), participants.split(",").filter(Boolean).map((value) => ({ id: value.split(":")[0]?.trim() ?? "", displayName: value.split(":")[0]?.trim() ?? "", isMansaUser: true })), percentages).allocations.reduce((sum, allocation) => sum + allocation.amountMinor, 0n); } catch { return null; }
+    }
+    return participants.split(",").reduce((sum, value) => { const amount = value.split(":")[1]?.trim() ?? ""; return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum; }, 0n);
+  })();
+  const remainingMinor = allocatedMinor === null ? null : BigInt(total) - allocatedMinor;
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Partager une dépense</Text>
