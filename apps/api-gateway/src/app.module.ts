@@ -27,6 +27,7 @@ import { MfaGuard } from "./security/mfa.guard.js";
 import { WalletModule } from "./wallet/wallet.module.js";
 import { TransferModule } from "./transfer/transfer.module.js";
 import { TransactionCategoryModule } from "./transaction-category/transaction-category.module.js";
+import { TransactionNoteModule } from "./transaction-note/transaction-note.module.js";
 import { SupportModule } from "./support/support.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
 import { FinancialDocumentModule } from "./financial-document/financial-document.module.js";
@@ -55,6 +56,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     SavingsModule,
     TransferModule,
     TransactionCategoryModule,
+    TransactionNoteModule,
     WalletModule,
   ],
   controllers: [HealthController],
