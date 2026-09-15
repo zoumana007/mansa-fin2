@@ -42,6 +42,13 @@ Les budgets par catégorie refusent également les répartitions multi-wallet ex
 Une ventilation par wallet nécessite un contrat de données dédié ; aucune règle proportionnelle n’a été inventée.
 La base PostgreSQL temporaire utilisée pour le test a été arrêtée et supprimée après validation.
 
+## Vérification de régression
+
+- Suite `client-mobile` : 63 tests passants.
+- Suite `api-gateway` : 311 tests passants.
+- TypeScript client et backend : validés sur les projets concernés.
+- Aucun aperçu graphique n’a été lancé.
+
 ## Points à reprendre sur les lots antérieurs
 
 - Notes : les timestamps ne constituent pas un audit immuable ; vérifier les contrôles et le parcours de modification.
