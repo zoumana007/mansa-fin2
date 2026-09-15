@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
@@ -23,7 +23,7 @@ import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
 
-type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets";
+type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
 
 export function FinanceScreen(runtime: ClientRuntime) {
   const [view, setView] = useState<FinanceView>("Wallet");
@@ -91,8 +91,13 @@ export function FinanceScreen(runtime: ClientRuntime) {
   }, [runtime.connectionState, runtime.session]);
   return (
     <View style={styles.container}>
-      <View accessibilityRole="tablist" style={styles.switcher}>
-        {(["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets"] as const).map((item) => (
+      <ScrollView
+        accessibilityRole="tablist"
+        contentContainerStyle={styles.switcher}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+      >
+        {(["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets", "Analyse"] as const).map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}
@@ -105,9 +110,18 @@ export function FinanceScreen(runtime: ClientRuntime) {
             <Text style={[styles.text, view === item && styles.selectedText]}>{item}</Text>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
       <View style={styles.content}>
-        {view === "Wallet" ? (
+        {view === "Analyse" ? (
+          <FinanceAnalysisScreen
+            decision={capabilities.spendingAnalysis}
+            merchantSummary={merchantSummary}
+            periodComparison={periodComparison}
+            spendingSummary={spendingSummary}
+            subscriptionCandidates={subscriptionCandidates}
+            unusualSpending={unusualSpending}
+          />
+        ) : view === "Wallet" ? (
           <WalletHistoryScreen {...runtime} onBack={() => undefined} showBack={false} />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
@@ -119,108 +133,46 @@ export function FinanceScreen(runtime: ClientRuntime) {
           <CreditScreen {...runtime} />
         )}
       </View>
-      <View accessibilityRole="list" style={styles.capabilityRow}>
-        <FinanceCapabilityCard decision={capabilities.budgets} label="Budgets" />
-        <FinanceCapabilityCard decision={capabilities.savingsVaults} label="Coffres" />
-        <FinanceCapabilityCard decision={capabilities.spendingAnalysis} label="Analyse" />
-      </View>
-      {capabilities.spendingAnalysis?.allowed !== true ? null : (
-        <View style={styles.summary}>
-          <Text style={styles.summaryTitle}>Dépenses catégorisées</Text>
-          {spendingSummary.length === 0 ? (
-            <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text>
-          ) : (
-            spendingSummary.map((item) => (
-              <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>
-                {item.category} · {formatMinorAmount(item.amount, item.currencyCode)}
-              </Text>
-            ))
-          )}
-        </View>
-      )}
-      {capabilities.spendingAnalysis?.allowed !== true || periodComparison.length === 0 ? null : (
-        <View style={styles.summary}>
-          <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
-          {periodComparison.map((item) => (
-            <View key={item.currencyCode}>
-              <Text style={styles.summaryText}>
-                30 derniers jours : {formatMinorAmount(item.currentAmount, item.currencyCode)} ·
-                période précédente : {formatMinorAmount(item.previousAmount, item.currencyCode)} ·
-                écart : {item.differenceAmount.startsWith("-") ? "−" : "+"}
-                {formatMinorAmount(
-                  item.differenceAmount.startsWith("-")
-                    ? item.differenceAmount.slice(1)
-                    : item.differenceAmount,
-                  item.currencyCode,
-                )}
-              </Text>
-              <Text style={styles.summaryText}>
-                Moyenne par jour : {formatMinorAmount(item.averageDailyAmount, item.currencyCode)}{" "}
-                (arrondie à l’unité mineure)
-              </Text>
-            </View>
-          ))}
-        </View>
-      )}
-      {capabilities.spendingAnalysis?.allowed !== true || merchantSummary.length === 0 ? null : (
-        <View style={styles.summary}>
-          <Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>
-          {merchantSummary.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}
-            </Text>
-          ))}
-        </View>
-      )}
-      {capabilities.spendingAnalysis?.allowed !== true ||
-      subscriptionCandidates.length === 0 ? null : (
-        <View style={styles.summary}>
-          <Text style={styles.summaryTitle}>Abonnements détectés</Text>
-          <Text style={styles.summaryText}>
-            Estimations basées sur des paiements mensuels répétés.
-          </Text>
-          {subscriptionCandidates.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
-              passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
-            </Text>
-          ))}
-        </View>
-      )}
-      {capabilities.spendingAnalysis?.allowed !== true || unusualSpending.length === 0 ? null : (
-        <View style={styles.summary}>
-          <Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text>
-          <Text style={styles.summaryText}>
-            Estimation basée sur vos trois paiements précédents chez le même marchand.
-          </Text>
-          {unusualSpending.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu
-              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)}
-            </Text>
-          ))}
-        </View>
-      )}
     </View>
   );
 }
 
-function FinanceCapabilityCard({
+function FinanceAnalysisScreen({
   decision,
-  label,
+  merchantSummary,
+  periodComparison,
+  spendingSummary,
+  subscriptionCandidates,
+  unusualSpending,
 }: {
   decision: ClientCapabilityDecision | undefined;
-  label: string;
+  merchantSummary: ClientMerchantSpendingTotal[];
+  periodComparison: ClientSpendingPeriodComparison[];
+  spendingSummary: ClientSpendingCategoryTotal[];
+  subscriptionCandidates: ClientSubscriptionCandidate[];
+  unusualSpending: ClientUnusualMerchantSpending[];
 }) {
-  const available = decision?.allowed === true && decision.visible;
+  if (decision === undefined) {
+    return <View style={styles.analysisState}><Text style={styles.summaryText}>Chargement de l’analyse…</Text></View>;
+  }
+  if (!decision.visible || !decision.allowed) {
+    return <View style={styles.analysisState}><Text style={styles.summaryText}>{decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte."}</Text></View>;
+  }
   return (
-    <View
-      accessibilityLabel={`${label} : ${available ? "disponible" : "indisponible"}`}
-      style={styles.capabilityCard}
-    >
-      <Text style={styles.capabilityLabel}>{label}</Text>
-      <Text style={styles.capabilityState}>{available ? "Disponible" : "Bientôt disponible"}</Text>
-    </View>
+    <ScrollView contentContainerStyle={styles.analysisContent}>
+      <View style={styles.summary}>
+        <Text accessibilityRole="header" style={styles.summaryTitle}>Analyse financière</Text>
+        <Text style={styles.summaryText}>Synthèses calculées à partir de vos opérations catégorisées.</Text>
+      </View>
+      <View style={styles.summary}>
+        <Text style={styles.summaryTitle}>Dépenses catégorisées</Text>
+        {spendingSummary.length === 0 ? <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text> : spendingSummary.map((item) => <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>{item.category} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}
+      </View>
+      {periodComparison.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Évolution des dépenses</Text>{periodComparison.map((item) => <View key={item.currencyCode}><Text style={styles.summaryText}>30 derniers jours : {formatMinorAmount(item.currentAmount, item.currencyCode)} · période précédente : {formatMinorAmount(item.previousAmount, item.currencyCode)} · écart : {item.differenceAmount.startsWith("-") ? "−" : "+"}{formatMinorAmount(item.differenceAmount.startsWith("-") ? item.differenceAmount.slice(1) : item.differenceAmount, item.currencyCode)}</Text><Text style={styles.summaryText}>Moyenne par jour : {formatMinorAmount(item.averageDailyAmount, item.currencyCode)} (arrondie à l’unité mineure)</Text></View>)}</View>}
+      {merchantSummary.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>{merchantSummary.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}</View>}
+      {subscriptionCandidates.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Abonnements détectés</Text><Text style={styles.summaryText}>Estimations basées sur des paiements mensuels répétés.</Text>{subscriptionCandidates.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}</Text>)}</View>}
+      {unusualSpending.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text><Text style={styles.summaryText}>Estimation basée sur vos trois paiements précédents chez le même marchand.</Text>{unusualSpending.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)}</Text>)}</View>}
+    </ScrollView>
   );
 }
 
@@ -228,22 +180,12 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
-  option: { flex: 1, padding: spacing.sm },
+  option: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   selected: { borderBottomColor: colors.primary, borderBottomWidth: 2 },
   text: { color: colors.textMuted, fontSize: typography.body, textAlign: "center" },
   selectedText: { color: colors.primary, fontWeight: "800" },
-  capabilityRow: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
-  capabilityCard: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    flex: 1,
-    gap: spacing.xs,
-    padding: spacing.sm,
-  },
-  capabilityLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
-  capabilityState: { color: colors.textMuted, fontSize: typography.caption },
+  analysisContent: { gap: spacing.md, padding: spacing.md },
+  analysisState: { flex: 1, justifyContent: "center", padding: spacing.lg },
   summary: {
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
