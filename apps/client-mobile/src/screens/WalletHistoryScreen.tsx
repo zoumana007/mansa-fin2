@@ -22,6 +22,7 @@ import { listClientTransactionCategories, setClientTransactionCategory, type Cli
 import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
 import type { ActivityReceipt } from "../utils/activity-receipt";
 import { listClientTransactionNotes, setClientTransactionNote, type ClientTransactionNote } from "../api/transaction-notes";
+import { addClientTransactionTag, listClientTransactionTags, removeClientTransactionTag, type ClientTransactionTag } from "../api/transaction-tags";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -70,6 +71,8 @@ export function WalletHistoryScreen({
   const [notes, setNotes] = useState<Record<string, ClientTransactionNote>>({});
   const [noteDraft, setNoteDraft] = useState("");
   const [noteSaving, setNoteSaving] = useState(false);
+  const [tags, setTags] = useState<Record<string, ClientTransactionTag[]>>({});
+  const [tagDraft, setTagDraft] = useState("");
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
@@ -86,7 +89,7 @@ export function WalletHistoryScreen({
     setLoading(true);
     setError(null);
     try {
-      const [snapshot, categoryList, noteList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session), listClientTransactionNotes(session)]);
+      const [snapshot, categoryList, noteList, tagList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session), listClientTransactionNotes(session), listClientTransactionTags(session)]);
       entryOffsets.current = {};
       visibleEntryId.current = null;
       setHistoricalEntryId(null);
@@ -94,6 +97,7 @@ export function WalletHistoryScreen({
       setEntries(snapshot.history);
       setCategories(Object.fromEntries(categoryList.map((category) => [category.transactionId, category])));
       setNotes(Object.fromEntries(noteList.map((note) => [note.transactionId, note])));
+      setTags(tagList.reduce<Record<string, ClientTransactionTag[]>>((groups, tag) => ({ ...groups, [tag.transactionId]: [...(groups[tag.transactionId] ?? []), tag] }), {}));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
     } finally {
@@ -309,6 +313,7 @@ export function WalletHistoryScreen({
                     setSelectedReceipt(null);
                     setSelectedEntry(entry);
                     setNoteDraft(notes[entry.transaction.id]?.body ?? "");
+                    setTagDraft("");
                   }}
                   style={styles.activityCard}
                 >
@@ -437,6 +442,10 @@ export function WalletHistoryScreen({
                     )}
                     <TextInput accessibilityLabel="Note personnelle" onChangeText={setNoteDraft} placeholder="Ajouter une note" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={noteDraft} maxLength={1000} />
                     <ActionButton accessibilityHint="Enregistre la note sur cette transaction" disabled={noteSaving} onPress={() => { setNoteSaving(true); void setClientTransactionNote(session, selectedEntry.transaction.id, noteDraft).then((note) => { setNotes((current) => ({ ...current, [note.transactionId]: note })); setDetailActionsOpen(false); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Note impossible à enregistrer."); }).finally(() => { setNoteSaving(false); }); }} variant="secondary">{noteSaving ? "Enregistrement…" : "Enregistrer la note"}</ActionButton>
+                    <Text style={styles.detailLabel}>Mes tags</Text>
+                    <TextInput accessibilityLabel="Nouveau tag" maxLength={80} onChangeText={setTagDraft} placeholder="Ajouter un tag" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={tagDraft} />
+                    <ActionButton accessibilityHint="Ajoute un tag personnel" onPress={() => { const tag = tagDraft.trim(); if (tag.length === 0) return; void addClientTransactionTag(session, selectedEntry.transaction.id, tag).then((created) => { setTags((current) => ({ ...current, [created.transactionId]: [...(current[created.transactionId] ?? []), created] })); setTagDraft(""); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Tag impossible à enregistrer."); }); }} variant="secondary">Ajouter un tag</ActionButton>
+                    {(tags[selectedEntry.transaction.id] ?? []).map((tag) => <GlassActionButton key={tag.id} accessibilityLabel={`Supprimer le tag ${tag.tag}`} onPress={() => { void removeClientTransactionTag(session, selectedEntry.transaction.id, tag.tag).then(() => { setTags((current) => ({ ...current, [tag.transactionId]: (current[tag.transactionId] ?? []).filter((item) => item.id !== tag.id) })); }); }} shape="pill">{tag.tag} ×</GlassActionButton>)}
                   </View>
                 )}
                 <Text accessibilityRole="header" style={styles.heading}>
