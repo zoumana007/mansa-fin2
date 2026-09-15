@@ -11,6 +11,8 @@ void test("unknown capabilities fail closed", () => {
     {
       allowed: false,
       backendEnabled: false,
+      clientMessage: null,
+      clientPresentation: "STANDARD",
       configVersion: null,
       mode: "DISABLED",
       newOperationsEnabled: false,
@@ -108,4 +110,41 @@ void test("expired rules do not override a safe default", () => {
 
   assert.equal(decision.allowed, false);
   assert.equal(decision.reasonCode, "ADMIN_DISABLED");
+});
+
+void test("published presentation controls are returned without enabling a capability", () => {
+  const decision = resolveCapabilityDecision(
+    {
+      defaultBackendEnabled: false,
+      defaultMode: "DISABLED",
+      defaultNewOperationsEnabled: false,
+      defaultServicingEnabled: false,
+      defaultVisible: false,
+      key: "creditModule",
+      rules: [{
+        backendEnabled: false,
+        clientMessage: "Le crédit arrive prochainement dans votre pays.",
+        clientPresentation: "COMING_SOON",
+        configVersion: 3,
+        countryCode: "ML",
+        effectiveFrom: null,
+        effectiveUntil: null,
+        environment: "DEVELOPMENT",
+        mode: "DISABLED",
+        newOperationsEnabled: false,
+        partnerReference: null,
+        priority: 2,
+        reasonCode: "PARTNER_PENDING",
+        servicingEnabled: false,
+        surface: "CLIENT",
+        visible: true,
+      }],
+    },
+    { capabilityKey: "creditModule", countryCode: "ML", environment: "DEVELOPMENT", surface: "CLIENT" },
+    now,
+  );
+
+  assert.equal(decision.allowed, false);
+  assert.equal(decision.clientPresentation, "COMING_SOON");
+  assert.equal(decision.clientMessage, "Le crédit arrive prochainement dans votre pays.");
 });

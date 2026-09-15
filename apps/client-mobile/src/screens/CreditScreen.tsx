@@ -20,13 +20,25 @@ export function CreditScreen(runtime: ClientRuntime) {
     return () => { cancelled = true; };
   }, [runtime.connectionState, runtime.session]);
 
+  const clientMessage = decision?.clientMessage?.trim() ?? null;
+  const presentation = decision?.clientPresentation ?? "STANDARD";
+  const creditIsVisible = decision?.visible !== false;
+  const creditIsUnavailable = decision !== null && !decision.allowed;
+  const creditMode = decision === null ? null : decision.mode;
   return <View style={styles.container}>
     {decision === null && runtime.session !== null && runtime.connectionState === "online" ? <ContentState message="Vérification de la disponibilité du crédit…" state="loading" /> : null}
-    {decision !== null && decision.mode === "MAINTENANCE" ? <ContentState message="Le crédit est temporairement en maintenance." state="empty" /> : null}
+    {creditIsVisible && decision !== null && decision.mode === "MAINTENANCE" ? <ContentState message={clientMessage ?? "Le crédit est temporairement en maintenance."} state="empty" /> : null}
     {decision !== null && decision.allowed && decision.servicingEnabled ? <Text style={styles.notice}>Vos crédits existants restent accessibles selon votre contrat.</Text> : null}
-    {decision !== null && (!decision.allowed || !decision.visible) && comingSoon?.allowed === true && comingSoon.visible ? <View style={styles.card}><Text style={styles.title}>Crédit bientôt disponible</Text><Text style={styles.body}>Aucune offre, taux ou partenaire n’est annoncé tant que les conditions réglementaires et opérationnelles ne sont pas réunies.</Text></View> : null}
+    {creditIsVisible && creditIsUnavailable && creditMode !== "MAINTENANCE" && presentation === "COMING_SOON" ? <NoticeCard title="Crédit bientôt disponible" message={clientMessage ?? "Aucune offre, taux ou partenaire n’est annoncé tant que les conditions réglementaires et opérationnelles ne sont pas réunies."} /> : null}
+    {creditIsVisible && creditIsUnavailable && creditMode !== "MAINTENANCE" && presentation === "UNAVAILABLE" ? <NoticeCard title="Crédit indisponible" message={clientMessage ?? "Le crédit n’est pas disponible pour votre compte ou votre pays actuellement."} /> : null}
+    {creditIsVisible && creditIsUnavailable && creditMode !== "MAINTENANCE" && presentation === "CUSTOM_MESSAGE" && clientMessage !== null ? <NoticeCard title="Crédit" message={clientMessage} /> : null}
+    {creditIsVisible && creditIsUnavailable && creditMode !== "MAINTENANCE" && presentation === "STANDARD" && comingSoon?.allowed === true && comingSoon.visible ? <NoticeCard title="Crédit bientôt disponible" message="Aucune offre, taux ou partenaire n’est annoncé tant que les conditions réglementaires et opérationnelles ne sont pas réunies." /> : null}
     <ProjectsScreen {...runtime} />
   </View>;
+}
+
+function NoticeCard({ message, title }: { message: string; title: string }) {
+  return <View style={styles.card}><Text style={styles.title}>{title}</Text><Text style={styles.body}>{message}</Text></View>;
 }
 
 const styles = StyleSheet.create({

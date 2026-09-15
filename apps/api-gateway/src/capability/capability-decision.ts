@@ -1,4 +1,5 @@
 export type CapabilityMode = "DISABLED" | "ENABLED" | "MAINTENANCE" | "READ_ONLY" | "SERVICING_ONLY";
+export type CapabilityClientPresentation = "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
 
 export interface CapabilityEvaluationContext {
   capabilityKey: string;
@@ -23,6 +24,8 @@ export interface CapabilityRuleCandidate {
   servicingEnabled: boolean;
   surface: string | null;
   visible: boolean;
+  clientPresentation?: CapabilityClientPresentation;
+  clientMessage?: string | null;
 }
 
 export interface CapabilityDefinitionCandidate {
@@ -31,6 +34,8 @@ export interface CapabilityDefinitionCandidate {
   defaultNewOperationsEnabled: boolean;
   defaultServicingEnabled: boolean;
   defaultVisible: boolean;
+  defaultClientPresentation?: CapabilityClientPresentation;
+  defaultClientMessage?: string | null;
   key: string;
   rules: CapabilityRuleCandidate[];
 }
@@ -44,6 +49,8 @@ export interface CapabilityDecision {
   reasonCode: string;
   servicingEnabled: boolean;
   visible: boolean;
+  clientPresentation: CapabilityClientPresentation;
+  clientMessage: string | null;
 }
 
 export function resolveCapabilityDecision(
@@ -64,6 +71,8 @@ export function resolveCapabilityDecision(
       reasonCode: "ADMIN_DISABLED",
       servicingEnabled: definition.defaultServicingEnabled,
       visible: definition.defaultVisible,
+      clientPresentation: definition.defaultClientPresentation ?? "STANDARD",
+      clientMessage: definition.defaultClientMessage ?? null,
     });
   }
   return decision(rule);
@@ -99,10 +108,17 @@ function denied(reasonCode: string): CapabilityDecision {
     reasonCode,
     servicingEnabled: false,
     visible: false,
+    clientPresentation: "STANDARD",
+    clientMessage: null,
   });
 }
 
-function decision(input: Omit<CapabilityDecision, "allowed">): CapabilityDecision {
+function decision(input: Omit<CapabilityDecision, "allowed" | "clientPresentation" | "clientMessage"> & Partial<Pick<CapabilityDecision, "clientPresentation" | "clientMessage">>): CapabilityDecision {
   const allowed = input.backendEnabled && input.mode !== "DISABLED" && input.mode !== "MAINTENANCE";
-  return { ...input, allowed };
+  return {
+    ...input,
+    allowed,
+    clientPresentation: input.clientPresentation ?? "STANDARD",
+    clientMessage: input.clientMessage ?? null,
+  };
 }

@@ -23,7 +23,7 @@ import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
 
-type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit";
+type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets";
 
 export function FinanceScreen(runtime: ClientRuntime) {
   const [view, setView] = useState<FinanceView>("Wallet");
@@ -92,7 +92,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
   return (
     <View style={styles.container}>
       <View accessibilityRole="tablist" style={styles.switcher}>
-        {(["Wallet", "Paiements", "Budgets", "Coffres", "Crédit"] as const).map((item) => (
+        {(["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets"] as const).map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}

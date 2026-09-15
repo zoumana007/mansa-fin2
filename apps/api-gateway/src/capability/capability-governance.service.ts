@@ -1,4 +1,4 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
 
@@ -8,6 +8,44 @@ export class CapabilityGovernanceService {
 
   async submit(ruleId: string, actorUserId: string, reason: string) {
     return this.transition(ruleId, "DRAFT", "REVIEW", actorUserId, reason, { createdByUserId: actorUserId });
+  }
+
+  async updatePresentation(
+    ruleId: string,
+    actorUserId: string,
+    input: {
+      clientMessage?: string;
+      clientPresentation: "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
+      reason: string;
+    },
+  ) {
+    const clientMessage = input.clientPresentation === "CUSTOM_MESSAGE" ? input.clientMessage?.trim() : undefined;
+    if (input.clientPresentation === "CUSTOM_MESSAGE" && (clientMessage === undefined || clientMessage.length === 0)) {
+      throw new BadRequestException("A customer message is required for CUSTOM_MESSAGE presentation");
+    }
+    return this.prisma.$transaction(async (database) => {
+      const updated = await database.capabilityRule.updateMany({
+        where: { id: ruleId, status: "DRAFT" },
+        data: {
+          clientMessage: clientMessage ?? null,
+          clientPresentation: input.clientPresentation,
+        },
+      });
+      if (updated.count !== 1) throw new ConflictException("Only a draft capability rule can be updated");
+      await database.accessAudit.create({
+        data: {
+          actorUserId,
+          action: "capability.rule.presentation.updated",
+          details: { clientPresentation: input.clientPresentation, hasClientMessage: clientMessage !== undefined },
+          reason: input.reason,
+          targetId: ruleId,
+          targetType: "capability_rule",
+        },
+      });
+      const rule = await database.capabilityRule.findUnique({ where: { id: ruleId } });
+      if (rule === null) throw new NotFoundException("Capability rule not found");
+      return rule;
+    });
   }
 
   async approve(ruleId: string, actorUserId: string, reason: string) {

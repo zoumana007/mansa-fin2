@@ -878,6 +878,13 @@ enum CapabilityDecisionMode {
   MAINTENANCE
 }
 
+enum CapabilityClientPresentation {
+  STANDARD
+  COMING_SOON
+  UNAVAILABLE
+  CUSTOM_MESSAGE
+}
+
 enum ClientProjectStatus {
   DRAFT
   ACTIVE
@@ -1102,6 +1109,8 @@ model CapabilityDefinition {
   defaultBackendEnabled       Boolean                   @default(false) @map("default_backend_enabled")
   defaultNewOperationsEnabled Boolean                   @default(false) @map("default_new_operations_enabled")
   defaultServicingEnabled     Boolean                   @default(false) @map("default_servicing_enabled")
+  defaultClientPresentation   CapabilityClientPresentation @default(STANDARD) @map("default_client_presentation")
+  defaultClientMessage        String?                   @db.VarChar(280) @map("default_client_message")
   status                      CapabilityLifecycleStatus @default(DRAFT)
   createdAt                   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1125,6 +1134,8 @@ model CapabilityRule {
   backendEnabled       Boolean                   @default(false) @map("backend_enabled")
   newOperationsEnabled Boolean                   @default(false) @map("new_operations_enabled")
   servicingEnabled     Boolean                   @default(false) @map("servicing_enabled")
+  clientPresentation   CapabilityClientPresentation @default(STANDARD) @map("client_presentation")
+  clientMessage        String?                   @db.VarChar(280) @map("client_message")
   partnerReady         Boolean                   @default(false) @map("partner_ready")
   legalReady           Boolean                   @default(false) @map("legal_ready")
   complianceReady      Boolean                   @default(false) @map("compliance_ready")

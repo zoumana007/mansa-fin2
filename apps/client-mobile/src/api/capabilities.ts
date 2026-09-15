@@ -9,6 +9,8 @@ export interface ClientCapabilityDecision {
   reasonCode: string;
   servicingEnabled: boolean;
   visible: boolean;
+  clientPresentation: "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
+  clientMessage: string | null;
 }
 
 export async function getClientCapability(

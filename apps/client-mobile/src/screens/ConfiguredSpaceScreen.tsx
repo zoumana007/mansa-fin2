@@ -20,8 +20,11 @@ export function ConfiguredSpaceScreen({ capabilityKey, title, ...runtime }: Clie
   if (runtime.session === null) return <ContentState message="Connectez-vous pour accéder à cet espace." state="empty" />;
   if (runtime.connectionState !== "online") return <ContentState message="Cet espace nécessite une connexion pour charger sa configuration." state="empty" />;
   if (decision === null) return <ContentState message="Chargement de la configuration…" state="loading" />;
-  if (decision.mode === "MAINTENANCE") return <ContentState message={`${title} est temporairement en maintenance.`} state="empty" />;
-  if (!decision.visible || !decision.allowed) return <ContentState message={`${title} n’est pas disponible pour votre compte.`} state="empty" />;
+  if (decision.mode === "MAINTENANCE") return <ContentState message={decision.clientMessage ?? `${title} est temporairement en maintenance.`} state="empty" />;
+  if (!decision.visible) return <ContentState message={`${title} n’est pas disponible pour votre compte.`} state="empty" />;
+  if (!decision.allowed && decision.clientPresentation === "COMING_SOON") return <ContentState message={decision.clientMessage ?? `${title} sera bientôt disponible.`} state="empty" />;
+  if (!decision.allowed && decision.clientPresentation === "CUSTOM_MESSAGE" && decision.clientMessage !== null) return <ContentState message={decision.clientMessage} state="empty" />;
+  if (!decision.allowed) return <ContentState message={decision.clientMessage ?? `${title} est indisponible pour votre compte.`} state="empty" />;
   return <View style={styles.container}><View style={styles.card}><Text accessibilityRole="header" style={styles.title}>{title}</Text><Text style={styles.body}>Les services de cet espace seront affichés selon les fonctionnalités publiées par Mansa Control.</Text></View></View>;
 }
 
