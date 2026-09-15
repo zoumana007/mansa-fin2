@@ -453,12 +453,15 @@ export function WalletHistoryScreen({
                     </ActionButton>
                   </GlassPanel>
                 )}
-                <Text selectable style={styles.body}>
-                  Référence :{" "}
-                  {selectedEntry.reference ?? selectedEntry.transaction.businessReference ?? "Non disponible"}
-                </Text>
+                <GlassPanel>
+                  <Text style={styles.detailLabel}>Référence</Text>
+                  <Text selectable style={styles.body}>
+                    {selectedEntry.reference ?? selectedEntry.transaction.businessReference ?? "Non disponible"}
+                  </Text>
+                </GlassPanel>
                 {selectedEntry.operation === null || selectedEntry.operation === undefined ? null : (
-                  <>
+                  <GlassPanel>
+                    <Text style={styles.detailLabel}>Opération</Text>
                     <Text style={styles.body}>
                       Opération :{" "}
                       {selectedEntry.operation.kind === "TRANSFER" ? "Virement Mansa" : "Paiement"}
@@ -479,14 +482,16 @@ export function WalletHistoryScreen({
                         Reçu : {selectedEntry.operation.receiptReference}
                       </Text>
                     )}
-                  </>
+                  </GlassPanel>
                 )}
-                <Text style={styles.body}>
-                  Solde après opération :{" "}
-                  {selectedEntry.accountingBalanceAfter === undefined
-                    ? "Non disponible"
-                    : formatMinorAmount(selectedEntry.accountingBalanceAfter, selectedEntry.currencyCode)}
-                </Text>
+                <GlassPanel>
+                  <Text style={styles.detailLabel}>Solde après opération</Text>
+                  <Text style={styles.heading}>
+                    {selectedEntry.accountingBalanceAfter === undefined
+                      ? "Non disponible"
+                      : formatMinorAmount(selectedEntry.accountingBalanceAfter, selectedEntry.currencyCode)}
+                  </Text>
+                </GlassPanel>
               </>
             )}
           </View>
@@ -576,6 +581,7 @@ const styles = StyleSheet.create({
   activityCard: { gap: spacing.sm },
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
+  detailLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
   credit: { color: colors.focus, fontSize: typography.heading, fontWeight: "800" },
   debit: { color: colors.danger, fontSize: typography.heading, fontWeight: "800" },
   balanceCard: {
