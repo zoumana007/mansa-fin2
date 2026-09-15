@@ -29,7 +29,13 @@ export function WalletHistoryScreen({
   session,
   showBack = true,
   activityMode = false,
-}: ClientRuntime & { onBack: () => void; showBack?: boolean; activityMode?: boolean }) {
+  initialSelectedEntryId,
+}: ClientRuntime & {
+  onBack: () => void;
+  showBack?: boolean;
+  activityMode?: boolean;
+  initialSelectedEntryId?: string | null;
+}) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
   const [query, setQuery] = useState("");
@@ -69,6 +75,14 @@ export function WalletHistoryScreen({
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (initialSelectedEntryId === null) {
+      setSelectedEntry(null);
+      return;
+    }
+    if (initialSelectedEntryId === undefined || entries === null) return;
+    setSelectedEntry(entries.find((entry) => entry.id === initialSelectedEntryId) ?? null);
+  }, [entries, initialSelectedEntryId]);
   const operationTypes = useMemo(
     () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).toSorted(),
     [entries],

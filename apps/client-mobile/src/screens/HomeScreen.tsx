@@ -22,7 +22,7 @@ export function HomeScreen({
 }: ClientRuntime & {
   onOpenNotifications: () => void;
   onOpenHistory: () => void;
-  onOpenActivity: () => void;
+  onOpenActivity: (entryId?: string) => void;
   onOpenPayment: () => void;
   onOpenRequest: () => void;
   onOpenTransfer: () => void;
@@ -210,7 +210,9 @@ export function HomeScreen({
             accessibilityHint="Ouvre l’activité complète pour consulter le détail"
             accessibilityRole="button"
             key={entry.id}
-            onPress={onOpenActivity}
+            onPress={() => {
+              onOpenActivity(entry.id);
+            }}
             style={styles.activity}
           >
             <View style={styles.activityText}>

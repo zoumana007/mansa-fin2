@@ -24,6 +24,7 @@ type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Supp
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
+  const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
@@ -39,7 +40,8 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             onOpenHistory={() => {
               setActive("Finances");
             }}
-            onOpenActivity={() => {
+            onOpenActivity={(entryId) => {
+              setActivityEntryId(entryId ?? null);
               setActive("Activity");
             }}
             onOpenPayment={() => {
@@ -65,7 +67,9 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         ) : active === "Activity" ? (
           <ActivityScreen
             {...runtime}
+            initialEntryId={activityEntryId}
             onBack={() => {
+              setActivityEntryId(null);
               setActive("Accueil");
             }}
           />

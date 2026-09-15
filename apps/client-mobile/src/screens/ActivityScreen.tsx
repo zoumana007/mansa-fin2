@@ -3,8 +3,17 @@ import { WalletHistoryScreen } from "./WalletHistoryScreen";
 
 export function ActivityScreen({
   connectionState,
+  initialEntryId,
   onBack,
   session,
-}: ClientRuntime & { onBack: () => void }) {
-  return <WalletHistoryScreen activityMode connectionState={connectionState} onBack={onBack} session={session} />;
+}: ClientRuntime & { initialEntryId: string | null; onBack: () => void }) {
+  return (
+    <WalletHistoryScreen
+      activityMode
+      connectionState={connectionState}
+      initialSelectedEntryId={initialEntryId}
+      onBack={onBack}
+      session={session}
+    />
+  );
 }
