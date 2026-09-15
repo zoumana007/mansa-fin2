@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Share, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
+import QRCode from "react-native-qrcode-svg";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -82,9 +83,12 @@ export function ActivityReceiptScreen({
         <ReceiptRow label="Vérification" value={value.verificationPayload} selectable />
       </View>
       <GlassPanel>
-        <Text style={styles.noticeTitle}>Reçu vérifiable</Text>
+        <Text style={styles.noticeTitle}>Vérifier ce reçu</Text>
+        <View accessibilityLabel="QR de vérification du reçu" style={styles.qrSurface}>
+          <QRCode backgroundColor="#FFFFFF" color="#071B16" size={196} value={value.verificationPayload} />
+        </View>
         <Text style={styles.notice}>
-          Le partage utilise les options proposées par votre téléphone. Aucun fichier local ou donnée de carte n’est créé par Mansa.
+          Ce QR contient uniquement le lien de vérification fourni par Mansa. Le partage utilise les options proposées par votre téléphone.
         </Text>
       </GlassPanel>
     </ScrollView>
@@ -114,4 +118,5 @@ const styles = StyleSheet.create({
   value: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   noticeTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   notice: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20, marginTop: spacing.xs },
+  qrSurface: { alignSelf: "center", backgroundColor: "#FFFFFF", borderRadius: radius.md, marginTop: spacing.md, padding: spacing.md },
 });
