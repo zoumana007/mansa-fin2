@@ -6,7 +6,7 @@ import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-pref
 import type { WalletSnapshot } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function HomeScreen({
@@ -133,32 +133,36 @@ export function HomeScreen({
         Voir tout l’historique
       </ActionButton>
       <View style={styles.quickActions}>
-        <ActionButton
+        <GlassActionButton
           accessibilityHint="Ouvre le paiement QR Mansa"
+          accessibilityLabel="Payer"
           onPress={() => {
             onOpenPayment();
           }}
+          shape="pill"
         >
           Payer
-        </ActionButton>
-        <ActionButton
+        </GlassActionButton>
+        <GlassActionButton
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
+          accessibilityLabel="Envoyer"
           onPress={() => {
             onOpenTransfer();
           }}
-          variant="secondary"
+          shape="pill"
         >
           Envoyer
-        </ActionButton>
-        <ActionButton
+        </GlassActionButton>
+        <GlassActionButton
           accessibilityHint="Ouvre la demande d’argent adressée à un contact Mansa"
+          accessibilityLabel="Demander"
           onPress={() => {
             onOpenRequest();
           }}
-          variant="secondary"
+          shape="pill"
         >
           Demander
-        </ActionButton>
+        </GlassActionButton>
       </View>
       <ActionButton
         accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
