@@ -5,6 +5,7 @@ import { formatMinorAmount, getWalletSnapshot } from "../api/wallet";
 import type { WalletSnapshot } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function ActivityScreen({
@@ -41,6 +42,20 @@ export function ActivityScreen({
       <Text accessibilityRole="header" style={styles.title}>
         Activité
       </Text>
+      <GlassPanel>
+        <Text style={styles.summaryLabel}>Solde comptable actuel</Text>
+        <Text style={styles.summaryValue}>
+          {formatMinorAmount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
+        </Text>
+        <Text style={styles.meta}>
+          {snapshot.history.length === 0
+            ? "Aucune opération comptabilisée"
+            : `${snapshot.history.length} opération${snapshot.history.length > 1 ? "s" : ""} récente${snapshot.history.length > 1 ? "s" : ""}`}
+        </Text>
+      </GlassPanel>
+      {snapshot.history.length === 0 ? (
+        <ContentState message="Votre activité apparaîtra ici après votre première opération." state="empty" />
+      ) : null}
       {snapshot.history.map((entry) => (
         <View key={entry.id} style={styles.card}>
           <Text style={styles.label}>{entry.transaction.description || entry.label}</Text>
@@ -81,4 +96,6 @@ const styles = StyleSheet.create({
   meta: { color: colors.textMuted, fontSize: typography.caption },
   credit: { color: colors.focus, fontWeight: "800" },
   debit: { color: colors.danger, fontWeight: "800" },
+  summaryLabel: { color: colors.textMuted, fontSize: typography.caption },
+  summaryValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
 });
