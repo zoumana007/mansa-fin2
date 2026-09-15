@@ -5,6 +5,8 @@ import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   CreateSavingsVaultDto,
+  AddSavingsVaultParticipantDto,
+  DecideSavingsVaultWithdrawalDto,
   CreateSavingsRuleDto,
   SavingsVaultMovementDto,
   UpdateSavingsVaultStatusDto,
@@ -27,6 +29,42 @@ export class SavingsController {
   @ApiCreatedResponse()
   create(@Body() input: CreateSavingsVaultDto, @Req() request: AuthenticatedRequest) {
     return this.savings.create(request.authentication.userId, input);
+  }
+
+  @Post(":vaultId/participants")
+  addParticipant(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Body() input: AddSavingsVaultParticipantDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.addParticipant(request.authentication.userId, vaultId, input);
+  }
+
+  @Get(":vaultId/participants")
+  participants(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.listParticipants(request.authentication.userId, vaultId);
+  }
+
+  @Post(":vaultId/withdrawal-requests")
+  requestWithdrawal(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Body() input: SavingsVaultMovementDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.requestWithdrawal(request.authentication.userId, vaultId, input);
+  }
+
+  @Post(":vaultId/withdrawal-requests/:requestId/decision")
+  decideWithdrawal(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Param("requestId", new ParseUUIDPipe()) requestId: string,
+    @Body() input: DecideSavingsVaultWithdrawalDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.decideWithdrawal(request.authentication.userId, vaultId, requestId, input);
   }
 
   @Post(":vaultId/fund")

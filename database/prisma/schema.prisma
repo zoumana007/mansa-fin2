@@ -922,10 +922,30 @@ enum ClientSavingsVaultStatus {
 
 enum ClientSavingsVaultVisibility {
   PRIVATE
+  SHARED
 }
 
 enum ClientSavingsVaultWithdrawalPolicy {
   FREE
+  OWNER_APPROVAL
+}
+
+enum ClientSavingsVaultParticipantRole {
+  CONTRIBUTOR
+  VIEWER
+}
+
+enum ClientSavingsVaultParticipantStatus {
+  ACTIVE
+  REMOVED
+}
+
+enum ClientSavingsVaultWithdrawalRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXECUTED
+  CANCELLED
 }
 
 enum ClientSavingsRuleFrequency {
@@ -1217,90 +1237,92 @@ model ClientProjectAudit {
 }
 
 model User {
-  id                                   String                              @id @default(uuid()) @db.Uuid
-  email                                String                              @unique @db.VarChar(320)
-  status                               UserStatus                          @default(PENDING_VERIFICATION)
-  countryCode                          String?                             @map("country_code") @db.Char(2)
-  emailVerifiedAt                      DateTime?                           @map("email_verified_at") @db.Timestamptz(6)
-  failedLoginAttempts                  Int                                 @default(0) @map("failed_login_attempts")
-  lockedUntil                          DateTime?                           @map("locked_until") @db.Timestamptz(6)
-  version                              Int                                 @default(1)
-  createdAt                            DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                            DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                                   String                                @id @default(uuid()) @db.Uuid
+  email                                String                                @unique @db.VarChar(320)
+  status                               UserStatus                            @default(PENDING_VERIFICATION)
+  countryCode                          String?                               @map("country_code") @db.Char(2)
+  emailVerifiedAt                      DateTime?                             @map("email_verified_at") @db.Timestamptz(6)
+  failedLoginAttempts                  Int                                   @default(0) @map("failed_login_attempts")
+  lockedUntil                          DateTime?                             @map("locked_until") @db.Timestamptz(6)
+  version                              Int                                   @default(1)
+  createdAt                            DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                            DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(6)
   authentication                       AuthenticationMethod[]
   passkeyCredentials                   PasskeyCredential[]
   webAuthnChallenges                   WebAuthnChallenge[]
   devices                              UserDevice[]
   sessions                             UserSession[]
   roleAssignments                      RoleAssignment[]
-  accessAuditEntries                   AccessAudit[]                       @relation("AccessAuditActor")
-  ledgerTransactions                   LedgerTransaction[]                 @relation("LedgerTransactionCreator")
-  ledgerAuditEntries                   LedgerAudit[]                       @relation("LedgerAuditActor")
+  accessAuditEntries                   AccessAudit[]                         @relation("AccessAuditActor")
+  ledgerTransactions                   LedgerTransaction[]                   @relation("LedgerTransactionCreator")
+  ledgerAuditEntries                   LedgerAudit[]                         @relation("LedgerAuditActor")
   wallets                              Wallet[]
-  clientProjectAudits                  ClientProjectAudit[]                @relation("ClientProjectAuditActor")
-  walletAuditEntries                   WalletAudit[]                       @relation("WalletAuditActor")
-  initiatedPayments                    Payment[]                           @relation("PaymentInitiator")
-  paymentAuditEntries                  PaymentAudit[]                      @relation("PaymentAuditActor")
+  clientProjectAudits                  ClientProjectAudit[]                  @relation("ClientProjectAuditActor")
+  walletAuditEntries                   WalletAudit[]                         @relation("WalletAuditActor")
+  initiatedPayments                    Payment[]                             @relation("PaymentInitiator")
+  paymentAuditEntries                  PaymentAudit[]                        @relation("PaymentAuditActor")
   kycProfile                           KycProfile?
-  kycAuditEntries                      KycAudit[]                          @relation("KycAuditActor")
+  kycAuditEntries                      KycAudit[]                            @relation("KycAuditActor")
   profile                              UserProfile?
   contactProofs                        ContactProof[]
   verificationChallenges               VerificationChallenge[]
-  contactProofAuditEntries             ContactProofAudit[]                 @relation("ContactProofAuditActor")
-  createdCapabilityRules               CapabilityRule[]                    @relation("CapabilityRuleCreator")
-  approvedCapabilityRules              CapabilityRule[]                    @relation("CapabilityRuleApprover")
-  clientProjects                       ClientProject[]                     @relation("ClientProjectOwner")
-  clientBudgets                        ClientBudget[]                      @relation("ClientBudgetOwner")
-  clientSavingsVaults                  ClientSavingsVault[]                @relation("ClientSavingsVaultOwner")
-  transactionCategories                ClientTransactionCategory[]         @relation("ClientTransactionCategoryOwner")
-  profileAuditEntries                  UserProfileAudit[]                  @relation("UserProfileAuditActor")
-  initiatedTransfers                   Transfer[]                          @relation("TransferInitiator")
-  receivedTransfers                    Transfer[]                          @relation("TransferRecipient")
-  sentTransferReceipts                 TransferReceipt[]                   @relation("TransferReceiptSender")
-  receivedTransferReceipts             TransferReceipt[]                   @relation("TransferReceiptRecipient")
+  contactProofAuditEntries             ContactProofAudit[]                   @relation("ContactProofAuditActor")
+  createdCapabilityRules               CapabilityRule[]                      @relation("CapabilityRuleCreator")
+  approvedCapabilityRules              CapabilityRule[]                      @relation("CapabilityRuleApprover")
+  clientProjects                       ClientProject[]                       @relation("ClientProjectOwner")
+  clientBudgets                        ClientBudget[]                        @relation("ClientBudgetOwner")
+  clientSavingsVaults                  ClientSavingsVault[]                  @relation("ClientSavingsVaultOwner")
+  savingsVaultParticipations           ClientSavingsVaultParticipant[]       @relation("ClientSavingsVaultParticipantUser")
+  savingsVaultWithdrawalRequests       ClientSavingsVaultWithdrawalRequest[] @relation("ClientSavingsVaultWithdrawalRequester")
+  transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
+  profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
+  initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
+  receivedTransfers                    Transfer[]                            @relation("TransferRecipient")
+  sentTransferReceipts                 TransferReceipt[]                     @relation("TransferReceiptSender")
+  receivedTransferReceipts             TransferReceipt[]                     @relation("TransferReceiptRecipient")
   financialDocuments                   FinancialDocument[]
-  transferAuditEntries                 TransferAudit[]                     @relation("TransferAuditActor")
-  createdTransferPricingLedgerBindings MansaTransferPricingLedgerBinding[] @relation("MansaTransferPricingLedgerBindingCreator")
-  requestedClientPayments              ClientPaymentRequest[]              @relation("ClientPaymentRequestRequester")
-  receivedClientPayments               ClientPaymentRequest[]              @relation("ClientPaymentRequestRecipient")
-  clientPaymentRequestAudits           ClientPaymentRequestAudit[]         @relation("ClientPaymentRequestAuditActor")
-  ownedBeneficiaries                   ClientBeneficiary[]                 @relation("ClientBeneficiaryOwner")
-  savedAsBeneficiary                   ClientBeneficiary[]                 @relation("ClientBeneficiaryRecipient")
-  beneficiaryAuditEntries              ClientBeneficiaryAudit[]            @relation("ClientBeneficiaryAuditActor")
-  beneficiaryReports                   ClientBeneficiaryReport[]           @relation("BeneficiaryReportReporter")
-  assignedBeneficiaryReports           ClientBeneficiaryReport[]           @relation("BeneficiaryReportAssignee")
-  createdExpenseShares                 ExpenseShare[]                      @relation("ExpenseShareCreator")
-  expenseShareParticipants             ExpenseShareParticipant[]           @relation("ExpenseShareParticipantUser")
-  scheduledTransfers                   ScheduledTransfer[]                 @relation("ScheduledTransferOwner")
-  notifications                        Notification[]                      @relation("NotificationRecipient")
-  notificationAudits                   NotificationAudit[]                 @relation("NotificationAuditActor")
-  supportTickets                       SupportTicket[]                     @relation("SupportTicketRequester")
-  supportMessages                      SupportMessage[]                    @relation("SupportMessageAuthor")
-  supportAuditEntries                  SupportAudit[]                      @relation("SupportAuditActor")
-  cashAgent                            CashAgent?                          @relation("CashAgentOwner")
-  cashAgentAudits                      CashNetworkAudit[]                  @relation("CashNetworkAuditActor")
-  openedCashRegisters                  CashAgentCashRegister[]             @relation("CashRegisterOpenedBy")
-  closedCashRegisters                  CashAgentCashRegister[]             @relation("CashRegisterClosedBy")
-  cashDeclarations                     CashAgentCashDeclaration[]          @relation("CashDeclarationActor")
-  initiatedCashDeposits                CashDeposit[]                       @relation("CashDepositInitiator")
-  withdrawalAuthorizations             CashWithdrawalAuthorization[]       @relation("WithdrawalAuthorizationCustomer")
-  initiatedCashWithdrawals             CashWithdrawal[]                    @relation("CashWithdrawalInitiator")
-  createdCashFeeRules                  CashFeeRule[]                       @relation("CashFeeRuleCreator")
-  approvedCashFeeRules                 CashFeeRule[]                       @relation("CashFeeRuleApprover")
-  createdCashLimitRules                CashLimitRule[]                     @relation("CashLimitRuleCreator")
-  approvedCashLimitRules               CashLimitRule[]                     @relation("CashLimitRuleApprover")
-  cashReceipts                         CashReceipt[]                       @relation("CashReceiptCustomer")
-  merchantProfile                      MerchantProfile?                    @relation("MerchantOwner")
-  merchantAuditEntries                 MerchantAudit[]                     @relation("MerchantAuditActor")
-  paymentReceipts                      PaymentReceipt[]                    @relation("PaymentReceiptPayer")
+  transferAuditEntries                 TransferAudit[]                       @relation("TransferAuditActor")
+  createdTransferPricingLedgerBindings MansaTransferPricingLedgerBinding[]   @relation("MansaTransferPricingLedgerBindingCreator")
+  requestedClientPayments              ClientPaymentRequest[]                @relation("ClientPaymentRequestRequester")
+  receivedClientPayments               ClientPaymentRequest[]                @relation("ClientPaymentRequestRecipient")
+  clientPaymentRequestAudits           ClientPaymentRequestAudit[]           @relation("ClientPaymentRequestAuditActor")
+  ownedBeneficiaries                   ClientBeneficiary[]                   @relation("ClientBeneficiaryOwner")
+  savedAsBeneficiary                   ClientBeneficiary[]                   @relation("ClientBeneficiaryRecipient")
+  beneficiaryAuditEntries              ClientBeneficiaryAudit[]              @relation("ClientBeneficiaryAuditActor")
+  beneficiaryReports                   ClientBeneficiaryReport[]             @relation("BeneficiaryReportReporter")
+  assignedBeneficiaryReports           ClientBeneficiaryReport[]             @relation("BeneficiaryReportAssignee")
+  createdExpenseShares                 ExpenseShare[]                        @relation("ExpenseShareCreator")
+  expenseShareParticipants             ExpenseShareParticipant[]             @relation("ExpenseShareParticipantUser")
+  scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
+  notifications                        Notification[]                        @relation("NotificationRecipient")
+  notificationAudits                   NotificationAudit[]                   @relation("NotificationAuditActor")
+  supportTickets                       SupportTicket[]                       @relation("SupportTicketRequester")
+  supportMessages                      SupportMessage[]                      @relation("SupportMessageAuthor")
+  supportAuditEntries                  SupportAudit[]                        @relation("SupportAuditActor")
+  cashAgent                            CashAgent?                            @relation("CashAgentOwner")
+  cashAgentAudits                      CashNetworkAudit[]                    @relation("CashNetworkAuditActor")
+  openedCashRegisters                  CashAgentCashRegister[]               @relation("CashRegisterOpenedBy")
+  closedCashRegisters                  CashAgentCashRegister[]               @relation("CashRegisterClosedBy")
+  cashDeclarations                     CashAgentCashDeclaration[]            @relation("CashDeclarationActor")
+  initiatedCashDeposits                CashDeposit[]                         @relation("CashDepositInitiator")
+  withdrawalAuthorizations             CashWithdrawalAuthorization[]         @relation("WithdrawalAuthorizationCustomer")
+  initiatedCashWithdrawals             CashWithdrawal[]                      @relation("CashWithdrawalInitiator")
+  createdCashFeeRules                  CashFeeRule[]                         @relation("CashFeeRuleCreator")
+  approvedCashFeeRules                 CashFeeRule[]                         @relation("CashFeeRuleApprover")
+  createdCashLimitRules                CashLimitRule[]                       @relation("CashLimitRuleCreator")
+  approvedCashLimitRules               CashLimitRule[]                       @relation("CashLimitRuleApprover")
+  cashReceipts                         CashReceipt[]                         @relation("CashReceiptCustomer")
+  merchantProfile                      MerchantProfile?                      @relation("MerchantOwner")
+  merchantAuditEntries                 MerchantAudit[]                       @relation("MerchantAuditActor")
+  paymentReceipts                      PaymentReceipt[]                      @relation("PaymentReceiptPayer")
   entitlementGrants                    EntitlementGrant[]
-  payFoundationAudits                  PayFoundationAudit[]                @relation("PayFoundationAuditActor")
-  createdTerminalBindings              TerminalBinding[]                   @relation("TerminalBindingCreator")
-  createdPaymentRequests               PaymentRequest[]                    @relation("PaymentRequestCreator")
+  payFoundationAudits                  PayFoundationAudit[]                  @relation("PayFoundationAuditActor")
+  createdTerminalBindings              TerminalBinding[]                     @relation("TerminalBindingCreator")
+  createdPaymentRequests               PaymentRequest[]                      @relation("PaymentRequestCreator")
   organizationMemberships              OrganizationMember[]
-  createdInventoryCounts               InventoryCountSession[]             @relation("InventoryCountCreator")
-  validatedInventoryCounts             InventoryCountSession[]             @relation("InventoryCountValidator")
-  countedInventoryLines                InventoryCountLine[]                @relation("InventoryCountLineCounter")
+  createdInventoryCounts               InventoryCountSession[]               @relation("InventoryCountCreator")
+  validatedInventoryCounts             InventoryCountSession[]               @relation("InventoryCountValidator")
+  countedInventoryLines                InventoryCountLine[]                  @relation("InventoryCountLineCounter")
   consentRecords                       ConsentRecord[]
   financialDocumentAudits              FinancialDocumentAudit[]
 
@@ -1347,28 +1369,70 @@ model ClientBudget {
 }
 
 model ClientSavingsVault {
-  id               String                             @id @default(uuid()) @db.Uuid
-  ownerUserId      String                             @map("owner_user_id") @db.Uuid
-  walletId         String                             @unique @map("wallet_id") @db.Uuid
-  title            String                             @db.VarChar(150)
-  category         String                             @db.VarChar(80)
-  imageUrl         String?                            @map("image_url") @db.VarChar(500)
-  targetAmount     BigInt?                            @map("target_amount")
-  targetDate       DateTime?                          @map("target_date") @db.Timestamptz(6)
-  idempotencyKey   String                             @map("idempotency_key") @db.VarChar(100)
-  requestHash      String                             @map("request_hash") @db.Char(64)
-  visibility       ClientSavingsVaultVisibility       @default(PRIVATE)
-  withdrawalPolicy ClientSavingsVaultWithdrawalPolicy @default(FREE) @map("withdrawal_policy")
-  status           ClientSavingsVaultStatus           @default(ACTIVE)
-  createdAt        DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner            User                               @relation("ClientSavingsVaultOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  wallet           Wallet                             @relation("ClientSavingsVaultWallet", fields: [walletId], references: [id], onDelete: Restrict)
-  rules            ClientSavingsRule[]
+  id                 String                                @id @default(uuid()) @db.Uuid
+  ownerUserId        String                                @map("owner_user_id") @db.Uuid
+  walletId           String                                @unique @map("wallet_id") @db.Uuid
+  title              String                                @db.VarChar(150)
+  category           String                                @db.VarChar(80)
+  imageUrl           String?                               @map("image_url") @db.VarChar(500)
+  targetAmount       BigInt?                               @map("target_amount")
+  targetDate         DateTime?                             @map("target_date") @db.Timestamptz(6)
+  idempotencyKey     String                                @map("idempotency_key") @db.VarChar(100)
+  requestHash        String                                @map("request_hash") @db.Char(64)
+  visibility         ClientSavingsVaultVisibility          @default(PRIVATE)
+  withdrawalPolicy   ClientSavingsVaultWithdrawalPolicy    @default(FREE) @map("withdrawal_policy")
+  status             ClientSavingsVaultStatus              @default(ACTIVE)
+  createdAt          DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner              User                                  @relation("ClientSavingsVaultOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  wallet             Wallet                                @relation("ClientSavingsVaultWallet", fields: [walletId], references: [id], onDelete: Restrict)
+  rules              ClientSavingsRule[]
+  participants       ClientSavingsVaultParticipant[]
+  withdrawalRequests ClientSavingsVaultWithdrawalRequest[]
 
   @@unique([ownerUserId, idempotencyKey])
   @@index([ownerUserId, status, createdAt])
   @@map("client_savings_vaults")
+}
+
+model ClientSavingsVaultParticipant {
+  id        String                              @id @default(uuid()) @db.Uuid
+  vaultId   String                              @map("vault_id") @db.Uuid
+  userId    String                              @map("user_id") @db.Uuid
+  role      ClientSavingsVaultParticipantRole   @default(CONTRIBUTOR)
+  status    ClientSavingsVaultParticipantStatus @default(ACTIVE)
+  createdAt DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vault     ClientSavingsVault                  @relation(fields: [vaultId], references: [id], onDelete: Restrict)
+  user      User                                @relation("ClientSavingsVaultParticipantUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([vaultId, userId])
+  @@index([userId, status, createdAt])
+  @@map("client_savings_vault_participants")
+}
+
+model ClientSavingsVaultWithdrawalRequest {
+  id                  String                                    @id @default(uuid()) @db.Uuid
+  vaultId             String                                    @map("vault_id") @db.Uuid
+  requesterUserId     String                                    @map("requester_user_id") @db.Uuid
+  destinationWalletId String                                    @map("destination_wallet_id") @db.Uuid
+  amount              BigInt                                    @db.BigInt
+  status              ClientSavingsVaultWithdrawalRequestStatus @default(PENDING)
+  decisionReason      String?                                   @map("decision_reason") @db.VarChar(280)
+  ledgerTransactionId String?                                   @unique @map("ledger_transaction_id") @db.Uuid
+  idempotencyKey      String                                    @map("idempotency_key") @db.VarChar(100)
+  requestHash         String                                    @map("request_hash") @db.Char(64)
+  decidedAt           DateTime?                                 @map("decided_at") @db.Timestamptz(6)
+  executedAt          DateTime?                                 @map("executed_at") @db.Timestamptz(6)
+  createdAt           DateTime                                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  vault               ClientSavingsVault                        @relation(fields: [vaultId], references: [id], onDelete: Restrict)
+  requester           User                                      @relation("ClientSavingsVaultWithdrawalRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+
+  @@unique([vaultId, requesterUserId, idempotencyKey])
+  @@index([vaultId, status, createdAt])
+  @@index([requesterUserId, status, createdAt])
+  @@map("client_savings_vault_withdrawal_requests")
 }
 
 model ClientSavingsRule {

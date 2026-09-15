@@ -9,8 +9,18 @@ export interface ClientSavingsVault {
   targetAmount: string | null;
   targetDate: string | null;
   status: "ACTIVE" | "PAUSED" | "ARCHIVED";
+  visibility?: "PRIVATE" | "SHARED";
+  withdrawalPolicy?: "FREE" | "OWNER_APPROVAL";
   balance: string;
   wallet: { id: string; currencyCode: string; countryCode: string; environment: string };
+}
+
+export interface ClientSavingsVaultParticipant {
+  id: string;
+  userId: string;
+  role: "CONTRIBUTOR" | "VIEWER";
+  status: "ACTIVE" | "REMOVED";
+  createdAt: string;
 }
 
 type Fetcher = typeof fetch;
@@ -103,4 +113,30 @@ export function updateClientSavingsVaultStatus(
     { status },
     fetcher,
   );
+}
+
+export function listClientSavingsVaultParticipants(
+  session: ClientSession,
+  vaultId: string,
+  fetcher?: Fetcher,
+) {
+  return request<ClientSavingsVaultParticipant[]>(session, `/v1/savings/${encodeURIComponent(vaultId)}/participants`, "GET", undefined, fetcher);
+}
+
+export function addClientSavingsVaultParticipant(
+  session: ClientSession,
+  vaultId: string,
+  input: { userId: string; role: "CONTRIBUTOR" | "VIEWER" },
+  fetcher?: Fetcher,
+) {
+  return request<ClientSavingsVaultParticipant>(session, `/v1/savings/${encodeURIComponent(vaultId)}/participants`, "POST", input, fetcher);
+}
+
+export function requestClientSavingsVaultWithdrawal(
+  session: ClientSession,
+  vaultId: string,
+  input: { walletId: string; amount: string; idempotencyKey: string },
+  fetcher?: Fetcher,
+) {
+  return request(session, `/v1/savings/${encodeURIComponent(vaultId)}/withdrawal-requests`, "POST", input, fetcher);
 }

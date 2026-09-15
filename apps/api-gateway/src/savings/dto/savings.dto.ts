@@ -72,6 +72,27 @@ export class UpdateSavingsVaultStatusDto {
   status!: "ACTIVE" | "PAUSED" | "ARCHIVED";
 }
 
+export class AddSavingsVaultParticipantDto {
+  @ApiProperty()
+  @IsUUID()
+  userId!: string;
+
+  @ApiProperty({ enum: ["CONTRIBUTOR", "VIEWER"] })
+  @Matches(/^(CONTRIBUTOR|VIEWER)$/)
+  role!: "CONTRIBUTOR" | "VIEWER";
+}
+
+export class DecideSavingsVaultWithdrawalDto {
+  @ApiProperty()
+  approved!: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(280)
+  reason?: string;
+}
+
 export class CreateSavingsRuleDto {
   @IsUUID()
   sourceWalletId!: string;

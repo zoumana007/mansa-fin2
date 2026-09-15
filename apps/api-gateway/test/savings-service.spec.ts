@@ -129,3 +129,38 @@ test("savings vault creation never bypasses its capability decision", async () =
     (error: unknown) => error instanceof ConflictException,
   );
 });
+
+test("a shared vault viewer cannot create a Ledger contribution", async () => {
+  let ledgerCalled = false;
+  const service = new SavingsService(
+    {
+      clientSavingsVault: { findFirst: () => Promise.resolve(null) },
+      clientSavingsVaultParticipant: { findFirst: () => Promise.resolve(null) },
+      wallet: { findFirst: () => Promise.resolve(source) },
+    } as never,
+    { evaluate: () => Promise.resolve(allowed) } as never,
+    { postTransactionWithClient: () => { ledgerCalled = true; return Promise.resolve({ id: "ledger-a" }); } } as never,
+  );
+  await assert.rejects(
+    service.fund("viewer-a", "vault-a", { walletId: "main-wallet", amount: "300", idempotencyKey: "viewer-fund-a" }),
+    /contribution access was not found/,
+  );
+  assert.equal(ledgerCalled, false);
+});
+
+test("a shared vault contributor uses their own active wallet for a Ledger contribution", async () => {
+  let posted: Record<string, unknown> | undefined;
+  const database = { ledgerEntry: { groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 800n } }]) } };
+  const service = new SavingsService(
+    {
+      clientSavingsVault: { findFirst: () => Promise.resolve(null) },
+      clientSavingsVaultParticipant: { findFirst: () => Promise.resolve({ role: "CONTRIBUTOR", vault }) },
+      wallet: { findFirst: () => Promise.resolve(source) },
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
+    { evaluate: () => Promise.resolve(allowed) } as never,
+    { postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => { posted = input; return Promise.resolve({ id: "ledger-a" }); } } as never,
+  );
+  await service.fund("contributor-a", "vault-a", { walletId: "main-wallet", amount: "300", idempotencyKey: "contributor-fund-a" });
+  assert.equal(posted?.type, "SAVINGS_VAULT_FUND");
+});

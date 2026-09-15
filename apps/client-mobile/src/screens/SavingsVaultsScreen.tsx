@@ -4,8 +4,10 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createClientSavingsVault,
+  addClientSavingsVaultParticipant,
   fundClientSavingsVault,
   listClientSavingsVaults,
+  requestClientSavingsVaultWithdrawal,
   updateClientSavingsVaultStatus,
   withdrawClientSavingsVault,
   type ClientSavingsVault,
@@ -22,6 +24,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
   const [targetAmount, setTargetAmount] = useState("");
   const [initialContribution, setInitialContribution] = useState("");
   const [movementAmounts, setMovementAmounts] = useState<Record<string, string>>({});
+  const [participantIds, setParticipantIds] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -88,6 +91,8 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
         idempotencyKey: `mobile-vault-${direction}-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
       };
       if (direction === "fund") await fundClientSavingsVault(session, vault.id, input);
+      else if (vault.withdrawalPolicy === "OWNER_APPROVAL")
+        await requestClientSavingsVaultWithdrawal(session, vault.id, input);
       else await withdrawClientSavingsVault(session, vault.id, input);
       setMovementAmounts((current) => ({ ...current, [vault.id]: "" }));
       await load();
@@ -164,7 +169,9 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           )}
           <Text style={styles.text}>
             {vault.status === "ACTIVE"
-              ? "Actif · retrait libre"
+              ? vault.withdrawalPolicy === "OWNER_APPROVAL"
+                ? "Actif · coffre partagé · retrait à approuver"
+                : "Actif · retrait libre"
               : vault.status === "PAUSED"
                 ? "En pause"
                 : "Archivé"}
@@ -190,13 +197,47 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                 Ajouter de l’argent
               </ActionButton>
               <ActionButton
-                accessibilityHint="Retire les fonds de ce coffre vers votre wallet principal"
+                accessibilityHint={vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Envoie une demande de retrait au créateur du coffre" : "Retire les fonds de ce coffre vers votre wallet principal"}
                 disabled={submitting}
                 onPress={() => void move(vault, "withdraw")}
                 variant="secondary"
               >
-                Retirer
+                {vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Demander un retrait" : "Retirer"}
               </ActionButton>
+              {(
+                <>
+                  <TextInput
+                    accessibilityLabel={`Identifiant du participant pour ${vault.title}`}
+                    onChangeText={(value) => {
+                      setParticipantIds((current) => ({ ...current, [vault.id]: value }));
+                    }}
+                    placeholder={vault.visibility === "SHARED" ? "Identifiant d’un autre participant" : "Identifiant du premier participant"}
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.input}
+                    value={participantIds[vault.id] ?? ""}
+                  />
+                  <ActionButton
+                    accessibilityHint="Ajoute cet utilisateur comme contributeur et transforme le coffre en coffre partagé si nécessaire"
+                    disabled={submitting || !(participantIds[vault.id] ?? "").trim()}
+                    onPress={() => {
+                      setSubmitting(true);
+                      void addClientSavingsVaultParticipant(session, vault.id, { userId: (participantIds[vault.id] ?? "").trim(), role: "CONTRIBUTOR" })
+                        .then(() => {
+                          setParticipantIds((current) => ({ ...current, [vault.id]: "" }));
+                        })
+                        .catch((caught: unknown) => {
+                          setError(caught instanceof Error ? caught.message : "Ajout impossible.");
+                        })
+                        .finally(() => {
+                          setSubmitting(false);
+                        });
+                    }}
+                    variant="secondary"
+                  >
+                    {vault.visibility === "SHARED" ? "Ajouter un contributeur" : "Partager ce coffre"}
+                  </ActionButton>
+                </>
+              )}
               <ActionButton
                 accessibilityHint="Met ce coffre en pause"
                 disabled={submitting}
