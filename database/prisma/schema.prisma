@@ -1338,6 +1338,7 @@ model User {
   financialDocumentAudits              FinancialDocumentAudit[]
   transactionNotes                     UserTransactionNote[]                 @relation("UserTransactionNoteOwner")
   transactionTags                      UserTransactionTag[]                  @relation("UserTransactionTagOwner")
+  transactionCategorySplits             ClientTransactionCategorySplit[]      @relation("ClientTransactionCategorySplitOwner")
 
   @@index([status])
   @@map("users")
@@ -1385,6 +1386,22 @@ model UserTransactionTag {
   @@unique([ownerUserId, transactionId, tag])
   @@index([ownerUserId, tag])
   @@map("user_transaction_tags")
+}
+
+model ClientTransactionCategorySplit {
+  id            String            @id @default(uuid()) @db.Uuid
+  ownerUserId   String            @map("owner_user_id") @db.Uuid
+  transactionId String            @map("transaction_id") @db.Uuid
+  category      String            @db.VarChar(80)
+  amount        BigInt            @db.BigInt
+  currencyCode  String            @map("currency_code") @db.Char(3)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner         User              @relation("ClientTransactionCategorySplitOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  @@unique([ownerUserId, transactionId, category])
+  @@index([ownerUserId, category])
+  @@map("client_transaction_category_splits")
 }
 
 model ClientBudget {
@@ -2065,6 +2082,7 @@ model LedgerTransaction {
   expenseShares         ExpenseShare[]                 @relation("ExpenseShareSourceTransaction")
   transactionNotes      UserTransactionNote[]
   transactionTags       UserTransactionTag[]
+  categorySplits        ClientTransactionCategorySplit[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
