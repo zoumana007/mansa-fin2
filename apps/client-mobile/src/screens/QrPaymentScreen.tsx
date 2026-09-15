@@ -9,6 +9,7 @@ import {
   resolveMerchantQr,
 } from "../api/qr-payment";
 import type { CompletedQrPayment, ResolvedMerchantQr } from "../api/qr-payment";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { QrScanner } from "../components/QrScanner";
@@ -120,15 +121,19 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>
-        Payer par QR
-      </Text>
-      {resolved === null ? (
-        <>
+      <GlassPanel>
+        <Text accessibilityRole="header" style={styles.title}>
+          Payer par QR
+        </Text>
+        {resolved === null ? (
           <Text style={styles.body}>
             Scannez le QR présenté par le commerçant. Mansa vérifiera sa signature et son expiration
             avant toute confirmation.
           </Text>
+        ) : null}
+      </GlassPanel>
+      {resolved === null ? (
+        <>
           <ActionButton
             accessibilityHint="Ouvre la caméra pour scanner un QR commerçant"
             disabled={connectionState !== "online"}
