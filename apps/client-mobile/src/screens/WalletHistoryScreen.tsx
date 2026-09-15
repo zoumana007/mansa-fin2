@@ -21,6 +21,7 @@ import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { listClientTransactionCategories, setClientTransactionCategory, type ClientTransactionCategory } from "../api/transaction-categories";
 import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
 import type { ActivityReceipt } from "../utils/activity-receipt";
+import { listClientTransactionNotes, setClientTransactionNote, type ClientTransactionNote } from "../api/transaction-notes";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -66,6 +67,9 @@ export function WalletHistoryScreen({
   const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [detailActionsOpen, setDetailActionsOpen] = useState(false);
+  const [notes, setNotes] = useState<Record<string, ClientTransactionNote>>({});
+  const [noteDraft, setNoteDraft] = useState("");
+  const [noteSaving, setNoteSaving] = useState(false);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
@@ -82,13 +86,14 @@ export function WalletHistoryScreen({
     setLoading(true);
     setError(null);
     try {
-      const [snapshot, categoryList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session)]);
+      const [snapshot, categoryList, noteList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session), listClientTransactionNotes(session)]);
       entryOffsets.current = {};
       visibleEntryId.current = null;
       setHistoricalEntryId(null);
       setBalance(snapshot.balance);
       setEntries(snapshot.history);
       setCategories(Object.fromEntries(categoryList.map((category) => [category.transactionId, category])));
+      setNotes(Object.fromEntries(noteList.map((note) => [note.transactionId, note])));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
     } finally {
@@ -303,6 +308,7 @@ export function WalletHistoryScreen({
                     setDetailActionsOpen(false);
                     setSelectedReceipt(null);
                     setSelectedEntry(entry);
+                    setNoteDraft(notes[entry.transaction.id]?.body ?? "");
                   }}
                   style={styles.activityCard}
                 >
@@ -429,6 +435,8 @@ export function WalletHistoryScreen({
                         Obtenir de l’aide
                       </ActionButton>
                     )}
+                    <TextInput accessibilityLabel="Note personnelle" onChangeText={setNoteDraft} placeholder="Ajouter une note" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={noteDraft} maxLength={1000} />
+                    <ActionButton accessibilityHint="Enregistre la note sur cette transaction" disabled={noteSaving} onPress={() => { setNoteSaving(true); void setClientTransactionNote(session, selectedEntry.transaction.id, noteDraft).then((note) => { setNotes((current) => ({ ...current, [note.transactionId]: note })); setDetailActionsOpen(false); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Note impossible à enregistrer."); }).finally(() => { setNoteSaving(false); }); }} variant="secondary">{noteSaving ? "Enregistrement…" : "Enregistrer la note"}</ActionButton>
                   </View>
                 )}
                 <Text accessibilityRole="header" style={styles.heading}>
@@ -582,6 +590,7 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   detailLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
+  noteInput: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, color: colors.text, minHeight: 72, padding: spacing.sm },
   credit: { color: colors.focus, fontSize: typography.heading, fontWeight: "800" },
   debit: { color: colors.danger, fontSize: typography.heading, fontWeight: "800" },
   balanceCard: {
