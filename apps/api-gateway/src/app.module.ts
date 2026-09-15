@@ -11,6 +11,7 @@ import { validateEnvironment } from "./config/environment.js";
 import { PrismaService } from "./database/prisma.service.js";
 import { HealthController } from "./health/health.controller.js";
 import { IdentityModule } from "./identity/identity.module.js";
+import { JiniModule } from "./jini/jini.module.js";
 import { LedgerModule } from "./ledger/ledger.module.js";
 import { KycModule } from "./kyc/kyc.module.js";
 import { MerchantModule } from "./merchant/merchant.module.js";
@@ -38,6 +39,7 @@ import { SavingsModule } from "./savings/savings.module.js";
     BudgetModule,
     CapabilityModule,
     IdentityModule,
+    JiniModule,
     KycModule,
     LedgerModule,
     MerchantModule,
