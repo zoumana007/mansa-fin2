@@ -148,6 +148,22 @@ export class WalletService {
               effectiveAt: true,
               postedAt: true,
               businessReference: true,
+              payment: {
+                select: {
+                  publicReference: true,
+                  type: true,
+                  status: true,
+                  feeAmount: true,
+                  receipt: { select: { publicReference: true } },
+                  transfer: {
+                    select: {
+                      publicReference: true,
+                      status: true,
+                      receipt: { select: { publicReference: true } },
+                    },
+                  },
+                },
+              },
             },
           },
         },
@@ -161,8 +177,29 @@ export class WalletService {
     return entries.map((entry) => {
       const signedAmount = entry.direction === "CREDIT" ? entry.amount : -entry.amount;
       const balanceBefore = balanceAfter - signedAmount;
+      const { payment, ...transaction } = entry.transaction;
+      const operation =
+        payment === null
+          ? null
+          : payment.transfer === null
+            ? {
+                kind: "PAYMENT" as const,
+                reference: payment.publicReference,
+                status: payment.status,
+                feeAmount: payment.feeAmount.toString(),
+                receiptReference: payment.receipt?.publicReference ?? null,
+              }
+            : {
+                kind: "TRANSFER" as const,
+                reference: payment.transfer.publicReference,
+                status: payment.transfer.status,
+                feeAmount: payment.feeAmount.toString(),
+                receiptReference: payment.transfer.receipt?.publicReference ?? null,
+              };
       const result = {
         ...entry,
+        transaction,
+        operation,
         amount: entry.amount.toString(),
         accountingBalanceBefore: balanceBefore.toString(),
         accountingBalanceAfter: balanceAfter.toString(),

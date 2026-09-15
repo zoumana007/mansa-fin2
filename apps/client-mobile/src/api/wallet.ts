@@ -28,6 +28,13 @@ export interface WalletHistoryEntry {
   accountingBalanceBefore?: string;
   accountingBalanceAfter?: string;
   createdAt: string;
+  operation?: {
+    kind: "PAYMENT" | "TRANSFER";
+    reference: string;
+    status: string;
+    feeAmount: string;
+    receiptReference: string | null;
+  } | null;
   transaction: {
     id: string;
     type: string;

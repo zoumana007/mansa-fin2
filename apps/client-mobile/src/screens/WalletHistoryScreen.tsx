@@ -327,6 +327,30 @@ export function WalletHistoryScreen({
                   Référence :{" "}
                   {selectedEntry.reference ?? selectedEntry.transaction.businessReference ?? "Non disponible"}
                 </Text>
+                {selectedEntry.operation === null || selectedEntry.operation === undefined ? null : (
+                  <>
+                    <Text style={styles.body}>
+                      Opération :{" "}
+                      {selectedEntry.operation.kind === "TRANSFER" ? "Virement Mansa" : "Paiement"}
+                    </Text>
+                    <Text style={styles.body}>Statut : {selectedEntry.operation.status}</Text>
+                    <Text style={styles.body}>
+                      Frais :{" "}
+                      {formatMinorAmount(
+                        selectedEntry.operation.feeAmount,
+                        selectedEntry.currencyCode,
+                      )}
+                    </Text>
+                    <Text selectable style={styles.body}>
+                      Référence de l’opération : {selectedEntry.operation.reference}
+                    </Text>
+                    {selectedEntry.operation.receiptReference === null ? null : (
+                      <Text selectable style={styles.body}>
+                        Reçu : {selectedEntry.operation.receiptReference}
+                      </Text>
+                    )}
+                  </>
+                )}
                 <Text style={styles.body}>
                   Solde après opération :{" "}
                   {selectedEntry.accountingBalanceAfter === undefined
