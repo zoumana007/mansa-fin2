@@ -2,9 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientPaymentReceipts } from "../api/payments";
-import type { ClientPaymentReceipt } from "../api/payments";
 import { getClientTransferReceipts } from "../api/transfers";
-import type { ClientTransferReceipt } from "../api/transfers";
 import {
   formatMinorAmount,
   getWalletSnapshot,
@@ -21,6 +19,8 @@ import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/w
 import { buildWalletHistorySupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { listClientTransactionCategories, setClientTransactionCategory, type ClientTransactionCategory } from "../api/transaction-categories";
+import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
+import type { ActivityReceipt } from "../utils/activity-receipt";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -28,10 +28,6 @@ const periodOptions = [
   { label: "30 jours", value: 30 },
   { label: "90 jours", value: 90 },
 ] as const;
-
-type ActivityReceipt =
-  | { kind: "PAYMENT"; value: ClientPaymentReceipt }
-  | { kind: "TRANSFER"; value: ClientTransferReceipt };
 
 export function WalletHistoryScreen({
   connectionState,
@@ -200,6 +196,16 @@ export function WalletHistoryScreen({
       </ActionButton>
     </>
   );
+  if (selectedReceipt !== null) {
+    return (
+      <ActivityReceiptScreen
+        onBack={() => {
+          setSelectedReceipt(null);
+        }}
+        receipt={selectedReceipt}
+      />
+    );
+  }
   if (session === null)
     return <ContentState message="Connectez-vous pour consulter votre historique." state="empty" />;
   if (connectionState !== "online")
@@ -436,22 +442,6 @@ export function WalletHistoryScreen({
                     Obtenir de l’aide
                   </ActionButton>
                 )}
-                {selectedReceipt === null ? null : (
-                  <View style={styles.receiptCard}>
-                    <Text style={styles.heading}>Reçu Mansa</Text>
-                    <Text selectable style={styles.body}>Reçu : {selectedReceipt.value.reference}</Text>
-                    <Text style={styles.body}>Statut : {selectedReceipt.value.status}</Text>
-                    <Text style={styles.body}>
-                      Total : {formatMinorAmount(selectedReceipt.value.totalAmount, selectedReceipt.value.currencyCode)}
-                    </Text>
-                    <Text style={styles.body}>
-                      Émis le : {new Date(selectedReceipt.value.issuedAt).toLocaleString("fr-FR")}
-                    </Text>
-                    <Text selectable style={styles.body}>
-                      Vérification : {selectedReceipt.value.verificationPayload}
-                    </Text>
-                  </View>
-                )}
               </>
             )}
           </View>
@@ -576,14 +566,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: spacing.md,
     padding: spacing.lg,
-  },
-  receiptCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    gap: spacing.xs,
-    padding: spacing.md,
   },
   close: {
     alignItems: "center",
