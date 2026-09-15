@@ -139,7 +139,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             onPress={() => {
               setActive(tab);
             }}
-            style={styles.tab}
+            style={[styles.tab, active === tab && styles.tabActive]}
           >
             <Text style={[styles.tabText, active === tab && styles.active]}>{tab}</Text>
           </Pressable>
@@ -165,6 +165,7 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
   },
   tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingHorizontal: spacing.xs },
+  tabActive: { backgroundColor: colors.surfaceRaised, borderRadius: 18, margin: spacing.xs },
   tabText: { color: colors.textMuted, fontSize: typography.caption },
   active: { color: colors.primary, fontWeight: "800" },
 });
