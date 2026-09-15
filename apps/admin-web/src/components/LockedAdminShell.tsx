@@ -18,6 +18,7 @@ import { SupportWorkspace } from "./SupportWorkspace";
 import { BeneficiaryReportsWorkspace } from "./BeneficiaryReportsWorkspace";
 import { InternalTransferPricingWorkspace } from "./InternalTransferPricingWorkspace";
 import { TransferTraceWorkspace } from "./TransferTraceWorkspace";
+import { CapabilityConfigurationWorkspace } from "./CapabilityConfigurationWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -214,6 +215,9 @@ export function LockedAdminShell() {
       ) : null}
       {isAuthorized && session.access.permissions.has("transfer.beneficiary-report.read") ? (
         <BeneficiaryReportsWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("capability.definition.read") ? (
+        <CapabilityConfigurationWorkspace session={session} />
       ) : null}
       {isAuthorized && session.access.permissions.has("transfer.pricing.manage") ? (
         <InternalTransferPricingWorkspace session={session} />

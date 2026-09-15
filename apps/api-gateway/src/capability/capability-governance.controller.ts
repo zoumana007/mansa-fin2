@@ -1,5 +1,5 @@
-import { Body, Controller, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
-import { IsIn, IsOptional, IsString, Length } from "class-validator";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
+import { IsIn, IsOptional, IsString, IsUUID, Length } from "class-validator";
 
 import { RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -18,10 +18,35 @@ class CapabilityRulePresentationDto extends CapabilityRuleTransitionDto {
   clientMessage?: string;
 }
 
+class CreateCapabilityRuleDraftDto extends CapabilityRuleTransitionDto {
+  @IsString() @Length(1, 120) capabilityKey!: string;
+
+  @IsOptional() @IsUUID()
+  copyFromRuleId?: string;
+}
+
 @Controller("v1/admin/capability-rules")
 @RequireMfa()
 export class CapabilityGovernanceController {
   constructor(private readonly governance: CapabilityGovernanceService) {}
+
+  @Get("definitions")
+  @RequirePermissions(CAPABILITY_PERMISSIONS.definitionRead)
+  listDefinitions() {
+    return this.governance.listDefinitions();
+  }
+
+  @Get()
+  @RequirePermissions(CAPABILITY_PERMISSIONS.definitionRead)
+  listRules(@Query("capabilityKey") capabilityKey?: string) {
+    return this.governance.listRules(capabilityKey);
+  }
+
+  @Post("drafts")
+  @RequirePermissions(CAPABILITY_PERMISSIONS.ruleCreate)
+  createDraft(@Body() body: CreateCapabilityRuleDraftDto, @Req() request: AuthenticatedRequest) {
+    return this.governance.createDraft(body.capabilityKey, request.authentication.userId, body.reason, body.copyFromRuleId);
+  }
 
   @Patch(":ruleId/presentation")
   @RequirePermissions(CAPABILITY_PERMISSIONS.ruleCreate)
