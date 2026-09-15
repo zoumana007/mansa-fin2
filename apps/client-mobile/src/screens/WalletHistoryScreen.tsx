@@ -8,6 +8,7 @@ import {
   type WalletHistoryEntry,
 } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
+import { GlassActionButton } from "@mansa/mobile-ui";
 import { ContentState } from "../components/ContentState";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -43,6 +44,8 @@ export function WalletHistoryScreen({
   const entryOffsets = useRef<Record<string, number>>({});
   const visibleEntryId = useRef<string | null>(null);
   const [historicalEntryId, setHistoricalEntryId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(!activityMode);
+  const [filtersOpen, setFiltersOpen] = useState(!activityMode);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -128,9 +131,7 @@ export function WalletHistoryScreen({
           Retour
         </ActionButton>
       )}
-      <Text accessibilityRole="header" style={styles.title}>
-        {activityMode ? "Activité" : "Historique du wallet"}
-      </Text>
+      <View style={styles.titleRow}><Text accessibilityRole="header" style={styles.title}>{activityMode ? "Activité" : "Historique du wallet"}</Text>{!activityMode ? null : <View style={styles.headerActions}><GlassActionButton accessibilityLabel="Rechercher dans l’activité" onPress={() => { setSearchOpen((current) => !current); }} shape="circle">⌕</GlassActionButton><GlassActionButton accessibilityLabel="Afficher les filtres d’activité" onPress={() => { setFiltersOpen((current) => !current); }} shape="circle">≡</GlassActionButton></View>}</View>
       {!activityMode || balance === null ? null : (
         <View accessibilityLabel="Solde comptable historique" style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>
@@ -146,14 +147,15 @@ export function WalletHistoryScreen({
           </Text>
         </View>
       )}
-      <TextInput
+      {!searchOpen ? null : <TextInput
         accessibilityLabel="Rechercher une transaction"
         onChangeText={setQuery}
         placeholder="Référence, libellé ou montant"
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={query}
-      />
+      />}
+      {!filtersOpen ? null : <>
       <Text style={styles.filterLabel}>Période</Text>
       <FilterRow
         options={periodOptions.map((option) => ({
@@ -210,6 +212,7 @@ export function WalletHistoryScreen({
       >
         {loading ? "Actualisation…" : "Actualiser"}
       </ActionButton>
+      </>}
       {error === null ? null : <ContentState message={error} state="error" />}
       {entries === null && loading ? (
         <ContentState message="Chargement de l’historique…" state="loading" />
@@ -318,6 +321,8 @@ function FilterRow({
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  titleRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  headerActions: { flexDirection: "row", gap: spacing.sm },
   input: {
     backgroundColor: colors.surface,
     borderColor: colors.border,
