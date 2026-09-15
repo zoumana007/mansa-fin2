@@ -8,7 +8,7 @@ import {
   type WalletHistoryEntry,
 } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
-import { GlassActionButton } from "@mansa/mobile-ui";
+import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
 import { ContentState } from "../components/ContentState";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -240,18 +240,18 @@ export function WalletHistoryScreen({
           <View key={month.label} style={styles.monthSection}>
             <Text style={styles.monthTitle}>{month.label}</Text>
             {month.entries.map((entry) => (
-              <Pressable
-                accessibilityHint="Ouvre le détail de cette opération"
-                accessibilityRole="button"
-                key={entry.id}
-                onLayout={(event) => {
-                  entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
-                }}
-                onPress={() => {
-                  setSelectedEntry(entry);
-                }}
-                style={styles.card}
-              >
+              <GlassPanel key={entry.id}>
+                <Pressable
+                  accessibilityHint="Ouvre le détail de cette opération"
+                  accessibilityRole="button"
+                  onLayout={(event) => {
+                    entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
+                  }}
+                  onPress={() => {
+                    setSelectedEntry(entry);
+                  }}
+                  style={styles.activityCard}
+                >
                 <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
                 <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
                   {entry.direction === "CREDIT" ? "+" : "−"}
@@ -285,7 +285,8 @@ export function WalletHistoryScreen({
                     ) : null}
                   </>
                 )}
-              </Pressable>
+                </Pressable>
+              </GlassPanel>
             ))}
           </View>
         ))
@@ -470,6 +471,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.lg,
   },
+  activityCard: { gap: spacing.sm },
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   credit: { color: colors.focus, fontSize: typography.heading, fontWeight: "800" },

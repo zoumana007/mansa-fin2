@@ -206,28 +206,29 @@ export function HomeScreen({
         <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />
       ) : (
         snapshot.history.slice(0, 10).map((entry) => (
-          <Pressable
-            accessibilityHint="Ouvre l’activité complète pour consulter le détail"
-            accessibilityRole="button"
-            key={entry.id}
-            onPress={() => {
-              onOpenActivity(entry.id);
-            }}
-            style={styles.activity}
-          >
-            <View style={styles.activityText}>
-              <Text numberOfLines={1} style={styles.activityTitle}>
-                {entry.transaction.description || entry.label}
+          <GlassPanel key={entry.id}>
+            <Pressable
+              accessibilityHint="Ouvre l’activité complète pour consulter le détail"
+              accessibilityRole="button"
+              onPress={() => {
+                onOpenActivity(entry.id);
+              }}
+              style={styles.activity}
+            >
+              <View style={styles.activityText}>
+                <Text numberOfLines={1} style={styles.activityTitle}>
+                  {entry.transaction.description || entry.label}
+                </Text>
+                <Text style={styles.notice}>
+                  {new Date(entry.transaction.effectiveAt).toLocaleString()}
+                </Text>
+              </View>
+              <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                {entry.direction === "CREDIT" ? "+" : "−"}
+                {amount(entry.amount, entry.currencyCode)}
               </Text>
-              <Text style={styles.notice}>
-                {new Date(entry.transaction.effectiveAt).toLocaleString()}
-              </Text>
-            </View>
-            <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-              {entry.direction === "CREDIT" ? "+" : "−"}
-              {amount(entry.amount, entry.currencyCode)}
-            </Text>
-          </Pressable>
+            </Pressable>
+          </GlassPanel>
         ))
       )}
     </ScrollView>
@@ -250,12 +251,9 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   activity: {
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
     flexDirection: "row",
     gap: spacing.md,
     justifyContent: "space-between",
-    padding: spacing.md,
   },
   activityText: { flex: 1, gap: spacing.xs },
   quickActions: { flexDirection: "row", gap: spacing.md },
