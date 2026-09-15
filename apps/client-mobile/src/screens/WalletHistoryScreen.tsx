@@ -96,6 +96,10 @@ export function WalletHistoryScreen({
   const saveAnalyticalSplit = async () => {
     if (session === null || selectedEntry === null) return;
     const allocations = splitDraft.split(",").map((part) => { const [category, amount] = part.split(":"); return { category: category?.trim() ?? "", amount: amount?.trim() ?? "" }; }).filter((line) => line.category.length > 0 || line.amount.length > 0);
+    if (allocations.length === 0 || allocations.some((line) => line.category.length === 0 || !/^[1-9]\d{0,18}$/.test(line.amount))) {
+      setError("Saisissez chaque ligne au format catégorie:montant, avec un montant entier positif.");
+      return;
+    }
     setSplitSaving(true);
     try { await replaceAnalyticalSplit(session, selectedEntry.transaction.id, selectedEntry.currencyCode, allocations, analyticalSplit?.version ?? 0); await loadAnalyticalSplit(); }
     catch (caught) { setError(caught instanceof Error ? caught.message : "Répartition impossible à enregistrer."); }
