@@ -13,13 +13,12 @@ import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
-import { CreditScreen } from "../screens/CreditScreen";
 import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
 import { colors, spacing, typography } from "../theme/tokens";
 
-const tabs = ["Accueil", "Virements", "Finances", "Crédit", "Mansa+", "Services"] as const;
+const tabs = ["Accueil", "Virements", "Finances", "Mansa+", "Services"] as const;
 type Tab = (typeof tabs)[number];
 type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support" | "Activity" | "ContactVerification";
 
@@ -70,8 +69,6 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setActive("Accueil");
             }}
           />
-        ) : active === "Crédit" ? (
-          <CreditScreen {...runtime} />
         ) : active === "Mansa+" ? (
           <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
         ) : active === "Services" ? (
