@@ -23,6 +23,7 @@ import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
 import type { ActivityReceipt } from "../utils/activity-receipt";
 import { listClientTransactionNotes, setClientTransactionNote, type ClientTransactionNote } from "../api/transaction-notes";
 import { addClientTransactionTag, listClientTransactionTags, removeClientTransactionTag, type ClientTransactionTag } from "../api/transaction-tags";
+import { getAnalyticalSplit, replaceAnalyticalSplit, type AnalyticalSplitRevision } from "../api/analytical-splits";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -73,6 +74,9 @@ export function WalletHistoryScreen({
   const [noteSaving, setNoteSaving] = useState(false);
   const [tags, setTags] = useState<Record<string, ClientTransactionTag[]>>({});
   const [tagDraft, setTagDraft] = useState("");
+  const [analyticalSplit, setAnalyticalSplit] = useState<AnalyticalSplitRevision | null>(null);
+  const [splitDraft, setSplitDraft] = useState("");
+  const [splitSaving, setSplitSaving] = useState(false);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
@@ -84,6 +88,19 @@ export function WalletHistoryScreen({
       : selectedSupportDraft !== null;
   const canSplitExpense =
     selectedEntry?.direction === "DEBIT" && selectedEntry.transaction.postedAt !== null;
+  const loadAnalyticalSplit = async () => {
+    if (session === null || selectedEntry === null) return;
+    try { const revision = await getAnalyticalSplit(session, selectedEntry.transaction.id); setAnalyticalSplit(revision); setSplitDraft(revision?.allocations.map((line) => `${line.category}:${line.amount}`).join(", ") ?? ""); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Répartition indisponible."); }
+  };
+  const saveAnalyticalSplit = async () => {
+    if (session === null || selectedEntry === null) return;
+    const allocations = splitDraft.split(",").map((part) => { const [category, amount] = part.split(":"); return { category: category?.trim() ?? "", amount: amount?.trim() ?? "" }; }).filter((line) => line.category.length > 0 || line.amount.length > 0);
+    setSplitSaving(true);
+    try { await replaceAnalyticalSplit(session, selectedEntry.transaction.id, selectedEntry.currencyCode, allocations, analyticalSplit?.version ?? 0); await loadAnalyticalSplit(); }
+    catch (caught) { setError(caught instanceof Error ? caught.message : "Répartition impossible à enregistrer."); }
+    finally { setSplitSaving(false); }
+  };
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -440,6 +457,7 @@ export function WalletHistoryScreen({
                         Obtenir de l’aide
                       </ActionButton>
                     )}
+                    {canSplitExpense ? <ActionButton accessibilityHint="Ouvre la répartition analytique" onPress={() => { setDetailActionsOpen(false); void loadAnalyticalSplit(); }}>Répartition analytique</ActionButton> : null}
                     <TextInput accessibilityLabel="Note personnelle" onChangeText={setNoteDraft} placeholder="Ajouter une note" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={noteDraft} maxLength={1000} />
                     <ActionButton accessibilityHint="Enregistre la note sur cette transaction" disabled={noteSaving} onPress={() => { setNoteSaving(true); void setClientTransactionNote(session, selectedEntry.transaction.id, noteDraft).then((note) => { setNotes((current) => ({ ...current, [note.transactionId]: note })); setDetailActionsOpen(false); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Note impossible à enregistrer."); }).finally(() => { setNoteSaving(false); }); }} variant="secondary">{noteSaving ? "Enregistrement…" : "Enregistrer la note"}</ActionButton>
                     <Text style={styles.detailLabel}>Mes tags</Text>
@@ -458,6 +476,7 @@ export function WalletHistoryScreen({
                 <Text style={styles.body}>
                   Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
                 </Text>
+                {analyticalSplit !== null ? <GlassPanel><Text style={styles.detailLabel}>Répartition analytique · v{analyticalSplit.version}</Text><TextInput accessibilityLabel="Répartition par catégorie" onChangeText={setSplitDraft} placeholder="Maison:6000, Loisirs:4000" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={splitDraft} /><ActionButton accessibilityHint="Enregistre la répartition analytique" disabled={splitSaving} onPress={() => { void saveAnalyticalSplit(); }}>{splitSaving ? "Enregistrement…" : "Enregistrer la répartition"}</ActionButton></GlassPanel> : null}
                 {!canSplitExpense || onSplitExpense === undefined ? null : (
                   <GlassPanel>
                     <ActionButton
