@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
-import { getPaymentReceipt, getPaymentsOverview } from "../src/api/payments";
+import { getClientPaymentReceipts, getPaymentReceipt, getPaymentsOverview } from "../src/api/payments";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -46,4 +46,18 @@ void test("receipt detail remains scoped to its opaque identifier", async () => 
   }) as typeof fetch;
   await getPaymentReceipt(session, "receipt/id", fetcher);
   assert.equal(requestedUrl, "https://api.mansa.test/v1/payments/me/receipts/receipt%2Fid");
+});
+
+void test("payment receipt list remains authenticated and scoped to the client", async () => {
+  let requestedUrl = "";
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    requestedUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
+    return Promise.resolve(
+      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+    );
+  }) as typeof fetch;
+  assert.deepEqual(await getClientPaymentReceipts(session, fetcher), []);
+  assert.equal(requestedUrl, "https://api.mansa.test/v1/payments/me/receipts");
 });

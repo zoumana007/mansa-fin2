@@ -65,6 +65,13 @@ export async function getPaymentsOverview(
   return { payments, receipts };
 }
 
+export function getClientPaymentReceipts(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientPaymentReceipt[]> {
+  return get<ClientPaymentReceipt[]>(session, "/v1/payments/me/receipts", fetcher);
+}
+
 export function getPaymentReceipt(
   session: ClientSession,
   receiptId: string,

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
+import { getClientPaymentReceipts } from "../api/payments";
+import type { ClientPaymentReceipt } from "../api/payments";
+import { getClientTransferReceipts } from "../api/transfers";
+import type { ClientTransferReceipt } from "../api/transfers";
 import {
   formatMinorAmount,
   getWalletSnapshot,
@@ -24,6 +28,10 @@ const periodOptions = [
   { label: "30 jours", value: 30 },
   { label: "90 jours", value: 90 },
 ] as const;
+
+type ActivityReceipt =
+  | { kind: "PAYMENT"; value: ClientPaymentReceipt }
+  | { kind: "TRANSFER"; value: ClientTransferReceipt };
 
 export function WalletHistoryScreen({
   connectionState,
@@ -57,6 +65,8 @@ export function WalletHistoryScreen({
   const [searchOpen, setSearchOpen] = useState(!activityMode);
   const [filtersOpen, setFiltersOpen] = useState(!activityMode);
   const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
+  const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
@@ -80,6 +90,32 @@ export function WalletHistoryScreen({
     }
   }, [connectionState, session]);
   const setCategory = async (transactionId: string, category: string) => { if (session === null) return; setUpdatingCategoryId(transactionId); try { const updated = await setClientTransactionCategory(session, transactionId, category); setCategories((current) => ({ ...current, [transactionId]: updated })); } catch (caught) { setError(caught instanceof Error ? caught.message : "Catégorie impossible à enregistrer."); } finally { setUpdatingCategoryId(null); } };
+  const openReceipt = async () => {
+    const operation = selectedEntry?.operation;
+    if (session === null || operation?.receiptReference === null || operation?.receiptReference === undefined)
+      return;
+    setReceiptLoading(true);
+    setError(null);
+    try {
+      if (operation.kind === "PAYMENT") {
+        const receipt = (await getClientPaymentReceipts(session)).find(
+          (candidate) => candidate.reference === operation.receiptReference,
+        );
+        if (receipt === undefined) throw new Error("Le reçu n’est plus disponible.");
+        setSelectedReceipt({ kind: "PAYMENT", value: receipt });
+      } else {
+        const receipt = (await getClientTransferReceipts(session)).find(
+          (candidate) => candidate.reference === operation.receiptReference,
+        );
+        if (receipt === undefined) throw new Error("Le reçu n’est plus disponible.");
+        setSelectedReceipt({ kind: "TRANSFER", value: receipt });
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Reçu impossible à consulter.");
+    } finally {
+      setReceiptLoading(false);
+    }
+  };
   useEffect(() => {
     void load();
   }, [load]);
@@ -248,6 +284,7 @@ export function WalletHistoryScreen({
                     entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
                   }}
                   onPress={() => {
+                    setSelectedReceipt(null);
                     setSelectedEntry(entry);
                   }}
                   style={styles.activityCard}
@@ -311,6 +348,7 @@ export function WalletHistoryScreen({
       <Modal
         animationType="slide"
         onRequestClose={() => {
+          setSelectedReceipt(null);
           setSelectedEntry(null);
         }}
         transparent
@@ -322,6 +360,7 @@ export function WalletHistoryScreen({
               accessibilityLabel="Fermer le détail"
               accessibilityRole="button"
               onPress={() => {
+                setSelectedReceipt(null);
                 setSelectedEntry(null);
               }}
               style={styles.close}
@@ -362,9 +401,21 @@ export function WalletHistoryScreen({
                       Référence de l’opération : {selectedEntry.operation.reference}
                     </Text>
                     {selectedEntry.operation.receiptReference === null ? null : (
-                      <Text selectable style={styles.body}>
-                        Reçu : {selectedEntry.operation.receiptReference}
-                      </Text>
+                      <>
+                        <Text selectable style={styles.body}>
+                          Reçu : {selectedEntry.operation.receiptReference}
+                        </Text>
+                        <ActionButton
+                          accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
+                          disabled={receiptLoading}
+                          onPress={() => {
+                            void openReceipt();
+                          }}
+                          variant="secondary"
+                        >
+                          {receiptLoading ? "Chargement du reçu…" : "Consulter le reçu"}
+                        </ActionButton>
+                      </>
                     )}
                   </>
                 )}
@@ -384,6 +435,22 @@ export function WalletHistoryScreen({
                   >
                     Obtenir de l’aide
                   </ActionButton>
+                )}
+                {selectedReceipt === null ? null : (
+                  <View style={styles.receiptCard}>
+                    <Text style={styles.heading}>Reçu Mansa</Text>
+                    <Text selectable style={styles.body}>Reçu : {selectedReceipt.value.reference}</Text>
+                    <Text style={styles.body}>Statut : {selectedReceipt.value.status}</Text>
+                    <Text style={styles.body}>
+                      Total : {formatMinorAmount(selectedReceipt.value.totalAmount, selectedReceipt.value.currencyCode)}
+                    </Text>
+                    <Text style={styles.body}>
+                      Émis le : {new Date(selectedReceipt.value.issuedAt).toLocaleString("fr-FR")}
+                    </Text>
+                    <Text selectable style={styles.body}>
+                      Vérification : {selectedReceipt.value.verificationPayload}
+                    </Text>
+                  </View>
                 )}
               </>
             )}
@@ -509,6 +576,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: spacing.md,
     padding: spacing.lg,
+  },
+  receiptCard: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.xs,
+    padding: spacing.md,
   },
   close: {
     alignItems: "center",
