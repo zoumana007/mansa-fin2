@@ -16,7 +16,7 @@ import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
-import { splitEqual } from "../utils/transaction-splitting";
+import { splitByPercentage, splitEqual } from "../utils/transaction-splitting";
 
 export function ExpenseShareScreen({
   session,
@@ -34,6 +34,7 @@ export function ExpenseShareScreen({
   const [currency, setCurrency] = useState("XOF");
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
+  const [splitMode, setSplitMode] = useState<"CUSTOM" | "EQUAL" | "PERCENTAGE">("CUSTOM");
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
     try {
@@ -58,7 +59,7 @@ export function ExpenseShareScreen({
   if (!session || connectionState !== "online")
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
   const submit = async () => {
-    const entries = participants
+    let entries = participants
       .split(",")
       .map((value) => value.trim())
       .filter(Boolean)
@@ -66,6 +67,22 @@ export function ExpenseShareScreen({
         const [participantRef, amount] = value.split(":");
         return { participantRef: participantRef?.trim() ?? "", amount: amount?.trim() ?? "" };
       });
+    if (splitMode === "PERCENTAGE" && /^\d+$/.test(total)) {
+      try {
+        const result = splitByPercentage(
+          BigInt(total),
+          entries.map((item) => ({ id: item.participantRef, displayName: item.participantRef, isMansaUser: true })),
+          Object.fromEntries(entries.map((item) => [item.participantRef, Number(item.amount)])),
+        );
+        entries = result.allocations.map((allocation) => ({
+          participantRef: allocation.participantId,
+          amount: allocation.amountMinor.toString(),
+        }));
+      } catch (caught) {
+        setError(caught instanceof Error ? caught.message : "Pourcentages invalides.");
+        return;
+      }
+    }
     if (
       !/^\d+$/.test(total) ||
       entries.some((item) => item.participantRef.length < 1 || !/^\d+$/.test(item.amount))
@@ -149,11 +166,16 @@ export function ExpenseShareScreen({
       <TextInput
         accessibilityLabel="Participants et montants"
         onChangeText={setParticipants}
-        placeholder="identifiant:montant, identifiant:montant"
+        placeholder={splitMode === "PERCENTAGE" ? "identifiant:pourcentage, identifiant:pourcentage" : "identifiant:montant, identifiant:montant"}
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={participants}
       />
+      <View style={styles.modeRow}>
+        <ActionButton accessibilityHint="Répartissez librement les montants" onPress={() => { setSplitMode("CUSTOM"); }} variant="secondary">Montants</ActionButton>
+        <ActionButton accessibilityHint="Partage le total équitablement" onPress={() => { setSplitMode("EQUAL"); splitEqually(); }} variant="secondary">Égal</ActionButton>
+        <ActionButton accessibilityHint="Utilisez des pourcentages par participant" onPress={() => { setSplitMode("PERCENTAGE"); setParticipants(""); }} variant="secondary">Pourcentage</ActionButton>
+      </View>
       <ActionButton
         accessibilityHint="Demande l’autorisation puis affiche les contacts déjà sur Mansa"
         disabled={loadingContacts}
@@ -199,13 +221,13 @@ export function ExpenseShareScreen({
           </View>
         </GlassPanel>
       ))}
-      <ActionButton
+      {splitMode === "EQUAL" ? null : <ActionButton
         accessibilityHint="Répartit exactement le montant entre les participants ajoutés"
         onPress={splitEqually}
         variant="secondary"
       >
         Répartir également
-      </ActionButton>
+      </ActionButton>}
       {error ? <ContentState state="error" message={error} /> : null}
       <ActionButton accessibilityHint="Crée le partage de dépense" onPress={() => void submit()}>
         Créer le partage
@@ -273,6 +295,7 @@ const styles = StyleSheet.create({
   sourceAmount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   contactRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
   contactCopy: { flex: 1, gap: spacing.xs },
+  modeRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   input: {
     borderColor: colors.border,
     borderWidth: 1,
