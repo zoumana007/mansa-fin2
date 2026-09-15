@@ -1337,6 +1337,7 @@ model User {
   consentRecords                       ConsentRecord[]
   financialDocumentAudits              FinancialDocumentAudit[]
   transactionNotes                     UserTransactionNote[]                 @relation("UserTransactionNoteOwner")
+  transactionTags                      UserTransactionTag[]                  @relation("UserTransactionTagOwner")
 
   @@index([status])
   @@map("users")
@@ -1371,6 +1372,19 @@ model UserTransactionNote {
   @@unique([ownerUserId, transactionId])
   @@index([ownerUserId, updatedAt])
   @@map("user_transaction_notes")
+}
+
+model UserTransactionTag {
+  id            String            @id @default(uuid()) @db.Uuid
+  ownerUserId   String            @map("owner_user_id") @db.Uuid
+  transactionId String            @map("transaction_id") @db.Uuid
+  tag           String            @db.VarChar(80)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  owner         User              @relation("UserTransactionTagOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  @@unique([ownerUserId, transactionId, tag])
+  @@index([ownerUserId, tag])
+  @@map("user_transaction_tags")
 }
 
 model ClientBudget {
@@ -2050,6 +2064,7 @@ model LedgerTransaction {
   clientSavingsRuleRuns ClientSavingsRuleRun[]
   expenseShares         ExpenseShare[]                 @relation("ExpenseShareSourceTransaction")
   transactionNotes      UserTransactionNote[]
+  transactionTags       UserTransactionTag[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
