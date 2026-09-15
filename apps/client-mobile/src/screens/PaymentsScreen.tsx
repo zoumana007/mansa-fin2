@@ -13,6 +13,7 @@ import { QrPaymentScreen } from "./QrPaymentScreen";
 import { TransferHistoryScreen } from "./TransferHistoryScreen";
 import { ScheduledTransfersScreen } from "./ScheduledTransfersScreen";
 import { ExpenseShareScreen } from "./ExpenseShareScreen";
+import { TransferQuickSheet } from "../components/TransferQuickSheet";
 import type { ClientTransfer } from "../api/transfers";
 
 export type PaymentView =
@@ -44,6 +45,7 @@ export function PaymentsScreen({
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
+  const [quickSheetOpen, setQuickSheetOpen] = useState(false);
   const capabilityKeys = useMemo(() => mode === "payment"
     ? [CLIENT_CAPABILITY_KEYS.payments, CLIENT_CAPABILITY_KEYS.qrPayments]
     : [
@@ -84,6 +86,7 @@ export function PaymentsScreen({
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
+      {mode === "transfer" ? <View style={styles.quickActions}><Pressable accessibilityLabel="Ouvre les virements planifiés" onPress={() => { setView("Planifiés"); }} style={styles.quickAction}><Text style={styles.quickActionText}>◷</Text></Pressable><Pressable accessibilityLabel="Ouvre un nouveau paiement" onPress={() => { setQuickSheetOpen(true); }} style={styles.quickAction}><Text style={styles.quickActionText}>+</Text></Pressable></View> : null}
       <ScrollView
         accessibilityRole="tablist"
         contentContainerStyle={styles.switcher}
@@ -146,12 +149,16 @@ export function PaymentsScreen({
           />
         )}
       </View>
+      {!quickSheetOpen ? null : <TransferQuickSheet {...runtime} onClose={() => { setQuickSheetOpen(false); }} onSelect={(nextView) => { setQuickSheetOpen(false); setView(nextView); }} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
+  quickActions: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "flex-end", paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  quickAction: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 22, borderWidth: 1, height: 44, justifyContent: "center", width: 44 },
+  quickActionText: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
   option: { borderRadius: 18, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
