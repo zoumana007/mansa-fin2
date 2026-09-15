@@ -13,6 +13,7 @@ import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
+import { ClientPreviewScreen } from "../screens/ClientPreviewScreen";
 
 export function ClientApp({
   // Expo injects public build-time variables as an untyped runtime map.
@@ -27,6 +28,8 @@ export function ClientApp({
   environment?: string;
   connectionState?: ConnectionState;
 }) {
+  const previewEnabled =
+    process.env.EXPO_PUBLIC_MANSA_PREVIEW === "true" && environment === "local";
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [session, setSession] = useState<PersistedClientSession | null>(null);
   const [restoring, setRestoring] = useState(true);
@@ -104,6 +107,8 @@ export function ClientApp({
   };
 
   let content;
+  if (previewEnabled) content = <ClientPreviewScreen />;
+  else
   if (restoring) content = <ContentState message="Restauration de la session…" state="loading" />;
   else if (!onboardingComplete)
     content = (
