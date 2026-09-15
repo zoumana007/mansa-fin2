@@ -73,6 +73,17 @@ export function WalletHistoryScreen({
     () => filterWalletHistory(entries ?? [], { direction, operationType, periodDays, query, sort }),
     [direction, entries, operationType, periodDays, query, sort],
   );
+  const activityMonths = useMemo(() => {
+    const months = new Map<string, { label: string; entries: WalletHistoryEntry[] }>();
+    for (const entry of filtered) {
+      const date = new Date(entry.transaction.effectiveAt);
+      const key = `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+      const existing = months.get(key);
+      if (existing !== undefined) existing.entries.push(entry);
+      else months.set(key, { label: date.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), entries: [entry] });
+    }
+    return [...months.values()];
+  }, [filtered]);
   const historicalEntry = useMemo(
     () => filtered.find((entry) => entry.id === historicalEntryId) ?? null,
     [filtered, historicalEntryId],
@@ -204,8 +215,11 @@ export function WalletHistoryScreen({
         <ContentState message="Chargement de l’historique…" state="loading" />
       ) : filtered.length === 0 ? (
         <ContentState message="Aucune transaction ne correspond à cette recherche." state="empty" />
-      ) : (
-        filtered.map((entry) => (
+      ) : activityMode ? (
+        activityMonths.map((month) => (
+          <View key={month.label} style={styles.monthSection}>
+            <Text style={styles.monthTitle}>{month.label}</Text>
+            {month.entries.map((entry) => (
           <View
             key={entry.id}
             onLayout={(event) => {
@@ -219,7 +233,7 @@ export function WalletHistoryScreen({
               {formatMinorAmount(entry.amount, entry.currencyCode)}
             </Text>
             <Text style={styles.body}>
-              {new Date(entry.transaction.effectiveAt).toLocaleString()}
+              {activityDayLabel(entry.transaction.effectiveAt)} · {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}
             </Text>
             <Text selectable style={styles.body}>
               Référence :{" "}
@@ -230,6 +244,16 @@ export function WalletHistoryScreen({
               <FilterRow options={expenseCategoryOptions} selected={categories[entry.transaction.id]?.category ?? ""} onSelect={(category) => { void setCategory(entry.transaction.id, category); }} />
               {updatingCategoryId === entry.transaction.id ? <Text style={styles.body}>Enregistrement…</Text> : null}
             </>}
+          </View>
+            ))}
+          </View>
+        ))
+      ) : (
+        filtered.map((entry) => (
+          <View key={entry.id} style={styles.card}>
+            <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
+            <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>{entry.direction === "CREDIT" ? "+" : "−"}{formatMinorAmount(entry.amount, entry.currencyCode)}</Text>
+            <Text style={styles.body}>{new Date(entry.transaction.effectiveAt).toLocaleString()}</Text>
           </View>
         ))
       )}
@@ -244,6 +268,17 @@ export function WalletHistoryScreen({
       )}
     </ScrollView>
   );
+}
+
+function activityDayLabel(value: string): string {
+  const date = new Date(value);
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const sameDay = (other: Date) => date.getFullYear() === other.getFullYear() && date.getMonth() === other.getMonth() && date.getDate() === other.getDate();
+  if (sameDay(today)) return "Aujourd’hui";
+  if (sameDay(yesterday)) return "Hier";
+  return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
 function FilterRow({
@@ -325,4 +360,6 @@ const styles = StyleSheet.create({
   balanceLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   balanceValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   balanceHint: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
+  monthSection: { gap: spacing.sm },
+  monthTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800", textTransform: "capitalize" },
 });
