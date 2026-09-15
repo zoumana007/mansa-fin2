@@ -110,6 +110,38 @@ export function WalletHistoryScreen({
     },
     [activityMode, filtered],
   );
+  const filterControls = (
+    <>
+      <Text style={styles.filterLabel}>Période</Text>
+      <FilterRow
+        options={periodOptions.map((option) => ({ label: option.label, value: String(option.value) }))}
+        selected={String(periodDays)}
+        onSelect={(value) => {
+          setPeriodDays(value === "null" ? null : Number(value));
+        }}
+      />
+      <Text style={styles.filterLabel}>Mouvement</Text>
+      <FilterRow
+        options={[{ label: "Tous", value: "ALL" }, { label: "Entrées", value: "CREDIT" }, { label: "Sorties", value: "DEBIT" }]}
+        selected={direction}
+        onSelect={(value) => {
+          setDirection(value as WalletHistoryDirectionFilter);
+        }}
+      />
+      {operationTypes.length === 0 ? null : <><Text style={styles.filterLabel}>Type</Text><FilterRow options={[{ label: "Tous", value: "ALL" }, ...operationTypes.map((type) => ({ label: type, value: type }))]} selected={operationType} onSelect={setOperationType} /></>}
+      <Text style={styles.filterLabel}>Tri</Text>
+      <FilterRow
+        options={[{ label: "Récentes", value: "NEWEST" }, { label: "Anciennes", value: "OLDEST" }, { label: "Montant ↓", value: "AMOUNT_DESC" }, { label: "Montant ↑", value: "AMOUNT_ASC" }]}
+        selected={sort}
+        onSelect={(value) => {
+          setSort(value as WalletHistorySort);
+        }}
+      />
+      <ActionButton accessibilityHint="Recharge l’historique depuis Mansa" disabled={loading} onPress={() => void load()}>
+        {loading ? "Actualisation…" : "Actualiser"}
+      </ActionButton>
+    </>
+  );
   if (session === null)
     return <ContentState message="Connectez-vous pour consulter votre historique." state="empty" />;
   if (connectionState !== "online")
@@ -156,64 +188,26 @@ export function WalletHistoryScreen({
         style={styles.input}
         value={query}
       />}
-      {!filtersOpen ? null : <>
-      <Text style={styles.filterLabel}>Période</Text>
-      <FilterRow
-        options={periodOptions.map((option) => ({
-          label: option.label,
-          value: String(option.value),
-        }))}
-        selected={String(periodDays)}
-        onSelect={(value) => {
-          setPeriodDays(value === "null" ? null : Number(value));
-        }}
-      />
-      <Text style={styles.filterLabel}>Mouvement</Text>
-      <FilterRow
-        options={[
-          { label: "Tous", value: "ALL" },
-          { label: "Entrées", value: "CREDIT" },
-          { label: "Sorties", value: "DEBIT" },
-        ]}
-        selected={direction}
-        onSelect={(value) => {
-          setDirection(value as WalletHistoryDirectionFilter);
-        }}
-      />
-      {operationTypes.length === 0 ? null : (
-        <>
-          <Text style={styles.filterLabel}>Type</Text>
-          <FilterRow
-            options={[
-              { label: "Tous", value: "ALL" },
-              ...operationTypes.map((type) => ({ label: type, value: type })),
-            ]}
-            selected={operationType}
-            onSelect={setOperationType}
-          />
-        </>
-      )}
-      <Text style={styles.filterLabel}>Tri</Text>
-      <FilterRow
-        options={[
-          { label: "Récentes", value: "NEWEST" },
-          { label: "Anciennes", value: "OLDEST" },
-          { label: "Montant ↓", value: "AMOUNT_DESC" },
-          { label: "Montant ↑", value: "AMOUNT_ASC" },
-        ]}
-        selected={sort}
-        onSelect={(value) => {
-          setSort(value as WalletHistorySort);
-        }}
-      />
-      <ActionButton
-        accessibilityHint="Recharge l’historique depuis Mansa"
-        disabled={loading}
-        onPress={() => void load()}
-      >
-        {loading ? "Actualisation…" : "Actualiser"}
-      </ActionButton>
-      </>}
+      {!filtersOpen ? null : activityMode ? (
+        <Modal
+          animationType="slide"
+          onRequestClose={() => {
+            setFiltersOpen(false);
+          }}
+          transparent
+          visible
+        >
+          <View style={styles.modalBackdrop}>
+            <View accessibilityViewIsModal style={styles.filtersSheet}>
+              <View style={styles.sheetHeader}>
+                <Text accessibilityRole="header" style={styles.heading}>Filtrer l’activité</Text>
+                <GlassActionButton accessibilityLabel="Fermer les filtres" onPress={() => { setFiltersOpen(false); }} shape="circle">×</GlassActionButton>
+              </View>
+              {filterControls}
+            </View>
+          </View>
+        </Modal>
+      ) : filterControls}
       {error === null ? null : <ContentState message={error} state="error" />}
       {entries === null && loading ? (
         <ContentState message="Chargement de l’historique…" state="loading" />
@@ -461,6 +455,17 @@ const styles = StyleSheet.create({
   monthSection: { gap: spacing.sm },
   monthTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800", textTransform: "capitalize" },
   modalBackdrop: { backgroundColor: "rgba(3, 8, 20, 0.62)", flex: 1, justifyContent: "flex-end" },
+  filtersSheet: {
+    backgroundColor: colors.surfaceRaised,
+    borderColor: colors.border,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.md,
+    maxHeight: "78%",
+    padding: spacing.lg,
+  },
+  sheetHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   detailSheet: {
     backgroundColor: colors.surfaceRaised,
     borderColor: colors.border,
