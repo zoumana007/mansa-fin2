@@ -13,7 +13,7 @@ export class TransactionCategoryService {
     await this.guard(userId);
     const [categories, entries] = await Promise.all([
       this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true } }),
-      this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { createdByUserId: userId } }, select: { transactionId: true, amount: true, currencyCode: true } }),
+      this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED" } }, select: { transactionId: true, amount: true, currencyCode: true } }),
     ]);
     const categoryByTransaction = new Map(categories.map((item) => [item.transactionId, item.category]));
     const totals = new Map<string, { category: string; currencyCode: string; amount: bigint }>();
@@ -24,7 +24,7 @@ export class TransactionCategoryService {
     await this.guard(userId);
     const currentStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1_000);
     const previousStart = new Date(currentStart.getTime() - 30 * 24 * 60 * 60 * 1_000);
-    const entries = await this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { createdByUserId: userId, effectiveAt: { gte: previousStart, lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
+    const entries = await this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED", effectiveAt: { gte: previousStart, lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
     const totals = new Map<string, { currencyCode: string; currentAmount: bigint; previousAmount: bigint }>();
     for (const entry of entries) { const current = totals.get(entry.currencyCode) ?? { currencyCode: entry.currencyCode, currentAmount: 0n, previousAmount: 0n }; if (entry.transaction.effectiveAt >= currentStart) current.currentAmount += entry.amount; else current.previousAmount += entry.amount; totals.set(entry.currencyCode, current); }
     return Array.from(totals.values(), (item) => ({ currencyCode: item.currencyCode, currentAmount: item.currentAmount.toString(), previousAmount: item.previousAmount.toString(), differenceAmount: (item.currentAmount - item.previousAmount).toString(), averageDailyAmount: (item.currentAmount / 30n).toString() })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));

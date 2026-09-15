@@ -17,7 +17,7 @@ test("spending summary only aggregates posted debits from the owner's wallet", a
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
   assert.deepEqual(await service.summary("user-a"), [{ category: "transport", currencyCode: "XOF", amount: "1200" }]);
-  assert.deepEqual(entryQuery, { where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { createdByUserId: "user-a" } }, select: { transactionId: true, amount: true, currencyCode: true } });
+  assert.deepEqual(entryQuery, { where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { status: "POSTED" } }, select: { transactionId: true, amount: true, currencyCode: true } });
 });
 
 test("period comparison separates the last thirty days from the preceding thirty days", async () => {
@@ -28,7 +28,7 @@ test("period comparison separates the last thirty days from the preceding thirty
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
   assert.deepEqual(await service.periodComparison("user-a", now), [{ currencyCode: "XOF", currentAmount: "1200", previousAmount: "800", differenceAmount: "400", averageDailyAmount: "40" }]);
-  assert.deepEqual(entryQuery, { where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { createdByUserId: "user-a", effectiveAt: { gte: new Date("2026-12-31T00:00:00.000Z"), lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
+  assert.deepEqual(entryQuery, { where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { status: "POSTED", effectiveAt: { gte: new Date("2026-12-31T00:00:00.000Z"), lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
 });
 
 test("merchant summary only aggregates the client's completed payments to known merchants", async () => {
