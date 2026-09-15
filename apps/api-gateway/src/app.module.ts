@@ -29,6 +29,7 @@ import { TransferModule } from "./transfer/transfer.module.js";
 import { TransactionCategoryModule } from "./transaction-category/transaction-category.module.js";
 import { SupportModule } from "./support/support.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
+import { FinancialDocumentModule } from "./financial-document/financial-document.module.js";
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { SavingsModule } from "./savings/savings.module.js";
     AgentModule,
     BudgetModule,
     CapabilityModule,
+    FinancialDocumentModule,
     IdentityModule,
     JiniModule,
     KycModule,
