@@ -15,6 +15,7 @@ import {
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime) {
@@ -110,9 +111,11 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Coffres d’épargne</Text>
-      <Text style={styles.subtitle}>
-        Les fonds sont séparés dans un wallet d’épargne dédié. Aucun rendement n’est simulé.
-      </Text>
+      <GlassPanel>
+        <Text style={styles.subtitle}>
+          Les fonds sont séparés dans un wallet d’épargne dédié. Aucun rendement n’est simulé.
+        </Text>
+      </GlassPanel>
       <View style={styles.card}>
         <TextInput
           accessibilityLabel="Nom du coffre"
@@ -167,15 +170,14 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
               Objectif : {formatMinorAmount(vault.targetAmount, vault.wallet.currencyCode)}
             </Text>
           )}
-          <Text style={styles.text}>
-            {vault.status === "ACTIVE"
-              ? vault.withdrawalPolicy === "OWNER_APPROVAL"
-                ? "Actif · coffre partagé · retrait à approuver"
-                : "Actif · retrait libre"
-              : vault.status === "PAUSED"
-                ? "En pause"
-                : "Archivé"}
-          </Text>
+          <View style={styles.statusRow}>
+            <View style={[styles.statusPill, vault.status !== "ACTIVE" && styles.statusPillMuted]}>
+              <Text style={styles.statusText}>{vault.status === "ACTIVE" ? "Actif" : vault.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+            </View>
+            <Text style={styles.text}>
+              {vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Retrait à approuver" : "Retrait libre"}
+            </Text>
+          </View>
           {vault.status !== "ACTIVE" ? null : (
             <>
               <TextInput
@@ -285,4 +287,8 @@ const styles = StyleSheet.create({
   name: { color: colors.text, fontWeight: "700" },
   text: { color: colors.textMuted },
   error: { color: colors.danger },
+  statusRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  statusPill: { backgroundColor: colors.success, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  statusPillMuted: { backgroundColor: colors.surfaceRaised },
+  statusText: { color: colors.primaryText, fontSize: typography.caption, fontWeight: "700" },
 });
