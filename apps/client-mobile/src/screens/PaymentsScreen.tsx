@@ -15,6 +15,7 @@ import { ScheduledTransfersScreen } from "./ScheduledTransfersScreen";
 import { ExpenseShareScreen } from "./ExpenseShareScreen";
 import { TransferQuickSheet } from "../components/TransferQuickSheet";
 import type { ClientTransfer } from "../api/transfers";
+import type { WalletHistoryEntry } from "../api/wallet";
 
 export type PaymentView =
   | "Payer"
@@ -29,8 +30,15 @@ export type PaymentView =
 export function PaymentsScreen({
   initialView: requestedInitialView,
   mode,
+  expenseShareSource,
+  onClearExpenseShareSource,
   ...runtime
-}: ClientRuntime & { initialView?: PaymentView; mode: "payment" | "transfer" }) {
+}: ClientRuntime & {
+  initialView?: PaymentView;
+  mode: "payment" | "transfer";
+  expenseShareSource?: WalletHistoryEntry | null;
+  onClearExpenseShareSource?: () => void;
+}) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
     mode === "payment"
@@ -99,6 +107,7 @@ export function PaymentsScreen({
             accessibilityState={{ selected: view === item }}
             key={item}
             onPress={() => {
+              if (item !== "Dépenses") onClearExpenseShareSource?.();
               setView(item);
             }}
             style={[styles.option, view === item && styles.selected]}
@@ -136,7 +145,13 @@ export function PaymentsScreen({
         ) : view === "Planifiés" ? (
           <ScheduledTransfersScreen {...runtime} />
         ) : view === "Dépenses" ? (
-          <ExpenseShareScreen {...runtime} />
+          <ExpenseShareScreen
+            {...runtime}
+            sourceEntry={expenseShareSource ?? null}
+            {...(onClearExpenseShareSource === undefined
+              ? {}
+              : { onSourceShared: onClearExpenseShareSource })}
+          />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (

@@ -16,6 +16,7 @@ import { ContactVerificationScreen } from "../screens/ContactVerificationScreen"
 import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
+import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { colors, spacing, typography } from "../theme/tokens";
 
@@ -29,6 +30,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
+  const [expenseShareSource, setExpenseShareSource] = useState<WalletHistoryEntry | null>(null);
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   return (
@@ -64,7 +66,15 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             }}
           />
         ) : active === "Virements" ? (
-          <PaymentsScreen initialView={transferView} {...runtime} mode="transfer" />
+          <PaymentsScreen
+            onClearExpenseShareSource={() => {
+              setExpenseShareSource(null);
+            }}
+            expenseShareSource={expenseShareSource}
+            initialView={transferView}
+            {...runtime}
+            mode="transfer"
+          />
         ) : active === "Finances" ? (
           <FinanceScreen {...runtime} />
         ) : active === "Activity" ? (
@@ -79,6 +89,11 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setSupportDraft(draft);
               setSupportReturnTo("Activity");
               setActive("Support");
+            }}
+            onSplitExpense={(entry) => {
+              setExpenseShareSource(entry);
+              setTransferView("Dépenses");
+              setActive("Virements");
             }}
           />
         ) : active === "Mansa+" ? (

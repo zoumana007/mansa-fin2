@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
@@ -12,7 +12,18 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, spacing, typography } from "../theme/tokens";
-export function ExpenseShareScreen({ session, connectionState }: ClientRuntime) {
+import type { WalletHistoryEntry } from "../api/wallet";
+import { GlassPanel } from "@mansa/mobile-ui";
+
+export function ExpenseShareScreen({
+  session,
+  connectionState,
+  onSourceShared,
+  sourceEntry,
+}: ClientRuntime & {
+  onSourceShared?: () => void;
+  sourceEntry: WalletHistoryEntry | null;
+}) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [total, setTotal] = useState("");
   const [participants, setParticipants] = useState("");
@@ -34,6 +45,11 @@ export function ExpenseShareScreen({ session, connectionState }: ClientRuntime) 
   useEffect(() => {
     void load();
   }, [load]);
+  useEffect(() => {
+    if (sourceEntry === null) return;
+    setTotal(sourceEntry.amount);
+    setCurrency(sourceEntry.currencyCode);
+  }, [sourceEntry]);
   if (!session || connectionState !== "online")
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
   const submit = async () => {
@@ -59,10 +75,12 @@ export function ExpenseShareScreen({ session, connectionState }: ClientRuntime) 
         currencyCode: currency,
         countryCode: wallet.countryCode,
         environment: wallet.environment,
+        ...(sourceEntry === null ? {} : { sourceTransactionId: sourceEntry.transaction.id }),
         participants: entries,
       });
       setTotal("");
       setParticipants("");
+      if (sourceEntry !== null) onSourceShared?.();
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Création impossible.");
@@ -71,9 +89,23 @@ export function ExpenseShareScreen({ session, connectionState }: ClientRuntime) 
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Partager une dépense</Text>
-      <Text style={styles.body}>Exemple : ali:2000, awa:3000</Text>
+      {sourceEntry === null ? (
+        <Text style={styles.body}>Exemple : ali:2000, awa:3000</Text>
+      ) : (
+        <GlassPanel>
+          <View style={styles.sourceSummary}>
+            <Text style={styles.sourceLabel}>Dépense sélectionnée</Text>
+            <Text style={styles.sourceTitle}>{sourceEntry.transaction.description || sourceEntry.label}</Text>
+            <Text style={styles.sourceAmount}>
+              {formatMinorAmount(sourceEntry.amount, sourceEntry.currencyCode)}
+            </Text>
+            <Text style={styles.body}>Le montant et la devise sont verrouillés pour cette dépense.</Text>
+          </View>
+        </GlassPanel>
+      )}
       <TextInput
         accessibilityLabel="Montant total"
+        editable={sourceEntry === null}
         keyboardType="number-pad"
         onChangeText={setTotal}
         placeholder={`Total en ${currency}`}
@@ -150,6 +182,10 @@ const styles = StyleSheet.create({
   container: { gap: spacing.md, padding: spacing.md },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body },
+  sourceSummary: { gap: spacing.xs },
+  sourceLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  sourceTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  sourceAmount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   input: {
     borderColor: colors.border,
     borderWidth: 1,

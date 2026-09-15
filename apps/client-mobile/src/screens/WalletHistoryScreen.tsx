@@ -37,12 +37,14 @@ export function WalletHistoryScreen({
   activityMode = false,
   initialSelectedEntryId,
   onOpenSupport,
+  onSplitExpense,
 }: ClientRuntime & {
   onBack: () => void;
   showBack?: boolean;
   activityMode?: boolean;
   initialSelectedEntryId?: string | null;
   onOpenSupport?: (draft: TransactionSupportDraft) => void;
+  onSplitExpense?: (entry: WalletHistoryEntry) => void;
 }) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
@@ -73,6 +75,8 @@ export function WalletHistoryScreen({
     selectedEntry?.operation?.receiptReference !== undefined
       ? true
       : selectedSupportDraft !== null;
+  const canSplitExpense =
+    selectedEntry?.direction === "DEBIT" && selectedEntry.transaction.postedAt !== null;
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -372,7 +376,7 @@ export function WalletHistoryScreen({
           <View accessibilityViewIsModal style={styles.detailSheet}>
             <View style={styles.detailHeader}>
               <GlassActionButton
-                accessibilityLabel="Retour à l’activité"
+                accessibilityLabel="Fermer le détail de l’activité"
                 onPress={() => {
                   setDetailActionsOpen(false);
                   setSelectedReceipt(null);
@@ -380,7 +384,7 @@ export function WalletHistoryScreen({
                 }}
                 shape="circle"
               >
-                ‹
+                ×
               </GlassActionButton>
               <Text accessibilityRole="header" style={styles.heading}>Détail</Text>
               {hasDetailActions ? (
@@ -400,7 +404,7 @@ export function WalletHistoryScreen({
             {selectedEntry === null ? null : (
               <>
                 {!detailActionsOpen ? null : (
-                  <GlassPanel>
+                  <View style={styles.actionPopover}>
                     {selectedEntry.operation?.receiptReference === null ||
                     selectedEntry.operation?.receiptReference === undefined ? null : (
                       <ActionButton
@@ -425,7 +429,7 @@ export function WalletHistoryScreen({
                         Obtenir de l’aide
                       </ActionButton>
                     )}
-                  </GlassPanel>
+                  </View>
                 )}
                 <Text accessibilityRole="header" style={styles.heading}>
                   {selectedEntry.transaction.description || selectedEntry.label}
@@ -437,6 +441,18 @@ export function WalletHistoryScreen({
                 <Text style={styles.body}>
                   Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
                 </Text>
+                {!canSplitExpense || onSplitExpense === undefined ? null : (
+                  <GlassPanel>
+                    <ActionButton
+                      accessibilityHint="Crée un partage relié à cette dépense débitée"
+                      onPress={() => {
+                        onSplitExpense(selectedEntry);
+                      }}
+                    >
+                      Diviser la dépense
+                    </ActionButton>
+                  </GlassPanel>
+                )}
                 <Text selectable style={styles.body}>
                   Référence :{" "}
                   {selectedEntry.reference ?? selectedEntry.transaction.businessReference ?? "Non disponible"}
@@ -597,5 +613,15 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   detailHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  actionPopover: {
+    alignSelf: "flex-end",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.sm,
+    maxWidth: 240,
+    padding: spacing.sm,
+  },
   actionPlaceholder: { height: 44, width: 44 },
 });
