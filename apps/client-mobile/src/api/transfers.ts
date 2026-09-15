@@ -201,6 +201,7 @@ export function transitionScheduledTransfer(
 
 export interface ExpenseShare {
   publicReference: string;
+  sourceTransactionId: string | null;
   totalAmount: string;
   currencyCode: string;
   description: string | null;
@@ -228,6 +229,7 @@ export function createExpenseShare(
     currencyCode: string;
     countryCode: string;
     environment: string;
+    sourceTransactionId?: string;
     participants: { participantRef: string; amount: string }[];
   },
   fetcher: Fetcher = fetch,

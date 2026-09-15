@@ -1441,39 +1441,69 @@ export class TransferService {
     const total = BigInt(input.totalAmount);
     const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
     if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
-    const share = await this.prisma.$transaction(async (database) => {
-      const participants = [] as {
-        participantRef: string;
-        amount: bigint;
-        userId: string | null;
-      }[];
-      for (const item of input.participants) {
-        const participantRef = item.participantRef.trim().toLowerCase();
-        const profile = await database.userProfile.findFirst({
-          where: { OR: [{ username: participantRef }, { mansaIdentifier: participantRef }] },
-          select: { userId: true },
+    const share = await (async () => {
+      try {
+        return await this.prisma.$transaction(async (database) => {
+          if (input.sourceTransactionId !== undefined) {
+            const sourceEntry = await database.ledgerEntry.findFirst({
+              where: {
+                transactionId: input.sourceTransactionId,
+                direction: "DEBIT",
+                status: "POSTED",
+                account: { wallet: { ownerUserId: userId } },
+              },
+              select: { amount: true, currencyCode: true },
+              orderBy: { sequence: "asc" },
+            });
+            if (sourceEntry === null) throw new NotFoundException("Source transaction not found");
+            if (sourceEntry.amount !== total || sourceEntry.currencyCode !== input.currencyCode)
+              throw new BadRequestException("Expense share must match its source transaction");
+            const existingShare = await database.expenseShare.findFirst({
+              where: { creatorUserId: userId, sourceTransactionId: input.sourceTransactionId },
+              select: { id: true },
+            });
+            if (existingShare !== null)
+              throw new ConflictException("An expense share already exists for this transaction");
+          }
+          const participants = [] as {
+            participantRef: string;
+            amount: bigint;
+            userId: string | null;
+          }[];
+          for (const item of input.participants) {
+            const participantRef = item.participantRef.trim().toLowerCase();
+            const profile = await database.userProfile.findFirst({
+              where: { OR: [{ username: participantRef }, { mansaIdentifier: participantRef }] },
+              select: { userId: true },
+            });
+            participants.push({
+              participantRef,
+              amount: BigInt(item.amount),
+              userId: profile?.userId ?? null,
+            });
+          }
+          const createdShare = await database.expenseShare.create({
+            data: {
+              publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
+              creatorUserId: userId,
+              sourceTransactionId: input.sourceTransactionId ?? null,
+              totalAmount: total,
+              currencyCode: input.currencyCode,
+              countryCode: input.countryCode,
+              environment: input.environment,
+              description: input.description?.trim() ?? null,
+              participants: { create: participants },
+            },
+            include: { participants: true },
+          });
+          return createdShare;
         });
-        participants.push({
-          participantRef,
-          amount: BigInt(item.amount),
-          userId: profile?.userId ?? null,
-        });
+      } catch (error) {
+        if (input.sourceTransactionId !== undefined && uniqueError(error))
+          throw new ConflictException("An expense share already exists for this transaction");
+        throw error;
       }
-      const share = await database.expenseShare.create({
-        data: {
-          publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
-          creatorUserId: userId,
-          totalAmount: total,
-          currencyCode: input.currencyCode,
-          countryCode: input.countryCode,
-          environment: input.environment,
-          description: input.description?.trim() ?? null,
-          participants: { create: participants },
-        },
-        include: { participants: true },
-      });
-      return share;
-    });
+    })();
     for (const participant of share.participants) {
       if (participant.userId === null || participant.userId === userId) continue;
       try {

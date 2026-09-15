@@ -2032,6 +2032,7 @@ model LedgerTransaction {
   cashWithdrawal        CashWithdrawal?
   clientCategories      ClientTransactionCategory[]
   clientSavingsRuleRuns ClientSavingsRuleRun[]
+  expenseShares         ExpenseShare[]                 @relation("ExpenseShareSourceTransaction")
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
@@ -3821,6 +3822,7 @@ model ExpenseShare {
   id              String                    @id @default(uuid()) @db.Uuid
   publicReference String                    @unique @map("public_reference") @db.VarChar(50)
   creatorUserId   String                    @map("creator_user_id") @db.Uuid
+  sourceTransactionId String?               @map("source_transaction_id") @db.Uuid
   totalAmount     BigInt                    @map("total_amount") @db.BigInt
   currencyCode    String                    @map("currency_code") @db.Char(3)
   countryCode     String                    @map("country_code") @db.Char(2)
@@ -3830,9 +3832,12 @@ model ExpenseShare {
   createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   creator         User                      @relation("ExpenseShareCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)
+  sourceTransaction LedgerTransaction?      @relation("ExpenseShareSourceTransaction", fields: [sourceTransactionId], references: [id], onDelete: Restrict)
   participants    ExpenseShareParticipant[]
 
   @@index([creatorUserId, createdAt])
+  @@index([sourceTransactionId])
+  @@unique([creatorUserId, sourceTransactionId])
   @@index([status, createdAt])
   @@map("expense_shares")
 }
