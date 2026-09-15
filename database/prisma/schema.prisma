@@ -1388,6 +1388,19 @@ model UserTransactionTag {
   @@map("user_transaction_tags")
 }
 
+model AnalyticalSplitRevision {
+  id            String   @id @default(uuid()) @db.Uuid
+  ownerUserId   String   @map("owner_user_id") @db.Uuid
+  transactionId String   @map("transaction_id") @db.Uuid
+  version       Int
+  currencyCode  String   @map("currency_code") @db.Char(3)
+  allocations   Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([ownerUserId, transactionId, version], map: "analytical_split_revisions_owner_transaction_version_key")
+  @@map("analytical_split_revisions")
+}
+
 model ClientTransactionCategorySplit {
   id            String            @id @default(uuid()) @db.Uuid
   ownerUserId   String            @map("owner_user_id") @db.Uuid

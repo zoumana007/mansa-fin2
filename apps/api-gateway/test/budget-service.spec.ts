@@ -6,6 +6,24 @@ import { BudgetService, budgetAlertThreshold } from "../src/budget/budget.servic
 
 const enabled = { allowed: true, newOperationsEnabled: true };
 
+test("analytical budgets count allocations once across multiple debit entries without changing period totals", async () => {
+  const budget = { walletId: "wallet", currencyCode: "XOF", limitAmount: 200n, periodStart: new Date("2027-01-01"), periodEnd: new Date("2027-02-01") };
+  const service = new BudgetService({
+    clientBudget: { findMany: () => Promise.resolve([
+      { ...budget, id: "category", scope: "CATEGORY", scopeValue: "Maison" },
+      { ...budget, id: "period", scope: "PERIOD", scopeValue: null },
+      { ...budget, id: "old", scope: "CATEGORY", scopeValue: "Transport" },
+    ]) },
+    clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "tx", category: "Transport" }]) },
+    clientTransactionCategorySplit: { findMany: () => Promise.resolve([
+      { transactionId: "tx", category: "Maison", currencyCode: "XOF", amount: 60n },
+      { transactionId: "tx", category: "Loisirs", currencyCode: "XOF", amount: 40n },
+    ]) },
+    ledgerEntry: { findMany: () => Promise.resolve([70n, 30n].map((amount) => ({ transactionId: "tx", amount, currencyCode: "XOF", account: { wallet: { id: "wallet" } }, transaction: { effectiveAt: new Date("2027-01-15") } }))) },
+  } as never, { evaluateForClient: () => Promise.resolve(enabled) } as never);
+  assert.deepEqual((await service.usage("owner")).map((item) => item.spentAmount), ["60", "100", "0"]);
+});
+
 test("budget alert thresholds select only the highest reached threshold", () => {
   assert.equal(budgetAlertThreshold(499n, 1_000n), null);
   assert.equal(budgetAlertThreshold(750n, 1_000n), "75");
@@ -19,6 +37,7 @@ test("a category update produces one private idempotent budget alert at the reac
     {
       clientBudget: { findMany: (query: { select?: unknown }) => Promise.resolve(query.select === undefined ? [{ id: "budget-a", walletId: "wallet-a", scope: "CATEGORY", scopeValue: "transport", currencyCode: "XOF", limitAmount: 1_000n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }] : [{ id: "budget-a", title: "Transport", scopeValue: "transport", wallet: { countryCode: "ML", environment: "test" } }]) },
       clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }]) },
+      clientTransactionCategorySplit: { findMany: () => Promise.resolve([]) },
       ledgerEntry: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", amount: 900n, currencyCode: "XOF", account: { wallet: { id: "wallet-a" } }, transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") } }]) },
     } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
@@ -60,13 +79,14 @@ test("category and period budget usage only count the owner's posted debits in t
     {
       clientBudget: { findMany: () => Promise.resolve([{ id: "budget-a", walletId: "wallet-a", scope: "CATEGORY", scopeValue: "Transport", currencyCode: "XOF", limitAmount: 2_000n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }, { id: "budget-b", walletId: "wallet-a", scope: "PERIOD", scopeValue: null, currencyCode: "XOF", limitAmount: 1_500n, periodStart: new Date("2027-01-01T00:00:00.000Z"), periodEnd: new Date("2027-02-01T00:00:00.000Z"), status: "ACTIVE" }]) },
       clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }, { transactionId: "transaction-b", category: "transport" }]) },
+      clientTransactionCategorySplit: { findMany: () => Promise.resolve([]) },
       ledgerEntry: { findMany: (value: unknown) => { ledgerQuery = value; return Promise.resolve([{ transactionId: "transaction-a", amount: 1_200n, currencyCode: "XOF", account: { wallet: { id: "wallet-a" } }, transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") } }, { transactionId: "transaction-b", amount: 900n, currencyCode: "XOF", account: { wallet: { id: "wallet-a" } }, transaction: { effectiveAt: new Date("2027-02-02T00:00:00.000Z") } }]); } },
     } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
   assert.deepEqual(await service.usage("user-a"), [{ budgetId: "budget-a", limitAmount: "2000", spentAmount: "1200", remainingAmount: "800", exceeded: false }, { budgetId: "budget-b", limitAmount: "1500", spentAmount: "1200", remainingAmount: "300", exceeded: false }]);
   assert.deepEqual(ledgerQuery, {
-    where: { status: "POSTED", direction: "DEBIT", account: { wallet: { id: { in: ["wallet-a"] }, ownerUserId: "user-a" } }, transaction: { createdByUserId: "user-a" } },
+    where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { status: "POSTED" } },
     select: { transactionId: true, amount: true, currencyCode: true, account: { select: { wallet: { select: { id: true } } } }, transaction: { select: { effectiveAt: true } } },
   });
 });
@@ -80,5 +100,5 @@ test("budget creation verifies the active owned wallet and its currency", async 
   );
   await service.create("user-a", { title: "Transport", scope: "CATEGORY", scopeValue: "transport", walletId: "wallet-a", currencyCode: "XOF", limitAmount: "12000", periodStart: "2027-01-01T00:00:00.000Z", periodEnd: "2027-02-01T00:00:00.000Z" });
   assert.deepEqual(walletQuery, { where: { id: "wallet-a", ownerUserId: "user-a", status: "ACTIVE" }, select: { id: true, currencyCode: true } });
-  assert.match(JSON.stringify(createInput, (_, value) => typeof value === "bigint" ? value.toString() : value), /"walletId":"wallet-a"/);
+  assert.match(JSON.stringify(createInput, (_, value: unknown) => typeof value === "bigint" ? value.toString() : value), /"walletId":"wallet-a"/);
 });
