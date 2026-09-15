@@ -99,3 +99,15 @@ void test("an expense share rejects an amount mismatch and a duplicate source tr
     (error: unknown) => error instanceof ConflictException,
   );
 });
+
+void test("an expense share rejects the same participant twice before any database write", async () => {
+  const service = new TransferService({} as never, {} as never);
+
+  await assert.rejects(
+    service.createExpenseShare(
+      { ...input, participants: [{ participantRef: "amina", amount: "600" }, { participantRef: "AMINA", amount: "600" }] },
+      "user-id",
+    ),
+    (error: unknown) => error instanceof BadRequestException,
+  );
+});

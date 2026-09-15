@@ -1438,6 +1438,9 @@ export class TransferService {
   async createExpenseShare(input: CreateExpenseShareDto, userId: string) {
     if (input.participants.length === 0)
       throw new BadRequestException("At least one participant is required");
+    const participantRefs = input.participants.map((item) => item.participantRef.trim().toLowerCase());
+    if (new Set(participantRefs).size !== participantRefs.length)
+      throw new BadRequestException("Each expense-share participant must be unique");
     const total = BigInt(input.totalAmount);
     const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
     if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
