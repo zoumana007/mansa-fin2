@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
@@ -84,7 +84,12 @@ export function PaymentsScreen({
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
-      <View style={styles.switcher}>
+      <ScrollView
+        accessibilityRole="tablist"
+        contentContainerStyle={styles.switcher}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+      >
         {views.map((item) => (
           <Pressable
             accessibilityRole="tab"
@@ -98,7 +103,7 @@ export function PaymentsScreen({
             <Text style={[styles.text, view === item && styles.selectedText]}>{item}</Text>
           </Pressable>
         ))}
-      </View>
+      </ScrollView>
       <View style={styles.content}>
         {runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
           <ContentState message="Vérification de la disponibilité des services…" state="loading" />
@@ -149,8 +154,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
-  option: { flex: 1, padding: spacing.sm },
-  selected: { borderBottomColor: colors.primary, borderBottomWidth: 2 },
+  option: { borderRadius: 18, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  selected: { backgroundColor: colors.surfaceRaised, borderColor: colors.primary, borderWidth: 1 },
   text: { color: colors.textMuted, fontSize: typography.body, textAlign: "center" },
   selectedText: { color: colors.primary, fontWeight: "800" },
 });
