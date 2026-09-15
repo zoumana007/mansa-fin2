@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { formatMinorAmount, getWalletSnapshot } from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
@@ -202,7 +202,13 @@ export function HomeScreen({
         <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />
       ) : (
         snapshot.history.slice(0, 10).map((entry) => (
-          <View key={entry.id} style={styles.activity}>
+          <Pressable
+            accessibilityHint="Ouvre l’activité complète pour consulter le détail"
+            accessibilityRole="button"
+            key={entry.id}
+            onPress={onOpenActivity}
+            style={styles.activity}
+          >
             <View style={styles.activityText}>
               <Text numberOfLines={1} style={styles.activityTitle}>
                 {entry.transaction.description || entry.label}
@@ -215,7 +221,7 @@ export function HomeScreen({
               {entry.direction === "CREDIT" ? "+" : "−"}
               {amount(entry.amount, entry.currencyCode)}
             </Text>
-          </View>
+          </Pressable>
         ))
       )}
     </ScrollView>
