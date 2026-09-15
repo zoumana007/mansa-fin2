@@ -1336,6 +1336,7 @@ model User {
   countedInventoryLines                InventoryCountLine[]                  @relation("InventoryCountLineCounter")
   consentRecords                       ConsentRecord[]
   financialDocumentAudits              FinancialDocumentAudit[]
+  transactionNotes                     UserTransactionNote[]                 @relation("UserTransactionNoteOwner")
 
   @@index([status])
   @@map("users")
@@ -1355,6 +1356,21 @@ model ClientTransactionCategory {
   @@unique([ownerUserId, transactionId])
   @@index([ownerUserId, category, createdAt])
   @@map("client_transaction_categories")
+}
+
+model UserTransactionNote {
+  id            String            @id @default(uuid()) @db.Uuid
+  ownerUserId   String            @map("owner_user_id") @db.Uuid
+  transactionId String            @map("transaction_id") @db.Uuid
+  body          String            @db.VarChar(1000)
+  createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner         User              @relation("UserTransactionNoteOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@unique([ownerUserId, transactionId])
+  @@index([ownerUserId, updatedAt])
+  @@map("user_transaction_notes")
 }
 
 model ClientBudget {
@@ -2033,6 +2049,7 @@ model LedgerTransaction {
   clientCategories      ClientTransactionCategory[]
   clientSavingsRuleRuns ClientSavingsRuleRun[]
   expenseShares         ExpenseShare[]                 @relation("ExpenseShareSourceTransaction")
+  transactionNotes      UserTransactionNote[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
