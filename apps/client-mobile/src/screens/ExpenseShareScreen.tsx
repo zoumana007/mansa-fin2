@@ -90,6 +90,11 @@ export function ExpenseShareScreen({
       setError("Format attendu : total puis participant:montant, séparés par des virgules.");
       return;
     }
+    const allocated = entries.reduce((sum, item) => sum + BigInt(item.amount), 0n);
+    if (allocated > BigInt(total)) {
+      setError("Les parts saisies dépassent le montant de la dépense.");
+      return;
+    }
     try {
       const wallet = await getWalletContext(session);
       await createExpenseShare(session, {
