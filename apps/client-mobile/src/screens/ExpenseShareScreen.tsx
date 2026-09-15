@@ -16,6 +16,7 @@ import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
+import { splitEqual } from "../utils/transaction-splitting";
 
 export function ExpenseShareScreen({
   session,
@@ -88,6 +89,34 @@ export function ExpenseShareScreen({
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Création impossible.");
+    }
+  };
+  const splitEqually = () => {
+    const participantRefs = participants
+      .split(",")
+      .map((value) => value.split(":")[0]?.trim().toLowerCase() ?? "")
+      .filter(Boolean);
+    if (!/^\d+$/.test(total) || participantRefs.length === 0) {
+      setError("Ajoutez des participants avant de répartir la dépense.");
+      return;
+    }
+    try {
+      const result = splitEqual(
+        BigInt(total),
+        participantRefs.map((participantRef) => ({
+          id: participantRef,
+          displayName: participantRef,
+          isMansaUser: true,
+        })),
+      );
+      setParticipants(
+        result.allocations
+          .map((allocation) => `${allocation.participantId}:${allocation.amountMinor.toString()}`)
+          .join(", "),
+      );
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Répartition impossible.");
     }
   };
   return (
@@ -170,6 +199,13 @@ export function ExpenseShareScreen({
           </View>
         </GlassPanel>
       ))}
+      <ActionButton
+        accessibilityHint="Répartit exactement le montant entre les participants ajoutés"
+        onPress={splitEqually}
+        variant="secondary"
+      >
+        Répartir également
+      </ActionButton>
       {error ? <ContentState state="error" message={error} /> : null}
       <ActionButton accessibilityHint="Crée le partage de dépense" onPress={() => void submit()}>
         Créer le partage
