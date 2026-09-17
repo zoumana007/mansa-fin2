@@ -7,6 +7,7 @@ import { ScheduleModule } from "@nestjs/schedule";
 import { AgentModule } from "./agent/agent.module.js";
 import { BudgetModule } from "./budget/budget.module.js";
 import { CapabilityModule } from "./capability/capability.module.js";
+import { CardsModule } from "./cards/cards.module.js";
 import { validateEnvironment } from "./config/environment.js";
 import { PrismaService } from "./database/prisma.service.js";
 import { HealthController } from "./health/health.controller.js";
@@ -43,6 +44,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     AgentModule,
     BudgetModule,
     CapabilityModule,
+    CardsModule,
     FinancialDocumentModule,
     IdentityModule,
     JiniModule,

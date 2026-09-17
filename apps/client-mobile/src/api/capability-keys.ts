@@ -2,6 +2,7 @@
 export const CLIENT_CAPABILITY_KEYS = {
   budgets: "budgets",
   beneficiaries: "beneficiaries",
+  cards: "cards",
   creditComingSoonCard: "creditComingSoonCard",
   creditModule: "creditModule",
   expenseSharing: "expenseSharing",

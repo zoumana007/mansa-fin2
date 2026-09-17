@@ -16,6 +16,7 @@ import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { MansaPlusScreen } from "../screens/MansaPlusScreen";
 import { ServicesScreen } from "../screens/ServicesScreen";
+import { CardsScreen } from "../screens/CardsScreen";
 import { ClientGlobalSearchScreen, type ClientSearchDestination } from "../screens/ClientGlobalSearchScreen";
 import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
@@ -314,11 +315,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               onOpenSupport={() => openSupport()}
             />
           ) : active === "Cartes" ? (
-            <ClientFeatureStatusScreen
-              body="Le parcours Cartes Mansa n’est pas encore relié à un moteur d’émission et de gestion de cartes vérifié. Cet accès est réservé dans le shell sans afficher de carte fictive."
-              onBack={() => setActive(featureReturnTo)}
-              title="Cartes Mansa"
-            />
+            <CardsScreen {...runtime} onBack={() => setActive(featureReturnTo)} />
           ) : active === "Marchés" ? (
             <ClientFeatureStatusScreen
               body="Aucune source de marché vérifiée n’est encore configurée. Les cotations BRVM ou autres marchés ne seront affichées qu’après raccordement à un fournisseur réel et autorisé."
