@@ -80,7 +80,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Mansa+ et Services : shell de capability seulement ; parcours métier complets encore à construire.
 - Cartes : parcours Client et socle backend dédié non encore identifiés comme complets.
 - Cash/Agents : façade Client et premier écran Cash Network ajoutés sur la branche ChatGPT ; localisation publique, DAB, autorisation de retrait côté Client, reçus Cash Client et parcours offline complets restent à construire.
-- Jini : backend de contexte seulement ; conversation, outils, streaming et expérience gestuelle restent à construire.
+- Jini : geste global, plein écran et contexte backend désormais raccordés sur la branche ChatGPT ; le moteur conversationnel, les outils métier autorisés, le streaming, les confirmations et la gouvernance Control restent à construire.
 - Security Center : sessions/appareils réels, mais PIN/biométrie/passkeys/alertes/récupération/privacy restent à compléter.
 - Motion/haptics : couche transversale encore incomplète.
 - L’inventaire global reste incomplet tant que chaque ligne n’a pas une preuve fonctionnelle, visuelle et de test ; aucun pourcentage d’achèvement fiable n’est établi.
@@ -118,6 +118,24 @@ Réalisé dans ce lot :
 - tests ciblés ajoutés côté API et Client.
 
 Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, auth/retrait Client, QR/code de retrait, reçus Cash côté Client, synchronisation offline et notifications Cash complètes.
+
+## Lot Jini contextuel — branche ChatGPT
+
+Réalisé dans ce lot :
+
+- geste de traction déclenchable uniquement depuis la zone haute pour ne pas casser le scroll normal ;
+- seuil déterministe à 96 points ;
+- message `Tirez pour ouvrir Jini` avant le seuil puis `Relâchez pour ouvrir Jini` une fois le seuil atteint ;
+- ouverture en plein écran sans changer la route active, ce qui conserve l’écran et son état derrière le modal ;
+- contexte serveur réel via `POST /v1/jini/context` avec route, langue et version seulement ;
+- aucune donnée financière ou d’identité injectée localement dans le contexte ;
+- contexte Jini pour Accueil, Virements, Finances, Mansa+, Services et Activité ;
+- suggestions contextuelles reliées uniquement à des destinations déjà existantes ;
+- brouillon conversationnel local clairement marqué non envoyé tant qu’aucun moteur conversationnel sécurisé n’est raccordé ;
+- aucun solde, conseil financier ou action critique inventé côté mobile ;
+- tests ciblés du contrat mobile Jini ajoutés.
+
+Restes Jini principaux : backend conversationnel/streaming, politique d’outils autorisés par contexte, confirmations des actions sensibles, mémoire/session Jini gouvernée, modération/guardrails métier, voice si autorisée, haptique/reduced-motion finalisés et pilotage Mansa Control.
 
 ## Synchronisation
 

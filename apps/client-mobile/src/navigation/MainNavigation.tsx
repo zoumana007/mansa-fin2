@@ -19,8 +19,10 @@ import { ClientGlobalSearchScreen, type ClientSearchDestination } from "../scree
 import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
+import { JiniPullShell } from "../components/JiniPullShell";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
+import type { JiniClientRoute } from "../api/jini";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { colors, spacing, typography } from "../theme/tokens";
@@ -43,8 +45,20 @@ type ViewName =
   | "MesServices"
   | "CashNetwork";
 
+type JiniDestination = "Activity" | "Support" | "Virements" | "Finances" | "Mansa+" | "Services";
+
 function isPrimaryTab(value: ViewName): value is Tab {
   return tabs.includes(value as Tab);
+}
+
+function jiniRouteForView(value: ViewName): JiniClientRoute | null {
+  if (value === "Accueil") return "HOME";
+  if (value === "Virements") return "PAYMENTS";
+  if (value === "Finances") return "FINANCES";
+  if (value === "Mansa+") return "MANSA_PLUS";
+  if (value === "Services") return "SERVICES";
+  if (value === "Activity") return "ACTIVITY";
+  return null;
 }
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
@@ -114,6 +128,29 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     setActive(destination);
   };
 
+  const handleJiniNavigate = (destination: JiniDestination) => {
+    if (destination === "Activity") {
+      setActivityEntryId(null);
+      setActive("Activity");
+      return;
+    }
+    if (destination === "Support") {
+      setSupportDraft(null);
+      setSupportReturnTo(active === "Activity" ? "Activity" : "Profil");
+      setActive("Support");
+      return;
+    }
+    if (destination === "Virements") {
+      openTransferView("Envoyer");
+      return;
+    }
+    if (destination === "Finances") {
+      openFinanceView("Wallet");
+      return;
+    }
+    setActive(destination);
+  };
+
   const header = isPrimaryTab(active) ? (
     <ClientSpaceHeader
       onOpenProfile={() => setActive("Profil")}
@@ -174,163 +211,169 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
   ) : null;
 
   return (
-    <View style={styles.container}>
-      {header}
-      <View style={styles.content}>
-        {active === "Accueil" ? (
-          <HomeScreen
-            {...runtime}
-            onOpenNotifications={() => setActive("Notifications")}
-            onOpenHistory={() => openFinanceView("Wallet")}
-            onOpenActivity={(entryId) => {
-              setActivityEntryId(entryId ?? null);
-              setActive("Activity");
-            }}
-            onOpenPayment={() => openTransferView("Payer")}
-            onOpenTransfer={() => openTransferView("Envoyer")}
-            onOpenRequest={() => openTransferView("Demander")}
-            onOpenProfile={() => setActive("Profil")}
-          />
-        ) : active === "Virements" ? (
-          <PaymentsScreen
-            {...runtime}
-            expenseShareSource={expenseShareSource}
-            initialView={transferView}
-            mode="transfer"
-            onClearExpenseShareSource={() => setExpenseShareSource(null)}
-            quickSheetRequestKey={transferQuickSheetRequestKey}
-            viewRequestKey={transferViewRequestKey}
-          />
-        ) : active === "Finances" ? (
-          <FinanceScreen {...runtime} initialView={financeView} viewRequestKey={financeViewRequestKey} />
-        ) : active === "Activity" ? (
-          <ActivityScreen
-            {...runtime}
-            initialEntryId={activityEntryId}
-            onBack={() => {
-              setActivityEntryId(null);
-              setActive("Accueil");
-            }}
-            onOpenSupport={(draft) => {
-              setSupportDraft(draft);
-              setSupportReturnTo("Activity");
-              setActive("Support");
-            }}
-            onSplitExpense={(entry) => {
-              setExpenseShareSource(entry);
-              openTransferView("Dépenses");
-            }}
-          />
-        ) : active === "Mansa+" ? (
-          <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
-        ) : active === "Services" ? (
-          <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
-        ) : active === "Search" ? (
-          <ClientGlobalSearchScreen onBack={() => setActive(searchReturnTo)} onNavigate={handleSearchNavigate} />
-        ) : active === "CashNetwork" ? (
-          <CashNetworkScreen
-            {...runtime}
-            onBack={() => setActive("Search")}
-            onOpenActivity={() => {
-              setActivityEntryId(null);
-              setActive("Activity");
-            }}
-            onOpenSupport={() => {
-              setSupportDraft(null);
-              setSupportReturnTo("Profil");
-              setActive("Support");
-            }}
-          />
-        ) : active === "Cartes" ? (
-          <ClientFeatureStatusScreen
-            body="Le parcours Cartes Mansa n’est pas encore relié à un moteur d’émission et de gestion de cartes vérifié. Cet accès est réservé dans le shell sans afficher de carte fictive."
-            onBack={() => setActive(featureReturnTo)}
-            title="Cartes Mansa"
-          />
-        ) : active === "Marchés" ? (
-          <ClientFeatureStatusScreen
-            body="Aucune source de marché vérifiée n’est encore configurée. Les cotations BRVM ou autres marchés ne seront affichées qu’après raccordement à un fournisseur réel et autorisé."
-            onBack={() => setActive("Finances")}
-            title="Marchés"
-          />
-        ) : active === "MansaPoints" ? (
-          <ClientFeatureStatusScreen
-            body="Mansa Points doit être alimenté par des événements de fidélité vérifiables. Le shell est réservé, mais aucun solde ni avantage fictif n’est affiché tant que le moteur n’est pas raccordé."
-            onBack={() => setActive("Mansa+")}
-            title="Mansa Points"
-          />
-        ) : active === "MesServices" ? (
-          <ClientFeatureStatusScreen
-            body="Mes services affichera uniquement les services réellement publiés et autorisés par Mansa Control. Le catalogue dynamique complet reste à raccorder."
-            onBack={() => setActive("Services")}
-            title="Mes services"
-          />
-        ) : active === "Profil" ? (
-          <SessionScreen
-            {...runtime}
-            onOpenKyc={(status) => {
-              setKycStatus(status);
-              setActive("KYC");
-            }}
-            onOpenProfile={(profile) => {
-              setClientProfile(profile);
-              setActive("EditProfile");
-            }}
-            onOpenSupport={() => {
-              setSupportDraft(null);
-              setSupportReturnTo("Profil");
-              setActive("Support");
-            }}
-            onOpenContactVerification={() => setActive("ContactVerification")}
-          />
-        ) : active === "EditProfile" ? (
-          <ProfileEditorScreen
-            {...runtime}
-            initialProfile={clientProfile}
-            onBack={() => setActive("Profil")}
-            onSaved={setClientProfile}
-          />
-        ) : active === "KYC" ? (
-          <KycScreen
-            {...runtime}
-            initialStatus={kycStatus}
-            onBack={() => setActive("Profil")}
-            onStatusChanged={setKycStatus}
-          />
-        ) : active === "ContactVerification" ? (
-          <ContactVerificationScreen {...runtime} />
-        ) : active === "Notifications" ? (
-          <NotificationsScreen {...runtime} onBack={() => setActive("Accueil")} />
-        ) : (
-          <SupportScreen
-            {...runtime}
-            backLabel={supportReturnTo === "Activity" ? "Retour à l’activité" : "Retour au profil"}
-            {...(supportDraft === null ? {} : { initialDraft: supportDraft })}
-            onBack={() => {
-              setSupportDraft(null);
-              setActive(supportReturnTo);
-            }}
-          />
-        )}
+    <JiniPullShell
+      {...runtime}
+      onNavigate={handleJiniNavigate}
+      route={jiniRouteForView(active)}
+    >
+      <View style={styles.container}>
+        {header}
+        <View style={styles.content}>
+          {active === "Accueil" ? (
+            <HomeScreen
+              {...runtime}
+              onOpenNotifications={() => setActive("Notifications")}
+              onOpenHistory={() => openFinanceView("Wallet")}
+              onOpenActivity={(entryId) => {
+                setActivityEntryId(entryId ?? null);
+                setActive("Activity");
+              }}
+              onOpenPayment={() => openTransferView("Payer")}
+              onOpenTransfer={() => openTransferView("Envoyer")}
+              onOpenRequest={() => openTransferView("Demander")}
+              onOpenProfile={() => setActive("Profil")}
+            />
+          ) : active === "Virements" ? (
+            <PaymentsScreen
+              {...runtime}
+              expenseShareSource={expenseShareSource}
+              initialView={transferView}
+              mode="transfer"
+              onClearExpenseShareSource={() => setExpenseShareSource(null)}
+              quickSheetRequestKey={transferQuickSheetRequestKey}
+              viewRequestKey={transferViewRequestKey}
+            />
+          ) : active === "Finances" ? (
+            <FinanceScreen {...runtime} initialView={financeView} viewRequestKey={financeViewRequestKey} />
+          ) : active === "Activity" ? (
+            <ActivityScreen
+              {...runtime}
+              initialEntryId={activityEntryId}
+              onBack={() => {
+                setActivityEntryId(null);
+                setActive("Accueil");
+              }}
+              onOpenSupport={(draft) => {
+                setSupportDraft(draft);
+                setSupportReturnTo("Activity");
+                setActive("Support");
+              }}
+              onSplitExpense={(entry) => {
+                setExpenseShareSource(entry);
+                openTransferView("Dépenses");
+              }}
+            />
+          ) : active === "Mansa+" ? (
+            <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
+          ) : active === "Services" ? (
+            <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
+          ) : active === "Search" ? (
+            <ClientGlobalSearchScreen onBack={() => setActive(searchReturnTo)} onNavigate={handleSearchNavigate} />
+          ) : active === "CashNetwork" ? (
+            <CashNetworkScreen
+              {...runtime}
+              onBack={() => setActive("Search")}
+              onOpenActivity={() => {
+                setActivityEntryId(null);
+                setActive("Activity");
+              }}
+              onOpenSupport={() => {
+                setSupportDraft(null);
+                setSupportReturnTo("Profil");
+                setActive("Support");
+              }}
+            />
+          ) : active === "Cartes" ? (
+            <ClientFeatureStatusScreen
+              body="Le parcours Cartes Mansa n’est pas encore relié à un moteur d’émission et de gestion de cartes vérifié. Cet accès est réservé dans le shell sans afficher de carte fictive."
+              onBack={() => setActive(featureReturnTo)}
+              title="Cartes Mansa"
+            />
+          ) : active === "Marchés" ? (
+            <ClientFeatureStatusScreen
+              body="Aucune source de marché vérifiée n’est encore configurée. Les cotations BRVM ou autres marchés ne seront affichées qu’après raccordement à un fournisseur réel et autorisé."
+              onBack={() => setActive("Finances")}
+              title="Marchés"
+            />
+          ) : active === "MansaPoints" ? (
+            <ClientFeatureStatusScreen
+              body="Mansa Points doit être alimenté par des événements de fidélité vérifiables. Le shell est réservé, mais aucun solde ni avantage fictif n’est affiché tant que le moteur n’est pas raccordé."
+              onBack={() => setActive("Mansa+")}
+              title="Mansa Points"
+            />
+          ) : active === "MesServices" ? (
+            <ClientFeatureStatusScreen
+              body="Mes services affichera uniquement les services réellement publiés et autorisés par Mansa Control. Le catalogue dynamique complet reste à raccorder."
+              onBack={() => setActive("Services")}
+              title="Mes services"
+            />
+          ) : active === "Profil" ? (
+            <SessionScreen
+              {...runtime}
+              onOpenKyc={(status) => {
+                setKycStatus(status);
+                setActive("KYC");
+              }}
+              onOpenProfile={(profile) => {
+                setClientProfile(profile);
+                setActive("EditProfile");
+              }}
+              onOpenSupport={() => {
+                setSupportDraft(null);
+                setSupportReturnTo("Profil");
+                setActive("Support");
+              }}
+              onOpenContactVerification={() => setActive("ContactVerification")}
+            />
+          ) : active === "EditProfile" ? (
+            <ProfileEditorScreen
+              {...runtime}
+              initialProfile={clientProfile}
+              onBack={() => setActive("Profil")}
+              onSaved={setClientProfile}
+            />
+          ) : active === "KYC" ? (
+            <KycScreen
+              {...runtime}
+              initialStatus={kycStatus}
+              onBack={() => setActive("Profil")}
+              onStatusChanged={setKycStatus}
+            />
+          ) : active === "ContactVerification" ? (
+            <ContactVerificationScreen {...runtime} />
+          ) : active === "Notifications" ? (
+            <NotificationsScreen {...runtime} onBack={() => setActive("Accueil")} />
+          ) : (
+            <SupportScreen
+              {...runtime}
+              backLabel={supportReturnTo === "Activity" ? "Retour à l’activité" : "Retour au profil"}
+              {...(supportDraft === null ? {} : { initialDraft: supportDraft })}
+              onBack={() => {
+                setSupportDraft(null);
+                setActive(supportReturnTo);
+              }}
+            />
+          )}
+        </View>
+        <View accessibilityRole="tablist" style={styles.tabs}>
+          {tabs.map((tab) => (
+            <Pressable
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active === tab }}
+              key={tab}
+              onPress={() => {
+                if (tab === "Virements") openTransferView("Envoyer");
+                else if (tab === "Finances") openFinanceView("Wallet");
+                else setActive(tab);
+              }}
+              style={[styles.tab, active === tab && styles.tabActive]}
+            >
+              <Text style={[styles.tabText, active === tab && styles.active]}>{tab}</Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
-      <View accessibilityRole="tablist" style={styles.tabs}>
-        {tabs.map((tab) => (
-          <Pressable
-            accessibilityRole="tab"
-            accessibilityState={{ selected: active === tab }}
-            key={tab}
-            onPress={() => {
-              if (tab === "Virements") openTransferView("Envoyer");
-              else if (tab === "Finances") openFinanceView("Wallet");
-              else setActive(tab);
-            }}
-            style={[styles.tab, active === tab && styles.tabActive]}
-          >
-            <Text style={[styles.tabText, active === tab && styles.active]}>{tab}</Text>
-          </Pressable>
-        ))}
-      </View>
-    </View>
+    </JiniPullShell>
   );
 }
 
