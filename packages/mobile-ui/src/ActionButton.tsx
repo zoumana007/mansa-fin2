@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
 import { colors, radius, spacing, typography } from "./tokens";
+import { MotionPressable } from "./MotionPressable";
+
 export function ActionButton({
   accessibilityHint,
   children,
@@ -15,25 +17,22 @@ export function ActionButton({
   variant?: "primary" | "secondary";
 }) {
   return (
-    <Pressable
+    <MotionPressable
       accessibilityHint={accessibilityHint}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         styles.base,
         variant === "secondary" ? styles.secondary : styles.primary,
-        disabled && styles.disabled,
-        pressed && styles.pressed,
       ]}
     >
       <Text style={variant === "secondary" ? styles.secondaryText : styles.primaryText}>
         {children}
       </Text>
-    </Pressable>
+    </MotionPressable>
   );
 }
+
 const styles = StyleSheet.create({
   base: {
     alignItems: "center",
@@ -44,8 +43,6 @@ const styles = StyleSheet.create({
   },
   primary: { backgroundColor: colors.primary },
   secondary: { borderColor: colors.border, borderWidth: 1 },
-  pressed: { opacity: 0.72 },
-  disabled: { opacity: 0.48 },
   primaryText: { color: colors.primaryText, fontSize: typography.body, fontWeight: "700" },
   secondaryText: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
 });

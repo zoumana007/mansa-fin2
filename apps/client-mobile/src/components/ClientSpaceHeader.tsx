@@ -1,5 +1,5 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { GlassActionButton } from "@mansa/mobile-ui";
+import { StyleSheet, Text, View } from "react-native";
+import { GlassActionButton, MotionPressable } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export type ClientSpaceHeaderAction = {
@@ -28,18 +28,17 @@ export function ClientSpaceHeader({
       >
         P
       </GlassActionButton>
-      <Pressable
+      <MotionPressable
         accessibilityHint="Ouvre la recherche dans l’application Mansa"
         accessibilityLabel="Recherche Mansa"
-        accessibilityRole="button"
         onPress={onOpenSearch}
-        style={({ pressed }) => [styles.search, pressed && styles.pressed]}
+        style={styles.search}
       >
         <Text style={styles.searchGlyph}>⌕</Text>
         <Text numberOfLines={1} style={styles.searchText}>
           Rechercher
         </Text>
-      </Pressable>
+      </MotionPressable>
       <GlassActionButton
         accessibilityLabel={primaryAction.accessibilityLabel}
         onPress={primaryAction.onPress}
@@ -78,7 +77,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.md,
   },
-  pressed: { opacity: 0.78, transform: [{ scale: 0.985 }] },
   searchGlyph: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   searchText: { color: colors.textMuted, flex: 1, fontSize: typography.body },
 });
