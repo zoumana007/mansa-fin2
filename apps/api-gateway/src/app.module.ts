@@ -32,6 +32,7 @@ import { TransactionNoteModule } from "./transaction-note/transaction-note.modul
 import { TransactionTagModule } from "./transaction-tag/transaction-tag.module.js";
 import { SupportModule } from "./support/support.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
+import { ServicesModule } from "./services/services.module.js";
 import { FinancialDocumentModule } from "./financial-document/financial-document.module.js";
 
 @Module({
@@ -57,6 +58,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     RbacModule,
     SupportModule,
     SavingsModule,
+    ServicesModule,
     TransferModule,
     TransactionCategoryModule,
     TransactionNoteModule,

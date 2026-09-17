@@ -78,7 +78,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Partages : le reste affiché en mode pourcentage utilise actuellement des valeurs comme des montants ; correction nécessaire.
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
 - Mansa+ : runtime canonique et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, Loyalty/Rewards, snapshots persistés, assets, partenaires et mini-produits réels restent à construire.
-- Services : shell de capability seulement ; parcours métier complets encore à construire.
+- Services : runtime gouverné, catalogue typé et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, workflows administratifs, références, dossiers, échéances, providers et paiements de services réels restent à construire.
 - Cartes : parcours Client et socle backend dédié non encore identifiés comme complets.
 - Cash/Agents : façade Client et premier écran Cash Network ajoutés sur la branche ChatGPT ; localisation publique, DAB, autorisation de retrait côté Client, reçus Cash Client et parcours offline complets restent à construire.
 - Jini : geste global, plein écran et contexte backend désormais raccordés sur la branche ChatGPT ; le moteur conversationnel, les outils métier autorisés, le streaming, les confirmations et la gouvernance Control restent à construire.
@@ -158,6 +158,29 @@ Réalisé dans ce lot :
 - tests ciblés backend et mobile ajoutés.
 
 Restes Mansa+ principaux : moteur de publication/persistance de snapshots dans Control, workflow draft/review/preview/publish/rollback, Loyalty/Rewards et solde Points réel, assets manifest, partenaires/offres/campagnes, mini-produits providers, éligibilité, cache persistant/offline stale, restauration complète scroll/chips/carousel, analytics et motion/reduced-motion finaux.
+
+## Lot Services runtime — branche ChatGPT
+
+Références : documents canoniques 94, 96 et 99 de `main`.
+
+Réalisé dans ce lot :
+
+- endpoint authentifié `GET /v1/services/runtime` ;
+- capability `services` reste la source de vérité pour visibilité, maintenance et disponibilité ;
+- aucun service public, facture, dette, organisme, tarif, échéance, document officiel ou provider n’est inventé ; en absence de catalogue publié le backend renvoie `EMPTY` avec `snapshot: null` ;
+- contrat versionné `ServicesCatalogSnapshot` et définition de service typée ;
+- catégories supportées : services publics, factures, éducation, véhicule, mobilité, télécom, assurance et autres ;
+- registre fermé des méthodes d’identification conforme aux spécifications : références/objets enregistrés, numéros client/contrat/compteur/téléphone/plaque/VIN, références avis/dossier, QR/code-barres/NFC/RFID, document/scan plaque, profil Mansa, contacts et recherche provider ;
+- distinction obligatoire `paymentAndCaseStatusesSeparated` dans tout service publié ;
+- renderer mobile Services dédié à la place du shell générique ;
+- filtres horizontaux par catégorie, cartes de service, fiche détaillée organisme/statut/description/méthodes/capacités ;
+- états connexion, skeleton loading, erreur/réessai, indisponible, vide et catalogue publié ;
+- les fiches n’envoient aucune démarche tant qu’un workflow réel n’est pas raccordé ;
+- actions sûres limitées à Activité, Cash Network et Support lorsque le catalogue est vide ;
+- validation stricte côté mobile du schéma, catégories et méthodes d’identification ;
+- tests ciblés backend et mobile ajoutés.
+
+Restes Services principaux : moteur de publication/persistance Control, Government Service Builder, formulaires/workflows dynamiques, références sauvegardées, objets Vehicle/Education/etc., brouillon/reprise, uploads sécurisés, rendez-vous/queue, inquiry providers, pricing séparant tarif officiel/provider/Mansa, paiements et reçus officiels, dossiers et statuts administratifs, échéances fiables, notifications, remboursements/annulations, consentements d’identité, géolocalisation lorsque nécessaire, analytics/audit et fonctionnement faible réseau complet.
 
 ## Synchronisation
 

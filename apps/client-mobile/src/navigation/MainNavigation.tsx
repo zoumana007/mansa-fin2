@@ -14,17 +14,17 @@ import { FinanceScreen } from "../screens/FinanceScreen";
 import type { FinanceView } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
-import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
 import { MansaPlusScreen } from "../screens/MansaPlusScreen";
+import { ServicesScreen } from "../screens/ServicesScreen";
 import { ClientGlobalSearchScreen, type ClientSearchDestination } from "../screens/ClientGlobalSearchScreen";
 import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { JiniPullShell } from "../components/JiniPullShell";
-import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
 import type { JiniClientRoute } from "../api/jini";
 import type { MansaPlusDestination } from "../api/mansa-plus";
+import type { ServicesDestination } from "../api/services";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { colors, spacing, typography } from "../theme/tokens";
@@ -172,6 +172,23 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     setActive("Mansa+");
   };
 
+  const handleServicesNavigate = (destination: ServicesDestination) => {
+    if (destination === "ACTIVITY") {
+      setActivityEntryId(null);
+      setActive("Activity");
+      return;
+    }
+    if (destination === "CASH_NETWORK") {
+      setActive("CashNetwork");
+      return;
+    }
+    if (destination === "SUPPORT") {
+      openSupport();
+      return;
+    }
+    setActive("Services");
+  };
+
   const header = isPrimaryTab(active) ? (
     <ClientSpaceHeader
       onOpenProfile={() => setActive("Profil")}
@@ -283,7 +300,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           ) : active === "Mansa+" ? (
             <MansaPlusScreen {...runtime} onNavigate={handleMansaPlusNavigate} />
           ) : active === "Services" ? (
-            <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
+            <ServicesScreen {...runtime} onNavigate={handleServicesNavigate} />
           ) : active === "Search" ? (
             <ClientGlobalSearchScreen onBack={() => setActive(searchReturnTo)} onNavigate={handleSearchNavigate} />
           ) : active === "CashNetwork" ? (
@@ -316,7 +333,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             />
           ) : active === "MesServices" ? (
             <ClientFeatureStatusScreen
-              body="Mes services affichera uniquement les services réellement publiés et autorisés par Mansa Control. Le catalogue dynamique complet reste à raccorder."
+              body="Mes services affichera vos références, dossiers, échéances et services enregistrés uniquement après raccordement à leurs sources autoritatives. Rien n’est simulé localement."
               onBack={() => setActive("Services")}
               title="Mes services"
             />
