@@ -56,9 +56,14 @@ export interface CardsRuntime {
 const cardTypes = new Set<string>(CARD_TYPES);
 const lifecycleStates = new Set<string>(CARD_LIFECYCLE_STATES);
 const controls = new Set<string>(CARD_CONTROLS);
+const forbiddenSensitiveCardFields = ["pan", "fullPan", "cardNumber", "cvv", "cvc", "pin", "pinBlock"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validNullableString(value: unknown): boolean {
+  return value === null || typeof value === "string";
 }
 
 function validControls(value: unknown): value is CardControl[] {
@@ -67,12 +72,13 @@ function validControls(value: unknown): value is CardControl[] {
 
 function validProduct(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return typeof value.productId === "string" && typeof value.version === "number" && typeof value.name === "string" && typeof value.cardType === "string" && cardTypes.has(value.cardType) && typeof value.countryCode === "string" && typeof value.currencyCode === "string" && typeof value.issuerName === "string" && typeof value.networkName === "string" && validControls(value.controls) && (value.status === "AVAILABLE" || value.status === "COMING_SOON" || value.status === "UNAVAILABLE");
+  return typeof value.productId === "string" && typeof value.version === "number" && typeof value.name === "string" && typeof value.cardType === "string" && cardTypes.has(value.cardType) && typeof value.countryCode === "string" && typeof value.currencyCode === "string" && typeof value.issuerName === "string" && typeof value.networkName === "string" && validNullableString(value.minimumKycLevel) && validNullableString(value.issuanceFeeMinor) && validNullableString(value.issuanceFeeCurrency) && validControls(value.controls) && (value.status === "AVAILABLE" || value.status === "COMING_SOON" || value.status === "UNAVAILABLE");
 }
 
 function validCard(value: unknown): boolean {
   if (!isRecord(value)) return false;
-  return typeof value.cardId === "string" && typeof value.productId === "string" && typeof value.productVersion === "number" && typeof value.displayName === "string" && typeof value.cardType === "string" && cardTypes.has(value.cardType) && typeof value.last4 === "string" && /^\d{4}$/.test(value.last4) && typeof value.networkName === "string" && typeof value.state === "string" && lifecycleStates.has(value.state) && typeof value.fundingWalletId === "string" && validControls(value.controls) && typeof value.sensitiveDataAvailable === "boolean";
+  if (forbiddenSensitiveCardFields.some((field) => field in value)) return false;
+  return typeof value.cardId === "string" && typeof value.productId === "string" && typeof value.productVersion === "number" && typeof value.displayName === "string" && typeof value.cardType === "string" && cardTypes.has(value.cardType) && typeof value.last4 === "string" && /^\d{4}$/.test(value.last4) && typeof value.networkName === "string" && typeof value.state === "string" && lifecycleStates.has(value.state) && validNullableString(value.expiryLabel) && typeof value.fundingWalletId === "string" && validControls(value.controls) && typeof value.sensitiveDataAvailable === "boolean";
 }
 
 export function parseCardsRuntime(payload: unknown): CardsRuntime {
@@ -80,7 +86,7 @@ export function parseCardsRuntime(payload: unknown): CardsRuntime {
   if (payload.state !== "READY" && payload.state !== "EMPTY" && payload.state !== "UNAVAILABLE") throw new Error("État Cartes non supporté.");
   if (typeof payload.message !== "string" || typeof payload.issuerConnected !== "boolean" || !isRecord(payload.capability) || !Array.isArray(payload.products) || !Array.isArray(payload.cards)) throw new Error("Contrat Cartes invalide.");
   if (!payload.products.every(validProduct) || !payload.cards.every(validCard)) throw new Error("Données Cartes non supportées.");
-  if (!payload.issuerConnected && (payload.products.length > 0 || payload.cards.length > 0)) throw new Error("Cartes incohérentes sans émetteur connecté.");
+  if (!payload.issuerConnected && (payload.state === "READY" || payload.products.length > 0 || payload.cards.length > 0)) throw new Error("Cartes incohérentes sans émetteur connecté.");
   if (payload.state !== "READY" && (payload.products.length > 0 || payload.cards.length > 0)) throw new Error("Cartes incohérentes pour cet état.");
   return payload as unknown as CardsRuntime;
 }

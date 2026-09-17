@@ -23,6 +23,24 @@ const session: ClientSession = {
   payerWalletId: "11111111-1111-4111-8111-111111111111",
 };
 
+function activeVirtualCard(extra: Record<string, unknown> = {}) {
+  return {
+    cardId: "card-1",
+    productId: "product-1",
+    productVersion: 1,
+    displayName: "Mansa Virtual",
+    cardType: "VIRTUAL",
+    last4: "1234",
+    networkName: "Network",
+    state: "ACTIVE",
+    expiryLabel: null,
+    fundingWalletId: session.payerWalletId,
+    controls: ["FREEZE"],
+    sensitiveDataAvailable: false,
+    ...extra,
+  };
+}
+
 test("cards runtime accepts truthful empty state", () => {
   const parsed = parseCardsRuntime({
     schemaVersion: 1,
@@ -37,6 +55,18 @@ test("cards runtime accepts truthful empty state", () => {
   assert.equal(parsed.issuerConnected, false);
 });
 
+test("cards runtime rejects READY when no issuer is connected", () => {
+  assert.throws(() => parseCardsRuntime({
+    schemaVersion: 1,
+    state: "READY",
+    capability,
+    issuerConnected: false,
+    products: [],
+    cards: [],
+    message: "ready",
+  }));
+});
+
 test("cards runtime rejects cards when no issuer is connected", () => {
   assert.throws(() => parseCardsRuntime({
     schemaVersion: 1,
@@ -44,20 +74,7 @@ test("cards runtime rejects cards when no issuer is connected", () => {
     capability,
     issuerConnected: false,
     products: [],
-    cards: [{
-      cardId: "card-1",
-      productId: "product-1",
-      productVersion: 1,
-      displayName: "Mansa Virtual",
-      cardType: "VIRTUAL",
-      last4: "1234",
-      networkName: "Network",
-      state: "ACTIVE",
-      expiryLabel: null,
-      fundingWalletId: session.payerWalletId,
-      controls: ["FREEZE"],
-      sensitiveDataAvailable: false,
-    }],
+    cards: [activeVirtualCard()],
     message: "ready",
   }));
 });
@@ -69,22 +86,27 @@ test("cards runtime rejects invalid last4 and unknown controls", () => {
     capability,
     issuerConnected: true,
     products: [],
-    cards: [{
-      cardId: "card-1",
-      productId: "product-1",
-      productVersion: 1,
-      displayName: "Mansa Virtual",
-      cardType: "VIRTUAL",
-      last4: "12X4",
-      networkName: "Network",
-      state: "ACTIVE",
-      expiryLabel: null,
-      fundingWalletId: session.payerWalletId,
-      controls: ["EXPORT_PAN"],
-      sensitiveDataAvailable: false,
-    }],
+    cards: [activeVirtualCard({ last4: "12X4", controls: ["EXPORT_PAN"] })],
     message: "ready",
   }));
+});
+
+test("cards runtime rejects raw PAN CVV and PIN fields", () => {
+  for (const sensitive of [
+    { pan: "4111111111111111" },
+    { cvv: "123" },
+    { pin: "0000" },
+  ]) {
+    assert.throws(() => parseCardsRuntime({
+      schemaVersion: 1,
+      state: "READY",
+      capability,
+      issuerConnected: true,
+      products: [],
+      cards: [activeVirtualCard(sensitive)],
+      message: "ready",
+    }));
+  }
 });
 
 test("cards client calls authenticated runtime endpoint", async () => {

@@ -79,7 +79,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
 - Mansa+ : runtime canonique et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, Loyalty/Rewards, snapshots persistés, assets, partenaires et mini-produits réels restent à construire.
 - Services : runtime gouverné, catalogue typé et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, workflows administratifs, références, dossiers, échéances, providers et paiements de services réels restent à construire.
-- Cartes : parcours Client et socle backend dédié non encore identifiés comme complets.
+- Cartes : runtime gouverné et surface Cartes & portefeuille ajoutés sur la branche ChatGPT ; moteur émetteur/processeur, produits réels, demande/éligibilité, activation, PIN, contrôles, limites, opposition/remplacement et tokenisation restent à construire.
 - Cash/Agents : façade Client et premier écran Cash Network ajoutés sur la branche ChatGPT ; localisation publique, DAB, autorisation de retrait côté Client, reçus Cash Client et parcours offline complets restent à construire.
 - Jini : geste global, plein écran et contexte backend désormais raccordés sur la branche ChatGPT ; le moteur conversationnel, les outils métier autorisés, le streaming, les confirmations et la gouvernance Control restent à construire.
 - Security Center : sessions/appareils réels, mais PIN/biométrie/passkeys/alertes/récupération/privacy restent à compléter.
@@ -181,6 +181,27 @@ Réalisé dans ce lot :
 - tests ciblés backend et mobile ajoutés.
 
 Restes Services principaux : moteur de publication/persistance Control, Government Service Builder, formulaires/workflows dynamiques, références sauvegardées, objets Vehicle/Education/etc., brouillon/reprise, uploads sécurisés, rendez-vous/queue, inquiry providers, pricing séparant tarif officiel/provider/Mansa, paiements et reçus officiels, dossiers et statuts administratifs, échéances fiables, notifications, remboursements/annulations, consentements d’identité, géolocalisation lorsque nécessaire, analytics/audit et fonctionnement faible réseau complet.
+
+## Lot Cartes & portefeuille — branche ChatGPT
+
+Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.
+
+Réalisé dans ce lot :
+
+- endpoint authentifié `GET /v1/cards/runtime` gouverné par la capability stable `cards` ;
+- état `EMPTY` tant qu’aucun émetteur/processeur vérifié n’est connecté et `UNAVAILABLE` lorsque Control refuse ou met la capability en maintenance ;
+- aucun produit carte, issuer, réseau, PAN, CVV, PIN, limite ou avantage n’est inventé ;
+- contrat fermé des familles PHYSICAL, VIRTUAL, TEMPORARY, DISPOSABLE et EMPLOYEE prévues par la spécification ;
+- cycle de vie serveur aligné sur les états documentés de REQUESTED jusqu’à CLOSED/CANCELLED ;
+- contrôles utilisateur typés pour gel/dégel, e-commerce, international, retrait, sans contact, récurrents, bande magnétique, limites, perte/vol/compromission et remplacement ;
+- surface mobile `Cartes & portefeuille` raccordée aux trois headers Carte (Accueil, Mansa+, Services) ;
+- affichage du vrai contexte du wallet de financement : référence publique, devise, pays et statut ; aucun identifiant carte n’est dérivé du wallet ;
+- renderer futur limité aux quatre derniers chiffres, réseau, statut, produit, expiration masquée et wallet lié ;
+- parser mobile refusant les types/états/contrôles inconnus, les cartes sans émetteur connecté et tout payload contenant PAN/CVV/PIN bruts ;
+- skeletons, erreur/réessai, indisponible et état vide explicite ;
+- tests ciblés backend et mobile ajoutés.
+
+Restes Cartes principaux : intégration émetteur/processeur réelle, CardProduct persisté/versionné, éligibilité KYC/âge/risque, commande physique, adresse/livraison, frais, activation, SDK/PIN, affichage temporaire sécurisé des données sensibles, contrôles synchronisés, limites, perte/vol/compromission, remplacement/renouvellement, tokenisation wallet, autorisations/réservations/captures, rapprochement Ledger/settlement/reconciliation, notifications, audit complet, offline sûr et motion/haptics.
 
 ## Synchronisation
 
