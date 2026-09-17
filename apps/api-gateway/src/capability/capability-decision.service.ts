@@ -19,12 +19,17 @@ export class CapabilityDecisionService {
   }
 
   async evaluateForClient(userId: string, capabilityKey: string) {
-    const user = await this.prisma.user.findUnique({ where: { id: userId }, select: { countryCode: true } });
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { countryCode: true },
+    });
     return this.evaluate({
       capabilityKey,
       environment: "DEVELOPMENT",
       surface: "CLIENT",
-      ...(user?.countryCode === null || user?.countryCode === undefined ? {} : { countryCode: user.countryCode }),
+      ...(user?.countryCode === null || user?.countryCode === undefined
+        ? {}
+        : { countryCode: user.countryCode }),
     });
   }
 }

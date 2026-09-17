@@ -7,7 +7,12 @@ void test("client capability evaluation derives country from the authenticated u
   let context: unknown;
   const service = new CapabilityDecisionService({
     user: { findUnique: () => Promise.resolve({ countryCode: "ML" }) },
-    capabilityDefinition: { findFirst: (value: unknown) => { context = value; return Promise.resolve(null); } },
+    capabilityDefinition: {
+      findFirst: (value: unknown) => {
+        context = value;
+        return Promise.resolve(null);
+      },
+    },
   } as never);
   const decision = await service.evaluateForClient("user-a", "projects");
   assert.equal(decision.allowed, false);

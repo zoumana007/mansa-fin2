@@ -185,9 +185,7 @@ void test("issuing a challenge stores only hashes and never returns the OTP", as
   const service = new VerificationChallengeService(
     {
       $transaction: (work: TransactionWork | Promise<unknown>[]) =>
-        typeof work === "function"
-          ? work(transaction)
-          : Promise.all(work),
+        typeof work === "function" ? work(transaction) : Promise.all(work),
       verificationChallenge: { updateMany: () => Promise.resolve({ count: 1 }) },
       verificationDeliveryAttempt: { updateMany: () => Promise.resolve({ count: 1 }) },
     } as never,

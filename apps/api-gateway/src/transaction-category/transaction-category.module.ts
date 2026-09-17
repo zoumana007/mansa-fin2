@@ -6,4 +6,9 @@ import { TransactionCategoryController } from "./transaction-category.controller
 import { TransactionCategoryService } from "./transaction-category.service.js";
 import { AnalyticalSplitController } from "./analytical-split.controller.js";
 import { AnalyticalSplitService } from "./analytical-split.service.js";
-@Module({ imports: [CapabilityModule, BudgetModule], controllers: [TransactionCategoryController, AnalyticalSplitController], providers: [TransactionCategoryService, AnalyticalSplitService, PrismaService] }) export class TransactionCategoryModule {}
+@Module({
+  imports: [CapabilityModule, BudgetModule],
+  controllers: [TransactionCategoryController, AnalyticalSplitController],
+  providers: [TransactionCategoryService, AnalyticalSplitService, PrismaService],
+})
+export class TransactionCategoryModule {}

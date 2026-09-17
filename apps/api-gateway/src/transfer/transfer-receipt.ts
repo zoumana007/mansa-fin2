@@ -13,7 +13,12 @@ interface TransferReceiptViewInput {
   environment: string;
   status: string;
   issuedAt: Date;
-  transfer: { publicReference: string; status: string; completedAt: Date | null; message: string | null };
+  transfer: {
+    publicReference: string;
+    status: string;
+    completedAt: Date | null;
+    message: string | null;
+  };
   sender: { profile: { firstName: string; lastName: string } | null };
   recipient: { profile: { firstName: string; lastName: string; mansaIdentifier: string } | null };
 }

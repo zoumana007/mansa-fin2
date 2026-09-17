@@ -1,12 +1,14 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
+import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { ClientCashService } from "./client-cash.service.js";
 import { ClientCashFeeQuoteDto } from "./dto/client-cash.dto.js";
 
 @ApiTags("client-cash")
 @Controller("v1/client/cash")
+@RequireAuthenticated()
 export class ClientCashController {
   constructor(private readonly cash: ClientCashService) {}
 

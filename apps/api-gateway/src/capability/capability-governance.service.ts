@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
 
@@ -43,19 +48,29 @@ export class CapabilityGovernanceService {
     });
   }
 
-  async createDraft(capabilityKey: string, actorUserId: string, reason: string, copyFromRuleId?: string) {
+  async createDraft(
+    capabilityKey: string,
+    actorUserId: string,
+    reason: string,
+    copyFromRuleId?: string,
+  ) {
     return this.prisma.$transaction(async (database) => {
-      const definition = await database.capabilityDefinition.findUnique({ where: { key: capabilityKey } });
+      const definition = await database.capabilityDefinition.findUnique({
+        where: { key: capabilityKey },
+      });
       if (definition === null) throw new NotFoundException("Capability definition not found");
       const existingRules = await database.capabilityRule.findMany({
         where: { capabilityId: definition.id },
         orderBy: [{ version: "desc" }],
       });
-      const source = copyFromRuleId === undefined
-        ? undefined
-        : existingRules.find((rule) => rule.id === copyFromRuleId && rule.status === "PUBLISHED");
+      const source =
+        copyFromRuleId === undefined
+          ? undefined
+          : existingRules.find((rule) => rule.id === copyFromRuleId && rule.status === "PUBLISHED");
       if (copyFromRuleId !== undefined && source === undefined) {
-        throw new ConflictException("A draft can only copy a published rule of the selected capability");
+        throw new ConflictException(
+          "A draft can only copy a published rule of the selected capability",
+        );
       }
       const version = (existingRules[0]?.version ?? 0) + 1;
       const configVersion = Math.max(0, ...existingRules.map((rule) => rule.configVersion)) + 1;
@@ -72,7 +87,8 @@ export class CapabilityGovernanceService {
           environment: source?.environment ?? null,
           legalReady: source?.legalReady ?? false,
           mode: source?.mode ?? definition.defaultMode,
-          newOperationsEnabled: source?.newOperationsEnabled ?? definition.defaultNewOperationsEnabled,
+          newOperationsEnabled:
+            source?.newOperationsEnabled ?? definition.defaultNewOperationsEnabled,
           partnerReady: source?.partnerReady ?? false,
           partnerReference: source?.partnerReference ?? null,
           pricingReady: source?.pricingReady ?? false,
@@ -100,7 +116,9 @@ export class CapabilityGovernanceService {
   }
 
   async submit(ruleId: string, actorUserId: string, reason: string) {
-    return this.transition(ruleId, "DRAFT", "REVIEW", actorUserId, reason, { createdByUserId: actorUserId });
+    return this.transition(ruleId, "DRAFT", "REVIEW", actorUserId, reason, {
+      createdByUserId: actorUserId,
+    });
   }
 
   async updatePresentation(
@@ -112,9 +130,15 @@ export class CapabilityGovernanceService {
       reason: string;
     },
   ) {
-    const clientMessage = input.clientPresentation === "CUSTOM_MESSAGE" ? input.clientMessage?.trim() : undefined;
-    if (input.clientPresentation === "CUSTOM_MESSAGE" && (clientMessage === undefined || clientMessage.length === 0)) {
-      throw new BadRequestException("A customer message is required for CUSTOM_MESSAGE presentation");
+    const clientMessage =
+      input.clientPresentation === "CUSTOM_MESSAGE" ? input.clientMessage?.trim() : undefined;
+    if (
+      input.clientPresentation === "CUSTOM_MESSAGE" &&
+      (clientMessage === undefined || clientMessage.length === 0)
+    ) {
+      throw new BadRequestException(
+        "A customer message is required for CUSTOM_MESSAGE presentation",
+      );
     }
     return this.prisma.$transaction(async (database) => {
       const updated = await database.capabilityRule.updateMany({
@@ -124,12 +148,16 @@ export class CapabilityGovernanceService {
           clientPresentation: input.clientPresentation,
         },
       });
-      if (updated.count !== 1) throw new ConflictException("Only a draft capability rule can be updated");
+      if (updated.count !== 1)
+        throw new ConflictException("Only a draft capability rule can be updated");
       await database.accessAudit.create({
         data: {
           actorUserId,
           action: "capability.rule.presentation.updated",
-          details: { clientPresentation: input.clientPresentation, hasClientMessage: clientMessage !== undefined },
+          details: {
+            clientPresentation: input.clientPresentation,
+            hasClientMessage: clientMessage !== undefined,
+          },
           reason: input.reason,
           targetId: ruleId,
           targetType: "capability_rule",
@@ -143,15 +171,20 @@ export class CapabilityGovernanceService {
 
   async approve(ruleId: string, actorUserId: string, reason: string) {
     const rule = await this.requireRule(ruleId);
-    if (rule.createdByUserId === actorUserId) throw new ConflictException("Rule maker cannot approve it");
-    return this.transition(ruleId, "REVIEW", "APPROVED", actorUserId, reason, { approvedByUserId: actorUserId });
+    if (rule.createdByUserId === actorUserId)
+      throw new ConflictException("Rule maker cannot approve it");
+    return this.transition(ruleId, "REVIEW", "APPROVED", actorUserId, reason, {
+      approvedByUserId: actorUserId,
+    });
   }
 
   async publish(ruleId: string, actorUserId: string, reason: string) {
     const rule = await this.requireRule(ruleId);
     if (rule.approvedByUserId === actorUserId || rule.createdByUserId === actorUserId)
       throw new ConflictException("Rule maker or approver cannot publish it");
-    return this.transition(ruleId, "APPROVED", "PUBLISHED", actorUserId, reason, { publishedAt: new Date() });
+    return this.transition(ruleId, "APPROVED", "PUBLISHED", actorUserId, reason, {
+      publishedAt: new Date(),
+    });
   }
 
   private async transition(
@@ -167,9 +200,16 @@ export class CapabilityGovernanceService {
         where: { id: ruleId, status: from },
         data: { status: to, ...data },
       });
-      if (updated.count !== 1) throw new ConflictException("Capability rule changed or is not ready");
+      if (updated.count !== 1)
+        throw new ConflictException("Capability rule changed or is not ready");
       await database.accessAudit.create({
-        data: { actorUserId, action: `capability.rule.${to.toLowerCase()}`, targetType: "capability_rule", targetId: ruleId, reason },
+        data: {
+          actorUserId,
+          action: `capability.rule.${to.toLowerCase()}`,
+          targetType: "capability_rule",
+          targetId: ruleId,
+          reason,
+        },
       });
       return database.capabilityRule.findUnique({ where: { id: ruleId } });
     });

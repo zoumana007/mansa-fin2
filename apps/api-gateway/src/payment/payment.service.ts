@@ -16,7 +16,8 @@ import { hashMerchantQrNonce, verifyMerchantQr } from "../merchant/merchant-qr.j
 import { NotificationService } from "../notification/notification.service.js";
 
 function requiredLedgerAccount(accountId: string | undefined): string {
-  if (accountId === undefined) throw new BadRequestException("Ledger account configuration is incomplete");
+  if (accountId === undefined)
+    throw new BadRequestException("Ledger account configuration is incomplete");
   return accountId;
 }
 import type { CreateInternalPaymentDto, CreateQrPaymentDto } from "./dto/payment.dto.js";
@@ -151,7 +152,8 @@ export class PaymentService {
     const commissionAmount = BigInt(input.commissionAmount ?? "0");
     if (
       feeAmount < commissionAmount ||
-      (feeAmount === 0n && (input.feeRevenueLedgerAccountId !== undefined || commissionAmount !== 0n)) ||
+      (feeAmount === 0n &&
+        (input.feeRevenueLedgerAccountId !== undefined || commissionAmount !== 0n)) ||
       (taxAmount === 0n && input.taxLedgerAccountId !== undefined) ||
       (feeAmount > 0n && input.feeRevenueLedgerAccountId === undefined) ||
       (taxAmount > 0n && input.taxLedgerAccountId === undefined) ||
@@ -201,28 +203,34 @@ export class PaymentService {
             label: input.description,
           },
           ...(feeAmount > commissionAmount
-            ? [{
-                accountId: requiredLedgerAccount(input.feeRevenueLedgerAccountId),
-                direction: "CREDIT" as const,
-                amount: (feeAmount - commissionAmount).toString(),
-                label: `Frais ${input.description}`,
-              }]
+            ? [
+                {
+                  accountId: requiredLedgerAccount(input.feeRevenueLedgerAccountId),
+                  direction: "CREDIT" as const,
+                  amount: (feeAmount - commissionAmount).toString(),
+                  label: `Frais ${input.description}`,
+                },
+              ]
             : []),
           ...(commissionAmount > 0n
-            ? [{
-                accountId: requiredLedgerAccount(input.commissionLedgerAccountId),
-                direction: "CREDIT" as const,
-                amount: commissionAmount.toString(),
-                label: `Commission ${input.description}`,
-              }]
+            ? [
+                {
+                  accountId: requiredLedgerAccount(input.commissionLedgerAccountId),
+                  direction: "CREDIT" as const,
+                  amount: commissionAmount.toString(),
+                  label: `Commission ${input.description}`,
+                },
+              ]
             : []),
           ...(taxAmount > 0n
-            ? [{
-                accountId: requiredLedgerAccount(input.taxLedgerAccountId),
-                direction: "CREDIT" as const,
-                amount: taxAmount.toString(),
-                label: `Taxe ${input.description}`,
-              }]
+            ? [
+                {
+                  accountId: requiredLedgerAccount(input.taxLedgerAccountId),
+                  direction: "CREDIT" as const,
+                  amount: taxAmount.toString(),
+                  label: `Taxe ${input.description}`,
+                },
+              ]
             : []),
           {
             accountId: payee.ledgerAccountId,

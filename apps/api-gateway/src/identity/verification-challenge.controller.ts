@@ -1,11 +1,27 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+} from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { maskVerificationContact, normalizeEmailContact, normalizePhoneContact } from "./contact-normalization.js";
-import { CreateVerificationChallengeDto, VerifyVerificationChallengeDto } from "./dto/verification-challenge.dto.js";
+import {
+  maskVerificationContact,
+  normalizeEmailContact,
+  normalizePhoneContact,
+} from "./contact-normalization.js";
+import {
+  CreateVerificationChallengeDto,
+  VerifyVerificationChallengeDto,
+} from "./dto/verification-challenge.dto.js";
 import { VerificationChallengeService } from "./verification-challenge.service.js";
 
 @ApiTags("identity-verification")
@@ -69,7 +85,10 @@ export class VerificationChallengeController {
 
   @Get(":challengeId")
   @ApiOkResponse()
-  get(@Param("challengeId", new ParseUUIDPipe()) challengeId: string, @Req() request: AuthenticatedRequest) {
+  get(
+    @Param("challengeId", new ParseUUIDPipe()) challengeId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.challenges.getStatus(challengeId, request.authentication.userId);
   }
 }

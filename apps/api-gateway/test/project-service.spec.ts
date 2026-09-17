@@ -98,10 +98,22 @@ test("purchase planner derives available funds from the authenticated wallet wit
   let key: string | undefined;
   const service = new ProjectService(
     {} as never,
-    { evaluate: ({ capabilityKey }: { capabilityKey: string }) => { key = capabilityKey; return Promise.resolve(enabled); } } as never,
-    { getSelf: () => Promise.resolve({ countryCode: "ML" }), getSelfBalance: () => Promise.resolve({ availableBalance: "120000" }) } as never,
+    {
+      evaluate: ({ capabilityKey }: { capabilityKey: string }) => {
+        key = capabilityKey;
+        return Promise.resolve(enabled);
+      },
+    } as never,
+    {
+      getSelf: () => Promise.resolve({ countryCode: "ML" }),
+      getSelfBalance: () => Promise.resolve({ availableBalance: "120000" }),
+    } as never,
   );
-  const plan = await service.purchasePlan("user-a", { walletId: "wallet-a", targetAmount: "100000", targetDate: "2026-12-14T12:00:00.000Z" });
+  const plan = await service.purchasePlan("user-a", {
+    walletId: "wallet-a",
+    targetAmount: "100000",
+    targetDate: "2026-12-14T12:00:00.000Z",
+  });
   assert.equal(key, "purchasePlanner");
   assert.equal(plan.canBuyNow, true);
   assert.equal(plan.availableAmount, "120000");
@@ -183,21 +195,55 @@ test("project reminder dismissal and audit are committed together", async () => 
   let audit: Record<string, unknown> | undefined;
   const database = {
     clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
-    clientProjectReminder: { findFirst: () => Promise.resolve({ id: "reminder-a", status: "PENDING" }), update: () => Promise.resolve({}) },
-    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+    clientProjectReminder: {
+      findFirst: () => Promise.resolve({ id: "reminder-a", status: "PENDING" }),
+      update: () => Promise.resolve({}),
+    },
+    clientProjectAudit: {
+      create: ({ data }: { data: Record<string, unknown> }) => {
+        audit = data;
+        return Promise.resolve({});
+      },
+    },
   };
-  const service = new ProjectService({ ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, { evaluate: () => Promise.resolve(enabled) } as never);
+  const service = new ProjectService(
+    {
+      ...database,
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
   await service.dismissReminder("user-a", "project-a", "reminder-a");
-  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.reminder.dismissed" });
+  assert.deepEqual(audit, {
+    projectId: "project-a",
+    actorUserId: "user-a",
+    action: "project.reminder.dismissed",
+  });
 });
 
 test("project deadlines are owner-scoped, capability-gated and cannot create debt", async () => {
   let capabilityKey: string | undefined;
   const service = new ProjectService(
-    { clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) }, clientProjectDeadline: { create: () => Promise.resolve({}) } } as never,
-    { evaluate: ({ capabilityKey: value }: { capabilityKey: string }) => { capabilityKey = value; return Promise.resolve(enabled); } } as never,
+    {
+      clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
+      clientProjectDeadline: { create: () => Promise.resolve({}) },
+    } as never,
+    {
+      evaluate: ({ capabilityKey: value }: { capabilityKey: string }) => {
+        capabilityKey = value;
+        return Promise.resolve(enabled);
+      },
+    } as never,
   );
-  await assert.rejects(service.createDeadline("user-a", "project-a", { title: "Frais", plannedAmount: "0", currencyCode: "XOF", scheduledAt: "2027-01-01T12:00:00.000Z" }), (error: unknown) => error instanceof ConflictException);
+  await assert.rejects(
+    service.createDeadline("user-a", "project-a", {
+      title: "Frais",
+      plannedAmount: "0",
+      currencyCode: "XOF",
+      scheduledAt: "2027-01-01T12:00:00.000Z",
+    }),
+    (error: unknown) => error instanceof ConflictException,
+  );
   assert.equal(capabilityKey, "projectDeadlines");
 });
 
@@ -205,12 +251,30 @@ test("project deadline changes and their audit are committed together", async ()
   let audit: Record<string, unknown> | undefined;
   const database = {
     clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
-    clientProjectDeadline: { findFirst: () => Promise.resolve({ id: "deadline-a", status: "PLANNED" }), update: () => Promise.resolve({}) },
-    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+    clientProjectDeadline: {
+      findFirst: () => Promise.resolve({ id: "deadline-a", status: "PLANNED" }),
+      update: () => Promise.resolve({}),
+    },
+    clientProjectAudit: {
+      create: ({ data }: { data: Record<string, unknown> }) => {
+        audit = data;
+        return Promise.resolve({});
+      },
+    },
   };
-  const service = new ProjectService({ ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, { evaluate: () => Promise.resolve(enabled) } as never);
+  const service = new ProjectService(
+    {
+      ...database,
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
   await service.setDeadlineStatus("user-a", "project-a", "deadline-a", "COMPLETED");
-  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.deadline.completed" });
+  assert.deepEqual(audit, {
+    projectId: "project-a",
+    actorUserId: "user-a",
+    action: "project.deadline.completed",
+  });
 });
 
 test("project checklist is owner-scoped and enabled by its own capability", async () => {
@@ -245,12 +309,18 @@ test("project checklist completion can only update an item belonging to the proj
     clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
     clientProjectChecklistItem: {
       findFirst: () => Promise.resolve({ id: "item-a" }),
-      update: ({ data: value }: { data: Record<string, unknown> }) => { data = value; return Promise.resolve({}); },
+      update: ({ data: value }: { data: Record<string, unknown> }) => {
+        data = value;
+        return Promise.resolve({});
+      },
     },
     clientProjectAudit: { create: () => Promise.resolve({}) },
   };
   const service = new ProjectService(
-    { ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never,
+    {
+      ...database,
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
     { evaluate: () => Promise.resolve(enabled) } as never,
   );
 
@@ -262,10 +332,28 @@ test("project checklist completion and audit are committed together", async () =
   let audit: Record<string, unknown> | undefined;
   const database = {
     clientProject: { findFirst: () => Promise.resolve({ id: "project-a", countryCode: "ML" }) },
-    clientProjectChecklistItem: { findFirst: () => Promise.resolve({ id: "item-a" }), update: () => Promise.resolve({}) },
-    clientProjectAudit: { create: ({ data }: { data: Record<string, unknown> }) => { audit = data; return Promise.resolve({}); } },
+    clientProjectChecklistItem: {
+      findFirst: () => Promise.resolve({ id: "item-a" }),
+      update: () => Promise.resolve({}),
+    },
+    clientProjectAudit: {
+      create: ({ data }: { data: Record<string, unknown> }) => {
+        audit = data;
+        return Promise.resolve({});
+      },
+    },
   };
-  const service = new ProjectService({ ...database, $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, { evaluate: () => Promise.resolve(enabled) } as never);
+  const service = new ProjectService(
+    {
+      ...database,
+      $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    } as never,
+    { evaluate: () => Promise.resolve(enabled) } as never,
+  );
   await service.setChecklistItemCompleted("user-a", "project-a", "item-a", false);
-  assert.deepEqual(audit, { projectId: "project-a", actorUserId: "user-a", action: "project.checklist_item.reopened" });
+  assert.deepEqual(audit, {
+    projectId: "project-a",
+    actorUserId: "user-a",
+    action: "project.checklist_item.reopened",
+  });
 });

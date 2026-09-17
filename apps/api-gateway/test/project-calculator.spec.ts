@@ -8,7 +8,11 @@ const now = new Date("2026-09-14T12:00:00.000Z");
 
 test("project calculator returns only indicative savings scenarios", () => {
   const plan = calculateProjectPlan(
-    { targetAmount: 120_000n, currentAmount: 20_000n, targetDate: new Date("2026-12-14T12:00:00.000Z") },
+    {
+      targetAmount: 120_000n,
+      currentAmount: 20_000n,
+      targetDate: new Date("2026-12-14T12:00:00.000Z"),
+    },
     now,
   );
 
@@ -26,7 +30,11 @@ test("project calculator rejects a past date and invalid amounts", () => {
     /Invalid project plan/,
   );
   assert.throws(
-    () => calculateProjectPlan({ targetAmount: 0n, currentAmount: 0n, targetDate: new Date("2026-09-15") }, now),
+    () =>
+      calculateProjectPlan(
+        { targetAmount: 0n, currentAmount: 0n, targetDate: new Date("2026-09-15") },
+        now,
+      ),
     /Invalid project plan/,
   );
 });

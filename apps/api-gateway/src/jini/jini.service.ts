@@ -15,7 +15,8 @@ export class JiniService {
       select: { countryCode: true },
     });
     if (user === null) throw new NotFoundException("Authenticated user not found");
-    if (user.countryCode === null) throw new BadRequestException("Jini context requires account country");
+    if (user.countryCode === null)
+      throw new BadRequestException("Jini context requires account country");
 
     const envelope: SupportContextEnvelope = {
       schemaVersion: 1,

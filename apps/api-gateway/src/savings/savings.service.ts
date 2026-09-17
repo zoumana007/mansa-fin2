@@ -22,7 +22,7 @@ import type {
 } from "./dto/savings.dto.js";
 
 type VaultStatus = "ACTIVE" | "PAUSED" | "ARCHIVED";
-type VaultWithWallet = {
+interface VaultWithWallet {
   id: string;
   status: VaultStatus;
   withdrawalPolicy: "FREE" | "OWNER_APPROVAL";
@@ -33,14 +33,19 @@ type VaultWithWallet = {
     countryCode: string;
     environment: string;
   };
-};
-type SourceWallet = {
+}
+interface SourceWallet {
   id: string;
   ledgerAccountId: string;
   currencyCode: string;
   countryCode: string;
   environment: string;
-};
+}
+
+function optionalText(value: string | undefined): string | null {
+  const normalized = value?.trim();
+  return normalized === undefined || normalized === "" ? null : normalized;
+}
 
 function vaultRequestHash(input: CreateSavingsVaultDto) {
   return createHash("sha256")
@@ -185,7 +190,7 @@ export class SavingsService {
               walletId: wallet.id,
               title: input.title.trim(),
               category: input.category.trim(),
-              imageUrl: input.imageUrl?.trim() || null,
+              imageUrl: optionalText(input.imageUrl),
               targetAmount: input.targetAmount === undefined ? null : BigInt(input.targetAmount),
               targetDate: targetDate ?? null,
               idempotencyKey: input.idempotencyKey,
@@ -311,29 +316,113 @@ export class SavingsService {
     if (vault.withdrawalPolicy !== "OWNER_APPROVAL")
       throw new ConflictException("This savings vault does not require a withdrawal request");
     const destination = await this.sourceWallet(userId, input.walletId);
-    if (destination.currencyCode !== vault.wallet.currencyCode || destination.countryCode !== vault.wallet.countryCode || destination.environment !== vault.wallet.environment)
+    if (
+      destination.currencyCode !== vault.wallet.currencyCode ||
+      destination.countryCode !== vault.wallet.countryCode ||
+      destination.environment !== vault.wallet.environment
+    )
       throw new BadRequestException("Destination wallet context must match savings vault");
-    const requestHash = createHash("sha256").update(JSON.stringify([input.walletId, input.amount])).digest("hex");
+    const requestHash = createHash("sha256")
+      .update(JSON.stringify([input.walletId, input.amount]))
+      .digest("hex");
     const request = await this.prisma.clientSavingsVaultWithdrawalRequest.upsert({
-      where: { vaultId_requesterUserId_idempotencyKey: { vaultId, requesterUserId: userId, idempotencyKey: input.idempotencyKey } },
+      where: {
+        vaultId_requesterUserId_idempotencyKey: {
+          vaultId,
+          requesterUserId: userId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
       update: {},
-      create: { vaultId, requesterUserId: userId, destinationWalletId: destination.id, amount: BigInt(input.amount), idempotencyKey: input.idempotencyKey, requestHash },
+      create: {
+        vaultId,
+        requesterUserId: userId,
+        destinationWalletId: destination.id,
+        amount: BigInt(input.amount),
+        idempotencyKey: input.idempotencyKey,
+        requestHash,
+      },
     });
     if (request.requestHash !== requestHash)
       throw new ConflictException("Idempotency key was already used with another request");
-    await this.notifications?.create({ recipientUserId: (await this.prisma.clientSavingsVault.findUniqueOrThrow({ where: { id: vaultId }, select: { ownerUserId: true } })).ownerUserId, type: "IN_APP", category: "TRANSACTION", priority: "HIGH", sensitivity: "SENSITIVE", title: "Retrait de coffre à approuver", body: "Un contributeur demande un retrait d’un coffre partagé.", locale: "fr", countryCode: vault.wallet.countryCode, environment: vault.wallet.environment, source: "savings-service", businessReference: request.id, idempotencyKey: `savings-vault-withdrawal-request:${request.id}` }, userId);
+    await this.notifications?.create(
+      {
+        recipientUserId: (
+          await this.prisma.clientSavingsVault.findUniqueOrThrow({
+            where: { id: vaultId },
+            select: { ownerUserId: true },
+          })
+        ).ownerUserId,
+        type: "IN_APP",
+        category: "TRANSACTION",
+        priority: "HIGH",
+        sensitivity: "SENSITIVE",
+        title: "Retrait de coffre à approuver",
+        body: "Un contributeur demande un retrait d’un coffre partagé.",
+        locale: "fr",
+        countryCode: vault.wallet.countryCode,
+        environment: vault.wallet.environment,
+        source: "savings-service",
+        businessReference: request.id,
+        idempotencyKey: `savings-vault-withdrawal-request:${request.id}`,
+      },
+      userId,
+    );
     return request;
   }
 
-  async decideWithdrawal(userId: string, vaultId: string, requestId: string, input: DecideSavingsVaultWithdrawalDto) {
+  async decideWithdrawal(
+    userId: string,
+    vaultId: string,
+    requestId: string,
+    input: DecideSavingsVaultWithdrawalDto,
+  ) {
     const vault = await this.vault(userId, vaultId);
-    const request = await this.prisma.clientSavingsVaultWithdrawalRequest.findFirst({ where: { id: requestId, vaultId, status: "PENDING" } });
-    if (request === null) throw new NotFoundException("Savings vault withdrawal request was not found");
-    if (!input.approved) return this.prisma.clientSavingsVaultWithdrawalRequest.update({ where: { id: request.id }, data: { status: "REJECTED", decisionReason: input.reason?.trim() || null, decidedAt: new Date() } });
-    const destination = await this.sourceWallet(request.requesterUserId, request.destinationWalletId);
-    const transaction = await this.prisma.$transaction((database) => this.move(database, userId, vault, destination, request.amount, `savings:withdrawal-request:${request.id}`, "SAVINGS_VAULT_SHARED_WITHDRAWAL", "Retrait approuvé du coffre partagé", true), { isolationLevel: "Serializable" });
-    if (transaction === null) throw new ConflictException("Savings vault Ledger transaction is unavailable");
-    return this.prisma.clientSavingsVaultWithdrawalRequest.update({ where: { id: request.id }, data: { status: "EXECUTED", decisionReason: input.reason?.trim() || null, decidedAt: new Date(), executedAt: new Date(), ledgerTransactionId: transaction.id } });
+    const request = await this.prisma.clientSavingsVaultWithdrawalRequest.findFirst({
+      where: { id: requestId, vaultId, status: "PENDING" },
+    });
+    if (request === null)
+      throw new NotFoundException("Savings vault withdrawal request was not found");
+    if (!input.approved)
+      return this.prisma.clientSavingsVaultWithdrawalRequest.update({
+        where: { id: request.id },
+        data: {
+          status: "REJECTED",
+          decisionReason: optionalText(input.reason),
+          decidedAt: new Date(),
+        },
+      });
+    const destination = await this.sourceWallet(
+      request.requesterUserId,
+      request.destinationWalletId,
+    );
+    const transaction = await this.prisma.$transaction(
+      (database) =>
+        this.move(
+          database,
+          userId,
+          vault,
+          destination,
+          request.amount,
+          `savings:withdrawal-request:${request.id}`,
+          "SAVINGS_VAULT_SHARED_WITHDRAWAL",
+          "Retrait approuvé du coffre partagé",
+          true,
+        ),
+      { isolationLevel: "Serializable" },
+    );
+    if (transaction === null)
+      throw new ConflictException("Savings vault Ledger transaction is unavailable");
+    return this.prisma.clientSavingsVaultWithdrawalRequest.update({
+      where: { id: request.id },
+      data: {
+        status: "EXECUTED",
+        decisionReason: optionalText(input.reason),
+        decidedAt: new Date(),
+        executedAt: new Date(),
+        ledgerTransactionId: transaction.id,
+      },
+    });
   }
 
   async setStatus(userId: string, vaultId: string, status: VaultStatus) {
@@ -361,7 +450,8 @@ export class SavingsService {
       where: { id: input.userId, status: "ACTIVE" },
       select: { id: true },
     });
-    if (participantUser === null) throw new NotFoundException("Savings vault participant was not found");
+    if (participantUser === null)
+      throw new NotFoundException("Savings vault participant was not found");
     const participant = await this.prisma.$transaction(async (database) => {
       const updated = await database.clientSavingsVault.update({
         where: { id: vault.id },
@@ -378,29 +468,33 @@ export class SavingsService {
           action: "savings.vault.participant.add",
           targetType: "ClientSavingsVault",
           targetId: vault.id,
-          newValue: { participantUserId: input.userId, role: input.role, visibility: updated.visibility },
+          newValue: {
+            participantUserId: input.userId,
+            role: input.role,
+            visibility: updated.visibility,
+          },
         },
       });
       return membership;
     });
     if (this.notifications !== undefined)
       await this.notifications.create(
-      {
-        recipientUserId: input.userId,
-        type: "IN_APP",
-        category: "TRANSACTION",
-        priority: "NORMAL",
-        sensitivity: "SENSITIVE",
-        title: "Vous participez à un coffre partagé",
-        body: `Vous avez été ajouté au coffre « ${vaultId} » comme ${input.role === "CONTRIBUTOR" ? "contributeur" : "lecteur"}.`,
-        locale: "fr",
-        countryCode: vault.wallet.countryCode,
-        environment: vault.wallet.environment,
-        source: "savings-service",
-        businessReference: vault.id,
-        idempotencyKey: `savings-vault-participant:${vault.id}:${input.userId}`,
-      },
-      userId,
+        {
+          recipientUserId: input.userId,
+          type: "IN_APP",
+          category: "TRANSACTION",
+          priority: "NORMAL",
+          sensitivity: "SENSITIVE",
+          title: "Vous participez à un coffre partagé",
+          body: `Vous avez été ajouté au coffre « ${vaultId} » comme ${input.role === "CONTRIBUTOR" ? "contributeur" : "lecteur"}.`,
+          locale: "fr",
+          countryCode: vault.wallet.countryCode,
+          environment: vault.wallet.environment,
+          source: "savings-service",
+          businessReference: vault.id,
+          idempotencyKey: `savings-vault-participant:${vault.id}:${input.userId}`,
+        },
+        userId,
       );
     return participant;
   }
@@ -674,12 +768,36 @@ export class SavingsService {
   private async vaultForMember(userId: string, vaultId: string): Promise<VaultWithWallet> {
     const ownerVault = await this.prisma.clientSavingsVault.findFirst({
       where: { id: vaultId, ownerUserId: userId },
-      include: { wallet: { select: { id: true, ledgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
+      include: {
+        wallet: {
+          select: {
+            id: true,
+            ledgerAccountId: true,
+            currencyCode: true,
+            countryCode: true,
+            environment: true,
+          },
+        },
+      },
     });
     if (ownerVault !== null) return ownerVault;
     const membership = await this.prisma.clientSavingsVaultParticipant.findFirst({
       where: { vaultId, userId, status: "ACTIVE" },
-      include: { vault: { include: { wallet: { select: { id: true, ledgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } } } },
+      include: {
+        vault: {
+          include: {
+            wallet: {
+              select: {
+                id: true,
+                ledgerAccountId: true,
+                currencyCode: true,
+                countryCode: true,
+                environment: true,
+              },
+            },
+          },
+        },
+      },
     });
     if (membership === null) throw new NotFoundException("Savings vault was not found");
     return membership.vault;
@@ -688,12 +806,36 @@ export class SavingsService {
   private async vaultForContribution(userId: string, vaultId: string): Promise<VaultWithWallet> {
     const ownerVault = await this.prisma.clientSavingsVault.findFirst({
       where: { id: vaultId, ownerUserId: userId },
-      include: { wallet: { select: { id: true, ledgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
+      include: {
+        wallet: {
+          select: {
+            id: true,
+            ledgerAccountId: true,
+            currencyCode: true,
+            countryCode: true,
+            environment: true,
+          },
+        },
+      },
     });
     if (ownerVault !== null) return ownerVault;
     const membership = await this.prisma.clientSavingsVaultParticipant.findFirst({
       where: { vaultId, userId, status: "ACTIVE", role: "CONTRIBUTOR" },
-      include: { vault: { include: { wallet: { select: { id: true, ledgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } } } },
+      include: {
+        vault: {
+          include: {
+            wallet: {
+              select: {
+                id: true,
+                ledgerAccountId: true,
+                currencyCode: true,
+                countryCode: true,
+                environment: true,
+              },
+            },
+          },
+        },
+      },
     });
     if (membership === null)
       throw new NotFoundException("Savings vault contribution access was not found");

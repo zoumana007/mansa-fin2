@@ -3,56 +3,236 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
-test("transaction categories remain private and only apply to an owned transaction", async () => {
+void test("transaction categories remain private and only apply to an owned transaction", async () => {
   let where: unknown;
-  const service = new TransactionCategoryService({ ledgerEntry: { findFirst: (value: unknown) => { where = value; return Promise.resolve(null); } } } as never, { evaluateForClient: () => Promise.resolve(enabled) } as never);
-  await assert.rejects(service.set("user-a", "transaction-a", "transport"), (error: unknown) => error instanceof ConflictException);
-  assert.deepEqual(where, { where: { transactionId: "transaction-a", direction: "DEBIT", status: "POSTED", account: { wallet: { ownerUserId: "user-a" } }, transaction: { status: "POSTED" } }, select: { transactionId: true } });
-});
-
-test("spending summary only aggregates posted debits from the owner's wallet", async () => {
-  let entryQuery: unknown;
   const service = new TransactionCategoryService(
-    { clientTransactionCategory: { findMany: () => Promise.resolve([{ transactionId: "transaction-a", category: "transport" }]) }, clientTransactionCategorySplit: { findMany: () => Promise.resolve([]) }, ledgerEntry: { findMany: (value: unknown) => { entryQuery = value; return Promise.resolve([{ transactionId: "transaction-a", amount: 1200n, currencyCode: "XOF" }]); } } } as never,
+    {
+      ledgerEntry: {
+        findFirst: (value: unknown) => {
+          where = value;
+          return Promise.resolve(null);
+        },
+      },
+    } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
-  assert.deepEqual(await service.summary("user-a"), [{ category: "transport", currencyCode: "XOF", amount: "1200" }]);
-  assert.deepEqual(entryQuery, { where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { status: "POSTED" } }, select: { transactionId: true, amount: true, currencyCode: true } });
+  await assert.rejects(
+    service.set("user-a", "transaction-a", "transport"),
+    (error: unknown) => error instanceof ConflictException,
+  );
+  assert.deepEqual(where, {
+    where: {
+      transactionId: "transaction-a",
+      direction: "DEBIT",
+      status: "POSTED",
+      account: { wallet: { ownerUserId: "user-a" } },
+      transaction: { status: "POSTED" },
+    },
+    select: { transactionId: true },
+  });
 });
 
-test("period comparison separates the last thirty days from the preceding thirty days", async () => {
+void test("spending summary only aggregates posted debits from the owner's wallet", async () => {
+  let entryQuery: unknown;
+  const service = new TransactionCategoryService(
+    {
+      clientTransactionCategory: {
+        findMany: () =>
+          Promise.resolve([{ transactionId: "transaction-a", category: "transport" }]),
+      },
+      clientTransactionCategorySplit: { findMany: () => Promise.resolve([]) },
+      ledgerEntry: {
+        findMany: (value: unknown) => {
+          entryQuery = value;
+          return Promise.resolve([
+            { transactionId: "transaction-a", amount: 1200n, currencyCode: "XOF" },
+          ]);
+        },
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.summary("user-a"), [
+    { category: "transport", currencyCode: "XOF", amount: "1200" },
+  ]);
+  assert.deepEqual(entryQuery, {
+    where: {
+      status: "POSTED",
+      direction: "DEBIT",
+      account: { wallet: { ownerUserId: "user-a" } },
+      transaction: { status: "POSTED" },
+    },
+    select: { transactionId: true, amount: true, currencyCode: true },
+  });
+});
+
+void test("period comparison separates the last thirty days from the preceding thirty days", async () => {
   const now = new Date("2027-03-01T00:00:00.000Z");
   let entryQuery: unknown;
   const service = new TransactionCategoryService(
-    { ledgerEntry: { findMany: (value: unknown) => { entryQuery = value; return Promise.resolve([{ amount: 1_200n, currencyCode: "XOF", transaction: { effectiveAt: new Date("2027-02-15T00:00:00.000Z") } }, { amount: 800n, currencyCode: "XOF", transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") } }]); } } } as never,
+    {
+      ledgerEntry: {
+        findMany: (value: unknown) => {
+          entryQuery = value;
+          return Promise.resolve([
+            {
+              amount: 1_200n,
+              currencyCode: "XOF",
+              transaction: { effectiveAt: new Date("2027-02-15T00:00:00.000Z") },
+            },
+            {
+              amount: 800n,
+              currencyCode: "XOF",
+              transaction: { effectiveAt: new Date("2027-01-15T00:00:00.000Z") },
+            },
+          ]);
+        },
+      },
+    } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
-  assert.deepEqual(await service.periodComparison("user-a", now), [{ currencyCode: "XOF", currentAmount: "1200", previousAmount: "800", differenceAmount: "400", averageDailyAmount: "40" }]);
-  assert.deepEqual(entryQuery, { where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: "user-a" } }, transaction: { status: "POSTED", effectiveAt: { gte: new Date("2026-12-31T00:00:00.000Z"), lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
+  assert.deepEqual(await service.periodComparison("user-a", now), [
+    {
+      currencyCode: "XOF",
+      currentAmount: "1200",
+      previousAmount: "800",
+      differenceAmount: "400",
+      averageDailyAmount: "40",
+    },
+  ]);
+  assert.deepEqual(entryQuery, {
+    where: {
+      status: "POSTED",
+      direction: "DEBIT",
+      account: { wallet: { ownerUserId: "user-a" } },
+      transaction: {
+        status: "POSTED",
+        effectiveAt: { gte: new Date("2026-12-31T00:00:00.000Z"), lt: now },
+      },
+    },
+    select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } },
+  });
 });
 
-test("merchant summary only aggregates the client's completed payments to known merchants", async () => {
+void test("merchant summary only aggregates the client's completed payments to known merchants", async () => {
   let paymentQuery: unknown;
   const service = new TransactionCategoryService(
-    { payment: { findMany: (value: unknown) => { paymentQuery = value; return Promise.resolve([{ amount: 1_200n, currencyCode: "XOF", payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Marché Mansa" } } }, { amount: 800n, currencyCode: "XOF", payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Marché Mansa" } } }]); } } } as never,
+    {
+      payment: {
+        findMany: (value: unknown) => {
+          paymentQuery = value;
+          return Promise.resolve([
+            {
+              amount: 1_200n,
+              currencyCode: "XOF",
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Marché Mansa" } },
+            },
+            {
+              amount: 800n,
+              currencyCode: "XOF",
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Marché Mansa" } },
+            },
+          ]);
+        },
+      },
+    } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
-  assert.deepEqual(await service.merchantSummary("user-a"), [{ merchantId: "merchant-a", merchantName: "Marché Mansa", currencyCode: "XOF", amount: "2000" }]);
-  assert.deepEqual(paymentQuery, { where: { initiatedByUserId: "user-a", status: "COMPLETED", payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
+  assert.deepEqual(await service.merchantSummary("user-a"), [
+    { merchantId: "merchant-a", merchantName: "Marché Mansa", currencyCode: "XOF", amount: "2000" },
+  ]);
+  assert.deepEqual(paymentQuery, {
+    where: {
+      initiatedByUserId: "user-a",
+      status: "COMPLETED",
+      payeeWallet: { merchantProfile: { isNot: null } },
+    },
+    select: {
+      amount: true,
+      currencyCode: true,
+      payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
+    },
+  });
 });
 
-test("subscription detection remains an estimate based on repeated completed merchant payments", async () => {
+void test("subscription detection remains an estimate based on repeated completed merchant payments", async () => {
   const service = new TransactionCategoryService(
-    { payment: { findMany: () => Promise.resolve([{ amount: 3_000n, currencyCode: "XOF", completedAt: new Date("2027-02-28T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }, { amount: 3_000n, currencyCode: "XOF", completedAt: new Date("2027-01-30T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }]) } } as never,
+    {
+      payment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-02-28T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-01-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+          ]),
+      },
+    } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
-  assert.deepEqual(await service.subscriptionCandidates("user-a"), [{ merchantId: "merchant-a", merchantName: "Mansa Plus", currencyCode: "XOF", amount: "3000", lastChargedAt: "2027-02-28T00:00:00.000Z", nextExpectedAt: "2027-03-30T00:00:00.000Z" }]);
+  assert.deepEqual(await service.subscriptionCandidates("user-a"), [
+    {
+      merchantId: "merchant-a",
+      merchantName: "Mansa Plus",
+      currencyCode: "XOF",
+      amount: "3000",
+      lastChargedAt: "2027-02-28T00:00:00.000Z",
+      nextExpectedAt: "2027-03-30T00:00:00.000Z",
+    },
+  ]);
 });
 
-test("unusual spending is conservative and compares a merchant payment with three prior payments", async () => {
+void test("unusual spending is conservative and compares a merchant payment with three prior payments", async () => {
   const service = new TransactionCategoryService(
-    { payment: { findMany: () => Promise.resolve([{ amount: 9_000n, currencyCode: "XOF", completedAt: new Date("2027-03-01T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }, { amount: 3_000n, currencyCode: "XOF", completedAt: new Date("2027-02-01T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }, { amount: 2_500n, currencyCode: "XOF", completedAt: new Date("2027-01-01T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }, { amount: 3_000n, currencyCode: "XOF", completedAt: new Date("2026-12-01T00:00:00.000Z"), payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } } }]) } } as never,
+    {
+      payment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              amount: 9_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-03-01T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-02-01T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 2_500n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-01-01T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2026-12-01T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+          ]),
+      },
+    } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
   );
-  assert.deepEqual(await service.unusualMerchantSpending("user-a"), [{ merchantId: "merchant-a", merchantName: "Mansa Plus", currencyCode: "XOF", amount: "9000", typicalAmount: "3000", chargedAt: "2027-03-01T00:00:00.000Z" }]);
+  assert.deepEqual(await service.unusualMerchantSpending("user-a"), [
+    {
+      merchantId: "merchant-a",
+      merchantName: "Mansa Plus",
+      currencyCode: "XOF",
+      amount: "9000",
+      typicalAmount: "3000",
+      chargedAt: "2027-03-01T00:00:00.000Z",
+    },
+  ]);
 });

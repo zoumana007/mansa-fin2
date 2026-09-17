@@ -1,6 +1,11 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
-import { Public, RequireMfa, RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
+import {
+  Public,
+  RequireMfa,
+  RequirePermissions,
+  RequireSelfPermissions,
+} from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   AcceptClientPaymentRequestDto,
@@ -52,11 +57,7 @@ export class TransferController {
     @Body() input: CreateMansaTransferDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.transfers.reconfirmReviewedMansa(
-      transferId,
-      input,
-      request.authentication.userId,
-    );
+    return this.transfers.reconfirmReviewedMansa(transferId, input, request.authentication.userId);
   }
   @Post(":transferId/cancel")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

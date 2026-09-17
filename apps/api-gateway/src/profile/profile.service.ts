@@ -9,7 +9,10 @@ const unique = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e && e.code === "P2002";
 @Injectable()
 export class ProfileService {
-  constructor(private readonly prisma: PrismaService, private readonly tokens: TokenService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tokens: TokenService,
+  ) {}
   getSelf(userId: string) {
     return this.prisma.userProfile.findUnique({ where: { userId } });
   }
@@ -82,15 +85,32 @@ export class ProfileService {
         userId: { not: userId },
         OR: [{ validUntil: null }, { validUntil: { gt: new Date() } }],
       },
-      include: { user: { include: { profile: true, kycProfile: { select: { status: true, level: true } } } } },
+      include: {
+        user: { include: { profile: true, kycProfile: { select: { status: true, level: true } } } },
+      },
       take: 500,
     });
     const phonesByHash = new Map(normalized.map((contact) => [this.tokens.hash(contact), contact]));
     return proofs.flatMap((proof) => {
       const phoneNumber = phonesByHash.get(proof.contactHash);
       const profile = proof.user.profile;
-      if (phoneNumber === undefined || profile === null || proof.user.kycProfile?.status !== "APPROVED") return [];
-      return [{ phoneNumber, mansaIdentifier: profile.mansaIdentifier, username: profile.username, firstName: profile.firstName, lastNameMasked: maskFamilyName(profile.lastName), verified: true, verificationLevel: proof.user.kycProfile.level }];
+      if (
+        phoneNumber === undefined ||
+        profile === null ||
+        proof.user.kycProfile?.status !== "APPROVED"
+      )
+        return [];
+      return [
+        {
+          phoneNumber,
+          mansaIdentifier: profile.mansaIdentifier,
+          username: profile.username,
+          firstName: profile.firstName,
+          lastNameMasked: maskFamilyName(profile.lastName),
+          verified: true,
+          verificationLevel: proof.user.kycProfile.level,
+        },
+      ];
     });
   }
 }

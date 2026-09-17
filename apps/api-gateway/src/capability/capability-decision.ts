@@ -1,5 +1,7 @@
-export type CapabilityMode = "DISABLED" | "ENABLED" | "MAINTENANCE" | "READ_ONLY" | "SERVICING_ONLY";
-export type CapabilityClientPresentation = "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
+export type CapabilityMode =
+  "DISABLED" | "ENABLED" | "MAINTENANCE" | "READ_ONLY" | "SERVICING_ONLY";
+export type CapabilityClientPresentation =
+  "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
 
 export interface CapabilityEvaluationContext {
   capabilityKey: string;
@@ -78,7 +80,11 @@ export function resolveCapabilityDecision(
   return decision(rule);
 }
 
-function matches(rule: CapabilityRuleCandidate, context: CapabilityEvaluationContext, now: Date): boolean {
+function matches(
+  rule: CapabilityRuleCandidate,
+  context: CapabilityEvaluationContext,
+  now: Date,
+): boolean {
   return (
     (rule.environment === null || rule.environment === context.environment) &&
     (rule.countryCode === null || rule.countryCode === context.countryCode) &&
@@ -113,7 +119,10 @@ function denied(reasonCode: string): CapabilityDecision {
   });
 }
 
-function decision(input: Omit<CapabilityDecision, "allowed" | "clientPresentation" | "clientMessage"> & Partial<Pick<CapabilityDecision, "clientPresentation" | "clientMessage">>): CapabilityDecision {
+function decision(
+  input: Omit<CapabilityDecision, "allowed" | "clientPresentation" | "clientMessage"> &
+    Partial<Pick<CapabilityDecision, "clientPresentation" | "clientMessage">>,
+): CapabilityDecision {
   const allowed = input.backendEnabled && input.mode !== "DISABLED" && input.mode !== "MAINTENANCE";
   return {
     ...input,

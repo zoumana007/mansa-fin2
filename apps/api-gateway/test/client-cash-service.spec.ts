@@ -4,16 +4,19 @@ import test from "node:test";
 import { ClientCashService } from "../src/agent/client-cash.service.js";
 
 void test("client cash directory exposes only active public agent fields for the owned wallet context", async () => {
+  let walletWhere: unknown;
   const prisma = {
     wallet: {
-      findFirst: () =>
-        Promise.resolve({
+      findFirst: (input: { where: unknown }) => {
+        walletWhere = input.where;
+        return Promise.resolve({
           id: "11111111-1111-4111-8111-111111111111",
           countryCode: "ML",
           currencyCode: "XOF",
           environment: "production",
           status: "ACTIVE",
-        }),
+        });
+      },
     },
     cashAgent: {
       findMany: () =>
@@ -41,6 +44,12 @@ void test("client cash directory exposes only active public agent fields for the
   assert.equal(result.agents[0].address, null);
   assert.equal(result.locationDataAvailable, false);
   assert.equal("floatAccounts" in result.agents[0], false);
+  assert.deepEqual(walletWhere, {
+    id: "11111111-1111-4111-8111-111111111111",
+    ownerType: "USER",
+    ownerUserId: "user-1",
+    status: "ACTIVE",
+  });
 });
 
 void test("client cash fee quote derives country currency and environment from the owned wallet", async () => {

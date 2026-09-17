@@ -85,8 +85,12 @@ export class ProjectService {
     if (Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date())
       throw new ConflictException("Reminder date must be in the future");
     return this.prisma.$transaction(async (database) => {
-      const reminder = await database.clientProjectReminder.create({ data: { projectId: project.id, title: input.title.trim(), scheduledAt } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.reminder.created" } });
+      const reminder = await database.clientProjectReminder.create({
+        data: { projectId: project.id, title: input.title.trim(), scheduledAt },
+      });
+      await database.clientProjectAudit.create({
+        data: { projectId: project.id, actorUserId: userId, action: "project.reminder.created" },
+      });
       return reminder;
     });
   }
@@ -97,11 +101,15 @@ export class ProjectService {
     const reminder = await this.prisma.clientProjectReminder.findFirst({
       where: { id: reminderId, projectId: project.id },
     });
-    if (reminder?.status !== "PENDING")
-      throw new ConflictException("Reminder cannot be dismissed");
+    if (reminder?.status !== "PENDING") throw new ConflictException("Reminder cannot be dismissed");
     return this.prisma.$transaction(async (database) => {
-      const updated = await database.clientProjectReminder.update({ where: { id: reminder.id }, data: { status: "DISMISSED" } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.reminder.dismissed" } });
+      const updated = await database.clientProjectReminder.update({
+        where: { id: reminder.id },
+        data: { status: "DISMISSED" },
+      });
+      await database.clientProjectAudit.create({
+        data: { projectId: project.id, actorUserId: userId, action: "project.reminder.dismissed" },
+      });
       return updated;
     });
   }
@@ -109,30 +117,77 @@ export class ProjectService {
   async deadlines(userId: string, projectId: string) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectDeadlines", project.countryCode, false, true);
-    return this.prisma.clientProjectDeadline.findMany({ where: { projectId: project.id }, orderBy: { scheduledAt: "asc" } });
+    return this.prisma.clientProjectDeadline.findMany({
+      where: { projectId: project.id },
+      orderBy: { scheduledAt: "asc" },
+    });
   }
 
-  async createDeadline(userId: string, projectId: string, input: { title: string; plannedAmount: string; currencyCode: string; scheduledAt: string; reminderAt?: string }) {
+  async createDeadline(
+    userId: string,
+    projectId: string,
+    input: {
+      title: string;
+      plannedAmount: string;
+      currencyCode: string;
+      scheduledAt: string;
+      reminderAt?: string;
+    },
+  ) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectDeadlines", project.countryCode, true, false);
     const scheduledAt = new Date(input.scheduledAt);
     const reminderAt = input.reminderAt === undefined ? undefined : new Date(input.reminderAt);
-    if (BigInt(input.plannedAmount) <= 0n || Number.isNaN(scheduledAt.getTime()) || scheduledAt <= new Date() || (reminderAt !== undefined && (Number.isNaN(reminderAt.getTime()) || reminderAt >= scheduledAt))) throw new ConflictException("Deadline inputs are invalid");
+    if (
+      BigInt(input.plannedAmount) <= 0n ||
+      Number.isNaN(scheduledAt.getTime()) ||
+      scheduledAt <= new Date() ||
+      (reminderAt !== undefined &&
+        (Number.isNaN(reminderAt.getTime()) || reminderAt >= scheduledAt))
+    )
+      throw new ConflictException("Deadline inputs are invalid");
     return this.prisma.$transaction(async (database) => {
-      const deadline = await database.clientProjectDeadline.create({ data: { projectId: project.id, title: input.title.trim(), plannedAmount: BigInt(input.plannedAmount), currencyCode: input.currencyCode, scheduledAt, ...(reminderAt === undefined ? {} : { reminderAt }) } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.deadline.created" } });
+      const deadline = await database.clientProjectDeadline.create({
+        data: {
+          projectId: project.id,
+          title: input.title.trim(),
+          plannedAmount: BigInt(input.plannedAmount),
+          currencyCode: input.currencyCode,
+          scheduledAt,
+          ...(reminderAt === undefined ? {} : { reminderAt }),
+        },
+      });
+      await database.clientProjectAudit.create({
+        data: { projectId: project.id, actorUserId: userId, action: "project.deadline.created" },
+      });
       return deadline;
     });
   }
 
-  async setDeadlineStatus(userId: string, projectId: string, deadlineId: string, status: "COMPLETED" | "CANCELLED") {
+  async setDeadlineStatus(
+    userId: string,
+    projectId: string,
+    deadlineId: string,
+    status: "COMPLETED" | "CANCELLED",
+  ) {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectDeadlines", project.countryCode, false, true);
-    const deadline = await this.prisma.clientProjectDeadline.findFirst({ where: { id: deadlineId, projectId: project.id } });
+    const deadline = await this.prisma.clientProjectDeadline.findFirst({
+      where: { id: deadlineId, projectId: project.id },
+    });
     if (deadline?.status !== "PLANNED") throw new ConflictException("Deadline cannot transition");
     return this.prisma.$transaction(async (database) => {
-      const updated = await database.clientProjectDeadline.update({ where: { id: deadline.id }, data: { status } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: `project.deadline.${status.toLowerCase()}` } });
+      const updated = await database.clientProjectDeadline.update({
+        where: { id: deadline.id },
+        data: { status },
+      });
+      await database.clientProjectAudit.create({
+        data: {
+          projectId: project.id,
+          actorUserId: userId,
+          action: `project.deadline.${status.toLowerCase()}`,
+        },
+      });
       return updated;
     });
   }
@@ -150,8 +205,16 @@ export class ProjectService {
     const project = await this.ownedProject(userId, projectId);
     await this.guard("projectChecklist", project.countryCode, false, true);
     return this.prisma.$transaction(async (database) => {
-      const item = await database.clientProjectChecklistItem.create({ data: { projectId: project.id, title: title.trim() } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: "project.checklist_item.created" } });
+      const item = await database.clientProjectChecklistItem.create({
+        data: { projectId: project.id, title: title.trim() },
+      });
+      await database.clientProjectAudit.create({
+        data: {
+          projectId: project.id,
+          actorUserId: userId,
+          action: "project.checklist_item.created",
+        },
+      });
       return item;
     });
   }
@@ -169,8 +232,19 @@ export class ProjectService {
     });
     if (item === null) throw new ConflictException("Checklist item was not found");
     return this.prisma.$transaction(async (database) => {
-      const updated = await database.clientProjectChecklistItem.update({ where: { id: item.id }, data: { completedAt: completed ? new Date() : null } });
-      await database.clientProjectAudit.create({ data: { projectId: project.id, actorUserId: userId, action: completed ? "project.checklist_item.completed" : "project.checklist_item.reopened" } });
+      const updated = await database.clientProjectChecklistItem.update({
+        where: { id: item.id },
+        data: { completedAt: completed ? new Date() : null },
+      });
+      await database.clientProjectAudit.create({
+        data: {
+          projectId: project.id,
+          actorUserId: userId,
+          action: completed
+            ? "project.checklist_item.completed"
+            : "project.checklist_item.reopened",
+        },
+      });
       return updated;
     });
   }
@@ -250,7 +324,10 @@ export class ProjectService {
     }
   }
 
-  async purchasePlan(userId: string, input: { walletId: string; targetAmount: string; targetDate: string }) {
+  async purchasePlan(
+    userId: string,
+    input: { walletId: string; targetAmount: string; targetDate: string },
+  ) {
     const wallet = await this.wallets.getSelf(input.walletId, userId);
     const balance = await this.wallets.getSelfBalance(input.walletId, userId);
     await this.guard("purchasePlanner", wallet.countryCode, false, false);
@@ -260,9 +337,15 @@ export class ProjectService {
       return {
         availableAmount: availableAmount.toString(),
         canBuyNow: availableAmount >= targetAmount,
-        savingsPlan: calculateProjectPlan({ currentAmount: availableAmount, targetAmount, targetDate: new Date(input.targetDate) }),
+        savingsPlan: calculateProjectPlan({
+          currentAmount: availableAmount,
+          targetAmount,
+          targetDate: new Date(input.targetDate),
+        }),
       };
-    } catch { throw new ConflictException("Purchase plan inputs are invalid"); }
+    } catch {
+      throw new ConflictException("Purchase plan inputs are invalid");
+    }
   }
 
   private async guard(

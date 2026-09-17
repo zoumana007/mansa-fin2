@@ -30,10 +30,7 @@ export class ProfileController {
   @Post("recipients/contacts")
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @RequireSelfPermissions(PROFILE_PERMISSIONS.recipientResolve)
-  resolveContacts(
-    @Body() input: ResolvePhoneContactsDto,
-    @Req() request: AuthenticatedRequest,
-  ) {
+  resolveContacts(@Body() input: ResolvePhoneContactsDto, @Req() request: AuthenticatedRequest) {
     return this.profiles.resolvePhoneContacts(
       input.contacts,
       request.authentication.userId,

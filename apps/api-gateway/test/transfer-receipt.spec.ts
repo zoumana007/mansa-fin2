@@ -55,11 +55,8 @@ void test("public transfer receipt verification is deliberately limited", () => 
 void test("transfer receipt verification codes must be opaque random tokens", () => {
   assert.equal(isTransferReceiptVerificationCode("A".repeat(43)), true);
   assert.equal(isTransferReceiptVerificationCode("trr_1234567890"), false);
-  assert.throws(
-    () => {
-      if (!isTransferReceiptVerificationCode("invalid"))
-        throw new NotFoundException("Transfer receipt not found");
-    },
-    NotFoundException,
-  );
+  assert.throws(() => {
+    if (!isTransferReceiptVerificationCode("invalid"))
+      throw new NotFoundException("Transfer receipt not found");
+  }, NotFoundException);
 });

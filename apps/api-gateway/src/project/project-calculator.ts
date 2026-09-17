@@ -13,8 +13,12 @@ export function calculateProjectPlan(input: ProjectPlanInput, now = new Date()) 
     throw new Error("Invalid project plan");
   }
 
-  const remaining = input.targetAmount > input.currentAmount ? input.targetAmount - input.currentAmount : 0n;
-  const remainingDays = Math.max(1, Math.ceil((input.targetDate.getTime() - now.getTime()) / 86_400_000));
+  const remaining =
+    input.targetAmount > input.currentAmount ? input.targetAmount - input.currentAmount : 0n;
+  const remainingDays = Math.max(
+    1,
+    Math.ceil((input.targetDate.getTime() - now.getTime()) / 86_400_000),
+  );
   const weeks = Math.max(1, Math.ceil(remainingDays / 7));
   const months = Math.max(1, Math.ceil(remainingDays / 30.4375));
   const monthlyAmount = divideAndRoundUp(remaining, BigInt(months));
@@ -23,10 +27,16 @@ export function calculateProjectPlan(input: ProjectPlanInput, now = new Date()) 
     currentAmount: input.currentAmount.toString(),
     estimatedDurationDays: remainingDays,
     monthlyAmount: monthlyAmount.toString(),
-    progressPercent: Math.min(100, Number((input.currentAmount * 10_000n) / input.targetAmount) / 100),
+    progressPercent: Math.min(
+      100,
+      Number((input.currentAmount * 10_000n) / input.targetAmount) / 100,
+    ),
     remaining: remaining.toString(),
     scenarios: {
-      acceleratedMonthlyAmount: divideAndRoundUp(remaining, BigInt(Math.max(1, months - 1))).toString(),
+      acceleratedMonthlyAmount: divideAndRoundUp(
+        remaining,
+        BigInt(Math.max(1, months - 1)),
+      ).toString(),
       standardMonthlyAmount: monthlyAmount.toString(),
     },
     targetAmount: input.targetAmount.toString(),

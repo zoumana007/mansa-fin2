@@ -54,8 +54,8 @@ Référence : document 42-6, section 8 de main.
 | Corrections versionnées                 | Migration exécutée sur PostgreSQL temporaire : reprise, unicité et immutabilité vérifiées ; chaîne complète et concurrence réelles restant à tester |
 | Lecture et remplacement authentifiés    | GET/PUT locaux                                                                                                                                      |
 | Recalcul budgétaire                     | Lecture des répartitions raccordée, test anti-double comptage passant ; notifications à terminer                                                    |
-| Provenance utilisateur affichée         | Affichée dans l’éditeur analytique |
-| Éditeur et validation visuelle          | Éditeur implémenté et tests automatiques passants ; validation visuelle sur appareil restante |
+| Provenance utilisateur affichée         | Affichée dans l’éditeur analytique                                                                                                                  |
+| Éditeur et validation visuelle          | Éditeur implémenté et tests automatiques passants ; validation visuelle sur appareil restante                                                       |
 
 Limite explicite : les nouvelles répartitions sur plusieurs wallets sont refusées avant écriture.
 Les budgets par catégorie refusent également les répartitions multi-wallet existantes ambiguës.
@@ -232,3 +232,13 @@ Intégration du 17 septembre : branche ChatGPT `094b367` rapprochée de `dev` `0
 - TypeScript client/backend et ESLint des fichiers du lot vérifiés ; 112 tests client et 333 tests backend passants. Exports Expo Android/iOS effectués sans aperçu ni déploiement.
 - Aucun changement de schéma Prisma, de dépendances ou de workflow de sécurité dans cette intégration. Aucun audit global des dépendances ni test natif sur appareil n’est revendiqué.
 - Les runtimes Mansa+/Services/Cartes sont des bases gouvernées, pas des moteurs partenaires terminés. La recherche universelle reste une recherche de navigation et le profil du header reste à raccorder à la vraie identité visuelle utilisateur.
+
+### Consolidation backend Client — 17 septembre 2026
+
+- Consolidation des contrats Budget, Projets, Coffres/Épargne, Activité analytique, Profil, OTP, Transferts et capacités pilotées par Control déjà présents dans le workspace.
+- Les routes Client Cash et Cartes déclarent désormais explicitement leur politique authentifiée ; Cartes utilise exclusivement l’identité issue du jeton vérifié. Les wallets Cash inactifs sont refusés.
+- La révocation de session valide son identifiant UUID avant tout accès à la base.
+- Un intercepteur API global convertit les montants `bigint` en chaînes décimales exactes avant JSON, y compris au-delà de la précision sûre JavaScript, sans modifier les dates ni les données binaires.
+- Suppression du doublon obsolète `payment-request-service.spec 2.ts`; la suite canonique plus complète reste présente.
+- Validation : 339 tests backend passants, TypeScript et ESLint backend validés. Aucun changement de schéma Prisma ni de dépendance dans ce lot.
+- Limites conservées : intégrations partenaires réelles, publication Control de Mansa+/Services/Cartes, moteurs fournisseurs et validation PostgreSQL globale des migrations restent des travaux distincts.

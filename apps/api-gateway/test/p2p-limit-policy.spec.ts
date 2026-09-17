@@ -19,12 +19,6 @@ void test("P2P limits reject amounts outside the configured range", () => {
 });
 
 void test("P2P limits place insufficient KYC under review without silently allowing it", () => {
-  assert.equal(
-    decideP2pLimit({ amount: 1_000n, kycLevel: "LEVEL_1", rule }),
-    "UNDER_REVIEW",
-  );
-  assert.equal(
-    decideP2pLimit({ amount: 1_000n, kycLevel: "UNKNOWN", rule }),
-    "UNDER_REVIEW",
-  );
+  assert.equal(decideP2pLimit({ amount: 1_000n, kycLevel: "LEVEL_1", rule }), "UNDER_REVIEW");
+  assert.equal(decideP2pLimit({ amount: 1_000n, kycLevel: "UNKNOWN", rule }), "UNDER_REVIEW");
 });

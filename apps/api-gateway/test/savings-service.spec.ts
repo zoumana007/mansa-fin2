@@ -58,8 +58,9 @@ test("savings vault funding posts a balanced transfer from the source wallet", a
     idempotencyKey: "fund-vault-a",
   });
 
-  assert.equal(posted?.type, "SAVINGS_VAULT_FUND");
-  assert.deepEqual(posted?.entries, [
+  assert.ok(posted);
+  assert.equal(posted.type, "SAVINGS_VAULT_FUND");
+  assert.deepEqual(posted.entries, [
     {
       accountId: "main-account",
       direction: "DEBIT",
@@ -103,8 +104,9 @@ test("savings vault withdrawal posts the inverse balanced transfer", async () =>
     idempotencyKey: "withdraw-vault-a",
   });
 
-  assert.equal(posted?.type, "SAVINGS_VAULT_WITHDRAWAL");
-  assert.deepEqual(posted?.entries, [
+  assert.ok(posted);
+  assert.equal(posted.type, "SAVINGS_VAULT_WITHDRAWAL");
+  assert.deepEqual(posted.entries, [
     { accountId: "savings-account", direction: "DEBIT", amount: "300", label: "Retrait du coffre" },
     { accountId: "main-account", direction: "CREDIT", amount: "300", label: "Retrait du coffre" },
   ]);
@@ -139,10 +141,19 @@ test("a shared vault viewer cannot create a Ledger contribution", async () => {
       wallet: { findFirst: () => Promise.resolve(source) },
     } as never,
     { evaluate: () => Promise.resolve(allowed) } as never,
-    { postTransactionWithClient: () => { ledgerCalled = true; return Promise.resolve({ id: "ledger-a" }); } } as never,
+    {
+      postTransactionWithClient: () => {
+        ledgerCalled = true;
+        return Promise.resolve({ id: "ledger-a" });
+      },
+    } as never,
   );
   await assert.rejects(
-    service.fund("viewer-a", "vault-a", { walletId: "main-wallet", amount: "300", idempotencyKey: "viewer-fund-a" }),
+    service.fund("viewer-a", "vault-a", {
+      walletId: "main-wallet",
+      amount: "300",
+      idempotencyKey: "viewer-fund-a",
+    }),
     /contribution access was not found/,
   );
   assert.equal(ledgerCalled, false);
@@ -150,17 +161,32 @@ test("a shared vault viewer cannot create a Ledger contribution", async () => {
 
 test("a shared vault contributor uses their own active wallet for a Ledger contribution", async () => {
   let posted: Record<string, unknown> | undefined;
-  const database = { ledgerEntry: { groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 800n } }]) } };
+  const database = {
+    ledgerEntry: {
+      groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 800n } }]),
+    },
+  };
   const service = new SavingsService(
     {
       clientSavingsVault: { findFirst: () => Promise.resolve(null) },
-      clientSavingsVaultParticipant: { findFirst: () => Promise.resolve({ role: "CONTRIBUTOR", vault }) },
+      clientSavingsVaultParticipant: {
+        findFirst: () => Promise.resolve({ role: "CONTRIBUTOR", vault }),
+      },
       wallet: { findFirst: () => Promise.resolve(source) },
       $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
     } as never,
     { evaluate: () => Promise.resolve(allowed) } as never,
-    { postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => { posted = input; return Promise.resolve({ id: "ledger-a" }); } } as never,
+    {
+      postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => {
+        posted = input;
+        return Promise.resolve({ id: "ledger-a" });
+      },
+    } as never,
   );
-  await service.fund("contributor-a", "vault-a", { walletId: "main-wallet", amount: "300", idempotencyKey: "contributor-fund-a" });
+  await service.fund("contributor-a", "vault-a", {
+    walletId: "main-wallet",
+    amount: "300",
+    idempotencyKey: "contributor-fund-a",
+  });
   assert.equal(posted?.type, "SAVINGS_VAULT_FUND");
 });

@@ -75,7 +75,13 @@ export class VerificationChallengeService {
             clientRequestId: input.clientRequestId,
           },
         },
-        select: { expiresAt: true, id: true, maskedContact: true, requestFingerprint: true, status: true },
+        select: {
+          expiresAt: true,
+          id: true,
+          maskedContact: true,
+          requestFingerprint: true,
+          status: true,
+        },
       });
       if (previous !== null) {
         if (previous.requestFingerprint !== requestFingerprint)
@@ -142,7 +148,9 @@ export class VerificationChallengeService {
           status: "SENT",
           completedAt: new Date(),
           providerReferenceHash:
-            delivery.providerReference === undefined ? null : this.tokens.hash(delivery.providerReference),
+            delivery.providerReference === undefined
+              ? null
+              : this.tokens.hash(delivery.providerReference),
         },
       });
       await this.prisma.verificationChallenge.updateMany({
@@ -170,7 +178,9 @@ export class VerificationChallengeService {
     };
   }
 
-  async verify(input: VerifyContactChallengeInput): Promise<{ challengeId: string; verified: true }> {
+  async verify(
+    input: VerifyContactChallengeInput,
+  ): Promise<{ challengeId: string; verified: true }> {
     const now = new Date();
     const previous = await this.prisma.verificationAttempt.findUnique({
       where: {
@@ -240,7 +250,10 @@ export class VerificationChallengeService {
         },
       });
       if (recorded.count !== 1) throw new ConflictException("Verification challenge changed");
-      await this.recordAttemptResult(attempt.id, attempts >= challenge.maxAttempts ? "LOCKED" : "INVALID");
+      await this.recordAttemptResult(
+        attempt.id,
+        attempts >= challenge.maxAttempts ? "LOCKED" : "INVALID",
+      );
       throw new BadRequestException("Invalid verification code");
     }
 
@@ -273,7 +286,8 @@ export class VerificationChallengeService {
     });
     if (challenge === null) throw new BadRequestException("Invalid verification challenge");
     const hasExpired =
-      challenge.expiresAt <= new Date() && (challenge.status === "SENT" || challenge.status === "DELIVERED");
+      challenge.expiresAt <= new Date() &&
+      (challenge.status === "SENT" || challenge.status === "DELIVERED");
     if (hasExpired) {
       await this.prisma.verificationChallenge.updateMany({
         where: {
@@ -302,7 +316,8 @@ export class VerificationChallengeService {
         where: { id: input.challengeId, userId: input.userId, status: "VERIFIED" },
         include: { contactProof: true },
       });
-      if (challenge === null) throw new BadRequestException("Verification challenge is not verified");
+      if (challenge === null)
+        throw new BadRequestException("Verification challenge is not verified");
       if (challenge.contactProof !== null) return challenge.contactProof;
 
       const activeProof = await tx.contactProof.findFirst({
@@ -368,7 +383,10 @@ export class VerificationChallengeService {
   ): void {
     const isPhoneChannel = channel === "SMS" || channel === "WHATSAPP";
     const isEmailChannel = channel === "EMAIL_OTP" || channel === "EMAIL_MAGIC_LINK";
-    if ((contactType === "PHONE" && !isPhoneChannel) || (contactType === "EMAIL" && !isEmailChannel)) {
+    if (
+      (contactType === "PHONE" && !isPhoneChannel) ||
+      (contactType === "EMAIL" && !isEmailChannel)
+    ) {
       throw new BadRequestException("Verification channel does not match contact type");
     }
   }
@@ -392,12 +410,9 @@ export class VerificationChallengeService {
     }
   }
 
-  private nextActionForStatus(status: string):
-    | "CONTACT_SUPPORT"
-    | "DONE"
-    | "ENTER_CODE"
-    | "RESTART"
-    | "WAIT" {
+  private nextActionForStatus(
+    status: string,
+  ): "CONTACT_SUPPORT" | "DONE" | "ENTER_CODE" | "RESTART" | "WAIT" {
     if (status === "SENT" || status === "DELIVERED") return "ENTER_CODE";
     if (status === "VERIFIED") return "DONE";
     if (status === "CREATED" || status === "DISPATCHING" || status === "VERIFYING") return "WAIT";

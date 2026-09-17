@@ -24,7 +24,8 @@ void test("self cancellation only transitions a non-executed owned transfer", as
   };
   const service = new TransferService(
     {
-      $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+      $transaction: (operation: (client: typeof database) => Promise<unknown>) =>
+        operation(database),
     } as never,
     {} as never,
   );
@@ -50,7 +51,8 @@ void test("self cancellation fails closed after execution or when ownership is a
   };
   const service = new TransferService(
     {
-      $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+      $transaction: (operation: (client: typeof database) => Promise<unknown>) =>
+        operation(database),
     } as never,
     {} as never,
   );

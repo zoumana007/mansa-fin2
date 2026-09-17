@@ -7,19 +7,22 @@ void test("financial document reads are owner-scoped and never select artifact s
   const calls: unknown[] = [];
   const service = new FinancialDocumentService({
     financialDocument: {
-      findMany: async (input: unknown) => {
+      findMany: (input: unknown) => {
         calls.push(input);
-        return [];
+        return Promise.resolve([]);
       },
-      findFirst: async (input: unknown) => {
+      findFirst: (input: unknown) => {
         calls.push(input);
-        return null;
+        return Promise.resolve(null);
       },
     },
   } as never);
 
   await service.listSelf("owner-a");
-  await assert.rejects(service.getSelf("00000000-0000-4000-8000-000000000001", "owner-b"), NotFoundException);
+  await assert.rejects(
+    service.getSelf("00000000-0000-4000-8000-000000000001", "owner-b"),
+    NotFoundException,
+  );
 
   assert.deepEqual(calls[0], expectOwnerQuery("owner-a"));
   assert.deepEqual((calls[1] as { where: unknown }).where, {

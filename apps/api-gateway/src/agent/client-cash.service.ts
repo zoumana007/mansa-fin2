@@ -13,7 +13,7 @@ export class ClientCashService {
 
   private async resolveOwnedWallet(userId: string, walletId: string) {
     const wallet = await this.prisma.wallet.findFirst({
-      where: { id: walletId, ownerType: "USER", ownerUserId: userId },
+      where: { id: walletId, ownerType: "USER", ownerUserId: userId, status: "ACTIVE" },
       select: {
         id: true,
         countryCode: true,

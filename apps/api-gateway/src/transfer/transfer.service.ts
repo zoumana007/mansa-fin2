@@ -551,16 +551,19 @@ export class TransferService {
     reviewedTransferId?: string,
   ) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
-    const hash = requestHash({
-      senderWalletId: input.senderWalletId,
-      recipientHandle: normalizedHandle,
-      amount: input.amount,
-      currencyCode: input.currencyCode,
-      countryCode: input.countryCode,
-      environment: input.environment,
-      idempotencyKey: input.idempotencyKey,
-      message: input.message,
-    }, reviewedTransferId);
+    const hash = requestHash(
+      {
+        senderWalletId: input.senderWalletId,
+        recipientHandle: normalizedHandle,
+        amount: input.amount,
+        currencyCode: input.currencyCode,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        idempotencyKey: input.idempotencyKey,
+        message: input.message,
+      },
+      reviewedTransferId,
+    );
     const existing = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
@@ -618,7 +621,9 @@ export class TransferService {
               reviewedTransfer.environment !== input.environment ||
               reviewedTransfer.message !== (input.message ?? null))
           )
-            throw new ConflictException("Reviewed transfer context no longer matches the confirmation");
+            throw new ConflictException(
+              "Reviewed transfer context no longer matches the confirmation",
+            );
           if (reviewedTransferId !== undefined && reviewedTransfer === null)
             throw new ConflictException("Reviewed transfer is not awaiting confirmation");
           if (senderWallet === null) throw new NotFoundException("Sender wallet not found");
@@ -882,7 +887,9 @@ export class TransferService {
         data: { status: "CANCELLED", failureCode: "CANCELLED_BY_USER" },
       });
       if (changed.count !== 1) throw new ConflictException("Transfer cannot be cancelled");
-      const transfer = await database.transfer.findFirst({ where: { id, initiatedByUserId: userId } });
+      const transfer = await database.transfer.findFirst({
+        where: { id, initiatedByUserId: userId },
+      });
       if (transfer === null) throw new NotFoundException("Transfer not found");
       await database.transferAudit.create({
         data: {
@@ -1438,7 +1445,9 @@ export class TransferService {
   async createExpenseShare(input: CreateExpenseShareDto, userId: string) {
     if (input.participants.length === 0)
       throw new BadRequestException("At least one participant is required");
-    const participantRefs = input.participants.map((item) => item.participantRef.trim().toLowerCase());
+    const participantRefs = input.participants.map((item) =>
+      item.participantRef.trim().toLowerCase(),
+    );
     if (new Set(participantRefs).size !== participantRefs.length)
       throw new BadRequestException("Each expense-share participant must be unique");
     const total = BigInt(input.totalAmount);
@@ -1943,7 +1952,9 @@ export class TransferService {
           },
           sender: { select: { profile: { select: { firstName: true, lastName: true } } } },
           recipient: {
-            select: { profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } } },
+            select: {
+              profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } },
+            },
           },
         },
         orderBy: { issuedAt: "desc" },
@@ -1965,7 +1976,9 @@ export class TransferService {
         },
         sender: { select: { profile: { select: { firstName: true, lastName: true } } } },
         recipient: {
-          select: { profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } } },
+          select: {
+            profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } },
+          },
         },
       },
     });
@@ -1988,7 +2001,9 @@ export class TransferService {
         },
         sender: { select: { profile: { select: { firstName: true, lastName: true } } } },
         recipient: {
-          select: { profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } } },
+          select: {
+            profile: { select: { firstName: true, lastName: true, mansaIdentifier: true } },
+          },
         },
       },
     });

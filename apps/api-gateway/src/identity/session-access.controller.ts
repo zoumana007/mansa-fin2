@@ -1,4 +1,4 @@
-import { Controller, Delete, Get, Param, Req } from "@nestjs/common";
+import { Controller, Delete, Get, Param, ParseUUIDPipe, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
@@ -25,7 +25,10 @@ export class SessionAccessController {
 
   @Delete("sessions/:sessionId")
   @RequireAuthenticated()
-  revokeSession(@Param("sessionId") sessionId: string, @Req() request: AuthenticatedRequest) {
+  revokeSession(
+    @Param("sessionId", new ParseUUIDPipe()) sessionId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.access.revokeSession(sessionId, request.authentication);
   }
 }

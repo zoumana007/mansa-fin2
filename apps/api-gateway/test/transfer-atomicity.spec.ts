@@ -43,7 +43,8 @@ function createHarness(
   let paymentCalls = 0;
   let createdReceipt: Record<string, unknown> | null = null;
   let reviewedTransferUpdate: { where: unknown; data: unknown } | null = null;
-  const notificationCalls: { input: { recipientUserId: string; type: string }; client: object }[] = [];
+  const notificationCalls: { input: { recipientUserId: string; type: string }; client: object }[] =
+    [];
 
   const database = {
     kycProfile: {

@@ -18,6 +18,8 @@ export interface VerificationDeliveryResult {
 export class VerificationDeliveryService {
   deliver(input: VerificationDeliveryInput): Promise<VerificationDeliveryResult> {
     void input;
-    return Promise.reject(new ServiceUnavailableException("Verification delivery is not configured"));
+    return Promise.reject(
+      new ServiceUnavailableException("Verification delivery is not configured"),
+    );
   }
 }

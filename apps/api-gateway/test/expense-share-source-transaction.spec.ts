@@ -105,7 +105,13 @@ void test("an expense share rejects the same participant twice before any databa
 
   await assert.rejects(
     service.createExpenseShare(
-      { ...input, participants: [{ participantRef: "amina", amount: "600" }, { participantRef: "AMINA", amount: "600" }] },
+      {
+        ...input,
+        participants: [
+          { participantRef: "amina", amount: "600" },
+          { participantRef: "AMINA", amount: "600" },
+        ],
+      },
       "user-id",
     ),
     (error: unknown) => error instanceof BadRequestException,

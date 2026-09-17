@@ -2,6 +2,17 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ClientCashController } from "../src/agent/client-cash.controller.js";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const source = readFileSync(
+  fileURLToPath(new URL("../src/agent/client-cash.controller.ts", import.meta.url)),
+  "utf8",
+);
+
+void test("client cash routes explicitly require authentication", () => {
+  assert.match(source, /@RequireAuthenticated\(\)/);
+});
 
 void test("client cash controller passes authenticated user to the service", async () => {
   const calls: unknown[] = [];

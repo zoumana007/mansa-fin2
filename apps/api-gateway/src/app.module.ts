@@ -1,6 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { ScheduleModule } from "@nestjs/schedule";
 
@@ -11,6 +11,7 @@ import { CardsModule } from "./cards/cards.module.js";
 import { validateEnvironment } from "./config/environment.js";
 import { PrismaService } from "./database/prisma.service.js";
 import { HealthController } from "./health/health.controller.js";
+import { BigIntJsonInterceptor } from "./http/bigint-json.interceptor.js";
 import { IdentityModule } from "./identity/identity.module.js";
 import { JiniModule } from "./jini/jini.module.js";
 import { LedgerModule } from "./ledger/ledger.module.js";
@@ -74,6 +75,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     { provide: APP_GUARD, useClass: AccessTokenGuard },
     { provide: APP_GUARD, useClass: MfaGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },
+    { provide: APP_INTERCEPTOR, useClass: BigIntJsonInterceptor },
   ],
 })
 export class AppModule {}
