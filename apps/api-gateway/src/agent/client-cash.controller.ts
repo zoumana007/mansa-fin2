@@ -6,6 +6,7 @@ import type { AuthenticatedRequest } from "../security/authenticated-request.js"
 import { ClientCashService } from "./client-cash.service.js";
 import {
   ClientCashFeeQuoteDto,
+  ClientCashDisputeDto,
   ClientCashWithdrawalAuthorizationDto,
 } from "./dto/client-cash.dto.js";
 
@@ -69,6 +70,17 @@ export class ClientCashController {
   @ApiOkResponse()
   listTransactions(@Req() request: AuthenticatedRequest) {
     return this.cash.listTransactions(request.authentication.userId);
+  }
+
+  @Post("transactions/:transactionId/disputes")
+  @RequireMfa()
+  @ApiCreatedResponse()
+  openDispute(
+    @Param("transactionId", new ParseUUIDPipe()) transactionId: string,
+    @Body() input: ClientCashDisputeDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.cash.openDispute(request.authentication.userId, transactionId, input);
   }
 
   @Get("receipts")

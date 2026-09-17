@@ -138,3 +138,46 @@ void test("operator conflicts and blank replies do not persist messages", async 
   );
   assert.deepEqual(blank.calls, []);
 });
+
+void test("idempotent support creation replays only the exact same request", async () => {
+  const existing = {
+    id: "ticket-id",
+    publicReference: "stable-reference",
+    requesterUserId: "user-id",
+    productCode: "cash_network",
+    categoryCode: "cash_deposit_dispute",
+    subject: "Contestation Cash DEP-1",
+    description: "Le montant remis est incorrect.",
+    priority: "NORMAL",
+    correlationId: "DEP-1",
+  };
+  const prisma = {
+    wallet: {
+      findFirst: () => Promise.resolve({ countryCode: "ML", environment: "production" }),
+    },
+    $transaction: () =>
+      Promise.reject(Object.assign(new Error("unique constraint"), { code: "P2002" })),
+    supportTicket: {
+      findFirst: () => Promise.resolve(existing),
+    },
+  };
+  const service = new SupportService(prisma as never);
+  const input = {
+    productCode: "cash_network",
+    categoryCode: "cash_deposit_dispute",
+    subject: "Contestation Cash DEP-1",
+    description: "Le montant remis est incorrect.",
+    priority: "NORMAL" as const,
+    correlationId: "DEP-1",
+  };
+
+  assert.equal(await service.createSelfIdempotent(input, "user-id", "deposit:1"), existing);
+  await assert.rejects(
+    service.createSelfIdempotent(
+      { ...input, description: "Une autre contestation incompatible." },
+      "user-id",
+      "deposit:1",
+    ),
+    ConflictException,
+  );
+});

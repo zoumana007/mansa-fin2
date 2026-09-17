@@ -12,7 +12,7 @@ const source = readFileSync(
 
 void test("client cash routes explicitly require authentication", () => {
   assert.match(source, /@RequireAuthenticated\(\)/);
-  assert.equal((source.match(/@RequireMfa\(\)/g) ?? []).length, 2);
+  assert.equal((source.match(/@RequireMfa\(\)/g) ?? []).length, 3);
 });
 
 void test("client cash controller passes authenticated user to the service", async () => {

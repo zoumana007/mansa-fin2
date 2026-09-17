@@ -36,7 +36,7 @@ void test("client cash directory exposes only active public agent fields for the
       return Promise.reject(new Error("unused"));
     },
   };
-  const service = new ClientCashService(prisma as never, agents as never);
+  const service = new ClientCashService(prisma as never, agents as never, {} as never);
 
   const result = await service.listVisibleAgents("user-1", "11111111-1111-4111-8111-111111111111");
   assert.equal(result.agents.length, 1);
@@ -84,7 +84,7 @@ void test("client cash fee quote derives country currency and environment from t
       });
     },
   };
-  const service = new ClientCashService(prisma as never, agents as never);
+  const service = new ClientCashService(prisma as never, agents as never, {} as never);
 
   const quote = await service.quoteFee("user-1", {
     walletId: "11111111-1111-4111-8111-111111111111",
@@ -137,7 +137,7 @@ void test("client withdrawal authorization derives its financial context from th
       });
     },
   };
-  const service = new ClientCashService(prisma as never, agents as never);
+  const service = new ClientCashService(prisma as never, agents as never, {} as never);
 
   const result = await service.authorizeWithdrawal("user-1", {
     walletId: "11111111-1111-4111-8111-111111111111",
@@ -188,7 +188,7 @@ void test("client can atomically cancel only its own active withdrawal authoriza
     },
   };
   const prisma = { $transaction: (callback: (database: unknown) => unknown) => callback(database) };
-  const service = new ClientCashService(prisma as never, {} as never);
+  const service = new ClientCashService(prisma as never, {} as never, {} as never);
 
   const result = await service.cancelWithdrawalAuthorization(
     "user-1",
@@ -259,7 +259,7 @@ void test("client cash history is owner-scoped and merges deposits and withdrawa
       },
     },
   };
-  const service = new ClientCashService(prisma as never, {} as never);
+  const service = new ClientCashService(prisma as never, {} as never, {} as never);
 
   const result = await service.listTransactions("user-1");
 
@@ -306,7 +306,7 @@ void test("client withdrawal authorization reads persist expiry and never expose
       },
     },
   };
-  const service = new ClientCashService(prisma as never, {} as never);
+  const service = new ClientCashService(prisma as never, {} as never, {} as never);
 
   const result = await service.listWithdrawalAuthorizations("user-1");
 
@@ -325,4 +325,58 @@ void test("client withdrawal authorization reads persist expiry and never expose
   assert.equal(expiry.customerUserId, "user-1");
   assert.equal(expiry.status, "ACTIVE");
   assert.ok(expiry.expiresAt.lte instanceof Date);
+});
+
+void test("cash disputes are owner-scoped and delegated idempotently to Support", async () => {
+  const queries: unknown[] = [];
+  const prisma = {
+    cashDeposit: {
+      findFirst: (input: { where: unknown }) => {
+        queries.push(input.where);
+        return Promise.resolve({ id: "deposit-1", publicReference: "DEP-2026-1" });
+      },
+    },
+    cashWithdrawal: {
+      findFirst: (input: { where: unknown }) => {
+        queries.push(input.where);
+        return Promise.resolve(null);
+      },
+    },
+  };
+  let supportCall: unknown[] = [];
+  const support = {
+    createSelfIdempotent: (...input: unknown[]) => {
+      supportCall = input;
+      return Promise.resolve({ id: "ticket-1", publicReference: "sup_public" });
+    },
+  };
+  const service = new ClientCashService(prisma as never, {} as never, support as never);
+
+  const result = await service.openDispute("user-1", "deposit-1", {
+    reason: "Le montant remis ne correspond pas à mon dépôt.",
+  });
+
+  assert.deepEqual(queries, [
+    {
+      id: "deposit-1",
+      customerWallet: { ownerType: "USER", ownerUserId: "user-1" },
+    },
+    {
+      id: "deposit-1",
+      customerWallet: { ownerType: "USER", ownerUserId: "user-1" },
+    },
+  ]);
+  assert.deepEqual(supportCall, [
+    {
+      productCode: "cash_network",
+      categoryCode: "cash_deposit_dispute",
+      subject: "Contestation Cash DEP-2026-1",
+      description: "Le montant remis ne correspond pas à mon dépôt.",
+      priority: "NORMAL",
+      correlationId: "DEP-2026-1",
+    },
+    "user-1",
+    "deposit:deposit-1",
+  ]);
+  assert.equal(result.id, "ticket-1");
 });

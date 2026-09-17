@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { AddSupportMessageDto, CreateSupportTicketDto } from "./dto/support.dto.js";
@@ -50,6 +50,47 @@ export class SupportService {
   }
 
   async createSelf(input: CreateSupportTicketDto, userId: string) {
+    return this.createSelfWithReference(input, userId, `sup_${randomUUID().replaceAll("-", "")}`);
+  }
+
+  async createSelfIdempotent(
+    input: CreateSupportTicketDto,
+    userId: string,
+    idempotencyKey: string,
+  ) {
+    const digest = createHash("sha256")
+      .update(`${userId}:${input.productCode}:${input.categoryCode}:${idempotencyKey}`)
+      .digest("hex")
+      .slice(0, 32);
+    const publicReference = `sup_${digest}`;
+    try {
+      return await this.createSelfWithReference(input, userId, publicReference);
+    } catch (error) {
+      if (!this.isUniqueConstraintError(error)) throw error;
+      const existing = await this.prisma.supportTicket.findFirst({
+        where: { publicReference, requesterUserId: userId },
+      });
+      if (existing === null) throw error;
+      const subject = normalizeSupportText(input.subject, "Subject", 3, 150);
+      const description = normalizeSupportText(input.description, "Description", 10, 2000);
+      if (
+        existing.productCode !== input.productCode ||
+        existing.categoryCode !== input.categoryCode ||
+        existing.subject !== subject ||
+        existing.description !== description ||
+        existing.priority !== input.priority ||
+        existing.correlationId !== (input.correlationId ?? null)
+      )
+        throw new ConflictException("Idempotency key was already used with another request");
+      return existing;
+    }
+  }
+
+  private async createSelfWithReference(
+    input: CreateSupportTicketDto,
+    userId: string,
+    publicReference: string,
+  ) {
     const subject = normalizeSupportText(input.subject, "Subject", 3, 150);
     const description = normalizeSupportText(input.description, "Description", 10, 2000);
     const wallet = await this.prisma.wallet.findFirst({
@@ -61,7 +102,7 @@ export class SupportService {
     return this.prisma.$transaction(async (database) => {
       const ticket = await database.supportTicket.create({
         data: {
-          publicReference: `sup_${randomUUID().replaceAll("-", "")}`,
+          publicReference,
           requesterUserId: userId,
           productCode: input.productCode,
           categoryCode: input.categoryCode,
@@ -90,6 +131,10 @@ export class SupportService {
       });
       return ticket;
     });
+  }
+
+  private isUniqueConstraintError(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
   }
 
   listSelf(userId: string) {

@@ -36,9 +36,9 @@ export class ClientCashAgentListDto {
   walletId!: string;
 }
 
-export class ClientCashSupportReasonDto {
+export class ClientCashDisputeDto {
   @ApiProperty()
   @IsString()
-  @Length(3, 120)
+  @Length(10, 2000)
   reason!: string;
 }

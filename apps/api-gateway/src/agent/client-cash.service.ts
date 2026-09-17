@@ -1,10 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { SupportService } from "../support/support.service.js";
 import { AgentService } from "./agent.service.js";
 import { serializeCashReceipt } from "./cash-receipt.js";
 import type {
   ClientCashFeeQuoteDto,
+  ClientCashDisputeDto,
   ClientCashWithdrawalAuthorizationDto,
 } from "./dto/client-cash.dto.js";
 
@@ -13,6 +15,7 @@ export class ClientCashService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly agents: AgentService,
+    private readonly support: SupportService,
   ) {}
 
   private async resolveOwnedWallet(userId: string, walletId: string) {
@@ -255,6 +258,40 @@ export class ClientCashService {
     });
     if (receipt === null) throw new NotFoundException("Cash receipt not found");
     return serializeCashReceipt(receipt);
+  }
+
+  async openDispute(userId: string, transactionId: string, input: ClientCashDisputeDto) {
+    const [deposit, withdrawal] = await Promise.all([
+      this.prisma.cashDeposit.findFirst({
+        where: {
+          id: transactionId,
+          customerWallet: { ownerType: "USER", ownerUserId: userId },
+        },
+        select: { id: true, publicReference: true },
+      }),
+      this.prisma.cashWithdrawal.findFirst({
+        where: {
+          id: transactionId,
+          customerWallet: { ownerType: "USER", ownerUserId: userId },
+        },
+        select: { id: true, publicReference: true },
+      }),
+    ]);
+    const operation = deposit ?? withdrawal;
+    if (operation === null) throw new NotFoundException("Cash transaction not found");
+    const operationType = deposit === null ? "withdrawal" : "deposit";
+    return this.support.createSelfIdempotent(
+      {
+        productCode: "cash_network",
+        categoryCode: `cash_${operationType}_dispute`,
+        subject: `Contestation Cash ${operation.publicReference}`,
+        description: input.reason,
+        priority: "NORMAL",
+        correlationId: operation.publicReference,
+      },
+      userId,
+      `${operationType}:${operation.id}`,
+    );
   }
 
   private serializeTransaction(
