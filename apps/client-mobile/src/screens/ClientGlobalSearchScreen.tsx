@@ -1,0 +1,118 @@
+import { useMemo, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
+import { ActionButton } from "../components/ActionButton";
+import { colors, radius, spacing, typography } from "../theme/tokens";
+
+export type ClientSearchDestination =
+  | "Accueil"
+  | "Virements"
+  | "Finances"
+  | "Mansa+"
+  | "Services"
+  | "Activity"
+  | "Profil"
+  | "Notifications"
+  | "Support"
+  | "Marchés";
+
+const destinations: { destination: ClientSearchDestination; label: string; description: string }[] = [
+  { destination: "Accueil", label: "Accueil", description: "Solde, raccourcis et activité récente" },
+  { destination: "Virements", label: "Virements", description: "Envoyer, demander, planifier et payer" },
+  { destination: "Finances", label: "Finances", description: "Wallet, budgets, coffres, crédit, projets et analyse" },
+  { destination: "Mansa+", label: "Mansa+", description: "Points, avantages et expériences disponibles" },
+  { destination: "Services", label: "Services", description: "Services activés pour votre compte et votre pays" },
+  { destination: "Activity", label: "Activité", description: "Historique complet et détails des opérations" },
+  { destination: "Profil", label: "Profil et sécurité", description: "Identité Mansa, KYC, appareils et sessions" },
+  { destination: "Notifications", label: "Notifications", description: "Alertes et informations de votre compte" },
+  { destination: "Support", label: "Support", description: "Aide et demandes adressées à Mansa" },
+  { destination: "Marchés", label: "Marchés", description: "Accès aux marchés quand une source vérifiée est disponible" },
+];
+
+function normalize(value: string) {
+  return value.trim().toLocaleLowerCase("fr-FR");
+}
+
+export function ClientGlobalSearchScreen({
+  onBack,
+  onNavigate,
+}: {
+  onBack: () => void;
+  onNavigate: (destination: ClientSearchDestination) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const results = useMemo(() => {
+    const normalized = normalize(query);
+    if (normalized.length === 0) return destinations;
+    return destinations.filter((item) => normalize(`${item.label} ${item.description}`).includes(normalized));
+  }, [query]);
+
+  return (
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <View style={styles.header}>
+        <ActionButton accessibilityHint="Retourne à l’espace précédent" onPress={onBack} variant="secondary">
+          Retour
+        </ActionButton>
+        <Text accessibilityRole="header" style={styles.title}>Recherche Mansa</Text>
+      </View>
+      <TextInput
+        accessibilityLabel="Rechercher dans Mansa"
+        autoFocus
+        onChangeText={setQuery}
+        placeholder="Rechercher un espace ou une fonction"
+        placeholderTextColor={colors.textMuted}
+        returnKeyType="search"
+        style={styles.input}
+        value={query}
+      />
+      <Text style={styles.caption}>
+        Cette première version recherche uniquement les destinations déjà raccordées dans l’application. Les contacts, marchands et services distants seront ajoutés quand leurs sources réelles seront branchées.
+      </Text>
+      {results.length === 0 ? (
+        <GlassPanel>
+          <Text style={styles.body}>Aucun résultat disponible pour cette recherche.</Text>
+        </GlassPanel>
+      ) : (
+        results.map((item) => (
+          <Pressable
+            accessibilityHint={item.description}
+            accessibilityRole="button"
+            key={item.destination}
+            onPress={() => onNavigate(item.destination)}
+            style={({ pressed }) => [styles.result, pressed && styles.pressed]}
+          >
+            <Text style={styles.resultTitle}>{item.label}</Text>
+            <Text style={styles.body}>{item.description}</Text>
+          </Pressable>
+        ))
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, gap: spacing.md, padding: spacing.lg },
+  header: { gap: spacing.sm },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  input: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    color: colors.text,
+    minHeight: 52,
+    paddingHorizontal: spacing.lg,
+  },
+  caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
+  result: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.xs,
+    padding: spacing.lg,
+  },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.99 }] },
+  resultTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+});

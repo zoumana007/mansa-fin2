@@ -5,19 +5,39 @@ Un élément n’est terminé qu’après vérification fonctionnelle et visuell
 
 ## Décisions utilisateur à conserver
 
+Ces décisions produit validées priment sur les anciens passages documentaires qui les contredisent.
+
 - Cinq espaces : Accueil, Virements, Finances, Mansa+, Services.
-- Crédit & Projets dans Finances.
-- Identité visuelle propre à chaque espace, composants glass arrondis cohérents.
-- Jini accessible par traction depuis le haut : « Relâchez pour ouvrir Jini » au seuil ; contexte conservé.
+- Crédit & Projets dans Finances ; Projets reste accessible indépendamment du statut commercial de Crédit.
+- Identité visuelle propre à chaque espace, composants liquid glass arrondis cohérents et adaptés à la forme réelle de chaque élément.
+- Les actions visibles doivent être réellement cliquables ; lorsqu’un moteur métier n’est pas encore raccordé, afficher un état explicite sans donnée fictive.
+- Jini n’a pas d’icône permanente. Il est accessible par traction depuis le haut ; pendant le geste afficher `Tirez pour ouvrir Jini`, puis `Relâchez pour ouvrir Jini` au seuil ; le contexte de l’espace d’origine et la position de retour doivent être conservés.
+- Activité : regroupement mensuel, libellés Aujourd’hui/Hier/date, recherche et filtres compacts, solde historique évoluant selon l’opération visible à partir du Ledger, détail/reçu/support/partage ; motion et retour haptique/sonore discret à finaliser.
 - Aucune prévisualisation lancée sans demande.
 - Intégration des contrôles de chaque application à Mansa Control.
+- Tout ajout réellement hors cahier des charges doit être signalé avant implémentation et ne devient exigence qu’après validation utilisateur.
+
+### Headers contextuels validés
+
+- Accueil : Avatar · Recherche · Analyse · Carte.
+- Virements : Avatar · Recherche · Calendrier · `+`.
+- Finances : Avatar · Recherche · Analyse financière · Globe Marchés.
+- Mansa+ : Avatar · Recherche · Mansa+/Points · Carte.
+- Services : Avatar · Recherche · Mes services · Carte.
+
+Règles associées :
+
+- Le `+` Virements ouvre le panneau de nouveau paiement/virement ; il ne remplace pas le parcours métier par un écran décoratif.
+- Globe Marchés est distinct de la carte analytique des dépenses. Aucune cotation BRVM ou autre marché ne doit être inventée sans fournisseur vérifié et autorisé.
+- Carte reste l’accès aux Cartes/Portefeuille dans Accueil, Mansa+ et Services ; elle n’est plus imposée dans Virements ni Finances.
+- Mansa+/Points et Mes services restent gouvernés par capabilities et Mansa Control ; aucune offre, point, partenaire ou service fictif ne doit être affiché.
 
 ## Ordre de reprise
 
 1. Terminer la répartition analytique : API, révisions, validation PostgreSQL, budgets et interface.
 2. Vérifier le détail d’activité complet : structure, menu compact, notes, tags, reçu, assistance, partage.
 3. Corriger le partage entre personnes : saisie visuelle, reste exact en pourcentage, changements de mode, erreurs et retours.
-4. Inventorier chaque exigence de main, écran par écran, pour les cinq espaces.
+4. Inventorier chaque exigence de main et chaque décision utilisateur validée, écran par écran, pour les cinq espaces.
 5. Réaliser les parcours restants selon cet inventaire, puis vérifier leur intégration Control.
 6. Valider les parcours sur appareils, accessibilité et visuel avant clôture.
 
@@ -42,21 +62,43 @@ Les budgets par catégorie refusent également les répartitions multi-wallet ex
 Une ventilation par wallet nécessite un contrat de données dédié ; aucune règle proportionnelle n’a été inventée.
 La base PostgreSQL temporaire utilisée pour le test a été arrêtée et supprimée après validation.
 
-## Vérification de régression
+## Vérification de régression connue avant le lot shell
 
-- Suite `client-mobile` : 63 tests passants.
-- Suite `api-gateway` : 311 tests passants.
-- TypeScript client et backend : validés sur les projets concernés.
+- Suite `client-mobile` : 63 tests passants sur l’état précédent.
+- Suite `api-gateway` : 311 tests passants sur l’état précédent.
+- TypeScript client et backend : validés sur les projets concernés sur l’état précédent.
 - Aucun aperçu graphique n’a été lancé.
+
+Ces résultats ne valent pas validation automatique des changements ultérieurs ; chaque nouveau lot doit être revalidé.
 
 ## Points à reprendre sur les lots antérieurs
 
 - Notes : les timestamps ne constituent pas un audit immuable ; vérifier les contrôles et le parcours de modification.
 - Tags : vérifier déduplication UI, erreurs de suppression et recherche par tag.
 - Partages : le reste affiché en mode pourcentage utilise actuellement des valeurs comme des montants ; correction nécessaire.
-- L’inventaire global reste incomplet : aucun pourcentage d’achèvement fiable n’est établi.
+- Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
+- Mansa+ et Services : shell de capability seulement ; parcours métier complets encore à construire.
+- Cartes : parcours Client et socle backend dédié non encore identifiés comme complets.
+- Cash/Agents : backend avancé mais parcours Client à construire.
+- Jini : backend de contexte seulement ; conversation, outils, streaming et expérience gestuelle restent à construire.
+- Security Center : sessions/appareils réels, mais PIN/biométrie/passkeys/alertes/récupération/privacy restent à compléter.
+- Motion/haptics : couche transversale encore incomplète.
+- L’inventaire global reste incomplet tant que chaque ligne n’a pas une preuve fonctionnelle, visuelle et de test ; aucun pourcentage d’achèvement fiable n’est établi.
+
+## Lot shell contextuel — branche ChatGPT
+
+Branche : `chatgpt/client-shell-mansaplus-services`.
+
+Objectifs du lot :
+
+- header partagé des cinq espaces ;
+- recherche de navigation Mansa sans inventer de données distantes ;
+- Analyse directe depuis Accueil/Finances ;
+- Calendrier et `+` directement reliés aux vrais sous-parcours Virements ;
+- accès Cartes, Marchés, Mansa Points et Mes services avec états explicites tant que leurs moteurs réels ne sont pas raccordés ;
+- aucune modification des fichiers Activité/Répartition en cours chez Codex.
 
 ## Synchronisation
 
-La tentative de fetch de cette reprise échoue sur la référence locale `refs/remotes/origin/dev 2`.
-Les sources main consultées sont locales ; leur fraîcheur distante n’est pas confirmée.
+La branche `dev` distante observée avant ce lot est `e67d7b958afaf77f226b752ccd94bfb7f2617895`.
+Les changements locaux non poussés de Codex ne sont pas visibles sur GitHub et doivent être conciliés séparément avant toute fusion vers `dev`.

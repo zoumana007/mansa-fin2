@@ -11,9 +11,13 @@ import type { ClientProfile } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
+import type { FinanceView } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
+import { ClientGlobalSearchScreen, type ClientSearchDestination } from "../screens/ClientGlobalSearchScreen";
+import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
+import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
 import type { WalletHistoryEntry } from "../api/wallet";
@@ -22,7 +26,24 @@ import { colors, spacing, typography } from "../theme/tokens";
 
 const tabs = ["Accueil", "Virements", "Finances", "Mansa+", "Services"] as const;
 type Tab = (typeof tabs)[number];
-type ViewName = Tab | "Profil" | "Notifications" | "KYC" | "EditProfile" | "Support" | "Activity" | "ContactVerification";
+type ViewName =
+  | Tab
+  | "Profil"
+  | "Notifications"
+  | "KYC"
+  | "EditProfile"
+  | "Support"
+  | "Activity"
+  | "ContactVerification"
+  | "Search"
+  | "Cartes"
+  | "Marchés"
+  | "MansaPoints"
+  | "MesServices";
+
+function isPrimaryTab(value: ViewName): value is Tab {
+  return tabs.includes(value as Tab);
+}
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
@@ -30,53 +51,152 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
+  const [transferViewRequestKey, setTransferViewRequestKey] = useState(0);
+  const [transferQuickSheetRequestKey, setTransferQuickSheetRequestKey] = useState(0);
+  const [financeView, setFinanceView] = useState<FinanceView>("Wallet");
+  const [financeViewRequestKey, setFinanceViewRequestKey] = useState(0);
   const [expenseShareSource, setExpenseShareSource] = useState<WalletHistoryEntry | null>(null);
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
+  const [searchReturnTo, setSearchReturnTo] = useState<Tab>("Accueil");
+  const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
+
+  const openTransferView = (view: PaymentView) => {
+    setTransferView(view);
+    setTransferViewRequestKey((current) => current + 1);
+    setActive("Virements");
+  };
+
+  const openFinanceView = (view: FinanceView) => {
+    setFinanceView(view);
+    setFinanceViewRequestKey((current) => current + 1);
+    setActive("Finances");
+  };
+
+  const openFeature = (view: "Cartes" | "Marchés" | "MansaPoints" | "MesServices", returnTo: Tab) => {
+    setFeatureReturnTo(returnTo);
+    setActive(view);
+  };
+
+  const openSearch = (returnTo: Tab) => {
+    setSearchReturnTo(returnTo);
+    setActive("Search");
+  };
+
+  const handleSearchNavigate = (destination: ClientSearchDestination) => {
+    if (tabs.includes(destination as Tab)) {
+      if (destination === "Virements") openTransferView("Envoyer");
+      else if (destination === "Finances") openFinanceView("Wallet");
+      else setActive(destination as Tab);
+      return;
+    }
+    if (destination === "Activity") {
+      setActivityEntryId(null);
+      setActive("Activity");
+      return;
+    }
+    if (destination === "Marchés") {
+      openFeature("Marchés", "Finances");
+      return;
+    }
+    if (destination === "Support") {
+      setSupportDraft(null);
+      setSupportReturnTo("Profil");
+      setActive("Support");
+      return;
+    }
+    setActive(destination);
+  };
+
+  const header = isPrimaryTab(active) ? (
+    <ClientSpaceHeader
+      onOpenProfile={() => setActive("Profil")}
+      onOpenSearch={() => openSearch(active)}
+      primaryAction={
+        active === "Accueil"
+          ? {
+              accessibilityLabel: "Ouvrir l’analyse financière",
+              glyph: "▥",
+              onPress: () => openFinanceView("Analyse"),
+            }
+          : active === "Virements"
+            ? {
+                accessibilityLabel: "Ouvrir les virements planifiés",
+                glyph: "◷",
+                onPress: () => openTransferView("Planifiés"),
+              }
+            : active === "Finances"
+              ? {
+                  accessibilityLabel: "Ouvrir l’analyse financière",
+                  glyph: "▥",
+                  onPress: () => openFinanceView("Analyse"),
+                }
+              : active === "Mansa+"
+                ? {
+                    accessibilityLabel: "Ouvrir Mansa Points",
+                    glyph: "✦",
+                    onPress: () => openFeature("MansaPoints", "Mansa+"),
+                  }
+                : {
+                    accessibilityLabel: "Ouvrir mes services",
+                    glyph: "▦",
+                    onPress: () => openFeature("MesServices", "Services"),
+                  }
+      }
+      secondaryAction={
+        active === "Virements"
+          ? {
+              accessibilityLabel: "Ouvrir un nouveau paiement ou virement",
+              glyph: "+",
+              onPress: () => {
+                setTransferQuickSheetRequestKey((current) => current + 1);
+              },
+            }
+          : active === "Finances"
+            ? {
+                accessibilityLabel: "Ouvrir les marchés",
+                glyph: "◎",
+                onPress: () => openFeature("Marchés", "Finances"),
+              }
+            : {
+                accessibilityLabel: "Ouvrir les cartes Mansa",
+                glyph: "▰",
+                onPress: () => openFeature("Cartes", active),
+              }
+      }
+    />
+  ) : null;
+
   return (
     <View style={styles.container}>
+      {header}
       <View style={styles.content}>
         {active === "Accueil" ? (
           <HomeScreen
             {...runtime}
-            onOpenNotifications={() => {
-              setActive("Notifications");
-            }}
-            onOpenHistory={() => {
-              setActive("Finances");
-            }}
+            onOpenNotifications={() => setActive("Notifications")}
+            onOpenHistory={() => openFinanceView("Wallet")}
             onOpenActivity={(entryId) => {
               setActivityEntryId(entryId ?? null);
               setActive("Activity");
             }}
-            onOpenPayment={() => {
-              setTransferView("Payer");
-              setActive("Virements");
-            }}
-            onOpenTransfer={() => {
-              setTransferView("Envoyer");
-              setActive("Virements");
-            }}
-            onOpenRequest={() => {
-              setTransferView("Demander");
-              setActive("Virements");
-            }}
-            onOpenProfile={() => {
-              setActive("Profil");
-            }}
+            onOpenPayment={() => openTransferView("Payer")}
+            onOpenTransfer={() => openTransferView("Envoyer")}
+            onOpenRequest={() => openTransferView("Demander")}
+            onOpenProfile={() => setActive("Profil")}
           />
         ) : active === "Virements" ? (
           <PaymentsScreen
-            onClearExpenseShareSource={() => {
-              setExpenseShareSource(null);
-            }}
+            {...runtime}
             expenseShareSource={expenseShareSource}
             initialView={transferView}
-            {...runtime}
             mode="transfer"
+            onClearExpenseShareSource={() => setExpenseShareSource(null)}
+            quickSheetRequestKey={transferQuickSheetRequestKey}
+            viewRequestKey={transferViewRequestKey}
           />
         ) : active === "Finances" ? (
-          <FinanceScreen {...runtime} />
+          <FinanceScreen {...runtime} initialView={financeView} viewRequestKey={financeViewRequestKey} />
         ) : active === "Activity" ? (
           <ActivityScreen
             {...runtime}
@@ -92,14 +212,39 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             }}
             onSplitExpense={(entry) => {
               setExpenseShareSource(entry);
-              setTransferView("Dépenses");
-              setActive("Virements");
+              openTransferView("Dépenses");
             }}
           />
         ) : active === "Mansa+" ? (
           <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
         ) : active === "Services" ? (
           <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
+        ) : active === "Search" ? (
+          <ClientGlobalSearchScreen onBack={() => setActive(searchReturnTo)} onNavigate={handleSearchNavigate} />
+        ) : active === "Cartes" ? (
+          <ClientFeatureStatusScreen
+            body="Le parcours Cartes Mansa n’est pas encore relié à un moteur d’émission et de gestion de cartes vérifié. Cet accès est réservé dans le shell sans afficher de carte fictive."
+            onBack={() => setActive(featureReturnTo)}
+            title="Cartes Mansa"
+          />
+        ) : active === "Marchés" ? (
+          <ClientFeatureStatusScreen
+            body="Aucune source de marché vérifiée n’est encore configurée. Les cotations BRVM ou autres marchés ne seront affichées qu’après raccordement à un fournisseur réel et autorisé."
+            onBack={() => setActive("Finances")}
+            title="Marchés"
+          />
+        ) : active === "MansaPoints" ? (
+          <ClientFeatureStatusScreen
+            body="Mansa Points doit être alimenté par des événements de fidélité vérifiables. Le shell est réservé, mais aucun solde ni avantage fictif n’est affiché tant que le moteur n’est pas raccordé."
+            onBack={() => setActive("Mansa+")}
+            title="Mansa Points"
+          />
+        ) : active === "MesServices" ? (
+          <ClientFeatureStatusScreen
+            body="Mes services affichera uniquement les services réellement publiés et autorisés par Mansa Control. Le catalogue dynamique complet reste à raccorder."
+            onBack={() => setActive("Services")}
+            title="Mes services"
+          />
         ) : active === "Profil" ? (
           <SessionScreen
             {...runtime}
@@ -116,37 +261,26 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               setSupportReturnTo("Profil");
               setActive("Support");
             }}
-            onOpenContactVerification={() => {
-              setActive("ContactVerification");
-            }}
+            onOpenContactVerification={() => setActive("ContactVerification")}
           />
         ) : active === "EditProfile" ? (
           <ProfileEditorScreen
             {...runtime}
             initialProfile={clientProfile}
-            onBack={() => {
-              setActive("Profil");
-            }}
+            onBack={() => setActive("Profil")}
             onSaved={setClientProfile}
           />
         ) : active === "KYC" ? (
           <KycScreen
             {...runtime}
             initialStatus={kycStatus}
-            onBack={() => {
-              setActive("Profil");
-            }}
+            onBack={() => setActive("Profil")}
             onStatusChanged={setKycStatus}
           />
         ) : active === "ContactVerification" ? (
           <ContactVerificationScreen {...runtime} />
         ) : active === "Notifications" ? (
-          <NotificationsScreen
-            {...runtime}
-            onBack={() => {
-              setActive("Accueil");
-            }}
-          />
+          <NotificationsScreen {...runtime} onBack={() => setActive("Accueil")} />
         ) : (
           <SupportScreen
             {...runtime}
@@ -166,7 +300,9 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             accessibilityState={{ selected: active === tab }}
             key={tab}
             onPress={() => {
-              setActive(tab);
+              if (tab === "Virements") openTransferView("Envoyer");
+              else if (tab === "Finances") openFinanceView("Wallet");
+              else setActive(tab);
             }}
             style={[styles.tab, active === tab && styles.tabActive]}
           >

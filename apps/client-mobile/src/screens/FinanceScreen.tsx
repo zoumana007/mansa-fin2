@@ -23,18 +23,25 @@ import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
 
-type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
+export type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
 
-export function FinanceScreen(runtime: ClientRuntime) {
-  const [view, setView] = useState<FinanceView>("Wallet");
+export function FinanceScreen({
+  initialView = "Wallet",
+  viewRequestKey,
+  ...runtime
+}: ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number }) {
+  const [view, setView] = useState<FinanceView>(initialView);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
   const [merchantSummary, setMerchantSummary] = useState<ClientMerchantSpendingTotal[]>([]);
-  const [subscriptionCandidates, setSubscriptionCandidates] = useState<
-    ClientSubscriptionCandidate[]
-  >([]);
+  const [subscriptionCandidates, setSubscriptionCandidates] = useState<ClientSubscriptionCandidate[]>([]);
   const [unusualSpending, setUnusualSpending] = useState<ClientUnusualMerchantSpending[]>([]);
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView, viewRequestKey]);
+
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
@@ -89,6 +96,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
       cancelled = true;
     };
   }, [runtime.connectionState, runtime.session]);
+
   return (
     <View style={styles.container}>
       <ScrollView

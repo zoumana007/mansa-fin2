@@ -32,12 +32,16 @@ export function PaymentsScreen({
   mode,
   expenseShareSource,
   onClearExpenseShareSource,
+  quickSheetRequestKey,
+  viewRequestKey,
   ...runtime
 }: ClientRuntime & {
   initialView?: PaymentView;
   mode: "payment" | "transfer";
   expenseShareSource?: WalletHistoryEntry | null;
   onClearExpenseShareSource?: () => void;
+  quickSheetRequestKey?: number;
+  viewRequestKey?: number;
 }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
@@ -67,7 +71,14 @@ export function PaymentsScreen({
 
   useEffect(() => {
     setView(initialView);
-  }, [initialView]);
+  }, [initialView, viewRequestKey]);
+
+  useEffect(() => {
+    if (mode === "transfer" && quickSheetRequestKey !== undefined && quickSheetRequestKey > 0) {
+      setQuickSheetOpen(true);
+    }
+  }, [mode, quickSheetRequestKey]);
+
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
@@ -94,7 +105,6 @@ export function PaymentsScreen({
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
-      {mode === "transfer" ? <View style={styles.quickActions}><Pressable accessibilityLabel="Ouvre les virements planifiés" onPress={() => { setView("Planifiés"); }} style={styles.quickAction}><Text style={styles.quickActionText}>◷</Text></Pressable><Pressable accessibilityLabel="Ouvre un nouveau paiement" onPress={() => { setQuickSheetOpen(true); }} style={styles.quickAction}><Text style={styles.quickActionText}>+</Text></Pressable></View> : null}
       <ScrollView
         accessibilityRole="tablist"
         contentContainerStyle={styles.switcher}
@@ -171,9 +181,6 @@ export function PaymentsScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  quickActions: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "flex-end", paddingHorizontal: spacing.md, paddingTop: spacing.md },
-  quickAction: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 22, borderWidth: 1, height: 44, justifyContent: "center", width: 44 },
-  quickActionText: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
   option: { borderRadius: 18, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
