@@ -1,13 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
+import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
 import {
+  authorizeClientCashWithdrawal,
+  cancelClientCashWithdrawalAuthorization,
   cashAmountToMinor,
   listClientCashAgents,
+  listClientCashReceipts,
+  listClientCashTransactions,
+  listClientCashWithdrawalAuthorizations,
+  openClientCashDispute,
   quoteClientCashFee,
   type ClientCashAgentDirectory,
   type ClientCashFeeQuote,
+  type ClientCashReceipt,
+  type ClientCashTransaction,
+  type ClientCashWithdrawalAuthorization,
 } from "../api/cash-network";
 import { formatMinorAmount, getWalletContext, type ClientWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
@@ -37,8 +47,18 @@ export function CashNetworkScreen({
   const [mode, setMode] = useState<"DEPOSIT" | "WITHDRAWAL">("WITHDRAWAL");
   const [amount, setAmount] = useState("");
   const [quote, setQuote] = useState<ClientCashFeeQuote | null>(null);
+  const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
+  const [authorization, setAuthorization] = useState<ClientCashWithdrawalAuthorization | null>(
+    null,
+  );
+  const [authorizations, setAuthorizations] = useState<ClientCashWithdrawalAuthorization[]>([]);
+  const [transactions, setTransactions] = useState<ClientCashTransaction[]>([]);
+  const [receipts, setReceipts] = useState<ClientCashReceipt[]>([]);
+  const [disputeTransactionId, setDisputeTransactionId] = useState<string | null>(null);
+  const [disputeReason, setDisputeReason] = useState("");
   const [loading, setLoading] = useState(false);
   const [quoting, setQuoting] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadSequence = useRef(0);
   const quoteSequence = useRef(0);
@@ -59,13 +79,20 @@ export function CashNetworkScreen({
     setLoading(true);
     setError(null);
     try {
-      const [nextWallet, nextDirectory] = await Promise.all([
-        getWalletContext(session),
-        listClientCashAgents(session),
-      ]);
+      const [nextWallet, nextDirectory, nextAuthorizations, nextTransactions, nextReceipts] =
+        await Promise.all([
+          getWalletContext(session),
+          listClientCashAgents(session),
+          listClientCashWithdrawalAuthorizations(session),
+          listClientCashTransactions(session),
+          listClientCashReceipts(session),
+        ]);
       if (ticket !== loadSequence.current) return;
       setWallet(nextWallet);
       setDirectory(nextDirectory);
+      setAuthorizations(nextAuthorizations);
+      setTransactions(nextTransactions);
+      setReceipts(nextReceipts);
     } catch (caught) {
       if (ticket !== loadSequence.current) return;
       setError(caught instanceof Error ? caught.message : "Cash Network impossible à charger.");
@@ -97,6 +124,64 @@ export function CashNetworkScreen({
       setError(caught instanceof Error ? caught.message : "Devis impossible à calculer.");
     } finally {
       if (ticket === quoteSequence.current) setQuoting(false);
+    }
+  };
+
+  const authorizeWithdrawal = async () => {
+    if (
+      session === null ||
+      quote?.operationType !== "WITHDRAWAL" ||
+      selectedAgent === null
+    )
+      return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      const created = await authorizeClientCashWithdrawal(session, selectedAgent, quote.amount);
+      setAuthorization(created);
+      setAuthorizations((current) => [created, ...current]);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Autorisation de retrait impossible.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const cancelAuthorization = async (authorizationId: string) => {
+    if (session === null) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await cancelClientCashWithdrawalAuthorization(session, authorizationId);
+      setAuthorization((current) =>
+        current?.authorizationId === authorizationId
+          ? { ...current, status: "CANCELLED" }
+          : current,
+      );
+      setAuthorizations((current) =>
+        current.map((item) =>
+          item.authorizationId === authorizationId ? { ...item, status: "CANCELLED" } : item,
+        ),
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Annulation impossible.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const submitDispute = async () => {
+    if (session === null || disputeTransactionId === null) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await openClientCashDispute(session, disputeTransactionId, disputeReason);
+      setDisputeTransactionId(null);
+      setDisputeReason("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Contestation impossible.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -141,6 +226,7 @@ export function CashNetworkScreen({
             onPress={() => {
               setMode(value);
               invalidateQuote();
+              setAuthorization(null);
             }}
             style={[styles.segment, mode === value && styles.segmentSelected]}
           >
@@ -199,6 +285,44 @@ export function CashNetworkScreen({
               <Text style={styles.caption}>Tarification backend · version {quote.ruleVersion}</Text>
             </View>
           )}
+          {mode === "WITHDRAWAL" && quote !== null ? (
+            <ActionButton
+              accessibilityHint="Crée une autorisation temporaire pour l’agent sélectionné"
+              disabled={selectedAgent === null || submitting}
+              onPress={() => void authorizeWithdrawal()}
+            >
+              {submitting ? "Autorisation…" : "Autoriser ce retrait"}
+            </ActionButton>
+          ) : null}
+        </GlassPanel>
+      )}
+
+      {authorization?.authorizationToken === undefined ? null : (
+        <GlassPanel>
+          <Text style={styles.heading}>Code temporaire de retrait</Text>
+          <Text style={styles.body}>
+            Présentez ce QR uniquement à l’agent sélectionné. Il expire à l’heure indiquée et ne
+            peut être utilisé qu’une fois.
+          </Text>
+          <View style={styles.qrFrame}>
+            <QRCode size={180} value={authorization.authorizationToken} />
+          </View>
+          <Text selectable style={styles.codeText}>
+            {authorization.authorizationToken}
+          </Text>
+          <Text style={styles.caption}>
+            Expiration : {new Date(authorization.expiresAt).toLocaleString("fr-FR")}
+          </Text>
+          {authorization.status === "ACTIVE" ? (
+            <ActionButton
+              accessibilityHint="Annule ce code de retrait avant son utilisation"
+              disabled={submitting}
+              onPress={() => void cancelAuthorization(authorization.authorizationId)}
+              variant="secondary"
+            >
+              Annuler l’autorisation
+            </ActionButton>
+          ) : null}
         </GlassPanel>
       )}
 
@@ -221,16 +345,135 @@ export function CashNetworkScreen({
         </GlassPanel>
       ) : (
         directory.agents.map((agent) => (
-          <GlassPanel key={agent.publicReference}>
-            <Text style={styles.heading}>{agentTypeLabels[agent.type] ?? "Agent Mansa"}</Text>
-            <Text selectable style={styles.body}>
-              Référence : {agent.publicReference}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: selectedAgent === agent.publicReference }}
+            key={agent.publicReference}
+            onPress={() => {
+              setSelectedAgent(agent.publicReference);
+            }}
+          >
+            <GlassPanel>
+              <Text style={styles.heading}>{agentTypeLabels[agent.type] ?? "Agent Mansa"}</Text>
+              <Text selectable style={styles.body}>
+                Référence : {agent.publicReference}
+              </Text>
+              <Text style={styles.body}>Pays : {agent.countryCode}</Text>
+              <Text style={styles.caption}>
+                Adresse et distance non affichées : ces métadonnées publiques ne sont pas encore
+                enregistrées dans le modèle Agent.
+              </Text>
+              <Text style={styles.agentSelection}>
+                {selectedAgent === agent.publicReference ? "Agent sélectionné" : "Sélectionner"}
+              </Text>
+            </GlassPanel>
+          </Pressable>
+        ))
+      )}
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.heading}>Autorisations récentes</Text>
+      </View>
+      {authorizations.length === 0 ? (
+        <GlassPanel>
+          <Text style={styles.body}>Aucune autorisation de retrait.</Text>
+        </GlassPanel>
+      ) : (
+        authorizations.slice(0, 5).map((item) => (
+          <GlassPanel key={item.authorizationId}>
+            <Text style={styles.heading}>{item.status}</Text>
+            <Text style={styles.body}>
+              {formatMinorAmount(item.totalCustomerDebit, item.currencyCode)}
             </Text>
-            <Text style={styles.body}>Pays : {agent.countryCode}</Text>
-            <Text style={styles.caption}>
-              Adresse et distance non affichées : ces métadonnées publiques ne sont pas encore
-              enregistrées dans le modèle Agent.
+            <Text selectable style={styles.caption}>
+              Agent : {item.agentReference}
             </Text>
+            {item.status === "ACTIVE" ? (
+              <ActionButton
+                accessibilityHint="Annule cette autorisation de retrait active"
+                disabled={submitting}
+                onPress={() => void cancelAuthorization(item.authorizationId)}
+                variant="secondary"
+              >
+                Annuler
+              </ActionButton>
+            ) : null}
+          </GlassPanel>
+        ))
+      )}
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.heading}>Historique Cash</Text>
+      </View>
+      {transactions.length === 0 ? (
+        <GlassPanel>
+          <Text style={styles.body}>Aucune opération Cash.</Text>
+        </GlassPanel>
+      ) : (
+        transactions.slice(0, 10).map((item) => (
+          <GlassPanel key={item.id}>
+            <Text style={styles.heading}>
+              {item.operationType === "DEPOSIT" ? "Dépôt" : "Retrait"} · {item.status}
+            </Text>
+            <Text style={styles.quoteTotal}>
+              {formatMinorAmount(item.totalCustomerAmount, item.currencyCode)}
+            </Text>
+            <Text selectable style={styles.caption}>
+              {item.reference}
+            </Text>
+            <ActionButton
+              accessibilityHint="Ouvre le formulaire de contestation pour cette opération"
+              onPress={() => {
+                setDisputeTransactionId(item.id);
+              }}
+              variant="secondary"
+            >
+              Signaler un problème
+            </ActionButton>
+            {disputeTransactionId === item.id ? (
+              <View style={styles.quoteBlock}>
+                <TextInput
+                  accessibilityLabel="Motif de la contestation Cash"
+                  multiline
+                  onChangeText={setDisputeReason}
+                  placeholder="Expliquez le problème rencontré"
+                  placeholderTextColor={colors.textMuted}
+                  style={[styles.input, styles.disputeInput]}
+                  value={disputeReason}
+                />
+                <ActionButton
+                  accessibilityHint="Envoie cette contestation au support Mansa"
+                  disabled={submitting || disputeReason.trim().length < 10}
+                  onPress={() => void submitDispute()}
+                >
+                  Envoyer la contestation
+                </ActionButton>
+              </View>
+            ) : null}
+          </GlassPanel>
+        ))
+      )}
+
+      <View style={styles.sectionHeader}>
+        <Text style={styles.heading}>Reçus Cash</Text>
+      </View>
+      {receipts.length === 0 ? (
+        <GlassPanel>
+          <Text style={styles.body}>Aucun reçu Cash disponible.</Text>
+        </GlassPanel>
+      ) : (
+        receipts.slice(0, 10).map((receipt) => (
+          <GlassPanel key={receipt.id}>
+            <Text style={styles.heading}>
+              {receipt.operationType === "DEPOSIT" ? "Reçu de dépôt" : "Reçu de retrait"}
+            </Text>
+            <Text style={styles.quoteTotal}>
+              {formatMinorAmount(receipt.total, receipt.currencyCode)}
+            </Text>
+            <Text selectable style={styles.caption}>
+              {receipt.reference}
+            </Text>
+            <Text style={styles.caption}>{new Date(receipt.issuedAt).toLocaleString("fr-FR")}</Text>
           </GlassPanel>
         ))
       )}
@@ -298,6 +541,15 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   quoteBlock: { gap: spacing.xs },
+  qrFrame: {
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+  },
+  codeText: { color: colors.text, fontSize: typography.caption },
+  agentSelection: { color: colors.primary, fontSize: typography.body, fontWeight: "800" },
+  disputeInput: { minHeight: 96, paddingVertical: spacing.md, textAlignVertical: "top" },
   quoteTotal: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   sectionHeader: { gap: spacing.sm },
   footerActions: { gap: spacing.sm },

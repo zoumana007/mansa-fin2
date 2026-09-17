@@ -34,7 +34,63 @@ export interface ClientCashFeeQuote {
   effectiveTo: string | null;
 }
 
+export interface ClientCashWithdrawalAuthorization {
+  authorizationId: string;
+  authorizationToken?: string;
+  status: "ACTIVE" | "CONSUMED" | "EXPIRED" | "CANCELLED";
+  agentReference: string;
+  amount: string;
+  feeAmount: string;
+  totalCustomerDebit: string;
+  currencyCode: string;
+  expiresAt: string;
+  consumedAt?: string | null;
+  createdAt?: string;
+  withdrawal?: { id: string; publicReference: string; status: string } | null;
+}
+
+export interface ClientCashTransaction {
+  id: string;
+  reference: string;
+  operationType: "DEPOSIT" | "WITHDRAWAL";
+  status: string;
+  amount: string;
+  feeAmount: string;
+  totalCustomerAmount: string;
+  currencyCode: string;
+  countryCode: string;
+  agentReference: string;
+  receiptId: string | null;
+  completedAt: string | null;
+  createdAt: string;
+}
+
+export interface ClientCashReceipt {
+  id: string;
+  reference: string;
+  operationType: "DEPOSIT" | "WITHDRAWAL";
+  agentReference: string;
+  amount: string;
+  feeAmount: string;
+  total: string;
+  currencyCode: string;
+  status: string;
+  issuedAt: string;
+  verificationPayload: string;
+}
+
 type Fetcher = typeof fetch;
+
+function cashUrl(session: ClientSession, path: string): string {
+  return `${session.apiBaseUrl.replace(/\/$/, "")}${path}`;
+}
+
+function authenticatedHeaders(session: ClientSession, json = false): Record<string, string> {
+  return {
+    authorization: `Bearer ${session.accessToken}`,
+    ...(json ? { "content-type": "application/json" } : {}),
+  };
+}
 
 async function parseResponse<T>(response: Response, fallback: string): Promise<T> {
   const payload: unknown = await response.json();
@@ -53,8 +109,8 @@ export function listClientCashAgents(
   fetcher: Fetcher = fetch,
 ): Promise<ClientCashAgentDirectory> {
   return fetcher(
-    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/client/cash/wallets/${encodeURIComponent(session.payerWalletId)}/agents`,
-    { headers: { authorization: `Bearer ${session.accessToken}` } },
+    cashUrl(session, `/v1/client/cash/wallets/${encodeURIComponent(session.payerWalletId)}/agents`),
+    { headers: authenticatedHeaders(session) },
   ).then((response) =>
     parseResponse<ClientCashAgentDirectory>(response, "Réseau Cash indisponible."),
   );
@@ -66,16 +122,96 @@ export function quoteClientCashFee(
   amount: string,
   fetcher: Fetcher = fetch,
 ): Promise<ClientCashFeeQuote> {
-  return fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}/v1/client/cash/fee-quotes`, {
+  return fetcher(cashUrl(session, "/v1/client/cash/fee-quotes"), {
     method: "POST",
     headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      "content-type": "application/json",
+      ...authenticatedHeaders(session, true),
     },
     body: JSON.stringify({ walletId: session.payerWalletId, operationType, amount }),
   }).then((response) =>
     parseResponse<ClientCashFeeQuote>(response, "Devis de frais indisponible."),
   );
+}
+
+export function authorizeClientCashWithdrawal(
+  session: ClientSession,
+  agentReference: string,
+  amount: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientCashWithdrawalAuthorization> {
+  return fetcher(cashUrl(session, "/v1/client/cash/withdrawal-authorizations"), {
+    method: "POST",
+    headers: authenticatedHeaders(session, true),
+    body: JSON.stringify({ walletId: session.payerWalletId, agentReference, amount }),
+  }).then((response) =>
+    parseResponse<ClientCashWithdrawalAuthorization>(
+      response,
+      "Autorisation de retrait impossible.",
+    ),
+  );
+}
+
+export function listClientCashWithdrawalAuthorizations(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientCashWithdrawalAuthorization[]> {
+  return fetcher(cashUrl(session, "/v1/client/cash/withdrawal-authorizations"), {
+    headers: authenticatedHeaders(session),
+  }).then((response) =>
+    parseResponse<ClientCashWithdrawalAuthorization[]>(response, "Autorisations indisponibles."),
+  );
+}
+
+export function cancelClientCashWithdrawalAuthorization(
+  session: ClientSession,
+  authorizationId: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ authorizationId: string; status: "CANCELLED"; cancelledAt: string }> {
+  return fetcher(
+    cashUrl(
+      session,
+      `/v1/client/cash/withdrawal-authorizations/${encodeURIComponent(authorizationId)}/cancel`,
+    ),
+    { method: "POST", headers: authenticatedHeaders(session) },
+  ).then((response) =>
+    parseResponse(response, "L’autorisation de retrait n’a pas pu être annulée."),
+  );
+}
+
+export function listClientCashTransactions(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientCashTransaction[]> {
+  return fetcher(cashUrl(session, "/v1/client/cash/transactions"), {
+    headers: authenticatedHeaders(session),
+  }).then((response) =>
+    parseResponse<ClientCashTransaction[]>(response, "Historique Cash indisponible."),
+  );
+}
+
+export function listClientCashReceipts(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ClientCashReceipt[]> {
+  return fetcher(cashUrl(session, "/v1/client/cash/receipts"), {
+    headers: authenticatedHeaders(session),
+  }).then((response) => parseResponse<ClientCashReceipt[]>(response, "Reçus Cash indisponibles."));
+}
+
+export function openClientCashDispute(
+  session: ClientSession,
+  transactionId: string,
+  reason: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ id: string; publicReference: string }> {
+  return fetcher(
+    cashUrl(session, `/v1/client/cash/transactions/${encodeURIComponent(transactionId)}/disputes`),
+    {
+      method: "POST",
+      headers: authenticatedHeaders(session, true),
+      body: JSON.stringify({ reason }),
+    },
+  ).then((response) => parseResponse(response, "Contestation Cash impossible."));
 }
 
 export function cashAmountToMinor(value: string, currencyCode: string): string {

@@ -147,6 +147,18 @@ Complément backend Client réalisé le 17 septembre 2026 :
 
 Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, raccordement mobile du QR/code de retrait et synchronisation offline/provider. Les reversals seront notifiés avec leur futur moteur comptable ; aucun faux reversal n’est simulé.
 
+Complément mobile Cash réalisé le 17 septembre 2026 :
+
+- sélection explicite d’un agent réellement publié, sans faux nom, adresse, distance ni position ;
+- devis serveur obligatoire avant autorisation et contexte wallet jamais fourni comme autorité par le mobile ;
+- création de l’autorisation MFA, QR/code temporaire conservé uniquement en mémoire et annulation d’une autorisation active ;
+- lecture des états récents, de l’historique dépôt/retrait et des reçus appartenant au client ;
+- contestation d’une opération depuis son identifiant opaque vers le workflow Support idempotent ;
+- états connexion, chargement, erreur, vide et doubles soumissions traités ;
+- validation : 114 tests Client et 346 tests backend passants, TypeScript et ESLint Client validés ; aucun aperçu ni build natif lancé.
+
+Restes mobiles Cash : détail partageable du reçu, actualisation automatique de l’état après consommation Agent, finition visuelle/appareil et parcours provider/offline lorsqu’ils existeront réellement.
+
 ## Lot Jini contextuel — branche ChatGPT
 
 Réalisé dans ce lot :
