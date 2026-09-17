@@ -77,7 +77,8 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Tags : vérifier déduplication UI, erreurs de suppression et recherche par tag.
 - Partages : le reste affiché en mode pourcentage utilise actuellement des valeurs comme des montants ; correction nécessaire.
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
-- Mansa+ et Services : shell de capability seulement ; parcours métier complets encore à construire.
+- Mansa+ : runtime canonique et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, Loyalty/Rewards, snapshots persistés, assets, partenaires et mini-produits réels restent à construire.
+- Services : shell de capability seulement ; parcours métier complets encore à construire.
 - Cartes : parcours Client et socle backend dédié non encore identifiés comme complets.
 - Cash/Agents : façade Client et premier écran Cash Network ajoutés sur la branche ChatGPT ; localisation publique, DAB, autorisation de retrait côté Client, reçus Cash Client et parcours offline complets restent à construire.
 - Jini : geste global, plein écran et contexte backend désormais raccordés sur la branche ChatGPT ; le moteur conversationnel, les outils métier autorisés, le streaming, les confirmations et la gouvernance Control restent à construire.
@@ -136,6 +137,27 @@ Réalisé dans ce lot :
 - tests ciblés du contrat mobile Jini ajoutés.
 
 Restes Jini principaux : backend conversationnel/streaming, politique d’outils autorisés par contexte, confirmations des actions sensibles, mémoire/session Jini gouvernée, modération/guardrails métier, voice si autorisée, haptique/reduced-motion finalisés et pilotage Mansa Control.
+
+## Lot Mansa+ runtime — branche ChatGPT
+
+Références : documents UX benchmark 05 et 06 de `main`.
+
+Réalisé dans ce lot :
+
+- endpoint authentifié `GET /v1/mansa-plus/runtime` séparant décision capability et contenu publié ;
+- capability `mansaPlus` reste la source de vérité pour visibilité, disponibilité et maintenance ;
+- aucun moteur Loyalty/Rewards fictif créé ; lorsqu’aucun snapshot n’existe, le backend renvoie explicitement `EMPTY` avec `snapshot: null` ;
+- aucun point, plan, partenaire, campagne ou avantage inventé ;
+- contrat de snapshot versionné et registre fermé des composants canoniques ;
+- renderer mobile Mansa+ dédié à la place du shell générique ;
+- états connexion, skeleton loading, erreur/réessai, indisponible, vide et snapshot publié ;
+- tri des sections par `position`, collapse des sections vides, rails horizontaux et chips ;
+- destinations runtime limitées à une allowlist interne sûre (`ACTIVITY`, `CASH_NETWORK`, `SUPPORT`, `MANSAPLUS_HOME`) ;
+- validation mobile du schéma/version/composants/destinations avant rendu ;
+- refus des composants inconnus et des destinations non allowlistées ;
+- tests ciblés backend et mobile ajoutés.
+
+Restes Mansa+ principaux : moteur de publication/persistance de snapshots dans Control, workflow draft/review/preview/publish/rollback, Loyalty/Rewards et solde Points réel, assets manifest, partenaires/offres/campagnes, mini-produits providers, éligibilité, cache persistant/offline stale, restauration complète scroll/chips/carousel, analytics et motion/reduced-motion finaux.
 
 ## Synchronisation
 

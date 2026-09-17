@@ -15,6 +15,7 @@ import type { FinanceView } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
+import { MansaPlusScreen } from "../screens/MansaPlusScreen";
 import { ClientGlobalSearchScreen, type ClientSearchDestination } from "../screens/ClientGlobalSearchScreen";
 import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
@@ -23,6 +24,7 @@ import { JiniPullShell } from "../components/JiniPullShell";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
 import type { JiniClientRoute } from "../api/jini";
+import type { MansaPlusDestination } from "../api/mansa-plus";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { colors, spacing, typography } from "../theme/tokens";
@@ -99,6 +101,12 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     setActive("Search");
   };
 
+  const openSupport = (returnTo: "Activity" | "Profil" = "Profil") => {
+    setSupportDraft(null);
+    setSupportReturnTo(returnTo);
+    setActive("Support");
+  };
+
   const handleSearchNavigate = (destination: ClientSearchDestination) => {
     if (tabs.includes(destination as Tab)) {
       if (destination === "Virements") openTransferView("Envoyer");
@@ -120,9 +128,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
       return;
     }
     if (destination === "Support") {
-      setSupportDraft(null);
-      setSupportReturnTo("Profil");
-      setActive("Support");
+      openSupport();
       return;
     }
     setActive(destination);
@@ -135,9 +141,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
       return;
     }
     if (destination === "Support") {
-      setSupportDraft(null);
-      setSupportReturnTo(active === "Activity" ? "Activity" : "Profil");
-      setActive("Support");
+      openSupport(active === "Activity" ? "Activity" : "Profil");
       return;
     }
     if (destination === "Virements") {
@@ -149,6 +153,23 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
       return;
     }
     setActive(destination);
+  };
+
+  const handleMansaPlusNavigate = (destination: MansaPlusDestination) => {
+    if (destination === "ACTIVITY") {
+      setActivityEntryId(null);
+      setActive("Activity");
+      return;
+    }
+    if (destination === "CASH_NETWORK") {
+      setActive("CashNetwork");
+      return;
+    }
+    if (destination === "SUPPORT") {
+      openSupport();
+      return;
+    }
+    setActive("Mansa+");
   };
 
   const header = isPrimaryTab(active) ? (
@@ -211,11 +232,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
   ) : null;
 
   return (
-    <JiniPullShell
-      {...runtime}
-      onNavigate={handleJiniNavigate}
-      route={jiniRouteForView(active)}
-    >
+    <JiniPullShell {...runtime} onNavigate={handleJiniNavigate} route={jiniRouteForView(active)}>
       <View style={styles.container}>
         {header}
         <View style={styles.content}>
@@ -264,7 +281,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               }}
             />
           ) : active === "Mansa+" ? (
-            <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.mansaPlus} title="Mansa+" />
+            <MansaPlusScreen {...runtime} onNavigate={handleMansaPlusNavigate} />
           ) : active === "Services" ? (
             <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
           ) : active === "Search" ? (
@@ -277,11 +294,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
                 setActivityEntryId(null);
                 setActive("Activity");
               }}
-              onOpenSupport={() => {
-                setSupportDraft(null);
-                setSupportReturnTo("Profil");
-                setActive("Support");
-              }}
+              onOpenSupport={() => openSupport()}
             />
           ) : active === "Cartes" ? (
             <ClientFeatureStatusScreen
@@ -318,11 +331,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
                 setClientProfile(profile);
                 setActive("EditProfile");
               }}
-              onOpenSupport={() => {
-                setSupportDraft(null);
-                setSupportReturnTo("Profil");
-                setActive("Support");
-              }}
+              onOpenSupport={() => openSupport()}
               onOpenContactVerification={() => setActive("ContactVerification")}
             />
           ) : active === "EditProfile" ? (

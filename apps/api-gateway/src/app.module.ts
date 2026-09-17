@@ -14,6 +14,7 @@ import { IdentityModule } from "./identity/identity.module.js";
 import { JiniModule } from "./jini/jini.module.js";
 import { LedgerModule } from "./ledger/ledger.module.js";
 import { KycModule } from "./kyc/kyc.module.js";
+import { MansaPlusModule } from "./mansa-plus/mansa-plus.module.js";
 import { MerchantModule } from "./merchant/merchant.module.js";
 import { PaymentModule } from "./payment/payment.module.js";
 import { PayModule } from "./pay/pay.module.js";
@@ -46,6 +47,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     JiniModule,
     KycModule,
     LedgerModule,
+    MansaPlusModule,
     MerchantModule,
     NotificationModule,
     PaymentModule,
