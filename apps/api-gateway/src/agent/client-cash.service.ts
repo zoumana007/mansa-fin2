@@ -1,8 +1,12 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { AgentService } from "./agent.service.js";
-import type { ClientCashFeeQuoteDto } from "./dto/client-cash.dto.js";
+import { serializeCashReceipt } from "./cash-receipt.js";
+import type {
+  ClientCashFeeQuoteDto,
+  ClientCashWithdrawalAuthorizationDto,
+} from "./dto/client-cash.dto.js";
 
 @Injectable()
 export class ClientCashService {
@@ -86,6 +90,183 @@ export class ClientCashService {
       ruleVersion: quote.ruleVersion,
       effectiveFrom: quote.effectiveFrom,
       effectiveTo: quote.effectiveTo,
+    };
+  }
+
+  async authorizeWithdrawal(userId: string, input: ClientCashWithdrawalAuthorizationDto) {
+    const wallet = await this.resolveOwnedWallet(userId, input.walletId);
+    const authorization = await this.agents.authorizeCashWithdrawal(
+      {
+        customerWalletId: wallet.id,
+        agentReference: input.agentReference,
+        amount: input.amount,
+        countryCode: wallet.countryCode,
+        currencyCode: wallet.currencyCode,
+        environment: wallet.environment,
+      },
+      userId,
+    );
+    return {
+      authorizationId: authorization.authorizationId,
+      authorizationToken: authorization.authorizationToken,
+      status: "ACTIVE" as const,
+      agentReference: input.agentReference,
+      amount: authorization.amount,
+      feeAmount: authorization.feeAmount,
+      totalCustomerDebit: authorization.totalCustomerDebit,
+      currencyCode: wallet.currencyCode,
+      expiresAt: authorization.expiresAt,
+    };
+  }
+
+  async cancelWithdrawalAuthorization(userId: string, authorizationId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const authorization = await database.cashWithdrawalAuthorization.findFirst({
+        where: { id: authorizationId, customerUserId: userId },
+        select: {
+          id: true,
+          cashAgentId: true,
+          status: true,
+          expiresAt: true,
+        },
+      });
+      if (authorization === null) throw new NotFoundException("Withdrawal authorization not found");
+      if (authorization.status !== "ACTIVE")
+        throw new BadRequestException("Withdrawal authorization is no longer active");
+      const now = new Date();
+      if (authorization.expiresAt <= now)
+        throw new BadRequestException("Withdrawal authorization has expired");
+
+      const cancelled = await database.cashWithdrawalAuthorization.updateMany({
+        where: {
+          id: authorization.id,
+          customerUserId: userId,
+          status: "ACTIVE",
+          expiresAt: { gt: now },
+        },
+        data: { status: "CANCELLED" },
+      });
+      if (cancelled.count !== 1)
+        throw new BadRequestException("Withdrawal authorization is no longer active");
+
+      await database.cashNetworkAudit.create({
+        data: {
+          cashAgentId: authorization.cashAgentId,
+          actorUserId: userId,
+          action: "client.cash_withdrawal_authorization.cancel",
+          oldValue: { status: "ACTIVE" },
+          newValue: { status: "CANCELLED" },
+        },
+      });
+      return {
+        authorizationId: authorization.id,
+        status: "CANCELLED" as const,
+        cancelledAt: now,
+      };
+    });
+  }
+
+  async listTransactions(userId: string) {
+    const [deposits, withdrawals] = await Promise.all([
+      this.prisma.cashDeposit.findMany({
+        where: { customerWallet: { ownerType: "USER", ownerUserId: userId } },
+        select: {
+          id: true,
+          publicReference: true,
+          status: true,
+          amount: true,
+          feeAmount: true,
+          currencyCode: true,
+          countryCode: true,
+          completedAt: true,
+          createdAt: true,
+          cashAgent: { select: { publicReference: true } },
+          receipt: { select: { id: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      this.prisma.cashWithdrawal.findMany({
+        where: { customerWallet: { ownerType: "USER", ownerUserId: userId } },
+        select: {
+          id: true,
+          publicReference: true,
+          status: true,
+          amount: true,
+          feeAmount: true,
+          currencyCode: true,
+          countryCode: true,
+          completedAt: true,
+          createdAt: true,
+          cashAgent: { select: { publicReference: true } },
+          receipt: { select: { id: true } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+    ]);
+
+    return [
+      ...deposits.map((item) => this.serializeTransaction("DEPOSIT", item)),
+      ...withdrawals.map((item) => this.serializeTransaction("WITHDRAWAL", item)),
+    ]
+      .sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime())
+      .slice(0, 100);
+  }
+
+  listReceipts(userId: string) {
+    return this.prisma.cashReceipt
+      .findMany({
+        where: { customerUserId: userId },
+        include: { cashAgent: true, customer: { include: { profile: true } } },
+        orderBy: { issuedAt: "desc" },
+        take: 100,
+      })
+      .then((receipts) => receipts.map((receipt) => serializeCashReceipt(receipt)));
+  }
+
+  async getReceipt(userId: string, receiptId: string) {
+    const receipt = await this.prisma.cashReceipt.findFirst({
+      where: { id: receiptId, customerUserId: userId },
+      include: { cashAgent: true, customer: { include: { profile: true } } },
+    });
+    if (receipt === null) throw new NotFoundException("Cash receipt not found");
+    return serializeCashReceipt(receipt);
+  }
+
+  private serializeTransaction(
+    operationType: "DEPOSIT" | "WITHDRAWAL",
+    transaction: {
+      id: string;
+      publicReference: string;
+      status: string;
+      amount: bigint;
+      feeAmount: bigint;
+      currencyCode: string;
+      countryCode: string;
+      completedAt: Date | null;
+      createdAt: Date;
+      cashAgent: { publicReference: string };
+      receipt: { id: string } | null;
+    },
+  ) {
+    return {
+      id: transaction.id,
+      reference: transaction.publicReference,
+      operationType,
+      status: transaction.status,
+      amount: transaction.amount.toString(),
+      feeAmount: transaction.feeAmount.toString(),
+      totalCustomerAmount:
+        operationType === "WITHDRAWAL"
+          ? (transaction.amount + transaction.feeAmount).toString()
+          : (transaction.amount - transaction.feeAmount).toString(),
+      currencyCode: transaction.currencyCode,
+      countryCode: transaction.countryCode,
+      agentReference: transaction.cashAgent.publicReference,
+      receiptId: transaction.receipt?.id ?? null,
+      completedAt: transaction.completedAt,
+      createdAt: transaction.createdAt,
     };
   }
 }

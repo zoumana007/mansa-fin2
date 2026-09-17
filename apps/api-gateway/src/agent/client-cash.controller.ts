@@ -1,10 +1,13 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
-import { RequireAuthenticated } from "../security/access.decorators.js";
+import { RequireAuthenticated, RequireMfa } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { ClientCashService } from "./client-cash.service.js";
-import { ClientCashFeeQuoteDto } from "./dto/client-cash.dto.js";
+import {
+  ClientCashFeeQuoteDto,
+  ClientCashWithdrawalAuthorizationDto,
+} from "./dto/client-cash.dto.js";
 
 @ApiTags("client-cash")
 @Controller("v1/client/cash")
@@ -25,5 +28,46 @@ export class ClientCashController {
   @ApiCreatedResponse()
   quoteFee(@Body() input: ClientCashFeeQuoteDto, @Req() request: AuthenticatedRequest) {
     return this.cash.quoteFee(request.authentication.userId, input);
+  }
+
+  @Post("withdrawal-authorizations")
+  @RequireMfa()
+  @ApiCreatedResponse()
+  authorizeWithdrawal(
+    @Body() input: ClientCashWithdrawalAuthorizationDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.cash.authorizeWithdrawal(request.authentication.userId, input);
+  }
+
+  @Post("withdrawal-authorizations/:authorizationId/cancel")
+  @RequireMfa()
+  @ApiOkResponse()
+  cancelWithdrawalAuthorization(
+    @Param("authorizationId", new ParseUUIDPipe()) authorizationId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.cash.cancelWithdrawalAuthorization(request.authentication.userId, authorizationId);
+  }
+
+  @Get("transactions")
+  @ApiOkResponse()
+  listTransactions(@Req() request: AuthenticatedRequest) {
+    return this.cash.listTransactions(request.authentication.userId);
+  }
+
+  @Get("receipts")
+  @ApiOkResponse()
+  listReceipts(@Req() request: AuthenticatedRequest) {
+    return this.cash.listReceipts(request.authentication.userId);
+  }
+
+  @Get("receipts/:receiptId")
+  @ApiOkResponse()
+  getReceipt(
+    @Param("receiptId", new ParseUUIDPipe()) receiptId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.cash.getReceipt(request.authentication.userId, receiptId);
   }
 }

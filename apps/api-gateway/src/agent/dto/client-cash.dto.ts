@@ -15,6 +15,21 @@ export class ClientCashFeeQuoteDto {
   amount!: string;
 }
 
+export class ClientCashWithdrawalAuthorizationDto {
+  @ApiProperty()
+  @IsUUID()
+  walletId!: string;
+
+  @ApiProperty()
+  @IsString()
+  @Length(5, 50)
+  agentReference!: string;
+
+  @ApiProperty({ description: "Montant entier dans l’unité minimale" })
+  @Matches(/^[1-9]\d*$/)
+  amount!: string;
+}
+
 export class ClientCashAgentListDto {
   @ApiProperty()
   @IsUUID()

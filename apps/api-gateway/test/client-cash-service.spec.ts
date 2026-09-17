@@ -103,3 +103,175 @@ void test("client cash fee quote derives country currency and environment from t
   assert.equal("agentCommissionAmount" in quote, false);
   assert.equal("mansaRevenueAmount" in quote, false);
 });
+
+void test("client withdrawal authorization derives its financial context from the owned wallet", async () => {
+  const prisma = {
+    wallet: {
+      findFirst: () =>
+        Promise.resolve({
+          id: "11111111-1111-4111-8111-111111111111",
+          countryCode: "ML",
+          currencyCode: "XOF",
+          environment: "production",
+          status: "ACTIVE",
+        }),
+    },
+  };
+  let authorizationInput: unknown;
+  let authorizationUserId: unknown;
+  const agents = {
+    authorizeCashWithdrawal: (input: unknown, userId: string) => {
+      authorizationInput = input;
+      authorizationUserId = userId;
+      return Promise.resolve({
+        authorizationId: "authorization-1",
+        authorizationToken: "wdr_secret-once",
+        amount: "10000",
+        feeAmount: "100",
+        totalCustomerDebit: "10100",
+        feeRuleId: "internal-fee-rule",
+        feeRuleVersion: 3,
+        limitRuleId: "internal-limit-rule",
+        limitRuleVersion: 2,
+        expiresAt: new Date("2026-09-17T12:05:00.000Z"),
+      });
+    },
+  };
+  const service = new ClientCashService(prisma as never, agents as never);
+
+  const result = await service.authorizeWithdrawal("user-1", {
+    walletId: "11111111-1111-4111-8111-111111111111",
+    agentReference: "agt_public_1",
+    amount: "10000",
+  });
+
+  assert.deepEqual(authorizationInput, {
+    customerWalletId: "11111111-1111-4111-8111-111111111111",
+    agentReference: "agt_public_1",
+    amount: "10000",
+    countryCode: "ML",
+    currencyCode: "XOF",
+    environment: "production",
+  });
+  assert.equal(authorizationUserId, "user-1");
+  assert.equal(result.currencyCode, "XOF");
+  assert.equal(result.status, "ACTIVE");
+  assert.equal("feeRuleId" in result, false);
+  assert.equal("limitRuleId" in result, false);
+});
+
+void test("client can atomically cancel only its own active withdrawal authorization", async () => {
+  let findWhere: unknown;
+  let updateWhere: unknown;
+  let auditData: unknown;
+  const database = {
+    cashWithdrawalAuthorization: {
+      findFirst: (input: { where: unknown }) => {
+        findWhere = input.where;
+        return Promise.resolve({
+          id: "22222222-2222-4222-8222-222222222222",
+          cashAgentId: "agent-1",
+          status: "ACTIVE",
+          expiresAt: new Date(Date.now() + 60_000),
+        });
+      },
+      updateMany: (input: { where: unknown }) => {
+        updateWhere = input.where;
+        return Promise.resolve({ count: 1 });
+      },
+    },
+    cashNetworkAudit: {
+      create: (input: { data: unknown }) => {
+        auditData = input.data;
+        return Promise.resolve({ id: "audit-1" });
+      },
+    },
+  };
+  const prisma = { $transaction: (callback: (database: unknown) => unknown) => callback(database) };
+  const service = new ClientCashService(prisma as never, {} as never);
+
+  const result = await service.cancelWithdrawalAuthorization(
+    "user-1",
+    "22222222-2222-4222-8222-222222222222",
+  );
+
+  assert.deepEqual(findWhere, {
+    id: "22222222-2222-4222-8222-222222222222",
+    customerUserId: "user-1",
+  });
+  assert.deepEqual(updateWhere, {
+    id: "22222222-2222-4222-8222-222222222222",
+    customerUserId: "user-1",
+    status: "ACTIVE",
+    expiresAt: { gt: result.cancelledAt },
+  });
+  assert.deepEqual(auditData, {
+    cashAgentId: "agent-1",
+    actorUserId: "user-1",
+    action: "client.cash_withdrawal_authorization.cancel",
+    oldValue: { status: "ACTIVE" },
+    newValue: { status: "CANCELLED" },
+  });
+  assert.equal(result.status, "CANCELLED");
+});
+
+void test("client cash history is owner-scoped and merges deposits and withdrawals", async () => {
+  const depositDate = new Date("2026-09-01T00:00:00.000Z");
+  const withdrawalDate = new Date("2026-09-02T00:00:00.000Z");
+  const capturedWhere: unknown[] = [];
+  const base = {
+    status: "COMPLETED",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    completedAt: withdrawalDate,
+    cashAgent: { publicReference: "agt_public_1" },
+    receipt: { id: "receipt-1" },
+  };
+  const prisma = {
+    cashDeposit: {
+      findMany: (input: { where: unknown }) => {
+        capturedWhere.push(input.where);
+        return Promise.resolve([
+          {
+            ...base,
+            id: "deposit-1",
+            publicReference: "DEP-1",
+            amount: 10_000n,
+            feeAmount: 100n,
+            createdAt: depositDate,
+          },
+        ]);
+      },
+    },
+    cashWithdrawal: {
+      findMany: (input: { where: unknown }) => {
+        capturedWhere.push(input.where);
+        return Promise.resolve([
+          {
+            ...base,
+            id: "withdrawal-1",
+            publicReference: "WDR-1",
+            amount: 5_000n,
+            feeAmount: 50n,
+            createdAt: withdrawalDate,
+          },
+        ]);
+      },
+    },
+  };
+  const service = new ClientCashService(prisma as never, {} as never);
+
+  const result = await service.listTransactions("user-1");
+
+  assert.deepEqual(capturedWhere, [
+    { customerWallet: { ownerType: "USER", ownerUserId: "user-1" } },
+    { customerWallet: { ownerType: "USER", ownerUserId: "user-1" } },
+  ]);
+  const [withdrawal, deposit] = result;
+  assert.ok(withdrawal);
+  assert.ok(deposit);
+  assert.equal(withdrawal.operationType, "WITHDRAWAL");
+  assert.equal(withdrawal.totalCustomerAmount, "5050");
+  assert.equal(deposit.operationType, "DEPOSIT");
+  assert.equal(deposit.totalCustomerAmount, "9900");
+});

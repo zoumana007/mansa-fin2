@@ -1162,7 +1162,7 @@ export class AgentService {
           data: {
             cashAgentId: agent.id,
             actorUserId: userId,
-            action: "agent.cash_withdrawal.authorize",
+            action: "client.cash_withdrawal_authorize",
             newValue: {
               authorizationId: authorization.id,
               amount: input.amount,

@@ -93,7 +93,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Mansa+ : runtime canonique et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, Loyalty/Rewards, snapshots persistés, assets, partenaires et mini-produits réels restent à construire.
 - Services : runtime gouverné, catalogue typé et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, workflows administratifs, références, dossiers, échéances, providers et paiements de services réels restent à construire.
 - Cartes : runtime gouverné et surface Cartes & portefeuille ajoutés sur la branche ChatGPT ; moteur émetteur/processeur, produits réels, demande/éligibilité, activation, PIN, contrôles, limites, opposition/remplacement et tokenisation restent à construire.
-- Cash/Agents : façade Client et premier écran Cash Network ajoutés sur la branche ChatGPT ; localisation publique, DAB, autorisation de retrait côté Client, reçus Cash Client et parcours offline complets restent à construire.
+- Cash/Agents : façade Client, devis, autorisation de retrait MFA, annulation, historique et reçus Cash Client raccordés ; localisation publique, DAB et parcours offline complets restent à construire.
 - Jini : geste global, plein écran et contexte backend désormais raccordés sur la branche ChatGPT ; le moteur conversationnel, les outils métier autorisés, le streaming, les confirmations et la gouvernance Control restent à construire.
 - Security Center : sessions/appareils réels, mais PIN/biométrie/passkeys/alertes/récupération/privacy restent à compléter.
 - Motion/haptics : couche transversale encore incomplète.
@@ -131,7 +131,18 @@ Réalisé dans ce lot :
 - absence volontaire de fausses adresses, distances, DAB ou positions tant que ces données publiques ne sont pas modélisées ;
 - tests ciblés ajoutés côté API et Client.
 
-Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, auth/retrait Client, QR/code de retrait, reçus Cash côté Client, synchronisation offline et notifications Cash complètes.
+Complément backend Client réalisé le 17 septembre 2026 :
+
+- création d’une autorisation de retrait depuis une route Client protégée par MFA ;
+- pays, devise et environnement dérivés du wallet actif appartenant à l’utilisateur, jamais acceptés comme autorité depuis le mobile ;
+- token de retrait aléatoire retourné une seule fois, seul son hash étant persisté par le moteur Cash existant ;
+- annulation atomique limitée à une autorisation active, non expirée et appartenant au client, avec audit ;
+- historique dépôt/retrait borné, trié et limité aux wallets appartenant au client ;
+- liste et détail des reçus limités au client destinataire ;
+- aucune écriture Ledger créée par les routes de lecture Client ; l’exécution Agent existante reste l’unique chemin de consommation et de comptabilisation ;
+- validation : 342 tests backend passants, TypeScript et ESLint backend validés, sans migration Prisma ni dépendance supplémentaire.
+
+Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, raccordement mobile du QR/code de retrait, persistance explicite des expirations non consommées, litiges Cash Client, synchronisation offline et notifications Cash complètes.
 
 ## Lot Jini contextuel — branche ChatGPT
 
