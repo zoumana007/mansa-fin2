@@ -6,12 +6,57 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
+import type {
+  ClientKycProfileSnapshot,
+  ClientKycRuntimeResponse,
+  KycClientState,
+} from "./kyc-runtime.js";
+
 @Injectable()
 export class KycService {
   constructor(private readonly prisma: PrismaService) {}
+
   getSelf(userId: string) {
     return this.prisma.kycProfile.findUnique({ where: { userId } });
   }
+
+  async getClientRuntime(userId: string): Promise<ClientKycRuntimeResponse> {
+    const profile = await this.prisma.kycProfile.findUnique({ where: { userId } });
+    if (profile === null) {
+      return {
+        schemaVersion: 1,
+        state: "START",
+        providerConfigured: false,
+        providerCaptureAvailable: false,
+        profile: null,
+        allowedActions: ["START", "REFRESH", "CONTACT_SUPPORT"],
+        message: "La vérification d’identité n’est pas encore démarrée.",
+      };
+    }
+
+    const state = toClientState(profile.status);
+    const snapshot: ClientKycProfileSnapshot = {
+      countryCode: profile.countryCode,
+      level: profile.level,
+      requestedLevel: profile.requestedLevel,
+      status: profile.status,
+      decisionReason: profile.decisionReason,
+      submittedAt: profile.submittedAt?.toISOString() ?? null,
+      reviewedAt: profile.reviewedAt?.toISOString() ?? null,
+      expiresAt: profile.expiresAt?.toISOString() ?? null,
+    };
+
+    return {
+      schemaVersion: 1,
+      state,
+      providerConfigured: false,
+      providerCaptureAvailable: false,
+      profile: snapshot,
+      allowedActions: actionsForState(state),
+      message: messageForState(state, profile.decisionReason),
+    };
+  }
+
   async start(input: StartKycDto, userId: string) {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
@@ -41,6 +86,7 @@ export class KycService {
       return profile;
     });
   }
+
   async submit(input: SubmitKycDto, userId: string) {
     return this.prisma.$transaction(async (tx) => {
       const profile = await tx.kycProfile.findUnique({ where: { userId } });
@@ -63,12 +109,15 @@ export class KycService {
       return updated;
     });
   }
+
   list() {
     return this.prisma.kycProfile.findMany({ orderBy: { updatedAt: "desc" }, take: 100 });
   }
+
   listAudit() {
     return this.prisma.kycAudit.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
   }
+
   async review(id: string, input: ReviewKycDto, actorUserId: string) {
     return this.prisma.$transaction(async (tx) => {
       const profile = await tx.kycProfile.findUnique({ where: { id } });
@@ -114,4 +163,34 @@ export class KycService {
       return updated;
     });
   }
+}
+
+function toClientState(status: string): KycClientState {
+  if (status === "NOT_STARTED") return "START";
+  if (status === "IN_PROGRESS") return "WAITING_PROVIDER";
+  if (["SUBMITTED", "AUTOMATIC_REVIEW", "MANUAL_REVIEW"].includes(status)) return "UNDER_REVIEW";
+  if (["ADDITIONAL_INFORMATION_REQUIRED", "REJECTED", "EXPIRED"].includes(status))
+    return "ACTION_REQUIRED";
+  if (status === "APPROVED") return "APPROVED";
+  if (status === "SUSPENDED") return "SUSPENDED";
+  return "UNAVAILABLE";
+}
+
+function actionsForState(state: KycClientState): ClientKycRuntimeResponse["allowedActions"] {
+  if (state === "START") return ["START", "REFRESH", "CONTACT_SUPPORT"];
+  if (state === "ACTION_REQUIRED") return ["RESTART", "REFRESH", "CONTACT_SUPPORT"];
+  return ["REFRESH", "CONTACT_SUPPORT"];
+}
+
+function messageForState(state: KycClientState, reason: string | null): string {
+  if (state === "START") return "La vérification d’identité peut être démarrée.";
+  if (state === "WAITING_PROVIDER")
+    return "Le dossier est ouvert. Le fournisseur KYC sécurisé doit encore être raccordé avant toute capture de document ou selfie.";
+  if (state === "UNDER_REVIEW") return "Votre vérification a été soumise et est en cours d’examen.";
+  if (state === "ACTION_REQUIRED")
+    return reason ?? "Une action complémentaire est requise pour poursuivre la vérification.";
+  if (state === "APPROVED") return "Votre identité est vérifiée pour le niveau approuvé.";
+  if (state === "SUSPENDED")
+    return reason ?? "La vérification d’identité est suspendue. Contactez l’assistance Mansa.";
+  return "Le parcours KYC n’est pas disponible dans son état actuel.";
 }

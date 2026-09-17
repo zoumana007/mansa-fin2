@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import { colors, radius, spacing } from "./tokens";
 
 /**
@@ -7,8 +7,14 @@ import { colors, radius, spacing } from "./tokens";
  * La transparence constitue le repli performant lorsque le blur natif n'est
  * pas disponible ; les écrans financiers conservent des surfaces opaques.
  */
-export function GlassPanel({ children }: { children: ReactNode }) {
-  return <View style={styles.panel}>{children}</View>;
+export function GlassPanel({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) {
+  return <View style={[styles.panel, style]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({

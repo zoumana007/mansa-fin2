@@ -18,6 +18,7 @@ export function SessionScreen({
   onOpenProfile,
   onOpenSupport,
   onOpenContactVerification,
+  onOpenSecurityCenter,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -25,6 +26,7 @@ export function SessionScreen({
   onOpenProfile: (profile: ClientProfileOverview["profile"]) => void;
   onOpenSupport: () => void;
   onOpenContactVerification: () => void;
+  onOpenSecurityCenter: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -147,7 +149,8 @@ export function SessionScreen({
                     {securitySession.current ? " · Cet appareil" : ""}
                   </Text>
                   <Text style={styles.body}>
-                    {securitySession.device.operatingSystem ?? "Système non communiqué"} · dernière activité {new Date(securitySession.lastActivityAt).toLocaleString()}
+                    {securitySession.device.operatingSystem ?? "Système non communiqué"} · dernière
+                    activité {new Date(securitySession.lastActivityAt).toLocaleString()}
                   </Text>
                   <ActionButton
                     accessibilityHint="Révoque cette session sur l’appareil concerné"
@@ -161,6 +164,13 @@ export function SessionScreen({
               ))
             )}
           </View>
+          <ActionButton
+            accessibilityHint="Ouvre les appareils, sessions et passkeys"
+            onPress={onOpenSecurityCenter}
+            variant="secondary"
+          >
+            Centre de sécurité
+          </ActionButton>
           <ActionButton
             accessibilityHint="Ouvre le formulaire du profil public Mansa"
             onPress={() => {
@@ -224,5 +234,10 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.lg,
   },
-  sessionRow: { borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.sm, paddingTop: spacing.md },
+  sessionRow: {
+    borderTopColor: colors.border,
+    borderTopWidth: 1,
+    gap: spacing.sm,
+    paddingTop: spacing.md,
+  },
 });

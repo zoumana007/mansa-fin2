@@ -32,12 +32,16 @@ export function PaymentsScreen({
   mode,
   expenseShareSource,
   onClearExpenseShareSource,
+  quickSheetRequestKey,
+  viewRequestKey,
   ...runtime
 }: ClientRuntime & {
   initialView?: PaymentView;
   mode: "payment" | "transfer";
   expenseShareSource?: WalletHistoryEntry | null;
   onClearExpenseShareSource?: () => void;
+  quickSheetRequestKey?: number;
+  viewRequestKey?: number;
 }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: PaymentView[] =
@@ -54,47 +58,70 @@ export function PaymentsScreen({
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
-  const capabilityKeys = useMemo(() => mode === "payment"
-    ? [CLIENT_CAPABILITY_KEYS.payments, CLIENT_CAPABILITY_KEYS.qrPayments]
-    : [
-        CLIENT_CAPABILITY_KEYS.transfers,
-        CLIENT_CAPABILITY_KEYS.paymentRequests,
-        CLIENT_CAPABILITY_KEYS.beneficiaries,
-        CLIENT_CAPABILITY_KEYS.scheduledTransfers,
-        CLIENT_CAPABILITY_KEYS.expenseSharing,
-        CLIENT_CAPABILITY_KEYS.qrPayments,
-      ], [mode]);
+  const capabilityKeys = useMemo(
+    () =>
+      mode === "payment"
+        ? [CLIENT_CAPABILITY_KEYS.payments, CLIENT_CAPABILITY_KEYS.qrPayments]
+        : [
+            CLIENT_CAPABILITY_KEYS.transfers,
+            CLIENT_CAPABILITY_KEYS.paymentRequests,
+            CLIENT_CAPABILITY_KEYS.beneficiaries,
+            CLIENT_CAPABILITY_KEYS.scheduledTransfers,
+            CLIENT_CAPABILITY_KEYS.expenseSharing,
+            CLIENT_CAPABILITY_KEYS.qrPayments,
+          ],
+    [mode],
+  );
 
   useEffect(() => {
     setView(initialView);
-  }, [initialView]);
+  }, [initialView, viewRequestKey]);
+
+  useEffect(() => {
+    if (mode === "transfer" && quickSheetRequestKey !== undefined && quickSheetRequestKey > 0) {
+      setQuickSheetOpen(true);
+    }
+  }, [mode, quickSheetRequestKey]);
+
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
     setCapabilitiesLoaded(false);
     void getClientCapabilities(session, capabilityKeys)
-      .then((entries) => { if (!cancelled) { setDecisions(entries); setCapabilitiesLoaded(true); } })
-      .catch(() => { if (!cancelled) { setDecisions({}); setCapabilitiesLoaded(true); } });
-    return () => { cancelled = true; };
+      .then((entries) => {
+        if (!cancelled) {
+          setDecisions(entries);
+          setCapabilitiesLoaded(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setDecisions({});
+          setCapabilitiesLoaded(true);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [capabilityKeys, runtime.connectionState, runtime.session]);
-  const capabilityKey = view === "Payer"
-    ? CLIENT_CAPABILITY_KEYS.qrPayments
-    : view === "Paiements"
-      ? CLIENT_CAPABILITY_KEYS.payments
-      : view === "Demander"
-        ? CLIENT_CAPABILITY_KEYS.paymentRequests
-        : view === "Bénéficiaires"
-          ? CLIENT_CAPABILITY_KEYS.beneficiaries
-          : view === "Planifiés"
-            ? CLIENT_CAPABILITY_KEYS.scheduledTransfers
-            : view === "Dépenses"
-              ? CLIENT_CAPABILITY_KEYS.expenseSharing
-              : CLIENT_CAPABILITY_KEYS.transfers;
+  const capabilityKey =
+    view === "Payer"
+      ? CLIENT_CAPABILITY_KEYS.qrPayments
+      : view === "Paiements"
+        ? CLIENT_CAPABILITY_KEYS.payments
+        : view === "Demander"
+          ? CLIENT_CAPABILITY_KEYS.paymentRequests
+          : view === "Bénéficiaires"
+            ? CLIENT_CAPABILITY_KEYS.beneficiaries
+            : view === "Planifiés"
+              ? CLIENT_CAPABILITY_KEYS.scheduledTransfers
+              : view === "Dépenses"
+                ? CLIENT_CAPABILITY_KEYS.expenseSharing
+                : CLIENT_CAPABILITY_KEYS.transfers;
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
-      {mode === "transfer" ? <View style={styles.quickActions}><Pressable accessibilityLabel="Ouvre les virements planifiés" onPress={() => { setView("Planifiés"); }} style={styles.quickAction}><Text style={styles.quickActionText}>◷</Text></Pressable><Pressable accessibilityLabel="Ouvre un nouveau paiement" onPress={() => { setQuickSheetOpen(true); }} style={styles.quickAction}><Text style={styles.quickActionText}>+</Text></Pressable></View> : null}
       <ScrollView
         accessibilityRole="tablist"
         contentContainerStyle={styles.switcher}
@@ -120,7 +147,10 @@ export function PaymentsScreen({
         {runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
           <ContentState message="Vérification de la disponibilité des services…" state="loading" />
         ) : decision !== undefined && (!decision.visible || !decision.allowed) ? (
-          <ContentState message="Ce parcours est temporairement indisponible selon la configuration de votre compte." state="empty" />
+          <ContentState
+            message="Ce parcours est temporairement indisponible selon la configuration de votre compte."
+            state="empty"
+          />
         ) : view === "Payer" ? (
           <QrPaymentScreen {...runtime} />
         ) : view === "Envoyer" ? (
@@ -164,16 +194,24 @@ export function PaymentsScreen({
           />
         )}
       </View>
-      {!quickSheetOpen ? null : <TransferQuickSheet {...runtime} onClose={() => { setQuickSheetOpen(false); }} onSelect={(nextView) => { setQuickSheetOpen(false); setView(nextView); }} />}
+      {!quickSheetOpen ? null : (
+        <TransferQuickSheet
+          {...runtime}
+          onClose={() => {
+            setQuickSheetOpen(false);
+          }}
+          onSelect={(nextView) => {
+            setQuickSheetOpen(false);
+            setView(nextView);
+          }}
+        />
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  quickActions: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "flex-end", paddingHorizontal: spacing.md, paddingTop: spacing.md },
-  quickAction: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 22, borderWidth: 1, height: 44, justifyContent: "center", width: 44 },
-  quickActionText: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
   option: { borderRadius: 18, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },

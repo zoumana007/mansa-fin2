@@ -7,6 +7,7 @@ import { ScheduleModule } from "@nestjs/schedule";
 import { AgentModule } from "./agent/agent.module.js";
 import { BudgetModule } from "./budget/budget.module.js";
 import { CapabilityModule } from "./capability/capability.module.js";
+import { CardsModule } from "./cards/cards.module.js";
 import { validateEnvironment } from "./config/environment.js";
 import { PrismaService } from "./database/prisma.service.js";
 import { HealthController } from "./health/health.controller.js";
@@ -14,6 +15,7 @@ import { IdentityModule } from "./identity/identity.module.js";
 import { JiniModule } from "./jini/jini.module.js";
 import { LedgerModule } from "./ledger/ledger.module.js";
 import { KycModule } from "./kyc/kyc.module.js";
+import { MansaPlusModule } from "./mansa-plus/mansa-plus.module.js";
 import { MerchantModule } from "./merchant/merchant.module.js";
 import { PaymentModule } from "./payment/payment.module.js";
 import { PayModule } from "./pay/pay.module.js";
@@ -31,6 +33,7 @@ import { TransactionNoteModule } from "./transaction-note/transaction-note.modul
 import { TransactionTagModule } from "./transaction-tag/transaction-tag.module.js";
 import { SupportModule } from "./support/support.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
+import { ServicesModule } from "./services/services.module.js";
 import { FinancialDocumentModule } from "./financial-document/financial-document.module.js";
 
 @Module({
@@ -41,11 +44,13 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     AgentModule,
     BudgetModule,
     CapabilityModule,
+    CardsModule,
     FinancialDocumentModule,
     IdentityModule,
     JiniModule,
     KycModule,
     LedgerModule,
+    MansaPlusModule,
     MerchantModule,
     NotificationModule,
     PaymentModule,
@@ -55,6 +60,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     RbacModule,
     SupportModule,
     SavingsModule,
+    ServicesModule,
     TransferModule,
     TransactionCategoryModule,
     TransactionNoteModule,

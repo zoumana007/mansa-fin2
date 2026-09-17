@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import { colors, radius, spacing, typography } from "./tokens";
+import { MotionPressable } from "./MotionPressable";
 
 export function GlassActionButton({
   accessibilityHint,
@@ -18,22 +19,15 @@ export function GlassActionButton({
   shape?: "circle" | "pill";
 }) {
   return (
-    <Pressable
-      accessibilityHint={accessibilityHint}
+    <MotionPressable
+      {...(accessibilityHint === undefined ? {} : { accessibilityHint })}
       accessibilityLabel={accessibilityLabel}
-      accessibilityRole="button"
-      accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
-        styles.base,
-        shape === "circle" ? styles.circle : styles.pill,
-        disabled && styles.disabled,
-        pressed && !disabled && styles.pressed,
-      ]}
+      style={[styles.base, shape === "circle" ? styles.circle : styles.pill]}
     >
       {typeof children === "string" ? <Text style={styles.icon}>{children}</Text> : children}
-    </Pressable>
+    </MotionPressable>
   );
 }
 
@@ -60,8 +54,6 @@ const styles = StyleSheet.create({
   },
   circle: { borderRadius: radius.pill, minWidth: 44 },
   pill: { borderRadius: radius.pill, paddingHorizontal: spacing.md },
-  pressed: { opacity: 0.72, transform: [{ scale: 0.96 }] },
-  disabled: { opacity: 0.45 },
   icon: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   initials: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
 });

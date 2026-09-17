@@ -23,10 +23,15 @@ import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
 
-type FinanceView = "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
+export type FinanceView =
+  "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
 
-export function FinanceScreen(runtime: ClientRuntime) {
-  const [view, setView] = useState<FinanceView>("Wallet");
+export function FinanceScreen({
+  initialView = "Wallet",
+  viewRequestKey,
+  ...runtime
+}: ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number }) {
+  const [view, setView] = useState<FinanceView>(initialView);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
@@ -35,6 +40,11 @@ export function FinanceScreen(runtime: ClientRuntime) {
     ClientSubscriptionCandidate[]
   >([]);
   const [unusualSpending, setUnusualSpending] = useState<ClientUnusualMerchantSpending[]>([]);
+
+  useEffect(() => {
+    setView(initialView);
+  }, [initialView, viewRequestKey]);
+
   useEffect(() => {
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
@@ -89,6 +99,7 @@ export function FinanceScreen(runtime: ClientRuntime) {
       cancelled = true;
     };
   }, [runtime.connectionState, runtime.session]);
+
   return (
     <View style={styles.container}>
       <ScrollView
@@ -97,7 +108,9 @@ export function FinanceScreen(runtime: ClientRuntime) {
         horizontal
         showsHorizontalScrollIndicator={false}
       >
-        {(["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets", "Analyse"] as const).map((item) => (
+        {(
+          ["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets", "Analyse"] as const
+        ).map((item) => (
           <Pressable
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}
@@ -153,25 +166,105 @@ function FinanceAnalysisScreen({
   unusualSpending: ClientUnusualMerchantSpending[];
 }) {
   if (decision === undefined) {
-    return <View style={styles.analysisState}><Text style={styles.summaryText}>Chargement de l’analyse…</Text></View>;
+    return (
+      <View style={styles.analysisState}>
+        <Text style={styles.summaryText}>Chargement de l’analyse…</Text>
+      </View>
+    );
   }
   if (!decision.visible || !decision.allowed) {
-    return <View style={styles.analysisState}><Text style={styles.summaryText}>{decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte."}</Text></View>;
+    return (
+      <View style={styles.analysisState}>
+        <Text style={styles.summaryText}>
+          {decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte."}
+        </Text>
+      </View>
+    );
   }
   return (
     <ScrollView contentContainerStyle={styles.analysisContent}>
       <View style={styles.summary}>
-        <Text accessibilityRole="header" style={styles.summaryTitle}>Analyse financière</Text>
-        <Text style={styles.summaryText}>Synthèses calculées à partir de vos opérations catégorisées.</Text>
+        <Text accessibilityRole="header" style={styles.summaryTitle}>
+          Analyse financière
+        </Text>
+        <Text style={styles.summaryText}>
+          Synthèses calculées à partir de vos opérations catégorisées.
+        </Text>
       </View>
       <View style={styles.summary}>
         <Text style={styles.summaryTitle}>Dépenses catégorisées</Text>
-        {spendingSummary.length === 0 ? <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text> : spendingSummary.map((item) => <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>{item.category} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}
+        {spendingSummary.length === 0 ? (
+          <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text>
+        ) : (
+          spendingSummary.map((item) => (
+            <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>
+              {item.category} · {formatMinorAmount(item.amount, item.currencyCode)}
+            </Text>
+          ))
+        )}
       </View>
-      {periodComparison.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Évolution des dépenses</Text>{periodComparison.map((item) => <View key={item.currencyCode}><Text style={styles.summaryText}>30 derniers jours : {formatMinorAmount(item.currentAmount, item.currencyCode)} · période précédente : {formatMinorAmount(item.previousAmount, item.currencyCode)} · écart : {item.differenceAmount.startsWith("-") ? "−" : "+"}{formatMinorAmount(item.differenceAmount.startsWith("-") ? item.differenceAmount.slice(1) : item.differenceAmount, item.currencyCode)}</Text><Text style={styles.summaryText}>Moyenne par jour : {formatMinorAmount(item.averageDailyAmount, item.currencyCode)} (arrondie à l’unité mineure)</Text></View>)}</View>}
-      {merchantSummary.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>{merchantSummary.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}</Text>)}</View>}
-      {subscriptionCandidates.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Abonnements détectés</Text><Text style={styles.summaryText}>Estimations basées sur des paiements mensuels répétés.</Text>{subscriptionCandidates.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}</Text>)}</View>}
-      {unusualSpending.length === 0 ? null : <View style={styles.summary}><Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text><Text style={styles.summaryText}>Estimation basée sur vos trois paiements précédents chez le même marchand.</Text>{unusualSpending.map((item) => <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>{item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)}</Text>)}</View>}
+      {periodComparison.length === 0 ? null : (
+        <View style={styles.summary}>
+          <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
+          {periodComparison.map((item) => (
+            <View key={item.currencyCode}>
+              <Text style={styles.summaryText}>
+                30 derniers jours : {formatMinorAmount(item.currentAmount, item.currencyCode)} ·
+                période précédente : {formatMinorAmount(item.previousAmount, item.currencyCode)} ·
+                écart : {item.differenceAmount.startsWith("-") ? "−" : "+"}
+                {formatMinorAmount(
+                  item.differenceAmount.startsWith("-")
+                    ? item.differenceAmount.slice(1)
+                    : item.differenceAmount,
+                  item.currencyCode,
+                )}
+              </Text>
+              <Text style={styles.summaryText}>
+                Moyenne par jour : {formatMinorAmount(item.averageDailyAmount, item.currencyCode)}{" "}
+                (arrondie à l’unité mineure)
+              </Text>
+            </View>
+          ))}
+        </View>
+      )}
+      {merchantSummary.length === 0 ? null : (
+        <View style={styles.summary}>
+          <Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>
+          {merchantSummary.map((item) => (
+            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
+              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}
+            </Text>
+          ))}
+        </View>
+      )}
+      {subscriptionCandidates.length === 0 ? null : (
+        <View style={styles.summary}>
+          <Text style={styles.summaryTitle}>Abonnements détectés</Text>
+          <Text style={styles.summaryText}>
+            Estimations basées sur des paiements mensuels répétés.
+          </Text>
+          {subscriptionCandidates.map((item) => (
+            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
+              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
+              passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
+            </Text>
+          ))}
+        </View>
+      )}
+      {unusualSpending.length === 0 ? null : (
+        <View style={styles.summary}>
+          <Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text>
+          <Text style={styles.summaryText}>
+            Estimation basée sur vos trois paiements précédents chez le même marchand.
+          </Text>
+          {unusualSpending.map((item) => (
+            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
+              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu
+              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)}
+            </Text>
+          ))}
+        </View>
+      )}
     </ScrollView>
   );
 }
