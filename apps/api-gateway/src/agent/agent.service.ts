@@ -29,7 +29,10 @@ import { canTransitionCashAgent } from "./agent-policy.js";
 import { calculateCashFee } from "./cash-fee-policy.js";
 import { consumeCashDailyLimit } from "./cash-limit-counter.js";
 import { isCashAmountWithinLimit } from "./cash-limit-policy.js";
-import { buildCashOperationNotification } from "./cash-notification.js";
+import {
+  buildCashLifecycleNotification,
+  buildCashOperationNotification,
+} from "./cash-notification.js";
 import { isCashReceiptVerificationCode, serializeCashReceipt } from "./cash-receipt.js";
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -1174,6 +1177,21 @@ export class AgentService {
             },
           },
         });
+        await this.notifications.createWithClient(
+          database,
+          buildCashLifecycleNotification({
+            event: "AUTHORIZED",
+            referenceId: authorization.id,
+            businessReference: authorization.id,
+            recipientUserId: userId,
+            amount: authorization.amount,
+            feeAmount: authorization.feeAmount,
+            currencyCode: authorization.currencyCode,
+            countryCode: authorization.countryCode,
+            environment: authorization.environment,
+          }),
+          userId,
+        );
         return {
           authorizationId: authorization.id,
           authorizationToken: token,

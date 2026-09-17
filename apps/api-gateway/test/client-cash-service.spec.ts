@@ -36,7 +36,7 @@ void test("client cash directory exposes only active public agent fields for the
       return Promise.reject(new Error("unused"));
     },
   };
-  const service = new ClientCashService(prisma as never, agents as never, {} as never);
+  const service = new ClientCashService(prisma as never, agents as never, {} as never, {} as never);
 
   const result = await service.listVisibleAgents("user-1", "11111111-1111-4111-8111-111111111111");
   assert.equal(result.agents.length, 1);
@@ -84,7 +84,7 @@ void test("client cash fee quote derives country currency and environment from t
       });
     },
   };
-  const service = new ClientCashService(prisma as never, agents as never, {} as never);
+  const service = new ClientCashService(prisma as never, agents as never, {} as never, {} as never);
 
   const quote = await service.quoteFee("user-1", {
     walletId: "11111111-1111-4111-8111-111111111111",
@@ -137,7 +137,7 @@ void test("client withdrawal authorization derives its financial context from th
       });
     },
   };
-  const service = new ClientCashService(prisma as never, agents as never, {} as never);
+  const service = new ClientCashService(prisma as never, agents as never, {} as never, {} as never);
 
   const result = await service.authorizeWithdrawal("user-1", {
     walletId: "11111111-1111-4111-8111-111111111111",
@@ -173,6 +173,11 @@ void test("client can atomically cancel only its own active withdrawal authoriza
           cashAgentId: "agent-1",
           status: "ACTIVE",
           expiresAt: new Date(Date.now() + 60_000),
+          amount: 10_000n,
+          feeAmount: 100n,
+          currencyCode: "XOF",
+          countryCode: "ML",
+          environment: "test",
         });
       },
       updateMany: (input: { where: unknown }) => {
@@ -188,7 +193,13 @@ void test("client can atomically cancel only its own active withdrawal authoriza
     },
   };
   const prisma = { $transaction: (callback: (database: unknown) => unknown) => callback(database) };
-  const service = new ClientCashService(prisma as never, {} as never, {} as never);
+  const notifications = { createWithClient: () => Promise.resolve({ id: "notification-1" }) };
+  const service = new ClientCashService(
+    prisma as never,
+    {} as never,
+    {} as never,
+    notifications as never,
+  );
 
   const result = await service.cancelWithdrawalAuthorization(
     "user-1",
@@ -259,7 +270,7 @@ void test("client cash history is owner-scoped and merges deposits and withdrawa
       },
     },
   };
-  const service = new ClientCashService(prisma as never, {} as never, {} as never);
+  const service = new ClientCashService(prisma as never, {} as never, {} as never, {} as never);
 
   const result = await service.listTransactions("user-1");
 
@@ -277,6 +288,7 @@ void test("client cash history is owner-scoped and merges deposits and withdrawa
 });
 
 void test("client withdrawal authorization reads persist expiry and never expose token hashes", async () => {
+  let dueWhere: unknown;
   let expiryWhere: unknown;
   let readWhere: unknown;
   let readSelect: unknown;
@@ -287,6 +299,19 @@ void test("client withdrawal authorization reads persist expiry and never expose
         return Promise.resolve({ count: 1 });
       },
       findMany: (input: { where: unknown; select: unknown }) => {
+        if ((input.where as { status?: string }).status === "ACTIVE") {
+          dueWhere = input.where;
+          return Promise.resolve([
+            {
+              id: "authorization-1",
+              amount: 10_000n,
+              feeAmount: 100n,
+              currencyCode: "XOF",
+              countryCode: "ML",
+              environment: "test",
+            },
+          ]);
+        }
         readWhere = input.where;
         readSelect = input.select;
         return Promise.resolve([
@@ -305,8 +330,15 @@ void test("client withdrawal authorization reads persist expiry and never expose
         ]);
       },
     },
+    $transaction: (callback: (database: unknown) => unknown) => callback(prisma),
   };
-  const service = new ClientCashService(prisma as never, {} as never, {} as never);
+  const notifications = { createWithClient: () => Promise.resolve({ id: "notification-1" }) };
+  const service = new ClientCashService(
+    prisma as never,
+    {} as never,
+    {} as never,
+    notifications as never,
+  );
 
   const result = await service.listWithdrawalAuthorizations("user-1");
 
@@ -317,14 +349,19 @@ void test("client withdrawal authorization reads persist expiry and never expose
   assert.equal(authorization.status, "EXPIRED");
   assert.equal(authorization.totalCustomerDebit, "10100");
   assert.equal("authorizationToken" in authorization, false);
-  const expiry = expiryWhere as {
+  const due = dueWhere as {
     customerUserId: string;
     status: string;
     expiresAt: { lte: Date };
   };
-  assert.equal(expiry.customerUserId, "user-1");
-  assert.equal(expiry.status, "ACTIVE");
-  assert.ok(expiry.expiresAt.lte instanceof Date);
+  assert.equal(due.customerUserId, "user-1");
+  assert.equal(due.status, "ACTIVE");
+  assert.ok(due.expiresAt.lte instanceof Date);
+  assert.deepEqual(expiryWhere, {
+    id: "authorization-1",
+    customerUserId: "user-1",
+    status: "ACTIVE",
+  });
 });
 
 void test("cash disputes are owner-scoped and delegated idempotently to Support", async () => {
@@ -333,7 +370,15 @@ void test("cash disputes are owner-scoped and delegated idempotently to Support"
     cashDeposit: {
       findFirst: (input: { where: unknown }) => {
         queries.push(input.where);
-        return Promise.resolve({ id: "deposit-1", publicReference: "DEP-2026-1" });
+        return Promise.resolve({
+          id: "deposit-1",
+          publicReference: "DEP-2026-1",
+          amount: 10_000n,
+          feeAmount: 100n,
+          currencyCode: "XOF",
+          countryCode: "ML",
+          environment: "test",
+        });
       },
     },
     cashWithdrawal: {
@@ -350,7 +395,13 @@ void test("cash disputes are owner-scoped and delegated idempotently to Support"
       return Promise.resolve({ id: "ticket-1", publicReference: "sup_public" });
     },
   };
-  const service = new ClientCashService(prisma as never, {} as never, support as never);
+  const notifications = { create: () => Promise.resolve({ id: "notification-1" }) };
+  const service = new ClientCashService(
+    prisma as never,
+    {} as never,
+    support as never,
+    notifications as never,
+  );
 
   const result = await service.openDispute("user-1", "deposit-1", {
     reason: "Le montant remis ne correspond pas à mon dépôt.",

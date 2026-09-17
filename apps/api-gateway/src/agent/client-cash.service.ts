@@ -1,8 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationService } from "../notification/notification.service.js";
 import { SupportService } from "../support/support.service.js";
 import { AgentService } from "./agent.service.js";
+import { buildCashLifecycleNotification } from "./cash-notification.js";
 import { serializeCashReceipt } from "./cash-receipt.js";
 import type {
   ClientCashFeeQuoteDto,
@@ -16,6 +18,7 @@ export class ClientCashService {
     private readonly prisma: PrismaService,
     private readonly agents: AgentService,
     private readonly support: SupportService,
+    private readonly notifications: NotificationService,
   ) {}
 
   private async resolveOwnedWallet(userId: string, walletId: string) {
@@ -131,6 +134,11 @@ export class ClientCashService {
           cashAgentId: true,
           status: true,
           expiresAt: true,
+          amount: true,
+          feeAmount: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
         },
       });
       if (authorization === null) throw new NotFoundException("Withdrawal authorization not found");
@@ -161,6 +169,21 @@ export class ClientCashService {
           newValue: { status: "CANCELLED" },
         },
       });
+      await this.notifications.createWithClient(
+        database,
+        buildCashLifecycleNotification({
+          event: "CANCELLED",
+          referenceId: authorization.id,
+          businessReference: authorization.id,
+          recipientUserId: userId,
+          amount: authorization.amount,
+          feeAmount: authorization.feeAmount,
+          currencyCode: authorization.currencyCode,
+          countryCode: authorization.countryCode,
+          environment: authorization.environment,
+        }),
+        userId,
+      );
       return {
         authorizationId: authorization.id,
         status: "CANCELLED" as const,
@@ -267,20 +290,36 @@ export class ClientCashService {
           id: transactionId,
           customerWallet: { ownerType: "USER", ownerUserId: userId },
         },
-        select: { id: true, publicReference: true },
+        select: {
+          id: true,
+          publicReference: true,
+          amount: true,
+          feeAmount: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
+        },
       }),
       this.prisma.cashWithdrawal.findFirst({
         where: {
           id: transactionId,
           customerWallet: { ownerType: "USER", ownerUserId: userId },
         },
-        select: { id: true, publicReference: true },
+        select: {
+          id: true,
+          publicReference: true,
+          amount: true,
+          feeAmount: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
+        },
       }),
     ]);
     const operation = deposit ?? withdrawal;
     if (operation === null) throw new NotFoundException("Cash transaction not found");
     const operationType = deposit === null ? "withdrawal" : "deposit";
-    return this.support.createSelfIdempotent(
+    const ticket = await this.support.createSelfIdempotent(
       {
         productCode: "cash_network",
         categoryCode: `cash_${operationType}_dispute`,
@@ -292,6 +331,21 @@ export class ClientCashService {
       userId,
       `${operationType}:${operation.id}`,
     );
+    await this.notifications.create(
+      buildCashLifecycleNotification({
+        event: "DISPUTED",
+        referenceId: ticket.id,
+        businessReference: operation.publicReference,
+        recipientUserId: userId,
+        amount: operation.amount,
+        feeAmount: operation.feeAmount,
+        currencyCode: operation.currencyCode,
+        countryCode: operation.countryCode,
+        environment: operation.environment,
+      }),
+      userId,
+    );
+    return ticket;
   }
 
   private serializeTransaction(
@@ -331,14 +385,46 @@ export class ClientCashService {
   }
 
   private expireWithdrawalAuthorizations(userId: string, now: Date, authorizationId?: string) {
-    return this.prisma.cashWithdrawalAuthorization.updateMany({
-      where: {
-        customerUserId: userId,
-        status: "ACTIVE",
-        expiresAt: { lte: now },
-        ...(authorizationId === undefined ? {} : { id: authorizationId }),
-      },
-      data: { status: "EXPIRED" },
+    return this.prisma.$transaction(async (database) => {
+      const due = await database.cashWithdrawalAuthorization.findMany({
+        where: {
+          customerUserId: userId,
+          status: "ACTIVE",
+          expiresAt: { lte: now },
+          ...(authorizationId === undefined ? {} : { id: authorizationId }),
+        },
+        select: {
+          id: true,
+          amount: true,
+          feeAmount: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
+        },
+        take: 100,
+      });
+      for (const authorization of due) {
+        const expired = await database.cashWithdrawalAuthorization.updateMany({
+          where: { id: authorization.id, customerUserId: userId, status: "ACTIVE" },
+          data: { status: "EXPIRED" },
+        });
+        if (expired.count !== 1) continue;
+        await this.notifications.createWithClient(
+          database,
+          buildCashLifecycleNotification({
+            event: "EXPIRED",
+            referenceId: authorization.id,
+            businessReference: authorization.id,
+            recipientUserId: userId,
+            amount: authorization.amount,
+            feeAmount: authorization.feeAmount,
+            currencyCode: authorization.currencyCode,
+            countryCode: authorization.countryCode,
+            environment: authorization.environment,
+          }),
+          userId,
+        );
+      }
     });
   }
 

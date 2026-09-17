@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { buildCashOperationNotification } from "../src/agent/cash-notification.js";
+import {
+  buildCashLifecycleNotification,
+  buildCashOperationNotification,
+} from "../src/agent/cash-notification.js";
 
 void test("cash deposit notifications are private, deterministic and receipt-linked", () => {
   const notification = buildCashOperationNotification({
@@ -53,4 +56,23 @@ void test("cash withdrawal notifications expose no authorization token", () => {
   assert.equal(notification.type, "cash.withdrawal.completed");
   assert.equal(notification.businessReference, "wdr_123");
   assert.doesNotMatch(JSON.stringify(notification), /authorizationToken|tokenHash|walletId/);
+});
+
+void test("cash lifecycle notifications are private idempotent and contain no reusable secret", () => {
+  for (const event of ["AUTHORIZED", "CANCELLED", "EXPIRED", "DISPUTED"] as const) {
+    const notification = buildCashLifecycleNotification({
+      event,
+      referenceId: "event-id",
+      businessReference: "cash-reference",
+      recipientUserId: "6f2448e2-f45c-4562-b943-d25254871674",
+      amount: 10_000n,
+      feeAmount: 100n,
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "test",
+    });
+    assert.equal(notification.sensitivity, "PRIVATE");
+    assert.equal(notification.idempotencyKey, `cash-lifecycle-${event.toLowerCase()}:event-id`);
+    assert.doesNotMatch(JSON.stringify(notification), /authorizationToken|tokenHash|walletId|PIN/);
+  }
 });

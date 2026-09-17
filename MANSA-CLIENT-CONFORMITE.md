@@ -141,10 +141,11 @@ Complément backend Client réalisé le 17 septembre 2026 :
 - historique dépôt/retrait borné, trié et limité aux wallets appartenant au client ;
 - liste et détail des reçus limités au client destinataire ;
 - contestation d’un dépôt ou retrait appartenant au client via l’unique domaine Support, protégée par MFA, corrélée à la référence Cash et idempotente sur les retries ;
+- notifications privées et dédupliquées pour autorisation, succès, annulation, expiration et contestation ; aucune notification ne contient le token, son hash, le wallet ou un PIN ;
 - aucune écriture Ledger créée par les routes de lecture Client ; l’exécution Agent existante reste l’unique chemin de consommation et de comptabilisation ;
-- validation : 345 tests backend passants, TypeScript et ESLint backend validés, sans migration Prisma ni dépendance supplémentaire.
+- validation : 346 tests backend passants, TypeScript et ESLint backend validés, sans migration Prisma ni dépendance supplémentaire.
 
-Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, raccordement mobile du QR/code de retrait, synchronisation offline et notifications Cash complètes.
+Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, raccordement mobile du QR/code de retrait et synchronisation offline/provider. Les reversals seront notifiés avec leur futur moteur comptable ; aucun faux reversal n’est simulé.
 
 ## Lot Jini contextuel — branche ChatGPT
 
