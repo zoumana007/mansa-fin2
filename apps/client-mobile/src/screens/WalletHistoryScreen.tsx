@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { AnalyticalSplitEditor } from "../components/AnalyticalSplitEditor";
+import { TransactionAnnotationsEditor } from "../components/TransactionAnnotationsEditor";
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientPaymentReceipts } from "../api/payments";
 import { getClientTransferReceipts } from "../api/transfers";
@@ -18,12 +30,15 @@ import { filterWalletHistory } from "../utils/wallet-history";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
 import { buildWalletHistorySupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
-import { listClientTransactionCategories, setClientTransactionCategory, type ClientTransactionCategory } from "../api/transaction-categories";
+import {
+  listClientTransactionCategories,
+  setClientTransactionCategory,
+  type ClientTransactionCategory,
+} from "../api/transaction-categories";
 import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
 import type { ActivityReceipt } from "../utils/activity-receipt";
-import { listClientTransactionNotes, setClientTransactionNote, type ClientTransactionNote } from "../api/transaction-notes";
-import { addClientTransactionTag, listClientTransactionTags, removeClientTransactionTag, type ClientTransactionTag } from "../api/transaction-tags";
-import { getAnalyticalSplit, replaceAnalyticalSplit, type AnalyticalSplitRevision } from "../api/analytical-splits";
+import { listClientTransactionNotes, type ClientTransactionNote } from "../api/transaction-notes";
+import { listClientTransactionTags, type ClientTransactionTag } from "../api/transaction-tags";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -70,16 +85,13 @@ export function WalletHistoryScreen({
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [detailActionsOpen, setDetailActionsOpen] = useState(false);
   const [notes, setNotes] = useState<Record<string, ClientTransactionNote>>({});
-  const [noteDraft, setNoteDraft] = useState("");
-  const [noteSaving, setNoteSaving] = useState(false);
   const [tags, setTags] = useState<Record<string, ClientTransactionTag[]>>({});
-  const [tagDraft, setTagDraft] = useState("");
-  const [analyticalSplit, setAnalyticalSplit] = useState<AnalyticalSplitRevision | null>(null);
-  const [splitDraft, setSplitDraft] = useState("");
-  const [splitSaving, setSplitSaving] = useState(false);
+  const [annotationMode, setAnnotationMode] = useState<"note" | "tags" | null>(null);
+  const [splitOpen, setSplitOpen] = useState(false);
+  const splitBackAction = useRef<(() => void) | null>(null);
   useEffect(() => {
-    setAnalyticalSplit(null);
-    setSplitDraft("");
+    setSplitOpen(false);
+    setAnnotationMode(null);
   }, [selectedEntry?.transaction.id]);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
@@ -92,47 +104,60 @@ export function WalletHistoryScreen({
       : selectedSupportDraft !== null;
   const canSplitExpense =
     selectedEntry?.direction === "DEBIT" && selectedEntry.transaction.postedAt !== null;
-  const loadAnalyticalSplit = async () => {
-    if (session === null || selectedEntry === null) return;
-    try { const revision = await getAnalyticalSplit(session, selectedEntry.transaction.id); setAnalyticalSplit(revision); setSplitDraft(revision?.allocations.map((line) => `${line.category}:${line.amount}`).join(", ") ?? ""); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : "Répartition indisponible."); }
-  };
-  const saveAnalyticalSplit = async () => {
-    if (session === null || selectedEntry === null) return;
-    const allocations = splitDraft.split(",").map((part) => { const [category, amount] = part.split(":"); return { category: category?.trim() ?? "", amount: amount?.trim() ?? "" }; }).filter((line) => line.category.length > 0 || line.amount.length > 0);
-    if (allocations.length === 0 || allocations.some((line) => line.category.length === 0 || !/^[1-9]\d{0,18}$/.test(line.amount))) {
-      setError("Saisissez chaque ligne au format catégorie:montant, avec un montant entier positif.");
-      return;
-    }
-    setSplitSaving(true);
-    try { await replaceAnalyticalSplit(session, selectedEntry.transaction.id, selectedEntry.currencyCode, allocations, analyticalSplit?.version ?? 0); await loadAnalyticalSplit(); }
-    catch (caught) { setError(caught instanceof Error ? caught.message : "Répartition impossible à enregistrer."); }
-    finally { setSplitSaving(false); }
-  };
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
-      const [snapshot, categoryList, noteList, tagList] = await Promise.all([getWalletSnapshot(session), listClientTransactionCategories(session), listClientTransactionNotes(session), listClientTransactionTags(session)]);
+      const [snapshot, categoryList, noteList, tagList] = await Promise.all([
+        getWalletSnapshot(session),
+        listClientTransactionCategories(session),
+        listClientTransactionNotes(session),
+        listClientTransactionTags(session),
+      ]);
       entryOffsets.current = {};
       visibleEntryId.current = null;
       setHistoricalEntryId(null);
       setBalance(snapshot.balance);
       setEntries(snapshot.history);
-      setCategories(Object.fromEntries(categoryList.map((category) => [category.transactionId, category])));
+      setCategories(
+        Object.fromEntries(categoryList.map((category) => [category.transactionId, category])),
+      );
       setNotes(Object.fromEntries(noteList.map((note) => [note.transactionId, note])));
-      setTags(tagList.reduce<Record<string, ClientTransactionTag[]>>((groups, tag) => ({ ...groups, [tag.transactionId]: [...(groups[tag.transactionId] ?? []), tag] }), {}));
+      setTags(
+        tagList.reduce<Record<string, ClientTransactionTag[]>>(
+          (groups, tag) => ({
+            ...groups,
+            [tag.transactionId]: [...(groups[tag.transactionId] ?? []), tag],
+          }),
+          {},
+        ),
+      );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
     } finally {
       setLoading(false);
     }
   }, [connectionState, session]);
-  const setCategory = async (transactionId: string, category: string) => { if (session === null) return; setUpdatingCategoryId(transactionId); try { const updated = await setClientTransactionCategory(session, transactionId, category); setCategories((current) => ({ ...current, [transactionId]: updated })); } catch (caught) { setError(caught instanceof Error ? caught.message : "Catégorie impossible à enregistrer."); } finally { setUpdatingCategoryId(null); } };
+  const setCategory = async (transactionId: string, category: string) => {
+    if (session === null) return;
+    setUpdatingCategoryId(transactionId);
+    try {
+      const updated = await setClientTransactionCategory(session, transactionId, category);
+      setCategories((current) => ({ ...current, [transactionId]: updated }));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Catégorie impossible à enregistrer.");
+    } finally {
+      setUpdatingCategoryId(null);
+    }
+  };
   const openReceipt = async () => {
     const operation = selectedEntry?.operation;
-    if (session === null || operation?.receiptReference === null || operation?.receiptReference === undefined)
+    if (
+      session === null ||
+      operation?.receiptReference === null ||
+      operation?.receiptReference === undefined
+    )
       return;
     setReceiptLoading(true);
     setError(null);
@@ -182,7 +207,11 @@ export function WalletHistoryScreen({
       const key = `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}`;
       const existing = months.get(key);
       if (existing !== undefined) existing.entries.push(entry);
-      else months.set(key, { label: date.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }), entries: [entry] });
+      else
+        months.set(key, {
+          label: date.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }),
+          entries: [entry],
+        });
     }
     return [...months.values()];
   }, [filtered]);
@@ -212,7 +241,10 @@ export function WalletHistoryScreen({
     <>
       <Text style={styles.filterLabel}>Période</Text>
       <FilterRow
-        options={periodOptions.map((option) => ({ label: option.label, value: String(option.value) }))}
+        options={periodOptions.map((option) => ({
+          label: option.label,
+          value: String(option.value),
+        }))}
         selected={String(periodDays)}
         onSelect={(value) => {
           setPeriodDays(value === "null" ? null : Number(value));
@@ -220,22 +252,47 @@ export function WalletHistoryScreen({
       />
       <Text style={styles.filterLabel}>Mouvement</Text>
       <FilterRow
-        options={[{ label: "Tous", value: "ALL" }, { label: "Entrées", value: "CREDIT" }, { label: "Sorties", value: "DEBIT" }]}
+        options={[
+          { label: "Tous", value: "ALL" },
+          { label: "Entrées", value: "CREDIT" },
+          { label: "Sorties", value: "DEBIT" },
+        ]}
         selected={direction}
         onSelect={(value) => {
           setDirection(value as WalletHistoryDirectionFilter);
         }}
       />
-      {operationTypes.length === 0 ? null : <><Text style={styles.filterLabel}>Type</Text><FilterRow options={[{ label: "Tous", value: "ALL" }, ...operationTypes.map((type) => ({ label: type, value: type }))]} selected={operationType} onSelect={setOperationType} /></>}
+      {operationTypes.length === 0 ? null : (
+        <>
+          <Text style={styles.filterLabel}>Type</Text>
+          <FilterRow
+            options={[
+              { label: "Tous", value: "ALL" },
+              ...operationTypes.map((type) => ({ label: type, value: type })),
+            ]}
+            selected={operationType}
+            onSelect={setOperationType}
+          />
+        </>
+      )}
       <Text style={styles.filterLabel}>Tri</Text>
       <FilterRow
-        options={[{ label: "Récentes", value: "NEWEST" }, { label: "Anciennes", value: "OLDEST" }, { label: "Montant ↓", value: "AMOUNT_DESC" }, { label: "Montant ↑", value: "AMOUNT_ASC" }]}
+        options={[
+          { label: "Récentes", value: "NEWEST" },
+          { label: "Anciennes", value: "OLDEST" },
+          { label: "Montant ↓", value: "AMOUNT_DESC" },
+          { label: "Montant ↑", value: "AMOUNT_ASC" },
+        ]}
         selected={sort}
         onSelect={(value) => {
           setSort(value as WalletHistorySort);
         }}
       />
-      <ActionButton accessibilityHint="Recharge l’historique depuis Mansa" disabled={loading} onPress={() => void load()}>
+      <ActionButton
+        accessibilityHint="Recharge l’historique depuis Mansa"
+        disabled={loading}
+        onPress={() => void load()}
+      >
         {loading ? "Actualisation…" : "Actualiser"}
       </ActionButton>
     </>
@@ -272,14 +329,45 @@ export function WalletHistoryScreen({
           Retour
         </ActionButton>
       )}
-      <View style={styles.titleRow}><Text accessibilityRole="header" style={styles.title}>{activityMode ? "Activité" : "Historique du wallet"}</Text>{!activityMode ? null : <View style={styles.headerActions}><GlassActionButton accessibilityLabel="Rechercher dans l’activité" onPress={() => { setSearchOpen((current) => !current); }} shape="circle">⌕</GlassActionButton><GlassActionButton accessibilityLabel="Afficher les filtres d’activité" onPress={() => { setFiltersOpen((current) => !current); }} shape="circle">≡</GlassActionButton></View>}</View>
+      <View style={styles.titleRow}>
+        <Text accessibilityRole="header" style={styles.title}>
+          {activityMode ? "Activité" : "Historique du wallet"}
+        </Text>
+        {!activityMode ? null : (
+          <View style={styles.headerActions}>
+            <GlassActionButton
+              accessibilityLabel="Rechercher dans l’activité"
+              onPress={() => {
+                setSearchOpen((current) => !current);
+              }}
+              shape="circle"
+            >
+              ⌕
+            </GlassActionButton>
+            <GlassActionButton
+              accessibilityLabel="Afficher les filtres d’activité"
+              onPress={() => {
+                setFiltersOpen((current) => !current);
+              }}
+              shape="circle"
+            >
+              ≡
+            </GlassActionButton>
+          </View>
+        )}
+      </View>
       {!activityMode || balance === null ? null : (
         <View accessibilityLabel="Solde comptable historique" style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>
-            {historicalBalance === null ? "Solde comptable actuel" : "Solde après l’opération visible"}
+            {historicalBalance === null
+              ? "Solde comptable actuel"
+              : "Solde après l’opération visible"}
           </Text>
           <Text style={styles.balanceValue}>
-            {formatMinorAmount(historicalBalance ?? balance.accountingBalance, historicalCurrency ?? balance.currencyCode)}
+            {formatMinorAmount(
+              historicalBalance ?? balance.accountingBalance,
+              historicalCurrency ?? balance.currencyCode,
+            )}
           </Text>
           <Text style={styles.balanceHint}>
             {historicalBalance === null
@@ -288,14 +376,16 @@ export function WalletHistoryScreen({
           </Text>
         </View>
       )}
-      {!searchOpen ? null : <TextInput
-        accessibilityLabel="Rechercher une transaction"
-        onChangeText={setQuery}
-        placeholder="Référence, libellé ou montant"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={query}
-      />}
+      {!searchOpen ? null : (
+        <TextInput
+          accessibilityLabel="Rechercher une transaction"
+          onChangeText={setQuery}
+          placeholder="Référence, libellé ou montant"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={query}
+        />
+      )}
       {!filtersOpen ? null : activityMode ? (
         <Modal
           animationType="slide"
@@ -308,14 +398,26 @@ export function WalletHistoryScreen({
           <View style={styles.modalBackdrop}>
             <View accessibilityViewIsModal style={styles.filtersSheet}>
               <View style={styles.sheetHeader}>
-                <Text accessibilityRole="header" style={styles.heading}>Filtrer l’activité</Text>
-                <GlassActionButton accessibilityLabel="Fermer les filtres" onPress={() => { setFiltersOpen(false); }} shape="circle">×</GlassActionButton>
+                <Text accessibilityRole="header" style={styles.heading}>
+                  Filtrer l’activité
+                </Text>
+                <GlassActionButton
+                  accessibilityLabel="Fermer les filtres"
+                  onPress={() => {
+                    setFiltersOpen(false);
+                  }}
+                  shape="circle"
+                >
+                  ×
+                </GlassActionButton>
               </View>
               {filterControls}
             </View>
           </View>
         </Modal>
-      ) : filterControls}
+      ) : (
+        filterControls
+      )}
       {error === null ? null : <ContentState message={error} state="error" />}
       {entries === null && loading ? (
         <ContentState message="Chargement de l’historique…" state="loading" />
@@ -337,44 +439,42 @@ export function WalletHistoryScreen({
                     setDetailActionsOpen(false);
                     setSelectedReceipt(null);
                     setSelectedEntry(entry);
-                    setNoteDraft(notes[entry.transaction.id]?.body ?? "");
-                    setTagDraft("");
                   }}
                   style={styles.activityCard}
                 >
-                <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
-                <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                  {entry.direction === "CREDIT" ? "+" : "−"}
-                  {formatMinorAmount(entry.amount, entry.currencyCode)}
-                </Text>
-                <Text style={styles.body}>
-                  {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
-                  {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}
-                </Text>
-                <Text selectable style={styles.body}>
-                  Référence :{" "}
-                  {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
-                </Text>
-                {entry.direction !== "DEBIT" ? null : (
-                  <>
-                    <Text style={styles.body}>
-                      Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
-                    </Text>
-                    <FilterRow
-                      onSelect={(category) => {
-                        void setCategory(entry.transaction.id, category);
-                      }}
-                      options={expenseCategoryOptions}
-                      selected={categories[entry.transaction.id]?.category ?? ""}
-                    />
-                    {updatingCategoryId === entry.transaction.id ? (
-                      <Text style={styles.body}>Enregistrement…</Text>
-                    ) : null}
-                  </>
-                )}
+                  <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
+                  <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                    {entry.direction === "CREDIT" ? "+" : "−"}
+                    {formatMinorAmount(entry.amount, entry.currencyCode)}
+                  </Text>
+                  <Text style={styles.body}>
+                    {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
+                    {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </Text>
+                  <Text selectable style={styles.body}>
+                    Référence :{" "}
+                    {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
+                  </Text>
+                  {entry.direction !== "DEBIT" ? null : (
+                    <>
+                      <Text style={styles.body}>
+                        Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
+                      </Text>
+                      <FilterRow
+                        onSelect={(category) => {
+                          void setCategory(entry.transaction.id, category);
+                        }}
+                        options={expenseCategoryOptions}
+                        selected={categories[entry.transaction.id]?.category ?? ""}
+                      />
+                      {updatingCategoryId === entry.transaction.id ? (
+                        <Text style={styles.body}>Enregistrement…</Text>
+                      ) : null}
+                    </>
+                  )}
                 </Pressable>
               </GlassPanel>
             ))}
@@ -384,8 +484,13 @@ export function WalletHistoryScreen({
         filtered.map((entry) => (
           <View key={entry.id} style={styles.card}>
             <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
-            <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>{entry.direction === "CREDIT" ? "+" : "−"}{formatMinorAmount(entry.amount, entry.currencyCode)}</Text>
-            <Text style={styles.body}>{new Date(entry.transaction.effectiveAt).toLocaleString()}</Text>
+            <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+              {entry.direction === "CREDIT" ? "+" : "−"}
+              {formatMinorAmount(entry.amount, entry.currencyCode)}
+            </Text>
+            <Text style={styles.body}>
+              {new Date(entry.transaction.effectiveAt).toLocaleString()}
+            </Text>
           </View>
         ))
       )}
@@ -401,6 +506,10 @@ export function WalletHistoryScreen({
       <Modal
         animationType="slide"
         onRequestClose={() => {
+          if (splitOpen || annotationMode !== null) {
+            splitBackAction.current?.();
+            return;
+          }
           setDetailActionsOpen(false);
           setSelectedReceipt(null);
           setSelectedEntry(null);
@@ -408,22 +517,35 @@ export function WalletHistoryScreen({
         transparent
         visible={selectedEntry !== null}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+        >
           <View accessibilityViewIsModal style={styles.detailSheet}>
             <View style={styles.detailHeader}>
               <GlassActionButton
-                accessibilityLabel="Fermer le détail de l’activité"
+                accessibilityLabel={
+                  splitOpen || annotationMode !== null
+                    ? "Revenir au détail de l’activité"
+                    : "Fermer le détail de l’activité"
+                }
                 onPress={() => {
+                  if (splitOpen || annotationMode !== null) {
+                    splitBackAction.current?.();
+                    return;
+                  }
                   setDetailActionsOpen(false);
                   setSelectedReceipt(null);
                   setSelectedEntry(null);
                 }}
                 shape="circle"
               >
-                ×
+                {splitOpen || annotationMode !== null ? "‹" : "×"}
               </GlassActionButton>
-              <Text accessibilityRole="header" style={styles.heading}>Détail</Text>
-              {hasDetailActions ? (
+              <Text accessibilityRole="header" style={styles.heading}>
+                Détail
+              </Text>
+              {hasDetailActions && !splitOpen && annotationMode === null ? (
                 <GlassActionButton
                   accessibilityLabel="Afficher les actions de l’opération"
                   onPress={() => {
@@ -437,109 +559,179 @@ export function WalletHistoryScreen({
                 <View style={styles.actionPlaceholder} />
               )}
             </View>
-            {selectedEntry === null ? null : (
-              <>
-                {!detailActionsOpen ? null : (
-                  <View style={styles.actionPopover}>
-                    {selectedEntry.operation?.receiptReference === null ||
-                    selectedEntry.operation?.receiptReference === undefined ? null : (
-                      <ActionButton
-                        accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
-                        disabled={receiptLoading}
-                        onPress={() => {
-                          void openReceipt();
-                        }}
-                        variant="secondary"
-                      >
-                        {receiptLoading ? "Chargement du reçu…" : "Ouvrir le reçu"}
-                      </ActionButton>
-                    )}
-                    {onOpenSupport === undefined || selectedSupportDraft === null ? null : (
-                      <ActionButton
-                        accessibilityHint="Préremplit une demande de support sans l’envoyer"
-                        onPress={() => {
-                          onOpenSupport(selectedSupportDraft);
-                        }}
-                        variant="secondary"
-                      >
-                        Obtenir de l’aide
-                      </ActionButton>
-                    )}
-                    {canSplitExpense ? <ActionButton accessibilityHint="Ouvre la répartition analytique" onPress={() => { setDetailActionsOpen(false); void loadAnalyticalSplit(); }}>Répartition analytique</ActionButton> : null}
-                    <TextInput accessibilityLabel="Note personnelle" onChangeText={setNoteDraft} placeholder="Ajouter une note" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={noteDraft} maxLength={1000} />
-                    <ActionButton accessibilityHint="Enregistre la note sur cette transaction" disabled={noteSaving} onPress={() => { setNoteSaving(true); void setClientTransactionNote(session, selectedEntry.transaction.id, noteDraft).then((note) => { setNotes((current) => ({ ...current, [note.transactionId]: note })); setDetailActionsOpen(false); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Note impossible à enregistrer."); }).finally(() => { setNoteSaving(false); }); }} variant="secondary">{noteSaving ? "Enregistrement…" : "Enregistrer la note"}</ActionButton>
-                    <Text style={styles.detailLabel}>Mes tags</Text>
-                    <TextInput accessibilityLabel="Nouveau tag" maxLength={80} onChangeText={setTagDraft} placeholder="Ajouter un tag" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={tagDraft} />
-                    <ActionButton accessibilityHint="Ajoute un tag personnel" onPress={() => { const tag = tagDraft.trim(); if (tag.length === 0) return; void addClientTransactionTag(session, selectedEntry.transaction.id, tag).then((created) => { setTags((current) => ({ ...current, [created.transactionId]: [...(current[created.transactionId] ?? []), created] })); setTagDraft(""); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Tag impossible à enregistrer."); }); }} variant="secondary">Ajouter un tag</ActionButton>
-                    {(tags[selectedEntry.transaction.id] ?? []).map((tag) => <GlassActionButton key={tag.id} accessibilityLabel={`Supprimer le tag ${tag.tag}`} onPress={() => { void removeClientTransactionTag(session, selectedEntry.transaction.id, tag.tag).then(() => { setTags((current) => ({ ...current, [tag.transactionId]: (current[tag.transactionId] ?? []).filter((item) => item.id !== tag.id) })); }).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : "Tag impossible à supprimer."); }); }} shape="pill">{tag.tag} ×</GlassActionButton>)}
-                  </View>
-                )}
-                <Text accessibilityRole="header" style={styles.heading}>
-                  {selectedEntry.transaction.description || selectedEntry.label}
-                </Text>
-                <Text style={selectedEntry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                  {selectedEntry.direction === "CREDIT" ? "+" : "−"}
-                  {formatMinorAmount(selectedEntry.amount, selectedEntry.currencyCode)}
-                </Text>
-                <Text style={styles.body}>
-                  Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
-                </Text>
-                {analyticalSplit !== null ? <GlassPanel><Text style={styles.detailLabel}>Répartition analytique · v{analyticalSplit.version}</Text><TextInput accessibilityLabel="Répartition par catégorie" onChangeText={setSplitDraft} placeholder="Maison:6000, Loisirs:4000" placeholderTextColor={colors.textMuted} style={styles.noteInput} value={splitDraft} /><ActionButton accessibilityHint="Enregistre la répartition analytique" disabled={splitSaving} onPress={() => { void saveAnalyticalSplit(); }}>{splitSaving ? "Enregistrement…" : "Enregistrer la répartition"}</ActionButton></GlassPanel> : null}
-                {!canSplitExpense || onSplitExpense === undefined ? null : (
-                  <GlassPanel>
-                    <ActionButton
-                      accessibilityHint="Crée un partage relié à cette dépense débitée"
-                      onPress={() => {
-                        onSplitExpense(selectedEntry);
-                      }}
-                    >
-                      Diviser la dépense
-                    </ActionButton>
-                  </GlassPanel>
-                )}
-                <GlassPanel>
-                  <Text style={styles.detailLabel}>Référence</Text>
-                  <Text selectable style={styles.body}>
-                    {selectedEntry.reference ?? selectedEntry.transaction.businessReference ?? "Non disponible"}
-                  </Text>
-                </GlassPanel>
-                {selectedEntry.operation === null || selectedEntry.operation === undefined ? null : (
-                  <GlassPanel>
-                    <Text style={styles.detailLabel}>Opération</Text>
-                    <Text style={styles.body}>
-                      Opération :{" "}
-                      {selectedEntry.operation.kind === "TRANSFER" ? "Virement Mansa" : "Paiement"}
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ gap: spacing.md }}
+            >
+              {selectedEntry === null ? null : splitOpen ? (
+                <AnalyticalSplitEditor
+                  key={`${selectedEntry.transaction.id}:${session.payerWalletId}`}
+                  session={session}
+                  transactionId={selectedEntry.transaction.id}
+                  backAction={splitBackAction}
+                  onBack={() => {
+                    setSplitOpen(false);
+                  }}
+                />
+              ) : annotationMode !== null ? (
+                <TransactionAnnotationsEditor
+                  key={`${selectedEntry.transaction.id}:${session.payerWalletId}:${annotationMode}`}
+                  session={session}
+                  transactionId={selectedEntry.transaction.id}
+                  mode={annotationMode}
+                  initialNote={notes[selectedEntry.transaction.id]?.body ?? ""}
+                  tags={tags[selectedEntry.transaction.id] ?? []}
+                  onNote={(note) => {
+                    setNotes((current) => ({ ...current, [note.transactionId]: note }));
+                  }}
+                  onTags={(updated) => {
+                    setTags((current) => ({ ...current, [selectedEntry.transaction.id]: updated }));
+                  }}
+                  backAction={splitBackAction}
+                  onBack={() => {
+                    setAnnotationMode(null);
+                  }}
+                />
+              ) : (
+                <>
+                  {error === null ? null : (
+                    <Text accessibilityRole="alert" style={styles.body}>
+                      {error}
                     </Text>
-                    <Text style={styles.body}>Statut : {selectedEntry.operation.status}</Text>
-                    <Text style={styles.body}>
-                      Frais :{" "}
-                      {formatMinorAmount(
-                        selectedEntry.operation.feeAmount,
-                        selectedEntry.currencyCode,
+                  )}
+                  {!detailActionsOpen ? null : (
+                    <View style={styles.actionPopover}>
+                      {selectedEntry.operation?.receiptReference === null ||
+                      selectedEntry.operation?.receiptReference === undefined ? null : (
+                        <ActionButton
+                          accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
+                          disabled={receiptLoading}
+                          onPress={() => {
+                            void openReceipt();
+                          }}
+                          variant="secondary"
+                        >
+                          {receiptLoading ? "Chargement du reçu…" : "Ouvrir le reçu"}
+                        </ActionButton>
                       )}
-                    </Text>
-                    <Text selectable style={styles.body}>
-                      Référence de l’opération : {selectedEntry.operation.reference}
-                    </Text>
-                    {selectedEntry.operation.receiptReference === null ? null : (
-                      <Text selectable style={styles.body}>
-                        Reçu : {selectedEntry.operation.receiptReference}
-                      </Text>
-                    )}
-                  </GlassPanel>
-                )}
-                <GlassPanel>
-                  <Text style={styles.detailLabel}>Solde après opération</Text>
-                  <Text style={styles.heading}>
-                    {selectedEntry.accountingBalanceAfter === undefined
-                      ? "Non disponible"
-                      : formatMinorAmount(selectedEntry.accountingBalanceAfter, selectedEntry.currencyCode)}
+                      {onOpenSupport === undefined || selectedSupportDraft === null ? null : (
+                        <ActionButton
+                          accessibilityHint="Préremplit une demande de support sans l’envoyer"
+                          onPress={() => {
+                            onOpenSupport(selectedSupportDraft);
+                          }}
+                          variant="secondary"
+                        >
+                          Obtenir de l’aide
+                        </ActionButton>
+                      )}
+                      {canSplitExpense ? (
+                        <ActionButton
+                          accessibilityHint="Ouvre la répartition analytique"
+                          onPress={() => {
+                            setDetailActionsOpen(false);
+                            setSplitOpen(true);
+                          }}
+                        >
+                          Répartition analytique
+                        </ActionButton>
+                      ) : null}
+                      <ActionButton
+                        accessibilityHint="Ouvre votre note personnelle"
+                        variant="secondary"
+                        onPress={() => {
+                          setDetailActionsOpen(false);
+                          setAnnotationMode("note");
+                        }}
+                      >
+                        Ajouter une note
+                      </ActionButton>
+                      <ActionButton
+                        accessibilityHint="Ouvre vos tags personnels"
+                        variant="secondary"
+                        onPress={() => {
+                          setDetailActionsOpen(false);
+                          setAnnotationMode("tags");
+                        }}
+                      >
+                        Mes tags
+                      </ActionButton>
+                    </View>
+                  )}
+                  <Text accessibilityRole="header" style={styles.heading}>
+                    {selectedEntry.transaction.description || selectedEntry.label}
                   </Text>
-                </GlassPanel>
-              </>
-            )}
+                  <Text style={selectedEntry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                    {selectedEntry.direction === "CREDIT" ? "+" : "−"}
+                    {formatMinorAmount(selectedEntry.amount, selectedEntry.currencyCode)}
+                  </Text>
+                  <Text style={styles.body}>
+                    Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
+                  </Text>
+                  {!canSplitExpense || onSplitExpense === undefined ? null : (
+                    <GlassPanel>
+                      <ActionButton
+                        accessibilityHint="Crée un partage relié à cette dépense débitée"
+                        onPress={() => {
+                          onSplitExpense(selectedEntry);
+                        }}
+                      >
+                        Diviser la dépense
+                      </ActionButton>
+                    </GlassPanel>
+                  )}
+                  <GlassPanel>
+                    <Text style={styles.detailLabel}>Référence</Text>
+                    <Text selectable style={styles.body}>
+                      {selectedEntry.reference ??
+                        selectedEntry.transaction.businessReference ??
+                        "Non disponible"}
+                    </Text>
+                  </GlassPanel>
+                  {selectedEntry.operation === null ||
+                  selectedEntry.operation === undefined ? null : (
+                    <GlassPanel>
+                      <Text style={styles.detailLabel}>Opération</Text>
+                      <Text style={styles.body}>
+                        Opération :{" "}
+                        {selectedEntry.operation.kind === "TRANSFER"
+                          ? "Virement Mansa"
+                          : "Paiement"}
+                      </Text>
+                      <Text style={styles.body}>Statut : {selectedEntry.operation.status}</Text>
+                      <Text style={styles.body}>
+                        Frais :{" "}
+                        {formatMinorAmount(
+                          selectedEntry.operation.feeAmount,
+                          selectedEntry.currencyCode,
+                        )}
+                      </Text>
+                      <Text selectable style={styles.body}>
+                        Référence de l’opération : {selectedEntry.operation.reference}
+                      </Text>
+                      {selectedEntry.operation.receiptReference === null ? null : (
+                        <Text selectable style={styles.body}>
+                          Reçu : {selectedEntry.operation.receiptReference}
+                        </Text>
+                      )}
+                    </GlassPanel>
+                  )}
+                  <GlassPanel>
+                    <Text style={styles.detailLabel}>Solde après opération</Text>
+                    <Text style={styles.heading}>
+                      {selectedEntry.accountingBalanceAfter === undefined
+                        ? "Non disponible"
+                        : formatMinorAmount(
+                            selectedEntry.accountingBalanceAfter,
+                            selectedEntry.currencyCode,
+                          )}
+                    </Text>
+                  </GlassPanel>
+                </>
+              )}
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScrollView>
   );
@@ -550,7 +742,10 @@ function activityDayLabel(value: string): string {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  const sameDay = (other: Date) => date.getFullYear() === other.getFullYear() && date.getMonth() === other.getMonth() && date.getDate() === other.getDate();
+  const sameDay = (other: Date) =>
+    date.getFullYear() === other.getFullYear() &&
+    date.getMonth() === other.getMonth() &&
+    date.getDate() === other.getDate();
   if (sameDay(today)) return "Aujourd’hui";
   if (sameDay(yesterday)) return "Hier";
   return date.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
@@ -626,7 +821,15 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   detailLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
-  noteInput: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, color: colors.text, minHeight: 72, padding: spacing.sm },
+  noteInput: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    minHeight: 72,
+    padding: spacing.sm,
+  },
   credit: { color: colors.focus, fontSize: typography.heading, fontWeight: "800" },
   debit: { color: colors.danger, fontSize: typography.heading, fontWeight: "800" },
   balanceCard: {
@@ -641,7 +844,12 @@ const styles = StyleSheet.create({
   balanceValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   balanceHint: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   monthSection: { gap: spacing.sm },
-  monthTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800", textTransform: "capitalize" },
+  monthTitle: {
+    color: colors.text,
+    fontSize: typography.body,
+    fontWeight: "800",
+    textTransform: "capitalize",
+  },
   modalBackdrop: { backgroundColor: "rgba(3, 8, 20, 0.62)", flex: 1, justifyContent: "flex-end" },
   filtersSheet: {
     backgroundColor: colors.surfaceRaised,
@@ -655,6 +863,7 @@ const styles = StyleSheet.create({
   },
   sheetHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   detailSheet: {
+    maxHeight: "95%",
     backgroundColor: colors.surfaceRaised,
     borderColor: colors.border,
     borderTopLeftRadius: radius.lg,

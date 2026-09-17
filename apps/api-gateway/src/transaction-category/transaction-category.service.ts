@@ -3,59 +3,304 @@ import { CapabilityDecisionService } from "../capability/capability-decision.ser
 import { BudgetService } from "../budget/budget.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 
-function median(values: bigint[]) { const sorted = [...values].toSorted((left, right) => left < right ? -1 : left > right ? 1 : 0); return sorted[Math.floor(sorted.length / 2)]!; }
+function median(values: bigint[]) {
+  const sorted = [...values].toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
+  const value = sorted[Math.floor(sorted.length / 2)];
+  if (value === undefined) throw new Error("Cannot calculate a median without observations");
+  return value;
+}
 @Injectable()
 export class TransactionCategoryService {
-  constructor(private readonly prisma: PrismaService, private readonly capabilities: CapabilityDecisionService, private readonly budgets?: BudgetService) {}
-  async list(userId: string) { await this.guard(userId); return this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, orderBy: { updatedAt: "desc" } }); }
-  async set(userId: string, transactionId: string, category: string) { await this.guard(userId); const normalized = category.normalize("NFC").trim(); if (normalized.length === 0 || normalized.length > 80) throw new ConflictException("Transaction category is invalid"); const entry = await this.prisma.ledgerEntry.findFirst({ where: { transactionId, direction: "DEBIT", status: "POSTED", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED" } }, select: { transactionId: true } }); if (entry === null) throw new ConflictException("Transaction category cannot be changed"); const updated = await this.prisma.clientTransactionCategory.upsert({ where: { ownerUserId_transactionId: { ownerUserId: userId, transactionId } }, create: { ownerUserId: userId, transactionId, category: normalized, source: "USER" }, update: { category: normalized, source: "USER" } }); await this.budgets?.notifyCategoryUsage(userId, updated.category); return updated; }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly capabilities: CapabilityDecisionService,
+    private readonly budgets?: BudgetService,
+  ) {}
+  async list(userId: string) {
+    await this.guard(userId);
+    return this.prisma.clientTransactionCategory.findMany({
+      where: { ownerUserId: userId },
+      orderBy: { updatedAt: "desc" },
+    });
+  }
+  async set(userId: string, transactionId: string, category: string) {
+    await this.guard(userId);
+    const normalized = category.normalize("NFC").trim();
+    if (normalized.length === 0 || normalized.length > 80)
+      throw new ConflictException("Transaction category is invalid");
+    const entry = await this.prisma.ledgerEntry.findFirst({
+      where: {
+        transactionId,
+        direction: "DEBIT",
+        status: "POSTED",
+        account: { wallet: { ownerUserId: userId } },
+        transaction: { status: "POSTED" },
+      },
+      select: { transactionId: true },
+    });
+    if (entry === null) throw new ConflictException("Transaction category cannot be changed");
+    const updated = await this.prisma.clientTransactionCategory.upsert({
+      where: { ownerUserId_transactionId: { ownerUserId: userId, transactionId } },
+      create: { ownerUserId: userId, transactionId, category: normalized, source: "USER" },
+      update: { category: normalized, source: "USER" },
+    });
+    await this.budgets?.notifyCategoryUsage(userId, updated.category);
+    return updated;
+  }
   async summary(userId: string) {
     await this.guard(userId);
     const [categories, entries, splits] = await Promise.all([
-      this.prisma.clientTransactionCategory.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true } }),
-      this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED" } }, select: { transactionId: true, amount: true, currencyCode: true } }),
-      this.prisma.clientTransactionCategorySplit.findMany({ where: { ownerUserId: userId }, select: { transactionId: true, category: true, amount: true, currencyCode: true } }),
+      this.prisma.clientTransactionCategory.findMany({
+        where: { ownerUserId: userId },
+        select: { transactionId: true, category: true },
+      }),
+      this.prisma.ledgerEntry.findMany({
+        where: {
+          status: "POSTED",
+          direction: "DEBIT",
+          account: { wallet: { ownerUserId: userId } },
+          transaction: { status: "POSTED" },
+        },
+        select: { transactionId: true, amount: true, currencyCode: true },
+      }),
+      this.prisma.clientTransactionCategorySplit.findMany({
+        where: { ownerUserId: userId },
+        select: { transactionId: true, category: true, amount: true, currencyCode: true },
+      }),
     ]);
-    const categoryByTransaction = new Map(categories.map((item) => [item.transactionId, item.category]));
+    const categoryByTransaction = new Map(
+      categories.map((item) => [item.transactionId, item.category]),
+    );
     const splitsByTransaction = new Map<string, typeof splits>();
-    for (const split of splits) splitsByTransaction.set(split.transactionId, [...(splitsByTransaction.get(split.transactionId) ?? []), split]);
+    for (const split of splits)
+      splitsByTransaction.set(split.transactionId, [
+        ...(splitsByTransaction.get(split.transactionId) ?? []),
+        split,
+      ]);
     const totals = new Map<string, { category: string; currencyCode: string; amount: bigint }>();
-    for (const entry of entries) { const allocations = splitsByTransaction.get(entry.transactionId); if (allocations !== undefined && allocations.reduce((sum, line) => sum + line.amount, 0n) === entry.amount && allocations.every((line) => line.currencyCode === entry.currencyCode)) { for (const line of allocations) { const key = `${line.category}\u0000${line.currencyCode}`; const current = totals.get(key); totals.set(key, { category: line.category, currencyCode: line.currencyCode, amount: (current?.amount ?? 0n) + line.amount }); } continue; } const category = categoryByTransaction.get(entry.transactionId) ?? "Non catégorisé"; const key = `${category}\u0000${entry.currencyCode}`; const current = totals.get(key); totals.set(key, { category, currencyCode: entry.currencyCode, amount: (current?.amount ?? 0n) + entry.amount }); }
-    return Array.from(totals.values(), (item) => ({ ...item, amount: item.amount.toString() })).toSorted((left, right) => left.category.localeCompare(right.category));
+    const groupedEntries = new Map<string, (typeof entries)[number]>();
+    for (const entry of entries) {
+      const key = JSON.stringify([entry.transactionId, entry.currencyCode]);
+      const previous = groupedEntries.get(key);
+      groupedEntries.set(key, { ...entry, amount: (previous?.amount ?? 0n) + entry.amount });
+    }
+    for (const entry of groupedEntries.values()) {
+      const allocations = splitsByTransaction.get(entry.transactionId);
+      if (
+        allocations?.reduce((sum, line) => sum + line.amount, 0n) === entry.amount &&
+        allocations.every((line) => line.currencyCode === entry.currencyCode && line.amount > 0n)
+      ) {
+        for (const line of allocations) {
+          const key = `${line.category}\u0000${line.currencyCode}`;
+          const current = totals.get(key);
+          totals.set(key, {
+            category: line.category,
+            currencyCode: line.currencyCode,
+            amount: (current?.amount ?? 0n) + line.amount,
+          });
+        }
+        continue;
+      }
+      const category = categoryByTransaction.get(entry.transactionId) ?? "Non catégorisé";
+      const key = `${category}\u0000${entry.currencyCode}`;
+      const current = totals.get(key);
+      totals.set(key, {
+        category,
+        currencyCode: entry.currencyCode,
+        amount: (current?.amount ?? 0n) + entry.amount,
+      });
+    }
+    return Array.from(totals.values(), (item) => ({
+      ...item,
+      amount: item.amount.toString(),
+    })).toSorted((left, right) => left.category.localeCompare(right.category));
   }
   async periodComparison(userId: string, now = new Date()) {
     await this.guard(userId);
     const currentStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1_000);
     const previousStart = new Date(currentStart.getTime() - 30 * 24 * 60 * 60 * 1_000);
-    const entries = await this.prisma.ledgerEntry.findMany({ where: { status: "POSTED", direction: "DEBIT", account: { wallet: { ownerUserId: userId } }, transaction: { status: "POSTED", effectiveAt: { gte: previousStart, lt: now } } }, select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } } });
-    const totals = new Map<string, { currencyCode: string; currentAmount: bigint; previousAmount: bigint }>();
-    for (const entry of entries) { const current = totals.get(entry.currencyCode) ?? { currencyCode: entry.currencyCode, currentAmount: 0n, previousAmount: 0n }; if (entry.transaction.effectiveAt >= currentStart) current.currentAmount += entry.amount; else current.previousAmount += entry.amount; totals.set(entry.currencyCode, current); }
-    return Array.from(totals.values(), (item) => ({ currencyCode: item.currencyCode, currentAmount: item.currentAmount.toString(), previousAmount: item.previousAmount.toString(), differenceAmount: (item.currentAmount - item.previousAmount).toString(), averageDailyAmount: (item.currentAmount / 30n).toString() })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
+    const entries = await this.prisma.ledgerEntry.findMany({
+      where: {
+        status: "POSTED",
+        direction: "DEBIT",
+        account: { wallet: { ownerUserId: userId } },
+        transaction: { status: "POSTED", effectiveAt: { gte: previousStart, lt: now } },
+      },
+      select: { amount: true, currencyCode: true, transaction: { select: { effectiveAt: true } } },
+    });
+    const totals = new Map<
+      string,
+      { currencyCode: string; currentAmount: bigint; previousAmount: bigint }
+    >();
+    for (const entry of entries) {
+      const current = totals.get(entry.currencyCode) ?? {
+        currencyCode: entry.currencyCode,
+        currentAmount: 0n,
+        previousAmount: 0n,
+      };
+      if (entry.transaction.effectiveAt >= currentStart) current.currentAmount += entry.amount;
+      else current.previousAmount += entry.amount;
+      totals.set(entry.currencyCode, current);
+    }
+    return Array.from(totals.values(), (item) => ({
+      currencyCode: item.currencyCode,
+      currentAmount: item.currentAmount.toString(),
+      previousAmount: item.previousAmount.toString(),
+      differenceAmount: (item.currentAmount - item.previousAmount).toString(),
+      averageDailyAmount: (item.currentAmount / 30n).toString(),
+    })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
   }
   async merchantSummary(userId: string) {
     await this.guard(userId);
-    const payments = await this.prisma.payment.findMany({ where: { initiatedByUserId: userId, status: "COMPLETED", payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
-    const totals = new Map<string, { merchantId: string; merchantName: string; currencyCode: string; amount: bigint }>();
-    for (const payment of payments) { const merchant = payment.payeeWallet.merchantProfile; if (merchant === null) continue; const key = `${merchant.id}\u0000${payment.currencyCode}`; const current = totals.get(key); totals.set(key, { merchantId: merchant.id, merchantName: merchant.tradeName, currencyCode: payment.currencyCode, amount: (current?.amount ?? 0n) + payment.amount }); }
-    return Array.from(totals.values(), (item) => ({ ...item, amount: item.amount.toString() })).toSorted((left, right) => right.amount.localeCompare(left.amount));
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        initiatedByUserId: userId,
+        status: "COMPLETED",
+        payeeWallet: { merchantProfile: { isNot: null } },
+      },
+      select: {
+        amount: true,
+        currencyCode: true,
+        payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
+      },
+    });
+    const totals = new Map<
+      string,
+      { merchantId: string; merchantName: string; currencyCode: string; amount: bigint }
+    >();
+    for (const payment of payments) {
+      const merchant = payment.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      const key = `${merchant.id}\u0000${payment.currencyCode}`;
+      const current = totals.get(key);
+      totals.set(key, {
+        merchantId: merchant.id,
+        merchantName: merchant.tradeName,
+        currencyCode: payment.currencyCode,
+        amount: (current?.amount ?? 0n) + payment.amount,
+      });
+    }
+    return Array.from(totals.values(), (item) => ({
+      ...item,
+      amount: item.amount.toString(),
+    })).toSorted((left, right) => right.amount.localeCompare(left.amount));
   }
   async subscriptionCandidates(userId: string) {
     await this.guard(userId);
-    const payments = await this.prisma.payment.findMany({ where: { initiatedByUserId: userId, status: "COMPLETED", completedAt: { not: null }, payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, completedAt: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        initiatedByUserId: userId,
+        status: "COMPLETED",
+        completedAt: { not: null },
+        payeeWallet: { merchantProfile: { isNot: null } },
+      },
+      select: {
+        amount: true,
+        currencyCode: true,
+        completedAt: true,
+        payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
+      },
+    });
     const byMerchant = new Map<string, typeof payments>();
-    for (const payment of payments) { const merchant = payment.payeeWallet.merchantProfile; if (merchant === null) continue; const key = `${merchant.id}\u0000${payment.currencyCode}\u0000${payment.amount}`; byMerchant.set(key, [...(byMerchant.get(key) ?? []), payment]); }
-    const candidates = [] as { merchantId: string; merchantName: string; currencyCode: string; amount: string; lastChargedAt: string; nextExpectedAt: string }[];
-    for (const entries of byMerchant.values()) { const sorted = entries.toSorted((left, right) => right.completedAt!.getTime() - left.completedAt!.getTime()); const [latest, previous] = sorted; if (latest === undefined || previous === undefined || latest.completedAt === null || previous.completedAt === null) continue; const intervalDays = (latest.completedAt.getTime() - previous.completedAt.getTime()) / (24 * 60 * 60 * 1_000); if (intervalDays < 25 || intervalDays > 35) continue; const merchant = latest.payeeWallet.merchantProfile; if (merchant === null) continue; candidates.push({ merchantId: merchant.id, merchantName: merchant.tradeName, currencyCode: latest.currencyCode, amount: latest.amount.toString(), lastChargedAt: latest.completedAt.toISOString(), nextExpectedAt: new Date(latest.completedAt.getTime() + 30 * 24 * 60 * 60 * 1_000).toISOString() }); }
-    return candidates.toSorted((left, right) => left.nextExpectedAt.localeCompare(right.nextExpectedAt));
+    for (const payment of payments) {
+      const merchant = payment.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      const key = `${merchant.id}\u0000${payment.currencyCode}\u0000${payment.amount.toString()}`;
+      byMerchant.set(key, [...(byMerchant.get(key) ?? []), payment]);
+    }
+    const candidates = [] as {
+      merchantId: string;
+      merchantName: string;
+      currencyCode: string;
+      amount: string;
+      lastChargedAt: string;
+      nextExpectedAt: string;
+    }[];
+    for (const entries of byMerchant.values()) {
+      const sorted = entries
+        .flatMap((entry) =>
+          entry.completedAt === null ? [] : [{ ...entry, completedAt: entry.completedAt }],
+        )
+        .toSorted((left, right) => right.completedAt.getTime() - left.completedAt.getTime());
+      const [latest, previous] = sorted;
+      if (latest === undefined || previous === undefined) continue;
+      const intervalDays =
+        (latest.completedAt.getTime() - previous.completedAt.getTime()) / (24 * 60 * 60 * 1_000);
+      if (intervalDays < 25 || intervalDays > 35) continue;
+      const merchant = latest.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      candidates.push({
+        merchantId: merchant.id,
+        merchantName: merchant.tradeName,
+        currencyCode: latest.currencyCode,
+        amount: latest.amount.toString(),
+        lastChargedAt: latest.completedAt.toISOString(),
+        nextExpectedAt: new Date(
+          latest.completedAt.getTime() + 30 * 24 * 60 * 60 * 1_000,
+        ).toISOString(),
+      });
+    }
+    return candidates.toSorted((left, right) =>
+      left.nextExpectedAt.localeCompare(right.nextExpectedAt),
+    );
   }
   async unusualMerchantSpending(userId: string) {
     await this.guard(userId);
-    const payments = await this.prisma.payment.findMany({ where: { initiatedByUserId: userId, status: "COMPLETED", completedAt: { not: null }, payeeWallet: { merchantProfile: { isNot: null } } }, select: { amount: true, currencyCode: true, completedAt: true, payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } } } });
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        initiatedByUserId: userId,
+        status: "COMPLETED",
+        completedAt: { not: null },
+        payeeWallet: { merchantProfile: { isNot: null } },
+      },
+      select: {
+        amount: true,
+        currencyCode: true,
+        completedAt: true,
+        payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
+      },
+    });
     const byMerchant = new Map<string, typeof payments>();
-    for (const payment of payments) { const merchant = payment.payeeWallet.merchantProfile; if (merchant === null) continue; const key = `${merchant.id}\u0000${payment.currencyCode}`; byMerchant.set(key, [...(byMerchant.get(key) ?? []), payment]); }
-    const unusual = [] as { merchantId: string; merchantName: string; currencyCode: string; amount: string; typicalAmount: string; chargedAt: string }[];
-    for (const entries of byMerchant.values()) { const sorted = entries.toSorted((left, right) => right.completedAt!.getTime() - left.completedAt!.getTime()); const [latest, ...previous] = sorted; if (latest === undefined || latest.completedAt === null || previous.length < 3) continue; const typicalAmount = median(previous.slice(0, 3).map((payment) => payment.amount)); if (latest.amount < typicalAmount * 3n) continue; const merchant = latest.payeeWallet.merchantProfile; if (merchant === null) continue; unusual.push({ merchantId: merchant.id, merchantName: merchant.tradeName, currencyCode: latest.currencyCode, amount: latest.amount.toString(), typicalAmount: typicalAmount.toString(), chargedAt: latest.completedAt.toISOString() }); }
+    for (const payment of payments) {
+      const merchant = payment.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      const key = `${merchant.id}\u0000${payment.currencyCode}`;
+      byMerchant.set(key, [...(byMerchant.get(key) ?? []), payment]);
+    }
+    const unusual = [] as {
+      merchantId: string;
+      merchantName: string;
+      currencyCode: string;
+      amount: string;
+      typicalAmount: string;
+      chargedAt: string;
+    }[];
+    for (const entries of byMerchant.values()) {
+      const sorted = entries
+        .flatMap((entry) =>
+          entry.completedAt === null ? [] : [{ ...entry, completedAt: entry.completedAt }],
+        )
+        .toSorted((left, right) => right.completedAt.getTime() - left.completedAt.getTime());
+      const [latest, ...previous] = sorted;
+      if (latest === undefined || previous.length < 3) continue;
+      const typicalAmount = median(previous.slice(0, 3).map((payment) => payment.amount));
+      if (latest.amount < typicalAmount * 3n) continue;
+      const merchant = latest.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      unusual.push({
+        merchantId: merchant.id,
+        merchantName: merchant.tradeName,
+        currencyCode: latest.currencyCode,
+        amount: latest.amount.toString(),
+        typicalAmount: typicalAmount.toString(),
+        chargedAt: latest.completedAt.toISOString(),
+      });
+    }
     return unusual.toSorted((left, right) => right.chargedAt.localeCompare(left.chargedAt));
   }
-  private async guard(userId: string) { const decision = await this.capabilities.evaluateForClient(userId, "spendingAnalysis"); if (!decision.allowed || !decision.servicingEnabled) throw new ConflictException("Spending analysis is not available"); }
+  private async guard(userId: string) {
+    const decision = await this.capabilities.evaluateForClient(userId, "spendingAnalysis");
+    if (!decision.allowed || !decision.servicingEnabled)
+      throw new ConflictException("Spending analysis is not available");
+  }
 }
