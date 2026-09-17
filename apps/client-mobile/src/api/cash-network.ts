@@ -162,6 +162,22 @@ export function listClientCashWithdrawalAuthorizations(
   );
 }
 
+export function getClientCashWithdrawalAuthorization(
+  session: ClientSession,
+  authorizationId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientCashWithdrawalAuthorization> {
+  return fetcher(
+    cashUrl(
+      session,
+      `/v1/client/cash/withdrawal-authorizations/${encodeURIComponent(authorizationId)}`,
+    ),
+    { headers: authenticatedHeaders(session) },
+  ).then((response) =>
+    parseResponse<ClientCashWithdrawalAuthorization>(response, "État du retrait indisponible."),
+  );
+}
+
 export function cancelClientCashWithdrawalAuthorization(
   session: ClientSession,
   authorizationId: string,
@@ -196,6 +212,18 @@ export function listClientCashReceipts(
   return fetcher(cashUrl(session, "/v1/client/cash/receipts"), {
     headers: authenticatedHeaders(session),
   }).then((response) => parseResponse<ClientCashReceipt[]>(response, "Reçus Cash indisponibles."));
+}
+
+export function getClientCashReceipt(
+  session: ClientSession,
+  receiptId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientCashReceipt> {
+  return fetcher(cashUrl(session, `/v1/client/cash/receipts/${encodeURIComponent(receiptId)}`), {
+    headers: authenticatedHeaders(session),
+  }).then((response) =>
+    parseResponse<ClientCashReceipt>(response, "Détail du reçu Cash indisponible."),
+  );
 }
 
 export function openClientCashDispute(

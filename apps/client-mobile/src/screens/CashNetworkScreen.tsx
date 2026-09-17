@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
@@ -7,6 +7,8 @@ import {
   authorizeClientCashWithdrawal,
   cancelClientCashWithdrawalAuthorization,
   cashAmountToMinor,
+  getClientCashReceipt,
+  getClientCashWithdrawalAuthorization,
   listClientCashAgents,
   listClientCashReceipts,
   listClientCashTransactions,
@@ -23,6 +25,7 @@ import { formatMinorAmount, getWalletContext, type ClientWalletContext } from ".
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { buildCashReceiptShareMessage } from "../utils/cash-receipt";
 
 const agentTypeLabels: Record<string, string> = {
   STANDARD: "Agent Mansa",
@@ -54,6 +57,7 @@ export function CashNetworkScreen({
   const [authorizations, setAuthorizations] = useState<ClientCashWithdrawalAuthorization[]>([]);
   const [transactions, setTransactions] = useState<ClientCashTransaction[]>([]);
   const [receipts, setReceipts] = useState<ClientCashReceipt[]>([]);
+  const [selectedReceipt, setSelectedReceipt] = useState<ClientCashReceipt | null>(null);
   const [disputeTransactionId, setDisputeTransactionId] = useState<string | null>(null);
   const [disputeReason, setDisputeReason] = useState("");
   const [loading, setLoading] = useState(false);
@@ -109,6 +113,33 @@ export function CashNetworkScreen({
     };
   }, [load]);
 
+  useEffect(() => {
+    if (session === null || connectionState !== "online" || authorization?.status !== "ACTIVE")
+      return;
+    const authorizationId = authorization.authorizationId;
+    let mounted = true;
+    const refreshStatus = async () => {
+      try {
+        const latest = await getClientCashWithdrawalAuthorization(session, authorizationId);
+        if (!mounted) return;
+        setAuthorizations((current) =>
+          current.map((item) => (item.authorizationId === authorizationId ? latest : item)),
+        );
+        if (latest.status !== "ACTIVE") {
+          setAuthorization(latest);
+          await load();
+        }
+      } catch {
+        // Les notifications et l’actualisation manuelle restent disponibles en cas d’échec.
+      }
+    };
+    const interval = setInterval(() => void refreshStatus(), 10_000);
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+    };
+  }, [authorization?.authorizationId, authorization?.status, connectionState, load, session]);
+
   const requestQuote = async () => {
     if (session === null || wallet === null || connectionState !== "online") return;
     const ticket = ++quoteSequence.current;
@@ -128,12 +159,7 @@ export function CashNetworkScreen({
   };
 
   const authorizeWithdrawal = async () => {
-    if (
-      session === null ||
-      quote?.operationType !== "WITHDRAWAL" ||
-      selectedAgent === null
-    )
-      return;
+    if (session === null || quote?.operationType !== "WITHDRAWAL" || selectedAgent === null) return;
     setSubmitting(true);
     setError(null);
     try {
@@ -182,6 +208,28 @@ export function CashNetworkScreen({
       setError(caught instanceof Error ? caught.message : "Contestation impossible.");
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openReceipt = async (receiptId: string) => {
+    if (session === null) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      setSelectedReceipt(await getClientCashReceipt(session, receiptId));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Détail du reçu indisponible.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const shareReceipt = async () => {
+    if (selectedReceipt === null) return;
+    try {
+      await Share.share({ message: buildCashReceiptShareMessage(selectedReceipt) });
+    } catch {
+      setError("Le partage du reçu n’a pas pu être ouvert.");
     }
   };
 
@@ -457,6 +505,35 @@ export function CashNetworkScreen({
       <View style={styles.sectionHeader}>
         <Text style={styles.heading}>Reçus Cash</Text>
       </View>
+      {selectedReceipt === null ? null : (
+        <GlassPanel>
+          <Text style={styles.heading}>Reçu vérifiable</Text>
+          <Text style={styles.quoteTotal}>
+            {formatMinorAmount(selectedReceipt.total, selectedReceipt.currencyCode)}
+          </Text>
+          <Text selectable style={styles.caption}>
+            {selectedReceipt.reference}
+          </Text>
+          <View style={styles.qrFrame}>
+            <QRCode size={180} value={selectedReceipt.verificationPayload} />
+          </View>
+          <ActionButton
+            accessibilityHint="Ouvre le partage natif avec les données vérifiables du reçu"
+            onPress={() => void shareReceipt()}
+          >
+            Partager le reçu
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Ferme le détail du reçu Cash"
+            onPress={() => {
+              setSelectedReceipt(null);
+            }}
+            variant="secondary"
+          >
+            Fermer
+          </ActionButton>
+        </GlassPanel>
+      )}
       {receipts.length === 0 ? (
         <GlassPanel>
           <Text style={styles.body}>Aucun reçu Cash disponible.</Text>
@@ -474,6 +551,14 @@ export function CashNetworkScreen({
               {receipt.reference}
             </Text>
             <Text style={styles.caption}>{new Date(receipt.issuedAt).toLocaleString("fr-FR")}</Text>
+            <ActionButton
+              accessibilityHint="Ouvre le détail vérifiable de ce reçu Cash"
+              disabled={submitting}
+              onPress={() => void openReceipt(receipt.id)}
+              variant="secondary"
+            >
+              Voir le reçu
+            </ActionButton>
           </GlassPanel>
         ))
       )}

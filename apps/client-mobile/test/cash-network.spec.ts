@@ -5,6 +5,8 @@ import {
   authorizeClientCashWithdrawal,
   cancelClientCashWithdrawalAuthorization,
   cashAmountToMinor,
+  getClientCashReceipt,
+  getClientCashWithdrawalAuthorization,
   listClientCashAgents,
   listClientCashReceipts,
   listClientCashTransactions,
@@ -149,4 +151,50 @@ void test("client cash withdrawal lifecycle uses only authenticated client route
   });
   assert.equal(JSON.stringify(requests).includes("countryCode"), false);
   assert.equal(JSON.stringify(requests).includes("environment"), false);
+});
+
+void test("cash status and receipt detail remain scoped to opaque identifiers", async () => {
+  const urls: string[] = [];
+  const fetcher: typeof fetch = (input) => {
+    const url = new Request(input).url;
+    urls.push(url);
+    const payload = url.includes("withdrawal-authorizations")
+      ? {
+          authorizationId: "authorization-1",
+          status: "CONSUMED",
+          agentReference: "agt_public_1",
+          amount: "10000",
+          feeAmount: "100",
+          totalCustomerDebit: "10100",
+          currencyCode: "XOF",
+          expiresAt: "2026-09-17T12:05:00.000Z",
+        }
+      : {
+          id: "receipt-1",
+          reference: "rcp_1",
+          operationType: "WITHDRAWAL",
+          agentReference: "agt_public_1",
+          amount: "10000",
+          feeAmount: "100",
+          total: "10100",
+          currencyCode: "XOF",
+          status: "COMPLETED",
+          issuedAt: "2026-09-17T12:00:00.000Z",
+          verificationPayload: "mansa://cash-receipts/verify/opaque-token",
+        };
+    return Promise.resolve(
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+  };
+
+  await getClientCashWithdrawalAuthorization(session, "authorization-1", fetcher);
+  await getClientCashReceipt(session, "receipt-1", fetcher);
+
+  assert.deepEqual(urls, [
+    "https://api.example.test/v1/client/cash/withdrawal-authorizations/authorization-1",
+    "https://api.example.test/v1/client/cash/receipts/receipt-1",
+  ]);
 });

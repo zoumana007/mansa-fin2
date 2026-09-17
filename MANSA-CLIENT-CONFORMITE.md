@@ -154,10 +154,12 @@ Complément mobile Cash réalisé le 17 septembre 2026 :
 - création de l’autorisation MFA, QR/code temporaire conservé uniquement en mémoire et annulation d’une autorisation active ;
 - lecture des états récents, de l’historique dépôt/retrait et des reçus appartenant au client ;
 - contestation d’une opération depuis son identifiant opaque vers le workflow Support idempotent ;
+- actualisation périodique d’une autorisation active et rechargement de l’historique/reçu dès consommation, expiration ou annulation ;
+- détail de reçu chargé par identifiant opaque, QR de vérification distinct du QR de retrait et partage natif limité aux métadonnées vérifiables ;
 - états connexion, chargement, erreur, vide et doubles soumissions traités ;
-- validation : 114 tests Client et 346 tests backend passants, TypeScript et ESLint Client validés ; aucun aperçu ni build natif lancé.
+- validation : 116 tests Client et 346 tests backend passants, TypeScript et ESLint Client validés ; aucun aperçu ni build natif lancé.
 
-Restes mobiles Cash : détail partageable du reçu, actualisation automatique de l’état après consommation Agent, finition visuelle/appareil et parcours provider/offline lorsqu’ils existeront réellement.
+Restes mobiles Cash : finition visuelle/accessibilité sur appareils réels, géolocalisation consentie et parcours provider/offline lorsqu’ils existeront réellement.
 
 ## Lot Jini contextuel — branche ChatGPT
 
