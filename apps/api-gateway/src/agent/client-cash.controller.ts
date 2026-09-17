@@ -50,6 +50,21 @@ export class ClientCashController {
     return this.cash.cancelWithdrawalAuthorization(request.authentication.userId, authorizationId);
   }
 
+  @Get("withdrawal-authorizations")
+  @ApiOkResponse()
+  listWithdrawalAuthorizations(@Req() request: AuthenticatedRequest) {
+    return this.cash.listWithdrawalAuthorizations(request.authentication.userId);
+  }
+
+  @Get("withdrawal-authorizations/:authorizationId")
+  @ApiOkResponse()
+  getWithdrawalAuthorization(
+    @Param("authorizationId", new ParseUUIDPipe()) authorizationId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.cash.getWithdrawalAuthorization(request.authentication.userId, authorizationId);
+  }
+
   @Get("transactions")
   @ApiOkResponse()
   listTransactions(@Req() request: AuthenticatedRequest) {

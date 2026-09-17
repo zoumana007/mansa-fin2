@@ -166,6 +166,29 @@ export class ClientCashService {
     });
   }
 
+  async listWithdrawalAuthorizations(userId: string) {
+    await this.expireWithdrawalAuthorizations(userId, new Date());
+    const authorizations = await this.prisma.cashWithdrawalAuthorization.findMany({
+      where: { customerUserId: userId },
+      select: this.withdrawalAuthorizationSelect(),
+      orderBy: { createdAt: "desc" },
+      take: 100,
+    });
+    return authorizations.map((authorization) =>
+      this.serializeWithdrawalAuthorization(authorization),
+    );
+  }
+
+  async getWithdrawalAuthorization(userId: string, authorizationId: string) {
+    await this.expireWithdrawalAuthorizations(userId, new Date(), authorizationId);
+    const authorization = await this.prisma.cashWithdrawalAuthorization.findFirst({
+      where: { id: authorizationId, customerUserId: userId },
+      select: this.withdrawalAuthorizationSelect(),
+    });
+    if (authorization === null) throw new NotFoundException("Withdrawal authorization not found");
+    return this.serializeWithdrawalAuthorization(authorization);
+  }
+
   async listTransactions(userId: string) {
     const [deposits, withdrawals] = await Promise.all([
       this.prisma.cashDeposit.findMany({
@@ -267,6 +290,60 @@ export class ClientCashService {
       receiptId: transaction.receipt?.id ?? null,
       completedAt: transaction.completedAt,
       createdAt: transaction.createdAt,
+    };
+  }
+
+  private expireWithdrawalAuthorizations(userId: string, now: Date, authorizationId?: string) {
+    return this.prisma.cashWithdrawalAuthorization.updateMany({
+      where: {
+        customerUserId: userId,
+        status: "ACTIVE",
+        expiresAt: { lte: now },
+        ...(authorizationId === undefined ? {} : { id: authorizationId }),
+      },
+      data: { status: "EXPIRED" },
+    });
+  }
+
+  private withdrawalAuthorizationSelect() {
+    return {
+      id: true,
+      status: true,
+      amount: true,
+      feeAmount: true,
+      currencyCode: true,
+      expiresAt: true,
+      consumedAt: true,
+      createdAt: true,
+      cashAgent: { select: { publicReference: true } },
+      withdrawal: { select: { id: true, publicReference: true, status: true } },
+    } as const;
+  }
+
+  private serializeWithdrawalAuthorization(authorization: {
+    id: string;
+    status: string;
+    amount: bigint;
+    feeAmount: bigint;
+    currencyCode: string;
+    expiresAt: Date;
+    consumedAt: Date | null;
+    createdAt: Date;
+    cashAgent: { publicReference: string };
+    withdrawal: { id: string; publicReference: string; status: string } | null;
+  }) {
+    return {
+      authorizationId: authorization.id,
+      status: authorization.status,
+      agentReference: authorization.cashAgent.publicReference,
+      amount: authorization.amount.toString(),
+      feeAmount: authorization.feeAmount.toString(),
+      totalCustomerDebit: (authorization.amount + authorization.feeAmount).toString(),
+      currencyCode: authorization.currencyCode,
+      expiresAt: authorization.expiresAt,
+      consumedAt: authorization.consumedAt,
+      createdAt: authorization.createdAt,
+      withdrawal: authorization.withdrawal,
     };
   }
 }

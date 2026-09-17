@@ -137,12 +137,13 @@ Complément backend Client réalisé le 17 septembre 2026 :
 - pays, devise et environnement dérivés du wallet actif appartenant à l’utilisateur, jamais acceptés comme autorité depuis le mobile ;
 - token de retrait aléatoire retourné une seule fois, seul son hash étant persisté par le moteur Cash existant ;
 - annulation atomique limitée à une autorisation active, non expirée et appartenant au client, avec audit ;
+- liste et détail des autorisations limités au client, sans hash ni token récupérable ; les lectures matérialisent l’état `EXPIRED` des autorisations arrivées à échéance ;
 - historique dépôt/retrait borné, trié et limité aux wallets appartenant au client ;
 - liste et détail des reçus limités au client destinataire ;
 - aucune écriture Ledger créée par les routes de lecture Client ; l’exécution Agent existante reste l’unique chemin de consommation et de comptabilisation ;
-- validation : 342 tests backend passants, TypeScript et ESLint backend validés, sans migration Prisma ni dépendance supplémentaire.
+- validation : 343 tests backend passants, TypeScript et ESLint backend validés, sans migration Prisma ni dépendance supplémentaire.
 
-Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, raccordement mobile du QR/code de retrait, persistance explicite des expirations non consommées, litiges Cash Client, synchronisation offline et notifications Cash complètes.
+Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, raccordement mobile du QR/code de retrait, litiges Cash Client idempotents via Support, synchronisation offline et notifications Cash complètes.
 
 ## Lot Jini contextuel — branche ChatGPT
 

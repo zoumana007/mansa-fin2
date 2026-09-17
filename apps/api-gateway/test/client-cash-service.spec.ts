@@ -275,3 +275,54 @@ void test("client cash history is owner-scoped and merges deposits and withdrawa
   assert.equal(deposit.operationType, "DEPOSIT");
   assert.equal(deposit.totalCustomerAmount, "9900");
 });
+
+void test("client withdrawal authorization reads persist expiry and never expose token hashes", async () => {
+  let expiryWhere: unknown;
+  let readWhere: unknown;
+  let readSelect: unknown;
+  const prisma = {
+    cashWithdrawalAuthorization: {
+      updateMany: (input: { where: unknown }) => {
+        expiryWhere = input.where;
+        return Promise.resolve({ count: 1 });
+      },
+      findMany: (input: { where: unknown; select: unknown }) => {
+        readWhere = input.where;
+        readSelect = input.select;
+        return Promise.resolve([
+          {
+            id: "authorization-1",
+            status: "EXPIRED",
+            amount: 10_000n,
+            feeAmount: 100n,
+            currencyCode: "XOF",
+            expiresAt: new Date("2026-09-17T12:05:00.000Z"),
+            consumedAt: null,
+            createdAt: new Date("2026-09-17T12:00:00.000Z"),
+            cashAgent: { publicReference: "agt_public_1" },
+            withdrawal: null,
+          },
+        ]);
+      },
+    },
+  };
+  const service = new ClientCashService(prisma as never, {} as never);
+
+  const result = await service.listWithdrawalAuthorizations("user-1");
+
+  assert.deepEqual(readWhere, { customerUserId: "user-1" });
+  assert.equal(JSON.stringify(readSelect).includes("tokenHash"), false);
+  const authorization = result[0];
+  assert.ok(authorization);
+  assert.equal(authorization.status, "EXPIRED");
+  assert.equal(authorization.totalCustomerDebit, "10100");
+  assert.equal("authorizationToken" in authorization, false);
+  const expiry = expiryWhere as {
+    customerUserId: string;
+    status: string;
+    expiresAt: { lte: Date };
+  };
+  assert.equal(expiry.customerUserId, "user-1");
+  assert.equal(expiry.status, "ACTIVE");
+  assert.ok(expiry.expiresAt.lte instanceof Date);
+});
