@@ -1,0 +1,183 @@
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useState } from "react";
+import { GlassPanel } from "@mansa/mobile-ui";
+
+import type { ClientRuntime } from "../api/client-session";
+import { listSecuritySessions, revokeSecuritySession, type ClientSecuritySession } from "../api/security-sessions";
+import { listPasskeys, revokePasskey, type ClientPasskey } from "../api/passkeys";
+import { colors, spacing, typography } from "../theme/tokens";
+
+export function SecurityCenterScreen(runtime: ClientRuntime & { onBack: () => void; onLogout: () => Promise<void> }) {
+  const [sessions, setSessions] = useState<ClientSecuritySession[]>([]);
+  const [passkeys, setPasskeys] = useState<ClientPasskey[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (runtime.session === null || runtime.connectionState !== "online") return;
+    setLoading(true);
+    setError(null);
+    try {
+      const [nextSessions, nextPasskeys] = await Promise.all([
+        listSecuritySessions(runtime.session),
+        listPasskeys(runtime.session),
+      ]);
+      setSessions(nextSessions);
+      setPasskeys(nextPasskeys);
+    } catch (cause: unknown) {
+      setError(cause instanceof Error ? cause.message : "Centre de sécurité impossible à charger.");
+    } finally {
+      setLoading(false);
+    }
+  }, [runtime.connectionState, runtime.session]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const confirmSessionRevocation = (securitySession: ClientSecuritySession) => {
+    Alert.alert(
+      securitySession.current ? "Déconnecter cet appareil ?" : "Révoquer cette session ?",
+      securitySession.current
+        ? "Cette action met fin à votre session actuelle."
+        : "Cet appareil devra se reconnecter à MANSA.",
+      [
+        { text: "Annuler", style: "cancel" },
+        {
+          text: "Révoquer",
+          style: "destructive",
+          onPress: () => {
+            if (runtime.session === null) return;
+            setBusyId(securitySession.id);
+            void revokeSecuritySession(runtime.session, securitySession.id)
+              .then(async (result) => {
+                if (result.current) await runtime.onLogout();
+                else await load();
+              })
+              .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Session impossible à révoquer."))
+              .finally(() => setBusyId(null));
+          },
+        },
+      ],
+    );
+  };
+
+  const confirmPasskeyRevocation = (passkey: ClientPasskey) => {
+    Alert.alert(
+      "Révoquer cette passkey ?",
+      "Les sessions actives pourront perdre leur niveau d’authentification forte et une nouvelle vérification pourra être demandée.",
+      [
+        { text: "Annuler", style: "cancel" },
+        {
+          text: "Révoquer",
+          style: "destructive",
+          onPress: () => {
+            if (runtime.session === null) return;
+            setBusyId(passkey.id);
+            void revokePasskey(runtime.session, passkey.id, "Révocation demandée depuis le centre de sécurité MANSA")
+              .then(load)
+              .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : "Passkey impossible à révoquer."))
+              .finally(() => setBusyId(null));
+          },
+        },
+      ],
+    );
+  };
+
+  if (runtime.session === null) {
+    return <View style={styles.center}><Text style={styles.body}>Connectez-vous pour consulter le centre de sécurité.</Text></View>;
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.content}>
+      <View style={styles.headerRow}>
+        <Pressable accessibilityRole="button" onPress={runtime.onBack} style={styles.backButton}>
+          <Text style={styles.backText}>‹</Text>
+        </Pressable>
+        <View style={styles.headerTextWrap}>
+          <Text accessibilityRole="header" style={styles.title}>Centre de sécurité</Text>
+          <Text style={styles.subtitle}>Appareils, sessions et passkeys MANSA</Text>
+        </View>
+      </View>
+
+      {runtime.connectionState !== "online" ? (
+        <GlassPanel><Text style={styles.heading}>Connexion requise</Text><Text style={styles.body}>Les données de sécurité ne sont pas affichées depuis un cache local.</Text></GlassPanel>
+      ) : loading ? (
+        <><View style={styles.skeleton} /><View style={styles.skeleton} /></>
+      ) : (
+        <>
+          {error ? <GlassPanel><Text style={styles.error}>{error}</Text><Pressable accessibilityRole="button" onPress={() => void load()} style={styles.secondaryButton}><Text style={styles.secondaryText}>Réessayer</Text></Pressable></GlassPanel> : null}
+
+          <GlassPanel style={styles.panel}>
+            <Text style={styles.heading}>Appareils et sessions</Text>
+            <Text style={styles.body}>Révoquez immédiatement un appareil que vous ne reconnaissez plus.</Text>
+            {sessions.length === 0 ? <Text style={styles.body}>Aucune session active détectée.</Text> : sessions.map((securitySession) => (
+              <View key={securitySession.id} style={styles.item}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.itemTitle}>{securitySession.device.name ?? "Appareil MANSA"}</Text>
+                  {securitySession.current ? <Text style={styles.badge}>Cet appareil</Text> : null}
+                </View>
+                <Text style={styles.body}>{securitySession.device.operatingSystem ?? "Système non communiqué"}</Text>
+                <Text style={styles.caption}>Dernière activité : {new Date(securitySession.lastActivityAt).toLocaleString()}</Text>
+                <Text style={styles.caption}>Expiration session : {new Date(securitySession.expiresAt).toLocaleString()}</Text>
+                <Pressable accessibilityRole="button" disabled={busyId !== null} onPress={() => confirmSessionRevocation(securitySession)} style={styles.dangerButton}>
+                  <Text style={styles.dangerText}>{busyId === securitySession.id ? "Révocation…" : "Révoquer la session"}</Text>
+                </Pressable>
+              </View>
+            ))}
+          </GlassPanel>
+
+          <GlassPanel style={styles.panel}>
+            <Text style={styles.heading}>Passkeys</Text>
+            <Text style={styles.body}>Les passkeys utilisent WebAuthn côté serveur. L’ajout d’une nouvelle passkey ne sera proposé dans l’app que lorsque le pont natif compatible sera raccordé et vérifié.</Text>
+            {passkeys.length === 0 ? <Text style={styles.body}>Aucune passkey active.</Text> : passkeys.map((passkey) => (
+              <View key={passkey.id} style={styles.item}>
+                <View style={styles.rowBetween}>
+                  <Text style={styles.itemTitle}>{passkey.name ?? "Passkey MANSA"}</Text>
+                  <Text style={styles.badge}>{passkey.backedUp ? "Sauvegardée" : "Locale"}</Text>
+                </View>
+                <Text style={styles.body}>Type : {passkey.deviceType}</Text>
+                <Text style={styles.caption}>Créée : {new Date(passkey.createdAt).toLocaleString()}</Text>
+                <Text style={styles.caption}>Dernière utilisation : {passkey.lastUsedAt ? new Date(passkey.lastUsedAt).toLocaleString() : "Jamais"}</Text>
+                <Pressable accessibilityRole="button" disabled={busyId !== null} onPress={() => confirmPasskeyRevocation(passkey)} style={styles.dangerButton}>
+                  <Text style={styles.dangerText}>{busyId === passkey.id ? "Révocation…" : "Révoquer la passkey"}</Text>
+                </Pressable>
+              </View>
+            ))}
+          </GlassPanel>
+
+          <GlassPanel style={styles.panel}>
+            <Text style={styles.heading}>Protections à venir sur ce client</Text>
+            <Text style={styles.body}>Biométrie locale, ajout de passkey, verrouillage automatique et protection anti-capture doivent être raccordés à des APIs natives vérifiées avant activation. Ils ne sont pas simulés.</Text>
+          </GlassPanel>
+        </>
+      )}
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: { gap: spacing.md, padding: spacing.lg, paddingBottom: spacing.xxl },
+  center: { alignItems: "center", flex: 1, justifyContent: "center", padding: spacing.lg },
+  headerRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  headerTextWrap: { flex: 1 },
+  backButton: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderRadius: 22, height: 44, justifyContent: "center", width: 44 },
+  backText: { color: colors.text, fontSize: 30, lineHeight: 32 },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  subtitle: { color: colors.textMuted, fontSize: typography.caption },
+  heading: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 23 },
+  caption: { color: colors.textMuted, fontSize: typography.caption },
+  error: { color: colors.danger, fontSize: typography.body },
+  panel: { gap: spacing.md },
+  item: { borderTopColor: colors.border, borderTopWidth: 1, gap: spacing.xs, paddingTop: spacing.md },
+  rowBetween: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  itemTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  badge: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
+  dangerButton: { alignItems: "center", borderColor: colors.danger, borderRadius: 16, borderWidth: 1, justifyContent: "center", marginTop: spacing.xs, minHeight: 44 },
+  dangerText: { color: colors.danger, fontWeight: "800" },
+  secondaryButton: { alignItems: "center", borderColor: colors.border, borderRadius: 16, borderWidth: 1, justifyContent: "center", marginTop: spacing.sm, minHeight: 44 },
+  secondaryText: { color: colors.text, fontWeight: "800" },
+  skeleton: { backgroundColor: colors.surfaceGlass, borderRadius: 22, height: 180 },
+});

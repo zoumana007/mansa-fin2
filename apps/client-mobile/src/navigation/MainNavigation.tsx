@@ -5,6 +5,7 @@ import { PaymentsScreen } from "../screens/PaymentsScreen";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
+import { SecurityCenterScreen } from "../screens/SecurityCenterScreen";
 import { KycScreen } from "../screens/KycScreen";
 import type { ClientKycStatus } from "../api/profile";
 import type { ClientProfile } from "../api/profile";
@@ -35,6 +36,7 @@ type Tab = (typeof tabs)[number];
 type ViewName =
   | Tab
   | "Profil"
+  | "SecurityCenter"
   | "Notifications"
   | "KYC"
   | "EditProfile"
@@ -347,7 +349,10 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               }}
               onOpenSupport={() => openSupport()}
               onOpenContactVerification={() => setActive("ContactVerification")}
+              onOpenSecurityCenter={() => setActive("SecurityCenter")}
             />
+          ) : active === "SecurityCenter" ? (
+            <SecurityCenterScreen {...runtime} onBack={() => setActive("Profil")} />
           ) : active === "EditProfile" ? (
             <ProfileEditorScreen
               {...runtime}

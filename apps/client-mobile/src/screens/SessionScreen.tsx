@@ -18,6 +18,7 @@ export function SessionScreen({
   onOpenProfile,
   onOpenSupport,
   onOpenContactVerification,
+  onOpenSecurityCenter,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -25,6 +26,7 @@ export function SessionScreen({
   onOpenProfile: (profile: ClientProfileOverview["profile"]) => void;
   onOpenSupport: () => void;
   onOpenContactVerification: () => void;
+  onOpenSecurityCenter: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -161,6 +163,13 @@ export function SessionScreen({
               ))
             )}
           </View>
+          <ActionButton
+            accessibilityHint="Ouvre les appareils, sessions et passkeys"
+            onPress={onOpenSecurityCenter}
+            variant="secondary"
+          >
+            Centre de sécurité
+          </ActionButton>
           <ActionButton
             accessibilityHint="Ouvre le formulaire du profil public Mansa"
             onPress={() => {
