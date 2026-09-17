@@ -5,10 +5,12 @@ import { LedgerModule } from "../ledger/ledger.module.js";
 import { NotificationModule } from "../notification/notification.module.js";
 import { AgentController } from "./agent.controller.js";
 import { AgentService } from "./agent.service.js";
+import { ClientCashController } from "./client-cash.controller.js";
+import { ClientCashService } from "./client-cash.service.js";
 
 @Module({
   imports: [LedgerModule, NotificationModule],
-  controllers: [AgentController],
-  providers: [AgentService, PrismaService],
+  controllers: [AgentController, ClientCashController],
+  providers: [AgentService, ClientCashService, PrismaService],
 })
 export class AgentModule {}

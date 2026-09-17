@@ -17,6 +17,7 @@ import { ContactVerificationScreen } from "../screens/ContactVerificationScreen"
 import { ConfiguredSpaceScreen } from "../screens/ConfiguredSpaceScreen";
 import { ClientGlobalSearchScreen, type ClientSearchDestination } from "../screens/ClientGlobalSearchScreen";
 import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
+import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import type { ClientRuntime } from "../api/client-session";
@@ -39,7 +40,8 @@ type ViewName =
   | "Cartes"
   | "Marchés"
   | "MansaPoints"
-  | "MesServices";
+  | "MesServices"
+  | "CashNetwork";
 
 function isPrimaryTab(value: ViewName): value is Tab {
   return tabs.includes(value as Tab);
@@ -97,6 +99,10 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     }
     if (destination === "Marchés") {
       openFeature("Marchés", "Finances");
+      return;
+    }
+    if (destination === "CashNetwork") {
+      setActive("CashNetwork");
       return;
     }
     if (destination === "Support") {
@@ -221,6 +227,20 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           <ConfiguredSpaceScreen {...runtime} capabilityKey={CLIENT_CAPABILITY_KEYS.services} title="Services" />
         ) : active === "Search" ? (
           <ClientGlobalSearchScreen onBack={() => setActive(searchReturnTo)} onNavigate={handleSearchNavigate} />
+        ) : active === "CashNetwork" ? (
+          <CashNetworkScreen
+            {...runtime}
+            onBack={() => setActive("Search")}
+            onOpenActivity={() => {
+              setActivityEntryId(null);
+              setActive("Activity");
+            }}
+            onOpenSupport={() => {
+              setSupportDraft(null);
+              setSupportReturnTo("Profil");
+              setActive("Support");
+            }}
+          />
         ) : active === "Cartes" ? (
           <ClientFeatureStatusScreen
             body="Le parcours Cartes Mansa n’est pas encore relié à un moteur d’émission et de gestion de cartes vérifié. Cet accès est réservé dans le shell sans afficher de carte fictive."

@@ -14,12 +14,14 @@ export type ClientSearchDestination =
   | "Profil"
   | "Notifications"
   | "Support"
-  | "Marchés";
+  | "Marchés"
+  | "CashNetwork";
 
 const destinations: { destination: ClientSearchDestination; label: string; description: string }[] = [
   { destination: "Accueil", label: "Accueil", description: "Solde, raccourcis et activité récente" },
   { destination: "Virements", label: "Virements", description: "Envoyer, demander, planifier et payer" },
   { destination: "Finances", label: "Finances", description: "Wallet, budgets, coffres, crédit, projets et analyse" },
+  { destination: "CashNetwork", label: "Cash Network", description: "Agents actifs, dépôts, retraits et frais Cash" },
   { destination: "Mansa+", label: "Mansa+", description: "Points, avantages et expériences disponibles" },
   { destination: "Services", label: "Services", description: "Services activés pour votre compte et votre pays" },
   { destination: "Activity", label: "Activité", description: "Historique complet et détails des opérations" },
@@ -66,7 +68,7 @@ export function ClientGlobalSearchScreen({
         value={query}
       />
       <Text style={styles.caption}>
-        Cette première version recherche uniquement les destinations déjà raccordées dans l’application. Les contacts, marchands et services distants seront ajoutés quand leurs sources réelles seront branchées.
+        Cette version recherche les destinations réellement raccordées dans l’application. Les contacts, marchands et services distants seront ajoutés quand leurs sources réelles seront branchées.
       </Text>
       {results.length === 0 ? (
         <GlassPanel>

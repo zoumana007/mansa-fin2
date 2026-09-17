@@ -79,7 +79,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
 - Mansa+ et Services : shell de capability seulement ; parcours métier complets encore à construire.
 - Cartes : parcours Client et socle backend dédié non encore identifiés comme complets.
-- Cash/Agents : backend avancé mais parcours Client à construire.
+- Cash/Agents : façade Client et premier écran Cash Network ajoutés sur la branche ChatGPT ; localisation publique, DAB, autorisation de retrait côté Client, reçus Cash Client et parcours offline complets restent à construire.
 - Jini : backend de contexte seulement ; conversation, outils, streaming et expérience gestuelle restent à construire.
 - Security Center : sessions/appareils réels, mais PIN/biométrie/passkeys/alertes/récupération/privacy restent à compléter.
 - Motion/haptics : couche transversale encore incomplète.
@@ -89,7 +89,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 
 Branche : `chatgpt/client-shell-mansaplus-services`.
 
-Objectifs du lot :
+Objectifs réalisés du lot shell :
 
 - header partagé des cinq espaces ;
 - recherche de navigation Mansa sans inventer de données distantes ;
@@ -98,7 +98,28 @@ Objectifs du lot :
 - accès Cartes, Marchés, Mansa Points et Mes services avec états explicites tant que leurs moteurs réels ne sont pas raccordés ;
 - aucune modification des fichiers Activité/Répartition en cours chez Codex.
 
+## Lot Cash Client — branche ChatGPT
+
+Référence fonctionnelle : document 42-5 de `main`.
+
+Réalisé dans ce lot :
+
+- façade API Client Cash séparée des routes Agent/Control ;
+- vérification du wallet appartenant à l’utilisateur avant toute lecture ou cotation ;
+- liste sanitizée des agents `ACTIVE` du même pays et environnement ;
+- aucune exposition du float, de la caisse ou des commissions internes ;
+- devis de frais dérivé du vrai contexte wallet côté serveur ;
+- l’application mobile n’envoie pas elle-même pays, devise ou environnement pour calculer le tarif ;
+- écran Cash Network accessible depuis la recherche Mansa ;
+- explication correcte du dépôt sans confirmation Client et du retrait avec authentification obligatoire ;
+- affichage du devis backend montant/frais/total ;
+- accès Activité et Support ;
+- absence volontaire de fausses adresses, distances, DAB ou positions tant que ces données publiques ne sont pas modélisées ;
+- tests ciblés ajoutés côté API et Client.
+
+Restes Cash principaux : modèle de métadonnées publiques des points de service, géolocalisation et consentement, DAB, auth/retrait Client, QR/code de retrait, reçus Cash côté Client, synchronisation offline et notifications Cash complètes.
+
 ## Synchronisation
 
-La branche `dev` distante observée avant ce lot est `e67d7b958afaf77f226b752ccd94bfb7f2617895`.
+La branche `dev` distante observée avant ces lots est `e67d7b958afaf77f226b752ccd94bfb7f2617895`.
 Les changements locaux non poussés de Codex ne sont pas visibles sur GitHub et doivent être conciliés séparément avant toute fusion vers `dev`.
