@@ -1,12 +1,18 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
+import { createHash } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { NotificationService } from "../notification/notification.service.js";
 import type { AuthenticationContext } from "../security/authenticated-request.js";
 import { hasMfaAssurance } from "../security/mfa-policy.js";
 
 @Injectable()
 export class SessionAccessService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationService,
+  ) {}
 
   async getSelf(authentication: AuthenticationContext) {
     const now = new Date();
@@ -124,6 +130,10 @@ export class SessionAccessService {
           newValue: { status: "REVOKED", revokedAt: now.toISOString() },
         },
       });
+      await this.createRevocationNotification(tx, authentication.userId, {
+        all: false,
+        idempotencyKey: this.notificationKey("security-session-revoked", sessionId),
+      });
       return {
         id: sessionId,
         revoked: true as const,
@@ -159,7 +169,78 @@ export class SessionAccessService {
           newValue: { status: "REVOKED", revokedAt: now.toISOString(), count: revoked.count },
         },
       });
+      await this.createRevocationNotification(tx, authentication.userId, {
+        all: true,
+        count: revoked.count,
+        idempotencyKey: this.notificationKey("security-sessions-revoked", authentication.sessionId),
+      });
       return { revoked: revoked.count, current: true as const };
     });
+  }
+
+  private async createRevocationNotification(
+    database: Prisma.TransactionClient,
+    userId: string,
+    input: { all: boolean; count?: number; idempotencyKey: string },
+  ) {
+    const context = await database.user.findUnique({
+      where: { id: userId },
+      select: {
+        countryCode: true,
+        consentRecords: {
+          where: { status: "GRANTED" },
+          orderBy: { capturedAt: "desc" },
+          take: 1,
+          select: { locale: true },
+        },
+        wallets: {
+          where: { type: "MAIN" },
+          orderBy: { createdAt: "asc" },
+          take: 1,
+          select: { environment: true },
+        },
+      },
+    });
+    const countryCode = context?.countryCode;
+    const environment = context?.wallets[0]?.environment;
+    if (countryCode === null || countryCode === undefined || environment === undefined) return;
+    const locale = context?.consentRecords[0]?.locale ?? "fr-FR";
+    const english = locale.startsWith("en");
+    const title = input.all
+      ? english
+        ? "All devices signed out"
+        : "Tous les appareils ont été déconnectés"
+      : english
+        ? "Device session revoked"
+        : "Session d’appareil révoquée";
+    const body = input.all
+      ? english
+        ? `${String(input.count ?? 0)} active MANSA session(s) were revoked. Sign in again on devices you trust.`
+        : `${String(input.count ?? 0)} session(s) MANSA active(s) ont été révoquées. Reconnectez-vous uniquement sur vos appareils de confiance.`
+      : english
+        ? "A MANSA device session was revoked from your security center."
+        : "Une session d’appareil MANSA a été révoquée depuis votre centre de sécurité.";
+    await this.notifications.createWithClient(
+      database,
+      {
+        recipientUserId: userId,
+        type: input.all ? "identity.sessions.revoke_all" : "identity.session.revoke",
+        category: "SECURITY",
+        priority: "HIGH",
+        sensitivity: "PRIVATE",
+        title,
+        body,
+        locale,
+        countryCode,
+        environment,
+        idempotencyKey: input.idempotencyKey,
+        source: "identity-security-center",
+      },
+      userId,
+    );
+  }
+
+  private notificationKey(prefix: string, value: string) {
+    return `${prefix}:${createHash("sha256").update(value, "utf8").digest("hex")}`;
   }
 }

@@ -268,6 +268,7 @@ Intégration du 17 septembre : branche ChatGPT `094b367` rapprochée de `dev` `0
 - La révocation de session valide son identifiant UUID avant tout accès à la base.
 - Le Centre de sécurité permet désormais la déconnexion immédiate d’une session ou de tous les appareils. Chaque mutation est propriétaire, atomique, protégée par MFA et inscrite dans `AccessAudit` ; l’application détruit ensuite la session locale lorsqu’elle est concernée.
 - Les alertes réelles de catégorie `SECURITY` et la version MANSA de chaque appareil sont affichées sans cache de données de sécurité ni simulation de protection native.
+- Toute révocation ciblée ou globale crée dans le même commit une notification privée `SECURITY`, localisée selon le dernier consentement disponible et sans identifiant de session/appareil dans son contenu. Les comptes historiques sans pays ou environnement restent révocables sans contexte inventé.
 - Les créations/modifications de notes et ajouts/suppressions de tags écrivent désormais une preuve distincte dans le même commit sérialisable. Le journal ne conserve que les empreintes SHA-256 des anciennes/nouvelles valeurs, sans dupliquer le contenu personnel ni modifier le Ledger, et PostgreSQL interdit sa mutation ou suppression.
 - Un intercepteur API global convertit les montants `bigint` en chaînes décimales exactes avant JSON, y compris au-delà de la précision sûre JavaScript, sans modifier les dates ni les données binaires.
 - Suppression du doublon obsolète `payment-request-service.spec 2.ts`; la suite canonique plus complète reste présente.

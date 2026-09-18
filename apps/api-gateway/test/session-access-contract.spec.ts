@@ -33,4 +33,7 @@ test("session revocation is MFA protected, owner scoped and immutably audited", 
   assert.match(service, /identity\.session\.revoke_all/);
   assert.match(service, /accessAudit\.create/);
   assert.match(service, /this\.prisma\.\$transaction/);
+  assert.match(service, /category: "SECURITY"/);
+  assert.match(service, /sensitivity: "PRIVATE"/);
+  assert.match(service, /identity\.sessions\.revoke_all/);
 });

@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationModule } from "../notification/notification.module.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
 import { TokenService } from "./token.service.js";
@@ -13,6 +14,7 @@ import { VerificationDeliveryService } from "./verification-delivery.service.js"
 import { VerificationChallengeController } from "./verification-challenge.controller.js";
 
 @Module({
+  imports: [NotificationModule],
   controllers: [
     AuthController,
     PasskeyController,
