@@ -86,7 +86,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 
 ## Points à reprendre sur les lots antérieurs
 
-- Notes : les timestamps ne constituent pas un audit immuable ; vérifier les contrôles et le parcours de modification.
+- Notes et tags : ownership sur transaction postée, mutations atomiques et journal séparé append-only protégé contre UPDATE/DELETE au niveau PostgreSQL ; validation de migration sur une base réelle restant à effectuer.
 - Tags : déduplication UI et erreurs de suppression traitées dans ce lot ; recherche par tag à vérifier de bout en bout.
 - Partages : le reste affiché en mode pourcentage utilise actuellement des valeurs comme des montants ; correction nécessaire.
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
@@ -268,6 +268,7 @@ Intégration du 17 septembre : branche ChatGPT `094b367` rapprochée de `dev` `0
 - La révocation de session valide son identifiant UUID avant tout accès à la base.
 - Le Centre de sécurité permet désormais la déconnexion immédiate d’une session ou de tous les appareils. Chaque mutation est propriétaire, atomique, protégée par MFA et inscrite dans `AccessAudit` ; l’application détruit ensuite la session locale lorsqu’elle est concernée.
 - Les alertes réelles de catégorie `SECURITY` et la version MANSA de chaque appareil sont affichées sans cache de données de sécurité ni simulation de protection native.
+- Les créations/modifications de notes et ajouts/suppressions de tags écrivent désormais une preuve distincte dans le même commit sérialisable. Le journal ne conserve que les empreintes SHA-256 des anciennes/nouvelles valeurs, sans dupliquer le contenu personnel ni modifier le Ledger, et PostgreSQL interdit sa mutation ou suppression.
 - Un intercepteur API global convertit les montants `bigint` en chaînes décimales exactes avant JSON, y compris au-delà de la précision sûre JavaScript, sans modifier les dates ni les données binaires.
 - Suppression du doublon obsolète `payment-request-service.spec 2.ts`; la suite canonique plus complète reste présente.
 - Validation : 339 tests backend passants, TypeScript et ESLint backend validés. Aucun changement de schéma Prisma ni de dépendance dans ce lot.

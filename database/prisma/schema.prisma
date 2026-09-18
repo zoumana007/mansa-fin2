@@ -1338,6 +1338,7 @@ model User {
   financialDocumentAudits              FinancialDocumentAudit[]
   transactionNotes                     UserTransactionNote[]                 @relation("UserTransactionNoteOwner")
   transactionTags                      UserTransactionTag[]                  @relation("UserTransactionTagOwner")
+  transactionAnnotationAudits          UserTransactionAnnotationAudit[]      @relation("UserTransactionAnnotationAuditOwner")
   transactionCategorySplits             ClientTransactionCategorySplit[]      @relation("ClientTransactionCategorySplitOwner")
 
   @@index([status])
@@ -1386,6 +1387,25 @@ model UserTransactionTag {
   @@unique([ownerUserId, transactionId, tag])
   @@index([ownerUserId, tag])
   @@map("user_transaction_tags")
+}
+
+model UserTransactionAnnotationAudit {
+  id             String            @id @default(uuid()) @db.Uuid
+  ownerUserId    String            @map("owner_user_id") @db.Uuid
+  transactionId  String            @map("transaction_id") @db.Uuid
+  annotationId   String            @map("annotation_id") @db.Uuid
+  annotationType String            @map("annotation_type") @db.VarChar(20)
+  action         String            @db.VarChar(20)
+  previousValueHash String?        @map("previous_value_hash") @db.Char(64)
+  newValueHash   String?           @map("new_value_hash") @db.Char(64)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  owner          User              @relation("UserTransactionAnnotationAuditOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction    LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@index([ownerUserId, createdAt])
+  @@index([transactionId, createdAt])
+  @@index([annotationId, createdAt])
+  @@map("user_transaction_annotation_audits")
 }
 
 model AnalyticalSplitRevision {
@@ -2095,6 +2115,7 @@ model LedgerTransaction {
   expenseShares         ExpenseShare[]                 @relation("ExpenseShareSourceTransaction")
   transactionNotes      UserTransactionNote[]
   transactionTags       UserTransactionTag[]
+  transactionAnnotationAudits UserTransactionAnnotationAudit[]
   categorySplits        ClientTransactionCategorySplit[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
