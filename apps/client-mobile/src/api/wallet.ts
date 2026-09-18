@@ -63,6 +63,11 @@ export interface WalletSnapshot {
   history: WalletHistoryEntry[];
 }
 
+export interface WalletAnnotationSearchPage {
+  items: WalletHistoryEntry[];
+  nextCursor: string | null;
+}
+
 type Fetcher = typeof fetch;
 
 async function get<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
@@ -99,6 +104,21 @@ export function getWalletContext(
   return get<ClientWalletContext>(
     session,
     `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}`,
+    fetcher,
+  );
+}
+
+export function searchWalletAnnotations(
+  session: ClientSession,
+  query: string,
+  cursor?: string,
+  fetcher: Fetcher = fetch,
+): Promise<WalletAnnotationSearchPage> {
+  const parameters = [`query=${encodeURIComponent(query)}`, "limit=25"];
+  if (cursor !== undefined) parameters.push(`cursor=${encodeURIComponent(cursor)}`);
+  return get<WalletAnnotationSearchPage>(
+    session,
+    `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}/history/annotations?${parameters.join("&")}`,
     fetcher,
   );
 }

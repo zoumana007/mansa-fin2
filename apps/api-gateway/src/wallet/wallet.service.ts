@@ -279,12 +279,18 @@ export class WalletService {
             transactionNotes: {
               where: { ownerUserId: userId },
               take: 1,
-              select: { id: true, body: true, createdAt: true, updatedAt: true },
+              select: {
+                id: true,
+                transactionId: true,
+                body: true,
+                createdAt: true,
+                updatedAt: true,
+              },
             },
             transactionTags: {
               where: { ownerUserId: userId },
               orderBy: { createdAt: "desc" },
-              select: { id: true, tag: true, createdAt: true },
+              select: { id: true, transactionId: true, tag: true, createdAt: true },
             },
           },
         },

@@ -18,6 +18,7 @@ import { getClientTransferReceipts } from "../api/transfers";
 import {
   formatMinorAmount,
   getWalletSnapshot,
+  searchWalletAnnotations,
   type WalletBalance,
   type WalletHistoryEntry,
 } from "../api/wallet";
@@ -87,6 +88,11 @@ export function WalletHistoryScreen({
   const [notes, setNotes] = useState<Record<string, ClientTransactionNote>>({});
   const [tags, setTags] = useState<Record<string, ClientTransactionTag[]>>({});
   const [annotationMode, setAnnotationMode] = useState<"note" | "tags" | null>(null);
+  const [annotationSearchEntries, setAnnotationSearchEntries] = useState<WalletHistoryEntry[]>([]);
+  const [annotationSearchCursor, setAnnotationSearchCursor] = useState<string | null>(null);
+  const [annotationSearchLoading, setAnnotationSearchLoading] = useState(false);
+  const [annotationSearchError, setAnnotationSearchError] = useState<string | null>(null);
+  const annotationSearchRevision = useRef(0);
   const [splitOpen, setSplitOpen] = useState(false);
   const splitBackAction = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -188,6 +194,54 @@ export function WalletHistoryScreen({
   useEffect(() => {
     void load();
   }, [load]);
+  const loadAnnotationSearch = useCallback(
+    async (needle: string, cursor?: string) => {
+      if (session === null || connectionState !== "online") return;
+      const revision = cursor === undefined ? annotationSearchRevision.current + 1 : annotationSearchRevision.current;
+      if (cursor === undefined) annotationSearchRevision.current = revision;
+      setAnnotationSearchLoading(true);
+      setAnnotationSearchError(null);
+      try {
+        const page = await searchWalletAnnotations(session, needle, cursor);
+        if (revision !== annotationSearchRevision.current) return;
+        setAnnotationSearchEntries((current) => {
+          const merged = new Map(
+            (cursor === undefined ? [] : current).map((entry) => [entry.id, entry]),
+          );
+          for (const entry of page.items) merged.set(entry.id, entry);
+          return [...merged.values()];
+        });
+        setAnnotationSearchCursor(page.nextCursor);
+      } catch (caught) {
+        if (revision !== annotationSearchRevision.current) return;
+        setAnnotationSearchError(
+          caught instanceof Error
+            ? caught.message
+            : "La recherche dans tout l’historique est indisponible.",
+        );
+      } finally {
+        if (revision === annotationSearchRevision.current) setAnnotationSearchLoading(false);
+      }
+    },
+    [connectionState, session],
+  );
+  useEffect(() => {
+    const needle = query.trim();
+    annotationSearchRevision.current += 1;
+    setAnnotationSearchEntries([]);
+    setAnnotationSearchCursor(null);
+    setAnnotationSearchError(null);
+    if (needle.length < 2) {
+      setAnnotationSearchLoading(false);
+      return;
+    }
+    const timeout = setTimeout(() => {
+      void loadAnnotationSearch(needle);
+    }, 350);
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [loadAnnotationSearch, query]);
   useEffect(() => {
     if (initialSelectedEntryId === null) {
       setSelectedEntry(null);
@@ -201,16 +255,21 @@ export function WalletHistoryScreen({
     [entries],
   );
   const searchableEntries = useMemo(
-    () =>
-      (entries ?? []).map((entry) => ({
+    () => {
+      const merged = new Map((entries ?? []).map((entry) => [entry.id, entry]));
+      for (const entry of annotationSearchEntries) {
+        if (!merged.has(entry.id)) merged.set(entry.id, entry);
+      }
+      return [...merged.values()].map((entry) => ({
         ...entry,
         transaction: {
           ...entry.transaction,
-          personalNote: notes[entry.transaction.id] ?? null,
-          personalTags: tags[entry.transaction.id] ?? [],
+          personalNote: notes[entry.transaction.id] ?? entry.transaction.personalNote ?? null,
+          personalTags: tags[entry.transaction.id] ?? entry.transaction.personalTags ?? [],
         },
-      })),
-    [entries, notes, tags],
+      }));
+    },
+    [annotationSearchEntries, entries, notes, tags],
   );
   const filtered = useMemo(
     () =>
@@ -442,6 +501,12 @@ export function WalletHistoryScreen({
         filterControls
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
+      {annotationSearchError === null ? null : (
+        <ContentState message={annotationSearchError} state="error" />
+      )}
+      {query.trim().length < 2 || !annotationSearchLoading ? null : (
+        <Text style={styles.body}>Recherche dans tout l’historique…</Text>
+      )}
       {entries === null && loading ? (
         <ContentState message="Chargement de l’historique…" state="loading" />
       ) : filtered.length === 0 ? (
@@ -516,6 +581,18 @@ export function WalletHistoryScreen({
             </Text>
           </View>
         ))
+      )}
+      {annotationSearchCursor === null ? null : (
+        <ActionButton
+          accessibilityHint="Charge la page suivante des notes et tags correspondants"
+          disabled={annotationSearchLoading}
+          onPress={() => {
+            void loadAnnotationSearch(query.trim(), annotationSearchCursor);
+          }}
+          variant="secondary"
+        >
+          {annotationSearchLoading ? "Chargement…" : "Charger plus de résultats"}
+        </ActionButton>
       )}
       {!showBack ? null : (
         <ActionButton

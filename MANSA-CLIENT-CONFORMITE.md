@@ -87,7 +87,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 ## Points à reprendre sur les lots antérieurs
 
 - Notes et tags : ownership sur transaction postée, mutations atomiques et journal séparé append-only protégé contre UPDATE/DELETE au niveau PostgreSQL ; validation de migration sur une base réelle restant à effectuer.
-- Notes et tags : déduplication UI et erreurs de suppression sont traitées. Le backend fournit une recherche paginée, propriétaire et insensible à la casse sur les notes/tags privés de tout l’historique du wallet ; son raccordement visuel mobile au-delà des mouvements déjà chargés reste à finaliser.
+- Notes et tags : déduplication UI et erreurs de suppression sont traitées. La recherche Activité interroge désormais, après temporisation, le backend paginé et propriétaire afin d’inclure les notes/tags privés au-delà des mouvements déjà chargés, avec erreur visible et chargement des pages suivantes.
 - Partages : le reste affiché en mode pourcentage utilise actuellement des valeurs comme des montants ; correction nécessaire.
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
 - Mansa+ : runtime canonique et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, Loyalty/Rewards, snapshots persistés, assets, partenaires et mini-produits réels restent à construire.
