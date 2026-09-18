@@ -5,10 +5,12 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   listSecuritySessions,
+  revokeAllSecuritySessions,
   revokeSecuritySession,
   type ClientSecuritySession,
 } from "../api/security-sessions";
 import { listPasskeys, revokePasskey, type ClientPasskey } from "../api/passkeys";
+import { getClientNotifications, type ClientNotification } from "../api/notifications";
 import { colors, spacing, typography } from "../theme/tokens";
 
 export function SecurityCenterScreen(
@@ -16,6 +18,7 @@ export function SecurityCenterScreen(
 ) {
   const [sessions, setSessions] = useState<ClientSecuritySession[]>([]);
   const [passkeys, setPasskeys] = useState<ClientPasskey[]>([]);
+  const [securityAlerts, setSecurityAlerts] = useState<ClientNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -26,17 +29,22 @@ export function SecurityCenterScreen(
     const ticket = ++sequence.current;
     setSessions([]);
     setPasskeys([]);
+    setSecurityAlerts([]);
     if (runtime.session === null || runtime.connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
-      const [nextSessions, nextPasskeys] = await Promise.all([
+      const [nextSessions, nextPasskeys, notifications] = await Promise.all([
         listSecuritySessions(runtime.session),
         listPasskeys(runtime.session),
+        getClientNotifications(runtime.session),
       ]);
       if (ticket !== sequence.current) return;
       setSessions(nextSessions);
       setPasskeys(nextPasskeys);
+      setSecurityAlerts(
+        notifications.filter(({ category }) => category === "SECURITY").slice(0, 5),
+      );
     } catch (cause: unknown) {
       if (ticket !== sequence.current) return;
       setError(cause instanceof Error ? cause.message : "Centre de sécurité impossible à charger.");
@@ -83,6 +91,48 @@ export function SecurityCenterScreen(
               .catch((cause: unknown) => {
                 if (ticket !== sequence.current) return;
                 setError(cause instanceof Error ? cause.message : "Session impossible à révoquer.");
+              })
+              .finally(() => {
+                mutationBusy.current = false;
+                setBusyId(null);
+              });
+          },
+        },
+      ],
+    );
+  };
+
+  const confirmGlobalLogout = () => {
+    const ticket = sequence.current;
+    Alert.alert(
+      "Déconnecter tous les appareils ?",
+      "Toutes vos sessions MANSA, y compris celle-ci, seront immédiatement révoquées.",
+      [
+        { text: "Annuler", style: "cancel" },
+        {
+          text: "Tout déconnecter",
+          style: "destructive",
+          onPress: () => {
+            if (
+              runtime.session === null ||
+              runtime.connectionState !== "online" ||
+              ticket !== sequence.current ||
+              mutationBusy.current
+            )
+              return;
+            mutationBusy.current = true;
+            setBusyId("all-sessions");
+            void revokeAllSecuritySessions(runtime.session)
+              .then(async () => {
+                if (ticket === sequence.current) await runtime.onLogout();
+              })
+              .catch((cause: unknown) => {
+                if (ticket !== sequence.current) return;
+                setError(
+                  cause instanceof Error
+                    ? cause.message
+                    : "Les appareils n’ont pas pu être déconnectés.",
+                );
               })
               .finally(() => {
                 mutationBusy.current = false;
@@ -206,6 +256,11 @@ export function SecurityCenterScreen(
                   <Text style={styles.body}>
                     {securitySession.device.operatingSystem ?? "Système non communiqué"}
                   </Text>
+                  {securitySession.device.applicationVersion ? (
+                    <Text style={styles.caption}>
+                      Version MANSA : {securitySession.device.applicationVersion}
+                    </Text>
+                  ) : null}
                   <Text style={styles.caption}>
                     Dernière activité : {new Date(securitySession.lastActivityAt).toLocaleString()}
                   </Text>
@@ -224,6 +279,42 @@ export function SecurityCenterScreen(
                       {busyId === securitySession.id ? "Révocation…" : "Révoquer la session"}
                     </Text>
                   </Pressable>
+                </View>
+              ))
+            )}
+            {sessions.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={busyId !== null}
+                onPress={confirmGlobalLogout}
+                style={styles.dangerFilledButton}
+              >
+                <Text style={styles.dangerFilledText}>
+                  {busyId === "all-sessions"
+                    ? "Déconnexion de tous les appareils…"
+                    : "Déconnecter tous les appareils"}
+                </Text>
+              </Pressable>
+            ) : null}
+          </GlassPanel>
+
+          <GlassPanel style={styles.panel}>
+            <Text style={styles.heading}>Alertes de sécurité récentes</Text>
+            {securityAlerts.length === 0 ? (
+              <Text style={styles.body}>Aucune alerte de sécurité récente.</Text>
+            ) : (
+              securityAlerts.map((notification) => (
+                <View key={notification.id} style={styles.item}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.itemTitle}>{notification.title}</Text>
+                    {notification.readAt === null ? (
+                      <Text style={styles.badge}>Nouvelle</Text>
+                    ) : null}
+                  </View>
+                  <Text style={styles.body}>{notification.body}</Text>
+                  <Text style={styles.caption}>
+                    {new Date(notification.createdAt).toLocaleString()}
+                  </Text>
                 </View>
               ))
             )}
@@ -323,6 +414,16 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   dangerText: { color: colors.danger, fontWeight: "800" },
+  dangerFilledButton: {
+    alignItems: "center",
+    backgroundColor: colors.danger,
+    borderRadius: 18,
+    justifyContent: "center",
+    marginTop: spacing.sm,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+  },
+  dangerFilledText: { color: colors.text, fontWeight: "800" },
   secondaryButton: {
     alignItems: "center",
     borderColor: colors.border,

@@ -1,7 +1,7 @@
 import { Controller, Delete, Get, Param, ParseUUIDPipe, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
-import { RequireAuthenticated } from "../security/access.decorators.js";
+import { RequireAuthenticated, RequireMfa } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { SessionAccessService } from "./session-access.service.js";
 
@@ -25,10 +25,18 @@ export class SessionAccessController {
 
   @Delete("sessions/:sessionId")
   @RequireAuthenticated()
+  @RequireMfa()
   revokeSession(
     @Param("sessionId", new ParseUUIDPipe()) sessionId: string,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.access.revokeSession(sessionId, request.authentication);
+  }
+
+  @Delete("sessions")
+  @RequireAuthenticated()
+  @RequireMfa()
+  revokeAllSessions(@Req() request: AuthenticatedRequest) {
+    return this.access.revokeAllSessions(request.authentication);
   }
 }

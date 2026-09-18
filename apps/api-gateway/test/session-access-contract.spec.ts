@@ -21,3 +21,16 @@ test("self access context derives current assurance and active permissions serve
   assert.match(service, /hasMfaAssurance/);
   assert.match(service, /permissions/);
 });
+
+test("session revocation is MFA protected, owner scoped and immutably audited", async () => {
+  const controller = await source("identity/session-access.controller.ts");
+  const service = await source("identity/session-access.service.ts");
+  assert.match(controller, /@Delete\("sessions\/:sessionId"\)[\s\S]*?@RequireMfa\(\)/);
+  assert.match(controller, /@Delete\("sessions"\)[\s\S]*?@RequireMfa\(\)/);
+  assert.match(controller, /new ParseUUIDPipe\(\)/);
+  assert.match(service, /userId: authentication\.userId/);
+  assert.match(service, /identity\.session\.revoke/);
+  assert.match(service, /identity\.session\.revoke_all/);
+  assert.match(service, /accessAudit\.create/);
+  assert.match(service, /this\.prisma\.\$transaction/);
+});

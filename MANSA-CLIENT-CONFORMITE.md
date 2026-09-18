@@ -95,7 +95,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 - Cartes : runtime gouverné et surface Cartes & portefeuille ajoutés sur la branche ChatGPT ; moteur émetteur/processeur, produits réels, demande/éligibilité, activation, PIN, contrôles, limites, opposition/remplacement et tokenisation restent à construire.
 - Cash/Agents : façade Client, devis, autorisation de retrait MFA, annulation, historique et reçus Cash Client raccordés ; localisation publique, DAB et parcours offline complets restent à construire.
 - Jini : geste global, plein écran et contexte backend désormais raccordés sur la branche ChatGPT ; le moteur conversationnel, les outils métier autorisés, le streaming, les confirmations et la gouvernance Control restent à construire.
-- Security Center : sessions/appareils réels, mais PIN/biométrie/passkeys/alertes/récupération/privacy restent à compléter.
+- Security Center : sessions/appareils réels, version applicative, révocation unitaire ou globale sous MFA, audit immuable, passkeys existantes et alertes de sécurité réelles. PIN/biométrie native, ajout de passkey, récupération et privacy restent à compléter.
 - Motion/haptics : couche transversale encore incomplète.
 - L’inventaire global reste incomplet tant que chaque ligne n’a pas une preuve fonctionnelle, visuelle et de test ; aucun pourcentage d’achèvement fiable n’est établi.
 
@@ -266,6 +266,8 @@ Intégration du 17 septembre : branche ChatGPT `094b367` rapprochée de `dev` `0
 - Consolidation des contrats Budget, Projets, Coffres/Épargne, Activité analytique, Profil, OTP, Transferts et capacités pilotées par Control déjà présents dans le workspace.
 - Les routes Client Cash et Cartes déclarent désormais explicitement leur politique authentifiée ; Cartes utilise exclusivement l’identité issue du jeton vérifié. Les wallets Cash inactifs sont refusés.
 - La révocation de session valide son identifiant UUID avant tout accès à la base.
+- Le Centre de sécurité permet désormais la déconnexion immédiate d’une session ou de tous les appareils. Chaque mutation est propriétaire, atomique, protégée par MFA et inscrite dans `AccessAudit` ; l’application détruit ensuite la session locale lorsqu’elle est concernée.
+- Les alertes réelles de catégorie `SECURITY` et la version MANSA de chaque appareil sont affichées sans cache de données de sécurité ni simulation de protection native.
 - Un intercepteur API global convertit les montants `bigint` en chaînes décimales exactes avant JSON, y compris au-delà de la précision sûre JavaScript, sans modifier les dates ni les données binaires.
 - Suppression du doublon obsolète `payment-request-service.spec 2.ts`; la suite canonique plus complète reste présente.
 - Validation : 339 tests backend passants, TypeScript et ESLint backend validés. Aucun changement de schéma Prisma ni de dépendance dans ce lot.

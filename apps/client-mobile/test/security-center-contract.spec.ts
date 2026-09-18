@@ -11,6 +11,10 @@ const navigationSource = readFileSync(
   fileURLToPath(new URL("../src/navigation/MainNavigation.tsx", import.meta.url)),
   "utf8",
 );
+const apiSource = readFileSync(
+  fileURLToPath(new URL("../src/api/security-sessions.ts", import.meta.url)),
+  "utf8",
+);
 
 void test("security center refuses offline cached security data", () => {
   assert.equal(
@@ -30,4 +34,18 @@ void test("profile routes to the dedicated security center", () => {
     navigationSource,
     /onOpenSecurityCenter=\{\(\) =>\s*\{?\s*setActive\("SecurityCenter"\)/,
   );
+});
+
+void test("security center can revoke every server-side session and then clears local access", () => {
+  assert.match(source, /revokeAllSecuritySessions/);
+  assert.match(source, /Déconnecter tous les appareils/);
+  assert.match(source, /runtime\.onLogout\(\)/);
+  assert.match(apiSource, /"\/v1\/identity\/access\/sessions", "DELETE"/);
+});
+
+void test("security center exposes real device metadata and security alerts", () => {
+  assert.match(source, /applicationVersion/);
+  assert.match(source, /getClientNotifications/);
+  assert.match(source, /category === "SECURITY"/);
+  assert.match(source, /Alertes de sécurité récentes/);
 });
