@@ -1,5 +1,37 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsIn, IsInt, IsObject, IsOptional, IsString, Length, Matches, Min } from "class-validator";
+import { Type } from "class-transformer";
+import {
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  Max,
+  Min,
+} from "class-validator";
+
+export class SearchWalletAnnotationsDto {
+  @ApiProperty({ minLength: 2, maxLength: 80 })
+  @IsString()
+  @Length(2, 80)
+  query!: string;
+
+  @ApiPropertyOptional({ format: "uuid" })
+  @IsOptional()
+  @IsUUID()
+  cursor?: string;
+
+  @ApiPropertyOptional({ minimum: 1, maximum: 50, default: 25 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(50)
+  limit?: number;
+}
 
 export class CreateSelfWalletDto {
   @ApiProperty({ enum: ["MAIN", "SECONDARY", "SAVINGS"] })

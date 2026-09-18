@@ -10,7 +10,11 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { calculateBalance } from "../ledger/ledger-policy.js";
-import type { CreateSelfWalletDto, UpdateWalletStatusDto } from "./dto/wallet.dto.js";
+import type {
+  CreateSelfWalletDto,
+  SearchWalletAnnotationsDto,
+  UpdateWalletStatusDto,
+} from "./dto/wallet.dto.js";
 import { canTransitionWallet } from "./wallet-policy.js";
 
 function isUniqueConstraintError(error: unknown): boolean {
@@ -227,6 +231,85 @@ export class WalletService {
       balanceAfter = balanceBefore;
       return result;
     });
+  }
+
+  async searchSelfAnnotations(
+    walletId: string,
+    userId: string,
+    input: SearchWalletAnnotationsDto,
+  ) {
+    const wallet = await this.getSelf(walletId, userId);
+    const query = input.query.trim();
+    const limit = input.limit ?? 25;
+    const entries = await this.prisma.ledgerEntry.findMany({
+      where: {
+        accountId: wallet.ledgerAccountId,
+        status: "POSTED",
+        transaction: {
+          OR: [
+            {
+              transactionNotes: {
+                some: { ownerUserId: userId, body: { contains: query, mode: "insensitive" } },
+              },
+            },
+            {
+              transactionTags: {
+                some: { ownerUserId: userId, tag: { contains: query, mode: "insensitive" } },
+              },
+            },
+          ],
+        },
+      },
+      select: {
+        id: true,
+        direction: true,
+        amount: true,
+        currencyCode: true,
+        label: true,
+        reference: true,
+        createdAt: true,
+        transaction: {
+          select: {
+            id: true,
+            type: true,
+            description: true,
+            effectiveAt: true,
+            postedAt: true,
+            businessReference: true,
+            transactionNotes: {
+              where: { ownerUserId: userId },
+              take: 1,
+              select: { id: true, body: true, createdAt: true, updatedAt: true },
+            },
+            transactionTags: {
+              where: { ownerUserId: userId },
+              orderBy: { createdAt: "desc" },
+              select: { id: true, tag: true, createdAt: true },
+            },
+          },
+        },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      ...(input.cursor === undefined ? {} : { cursor: { id: input.cursor }, skip: 1 }),
+      take: limit + 1,
+    });
+    const hasMore = entries.length > limit;
+    const page = hasMore ? entries.slice(0, limit) : entries;
+    return {
+      items: page.map((entry) => {
+        const { transactionNotes, transactionTags, ...transaction } = entry.transaction;
+        return {
+          ...entry,
+          amount: entry.amount.toString(),
+          transaction: {
+            ...transaction,
+            personalNote: transactionNotes[0] ?? null,
+            personalTags: transactionTags,
+          },
+        };
+      }),
+      nextCursor: hasMore ? page.at(-1)?.id ?? null : null,
+    };
   }
 
   async updateStatus(walletId: string, input: UpdateWalletStatusDto, actorUserId: string) {

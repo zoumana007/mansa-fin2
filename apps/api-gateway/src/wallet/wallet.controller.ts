@@ -1,9 +1,13 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { CreateSelfWalletDto, UpdateWalletStatusDto } from "./dto/wallet.dto.js";
+import {
+  CreateSelfWalletDto,
+  SearchWalletAnnotationsDto,
+  UpdateWalletStatusDto,
+} from "./dto/wallet.dto.js";
 import { WALLET_PERMISSIONS } from "./permissions.js";
 import { WalletService } from "./wallet.service.js";
 
@@ -54,6 +58,17 @@ export class WalletController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.wallets.getSelfHistory(walletId, request.authentication.userId);
+  }
+
+  @Get("me/:walletId/history/annotations")
+  @RequireSelfPermissions(WALLET_PERMISSIONS.selfRead)
+  @ApiOkResponse()
+  searchSelfAnnotations(
+    @Param("walletId", new ParseUUIDPipe()) walletId: string,
+    @Query() query: SearchWalletAnnotationsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.wallets.searchSelfAnnotations(walletId, request.authentication.userId, query);
   }
 
   @Get()
