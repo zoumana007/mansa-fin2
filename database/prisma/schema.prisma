@@ -787,6 +787,28 @@ enum ConsentStatus {
   NOT_REQUIRED
 }
 
+enum PrivacyRequestType {
+  ACCESS
+  RECTIFICATION
+  ERASURE
+  RESTRICTION
+  OBJECTION
+  PORTABILITY
+  WITHDRAWAL
+  AUTOMATED_DECISION_CONTEST
+  COMPLAINT
+}
+
+enum PrivacyRequestStatus {
+  VERIFIED
+  IN_REVIEW
+  APPROVED
+  PARTIALLY_FULFILLED
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
 enum ContactProofType {
   PHONE
   EMAIL
@@ -1098,22 +1120,22 @@ model ContactProofAudit {
 }
 
 model CapabilityDefinition {
-  id                          String                    @id @default(uuid()) @db.Uuid
-  key                         String                    @unique @db.VarChar(120)
-  domain                      String                    @db.VarChar(100)
-  description                 String                    @db.Text
+  id                          String                       @id @default(uuid()) @db.Uuid
+  key                         String                       @unique @db.VarChar(120)
+  domain                      String                       @db.VarChar(100)
+  description                 String                       @db.Text
   criticality                 CapabilityCriticality
-  requiresBackendEnforcement  Boolean                   @default(true) @map("requires_backend_enforcement")
-  defaultMode                 CapabilityDecisionMode    @default(DISABLED) @map("default_mode")
-  defaultVisible              Boolean                   @default(false) @map("default_visible")
-  defaultBackendEnabled       Boolean                   @default(false) @map("default_backend_enabled")
-  defaultNewOperationsEnabled Boolean                   @default(false) @map("default_new_operations_enabled")
-  defaultServicingEnabled     Boolean                   @default(false) @map("default_servicing_enabled")
+  requiresBackendEnforcement  Boolean                      @default(true) @map("requires_backend_enforcement")
+  defaultMode                 CapabilityDecisionMode       @default(DISABLED) @map("default_mode")
+  defaultVisible              Boolean                      @default(false) @map("default_visible")
+  defaultBackendEnabled       Boolean                      @default(false) @map("default_backend_enabled")
+  defaultNewOperationsEnabled Boolean                      @default(false) @map("default_new_operations_enabled")
+  defaultServicingEnabled     Boolean                      @default(false) @map("default_servicing_enabled")
   defaultClientPresentation   CapabilityClientPresentation @default(STANDARD) @map("default_client_presentation")
-  defaultClientMessage        String?                   @db.VarChar(280) @map("default_client_message")
-  status                      CapabilityLifecycleStatus @default(DRAFT)
-  createdAt                   DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                   DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  defaultClientMessage        String?                      @map("default_client_message") @db.VarChar(280)
+  status                      CapabilityLifecycleStatus    @default(DRAFT)
+  createdAt                   DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                   DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
   rules                       CapabilityRule[]
 
   @@index([domain, status])
@@ -1121,39 +1143,39 @@ model CapabilityDefinition {
 }
 
 model CapabilityRule {
-  id                   String                    @id @default(uuid()) @db.Uuid
-  capabilityId         String                    @map("capability_id") @db.Uuid
+  id                   String                       @id @default(uuid()) @db.Uuid
+  capabilityId         String                       @map("capability_id") @db.Uuid
   version              Int
-  priority             Int                       @default(0)
-  environment          String?                   @db.VarChar(30)
-  countryCode          String?                   @map("country_code") @db.Char(2)
-  surface              String?                   @db.VarChar(80)
-  partnerReference     String?                   @map("partner_reference") @db.VarChar(100)
-  mode                 CapabilityDecisionMode    @default(DISABLED)
-  visible              Boolean                   @default(false)
-  backendEnabled       Boolean                   @default(false) @map("backend_enabled")
-  newOperationsEnabled Boolean                   @default(false) @map("new_operations_enabled")
-  servicingEnabled     Boolean                   @default(false) @map("servicing_enabled")
+  priority             Int                          @default(0)
+  environment          String?                      @db.VarChar(30)
+  countryCode          String?                      @map("country_code") @db.Char(2)
+  surface              String?                      @db.VarChar(80)
+  partnerReference     String?                      @map("partner_reference") @db.VarChar(100)
+  mode                 CapabilityDecisionMode       @default(DISABLED)
+  visible              Boolean                      @default(false)
+  backendEnabled       Boolean                      @default(false) @map("backend_enabled")
+  newOperationsEnabled Boolean                      @default(false) @map("new_operations_enabled")
+  servicingEnabled     Boolean                      @default(false) @map("servicing_enabled")
   clientPresentation   CapabilityClientPresentation @default(STANDARD) @map("client_presentation")
-  clientMessage        String?                   @db.VarChar(280) @map("client_message")
-  partnerReady         Boolean                   @default(false) @map("partner_ready")
-  legalReady           Boolean                   @default(false) @map("legal_ready")
-  complianceReady      Boolean                   @default(false) @map("compliance_ready")
-  riskReady            Boolean                   @default(false) @map("risk_ready")
-  pricingReady         Boolean                   @default(false) @map("pricing_ready")
-  reasonCode           String                    @map("reason_code") @db.VarChar(100)
-  configVersion        Int                       @map("config_version")
-  status               CapabilityLifecycleStatus @default(DRAFT)
-  effectiveFrom        DateTime?                 @map("effective_from") @db.Timestamptz(6)
-  effectiveUntil       DateTime?                 @map("effective_until") @db.Timestamptz(6)
-  createdByUserId      String?                   @map("created_by_user_id") @db.Uuid
-  approvedByUserId     String?                   @map("approved_by_user_id") @db.Uuid
-  publishedAt          DateTime?                 @map("published_at") @db.Timestamptz(6)
-  createdAt            DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  capability           CapabilityDefinition      @relation(fields: [capabilityId], references: [id], onDelete: Restrict)
-  createdBy            User?                     @relation("CapabilityRuleCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  approvedBy           User?                     @relation("CapabilityRuleApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+  clientMessage        String?                      @map("client_message") @db.VarChar(280)
+  partnerReady         Boolean                      @default(false) @map("partner_ready")
+  legalReady           Boolean                      @default(false) @map("legal_ready")
+  complianceReady      Boolean                      @default(false) @map("compliance_ready")
+  riskReady            Boolean                      @default(false) @map("risk_ready")
+  pricingReady         Boolean                      @default(false) @map("pricing_ready")
+  reasonCode           String                       @map("reason_code") @db.VarChar(100)
+  configVersion        Int                          @map("config_version")
+  status               CapabilityLifecycleStatus    @default(DRAFT)
+  effectiveFrom        DateTime?                    @map("effective_from") @db.Timestamptz(6)
+  effectiveUntil       DateTime?                    @map("effective_until") @db.Timestamptz(6)
+  createdByUserId      String?                      @map("created_by_user_id") @db.Uuid
+  approvedByUserId     String?                      @map("approved_by_user_id") @db.Uuid
+  publishedAt          DateTime?                    @map("published_at") @db.Timestamptz(6)
+  createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  capability           CapabilityDefinition         @relation(fields: [capabilityId], references: [id], onDelete: Restrict)
+  createdBy            User?                        @relation("CapabilityRuleCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy           User?                        @relation("CapabilityRuleApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
 
   @@unique([capabilityId, version])
   @@index([capabilityId, status, priority])
@@ -1335,11 +1357,13 @@ model User {
   validatedInventoryCounts             InventoryCountSession[]               @relation("InventoryCountValidator")
   countedInventoryLines                InventoryCountLine[]                  @relation("InventoryCountLineCounter")
   consentRecords                       ConsentRecord[]
+  privacyRequests                      PrivacyRequest[]                      @relation("PrivacyRequestSubject")
+  privacyRequestAudits                 PrivacyRequestAudit[]                 @relation("PrivacyRequestAuditActor")
   financialDocumentAudits              FinancialDocumentAudit[]
   transactionNotes                     UserTransactionNote[]                 @relation("UserTransactionNoteOwner")
   transactionTags                      UserTransactionTag[]                  @relation("UserTransactionTagOwner")
   transactionAnnotationAudits          UserTransactionAnnotationAudit[]      @relation("UserTransactionAnnotationAuditOwner")
-  transactionCategorySplits             ClientTransactionCategorySplit[]      @relation("ClientTransactionCategorySplitOwner")
+  transactionCategorySplits            ClientTransactionCategorySplit[]      @relation("ClientTransactionCategorySplitOwner")
 
   @@index([status])
   @@map("users")
@@ -1384,23 +1408,24 @@ model UserTransactionTag {
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   owner         User              @relation("UserTransactionTagOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
   @@unique([ownerUserId, transactionId, tag])
   @@index([ownerUserId, tag])
   @@map("user_transaction_tags")
 }
 
 model UserTransactionAnnotationAudit {
-  id             String            @id @default(uuid()) @db.Uuid
-  ownerUserId    String            @map("owner_user_id") @db.Uuid
-  transactionId  String            @map("transaction_id") @db.Uuid
-  annotationId   String            @map("annotation_id") @db.Uuid
-  annotationType String            @map("annotation_type") @db.VarChar(20)
-  action         String            @db.VarChar(20)
-  previousValueHash String?        @map("previous_value_hash") @db.Char(64)
-  newValueHash   String?           @map("new_value_hash") @db.Char(64)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  owner          User              @relation("UserTransactionAnnotationAuditOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  transaction    LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  id                String            @id @default(uuid()) @db.Uuid
+  ownerUserId       String            @map("owner_user_id") @db.Uuid
+  transactionId     String            @map("transaction_id") @db.Uuid
+  annotationId      String            @map("annotation_id") @db.Uuid
+  annotationType    String            @map("annotation_type") @db.VarChar(20)
+  action            String            @db.VarChar(20)
+  previousValueHash String?           @map("previous_value_hash") @db.Char(64)
+  newValueHash      String?           @map("new_value_hash") @db.Char(64)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  owner             User              @relation("UserTransactionAnnotationAuditOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transaction       LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
 
   @@index([ownerUserId, createdAt])
   @@index([transactionId, createdAt])
@@ -1432,6 +1457,7 @@ model ClientTransactionCategorySplit {
   updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner         User              @relation("ClientTransactionCategorySplitOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
   @@unique([ownerUserId, transactionId, category])
   @@index([ownerUserId, category])
   @@map("client_transaction_category_splits")
@@ -1591,6 +1617,48 @@ model ConsentRecord {
   @@index([subjectId, purpose, status, capturedAt])
   @@index([countryCode, purpose, status])
   @@map("consent_records")
+}
+
+model PrivacyRequest {
+  id                 String                @id @default(uuid()) @db.Uuid
+  publicReference    String                @unique @map("public_reference") @db.VarChar(50)
+  subjectUserId      String                @map("subject_user_id") @db.Uuid
+  type               PrivacyRequestType
+  status             PrivacyRequestStatus  @default(VERIFIED)
+  description        String                @db.VarChar(2000)
+  countryCode        String                @map("country_code") @db.Char(2)
+  environment        String                @db.VarChar(30)
+  idempotencyKey     String                @map("idempotency_key") @db.VarChar(150)
+  requestHash        String                @map("request_hash") @db.Char(64)
+  identityVerifiedAt DateTime              @map("identity_verified_at") @db.Timestamptz(6)
+  version            Int                   @default(1)
+  cancelledAt        DateTime?             @map("cancelled_at") @db.Timestamptz(6)
+  completedAt        DateTime?             @map("completed_at") @db.Timestamptz(6)
+  createdAt          DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subject            User                  @relation("PrivacyRequestSubject", fields: [subjectUserId], references: [id], onDelete: Restrict)
+  auditEntries       PrivacyRequestAudit[]
+
+  @@unique([subjectUserId, idempotencyKey])
+  @@index([subjectUserId, createdAt])
+  @@index([status, countryCode, environment, createdAt])
+  @@map("privacy_requests")
+}
+
+model PrivacyRequestAudit {
+  id          String                @id @default(uuid()) @db.Uuid
+  requestId   String                @map("request_id") @db.Uuid
+  actorUserId String                @map("actor_user_id") @db.Uuid
+  action      String                @db.VarChar(80)
+  fromStatus  PrivacyRequestStatus? @map("from_status")
+  toStatus    PrivacyRequestStatus  @map("to_status")
+  createdAt   DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  request     PrivacyRequest        @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor       User                  @relation("PrivacyRequestAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([requestId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("privacy_request_audits")
 }
 
 /// Droit produit explicite accordé à un utilisateur. Les permissions RBAC
@@ -2082,41 +2150,41 @@ model CashReceipt {
 }
 
 model LedgerTransaction {
-  id                    String                      @id @default(uuid()) @db.Uuid
-  journalId             String                      @map("journal_id") @db.Uuid
-  type                  String                      @db.VarChar(100)
-  businessReference     String?                     @map("business_reference") @db.VarChar(100)
-  idempotencyKey        String                      @map("idempotency_key") @db.VarChar(150)
-  requestHash           String                      @map("request_hash") @db.Char(64)
-  status                LedgerTransactionStatus     @default(DRAFT)
-  currencyCode          String                      @map("currency_code") @db.Char(3)
-  countryCode           String                      @map("country_code") @db.Char(2)
-  environment           String                      @db.VarChar(30)
-  description           String                      @db.VarChar(500)
-  correlationId         String?                     @map("correlation_id") @db.VarChar(100)
-  source                String                      @db.VarChar(100)
-  createdByUserId       String                      @map("created_by_user_id") @db.Uuid
-  effectiveAt           DateTime                    @map("effective_at") @db.Timestamptz(6)
-  postedAt              DateTime?                   @map("posted_at") @db.Timestamptz(6)
-  parentId              String?                     @map("parent_id") @db.Uuid
-  metadata              Json?
-  createdAt             DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
-  journal               LedgerJournal               @relation(fields: [journalId], references: [id], onDelete: Restrict)
-  createdBy             User                        @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
-  parent                LedgerTransaction?          @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
-  children              LedgerTransaction[]         @relation("LedgerTransactionParent")
-  entries               LedgerEntry[]
-  auditEntries          LedgerAudit[]
-  payment               Payment?
-  cashDeposit           CashDeposit?
-  cashWithdrawal        CashWithdrawal?
-  clientCategories      ClientTransactionCategory[]
-  clientSavingsRuleRuns ClientSavingsRuleRun[]
-  expenseShares         ExpenseShare[]                 @relation("ExpenseShareSourceTransaction")
-  transactionNotes      UserTransactionNote[]
-  transactionTags       UserTransactionTag[]
+  id                          String                           @id @default(uuid()) @db.Uuid
+  journalId                   String                           @map("journal_id") @db.Uuid
+  type                        String                           @db.VarChar(100)
+  businessReference           String?                          @map("business_reference") @db.VarChar(100)
+  idempotencyKey              String                           @map("idempotency_key") @db.VarChar(150)
+  requestHash                 String                           @map("request_hash") @db.Char(64)
+  status                      LedgerTransactionStatus          @default(DRAFT)
+  currencyCode                String                           @map("currency_code") @db.Char(3)
+  countryCode                 String                           @map("country_code") @db.Char(2)
+  environment                 String                           @db.VarChar(30)
+  description                 String                           @db.VarChar(500)
+  correlationId               String?                          @map("correlation_id") @db.VarChar(100)
+  source                      String                           @db.VarChar(100)
+  createdByUserId             String                           @map("created_by_user_id") @db.Uuid
+  effectiveAt                 DateTime                         @map("effective_at") @db.Timestamptz(6)
+  postedAt                    DateTime?                        @map("posted_at") @db.Timestamptz(6)
+  parentId                    String?                          @map("parent_id") @db.Uuid
+  metadata                    Json?
+  createdAt                   DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  journal                     LedgerJournal                    @relation(fields: [journalId], references: [id], onDelete: Restrict)
+  createdBy                   User                             @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  parent                      LedgerTransaction?               @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
+  children                    LedgerTransaction[]              @relation("LedgerTransactionParent")
+  entries                     LedgerEntry[]
+  auditEntries                LedgerAudit[]
+  payment                     Payment?
+  cashDeposit                 CashDeposit?
+  cashWithdrawal              CashWithdrawal?
+  clientCategories            ClientTransactionCategory[]
+  clientSavingsRuleRuns       ClientSavingsRuleRun[]
+  expenseShares               ExpenseShare[]                   @relation("ExpenseShareSourceTransaction")
+  transactionNotes            UserTransactionNote[]
+  transactionTags             UserTransactionTag[]
   transactionAnnotationAudits UserTransactionAnnotationAudit[]
-  categorySplits        ClientTransactionCategorySplit[]
+  categorySplits              ClientTransactionCategorySplit[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
@@ -3903,25 +3971,25 @@ model ClientBeneficiaryReport {
 }
 
 model ExpenseShare {
-  id              String                    @id @default(uuid()) @db.Uuid
-  publicReference String                    @unique @map("public_reference") @db.VarChar(50)
-  creatorUserId   String                    @map("creator_user_id") @db.Uuid
-  sourceTransactionId String?               @map("source_transaction_id") @db.Uuid
-  totalAmount     BigInt                    @map("total_amount") @db.BigInt
-  currencyCode    String                    @map("currency_code") @db.Char(3)
-  countryCode     String                    @map("country_code") @db.Char(2)
-  environment     String                    @db.VarChar(30)
-  description     String?                   @db.VarChar(280)
-  status          ExpenseShareStatus        @default(OPEN)
-  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  creator         User                      @relation("ExpenseShareCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)
-  sourceTransaction LedgerTransaction?      @relation("ExpenseShareSourceTransaction", fields: [sourceTransactionId], references: [id], onDelete: Restrict)
-  participants    ExpenseShareParticipant[]
+  id                  String                    @id @default(uuid()) @db.Uuid
+  publicReference     String                    @unique @map("public_reference") @db.VarChar(50)
+  creatorUserId       String                    @map("creator_user_id") @db.Uuid
+  sourceTransactionId String?                   @map("source_transaction_id") @db.Uuid
+  totalAmount         BigInt                    @map("total_amount") @db.BigInt
+  currencyCode        String                    @map("currency_code") @db.Char(3)
+  countryCode         String                    @map("country_code") @db.Char(2)
+  environment         String                    @db.VarChar(30)
+  description         String?                   @db.VarChar(280)
+  status              ExpenseShareStatus        @default(OPEN)
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  creator             User                      @relation("ExpenseShareCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)
+  sourceTransaction   LedgerTransaction?        @relation("ExpenseShareSourceTransaction", fields: [sourceTransactionId], references: [id], onDelete: Restrict)
+  participants        ExpenseShareParticipant[]
 
+  @@unique([creatorUserId, sourceTransactionId])
   @@index([creatorUserId, createdAt])
   @@index([sourceTransactionId])
-  @@unique([creatorUserId, sourceTransactionId])
   @@index([status, createdAt])
   @@map("expense_shares")
 }

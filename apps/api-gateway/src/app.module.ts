@@ -22,6 +22,7 @@ import { PaymentModule } from "./payment/payment.module.js";
 import { PayModule } from "./pay/pay.module.js";
 import { NotificationModule } from "./notification/notification.module.js";
 import { ProfileModule } from "./profile/profile.module.js";
+import { PrivacyModule } from "./privacy/privacy.module.js";
 import { ProjectModule } from "./project/project.module.js";
 import { RbacModule } from "./rbac/rbac.module.js";
 import { AccessTokenGuard } from "./security/access-token.guard.js";
@@ -57,6 +58,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     PaymentModule,
     PayModule,
     ProfileModule,
+    PrivacyModule,
     ProjectModule,
     RbacModule,
     SupportModule,
