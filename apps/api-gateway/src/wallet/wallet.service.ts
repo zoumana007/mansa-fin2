@@ -148,6 +148,22 @@ export class WalletService {
               effectiveAt: true,
               postedAt: true,
               businessReference: true,
+              transactionNotes: {
+                where: { ownerUserId: userId },
+                take: 1,
+                select: {
+                  id: true,
+                  transactionId: true,
+                  body: true,
+                  createdAt: true,
+                  updatedAt: true,
+                },
+              },
+              transactionTags: {
+                where: { ownerUserId: userId },
+                orderBy: { createdAt: "desc" },
+                select: { id: true, transactionId: true, tag: true, createdAt: true },
+              },
               payment: {
                 select: {
                   publicReference: true,
@@ -177,7 +193,7 @@ export class WalletService {
     return entries.map((entry) => {
       const signedAmount = entry.direction === "CREDIT" ? entry.amount : -entry.amount;
       const balanceBefore = balanceAfter - signedAmount;
-      const { payment, ...transaction } = entry.transaction;
+      const { payment, transactionNotes, transactionTags, ...transaction } = entry.transaction;
       const operation =
         payment === null
           ? null
@@ -198,7 +214,11 @@ export class WalletService {
               };
       const result = {
         ...entry,
-        transaction,
+        transaction: {
+          ...transaction,
+          personalNote: transactionNotes[0] ?? null,
+          personalTags: transactionTags,
+        },
         operation,
         amount: entry.amount.toString(),
         accountingBalanceBefore: balanceBefore.toString(),

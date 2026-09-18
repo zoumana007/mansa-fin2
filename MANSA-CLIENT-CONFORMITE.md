@@ -87,7 +87,7 @@ Ces résultats ne valent pas validation automatique des changements ultérieurs 
 ## Points à reprendre sur les lots antérieurs
 
 - Notes et tags : ownership sur transaction postée, mutations atomiques et journal séparé append-only protégé contre UPDATE/DELETE au niveau PostgreSQL ; validation de migration sur une base réelle restant à effectuer.
-- Tags : déduplication UI et erreurs de suppression traitées dans ce lot ; recherche par tag à vérifier de bout en bout.
+- Notes et tags : déduplication UI, erreurs de suppression et recherche locale sur les annotations privées de l’historique chargé sont traitées ; la recherche globale paginée au-delà des 100 mouvements chargés reste à construire.
 - Partages : le reste affiché en mode pourcentage utilise actuellement des valeurs comme des montants ; correction nécessaire.
 - Activité : mois sticky réel, motion du solde historique, haptique/son optionnel, export et finition de la bottom sheet à valider.
 - Mansa+ : runtime canonique et renderer sécurisé ajoutés sur la branche ChatGPT ; moteur de publication Control, Loyalty/Rewards, snapshots persistés, assets, partenaires et mini-produits réels restent à construire.

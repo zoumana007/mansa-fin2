@@ -6,11 +6,13 @@ import type { PrismaService } from "../src/database/prisma.service.js";
 import { WalletService } from "../src/wallet/wallet.service.js";
 
 test("wallet history exposes only the linked operation summary for an owned ledger entry", async () => {
+  let historyQuery: unknown;
   const prisma = {
     ledgerEntry: {
       groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 1500n } }]),
-      findMany: () =>
-        Promise.resolve([
+      findMany: (input: unknown) => {
+        historyQuery = input;
+        return Promise.resolve([
           {
             id: "entry-id",
             direction: "CREDIT",
@@ -26,6 +28,23 @@ test("wallet history exposes only the linked operation summary for an owned ledg
               effectiveAt: new Date("2026-09-15T10:00:00.000Z"),
               postedAt: new Date("2026-09-15T10:00:00.000Z"),
               businessReference: "pay_reference",
+              transactionNotes: [
+                {
+                  id: "note-id",
+                  transactionId: "ledger-transaction-id",
+                  body: "Ma note",
+                  createdAt: new Date("2026-09-15T10:00:00.000Z"),
+                  updatedAt: new Date("2026-09-15T10:00:00.000Z"),
+                },
+              ],
+              transactionTags: [
+                {
+                  id: "tag-id",
+                  transactionId: "ledger-transaction-id",
+                  tag: "personnel",
+                  createdAt: new Date("2026-09-15T10:00:00.000Z"),
+                },
+              ],
               payment: {
                 publicReference: "pay_reference",
                 type: "INTERNAL",
@@ -36,7 +55,8 @@ test("wallet history exposes only the linked operation summary for an owned ledg
               },
             },
           },
-        ]),
+        ]);
+      },
     },
   } as unknown as PrismaService;
   const service = new WalletService(prisma);
@@ -53,5 +73,13 @@ test("wallet history exposes only the linked operation summary for an owned ledg
     receiptReference: "receipt_reference",
   });
   assert.equal("payment" in entry.transaction, false);
+  assert.equal(entry.transaction.personalNote?.body, "Ma note");
+  assert.deepEqual(
+    entry.transaction.personalTags.map(({ tag }) => tag),
+    ["personnel"],
+  );
+  const serializedQuery = JSON.stringify(historyQuery);
+  assert.match(serializedQuery, /"transactionNotes":\{"where":\{"ownerUserId":"owner-id"\}/);
+  assert.match(serializedQuery, /"transactionTags":\{"where":\{"ownerUserId":"owner-id"\}/);
   assert.equal(entry.accountingBalanceAfter, "1500");
 });

@@ -19,6 +19,21 @@ const entries: WalletHistoryEntry[] = [
       effectiveAt: "2026-09-01T10:00:00.000Z",
       postedAt: null,
       businessReference: null,
+      personalNote: {
+        id: "note-credit",
+        transactionId: "tx-credit",
+        body: "Remboursement de septembre",
+        createdAt: "2026-09-01T10:00:00.000Z",
+        updatedAt: "2026-09-01T10:00:00.000Z",
+      },
+      personalTags: [
+        {
+          id: "tag-credit",
+          transactionId: "tx-credit",
+          tag: "travail",
+          createdAt: "2026-09-01T10:00:00.000Z",
+        },
+      ],
     },
   },
   {
@@ -69,5 +84,30 @@ void test("wallet history sorts minor units without Number precision loss", () =
   assert.deepEqual(
     result.map((entry) => entry.id),
     ["debit", "credit"],
+  );
+});
+
+void test("wallet history search includes private notes and tags", () => {
+  const byNote = filterWalletHistory(entries, {
+    direction: "ALL",
+    operationType: "ALL",
+    periodDays: null,
+    query: "remboursement",
+    sort: "NEWEST",
+  });
+  const byTag = filterWalletHistory(entries, {
+    direction: "ALL",
+    operationType: "ALL",
+    periodDays: null,
+    query: "travail",
+    sort: "NEWEST",
+  });
+  assert.deepEqual(
+    byNote.map(({ id }) => id),
+    ["credit"],
+  );
+  assert.deepEqual(
+    byTag.map(({ id }) => id),
+    ["credit"],
   );
 });

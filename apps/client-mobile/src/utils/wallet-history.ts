@@ -45,6 +45,8 @@ export function filterWalletHistory(
         entry.reference ?? "",
         entry.transaction.description,
         entry.transaction.businessReference ?? "",
+        entry.transaction.personalNote?.body ?? "",
+        ...(entry.transaction.personalTags ?? []).map(({ tag }) => tag),
         entry.amount,
       ]
         .join(" ")

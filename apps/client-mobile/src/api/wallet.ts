@@ -42,6 +42,19 @@ export interface WalletHistoryEntry {
     effectiveAt: string;
     postedAt: string | null;
     businessReference: string | null;
+    personalNote?: {
+      id: string;
+      transactionId: string;
+      body: string;
+      createdAt: string;
+      updatedAt: string;
+    } | null;
+    personalTags?: {
+      id: string;
+      transactionId: string;
+      tag: string;
+      createdAt: string;
+    }[];
   };
 }
 

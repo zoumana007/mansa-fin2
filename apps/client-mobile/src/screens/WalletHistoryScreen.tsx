@@ -37,8 +37,8 @@ import {
 } from "../api/transaction-categories";
 import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
 import type { ActivityReceipt } from "../utils/activity-receipt";
-import { listClientTransactionNotes, type ClientTransactionNote } from "../api/transaction-notes";
-import { listClientTransactionTags, type ClientTransactionTag } from "../api/transaction-tags";
+import type { ClientTransactionNote } from "../api/transaction-notes";
+import type { ClientTransactionTag } from "../api/transaction-tags";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -109,11 +109,9 @@ export function WalletHistoryScreen({
     setLoading(true);
     setError(null);
     try {
-      const [snapshot, categoryList, noteList, tagList] = await Promise.all([
+      const [snapshot, categoryList] = await Promise.all([
         getWalletSnapshot(session),
         listClientTransactionCategories(session),
-        listClientTransactionNotes(session),
-        listClientTransactionTags(session),
       ]);
       entryOffsets.current = {};
       visibleEntryId.current = null;
@@ -123,14 +121,20 @@ export function WalletHistoryScreen({
       setCategories(
         Object.fromEntries(categoryList.map((category) => [category.transactionId, category])),
       );
-      setNotes(Object.fromEntries(noteList.map((note) => [note.transactionId, note])));
+      setNotes(
+        Object.fromEntries(
+          snapshot.history.flatMap(({ transaction }) =>
+            transaction.personalNote === null || transaction.personalNote === undefined
+              ? []
+              : [[transaction.id, transaction.personalNote]],
+          ),
+        ),
+      );
       setTags(
-        tagList.reduce<Record<string, ClientTransactionTag[]>>(
-          (groups, tag) => ({
-            ...groups,
-            [tag.transactionId]: [...(groups[tag.transactionId] ?? []), tag],
-          }),
-          {},
+        Object.fromEntries(
+          snapshot.history
+            .filter(({ transaction }) => (transaction.personalTags?.length ?? 0) > 0)
+            .map(({ transaction }) => [transaction.id, transaction.personalTags ?? []]),
         ),
       );
     } catch (caught) {
@@ -196,9 +200,28 @@ export function WalletHistoryScreen({
     () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).toSorted(),
     [entries],
   );
+  const searchableEntries = useMemo(
+    () =>
+      (entries ?? []).map((entry) => ({
+        ...entry,
+        transaction: {
+          ...entry.transaction,
+          personalNote: notes[entry.transaction.id] ?? null,
+          personalTags: tags[entry.transaction.id] ?? [],
+        },
+      })),
+    [entries, notes, tags],
+  );
   const filtered = useMemo(
-    () => filterWalletHistory(entries ?? [], { direction, operationType, periodDays, query, sort }),
-    [direction, entries, operationType, periodDays, query, sort],
+    () =>
+      filterWalletHistory(searchableEntries, {
+        direction,
+        operationType,
+        periodDays,
+        query,
+        sort,
+      }),
+    [direction, operationType, periodDays, query, searchableEntries, sort],
   );
   const activityMonths = useMemo(() => {
     const months = new Map<string, { label: string; entries: WalletHistoryEntry[] }>();
