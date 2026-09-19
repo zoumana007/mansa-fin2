@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createScheduledTransfer,
@@ -13,7 +14,9 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import type { ClientWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const scheduledTheme = clientSpaceThemes.transfers;
 
 export function ScheduledTransfersScreen({ connectionState, session }: ClientRuntime) {
   const [items, setItems] = useState<ScheduledTransfer[]>([]);
@@ -101,12 +104,18 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
   };
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Virements planifiés
-      </Text>
-      <Text style={styles.body}>Chaque exécution est vérifiée par Mansa avant débit.</Text>
+      <GlassPanel accentColor={scheduledTheme.accent} style={styles.intro}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Virements planifiés
+        </Text>
+        <Text style={styles.body}>Chaque exécution est vérifiée par Mansa avant débit.</Text>
+      </GlassPanel>
       {items.map((item) => (
-        <View key={item.publicReference} style={styles.card}>
+        <GlassPanel
+          accentColor={scheduledTheme.accent}
+          key={item.publicReference}
+          style={styles.card}
+        >
           <Text style={styles.heading}>
             {formatMinorAmount(item.amount, item.currencyCode)} · @{item.recipientHandle}
           </Text>
@@ -145,7 +154,7 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
               Annuler
             </ActionButton>
           ) : null}
-        </View>
+        </GlassPanel>
       ))}
       <Text style={styles.heading}>Programmer une occurrence</Text>
       <View style={styles.frequencies}>
@@ -229,18 +238,16 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body },
   card: {
-    borderColor: colors.border,
-    borderWidth: 1,
-    borderRadius: 12,
     gap: spacing.xs,
-    padding: spacing.md,
   },
   input: {
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: scheduledTheme.accent,
     borderWidth: 1,
-    borderRadius: 12,
+    borderRadius: radius.md,
     color: colors.text,
     padding: spacing.md,
   },
   frequencies: { gap: spacing.xs },
+  intro: { gap: spacing.sm },
 });

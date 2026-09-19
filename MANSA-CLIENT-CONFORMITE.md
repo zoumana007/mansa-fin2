@@ -267,6 +267,16 @@ Restes Services principaux : moteur de publication/persistance Control, Governme
 - Les reçus restent chargés par identifiant ou référence authentifiée et la préparation d’un ticket de support n’envoie rien sans confirmation utilisateur.
 - `ActivityReceiptScreen` n’a pas été modifié dans ce lot afin de préserver les changements locaux déjà présents ; son raccordement existant depuis l’Activité est conservé.
 
+### Consolidation visuelle QR, demandes et planification — 19 septembre 2026
+
+- Paiement QR, demandes d’argent et virements planifiés utilisent désormais l’accent glass de l’espace Virements.
+- Le QR reste borné au format marchand Mansa, résolu en ligne, vérifié avant confirmation et protégé par une clé d’idempotence propre à l’opération.
+- Une demande d’argent ne débite jamais automatiquement le destinataire : acceptation volontaire, devis backend et confirmation explicite restent obligatoires.
+- Les demandes à montant libre conservent la saisie du payeur et toutes les mutations restent attachées à une référence publique authentifiée.
+- Les virements planifiés conservent les fréquences, bornes de fin, nombre maximal d’occurrences et transitions pause/reprise/annulation du moteur serveur.
+- Chaque exécution planifiée reste revérifiée par Mansa avant débit ; le mobile ne prédit ni ne simule une exécution réussie.
+- Les formulaires et cartes utilisent les mêmes surfaces accessibles sans modifier les contrats financiers existants.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.

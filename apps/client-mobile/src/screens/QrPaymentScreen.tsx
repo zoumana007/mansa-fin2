@@ -13,7 +13,9 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { QrScanner } from "../components/QrScanner";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const qrTheme = clientSpaceThemes.transfers;
 
 export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   const [qrPayload, setQrPayload] = useState("");
@@ -106,13 +108,13 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
         <Text accessibilityRole="header" style={styles.title}>
           Paiement confirmé
         </Text>
-        <View style={styles.card}>
+        <GlassPanel accentColor={qrTheme.accent} style={styles.card}>
           <Text style={styles.amount}>
             {completed.amount} {completed.currencyCode}
           </Text>
           <Text style={styles.body}>Référence : {completed.publicReference}</Text>
           <Text style={styles.body}>Reçu : {completed.receiptReference}</Text>
-        </View>
+        </GlassPanel>
         <ActionButton accessibilityHint="Prépare un nouveau paiement QR" onPress={reset}>
           Nouveau paiement
         </ActionButton>
@@ -121,7 +123,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <GlassPanel>
+      <GlassPanel accentColor={qrTheme.accent}>
         <Text accessibilityRole="header" style={styles.title}>
           Payer par QR
         </Text>
@@ -164,7 +166,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
         </>
       ) : (
         <>
-          <View style={styles.card}>
+          <GlassPanel accentColor={qrTheme.accent} style={styles.card}>
             <Text style={styles.label}>Commerçant vérifié</Text>
             <Text style={styles.heading}>{resolved.merchant.tradeName}</Text>
             <Text style={styles.amount}>
@@ -174,7 +176,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
             <Text style={styles.body}>
               Expire : {new Date(resolved.expiresAt).toLocaleString()}
             </Text>
-          </View>
+          </GlassPanel>
           <Text style={styles.warning}>
             Confirmez uniquement si le commerçant et le montant correspondent à votre achat.
           </Text>
@@ -205,16 +207,13 @@ const styles = StyleSheet.create({
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   label: { color: colors.textMuted, fontSize: typography.caption },
   amount: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
-  warning: { color: colors.primary, fontSize: typography.body, lineHeight: 24 },
+  warning: { color: qrTheme.accent, fontSize: typography.body, lineHeight: 24 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
     gap: spacing.sm,
-    padding: spacing.lg,
   },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: qrTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,

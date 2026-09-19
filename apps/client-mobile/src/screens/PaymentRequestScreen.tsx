@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   acceptClientPaymentRequest,
@@ -17,7 +17,9 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const requestTheme = clientSpaceThemes.transfers;
 
 function defaultExpiry() {
   const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -190,7 +192,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <GlassPanel>
+      <GlassPanel accentColor={requestTheme.accent}>
         <Text accessibilityRole="header" style={styles.title}>
           Demander de l’argent
         </Text>
@@ -248,7 +250,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
       ) : null}
       {error === null ? null : <ContentState message={error} state="error" />}
       {created === null ? null : (
-        <View style={styles.card}>
+        <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
           <Text style={styles.heading}>Demande créée</Text>
           <Text style={styles.body}>
             {created.amount === null
@@ -261,7 +263,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
           <Text style={styles.body}>
             Expire le {new Date(created.expiresAt).toLocaleDateString("fr-FR")}
           </Text>
-        </View>
+        </GlassPanel>
       )}
       <Text accessibilityRole="header" style={styles.heading}>
         Demandes reçues et envoyées
@@ -272,7 +274,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
         items.map((item) => {
           const paymentQuote = paymentQuotes[item.id];
           return (
-            <View key={item.id} style={styles.card}>
+            <GlassPanel accentColor={requestTheme.accent} key={item.id} style={styles.card}>
               <Text style={styles.label}>
                 {item.audience === "RECEIVED" ? "Demande reçue" : "Demande envoyée"}
               </Text>
@@ -314,7 +316,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
                     Voir le devis
                   </ActionButton>
                   {paymentQuote === undefined ? null : (
-                    <View style={styles.card}>
+                    <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
                       <Text style={styles.body}>
                         Montant : {formatMinorAmount(paymentQuote.amount, item.currencyCode)}
                       </Text>
@@ -337,7 +339,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
                       >
                         Confirmer et payer
                       </ActionButton>
-                    </View>
+                    </GlassPanel>
                   )}
                   <ActionButton
                     accessibilityHint="Refuse cette demande sans débiter votre wallet"
@@ -359,7 +361,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
                   Annuler la demande
                 </ActionButton>
               )}
-            </View>
+            </GlassPanel>
           );
         })
       )}
@@ -373,20 +375,17 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   label: { color: colors.textMuted, fontSize: typography.caption },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
-  note: { color: colors.primary, fontSize: typography.caption, lineHeight: 20 },
+  note: { color: requestTheme.accent, fontSize: typography.caption, lineHeight: 20 },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: requestTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
     padding: spacing.md,
   },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
     gap: spacing.sm,
-    padding: spacing.lg,
   },
   status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
   reference: { color: colors.textMuted, fontSize: typography.caption },
