@@ -4,10 +4,39 @@ import type { ClientRuntime } from "../api/client-session";
 import { formatMinorAmount, getWalletSnapshot } from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import type { WalletSnapshot } from "../api/wallet";
-import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const homeTheme = clientSpaceThemes.home;
+
+function HomeQuickAction({
+  accessibilityHint,
+  glyph,
+  label,
+  onPress,
+}: {
+  accessibilityHint: string;
+  glyph: string;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <MotionPressable
+      accessibilityHint={accessibilityHint}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={styles.quickAction}
+    >
+      <View style={styles.quickActionGlyph}>
+        <Text style={styles.quickActionGlyphText}>{glyph}</Text>
+      </View>
+      <Text numberOfLines={1} style={styles.quickActionLabel}>
+        {label}
+      </Text>
+    </MotionPressable>
+  );
+}
 
 export function HomeScreen({
   connectionState,
@@ -85,11 +114,11 @@ export function HomeScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <GlassPanel>
+      <GlassPanel accentColor={homeTheme.accent} style={styles.welcomePanel}>
         <Text accessibilityRole="header" style={styles.title}>
           Bonjour
         </Text>
-        <Text style={styles.subtitle}>Votre espace Mansa personnel et sécurisé.</Text>
+        <Text style={styles.subtitle}>Votre argent, vos projets et vos services en un regard.</Text>
       </GlassPanel>
       {snapshot === null ? null : (
         <View
@@ -98,109 +127,106 @@ export function HomeScreen({
               ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`
               : "Solde disponible masqué"
           }
-          style={styles.card}
+          style={styles.balanceCard}
         >
-          <Text style={styles.label}>Solde disponible</Text>
-          <Text style={styles.balance}>
-            {amount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
-          </Text>
-          <Text style={styles.notice}>
-            Solde comptable :{" "}
-            {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
-          </Text>
-          {snapshot.balance.reservedBalance === "0" ? null : (
+          <View style={styles.balanceHeader}>
+            <View style={styles.balanceCopy}>
+              <Text style={styles.label}>Solde disponible</Text>
+              <Text adjustsFontSizeToFit numberOfLines={1} style={styles.balance}>
+                {amount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
+              </Text>
+            </View>
+            <GlassActionButton
+              accentColor={homeTheme.accent}
+              accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
+              accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
+              onPress={() => {
+                setVisibility(!balanceVisible);
+              }}
+            >
+              {balanceVisible ? "◉" : "○"}
+            </GlassActionButton>
+          </View>
+          <View style={styles.balanceMeta}>
+            <View style={styles.balanceMetric}>
+              <Text style={styles.metricLabel}>Comptable</Text>
+              <Text style={styles.metricValue}>
+                {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
+              </Text>
+            </View>
+            {snapshot.balance.reservedBalance === "0" ? null : (
+              <View style={styles.balanceMetric}>
+                <Text style={styles.metricLabel}>Réservé</Text>
+                <Text style={styles.metricValue}>
+                  {amount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
+                </Text>
+              </View>
+            )}
+          </View>
+          <View style={styles.balanceFooter}>
             <Text style={styles.notice}>
-              Réservé : {amount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
+              {updatedAt === null
+                ? `Wallet ${snapshot.balance.currencyCode}`
+                : `Actualisé à ${new Date(updatedAt).toLocaleTimeString("fr-FR", {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                  })}`}
             </Text>
-          )}
+            <GlassActionButton
+              accessibilityHint="Recharge le solde et l’activité depuis Mansa"
+              accessibilityLabel="Actualiser le wallet"
+              accentColor={homeTheme.accent}
+              disabled={loading}
+              onPress={() => {
+                void load();
+              }}
+            >
+              ↻
+            </GlassActionButton>
+          </View>
         </View>
       )}
-      <ActionButton
-        accessibilityHint="Recharge le solde et l’activité depuis Mansa"
-        onPress={() => {
-          void load();
-        }}
-      >
-        Actualiser
-      </ActionButton>
-      <ActionButton
-        accessibilityHint="Ouvre l’historique complet du wallet"
-        onPress={() => {
-          onOpenHistory();
-        }}
-        variant="secondary"
-      >
-        Voir tout l’historique
-      </ActionButton>
       <View style={styles.quickActions}>
-        <GlassActionButton
+        <HomeQuickAction
           accessibilityHint="Ouvre le paiement QR Mansa"
-          accessibilityLabel="Payer"
-          onPress={() => {
-            onOpenPayment();
-          }}
-          shape="pill"
-        >
-          Payer
-        </GlassActionButton>
-        <GlassActionButton
+          glyph="⌁"
+          label="Payer"
+          onPress={onOpenPayment}
+        />
+        <HomeQuickAction
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
-          accessibilityLabel="Envoyer"
-          onPress={() => {
-            onOpenTransfer();
-          }}
-          shape="pill"
-        >
-          Envoyer
-        </GlassActionButton>
-        <GlassActionButton
+          glyph="↗"
+          label="Envoyer"
+          onPress={onOpenTransfer}
+        />
+        <HomeQuickAction
           accessibilityHint="Ouvre la demande d’argent adressée à un contact Mansa"
-          accessibilityLabel="Demander"
-          onPress={() => {
-            onOpenRequest();
-          }}
-          shape="pill"
-        >
-          Demander
-        </GlassActionButton>
+          glyph="↙"
+          label="Demander"
+          onPress={onOpenRequest}
+        />
+        <HomeQuickAction
+          accessibilityHint="Ouvre les cartes et l’historique du wallet"
+          glyph="◫"
+          label="Wallet"
+          onPress={onOpenHistory}
+        />
       </View>
-      <ActionButton
-        accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
-        onPress={() => {
-          setVisibility(!balanceVisible);
-        }}
-        variant="secondary"
-      >
-        {balanceVisible ? "Masquer les montants" : "Afficher les montants"}
-      </ActionButton>
-      {updatedAt === null ? null : (
-        <Text style={styles.notice}>Mis à jour à {new Date(updatedAt).toLocaleTimeString()}.</Text>
-      )}
-      <ActionButton
-        accessibilityHint="Ouvre le centre de notifications Mansa"
-        onPress={onOpenNotifications}
-        variant="secondary"
-      >
-        Voir mes notifications
-      </ActionButton>
-      <ActionButton
-        accessibilityHint="Ouvre le profil et les réglages de sécurité"
-        onPress={onOpenProfile}
-        variant="secondary"
-      >
-        Profil et sécurité
-      </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
-      <Text accessibilityRole="header" style={styles.heading}>
-        Activité récente
-      </Text>
-      <ActionButton
-        accessibilityHint="Ouvre l’activité complète du wallet"
-        onPress={onOpenActivity}
-        variant="secondary"
-      >
-        Tout afficher
-      </ActionButton>
+      <View style={styles.sectionHeader}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          Activité récente
+        </Text>
+        <Pressable
+          accessibilityHint="Ouvre l’activité complète du wallet"
+          accessibilityRole="button"
+          onPress={() => {
+            onOpenActivity();
+          }}
+        >
+          <Text style={styles.sectionLink}>Tout afficher</Text>
+        </Pressable>
+      </View>
       {snapshot === null && error !== null ? null : snapshot === null ||
         snapshot.history.length === 0 ? (
         <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />
@@ -231,24 +257,67 @@ export function HomeScreen({
           </GlassPanel>
         ))
       )}
+      <View style={styles.secondaryActions}>
+        <GlassActionButton
+          accessibilityHint="Ouvre le centre de notifications Mansa"
+          accessibilityLabel="Notifications"
+          onPress={onOpenNotifications}
+          shape="pill"
+        >
+          Notifications
+        </GlassActionButton>
+        <GlassActionButton
+          accessibilityHint="Ouvre le profil et les réglages de sécurité"
+          accessibilityLabel="Profil et sécurité"
+          onPress={onOpenProfile}
+          shape="pill"
+        >
+          Profil
+        </GlassActionButton>
+      </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
+  welcomePanel: { backgroundColor: homeTheme.glow },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: typography.body, marginTop: spacing.xs },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
+  balanceCard: {
+    backgroundColor: colors.surfaceRaised,
+    borderColor: homeTheme.accent,
+    borderRadius: radius.lg,
+    borderWidth: 1,
     gap: spacing.sm,
     padding: spacing.lg,
+    shadowColor: homeTheme.accent,
+    shadowOffset: { height: 12, width: 0 },
+    shadowOpacity: 0.15,
+    shadowRadius: 28,
+  },
+  balanceHeader: { alignItems: "flex-start", flexDirection: "row", gap: spacing.md },
+  balanceCopy: { flex: 1, gap: spacing.xs },
+  balanceMeta: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  balanceMetric: {
+    backgroundColor: colors.surfaceGlass,
+    borderRadius: radius.md,
+    flexGrow: 1,
+    gap: spacing.xs,
+    minWidth: 130,
+    padding: spacing.md,
+  },
+  balanceFooter: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
   label: { color: colors.textMuted, fontSize: typography.caption },
   balance: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   notice: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
+  sectionHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  sectionLink: { color: homeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   activity: {
     alignItems: "center",
     flexDirection: "row",
@@ -256,8 +325,26 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   activityText: { flex: 1, gap: spacing.xs },
-  quickActions: { flexDirection: "row", gap: spacing.md },
+  quickActions: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  quickAction: { alignItems: "center", flex: 1, gap: spacing.sm },
+  quickActionGlyph: {
+    alignItems: "center",
+    aspectRatio: 1,
+    backgroundColor: homeTheme.glow,
+    borderColor: homeTheme.accent,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    justifyContent: "center",
+    maxWidth: 58,
+    minHeight: 48,
+    width: "100%",
+  },
+  quickActionGlyphText: { color: homeTheme.accent, fontSize: typography.heading, fontWeight: "800" },
+  quickActionLabel: { color: colors.text, fontSize: 12, fontWeight: "700" },
+  secondaryActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   activityTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  metricLabel: { color: colors.textMuted, fontSize: typography.caption },
+  metricValue: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   credit: { color: colors.focus, fontSize: typography.body, fontWeight: "800" },
   debit: { color: colors.danger, fontSize: typography.body, fontWeight: "800" },
 });
