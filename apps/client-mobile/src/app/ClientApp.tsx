@@ -129,6 +129,9 @@ export function ClientApp({
           onboarding={onboardingContext}
           environment={environment}
           onAuthenticated={authenticated}
+          onEditContext={() => {
+            setOnboardingComplete(false);
+          }}
           onLogin={() => {
             setAuthView("login");
           }}

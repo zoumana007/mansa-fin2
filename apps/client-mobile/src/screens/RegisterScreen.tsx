@@ -5,6 +5,7 @@ import { register } from "../api/auth";
 import { getOrCreateDeviceIdentifier } from "../api/session-storage";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { countryFlag, countryOptions } from "../config/countries";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { OnboardingContext } from "./OnboardingScreen";
 
@@ -13,12 +14,14 @@ export function RegisterScreen({
   environment,
   onboarding,
   onAuthenticated,
+  onEditContext,
   onLogin,
 }: {
   apiBaseUrl: string;
   environment: string;
   onboarding: OnboardingContext | null;
   onAuthenticated: (session: PersistedClientSession) => Promise<void>;
+  onEditContext: () => void;
   onLogin: () => void;
 }) {
   const [email, setEmail] = useState("");
@@ -27,6 +30,7 @@ export function RegisterScreen({
   const [error, setError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const country = countryOptions.find((candidate) => candidate.code === onboarding?.countryCode);
 
   const submit = async () => {
     if (onboarding === null) {
@@ -61,34 +65,66 @@ export function RegisterScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Créer mon compte
-      </Text>
-      <Text style={styles.body}>
-        Votre wallet principal sera créé avec un solde nul. Pays : {onboarding?.countryCode ?? "—"} · Devise : {onboarding?.currencyCode ?? "—"}.
-      </Text>
-      <TextInput
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        onChangeText={setEmail}
-        placeholder="nom@exemple.com"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={email}
-      />
-      <TextInput
-        autoCapitalize="none"
-        autoComplete="new-password"
-        onChangeText={setPassword}
-        placeholder="Mot de passe sécurisé"
-        placeholderTextColor={colors.textMuted}
-        secureTextEntry
-        style={styles.input}
-        value={password}
-      />
-      <View accessibilityLabel="Documents légaux à accepter" style={styles.legalSection}>
-        <Text style={styles.legalTitle}>Avant de créer votre compte</Text>
+      <View style={styles.header}>
+        <Text style={styles.eyebrow}>OUVERTURE DE COMPTE</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Créez votre compte
+        </Text>
+        <Text style={styles.body}>
+          Quelques informations suffisent pour commencer. Votre identité sera vérifiée dans les
+          étapes suivantes.
+        </Text>
+      </View>
+      <View style={styles.countryCard}>
+        <Text style={styles.countryFlag}>
+          {country === undefined ? "🌍" : countryFlag(country.code)}
+        </Text>
+        <View style={styles.countryCopy}>
+          <Text style={styles.countryName}>
+            {country?.name ?? onboarding?.countryCode ?? "Pays non défini"}
+          </Text>
+          <Text style={styles.countryMeta}>
+            {onboarding?.currencyCode ?? "—"} · {country?.dialCode ?? "indicatif à confirmer"}
+          </Text>
+        </View>
+        <Pressable
+          accessibilityRole="button"
+          onPress={onEditContext}
+          style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+        >
+          <Text style={styles.editText}>Modifier</Text>
+        </Pressable>
+      </View>
+      <View style={styles.formCard}>
+        <Text style={styles.label}>Adresse e-mail</Text>
+        <TextInput
+          autoCapitalize="none"
+          autoComplete="email"
+          keyboardType="email-address"
+          onChangeText={setEmail}
+          placeholder="nom@exemple.com"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={email}
+        />
+        <Text style={styles.label}>Mot de passe</Text>
+        <TextInput
+          autoCapitalize="none"
+          autoComplete="new-password"
+          onChangeText={setPassword}
+          placeholder="12 caractères minimum"
+          placeholderTextColor={colors.textMuted}
+          secureTextEntry
+          style={styles.input}
+          value={password}
+        />
+        <Text style={styles.passwordHint}>
+          Utilisez une phrase unique que vous n’employez sur aucun autre service.
+        </Text>
+      </View>
+      <View accessibilityLabel="Documents légaux à accepter" style={styles.legalCard}>
+        <Text style={styles.legalTitle}>Vos accords</Text>
+        <Text style={styles.legalIntro}>Lisez les documents applicables avant de continuer.</Text>
         <Pressable
           accessibilityRole="checkbox"
           accessibilityState={{ checked: termsAccepted }}
@@ -98,7 +134,7 @@ export function RegisterScreen({
           style={styles.consent}
         >
           <Text style={styles.checkbox}>{termsAccepted ? "✓" : ""}</Text>
-          <Text style={styles.consentText}>J’accepte les Conditions générales (version mansa-terms-v1).</Text>
+          <Text style={styles.consentText}>J’accepte les Conditions générales.</Text>
         </Pressable>
         <Pressable
           accessibilityRole="checkbox"
@@ -109,9 +145,7 @@ export function RegisterScreen({
           style={styles.consent}
         >
           <Text style={styles.checkbox}>{privacyAccepted ? "✓" : ""}</Text>
-          <Text style={styles.consentText}>
-            J’accepte la Politique de confidentialité (version mansa-privacy-v1).
-          </Text>
+          <Text style={styles.consentText}>J’accepte la Politique de confidentialité.</Text>
         </Pressable>
       </View>
       <ActionButton
@@ -140,23 +174,68 @@ export function RegisterScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
-  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  container: {
+    backgroundColor: colors.background,
+    flexGrow: 1,
+    gap: spacing.lg,
+    padding: spacing.lg,
+    paddingVertical: spacing.xl,
+  },
+  header: { gap: spacing.sm },
+  eyebrow: { color: colors.accent, fontSize: 12, fontWeight: "900", letterSpacing: 2 },
+  title: { color: colors.text, fontSize: 36, fontWeight: "900", letterSpacing: -1 },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
-  input: {
-    backgroundColor: colors.surface,
+  countryCard: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    padding: spacing.md,
+  },
+  countryFlag: { fontSize: 30 },
+  countryCopy: { flex: 1, gap: 2 },
+  countryName: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  countryMeta: { color: colors.textMuted, fontSize: typography.caption },
+  editButton: {
+    backgroundColor: colors.surfaceRaised,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  editText: { color: colors.accent, fontSize: typography.caption, fontWeight: "800" },
+  formCard: { gap: spacing.sm },
+  label: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: "800",
+    marginTop: spacing.xs,
+  },
+  input: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
     borderWidth: 1,
     color: colors.text,
     padding: spacing.md,
   },
-  legalSection: { gap: spacing.sm },
+  passwordHint: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
+  legalCard: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.md,
+    padding: spacing.md,
+  },
   legalTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
-  consent: { alignItems: "flex-start", flexDirection: "row", gap: spacing.sm },
+  legalIntro: { color: colors.textMuted, fontSize: typography.caption },
+  consent: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
   checkbox: {
     borderColor: colors.border,
-    borderRadius: radius.sm,
+    borderRadius: radius.pill,
     borderWidth: 1,
     color: colors.accent,
     fontWeight: "800",
@@ -165,4 +244,5 @@ const styles = StyleSheet.create({
     width: 24,
   },
   consentText: { color: colors.textMuted, flex: 1, fontSize: typography.caption, lineHeight: 20 },
+  pressed: { opacity: 0.72 },
 });

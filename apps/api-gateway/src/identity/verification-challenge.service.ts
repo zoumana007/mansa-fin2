@@ -44,7 +44,7 @@ export class VerificationChallengeService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
-    private readonly delivery = new VerificationDeliveryService(),
+    private readonly delivery: VerificationDeliveryService = new VerificationDeliveryService(),
   ) {}
 
   async issue(input: IssueVerificationChallengeInput) {
