@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
-import { colors, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
 import {
@@ -25,6 +26,16 @@ import { CreditScreen } from "./CreditScreen";
 
 export type FinanceView =
   "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
+
+const financeTheme = clientSpaceThemes.finance;
+const financeViews = [
+  { glyph: "◫", label: "Wallet" },
+  { glyph: "⇄", label: "Paiements" },
+  { glyph: "◎", label: "Budgets" },
+  { glyph: "◇", label: "Coffres" },
+  { glyph: "↗", label: "Crédit & Projets" },
+  { glyph: "▥", label: "Analyse" },
+] as const satisfies readonly { glyph: string; label: FinanceView }[];
 
 export function FinanceScreen({
   initialView = "Wallet",
@@ -108,20 +119,24 @@ export function FinanceScreen({
         horizontal
         showsHorizontalScrollIndicator={false}
       >
-        {(
-          ["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets", "Analyse"] as const
-        ).map((item) => (
-          <Pressable
+        {financeViews.map((item) => (
+          <MotionPressable
+            accessibilityLabel={item.label}
             accessibilityRole="tab"
-            accessibilityState={{ selected: view === item }}
-            key={item}
+            accessibilityState={{ selected: view === item.label }}
+            key={item.label}
             onPress={() => {
-              setView(item);
+              setView(item.label);
             }}
-            style={[styles.option, view === item && styles.selected]}
+            style={[styles.option, view === item.label ? styles.selected : null]}
           >
-            <Text style={[styles.text, view === item && styles.selectedText]}>{item}</Text>
-          </Pressable>
+            <Text style={[styles.optionGlyph, view === item.label ? styles.selectedText : null]}>
+              {item.glyph}
+            </Text>
+            <Text style={[styles.text, view === item.label ? styles.selectedText : null]}>
+              {item.label}
+            </Text>
+          </MotionPressable>
         ))}
       </ScrollView>
       <View style={styles.content}>
@@ -167,14 +182,14 @@ function FinanceAnalysisScreen({
 }) {
   if (decision === undefined) {
     return (
-      <View style={styles.analysisState}>
+      <View accessibilityLiveRegion="polite" style={styles.analysisState}>
         <Text style={styles.summaryText}>Chargement de l’analyse…</Text>
       </View>
     );
   }
   if (!decision.visible || !decision.allowed) {
     return (
-      <View style={styles.analysisState}>
+      <View accessibilityLiveRegion="polite" style={styles.analysisState}>
         <Text style={styles.summaryText}>
           {decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte."}
         </Text>
@@ -183,15 +198,15 @@ function FinanceAnalysisScreen({
   }
   return (
     <ScrollView contentContainerStyle={styles.analysisContent}>
-      <View style={styles.summary}>
+      <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
         <Text accessibilityRole="header" style={styles.summaryTitle}>
           Analyse financière
         </Text>
         <Text style={styles.summaryText}>
           Synthèses calculées à partir de vos opérations catégorisées.
         </Text>
-      </View>
-      <View style={styles.summary}>
+      </GlassPanel>
+      <GlassPanel style={styles.summary}>
         <Text style={styles.summaryTitle}>Dépenses catégorisées</Text>
         {spendingSummary.length === 0 ? (
           <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text>
@@ -202,9 +217,9 @@ function FinanceAnalysisScreen({
             </Text>
           ))
         )}
-      </View>
+      </GlassPanel>
       {periodComparison.length === 0 ? null : (
-        <View style={styles.summary}>
+        <GlassPanel style={styles.summary}>
           <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
           {periodComparison.map((item) => (
             <View key={item.currencyCode}>
@@ -225,20 +240,20 @@ function FinanceAnalysisScreen({
               </Text>
             </View>
           ))}
-        </View>
+        </GlassPanel>
       )}
       {merchantSummary.length === 0 ? null : (
-        <View style={styles.summary}>
+        <GlassPanel style={styles.summary}>
           <Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>
           {merchantSummary.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
               {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}
             </Text>
           ))}
-        </View>
+        </GlassPanel>
       )}
       {subscriptionCandidates.length === 0 ? null : (
-        <View style={styles.summary}>
+        <GlassPanel style={styles.summary}>
           <Text style={styles.summaryTitle}>Abonnements détectés</Text>
           <Text style={styles.summaryText}>
             Estimations basées sur des paiements mensuels répétés.
@@ -249,10 +264,10 @@ function FinanceAnalysisScreen({
               passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
             </Text>
           ))}
-        </View>
+        </GlassPanel>
       )}
       {unusualSpending.length === 0 ? null : (
-        <View style={styles.summary}>
+        <GlassPanel accentColor={colors.warning} style={styles.summary}>
           <Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text>
           <Text style={styles.summaryText}>
             Estimation basée sur vos trois paiements précédents chez le même marchand.
@@ -263,7 +278,7 @@ function FinanceAnalysisScreen({
               d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)}
             </Text>
           ))}
-        </View>
+        </GlassPanel>
       )}
     </ScrollView>
   );
@@ -273,20 +288,27 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
-  option: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  selected: { borderBottomColor: colors.primary, borderBottomWidth: 2 },
-  text: { color: colors.textMuted, fontSize: typography.body, textAlign: "center" },
-  selectedText: { color: colors.primary, fontWeight: "800" },
+  option: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  selected: { backgroundColor: financeTheme.glow, borderColor: financeTheme.accent },
+  optionGlyph: { color: colors.textMuted, fontSize: typography.body, fontWeight: "800" },
+  text: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  selectedText: { color: financeTheme.accent, fontWeight: "800" },
   analysisContent: { gap: spacing.md, padding: spacing.md },
   analysisState: { flex: 1, justifyContent: "center", padding: spacing.lg },
   summary: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
     gap: spacing.xs,
     margin: spacing.md,
-    padding: spacing.md,
   },
   summaryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   summaryText: { color: colors.textMuted, fontSize: typography.caption },
