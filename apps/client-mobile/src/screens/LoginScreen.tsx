@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
 import type { PersistedClientSession } from "../api/client-session";
 import { login } from "../api/auth";
 import { getOrCreateDeviceIdentifier } from "../api/session-storage";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const identityTheme = clientSpaceThemes.home;
 
 export function LoginScreen({
   apiBaseUrl,
@@ -42,10 +45,12 @@ export function LoginScreen({
 
   return (
     <View style={styles.container}>
-      <Text accessibilityRole="header" style={styles.title}>
-        Connexion
-      </Text>
-      <Text style={styles.body}>Accédez à votre espace Mansa depuis cet appareil.</Text>
+      <GlassPanel accentColor={identityTheme.accent} style={styles.intro}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Connexion
+        </Text>
+        <Text style={styles.body}>Accédez à votre espace Mansa depuis cet appareil.</Text>
+      </GlassPanel>
       <TextInput
         accessibilityLabel="Adresse e-mail"
         autoCapitalize="none"
@@ -92,11 +97,12 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: identityTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
     padding: spacing.md,
   },
+  intro: { gap: spacing.sm },
 });

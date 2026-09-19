@@ -13,9 +13,10 @@ import type { ClientKycStatus } from "../api/profile";
 import { kycStatusLabel } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const journeySteps = ["Dossier", "Fournisseur", "Examen", "Décision"] as const;
+const kycTheme = clientSpaceThemes.home;
 
 function activeStepForState(state: KycClientState | null): number {
   if (state === "WAITING_PROVIDER" || state === "ACTION_REQUIRED") return 1;
@@ -113,7 +114,7 @@ export function KycScreen({
         fournisseur autorisé. Aucun document brut n’est simulé ou stocké localement par cet écran.
       </Text>
 
-      <GlassPanel style={styles.progressPanel}>
+      <GlassPanel accentColor={kycTheme.accent} style={styles.progressPanel}>
         <Text style={styles.heading}>Progression</Text>
         <View style={styles.stepsRow}>
           {journeySteps.map((step, index) => (
@@ -136,7 +137,7 @@ export function KycScreen({
       {status === null ? (
         <ContentState message="Votre vérification n’est pas encore démarrée." state="empty" />
       ) : (
-        <GlassPanel style={styles.card}>
+        <GlassPanel accentColor={kycTheme.accent} style={styles.card}>
           <Text style={styles.label}>Statut</Text>
           <Text style={styles.heading}>{kycStatusLabel(status.status)}</Text>
           <Text style={styles.body}>Niveau demandé : {status.requestedLevel}</Text>
@@ -163,7 +164,7 @@ export function KycScreen({
       )}
 
       {runtime?.state === "WAITING_PROVIDER" && !runtime.providerConfigured ? (
-        <GlassPanel style={styles.card}>
+        <GlassPanel accentColor={kycTheme.accent} style={styles.card}>
           <Text style={styles.heading}>Capture sécurisée à raccorder</Text>
           <Text style={styles.body}>
             Le dossier est prêt, mais aucun fournisseur KYC vérifié n’est encore configuré pour
@@ -174,7 +175,7 @@ export function KycScreen({
       ) : null}
 
       {runtime?.state === "UNDER_REVIEW" ? (
-        <GlassPanel style={styles.card}>
+        <GlassPanel accentColor={kycTheme.accent} style={styles.card}>
           <Text style={styles.heading}>Examen en cours</Text>
           <Text style={styles.body}>
             Votre dossier a été soumis. Un nouvel envoi ne sera proposé que si une action
@@ -184,7 +185,7 @@ export function KycScreen({
       ) : null}
 
       {runtime?.state === "APPROVED" ? (
-        <GlassPanel style={styles.card}>
+        <GlassPanel accentColor={kycTheme.accent} style={styles.card}>
           <Text style={styles.heading}>Identité vérifiée</Text>
           <Text style={styles.body}>
             Votre niveau KYC approuvé est maintenant la référence utilisée par les fonctionnalités
@@ -262,22 +263,22 @@ const styles = StyleSheet.create({
   stepItem: { alignItems: "center", flex: 1, gap: spacing.xs },
   stepDot: {
     alignItems: "center",
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: kycTheme.accent,
     borderRadius: 16,
     borderWidth: 1,
     height: 32,
     justifyContent: "center",
     width: 32,
   },
-  stepDotActive: { backgroundColor: colors.primary, borderColor: colors.primary },
+  stepDotActive: { backgroundColor: kycTheme.glow, borderColor: kycTheme.accent },
   stepDotText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
-  stepDotTextActive: { color: colors.background },
+  stepDotTextActive: { color: kycTheme.accent },
   stepLabel: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" },
   stepLabelActive: { color: colors.text, fontWeight: "800" },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: kycTheme.accent,
     borderRadius: radius.sm,
     borderWidth: 1,
     color: colors.text,

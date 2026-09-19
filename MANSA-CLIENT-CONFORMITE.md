@@ -277,6 +277,16 @@ Restes Services principaux : moteur de publication/persistance Control, Governme
 - Chaque exécution planifiée reste revérifiée par Mansa avant débit ; le mobile ne prédit ni ne simule une exécution réussie.
 - Les formulaires et cartes utilisent les mêmes surfaces accessibles sans modifier les contrats financiers existants.
 
+### Consolidation visuelle connexion, profil et KYC — 19 septembre 2026
+
+- Connexion, profil/session et KYC utilisent désormais les surfaces glass du contexte compte sans modifier les contrats d’authentification.
+- La connexion reste liée à l’identifiant sécurisé de l’appareil ; le mot de passe est effacé de l’état après succès comme après erreur.
+- Le profil et le statut KYC restent chargés depuis les endpoints authentifiés, en parallèle avec les sessions de sécurité.
+- La progression KYC reflète uniquement l’état serveur et les actions autorisées par le runtime.
+- Aucun document d’identité brut, selfie ou capture provider n’est simulé ni conservé localement lorsque le fournisseur KYC n’est pas configuré.
+- Les contrôles de session, sécurité, profil public, numéro vérifié et support restent raccordés depuis le profil.
+- `OnboardingScreen` et `RegisterScreen` n’ont pas été modifiés dans ce lot afin de préserver leurs changements locaux existants.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.

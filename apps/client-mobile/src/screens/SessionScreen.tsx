@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientProfileOverview, kycStatusLabel } from "../api/profile";
 import {
@@ -10,7 +11,9 @@ import {
 import type { ClientProfileOverview } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
+
+const profileTheme = clientSpaceThemes.home;
 
 export function SessionScreen({
   connectionState,
@@ -99,7 +102,7 @@ export function SessionScreen({
               state="empty"
             />
           ) : (
-            <View style={styles.card}>
+            <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
               <Text style={styles.label}>Identité Mansa</Text>
               <Text style={styles.heading}>
                 {overview.profile.firstName} {overview.profile.lastName}
@@ -108,9 +111,9 @@ export function SessionScreen({
               <Text selectable style={styles.reference}>
                 {overview.profile.mansaIdentifier}
               </Text>
-            </View>
+            </GlassPanel>
           )}
-          <View style={styles.card}>
+          <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
             <Text style={styles.label}>Vérification KYC</Text>
             <Text style={styles.heading}>
               {overview?.kyc === null || overview?.kyc === undefined
@@ -129,7 +132,7 @@ export function SessionScreen({
                 )}
               </>
             )}
-          </View>
+          </GlassPanel>
           <ActionButton
             accessibilityHint="Recharge le profil et le statut KYC depuis Mansa"
             disabled={loading}
@@ -137,7 +140,7 @@ export function SessionScreen({
           >
             Actualiser
           </ActionButton>
-          <View style={styles.card}>
+          <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
             <Text style={styles.label}>Appareils et sessions</Text>
             {securitySessions.length === 0 ? (
               <Text style={styles.body}>Aucune session active détectée.</Text>
@@ -163,7 +166,7 @@ export function SessionScreen({
                 </View>
               ))
             )}
-          </View>
+          </GlassPanel>
           <ActionButton
             accessibilityHint="Ouvre les appareils, sessions et passkeys"
             onPress={onOpenSecurityCenter}
@@ -229,13 +232,10 @@ const styles = StyleSheet.create({
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   reference: { color: colors.focus, fontSize: typography.caption },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
     gap: spacing.sm,
-    padding: spacing.lg,
   },
   sessionRow: {
-    borderTopColor: colors.border,
+    borderTopColor: profileTheme.accent,
     borderTopWidth: 1,
     gap: spacing.sm,
     paddingTop: spacing.md,
