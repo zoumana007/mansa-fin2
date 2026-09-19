@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PersistedClientSession } from "../api/client-session";
-import { register } from "../api/auth";
+import { AuthApiError, authenticationErrorMessage, register } from "../api/auth";
 import { getOrCreateDeviceIdentifier } from "../api/session-storage";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -30,7 +30,15 @@ export function RegisterScreen({
   const [error, setError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [accountExists, setAccountExists] = useState(false);
   const country = countryOptions.find((candidate) => candidate.code === onboarding?.countryCode);
+  const passwordChecks = {
+    length: password.length >= 12,
+    lowercase: /[a-z]/.test(password),
+    uppercase: /[A-Z]/.test(password),
+    digit: /[0-9]/.test(password),
+  };
+  const passwordValid = Object.values(passwordChecks).every(Boolean);
 
   const submit = async () => {
     if (onboarding === null) {
@@ -39,6 +47,7 @@ export function RegisterScreen({
     }
     setLoading(true);
     setError(null);
+    setAccountExists(false);
     try {
       const session = await register(apiBaseUrl, {
         email: email.trim(),
@@ -57,7 +66,8 @@ export function RegisterScreen({
       await onAuthenticated(session);
     } catch (caught) {
       setPassword("");
-      setError(caught instanceof Error ? caught.message : "Inscription impossible.");
+      setAccountExists(caught instanceof AuthApiError && caught.status === 409);
+      setError(authenticationErrorMessage(caught, "register"));
     } finally {
       setLoading(false);
     }
@@ -121,6 +131,24 @@ export function RegisterScreen({
         <Text style={styles.passwordHint}>
           Utilisez une phrase unique que vous n’employez sur aucun autre service.
         </Text>
+        <View accessibilityLabel="Exigences du mot de passe" style={styles.passwordChecks}>
+          <Text style={[styles.passwordCheck, passwordChecks.length && styles.passwordCheckValid]}>
+            {passwordChecks.length ? "✓" : "○"} 12 caractères minimum
+          </Text>
+          <Text
+            style={[styles.passwordCheck, passwordChecks.uppercase && styles.passwordCheckValid]}
+          >
+            {passwordChecks.uppercase ? "✓" : "○"} Une majuscule
+          </Text>
+          <Text
+            style={[styles.passwordCheck, passwordChecks.lowercase && styles.passwordCheckValid]}
+          >
+            {passwordChecks.lowercase ? "✓" : "○"} Une minuscule
+          </Text>
+          <Text style={[styles.passwordCheck, passwordChecks.digit && styles.passwordCheckValid]}>
+            {passwordChecks.digit ? "✓" : "○"} Un chiffre
+          </Text>
+        </View>
       </View>
       <View accessibilityLabel="Documents légaux à accepter" style={styles.legalCard}>
         <Text style={styles.legalTitle}>Vos accords</Text>
@@ -153,7 +181,7 @@ export function RegisterScreen({
         disabled={
           loading ||
           email.trim().length === 0 ||
-          password.length < 12 ||
+          !passwordValid ||
           !termsAccepted ||
           !privacyAccepted
         }
@@ -162,6 +190,14 @@ export function RegisterScreen({
         {loading ? "Création…" : "Créer mon compte"}
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
+      {accountExists ? (
+        <ActionButton
+          accessibilityHint="Ouvre la connexion pour reprendre le compte déjà créé"
+          onPress={onLogin}
+        >
+          Me connecter à ce compte
+        </ActionButton>
+      ) : null}
       <ActionButton
         accessibilityHint="Revient au formulaire de connexion Mansa"
         onPress={onLogin}
@@ -222,6 +258,13 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   passwordHint: { color: colors.textMuted, fontSize: 12, lineHeight: 18 },
+  passwordChecks: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  passwordCheck: {
+    color: colors.textMuted,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  passwordCheckValid: { color: colors.success },
   legalCard: {
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,

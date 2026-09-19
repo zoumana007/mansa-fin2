@@ -6,6 +6,8 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { DeviceDto, LegalConsentDto, LoginDto, RegisterDto } from "./dto/auth.dto.js";
 import { TokenService } from "./token.service.js";
 
+const CLIENT_SELF_SERVICE_ROLE_ID = "00000000-0000-4000-8000-00000000c001";
+
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;
@@ -41,6 +43,27 @@ export class AuthService {
         },
       });
       const device = await tx.userDevice.create({ data: this.deviceData(user.id, input.device) });
+      await tx.roleAssignment.create({
+        data: {
+          userId: user.id,
+          roleId: CLIENT_SELF_SERVICE_ROLE_ID,
+          scopeType: "SELF",
+          scopeId: user.id,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          reason: "Client registration self-service access",
+        },
+      });
+      await tx.accessAudit.create({
+        data: {
+          actorUserId: user.id,
+          action: "client.self-service.assign.registration",
+          targetType: "USER",
+          targetId: user.id,
+          reason: "Client registration self-service access",
+          newValue: { roleCode: "CLIENT_SELF_SERVICE", scopeType: "SELF" },
+        },
+      });
       await tx.consentRecord.createMany({
         data: input.legalConsents.map((consent) => ({
           subjectId: user.id,

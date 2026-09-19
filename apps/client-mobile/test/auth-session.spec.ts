@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { AuthApiError, login, refreshSession, register } from "../src/api/auth";
+import {
+  AuthApiError,
+  authenticationErrorMessage,
+  login,
+  refreshSession,
+  register,
+} from "../src/api/auth";
 import type { PersistedClientSession } from "../src/api/client-session";
 import { parseStoredSession } from "../src/api/session-record";
 
@@ -183,6 +189,21 @@ void test("invalid credentials expose an authentication error without returning 
       fetcher,
     ),
     (error: unknown) => error instanceof AuthApiError && error.status === 401,
+  );
+});
+
+void test("authentication errors shown to the client are localized and actionable", () => {
+  assert.equal(
+    authenticationErrorMessage(new AuthApiError("Unable to create account", 409), "register"),
+    "Un compte existe déjà avec cette adresse. Connectez-vous avec le même e-mail et le même mot de passe.",
+  );
+  assert.equal(
+    authenticationErrorMessage(new AuthApiError("password must contain a digit", 400), "register"),
+    "Vérifiez les informations saisies. Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule et un chiffre.",
+  );
+  assert.equal(
+    authenticationErrorMessage(new TypeError("Network request failed"), "register"),
+    "Création du compte impossible pour le moment. Vérifiez votre connexion et réessayez.",
   );
 });
 

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 import type { PersistedClientSession } from "../api/client-session";
-import { login } from "../api/auth";
+import { authenticationErrorMessage, login } from "../api/auth";
 import { getOrCreateDeviceIdentifier } from "../api/session-storage";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -37,7 +37,7 @@ export function LoginScreen({
       await onAuthenticated(session);
     } catch (caught) {
       setPassword("");
-      setError(caught instanceof Error ? caught.message : "Connexion impossible.");
+      setError(authenticationErrorMessage(caught, "login"));
     } finally {
       setLoading(false);
     }

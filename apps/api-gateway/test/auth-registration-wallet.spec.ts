@@ -10,6 +10,8 @@ test("registration provisions identity, ledger account, wallet and audit atomica
   );
   const transactionStart = source.indexOf("this.prisma.$transaction");
   const userCreate = source.indexOf("tx.user.create", transactionStart);
+  const roleAssignmentCreate = source.indexOf("tx.roleAssignment.create", transactionStart);
+  const accessAuditCreate = source.indexOf("tx.accessAudit.create", transactionStart);
   const ledgerCreate = source.indexOf("tx.ledgerAccount.create", transactionStart);
   const walletCreate = source.indexOf("tx.wallet.create", transactionStart);
   const auditCreate = source.indexOf("tx.walletAudit.create", transactionStart);
@@ -17,11 +19,15 @@ test("registration provisions identity, ledger account, wallet and audit atomica
 
   assert.ok(transactionStart >= 0);
   assert.ok(userCreate > transactionStart);
-  assert.ok(ledgerCreate > userCreate);
+  assert.ok(roleAssignmentCreate > userCreate);
+  assert.ok(accessAuditCreate > roleAssignmentCreate);
+  assert.ok(ledgerCreate > accessAuditCreate);
   assert.ok(walletCreate > ledgerCreate);
   assert.ok(auditCreate > walletCreate);
   assert.ok(transactionEnd > auditCreate);
   assert.match(source, /type: "MAIN"/);
   assert.match(source, /normalBalance: "CREDIT"/);
+  assert.match(source, /CLIENT_SELF_SERVICE_ROLE_ID/);
+  assert.match(source, /scopeType: "SELF"/);
   assert.doesNotMatch(source, /balance:\s*[1-9]/);
 });

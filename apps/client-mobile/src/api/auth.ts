@@ -23,6 +23,27 @@ export class AuthApiError extends Error {
   }
 }
 
+export function authenticationErrorMessage(error: unknown, action: "login" | "register"): string {
+  if (!(error instanceof AuthApiError)) {
+    return action === "login"
+      ? "Connexion au service Mansa impossible. Vérifiez votre connexion et réessayez."
+      : "Création du compte impossible pour le moment. Vérifiez votre connexion et réessayez.";
+  }
+  if (action === "login" && error.status === 401) {
+    return "Adresse e-mail ou mot de passe incorrect.";
+  }
+  if (action === "register" && error.status === 400) {
+    return "Vérifiez les informations saisies. Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule et un chiffre.";
+  }
+  if (action === "register" && error.status === 409) {
+    return "Un compte existe déjà avec cette adresse. Connectez-vous avec le même e-mail et le même mot de passe.";
+  }
+  if (error.status === 429) {
+    return "Trop de tentatives. Patientez un instant avant de réessayer.";
+  }
+  return action === "login" ? "Connexion impossible." : "Inscription impossible.";
+}
+
 function endpoint(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/$/, "")}${path}`;
 }
