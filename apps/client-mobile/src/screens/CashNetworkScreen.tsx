@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -24,7 +24,7 @@ import {
 import { formatMinorAmount, getWalletContext, type ClientWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { buildCashReceiptShareMessage } from "../utils/cash-receipt";
 
 const agentTypeLabels: Record<string, string> = {
@@ -33,6 +33,7 @@ const agentTypeLabels: Record<string, string> = {
   PARTNER_BRANCH: "Agence partenaire",
   MANSA_BRANCH: "Agence Mansa",
 };
+const cashTheme = clientSpaceThemes.services;
 
 export function CashNetworkScreen({
   connectionState,
@@ -267,8 +268,8 @@ export function CashNetworkScreen({
 
       <View style={styles.segmentRow}>
         {(["DEPOSIT", "WITHDRAWAL"] as const).map((value) => (
-          <Pressable
-            accessibilityRole="button"
+          <MotionPressable
+            accessibilityLabel={value === "DEPOSIT" ? "Déposer" : "Retirer"}
             accessibilityState={{ selected: mode === value }}
             key={value}
             onPress={() => {
@@ -281,11 +282,11 @@ export function CashNetworkScreen({
             <Text style={[styles.segmentText, mode === value && styles.segmentTextSelected]}>
               {value === "DEPOSIT" ? "Déposer" : "Retirer"}
             </Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
-      <GlassPanel>
+      <GlassPanel accentColor={cashTheme.accent}>
         <Text style={styles.heading}>
           {mode === "DEPOSIT" ? "Dépôt chez un agent" : "Retrait chez un agent"}
         </Text>
@@ -297,7 +298,7 @@ export function CashNetworkScreen({
       </GlassPanel>
 
       {wallet === null ? null : (
-        <GlassPanel>
+        <GlassPanel accentColor={cashTheme.accent}>
           <Text style={styles.heading}>Vérifier les frais</Text>
           <Text style={styles.body}>Devise du wallet : {wallet.currencyCode}</Text>
           <TextInput
@@ -346,7 +347,7 @@ export function CashNetworkScreen({
       )}
 
       {authorization?.authorizationToken === undefined ? null : (
-        <GlassPanel>
+        <GlassPanel accentColor={cashTheme.accent}>
           <Text style={styles.heading}>Code temporaire de retrait</Text>
           <Text style={styles.body}>
             Présentez ce QR uniquement à l’agent sélectionné. Il expire à l’heure indiquée et ne
@@ -393,15 +394,18 @@ export function CashNetworkScreen({
         </GlassPanel>
       ) : (
         directory.agents.map((agent) => (
-          <Pressable
-            accessibilityRole="button"
+          <MotionPressable
+            accessibilityHint="Sélectionne cet agent pour une autorisation de retrait"
+            accessibilityLabel={`${agentTypeLabels[agent.type] ?? "Agent Mansa"}, ${agent.publicReference}`}
             accessibilityState={{ selected: selectedAgent === agent.publicReference }}
             key={agent.publicReference}
             onPress={() => {
               setSelectedAgent(agent.publicReference);
             }}
           >
-            <GlassPanel>
+            <GlassPanel accentColor={
+              selectedAgent === agent.publicReference ? cashTheme.accent : colors.border
+            }>
               <Text style={styles.heading}>{agentTypeLabels[agent.type] ?? "Agent Mansa"}</Text>
               <Text selectable style={styles.body}>
                 Référence : {agent.publicReference}
@@ -415,7 +419,7 @@ export function CashNetworkScreen({
                 {selectedAgent === agent.publicReference ? "Agent sélectionné" : "Sélectionner"}
               </Text>
             </GlassPanel>
-          </Pressable>
+          </MotionPressable>
         ))
       )}
 
@@ -423,7 +427,7 @@ export function CashNetworkScreen({
         <Text style={styles.heading}>Autorisations récentes</Text>
       </View>
       {authorizations.length === 0 ? (
-        <GlassPanel>
+        <GlassPanel accentColor={cashTheme.accent}>
           <Text style={styles.body}>Aucune autorisation de retrait.</Text>
         </GlassPanel>
       ) : (
@@ -563,7 +567,7 @@ export function CashNetworkScreen({
         ))
       )}
 
-      <GlassPanel>
+      <GlassPanel accentColor={cashTheme.accent}>
         <Text style={styles.heading}>DAB et carte</Text>
         <Text style={styles.body}>
           Aucun inventaire DAB Client vérifié n’est encore raccordé. Mansa n’affiche donc ni faux
@@ -600,25 +604,25 @@ const styles = StyleSheet.create({
   caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   segmentRow: { flexDirection: "row", gap: spacing.sm },
   segment: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: cashTheme.glow,
+    borderColor: cashTheme.accent,
     borderRadius: radius.pill,
     borderWidth: 1,
     flex: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  segmentSelected: { backgroundColor: colors.surfaceRaised, borderColor: colors.primary },
+  segmentSelected: { backgroundColor: cashTheme.glow, borderColor: cashTheme.accent },
   segmentText: {
     color: colors.textMuted,
     fontSize: typography.body,
     fontWeight: "700",
     textAlign: "center",
   },
-  segmentTextSelected: { color: colors.primary },
+  segmentTextSelected: { color: cashTheme.accent },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: cashTheme.accent,
     borderRadius: radius.pill,
     borderWidth: 1,
     color: colors.text,
@@ -633,7 +637,7 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   codeText: { color: colors.text, fontSize: typography.caption },
-  agentSelection: { color: colors.primary, fontSize: typography.body, fontWeight: "800" },
+  agentSelection: { color: cashTheme.accent, fontSize: typography.body, fontWeight: "800" },
   disputeInput: { minHeight: 96, paddingVertical: spacing.md, textAlignVertical: "top" },
   quoteTotal: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   sectionHeader: { gap: spacing.sm },

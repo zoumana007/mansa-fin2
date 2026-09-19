@@ -247,6 +247,16 @@ Restes Services principaux : moteur de publication/persistance Control, Governme
 - Le profil public reste distinct des données de connexion et conserve la validation de l’identifiant avant écriture.
 - Les contrôles React ont confirmé l’absence de composant inline, de nouvelle waterfall ou de donnée serveur dupliquée localement dans ce lot.
 
+### Consolidation visuelle sécurité et Cash Network — 19 septembre 2026
+
+- Le Centre de sécurité utilise les surfaces glass du compte et le composant de motion accessible, sans modifier ses confirmations destructives ni les contrôles MFA côté serveur.
+- Sessions, appareils, passkeys et alertes continuent d’être chargés en parallèle depuis les endpoints authentifiés ; aucune donnée de sécurité périmée n’est affichée hors ligne.
+- Les révocations ciblées et globales conservent leur verrou anti-double soumission et détruisent la session locale lorsqu’elle est concernée.
+- Cash Network utilise l’accent Services, des segments accessibles et une sélection d’agent explicite.
+- Les montants, frais et totaux restent issus du devis backend ; changer le montant ou l’opération invalide toujours le devis précédent.
+- Les QR de retrait restent temporaires et à usage unique ; les reçus partagés restent limités aux métadonnées vérifiables.
+- Aucun agent, DAB, emplacement, frais ou succès financier n’est simulé côté mobile.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.

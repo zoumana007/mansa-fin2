@@ -1,6 +1,6 @@
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -11,7 +11,9 @@ import {
 } from "../api/security-sessions";
 import { listPasskeys, revokePasskey, type ClientPasskey } from "../api/passkeys";
 import { getClientNotifications, type ClientNotification } from "../api/notifications";
-import { colors, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
+
+const securityTheme = clientSpaceThemes.home;
 
 export function SecurityCenterScreen(
   runtime: ClientRuntime & { onBack: () => void; onLogout: () => Promise<void> },
@@ -197,9 +199,14 @@ export function SecurityCenterScreen(
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>
-        <Pressable accessibilityRole="button" onPress={runtime.onBack} style={styles.backButton}>
+        <MotionPressable
+          accessibilityHint="Revient au profil"
+          accessibilityLabel="Retour"
+          onPress={runtime.onBack}
+          style={styles.backButton}
+        >
           <Text style={styles.backText}>‹</Text>
-        </Pressable>
+        </MotionPressable>
         <View style={styles.headerTextWrap}>
           <Text accessibilityRole="header" style={styles.title}>
             Centre de sécurité
@@ -209,7 +216,7 @@ export function SecurityCenterScreen(
       </View>
 
       {runtime.connectionState !== "online" ? (
-        <GlassPanel>
+        <GlassPanel accentColor={securityTheme.accent}>
           <Text style={styles.heading}>Connexion requise</Text>
           <Text style={styles.body}>
             Les données de sécurité ne sont pas affichées depuis un cache local.
@@ -223,19 +230,19 @@ export function SecurityCenterScreen(
       ) : (
         <>
           {error ? (
-            <GlassPanel>
+            <GlassPanel accentColor={securityTheme.accent}>
               <Text style={styles.error}>{error}</Text>
-              <Pressable
-                accessibilityRole="button"
+              <MotionPressable
+                accessibilityLabel="Réessayer le chargement du centre de sécurité"
                 onPress={() => void load()}
                 style={styles.secondaryButton}
               >
                 <Text style={styles.secondaryText}>Réessayer</Text>
-              </Pressable>
+              </MotionPressable>
             </GlassPanel>
           ) : null}
 
-          <GlassPanel style={styles.panel}>
+          <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
             <Text style={styles.heading}>Appareils et sessions</Text>
             <Text style={styles.body}>
               Révoquez immédiatement un appareil que vous ne reconnaissez plus.
@@ -267,8 +274,8 @@ export function SecurityCenterScreen(
                   <Text style={styles.caption}>
                     Expiration session : {new Date(securitySession.expiresAt).toLocaleString()}
                   </Text>
-                  <Pressable
-                    accessibilityRole="button"
+                  <MotionPressable
+                    accessibilityLabel={`Révoquer la session ${securitySession.device.name ?? "Appareil MANSA"}`}
                     disabled={busyId !== null}
                     onPress={() => {
                       confirmSessionRevocation(securitySession);
@@ -278,13 +285,13 @@ export function SecurityCenterScreen(
                     <Text style={styles.dangerText}>
                       {busyId === securitySession.id ? "Révocation…" : "Révoquer la session"}
                     </Text>
-                  </Pressable>
+                  </MotionPressable>
                 </View>
               ))
             )}
             {sessions.length > 0 ? (
-              <Pressable
-                accessibilityRole="button"
+              <MotionPressable
+                accessibilityLabel="Déconnecter tous les appareils"
                 disabled={busyId !== null}
                 onPress={confirmGlobalLogout}
                 style={styles.dangerFilledButton}
@@ -294,11 +301,11 @@ export function SecurityCenterScreen(
                     ? "Déconnexion de tous les appareils…"
                     : "Déconnecter tous les appareils"}
                 </Text>
-              </Pressable>
+              </MotionPressable>
             ) : null}
           </GlassPanel>
 
-          <GlassPanel style={styles.panel}>
+          <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
             <Text style={styles.heading}>Alertes de sécurité récentes</Text>
             {securityAlerts.length === 0 ? (
               <Text style={styles.body}>Aucune alerte de sécurité récente.</Text>
@@ -320,7 +327,7 @@ export function SecurityCenterScreen(
             )}
           </GlassPanel>
 
-          <GlassPanel style={styles.panel}>
+          <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
             <Text style={styles.heading}>Passkeys</Text>
             <Text style={styles.body}>
               Les passkeys utilisent WebAuthn côté serveur. L’ajout d’une nouvelle passkey ne sera
@@ -343,8 +350,8 @@ export function SecurityCenterScreen(
                     Dernière utilisation :{" "}
                     {passkey.lastUsedAt ? new Date(passkey.lastUsedAt).toLocaleString() : "Jamais"}
                   </Text>
-                  <Pressable
-                    accessibilityRole="button"
+                  <MotionPressable
+                    accessibilityLabel={`Révoquer ${passkey.name ?? "Passkey MANSA"}`}
                     disabled={busyId !== null}
                     onPress={() => {
                       confirmPasskeyRevocation(passkey);
@@ -354,13 +361,13 @@ export function SecurityCenterScreen(
                     <Text style={styles.dangerText}>
                       {busyId === passkey.id ? "Révocation…" : "Révoquer la passkey"}
                     </Text>
-                  </Pressable>
+                  </MotionPressable>
                 </View>
               ))
             )}
           </GlassPanel>
 
-          <GlassPanel style={styles.panel}>
+          <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
             <Text style={styles.heading}>Protections à venir sur ce client</Text>
             <Text style={styles.body}>
               Biométrie locale, ajout de passkey, verrouillage automatique et protection
@@ -381,7 +388,9 @@ const styles = StyleSheet.create({
   headerTextWrap: { flex: 1 },
   backButton: {
     alignItems: "center",
-    backgroundColor: colors.surfaceGlass,
+    backgroundColor: securityTheme.glow,
+    borderColor: securityTheme.accent,
+    borderWidth: 1,
     borderRadius: 22,
     height: 44,
     justifyContent: "center",
@@ -403,7 +412,7 @@ const styles = StyleSheet.create({
   },
   rowBetween: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   itemTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
-  badge: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
+  badge: { color: securityTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   dangerButton: {
     alignItems: "center",
     borderColor: colors.danger,
@@ -434,5 +443,5 @@ const styles = StyleSheet.create({
     minHeight: 44,
   },
   secondaryText: { color: colors.text, fontWeight: "800" },
-  skeleton: { backgroundColor: colors.surfaceGlass, borderRadius: 22, height: 180 },
+  skeleton: { backgroundColor: securityTheme.glow, borderRadius: 22, height: 180 },
 });
