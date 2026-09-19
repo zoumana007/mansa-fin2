@@ -4,6 +4,7 @@ import { colors, radius, spacing, typography } from "./tokens";
 import { MotionPressable } from "./MotionPressable";
 
 export function GlassActionButton({
+  accentColor,
   accessibilityHint,
   accessibilityLabel,
   children,
@@ -11,6 +12,7 @@ export function GlassActionButton({
   onPress,
   shape = "circle",
 }: {
+  accentColor?: string;
   accessibilityHint?: string;
   accessibilityLabel: string;
   children: ReactNode;
@@ -24,9 +26,19 @@ export function GlassActionButton({
       accessibilityLabel={accessibilityLabel}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.base, shape === "circle" ? styles.circle : styles.pill]}
+      style={[
+        styles.base,
+        shape === "circle" ? styles.circle : styles.pill,
+        accentColor === undefined ? null : { borderColor: accentColor },
+      ]}
     >
-      {typeof children === "string" ? <Text style={styles.icon}>{children}</Text> : children}
+      {typeof children === "string" ? (
+        <Text style={[styles.icon, accentColor === undefined ? null : { color: accentColor }]}>
+          {children}
+        </Text>
+      ) : (
+        children
+      )}
     </MotionPressable>
   );
 }

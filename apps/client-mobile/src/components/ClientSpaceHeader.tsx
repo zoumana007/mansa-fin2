@@ -1,6 +1,13 @@
 import { StyleSheet, Text, View } from "react-native";
 import { GlassActionButton, MotionPressable } from "@mansa/mobile-ui";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import {
+  clientSpaceThemes,
+  colors,
+  radius,
+  spacing,
+  typography,
+  type ClientSpaceVisualKey,
+} from "../theme/tokens";
 
 export interface ClientSpaceHeaderAction {
   accessibilityLabel: string;
@@ -13,27 +20,31 @@ export function ClientSpaceHeader({
   onOpenSearch,
   primaryAction,
   secondaryAction,
+  space,
 }: {
   onOpenProfile: () => void;
   onOpenSearch: () => void;
   primaryAction: ClientSpaceHeaderAction;
   secondaryAction: ClientSpaceHeaderAction;
+  space: ClientSpaceVisualKey;
 }) {
+  const theme = clientSpaceThemes[space];
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: theme.glow }]}>
       <GlassActionButton
+        accentColor={theme.accent}
         accessibilityLabel="Ouvrir mon profil Mansa"
         onPress={onOpenProfile}
         shape="circle"
       >
-        P
+        M
       </GlassActionButton>
       <View style={styles.searchContainer}>
         <MotionPressable
           accessibilityHint="Ouvre la recherche dans l’application Mansa"
           accessibilityLabel="Recherche Mansa"
           onPress={onOpenSearch}
-          style={styles.search}
+          style={[styles.search, { borderColor: theme.accent }]}
         >
           <Text style={styles.searchGlyph}>⌕</Text>
           <Text numberOfLines={1} style={styles.searchText}>
@@ -42,6 +53,7 @@ export function ClientSpaceHeader({
         </MotionPressable>
       </View>
       <GlassActionButton
+        accentColor={theme.accent}
         accessibilityLabel={primaryAction.accessibilityLabel}
         onPress={primaryAction.onPress}
         shape="circle"
@@ -49,6 +61,7 @@ export function ClientSpaceHeader({
         {primaryAction.glyph}
       </GlassActionButton>
       <GlassActionButton
+        accentColor={theme.accent}
         accessibilityLabel={secondaryAction.accessibilityLabel}
         onPress={secondaryAction.onPress}
         shape="circle"
@@ -64,6 +77,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm,
+    borderBottomLeftRadius: radius.lg,
+    borderBottomRightRadius: radius.lg,
+    paddingBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
   },

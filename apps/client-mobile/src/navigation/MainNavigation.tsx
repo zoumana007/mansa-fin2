@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { MotionPressable } from "@mansa/mobile-ui";
 import { HomeScreen } from "../screens/HomeScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
 import type { PaymentView } from "../screens/PaymentsScreen";
@@ -32,9 +33,27 @@ import type { MansaPlusDestination } from "../api/mansa-plus";
 import type { ServicesDestination } from "../api/services";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
-import { colors, spacing, typography } from "../theme/tokens";
+import {
+  clientSpaceThemes,
+  colors,
+  radius,
+  spacing,
+  typography,
+  type ClientSpaceVisualKey,
+} from "../theme/tokens";
 
-const tabs = ["Accueil", "Virements", "Finances", "Mansa+", "Services"] as const;
+const tabDefinitions = [
+  { glyph: "⌂", label: "Accueil", space: "home" },
+  { glyph: "↗", label: "Virements", space: "transfers" },
+  { glyph: "◫", label: "Finances", space: "finance" },
+  { glyph: "✦", label: "Mansa+", space: "plus" },
+  { glyph: "▦", label: "Services", space: "services" },
+] as const satisfies readonly {
+  glyph: string;
+  label: string;
+  space: ClientSpaceVisualKey;
+}[];
+const tabs = tabDefinitions.map(({ label }) => label);
 type Tab = (typeof tabs)[number];
 type ViewName =
   | Tab
@@ -67,6 +86,10 @@ function jiniRouteForView(value: ViewName): JiniClientRoute | null {
   if (value === "Services") return "SERVICES";
   if (value === "Activity") return "ACTIVITY";
   return null;
+}
+
+function visualKeyForTab(tab: Tab): ClientSpaceVisualKey {
+  return tabDefinitions.find(({ label }) => label === tab)?.space ?? "home";
 }
 
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
@@ -272,6 +295,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
                 },
               }
       }
+      space={visualKeyForTab(active)}
     />
   ) : null;
 
@@ -468,21 +492,35 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           )}
         </View>
         <View accessibilityRole="tablist" style={styles.tabs}>
-          {tabs.map((tab) => (
-            <Pressable
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active === tab }}
-              key={tab}
-              onPress={() => {
-                if (tab === "Virements") openTransferView("Envoyer");
-                else if (tab === "Finances") openFinanceView("Wallet");
-                else setActive(tab);
-              }}
-              style={[styles.tab, active === tab && styles.tabActive]}
-            >
-              <Text style={[styles.tabText, active === tab && styles.active]}>{tab}</Text>
-            </Pressable>
-          ))}
+          {tabDefinitions.map((tab) => {
+            const selected = active === tab.label;
+            const theme = clientSpaceThemes[tab.space];
+            return (
+              <MotionPressable
+                accessibilityLabel={tab.label}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                key={tab.label}
+                onPress={() => {
+                  if (tab.label === "Virements") openTransferView("Envoyer");
+                  else if (tab.label === "Finances") openFinanceView("Wallet");
+                  else setActive(tab.label);
+                }}
+                style={[
+                  styles.tab,
+                  selected ? styles.tabActive : null,
+                  selected ? { backgroundColor: theme.glow, borderColor: theme.accent } : null,
+                ]}
+              >
+                <Text style={[styles.tabGlyph, selected ? { color: theme.accent } : null]}>
+                  {tab.glyph}
+                </Text>
+                <Text style={[styles.tabText, selected ? { color: theme.accent } : null]}>
+                  {tab.label}
+                </Text>
+              </MotionPressable>
+            );
+          })}
         </View>
       </View>
     </JiniPullShell>
@@ -504,8 +542,18 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.16,
     shadowRadius: 20,
   },
-  tab: { alignItems: "center", flex: 1, justifyContent: "center", paddingHorizontal: spacing.xs },
-  tabActive: { backgroundColor: colors.surfaceRaised, borderRadius: 18, margin: spacing.xs },
-  tabText: { color: colors.textMuted, fontSize: typography.caption },
-  active: { color: colors.primary, fontWeight: "800" },
+  tab: {
+    alignItems: "center",
+    borderColor: "transparent",
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flex: 1,
+    gap: 2,
+    justifyContent: "center",
+    margin: spacing.xs,
+    paddingHorizontal: spacing.xs,
+  },
+  tabActive: { backgroundColor: colors.surfaceRaised },
+  tabGlyph: { color: colors.textMuted, fontSize: typography.body, fontWeight: "800" },
+  tabText: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
 });

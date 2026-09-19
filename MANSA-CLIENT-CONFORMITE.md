@@ -10,6 +10,7 @@ Ces décisions produit validées priment sur les anciens passages documentaires 
 - Cinq espaces : Accueil, Virements, Finances, Mansa+, Services.
 - Crédit & Projets dans Finances ; Projets reste accessible indépendamment du statut commercial de Crédit.
 - Identité visuelle propre à chaque espace, composants liquid glass arrondis cohérents et adaptés à la forme réelle de chaque élément.
+- Le shell des cinq espaces applique désormais un accent distinct issu du Design System Mansa aux bulles du header et à la navigation liquid-glass ; chaque onglet possède un libellé, un pictogramme et un état sélectionné accessible, sans couleur nationale ni donnée métier fictive.
 - Les actions visibles doivent être réellement cliquables ; lorsqu’un moteur métier n’est pas encore raccordé, afficher un état explicite sans donnée fictive.
 - Jini n’a pas d’icône permanente. Il est accessible par traction depuis le haut ; pendant le geste afficher `Tirez pour ouvrir Jini`, puis `Relâchez pour ouvrir Jini` au seuil ; le contexte de l’espace d’origine et la position de retour doivent être conservés.
 - Activité : regroupement mensuel, libellés Aujourd’hui/Hier/date, recherche et filtres compacts, solde historique évoluant selon l’opération visible à partir du Ledger, détail/reçu/support/partage ; motion et retour haptique/sonore discret à finaliser.

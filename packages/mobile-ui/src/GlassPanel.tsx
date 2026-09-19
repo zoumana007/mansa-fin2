@@ -8,13 +8,25 @@ import { colors, radius, spacing } from "./tokens";
  * pas disponible ; les écrans financiers conservent des surfaces opaques.
  */
 export function GlassPanel({
+  accentColor,
   children,
   style,
 }: {
+  accentColor?: string;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
-  return <View style={[styles.panel, style]}>{children}</View>;
+  return (
+    <View
+      style={[
+        styles.panel,
+        accentColor === undefined ? null : { borderColor: accentColor },
+        style,
+      ]}
+    >
+      {children}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
