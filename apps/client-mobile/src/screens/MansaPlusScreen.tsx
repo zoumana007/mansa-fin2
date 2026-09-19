@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -12,9 +12,10 @@ import {
 } from "../api/mansa-plus";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const supportedTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
+const plusTheme = clientSpaceThemes.plus;
 
 function SkeletonBlock({ height = 104 }: { height?: number }) {
   return <View accessibilityLabel="Chargement" style={[styles.skeleton, { height }]} />;
@@ -32,7 +33,7 @@ function SectionCard({
 
   if (section.items.length === 0) {
     return (
-      <GlassPanel>
+      <GlassPanel accentColor={plusTheme.accent}>
         <Text style={styles.sectionTitle}>Mansa+</Text>
         <Text style={styles.body}>Aucun contenu disponible dans cette section.</Text>
       </GlassPanel>
@@ -50,16 +51,18 @@ function SectionCard({
         contentContainerStyle={styles.chips}
       >
         {section.items.map((item) => (
-          <Pressable
-            accessibilityRole="button"
+          <MotionPressable
+            accessibilityLabel={item.title}
+            accessibilityState={{ disabled: !item.destination }}
+            disabled={!item.destination}
             key={item.id}
             onPress={() => {
               if (item.destination) onNavigate(item.destination);
             }}
-            style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
+            style={styles.chip}
           >
             <Text style={styles.chipText}>{item.title}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </ScrollView>
     );
@@ -72,14 +75,15 @@ function SectionCard({
   ].includes(section.componentType);
 
   const content = section.items.map((item) => (
-    <Pressable
-      accessibilityRole={item.destination ? "button" : undefined}
+    <MotionPressable
+      accessibilityLabel={item.title}
+      accessibilityRole={item.destination ? "button" : "text"}
       key={item.id}
       disabled={!item.destination}
       onPress={() => {
         if (item.destination) onNavigate(item.destination);
       }}
-      style={({ pressed }) => [styles.itemCard, pressed && item.destination && styles.pressed]}
+      style={styles.itemCard}
     >
       <View style={styles.itemHeader}>
         <Text style={styles.itemTitle}>{item.title}</Text>
@@ -87,7 +91,7 @@ function SectionCard({
       </View>
       {item.subtitle ? <Text style={styles.body}>{item.subtitle}</Text> : null}
       {item.pointsLabel ? <Text style={styles.points}>{item.pointsLabel}</Text> : null}
-    </Pressable>
+    </MotionPressable>
   ));
 
   return (
@@ -202,7 +206,7 @@ export function MansaPlusScreen({
   if (data.state === "EMPTY" || data.snapshot === null) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
-        <GlassPanel>
+        <GlassPanel accentColor={plusTheme.accent}>
           <Text accessibilityRole="header" style={styles.title}>
             Mansa+
           </Text>
@@ -238,7 +242,7 @@ export function MansaPlusScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.snapshotMeta}>
+      <GlassPanel accentColor={plusTheme.accent} style={styles.snapshotMeta}>
         <Text accessibilityRole="header" style={styles.title}>
           Mansa+
         </Text>
@@ -246,7 +250,7 @@ export function MansaPlusScreen({
           Version {data.snapshot.version} · publiée{" "}
           {new Date(data.snapshot.publishedAt).toLocaleDateString("fr-FR")}
         </Text>
-      </View>
+      </GlassPanel>
       {sections.map((section) => (
         <SectionCard key={section.sectionId} section={section} onNavigate={onNavigate} />
       ))}
@@ -258,8 +262,8 @@ const styles = StyleSheet.create({
   container: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
   centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
   skeleton: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: plusTheme.glow,
+    borderColor: plusTheme.accent,
     borderRadius: radius.lg,
     borderWidth: 1,
     opacity: 0.65,
@@ -270,15 +274,15 @@ const styles = StyleSheet.create({
   section: { gap: spacing.sm },
   sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   eyebrow: {
-    color: colors.textMuted,
+    color: plusTheme.accent,
     fontSize: typography.caption,
     fontWeight: "700",
     textTransform: "uppercase",
   },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },
   chip: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: plusTheme.glow,
+    borderColor: plusTheme.accent,
     borderRadius: radius.pill,
     borderWidth: 1,
     paddingHorizontal: spacing.md,
@@ -304,16 +308,15 @@ const styles = StyleSheet.create({
   },
   itemTitle: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "800" },
   badge: {
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: plusTheme.glow,
     borderRadius: radius.pill,
-    color: colors.accent,
+    color: plusTheme.accent,
     fontSize: typography.caption,
     overflow: "hidden",
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  points: { color: colors.primary, fontSize: typography.heading, fontWeight: "900" },
-  pressed: { opacity: 0.8, transform: [{ scale: 0.99 }] },
+  points: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" },
   safeActions: { gap: spacing.sm },
   snapshotMeta: { gap: spacing.xs },
 });

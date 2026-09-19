@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -13,7 +13,9 @@ import {
 } from "../api/services";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const servicesTheme = clientSpaceThemes.services;
 
 const categoryLabels: Record<ServiceCategory, string> = {
   PUBLIC_SERVICES: "Public",
@@ -73,10 +75,15 @@ function ServiceDetail({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
+      <MotionPressable
+        accessibilityHint="Revient au catalogue des services"
+        accessibilityLabel="Retour aux services"
+        onPress={onBack}
+        style={styles.backButton}
+      >
         <Text style={styles.backText}>‹ Services</Text>
-      </Pressable>
-      <GlassPanel>
+      </MotionPressable>
+      <GlassPanel accentColor={servicesTheme.accent}>
         <View style={styles.rowBetween}>
           <Text accessibilityRole="header" style={styles.title}>
             {service.name}
@@ -119,7 +126,7 @@ function ServiceDetail({
         )}
       </View>
 
-      <GlassPanel>
+      <GlassPanel accentColor={servicesTheme.accent}>
         <Text style={styles.sectionTitle}>Statuts séparés</Text>
         <Text style={styles.body}>
           Le paiement et le dossier administratif restent deux états distincts. Un paiement réussi
@@ -250,7 +257,7 @@ export function ServicesScreen({
   if (data.state === "EMPTY" || data.snapshot === null) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
-        <GlassPanel>
+        <GlassPanel accentColor={servicesTheme.accent}>
           <Text accessibilityRole="header" style={styles.title}>
             Services
           </Text>
@@ -309,8 +316,8 @@ export function ServicesScreen({
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chips}
       >
-        <Pressable
-          accessibilityRole="button"
+        <MotionPressable
+          accessibilityLabel="Tous les services"
           accessibilityState={{ selected: selectedCategory === "ALL" }}
           onPress={() => {
             setSelectedCategory("ALL");
@@ -318,10 +325,10 @@ export function ServicesScreen({
           style={[styles.chip, selectedCategory === "ALL" && styles.chipSelected]}
         >
           <Text style={styles.chipText}>Tous</Text>
-        </Pressable>
+        </MotionPressable>
         {visibleCategories.map((category) => (
-          <Pressable
-            accessibilityRole="button"
+          <MotionPressable
+            accessibilityLabel={`Services ${categoryLabels[category]}`}
             accessibilityState={{ selected: selectedCategory === category }}
             key={category}
             onPress={() => {
@@ -330,19 +337,20 @@ export function ServicesScreen({
             style={[styles.chip, selectedCategory === category && styles.chipSelected]}
           >
             <Text style={styles.chipText}>{categoryLabels[category]}</Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </ScrollView>
 
       <View style={styles.grid}>
         {filteredServices.map((service) => (
-          <Pressable
-            accessibilityRole="button"
+          <MotionPressable
+            accessibilityHint="Ouvre les informations et capacités publiées de ce service"
+            accessibilityLabel={`${service.name}, ${service.organizationName}`}
             key={service.serviceId}
             onPress={() => {
               setSelectedServiceId(service.serviceId);
             }}
-            style={({ pressed }) => [styles.serviceCard, pressed && styles.pressed]}
+            style={styles.serviceCard}
           >
             <View style={styles.rowBetween}>
               <Text style={styles.itemTitle}>{service.name}</Text>
@@ -362,7 +370,7 @@ export function ServicesScreen({
             <Text style={styles.caption}>
               {categoryLabels[service.category]} · {service.countryCode}
             </Text>
-          </Pressable>
+          </MotionPressable>
         ))}
       </View>
 
@@ -377,8 +385,8 @@ const styles = StyleSheet.create({
   container: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
   centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
   skeleton: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: servicesTheme.glow,
+    borderColor: servicesTheme.accent,
     borderRadius: radius.lg,
     borderWidth: 1,
     opacity: 0.65,
@@ -386,7 +394,7 @@ const styles = StyleSheet.create({
   headerBlock: { gap: spacing.xs },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "900", flex: 1 },
   sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
-  organization: { color: colors.accent, fontSize: typography.caption, fontWeight: "700" },
+  organization: { color: servicesTheme.accent, fontSize: typography.caption, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
   caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },
@@ -398,7 +406,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  chipSelected: { backgroundColor: colors.surfaceRaised, borderColor: colors.primary },
+  chipSelected: { backgroundColor: servicesTheme.glow, borderColor: servicesTheme.accent },
   chipStatic: {
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
@@ -425,19 +433,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   statusBadge: {
-    backgroundColor: colors.surfaceRaised,
+    backgroundColor: servicesTheme.glow,
     borderRadius: radius.pill,
-    color: colors.primary,
+    color: servicesTheme.accent,
     fontSize: typography.caption,
     overflow: "hidden",
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
   warningBadge: { color: colors.accent },
-  pressed: { opacity: 0.8, transform: [{ scale: 0.99 }] },
   safeActions: { gap: spacing.sm },
   section: { gap: spacing.sm },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   backButton: { alignSelf: "flex-start", paddingVertical: spacing.sm },
-  backText: { color: colors.primary, fontSize: typography.body, fontWeight: "800" },
+  backText: { color: servicesTheme.accent, fontSize: typography.body, fontWeight: "800" },
 });

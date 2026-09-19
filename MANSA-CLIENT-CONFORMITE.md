@@ -227,6 +227,16 @@ Réalisé dans ce lot :
 
 Restes Services principaux : moteur de publication/persistance Control, Government Service Builder, formulaires/workflows dynamiques, références sauvegardées, objets Vehicle/Education/etc., brouillon/reprise, uploads sécurisés, rendez-vous/queue, inquiry providers, pricing séparant tarif officiel/provider/Mansa, paiements et reçus officiels, dossiers et statuts administratifs, échéances fiables, notifications, remboursements/annulations, consentements d’identité, géolocalisation lorsque nécessaire, analytics/audit et fonctionnement faible réseau complet.
 
+### Consolidation visuelle Mansa+ et Services — 19 septembre 2026
+
+- Mansa+ et Services utilisent désormais leurs accents visuels distincts dans le shell à cinq espaces, sans modifier les contrats backend ni la taxonomie métier.
+- Les panneaux, chips, états de chargement, cartes et sélections conservent la famille glass MANSA tout en restant lisibles et accessibles.
+- Les interactions utilisent le composant de motion partagé, lequel respecte la préférence système de réduction des animations.
+- Mansa+ rend uniquement les sections du snapshot publié ; aucun solde Points, offre, partenaire ou avantage n’est fabriqué côté mobile.
+- Services rend uniquement le catalogue publié et garde la séparation entre état du paiement et état du dossier administratif.
+- Les états connexion, chargement, erreur, vide et indisponible restent explicites ; aucune fausse réussite ni démarche officielle fictive n’est ajoutée.
+- Tests de contrat visuel/data-driven ajoutés pour empêcher la réintroduction de contenu fictif.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.
