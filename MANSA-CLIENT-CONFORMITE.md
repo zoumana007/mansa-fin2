@@ -257,6 +257,16 @@ Restes Services principaux : moteur de publication/persistance Control, Governme
 - Les QR de retrait restent temporaires et à usage unique ; les reçus partagés restent limités aux métadonnées vérifiables.
 - Aucun agent, DAB, emplacement, frais ou succès financier n’est simulé côté mobile.
 
+### Consolidation visuelle Activité et historiques — 19 septembre 2026
+
+- L’Activité conserve le regroupement mensuel, la recherche globale, les filtres, les catégories, notes, tags et répartitions analytiques déjà reliés aux endpoints authentifiés.
+- Le solde visible pendant le défilement reste exclusivement le `accountingBalanceAfter` fourni par le Ledger ; l’application ne reconstruit jamais un solde financier localement.
+- Les lignes d’activité, chips, recherche, filtres, feuilles de détail et panneaux utilisent désormais l’accent glass de l’Accueil et le composant de motion accessible.
+- Le détail conserve référence, statut, frais, reçu, solde après opération, partage de dépense et aide contextuelle sans modifier la transaction source.
+- L’historique des paiements utilise des panneaux glass pour la liste, le détail, la chronologie, le reçu vérifiable et les parcours d’aide.
+- Les reçus restent chargés par identifiant ou référence authentifiée et la préparation d’un ticket de support n’envoie rien sans confirmation utilisateur.
+- `ActivityReceiptScreen` n’a pas été modifié dans ce lot afin de préserver les changements locaux déjà présents ; son raccordement existant depuis l’Activité est conservé.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.

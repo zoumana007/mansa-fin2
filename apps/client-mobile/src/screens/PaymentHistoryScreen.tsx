@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getPaymentReceipt, getPaymentsOverview } from "../api/payments";
 import type { ClientPayment, ClientPaymentReceipt, PaymentsOverview } from "../api/payments";
@@ -9,7 +10,7 @@ import { ContentState } from "../components/ContentState";
 import { SupportScreen } from "./SupportScreen";
 import { buildTransactionSupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import {
   buildTransactionDetail,
   canOfferMerchantBlocking,
@@ -21,6 +22,7 @@ interface SelectedTransaction {
   payment: ClientPayment;
   receipt: ClientPaymentReceipt | null;
 }
+const paymentHistoryTheme = clientSpaceThemes.home;
 
 export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime) {
   const [overview, setOverview] = useState<PaymentsOverview | null>(null);
@@ -121,7 +123,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           <Text accessibilityRole="header" style={styles.title}>
             Besoin d’aide ?
           </Text>
-          <View style={[styles.card, styles.summaryCard]}>
+          <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.summaryCard}>
             <Text style={styles.label}>{detail.paymentMethod}</Text>
             <Text style={styles.heading}>{detail.title}</Text>
             <Text style={styles.amount}>
@@ -129,7 +131,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
             </Text>
             <Text style={styles.body}>{new Date(detail.date).toLocaleString()}</Text>
             <Text style={styles.body}>Référence : {detail.reference}</Text>
-          </View>
+          </GlassPanel>
 
           {helpReason === null ? (
             <>
@@ -139,7 +141,11 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                 en dernier recours.
               </Text>
               {reasons.map((reason) => (
-                <View key={reason.code} style={styles.card}>
+                <GlassPanel
+                  accentColor={paymentHistoryTheme.accent}
+                  key={reason.code}
+                  style={styles.card}
+                >
                   <Text style={styles.heading}>{reason.label}</Text>
                   <Text style={styles.body}>{reason.description}</Text>
                   <Text style={styles.code}>Code : {reason.code}</Text>
@@ -152,11 +158,11 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                   >
                     Continuer
                   </ActionButton>
-                </View>
+                </GlassPanel>
               ))}
             </>
           ) : (
-            <View style={styles.card}>
+            <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
               <Text style={styles.label}>Motif sélectionné</Text>
               <Text style={styles.heading}>{helpReason.label}</Text>
               <Text style={styles.body}>{helpReason.description}</Text>
@@ -204,7 +210,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               >
                 Changer de motif
               </ActionButton>
-            </View>
+            </GlassPanel>
           )}
 
           <ActionButton
@@ -227,7 +233,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           Détail de la transaction
         </Text>
         {error === null ? null : <ContentState message={error} state="error" />}
-        <View style={[styles.card, styles.heroCard]}>
+        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.heroCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{detail.title.slice(0, 1).toUpperCase()}</Text>
           </View>
@@ -237,9 +243,9 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           </Text>
           <Text style={styles.status}>{detail.status}</Text>
           <Text style={styles.body}>{new Date(detail.date).toLocaleString()}</Text>
-        </View>
+        </GlassPanel>
 
-        <View style={styles.card}>
+        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
           <Text style={styles.sectionTitle}>Paiement</Text>
           <DetailRow label="Méthode" value={detail.paymentMethod} />
           <DetailRow label="Référence" value={detail.reference} selectable />
@@ -259,9 +265,9 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           {detail.supportReference === null ? null : (
             <DetailRow label="Réf. assistance" value={detail.supportReference} selectable />
           )}
-        </View>
+        </GlassPanel>
 
-        <View style={styles.card}>
+        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
           <Text style={styles.sectionTitle}>Suivi</Text>
           {detail.lifecycle.map((event) => (
             <View key={`${event.label}-${event.at}`} style={styles.timelineRow}>
@@ -282,10 +288,10 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               ))}
             </View>
           )}
-        </View>
+        </GlassPanel>
 
         {selected.receipt === null ? null : (
-          <View style={styles.card}>
+          <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
             <Text style={styles.sectionTitle}>Reçu MANSA</Text>
             <DetailRow label="Reçu" value={selected.receipt.reference} selectable />
             <DetailRow label="Statut" value={selected.receipt.status} />
@@ -297,10 +303,10 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
             <Text selectable style={styles.proof}>
               {selected.receipt.verificationPayload}
             </Text>
-          </View>
+          </GlassPanel>
         )}
 
-        <View style={styles.card}>
+        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
           <Text style={styles.sectionTitle}>Gérer</Text>
           <Text style={styles.body}>
             Catégorie, notes, pièces jointes, partage de dépense, tags, confidentialité, favoris,
@@ -315,7 +321,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           >
             Obtenir de l’aide
           </ActionButton>
-        </View>
+        </GlassPanel>
 
         <ActionButton
           accessibilityHint="Retourne à la liste des paiements"
@@ -372,7 +378,11 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           );
           const detail = buildTransactionDetail(payment, paymentReceipt);
           return (
-            <View key={payment.id} style={styles.card}>
+            <GlassPanel
+              accentColor={paymentHistoryTheme.accent}
+              key={payment.id}
+              style={styles.card}
+            >
               <View style={styles.listHeader}>
                 <View style={styles.miniAvatar}>
                   <Text style={styles.miniAvatarText}>
@@ -399,7 +409,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               >
                 Voir le détail
               </ActionButton>
-            </View>
+            </GlassPanel>
           );
         })
       )}
@@ -443,16 +453,15 @@ const styles = StyleSheet.create({
   warning: { color: colors.text, fontSize: typography.caption, fontWeight: "700", lineHeight: 20 },
   proof: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
     gap: spacing.sm,
-    padding: spacing.lg,
   },
   heroCard: { alignItems: "center" },
   summaryCard: { alignItems: "flex-start" },
   avatar: {
     alignItems: "center",
-    backgroundColor: colors.background,
+    backgroundColor: paymentHistoryTheme.glow,
+    borderColor: paymentHistoryTheme.accent,
+    borderWidth: 1,
     borderRadius: 36,
     height: 72,
     justifyContent: "center",
@@ -461,7 +470,9 @@ const styles = StyleSheet.create({
   avatarText: { color: colors.text, fontSize: typography.title, fontWeight: "900" },
   miniAvatar: {
     alignItems: "center",
-    backgroundColor: colors.background,
+    backgroundColor: paymentHistoryTheme.glow,
+    borderColor: paymentHistoryTheme.accent,
+    borderWidth: 1,
     borderRadius: 22,
     height: 44,
     justifyContent: "center",
@@ -479,21 +490,25 @@ const styles = StyleSheet.create({
   detailValue: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
   timelineRow: { alignItems: "flex-start", flexDirection: "row", gap: spacing.md },
   timelineDot: {
-    backgroundColor: colors.focus,
+    backgroundColor: paymentHistoryTheme.accent,
     borderRadius: 6,
     height: 12,
     marginTop: 4,
     width: 12,
   },
   notice: {
-    backgroundColor: colors.background,
+    backgroundColor: paymentHistoryTheme.glow,
+    borderColor: paymentHistoryTheme.accent,
+    borderWidth: 1,
     borderRadius: radius.md,
     gap: spacing.xs,
     padding: spacing.md,
   },
   noticeTitle: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   search: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: paymentHistoryTheme.accent,
+    borderWidth: 1,
     borderRadius: radius.md,
     color: colors.text,
     fontSize: typography.caption,

@@ -5,7 +5,6 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -23,10 +22,10 @@ import {
   type WalletHistoryEntry,
 } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
-import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
+import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ContentState } from "../components/ContentState";
 import { expenseCategoryOptions } from "../constants/expense-categories";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { filterWalletHistory } from "../utils/wallet-history";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
 import { buildWalletHistorySupportDraft } from "../utils/transaction-support";
@@ -47,6 +46,7 @@ const periodOptions = [
   { label: "30 jours", value: 30 },
   { label: "90 jours", value: 90 },
 ] as const;
+const activityTheme = clientSpaceThemes.home;
 
 export function WalletHistoryScreen({
   connectionState,
@@ -197,7 +197,10 @@ export function WalletHistoryScreen({
   const loadAnnotationSearch = useCallback(
     async (needle: string, cursor?: string) => {
       if (session === null || connectionState !== "online") return;
-      const revision = cursor === undefined ? annotationSearchRevision.current + 1 : annotationSearchRevision.current;
+      const revision =
+        cursor === undefined
+          ? annotationSearchRevision.current + 1
+          : annotationSearchRevision.current;
       if (cursor === undefined) annotationSearchRevision.current = revision;
       setAnnotationSearchLoading(true);
       setAnnotationSearchError(null);
@@ -254,23 +257,20 @@ export function WalletHistoryScreen({
     () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).toSorted(),
     [entries],
   );
-  const searchableEntries = useMemo(
-    () => {
-      const merged = new Map((entries ?? []).map((entry) => [entry.id, entry]));
-      for (const entry of annotationSearchEntries) {
-        if (!merged.has(entry.id)) merged.set(entry.id, entry);
-      }
-      return [...merged.values()].map((entry) => ({
-        ...entry,
-        transaction: {
-          ...entry.transaction,
-          personalNote: notes[entry.transaction.id] ?? entry.transaction.personalNote ?? null,
-          personalTags: tags[entry.transaction.id] ?? entry.transaction.personalTags ?? [],
-        },
-      }));
-    },
-    [annotationSearchEntries, entries, notes, tags],
-  );
+  const searchableEntries = useMemo(() => {
+    const merged = new Map((entries ?? []).map((entry) => [entry.id, entry]));
+    for (const entry of annotationSearchEntries) {
+      if (!merged.has(entry.id)) merged.set(entry.id, entry);
+    }
+    return [...merged.values()].map((entry) => ({
+      ...entry,
+      transaction: {
+        ...entry.transaction,
+        personalNote: notes[entry.transaction.id] ?? entry.transaction.personalNote ?? null,
+        personalTags: tags[entry.transaction.id] ?? entry.transaction.personalTags ?? [],
+      },
+    }));
+  }, [annotationSearchEntries, entries, notes, tags]);
   const filtered = useMemo(
     () =>
       filterWalletHistory(searchableEntries, {
@@ -516,55 +516,61 @@ export function WalletHistoryScreen({
           <View key={month.label} style={styles.monthSection}>
             <Text style={styles.monthTitle}>{month.label}</Text>
             {month.entries.map((entry) => (
-              <GlassPanel key={entry.id}>
-                <Pressable
-                  accessibilityHint="Ouvre le détail de cette opération"
-                  accessibilityRole="button"
-                  onLayout={(event) => {
-                    entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
-                  }}
-                  onPress={() => {
-                    setDetailActionsOpen(false);
-                    setSelectedReceipt(null);
-                    setSelectedEntry(entry);
-                  }}
-                  style={styles.activityCard}
-                >
-                  <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
-                  <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                    {entry.direction === "CREDIT" ? "+" : "−"}
-                    {formatMinorAmount(entry.amount, entry.currencyCode)}
-                  </Text>
-                  <Text style={styles.body}>
-                    {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
-                    {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </Text>
-                  <Text selectable style={styles.body}>
-                    Référence :{" "}
-                    {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
-                  </Text>
-                  {entry.direction !== "DEBIT" ? null : (
-                    <>
-                      <Text style={styles.body}>
-                        Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
-                      </Text>
-                      <FilterRow
-                        onSelect={(category) => {
-                          void setCategory(entry.transaction.id, category);
-                        }}
-                        options={expenseCategoryOptions}
-                        selected={categories[entry.transaction.id]?.category ?? ""}
-                      />
-                      {updatingCategoryId === entry.transaction.id ? (
-                        <Text style={styles.body}>Enregistrement…</Text>
-                      ) : null}
-                    </>
-                  )}
-                </Pressable>
-              </GlassPanel>
+              <View
+                key={entry.id}
+                onLayout={(event) => {
+                  entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
+                }}
+              >
+                <GlassPanel accentColor={activityTheme.accent}>
+                  <MotionPressable
+                    accessibilityLabel={`${entry.transaction.description || entry.label}, ${entry.direction === "CREDIT" ? "entrée" : "sortie"} ${formatMinorAmount(entry.amount, entry.currencyCode)}`}
+                    accessibilityHint="Ouvre le détail de cette opération"
+                    onPress={() => {
+                      setDetailActionsOpen(false);
+                      setSelectedReceipt(null);
+                      setSelectedEntry(entry);
+                    }}
+                    style={styles.activityCard}
+                  >
+                    <Text style={styles.heading}>
+                      {entry.transaction.description || entry.label}
+                    </Text>
+                    <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                      {entry.direction === "CREDIT" ? "+" : "−"}
+                      {formatMinorAmount(entry.amount, entry.currencyCode)}
+                    </Text>
+                    <Text style={styles.body}>
+                      {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
+                      {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </Text>
+                    <Text selectable style={styles.body}>
+                      Référence :{" "}
+                      {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
+                    </Text>
+                    {entry.direction !== "DEBIT" ? null : (
+                      <>
+                        <Text style={styles.body}>
+                          Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
+                        </Text>
+                        <FilterRow
+                          onSelect={(category) => {
+                            void setCategory(entry.transaction.id, category);
+                          }}
+                          options={expenseCategoryOptions}
+                          selected={categories[entry.transaction.id]?.category ?? ""}
+                        />
+                        {updatingCategoryId === entry.transaction.id ? (
+                          <Text style={styles.body}>Enregistrement…</Text>
+                        ) : null}
+                      </>
+                    )}
+                  </MotionPressable>
+                </GlassPanel>
+              </View>
             ))}
           </View>
         ))
@@ -769,7 +775,7 @@ export function WalletHistoryScreen({
                     Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
                   </Text>
                   {!canSplitExpense || onSplitExpense === undefined ? null : (
-                    <GlassPanel>
+                    <GlassPanel accentColor={activityTheme.accent}>
                       <ActionButton
                         accessibilityHint="Crée un partage relié à cette dépense débitée"
                         onPress={() => {
@@ -780,7 +786,7 @@ export function WalletHistoryScreen({
                       </ActionButton>
                     </GlassPanel>
                   )}
-                  <GlassPanel>
+                  <GlassPanel accentColor={activityTheme.accent}>
                     <Text style={styles.detailLabel}>Référence</Text>
                     <Text selectable style={styles.body}>
                       {selectedEntry.reference ??
@@ -790,7 +796,7 @@ export function WalletHistoryScreen({
                   </GlassPanel>
                   {selectedEntry.operation === null ||
                   selectedEntry.operation === undefined ? null : (
-                    <GlassPanel>
+                    <GlassPanel accentColor={activityTheme.accent}>
                       <Text style={styles.detailLabel}>Opération</Text>
                       <Text style={styles.body}>
                         Opération :{" "}
@@ -816,7 +822,7 @@ export function WalletHistoryScreen({
                       )}
                     </GlassPanel>
                   )}
-                  <GlassPanel>
+                  <GlassPanel accentColor={activityTheme.accent}>
                     <Text style={styles.detailLabel}>Solde après opération</Text>
                     <Text style={styles.heading}>
                       {selectedEntry.accountingBalanceAfter === undefined
@@ -867,7 +873,8 @@ function FilterRow({
       showsHorizontalScrollIndicator={false}
     >
       {options.map((option) => (
-        <Pressable
+        <MotionPressable
+          accessibilityLabel={option.label}
           accessibilityRole="radio"
           accessibilityState={{ selected: selected === option.value }}
           key={option.value}
@@ -879,7 +886,7 @@ function FilterRow({
           <Text style={[styles.chipText, selected === option.value && styles.chipTextSelected]}>
             {option.label}
           </Text>
-        </Pressable>
+        </MotionPressable>
       ))}
     </ScrollView>
   );
@@ -891,8 +898,8 @@ const styles = StyleSheet.create({
   titleRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   headerActions: { flexDirection: "row", gap: spacing.sm },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: activityTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
@@ -901,18 +908,20 @@ const styles = StyleSheet.create({
   filterLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   filterRow: { gap: spacing.sm },
   chip: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: activityTheme.accent,
     borderRadius: radius.pill,
     borderWidth: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
+  chipSelected: { backgroundColor: activityTheme.glow, borderColor: activityTheme.accent },
   chipText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
-  chipTextSelected: { color: colors.primaryText },
+  chipTextSelected: { color: activityTheme.accent },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: activityTheme.accent,
+    borderWidth: 1,
     borderRadius: radius.md,
     gap: spacing.sm,
     padding: spacing.lg,
@@ -922,8 +931,8 @@ const styles = StyleSheet.create({
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   detailLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
   noteInput: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: activityTheme.glow,
+    borderColor: activityTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
@@ -934,7 +943,7 @@ const styles = StyleSheet.create({
   debit: { color: colors.danger, fontSize: typography.heading, fontWeight: "800" },
   balanceCard: {
     backgroundColor: colors.surface,
-    borderColor: colors.border,
+    borderColor: activityTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     gap: spacing.xs,
@@ -953,7 +962,7 @@ const styles = StyleSheet.create({
   modalBackdrop: { backgroundColor: "rgba(3, 8, 20, 0.62)", flex: 1, justifyContent: "flex-end" },
   filtersSheet: {
     backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
+    borderColor: activityTheme.accent,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
@@ -965,7 +974,7 @@ const styles = StyleSheet.create({
   detailSheet: {
     maxHeight: "95%",
     backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
+    borderColor: activityTheme.accent,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
     borderWidth: 1,
