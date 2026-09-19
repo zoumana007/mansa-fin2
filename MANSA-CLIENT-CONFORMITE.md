@@ -237,6 +237,16 @@ Restes Services principaux : moteur de publication/persistance Control, Governme
 - Les états connexion, chargement, erreur, vide et indisponible restent explicites ; aucune fausse réussite ni démarche officielle fictive n’est ajoutée.
 - Tests de contrat visuel/data-driven ajoutés pour empêcher la réintroduction de contenu fictif.
 
+### Consolidation visuelle compte et assistance — 19 septembre 2026
+
+- Cartes, profil, menu compte, notifications et support partagent désormais les surfaces glass et le retour tactile/motion accessible du design system.
+- La couleur de contexte de l’Accueil est réutilisée pour ces sous-parcours rattachés au compte, sans créer un sixième espace de navigation.
+- Les cartes continuent de masquer toute donnée sensible et restent vides tant qu’aucun émetteur autorisé n’est connecté.
+- Les notifications conservent leurs filtres, statuts réels et mutations authentifiées ; aucun événement local fictif n’est injecté.
+- Le support continue d’utiliser les demandes et messages serveur, y compris les références de corrélation aux transactions lorsqu’elles existent.
+- Le profil public reste distinct des données de connexion et conserve la validation de l’identifiant avant écriture.
+- Les contrôles React ont confirmé l’absence de composant inline, de nouvelle waterfall ou de donnée serveur dupliquée localement dans ce lot.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.

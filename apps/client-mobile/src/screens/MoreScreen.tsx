@@ -1,6 +1,9 @@
 import { StyleSheet, Text, View } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
+
+const accountTheme = clientSpaceThemes.home;
 
 export function MoreScreen({
   onOpenHub,
@@ -17,7 +20,7 @@ export function MoreScreen({
       <Text style={styles.body}>
         Retrouvez vos réglages, votre sécurité, l’assistance et les autres espaces Mansa.
       </Text>
-      <View style={styles.card}>
+      <GlassPanel accentColor={accountTheme.accent} style={styles.card}>
         <Text style={styles.heading}>Mon profil et sécurité</Text>
         <Text style={styles.body}>Profil, KYC, appareils connectés, support et déconnexion.</Text>
         <ActionButton
@@ -26,14 +29,14 @@ export function MoreScreen({
         >
           Ouvrir mon profil
         </ActionButton>
-      </View>
-      <View style={styles.card}>
+      </GlassPanel>
+      <GlassPanel accentColor={accountTheme.accent} style={styles.card}>
         <Text style={styles.heading}>Mansa Hub</Text>
         <Text style={styles.body}>Découvrir les services, partenaires et offres disponibles.</Text>
         <ActionButton accessibilityHint="Ouvre Mansa Hub" onPress={onOpenHub} variant="secondary">
           Ouvrir Mansa Hub
         </ActionButton>
-      </View>
+      </GlassPanel>
     </View>
   );
 }
@@ -44,9 +47,6 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
     gap: spacing.md,
-    padding: spacing.lg,
   },
 });

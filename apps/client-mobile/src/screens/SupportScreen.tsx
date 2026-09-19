@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createSupportTicket,
@@ -10,10 +11,11 @@ import {
 import type { SupportTicket, SupportTicketDetail } from "../api/support";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 
 const categoryPattern = /^[a-z0-9_.-]{2,100}$/;
+const supportTheme = clientSpaceThemes.home;
 
 export function SupportScreen({
   connectionState,
@@ -184,9 +186,9 @@ export function SupportScreen({
             <ContentState message="Vous n’avez aucune demande de support." state="empty" />
           ) : (
             tickets.map((ticket) => (
-              <Pressable
+              <MotionPressable
                 accessibilityHint="Ouvre le détail de cette demande"
-                accessibilityRole="button"
+                accessibilityLabel={`${ticket.subject}, ${ticket.status}`}
                 key={ticket.id}
                 onPress={() => void openTicket(ticket.id)}
                 style={styles.card}
@@ -196,7 +198,7 @@ export function SupportScreen({
                   {ticket.publicReference} · {ticket.status}
                 </Text>
                 <Text style={styles.body}>{new Date(ticket.createdAt).toLocaleDateString()}</Text>
-              </Pressable>
+              </MotionPressable>
             ))
           )}
         </>
@@ -210,10 +212,10 @@ export function SupportScreen({
             Statut : {selected.status} · Priorité : {selected.priority}
           </Text>
           {selected.messages.map((message) => (
-            <View key={message.id} style={styles.card}>
+            <GlassPanel accentColor={supportTheme.accent} key={message.id} style={styles.card}>
               <Text style={styles.body}>{message.body}</Text>
               <Text style={styles.date}>{new Date(message.createdAt).toLocaleString()}</Text>
-            </View>
+            </GlassPanel>
           ))}
           {selected.status === "CLOSED" ? (
             <ContentState message="Cette demande est clôturée." state="empty" />
@@ -266,14 +268,16 @@ const styles = StyleSheet.create({
   date: { color: colors.textMuted, fontSize: typography.caption },
   reference: { color: colors.focus, fontSize: typography.caption },
   card: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: supportTheme.accent,
     borderRadius: radius.md,
+    borderWidth: 1,
     gap: spacing.sm,
     padding: spacing.lg,
   },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: supportTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import {
   getCardsRuntime,
@@ -10,11 +10,13 @@ import {
 } from "../api/cards";
 import type { ClientRuntime } from "../api/client-session";
 import { getWalletContext, type ClientWalletContext } from "../api/wallet";
-import { colors, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
+
+const cardsTheme = clientSpaceThemes.home;
 
 function CardSummary({ card }: { card: ClientCardSummary }) {
   return (
-    <GlassPanel style={styles.cardPanel}>
+    <GlassPanel accentColor={cardsTheme.accent} style={styles.cardPanel}>
       <View style={styles.rowBetween}>
         <Text style={styles.cardTitle}>{card.displayName}</Text>
         <Text style={styles.badge}>{card.state}</Text>
@@ -34,7 +36,7 @@ function CardSummary({ card }: { card: ClientCardSummary }) {
 
 function ProductCard({ product }: { product: ClientCardProduct }) {
   return (
-    <GlassPanel style={styles.productPanel}>
+    <GlassPanel accentColor={cardsTheme.accent} style={styles.productPanel}>
       <View style={styles.rowBetween}>
         <Text style={styles.cardTitle}>{product.name}</Text>
         <Text style={styles.badge}>{product.status}</Text>
@@ -53,7 +55,7 @@ function ProductCard({ product }: { product: ClientCardProduct }) {
 
 function WalletPanel({ wallet }: { wallet: ClientWalletContext }) {
   return (
-    <GlassPanel style={styles.walletPanel}>
+    <GlassPanel accentColor={cardsTheme.accent} style={styles.walletPanel}>
       <View style={styles.rowBetween}>
         <Text style={styles.sectionTitle}>Portefeuille de financement</Text>
         <Text style={styles.badge}>{wallet.status}</Text>
@@ -114,14 +116,14 @@ export function CardsScreen(runtime: ClientRuntime & { onBack: () => void }) {
   return (
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.headerRow}>
-        <Pressable
+        <MotionPressable
           accessibilityLabel="Retour"
-          accessibilityRole="button"
+          accessibilityHint="Revient à l’espace précédent"
           onPress={runtime.onBack}
           style={styles.backButton}
         >
           <Text style={styles.backText}>‹</Text>
-        </Pressable>
+        </MotionPressable>
         <View style={styles.headerTextWrap}>
           <Text accessibilityRole="header" style={styles.title}>
             Cartes & portefeuille
@@ -138,31 +140,31 @@ export function CardsScreen(runtime: ClientRuntime & { onBack: () => void }) {
           <View accessibilityLabel="Chargement des cartes" style={styles.skeletonLarge} />
         </>
       ) : error ? (
-        <GlassPanel>
+        <GlassPanel accentColor={cardsTheme.accent}>
           <Text style={styles.cardTitle}>Impossible de charger le portefeuille Cartes</Text>
           <Text style={styles.caption}>{error}</Text>
-          <Pressable
-            accessibilityRole="button"
+          <MotionPressable
+            accessibilityLabel="Réessayer le chargement des cartes"
             onPress={() => {
               setReloadKey((value) => value + 1);
             }}
             style={styles.primaryButton}
           >
             <Text style={styles.primaryButtonText}>Réessayer</Text>
-          </Pressable>
+          </MotionPressable>
         </GlassPanel>
       ) : (
         <>
           {wallet ? <WalletPanel wallet={wallet} /> : null}
 
           {data?.state === "UNAVAILABLE" ? (
-            <GlassPanel>
+            <GlassPanel accentColor={cardsTheme.accent}>
               <Text style={styles.cardTitle}>Cartes indisponibles</Text>
               <Text style={styles.caption}>{data.message}</Text>
             </GlassPanel>
           ) : data?.state === "EMPTY" ? (
             <>
-              <GlassPanel>
+              <GlassPanel accentColor={cardsTheme.accent}>
                 <Text style={styles.cardTitle}>Aucune carte émise</Text>
                 <Text style={styles.caption}>{data.message}</Text>
                 <Text style={styles.caption}>
@@ -170,7 +172,7 @@ export function CardsScreen(runtime: ClientRuntime & { onBack: () => void }) {
                   vérifié n’est pas connecté.
                 </Text>
               </GlassPanel>
-              <GlassPanel>
+              <GlassPanel accentColor={cardsTheme.accent}>
                 <Text style={styles.sectionTitle}>Parcours prévu</Text>
                 <Text style={styles.caption}>
                   Produits physiques et virtuels, éligibilité, commande, livraison, activation,
@@ -206,7 +208,9 @@ const styles = StyleSheet.create({
   headerTextWrap: { flex: 1 },
   backButton: {
     alignItems: "center",
-    backgroundColor: colors.surfaceGlass,
+    backgroundColor: cardsTheme.glow,
+    borderColor: cardsTheme.accent,
+    borderWidth: 1,
     borderRadius: 22,
     height: 44,
     justifyContent: "center",
@@ -226,7 +230,7 @@ const styles = StyleSheet.create({
   walletPanel: { gap: spacing.xs },
   rowBetween: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   cardTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
-  badge: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
+  badge: { color: cardsTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   masked: {
     color: colors.text,
     fontSize: 24,
@@ -244,7 +248,7 @@ const styles = StyleSheet.create({
   caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   primaryButton: {
     alignItems: "center",
-    backgroundColor: colors.primary,
+    backgroundColor: cardsTheme.accent,
     borderRadius: 18,
     marginTop: spacing.sm,
     minHeight: 48,
@@ -252,6 +256,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   primaryButtonText: { color: colors.background, fontWeight: "800" },
-  skeletonLarge: { backgroundColor: colors.surfaceGlass, borderRadius: 24, height: 180 },
-  skeletonSmall: { backgroundColor: colors.surfaceGlass, borderRadius: 20, height: 110 },
+  skeletonLarge: { backgroundColor: cardsTheme.glow, borderRadius: 24, height: 180 },
+  skeletonSmall: { backgroundColor: cardsTheme.glow, borderRadius: 20, height: 110 },
 });

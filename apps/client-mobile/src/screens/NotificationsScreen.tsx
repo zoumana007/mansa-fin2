@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   getClientNotifications,
@@ -12,9 +13,10 @@ import {
 import type { ClientNotification } from "../api/notifications";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 type StatusFilter = "ALL" | "UNREAD" | "READ";
+const notificationTheme = clientSpaceThemes.home;
 
 export function NotificationsScreen({
   connectionState,
@@ -192,34 +194,38 @@ export function NotificationsScreen({
         <ContentState message="Aucune notification pour ces filtres." state="empty" />
       ) : (
         filtered.map((notification) => (
-          <View
-            accessibilityLabel={`${notificationStatusLabel(notification.status)}, ${notification.title}`}
+          <GlassPanel
+            accentColor={
+              notification.status === "CREATED" ? notificationTheme.accent : colors.border
+            }
             key={notification.id}
             style={[styles.card, notification.status === "CREATED" && styles.unreadCard]}
           >
-            <View style={styles.cardHeader}>
-              <Text style={styles.category}>
-                {notificationCategoryLabel(notification.category)}
-              </Text>
-              <Text style={styles.priority}>
-                Priorité {notificationPriorityLabel(notification.priority).toLowerCase()}
-              </Text>
+            <View style={styles.cardContent}>
+              <View style={styles.cardHeader}>
+                <Text style={styles.category}>
+                  {notificationCategoryLabel(notification.category)}
+                </Text>
+                <Text style={styles.priority}>
+                  Priorité {notificationPriorityLabel(notification.priority).toLowerCase()}
+                </Text>
+              </View>
+              <Text style={styles.heading}>{notification.title}</Text>
+              <Text style={styles.body}>{notification.body}</Text>
+              <Text style={styles.date}>{new Date(notification.createdAt).toLocaleString()}</Text>
+              <Text style={styles.date}>Statut : {notificationStatusLabel(notification.status)}</Text>
+              {notification.status === "CREATED" ? (
+                <ActionButton
+                  accessibilityHint={`Marque la notification ${notification.title} comme lue`}
+                  disabled={loading}
+                  onPress={() => void markRead(notification)}
+                  variant="secondary"
+                >
+                  Marquer comme lue
+                </ActionButton>
+              ) : null}
             </View>
-            <Text style={styles.heading}>{notification.title}</Text>
-            <Text style={styles.body}>{notification.body}</Text>
-            <Text style={styles.date}>{new Date(notification.createdAt).toLocaleString()}</Text>
-            <Text style={styles.date}>Statut : {notificationStatusLabel(notification.status)}</Text>
-            {notification.status === "CREATED" ? (
-              <ActionButton
-                accessibilityHint={`Marque la notification ${notification.title} comme lue`}
-                disabled={loading}
-                onPress={() => void markRead(notification)}
-                variant="secondary"
-              >
-                Marquer comme lue
-              </ActionButton>
-            ) : null}
-          </View>
+          </GlassPanel>
         ))
       )}
       <ActionButton
@@ -244,21 +250,21 @@ function FilterButton({
   onPress: () => void;
 }) {
   return (
-    <Pressable
-      accessibilityRole="button"
+    <MotionPressable
+      accessibilityLabel={label}
       accessibilityState={{ selected: active }}
       onPress={onPress}
       style={[styles.filter, active && styles.activeFilter]}
     >
       <Text style={[styles.filterText, active && styles.activeFilterText]}>{label}</Text>
-    </Pressable>
+    </MotionPressable>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.md, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
-  counter: { color: colors.primary, fontSize: typography.body, fontWeight: "800" },
+  counter: { color: notificationTheme.accent, fontSize: typography.body, fontWeight: "800" },
   actions: { gap: spacing.sm },
   filterTitle: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
@@ -269,20 +275,19 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  activeFilter: { backgroundColor: colors.primary, borderColor: colors.primary },
-  filterText: { color: colors.textMuted, fontSize: typography.caption },
-  activeFilterText: { color: colors.background, fontWeight: "800" },
-  card: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.lg,
+  activeFilter: {
+    backgroundColor: notificationTheme.glow,
+    borderColor: notificationTheme.accent,
   },
-  unreadCard: { borderColor: colors.primary, borderWidth: 2 },
+  filterText: { color: colors.textMuted, fontSize: typography.caption },
+  activeFilterText: { color: notificationTheme.accent, fontWeight: "800" },
+  card: {
+    gap: spacing.sm,
+  },
+  cardContent: { gap: spacing.sm },
+  unreadCard: { backgroundColor: notificationTheme.glow },
   cardHeader: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
-  category: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
+  category: { color: notificationTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   priority: { color: colors.textMuted, fontSize: typography.caption },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   body: { color: colors.text, fontSize: typography.body, lineHeight: 22 },

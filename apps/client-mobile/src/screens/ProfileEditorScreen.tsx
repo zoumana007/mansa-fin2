@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import type { ClientProfile } from "../api/profile";
 import { saveClientProfile } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const profileTheme = clientSpaceThemes.home;
 
 export function ProfileEditorScreen({
   initialProfile,
@@ -54,13 +57,15 @@ export function ProfileEditorScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text accessibilityRole="header" style={styles.title}>
-        {initialProfile === null ? "Créer mon profil" : "Modifier mon profil"}
-      </Text>
-      <Text style={styles.body}>
-        Cet identifiant public permet aux autres utilisateurs de vous retrouver sans exposer vos
-        données de connexion.
-      </Text>
+      <GlassPanel accentColor={profileTheme.accent} style={styles.intro}>
+        <Text accessibilityRole="header" style={styles.title}>
+          {initialProfile === null ? "Créer mon profil" : "Modifier mon profil"}
+        </Text>
+        <Text style={styles.body}>
+          Cet identifiant public permet aux autres utilisateurs de vous retrouver sans exposer vos
+          données de connexion.
+        </Text>
+      </GlassPanel>
       <TextInput
         accessibilityLabel="Prénom"
         autoComplete="given-name"
@@ -117,11 +122,12 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: colors.surfaceGlass,
+    borderColor: profileTheme.accent,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
     padding: spacing.md,
   },
+  intro: { gap: spacing.sm },
 });
