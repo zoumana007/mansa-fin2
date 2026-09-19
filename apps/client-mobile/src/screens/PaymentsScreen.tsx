@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { ContentState } from "../components/ContentState";
-import { colors, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { MansaTransferScreen } from "./MansaTransferScreen";
 import { PaymentRequestScreen } from "./PaymentRequestScreen";
@@ -27,6 +28,28 @@ export type PaymentView =
   | "Paiements"
   | "Transferts";
 
+const transferTheme = clientSpaceThemes.transfers;
+const paymentViews = ["Payer", "Paiements"] as const satisfies readonly PaymentView[];
+const transferViews = [
+  "Payer",
+  "Envoyer",
+  "Demander",
+  "Bénéficiaires",
+  "Planifiés",
+  "Dépenses",
+  "Transferts",
+] as const satisfies readonly PaymentView[];
+const paymentViewGlyphs: Record<PaymentView, string> = {
+  Payer: "⌁",
+  Envoyer: "↗",
+  Demander: "↙",
+  Bénéficiaires: "◎",
+  Planifiés: "◷",
+  Dépenses: "◌",
+  Paiements: "◫",
+  Transferts: "⇄",
+};
+
 export function PaymentsScreen({
   initialView: requestedInitialView,
   mode,
@@ -44,10 +67,7 @@ export function PaymentsScreen({
   viewRequestKey?: number;
 }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
-  const views: PaymentView[] =
-    mode === "payment"
-      ? ["Payer", "Paiements"]
-      : ["Payer", "Envoyer", "Demander", "Bénéficiaires", "Planifiés", "Dépenses", "Transferts"];
+  const views: readonly PaymentView[] = mode === "payment" ? paymentViews : transferViews;
   const initialView =
     requestedInitialView !== undefined && views.includes(requestedInitialView)
       ? requestedInitialView
@@ -129,7 +149,8 @@ export function PaymentsScreen({
         showsHorizontalScrollIndicator={false}
       >
         {views.map((item) => (
-          <Pressable
+          <MotionPressable
+            accessibilityLabel={item}
             accessibilityRole="tab"
             accessibilityState={{ selected: view === item }}
             key={item}
@@ -137,10 +158,13 @@ export function PaymentsScreen({
               if (item !== "Dépenses") onClearExpenseShareSource?.();
               setView(item);
             }}
-            style={[styles.option, view === item && styles.selected]}
+            style={[styles.option, view === item ? styles.selected : null]}
           >
-            <Text style={[styles.text, view === item && styles.selectedText]}>{item}</Text>
-          </Pressable>
+            <Text style={[styles.optionGlyph, view === item ? styles.selectedText : null]}>
+              {paymentViewGlyphs[item]}
+            </Text>
+            <Text style={[styles.text, view === item ? styles.selectedText : null]}>{item}</Text>
+          </MotionPressable>
         ))}
       </ScrollView>
       <View style={styles.content}>
@@ -148,7 +172,10 @@ export function PaymentsScreen({
           <ContentState message="Vérification de la disponibilité des services…" state="loading" />
         ) : decision !== undefined && (!decision.visible || !decision.allowed) ? (
           <ContentState
-            message="Ce parcours est temporairement indisponible selon la configuration de votre compte."
+            message={
+              decision.clientMessage ??
+              "Ce parcours est temporairement indisponible selon la configuration de votre compte."
+            }
             state="empty"
           />
         ) : view === "Payer" ? (
@@ -214,8 +241,23 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1 },
   switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
-  option: { borderRadius: 18, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-  selected: { backgroundColor: colors.surfaceRaised, borderColor: colors.primary, borderWidth: 1 },
-  text: { color: colors.textMuted, fontSize: typography.body, textAlign: "center" },
-  selectedText: { color: colors.primary, fontWeight: "800" },
+  option: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  selected: {
+    backgroundColor: transferTheme.glow,
+    borderColor: transferTheme.accent,
+  },
+  optionGlyph: { color: colors.textMuted, fontSize: typography.body, fontWeight: "800" },
+  text: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  selectedText: { color: transferTheme.accent, fontWeight: "800" },
 });
