@@ -29,5 +29,6 @@ test("registration provisions identity, ledger account, wallet and audit atomica
   assert.match(source, /normalBalance: "CREDIT"/);
   assert.match(source, /CLIENT_SELF_SERVICE_ROLE_ID/);
   assert.match(source, /scopeType: "SELF"/);
+  assert.match(source, /validFrom: new Date\(\)/);
   assert.doesNotMatch(source, /balance:\s*[1-9]/);
 });

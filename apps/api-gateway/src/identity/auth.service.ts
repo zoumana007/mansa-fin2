@@ -52,6 +52,10 @@ export class AuthService {
           countryCode: input.countryCode,
           environment: input.environment,
           reason: "Client registration self-service access",
+          // The access guard evaluates validity with the API clock. Keep the
+          // assignment on that same clock so a local database clock skew never
+          // makes a newly registered client temporarily unable to open a wallet.
+          validFrom: new Date(),
         },
       });
       await tx.accessAudit.create({
