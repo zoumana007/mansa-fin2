@@ -1,8 +1,15 @@
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import {
+  clientSpaceThemes,
+  colors,
+  radius,
+  spacing,
+  typography,
+  type ClientSpaceVisualKey,
+} from "../theme/tokens";
 
 export type ClientSearchDestination =
   | "Accueil"
@@ -79,11 +86,14 @@ function normalize(value: string) {
 export function ClientGlobalSearchScreen({
   onBack,
   onNavigate,
+  space,
 }: {
   onBack: () => void;
   onNavigate: (destination: ClientSearchDestination) => void;
+  space: ClientSpaceVisualKey;
 }) {
   const [query, setQuery] = useState("");
+  const theme = clientSpaceThemes[space];
   const results = useMemo(() => {
     const normalized = normalize(query);
     if (normalized.length === 0) return destinations;
@@ -122,23 +132,23 @@ export function ClientGlobalSearchScreen({
         branchées.
       </Text>
       {results.length === 0 ? (
-        <GlassPanel>
+        <GlassPanel accentColor={theme.accent}>
           <Text style={styles.body}>Aucun résultat disponible pour cette recherche.</Text>
         </GlassPanel>
       ) : (
         results.map((item) => (
-          <Pressable
+          <MotionPressable
+            accessibilityLabel={item.label}
             accessibilityHint={item.description}
-            accessibilityRole="button"
             key={item.destination}
             onPress={() => {
               onNavigate(item.destination);
             }}
-            style={({ pressed }) => [styles.result, pressed && styles.pressed]}
+            style={[styles.result, { borderColor: theme.accent }]}
           >
             <Text style={styles.resultTitle}>{item.label}</Text>
             <Text style={styles.body}>{item.description}</Text>
-          </Pressable>
+          </MotionPressable>
         ))
       )}
     </ScrollView>
@@ -167,7 +177,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     padding: spacing.lg,
   },
-  pressed: { opacity: 0.8, transform: [{ scale: 0.99 }] },
   resultTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
 });

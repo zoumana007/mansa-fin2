@@ -107,6 +107,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   const [searchReturnTo, setSearchReturnTo] = useState<Tab>("Accueil");
   const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
+  const [cashReturnTo, setCashReturnTo] = useState<Tab | "Search">("Services");
 
   const openTransferView = (view: PaymentView) => {
     setTransferView(view);
@@ -133,6 +134,11 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     setActive("Search");
   };
 
+  const openCashNetwork = (returnTo: Tab | "Search") => {
+    setCashReturnTo(returnTo);
+    setActive("CashNetwork");
+  };
+
   const openSupport = (returnTo: "Activity" | "Profil" = "Profil") => {
     setSupportDraft(null);
     setSupportReturnTo(returnTo);
@@ -156,7 +162,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
       return;
     }
     if (destination === "CashNetwork") {
-      setActive("CashNetwork");
+      openCashNetwork("Search");
       return;
     }
     if (destination === "Support") {
@@ -194,7 +200,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
       return;
     }
     if (destination === "CASH_NETWORK") {
-      setActive("CashNetwork");
+      openCashNetwork("Mansa+");
       return;
     }
     if (destination === "SUPPORT") {
@@ -211,7 +217,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
       return;
     }
     if (destination === "CASH_NETWORK") {
-      setActive("CashNetwork");
+      openCashNetwork("Services");
       return;
     }
     if (destination === "SUPPORT") {
@@ -376,12 +382,13 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
                 setActive(searchReturnTo);
               }}
               onNavigate={handleSearchNavigate}
+              space={visualKeyForTab(searchReturnTo)}
             />
           ) : active === "CashNetwork" ? (
             <CashNetworkScreen
               {...runtime}
               onBack={() => {
-                setActive("Search");
+                setActive(cashReturnTo);
               }}
               onOpenActivity={() => {
                 setActivityEntryId(null);
@@ -404,6 +411,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               onBack={() => {
                 setActive("Finances");
               }}
+              space="finance"
               title="Marchés"
             />
           ) : active === "MansaPoints" ? (
@@ -412,6 +420,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               onBack={() => {
                 setActive("Mansa+");
               }}
+              space="plus"
               title="Mansa Points"
             />
           ) : active === "MesServices" ? (
@@ -420,6 +429,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               onBack={() => {
                 setActive("Services");
               }}
+              space="services"
               title="Mes services"
             />
           ) : active === "Profil" ? (

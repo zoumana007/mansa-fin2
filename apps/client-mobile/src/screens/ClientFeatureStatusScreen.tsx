@@ -1,17 +1,26 @@
 import { ScrollView, StyleSheet, Text } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
-import { colors, spacing, typography } from "../theme/tokens";
+import {
+  clientSpaceThemes,
+  colors,
+  spacing,
+  typography,
+  type ClientSpaceVisualKey,
+} from "../theme/tokens";
 
 export function ClientFeatureStatusScreen({
   body,
   onBack,
+  space,
   title,
 }: {
   body: string;
   onBack: () => void;
+  space: ClientSpaceVisualKey;
   title: string;
 }) {
+  const theme = clientSpaceThemes[space];
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <ActionButton
@@ -21,7 +30,7 @@ export function ClientFeatureStatusScreen({
       >
         Retour
       </ActionButton>
-      <GlassPanel>
+      <GlassPanel accentColor={theme.accent}>
         <Text accessibilityRole="header" style={styles.title}>
           {title}
         </Text>

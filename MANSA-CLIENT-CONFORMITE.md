@@ -287,6 +287,16 @@ Restes Services principaux : moteur de publication/persistance Control, Governme
 - Les contrôles de session, sécurité, profil public, numéro vérifié et support restent raccordés depuis le profil.
 - `OnboardingScreen` et `RegisterScreen` n’ont pas été modifiés dans ce lot afin de préserver leurs changements locaux existants.
 
+### Consolidation recherche, navigation secondaire et états Control — 19 septembre 2026
+
+- La recherche globale reste limitée aux destinations réellement raccordées et adopte désormais l’accent de l’espace depuis lequel elle a été ouverte.
+- Les résultats utilisent le composant de motion accessible du design system ; aucune recherche fictive de contacts, marchands ou services distants n’est présentée.
+- Les surfaces Marchés, Mansa Points et Mes services héritent respectivement des thèmes Finances, Mansa+ et Services.
+- Ces surfaces restent des états explicites sans cotation, solde, avantage, référence ou dossier simulé tant que leurs sources autoritatives ne sont pas raccordées.
+- Cash Network mémorise maintenant sa vraie surface d’origine : retour vers Recherche, Mansa+ ou Services selon le parcours d’ouverture.
+- La navigation principale reste limitée aux cinq espaces validés et les sous-parcours n’ajoutent aucun onglet supplémentaire.
+- `ConfiguredSpaceScreen` n’a pas été modifié afin de préserver les changements locaux existants ; son contrat piloté par Control reste intact.
+
 ## Lot Cartes & portefeuille — branche ChatGPT
 
 Référence : `docs/modules/cartes/01-cartes-physiques-virtuelles-et-cycle-de-vie.md`.
