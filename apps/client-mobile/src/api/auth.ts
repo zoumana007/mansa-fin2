@@ -26,7 +26,7 @@ export class AuthApiError extends Error {
 export function authenticationErrorMessage(error: unknown, action: "login" | "register"): string {
   if (!(error instanceof AuthApiError)) {
     return action === "login"
-      ? "Connexion au service Mansa impossible. Vérifiez votre connexion et réessayez."
+      ? "Le service Mansa est inaccessible. Vérifiez votre connexion puis réessayez."
       : "Création du compte impossible pour le moment. Vérifiez votre connexion et réessayez.";
   }
   if (action === "login" && error.status === 401) {
