@@ -6,18 +6,19 @@ import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-pref
 import type { WalletSnapshot } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const homeTheme = clientSpaceThemes.home;
 
 function HomeQuickAction({
   accessibilityHint,
-  glyph,
+  icon,
   label,
   onPress,
 }: {
   accessibilityHint: string;
-  glyph: string;
+  icon: MansaIconName;
   label: string;
   onPress: () => void;
 }) {
@@ -29,7 +30,7 @@ function HomeQuickAction({
       style={styles.quickAction}
     >
       <View style={styles.quickActionGlyph}>
-        <Text style={styles.quickActionGlyphText}>{glyph}</Text>
+        <MansaIcon color={homeTheme.accent} name={icon} size={22} />
       </View>
       <Text numberOfLines={1} style={styles.quickActionLabel}>
         {label}
@@ -189,25 +190,25 @@ export function HomeScreen({
       <View style={styles.quickActions}>
         <HomeQuickAction
           accessibilityHint="Ouvre le paiement QR Mansa"
-          glyph="⌁"
+          icon="cards"
           label="Payer"
           onPress={onOpenPayment}
         />
         <HomeQuickAction
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
-          glyph="↗"
+          icon="transfer"
           label="Envoyer"
           onPress={onOpenTransfer}
         />
         <HomeQuickAction
           accessibilityHint="Ouvre la demande d’argent adressée à un contact Mansa"
-          glyph="↙"
+          icon="plus"
           label="Demander"
           onPress={onOpenRequest}
         />
         <HomeQuickAction
           accessibilityHint="Ouvre les cartes et l’historique du wallet"
-          glyph="◫"
+          icon="finance"
           label="Wallet"
           onPress={onOpenHistory}
         />
@@ -339,7 +340,6 @@ const styles = StyleSheet.create({
     minHeight: 44,
     width: "100%",
   },
-  quickActionGlyphText: { color: homeTheme.accent, fontSize: typography.heading, fontWeight: "800" },
   quickActionLabel: { color: colors.text, fontSize: 12, fontWeight: "700" },
   secondaryActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   activityTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },

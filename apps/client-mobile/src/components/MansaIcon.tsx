@@ -10,11 +10,14 @@ export type MansaIconName =
   | "calendar"
   | "cards"
   | "close"
+  | "eye"
+  | "eyeOff"
   | "finance"
   | "globe"
   | "home"
   | "plus"
   | "profile"
+  | "refresh"
   | "search"
   | "services"
   | "transfer";
@@ -80,6 +83,12 @@ export function MansaIcon({
           <Circle {...props} cx="12" cy="8" r="3.25" />
           <Path {...props} d="M5.25 20c.65-3.35 3.02-5 6.75-5s6.1 1.65 6.75 5" />
         </>
+      ) : name === "eye" ? (
+        <><Path {...props} d="M2.8 12s3.2-5.3 9.2-5.3 9.2 5.3 9.2 5.3-3.2 5.3-9.2 5.3S2.8 12 2.8 12Z" /><Circle {...props} cx="12" cy="12" r="2.5" /></>
+      ) : name === "eyeOff" ? (
+        <><Path {...props} d="M3.4 3.4 20.6 20.6M10.1 6.9A10.6 10.6 0 0 1 12 6.7c6 0 9.2 5.3 9.2 5.3a15.4 15.4 0 0 1-3.6 3.9M6.3 8.1A15.5 15.5 0 0 0 2.8 12s3.2 5.3 9.2 5.3c.7 0 1.4-.07 2-.2" /><Path {...props} d="M9.8 9.8a3.1 3.1 0 0 0 4.4 4.4" /></>
+      ) : name === "refresh" ? (
+        <><Path {...props} d="M20 8.7A8.3 8.3 0 1 0 20.2 15" /><Path {...props} d="M20 4.5v4.7h-4.7" /></>
       ) : name === "activity" ? (
         <>
           <Path {...props} d="M4 17.5 8.1 13l3 2.8L16.8 8 20 10.5" />
