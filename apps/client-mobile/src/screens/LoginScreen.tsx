@@ -63,13 +63,14 @@ export function LoginScreen({
           </View>
           <Text style={styles.brand}>MANSA</Text>
         </View>
-        <GlassPanel accentColor={identityTheme.accent} style={styles.intro}>
+        <View style={styles.intro}>
+          <Text style={styles.eyebrow}>VOTRE ESPACE PERSONNEL</Text>
           <Text accessibilityRole="header" style={styles.title}>
-            Connexion
+            Bon retour.
           </Text>
-          <Text style={styles.body}>Accédez à votre espace Mansa depuis cet appareil.</Text>
-        </GlassPanel>
-        <View style={styles.form}>
+          <Text style={styles.body}>Connectez-vous pour retrouver votre espace Mansa sur cet appareil.</Text>
+        </View>
+        <GlassPanel accentColor={identityTheme.accent} style={styles.form}>
           <Text style={styles.label}>Adresse e-mail</Text>
           <TextInput
             accessibilityLabel="Adresse e-mail"
@@ -94,7 +95,7 @@ export function LoginScreen({
             style={styles.input}
             value={password}
           />
-        </View>
+        </GlassPanel>
         <ActionButton
           accessibilityHint="Ouvre une session sécurisée Mansa"
           disabled={loading || email.trim().length === 0 || password.length === 0}
@@ -117,7 +118,7 @@ export function LoginScreen({
 
 const styles = StyleSheet.create({
   viewport: { flex: 1 },
-  container: { flexGrow: 1, gap: spacing.md, padding: spacing.lg, paddingVertical: spacing.xl },
+  container: { flexGrow: 1, gap: spacing.lg, justifyContent: "center", padding: spacing.lg, paddingVertical: spacing.xl },
   brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
   brandMark: {
     alignItems: "center",
@@ -129,17 +130,18 @@ const styles = StyleSheet.create({
   },
   brandInitial: { color: colors.primaryText, fontSize: typography.body, fontWeight: "900" },
   brand: { color: colors.text, fontSize: typography.caption, fontWeight: "900", letterSpacing: 3 },
-  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  eyebrow: { color: colors.accent, fontSize: 12, fontWeight: "900", letterSpacing: 1.8 },
+  intro: { gap: spacing.sm, paddingVertical: spacing.md },
+  title: { color: colors.text, fontSize: 38, fontWeight: "800", letterSpacing: -1.4 },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   form: { gap: spacing.sm },
   label: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   input: {
     backgroundColor: colors.surfaceGlass,
-    borderColor: identityTheme.accent,
+    borderColor: "rgba(244, 248, 245, 0.18)",
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
     padding: spacing.md,
   },
-  intro: { gap: spacing.xs },
 });
