@@ -5,24 +5,25 @@ import type { ClientRuntime } from "../api/client-session";
 import { getClientProfileOverview, type ClientProfile } from "../api/profile";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { PaymentView } from "../screens/PaymentsScreen";
+import { MansaIcon, type MansaIconName } from "./MansaIcon";
 
-const actions: readonly { label: string; symbol: string; view: PaymentView; detail: string }[] = [
-  { label: "Scanner un QR", symbol: "⌁", view: "Payer", detail: "Paiement QR Mansa" },
-  { label: "Envoyer", symbol: "↑", view: "Envoyer", detail: "Vers un contact ou bénéficiaire" },
-  { label: "Demander", symbol: "↓", view: "Demander", detail: "Créer une demande d’argent" },
+const actions: readonly { label: string; icon: MansaIconName; view: PaymentView; detail: string }[] = [
+  { label: "Scanner un QR", icon: "cards", view: "Payer", detail: "Paiement QR Mansa" },
+  { label: "Envoyer", icon: "transfer", view: "Envoyer", detail: "Vers un contact ou bénéficiaire" },
+  { label: "Demander", icon: "plus", view: "Demander", detail: "Créer une demande d’argent" },
   {
     label: "Bénéficiaires",
-    symbol: "◎",
+    icon: "profile",
     view: "Bénéficiaires",
     detail: "Contacts et destinataires autorisés",
   },
   {
     label: "Planifiés",
-    symbol: "◷",
+    icon: "calendar",
     view: "Planifiés",
     detail: "Virements récurrents et échéances",
   },
-  { label: "Groupe", symbol: "◌", view: "Dépenses", detail: "Partager une dépense" },
+  { label: "Groupe", icon: "activity", view: "Dépenses", detail: "Partager une dépense" },
 ];
 
 export function TransferQuickSheet({
@@ -84,7 +85,7 @@ export function TransferQuickSheet({
                 onSelect("Payer");
               }}
             >
-              ⌁
+              <MansaIcon color={colors.accent} name="cards" />
             </GlassActionButton>
           </View>
           <View style={styles.search}>
@@ -112,7 +113,7 @@ export function TransferQuickSheet({
                   style={styles.actionCard}
                 >
                   <View style={styles.actionIcon}>
-                    <Text style={styles.actionSymbol}>{action.symbol}</Text>
+                    <MansaIcon color={colors.accent} name={action.icon} />
                   </View>
                   <Text style={styles.actionLabel}>{action.label}</Text>
                   <Text style={styles.actionDetail}>{action.detail}</Text>
@@ -217,7 +218,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 40,
   },
-  actionSymbol: { color: colors.text, fontWeight: "800" },
   actionLabel: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   actionDetail: { color: colors.textMuted, fontSize: typography.caption },
   profileCard: {
