@@ -147,6 +147,7 @@ function DiscoveryChips({ section, onNavigate }: { section: MansaPlusSection; on
 }
 
 function MansaPlusSectionRenderer({ section, onNavigate }: { section: MansaPlusSection; onNavigate: (destination: MansaPlusDestination) => void }) {
+  const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   if (!supportedTypes.has(section.componentType)) return null;
   if (section.items.length === 0) {
     return section.emptyBehavior === "COLLAPSE" ? null : (
@@ -169,8 +170,16 @@ function MansaPlusSectionRenderer({ section, onNavigate }: { section: MansaPlusS
       <Text style={styles.eyebrow}>{section.placementKey.replaceAll("_", " ")}</Text>
       {horizontal ? (
         <>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>{items}</ScrollView>
-          {isBanner ? <View accessibilityLabel="Pagination des bannières" style={styles.pagination}>{section.items.map((item, index) => <View key={item.id} style={[styles.pageDot, index === 0 && styles.pageDotActive]} />)}</View> : null}
+          <ScrollView
+            horizontal
+            onMomentumScrollEnd={(event) => {
+              const next = Math.round(event.nativeEvent.contentOffset.x / 302);
+              setActiveBannerIndex(Math.max(0, Math.min(section.items.length - 1, next)));
+            }}
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.horizontalRail}
+          >{items}</ScrollView>
+          {isBanner ? <View accessibilityLabel={`Pagination des bannières : ${String(activeBannerIndex + 1)} sur ${String(section.items.length)}`} style={styles.pagination}>{section.items.map((item, index) => <View key={item.id} style={[styles.pageDot, index === activeBannerIndex && styles.pageDotActive]} />)}</View> : null}
         </>
       ) : <View style={isMiniGrid ? styles.miniGrid : styles.grid}>{items}</View>}
     </View>
