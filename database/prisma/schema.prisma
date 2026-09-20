@@ -921,6 +921,57 @@ enum MansaPlusSnapshotStatus {
   DISABLED
 }
 
+/// Programme de fidélité distinct du wallet et du Ledger monétaire.
+enum LoyaltyProgramStatus {
+  DRAFT
+  REVIEW
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  ENDED
+  ARCHIVED
+  CANCELLED
+}
+
+enum LoyaltyProgramType {
+  POINTS
+  CASHBACK
+  COUPONS
+  DISCOUNTS
+  TIERED_STATUS
+  PARTNER_REWARDS
+  MISSIONS
+  HYBRID
+}
+
+enum LoyaltyMembershipStatus {
+  ACTIVE
+  PAUSED
+  LEFT
+  SUSPENDED
+  ENDED
+}
+
+/// Les montants de fidélité sont des unités de points, jamais des montants de wallet.
+enum LoyaltyPointEntryType {
+  EARN
+  REDEEM
+  EXPIRE
+  REVERSE
+  ADJUST
+  TRANSFER_IN
+  TRANSFER_OUT
+  LOCK
+  UNLOCK
+}
+
+enum LoyaltyPointEntryStatus {
+  PENDING
+  POSTED
+  REVERSED
+  BLOCKED
+}
+
 enum ClientProjectStatus {
   DRAFT
   ACTIVE
@@ -1439,6 +1490,9 @@ model User {
   transactionTags                      UserTransactionTag[]                  @relation("UserTransactionTagOwner")
   transactionAnnotationAudits          UserTransactionAnnotationAudit[]      @relation("UserTransactionAnnotationAuditOwner")
   transactionCategorySplits            ClientTransactionCategorySplit[]      @relation("ClientTransactionCategorySplitOwner")
+  loyaltyMemberships                   LoyaltyMembership[]                   @relation("LoyaltyMembershipUser")
+  loyaltyPointEntries                  LoyaltyPointLedgerEntry[]             @relation("LoyaltyPointEntryUser")
+  loyaltyAuditEntries                  LoyaltyAudit[]                        @relation("LoyaltyAuditActor")
 
   @@index([status])
   @@map("users")
@@ -4290,4 +4344,96 @@ model UserSession {
   @@index([userId, status])
   @@index([expiresAt])
   @@map("user_sessions")
+}
+
+/// Un programme est gouverné séparément des récompenses monétaires. Les campagnes,
+/// budgets et sources de financement seront requis avant toute activation cashback.
+model LoyaltyProgram {
+  id              String                    @id @default(uuid()) @db.Uuid
+  code            String                    @db.VarChar(100)
+  countryCode     String                    @map("country_code") @db.Char(2)
+  name            String                    @db.VarChar(160)
+  type            LoyaltyProgramType
+  status          LoyaltyProgramStatus      @default(DRAFT)
+  requiresConsent Boolean                   @default(false) @map("requires_consent")
+  termsVersion    String                    @map("terms_version") @db.VarChar(100)
+  validFrom       DateTime?                 @map("valid_from") @db.Timestamptz(6)
+  validUntil      DateTime?                 @map("valid_until") @db.Timestamptz(6)
+  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships     LoyaltyMembership[]
+  pointEntries    LoyaltyPointLedgerEntry[]
+  auditEntries    LoyaltyAudit[]
+
+  @@unique([countryCode, code])
+  @@index([countryCode, status, validFrom, validUntil])
+  @@map("loyalty_programs")
+}
+
+/// L'adhésion porte l'état de l'utilisateur ; le solde est toujours dérivé du journal.
+model LoyaltyMembership {
+  id           String                    @id @default(uuid()) @db.Uuid
+  programId    String                    @map("program_id") @db.Uuid
+  userId       String                    @map("user_id") @db.Uuid
+  status       LoyaltyMembershipStatus   @default(ACTIVE)
+  enrolledAt   DateTime                  @default(now()) @map("enrolled_at") @db.Timestamptz(6)
+  endedAt      DateTime?                 @map("ended_at") @db.Timestamptz(6)
+  source       String                    @db.VarChar(100)
+  consentedAt  DateTime?                 @map("consented_at") @db.Timestamptz(6)
+  createdAt    DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program      LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
+  user         User                      @relation("LoyaltyMembershipUser", fields: [userId], references: [id], onDelete: Restrict)
+  pointEntries LoyaltyPointLedgerEntry[]
+
+  @@unique([programId, userId])
+  @@index([userId, status, enrolledAt])
+  @@map("loyalty_memberships")
+}
+
+/// Journal immuable en unités entières de points. Il n'est ni un wallet, ni le Ledger financier.
+model LoyaltyPointLedgerEntry {
+  id              String                    @id @default(uuid()) @db.Uuid
+  programId       String                    @map("program_id") @db.Uuid
+  membershipId    String                    @map("membership_id") @db.Uuid
+  userId          String                    @map("user_id") @db.Uuid
+  type            LoyaltyPointEntryType
+  status          LoyaltyPointEntryStatus   @default(PENDING)
+  amount          BigInt
+  idempotencyKey  String                    @map("idempotency_key") @db.VarChar(160)
+  sourceReference String                    @map("source_reference") @db.VarChar(160)
+  expiresAt       DateTime?                 @map("expires_at") @db.Timestamptz(6)
+  originalEntryId String?                   @map("original_entry_id") @db.Uuid
+  metadata        Json?
+  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  program         LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
+  membership      LoyaltyMembership         @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  user            User                      @relation("LoyaltyPointEntryUser", fields: [userId], references: [id], onDelete: Restrict)
+  originalEntry   LoyaltyPointLedgerEntry?  @relation("LoyaltyPointEntryReversal", fields: [originalEntryId], references: [id], onDelete: Restrict)
+  reversalEntries LoyaltyPointLedgerEntry[] @relation("LoyaltyPointEntryReversal")
+
+  @@unique([programId, idempotencyKey])
+  @@index([membershipId, status, createdAt])
+  @@index([userId, expiresAt])
+  @@index([sourceReference])
+  @@map("loyalty_point_ledger_entries")
+}
+
+model LoyaltyAudit {
+  id           String          @id @default(uuid()) @db.Uuid
+  programId    String?         @map("program_id") @db.Uuid
+  membershipId String?         @map("membership_id") @db.Uuid
+  entryId      String?         @map("entry_id") @db.Uuid
+  actorUserId  String?         @map("actor_user_id") @db.Uuid
+  action       String          @db.VarChar(150)
+  reason       String?         @db.VarChar(500)
+  details      Json?
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  program      LoyaltyProgram? @relation(fields: [programId], references: [id], onDelete: Restrict)
+  actor        User?           @relation("LoyaltyAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([programId, createdAt])
+  @@index([membershipId, createdAt])
+  @@index([entryId, createdAt])
+  @@map("loyalty_audit")
 }

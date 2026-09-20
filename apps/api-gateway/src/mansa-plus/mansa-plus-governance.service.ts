@@ -1,5 +1,6 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { createHash } from "node:crypto";
+import type { Prisma } from "../generated/prisma/client.js";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { isMansaPlusRuntimeSectionCollection } from "./mansa-plus-runtime.js";
@@ -37,7 +38,7 @@ export class MansaPlusGovernanceService {
         data: {
           appSurface: "CLIENT_MOBILE", assetsManifestVersion: "1", contentHash: this.hash(input.sections),
           countryCode: input.countryCode, createdByUserId: actorUserId, eligibilityPolicyVersion: "1",
-          locale: input.locale, sections: input.sections, validFrom: input.validFrom,
+          locale: input.locale, sections: input.sections as Prisma.InputJsonValue, validFrom: input.validFrom,
           validUntil: input.validUntil ?? null, version: (latest?.version ?? 0) + 1,
         },
       });
@@ -51,7 +52,7 @@ export class MansaPlusGovernanceService {
     return this.prisma.$transaction(async (database) => {
       const updated = await database.mansaPlusExperienceSnapshot.updateMany({
         where: { id: snapshotId, status: "DRAFT" },
-        data: { contentHash: this.hash(input.sections), sections: input.sections, validFrom: input.validFrom, validUntil: input.validUntil ?? null },
+        data: { contentHash: this.hash(input.sections), sections: input.sections as Prisma.InputJsonValue, validFrom: input.validFrom, validUntil: input.validUntil ?? null },
       });
       if (updated.count !== 1) throw new ConflictException("Only a draft Mansa+ snapshot can be updated");
       await this.audit(database, snapshotId, actorUserId, "mansa_plus.snapshot.draft.updated", reason);
@@ -117,8 +118,8 @@ export class MansaPlusGovernanceService {
 
   private audit(database: Pick<PrismaService, "mansaPlusSnapshotAudit" | "accessAudit">, snapshotId: string, actorUserId: string, action: string, reason: string, details?: Record<string, unknown>) {
     return Promise.all([
-      database.mansaPlusSnapshotAudit.create({ data: { action, actorUserId, details, reason, snapshotId } }),
-      database.accessAudit.create({ data: { action, actorUserId, details, reason, targetId: snapshotId, targetType: "mansa_plus_snapshot" } }),
+      database.mansaPlusSnapshotAudit.create({ data: { action, actorUserId, ...(details === undefined ? {} : { details: details as Prisma.InputJsonValue }), reason, snapshotId } }),
+      database.accessAudit.create({ data: { action, actorUserId, ...(details === undefined ? {} : { details: details as Prisma.InputJsonValue }), reason, targetId: snapshotId, targetType: "mansa_plus_snapshot" } }),
     ]);
   }
 }

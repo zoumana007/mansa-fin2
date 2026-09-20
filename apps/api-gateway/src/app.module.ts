@@ -15,6 +15,7 @@ import { BigIntJsonInterceptor } from "./http/bigint-json.interceptor.js";
 import { IdentityModule } from "./identity/identity.module.js";
 import { JiniModule } from "./jini/jini.module.js";
 import { LedgerModule } from "./ledger/ledger.module.js";
+import { LoyaltyModule } from "./loyalty/loyalty.module.js";
 import { KycModule } from "./kyc/kyc.module.js";
 import { MansaPlusModule } from "./mansa-plus/mansa-plus.module.js";
 import { MerchantModule } from "./merchant/merchant.module.js";
@@ -52,6 +53,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     JiniModule,
     KycModule,
     LedgerModule,
+    LoyaltyModule,
     MansaPlusModule,
     MerchantModule,
     NotificationModule,

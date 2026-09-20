@@ -116,5 +116,5 @@ void test("Mansa+ returns only a current validated published snapshot for the cl
   assert.equal(runtime.state, "READY");
   assert.ok(runtime.snapshot);
   assert.equal(runtime.snapshot.id, "snapshot-1");
-  assert.equal(runtime.snapshot.sections[0].componentType, "LOYALTY_HERO");
+  assert.equal(runtime.snapshot.sections[0]?.componentType, "LOYALTY_HERO");
 });
