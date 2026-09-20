@@ -19,6 +19,7 @@ import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { MansaPlusScreen } from "../screens/MansaPlusScreen";
 import { LoyaltyScreen } from "../screens/LoyaltyScreen";
+import { LoyaltyProgramsScreen } from "../screens/LoyaltyProgramsScreen";
 import { ServicesScreen } from "../screens/ServicesScreen";
 import { CardsScreen } from "../screens/CardsScreen";
 import {
@@ -71,6 +72,7 @@ type ViewName =
   | "Cartes"
   | "Marchés"
   | "MansaPoints"
+  | "LoyaltyPrograms"
   | "MesServices"
   | "CashNetwork";
 
@@ -448,6 +450,16 @@ export function MainNavigation(
               {...runtime}
               onBack={() => {
                 setActive("Mansa+");
+              }}
+              onOpenPrograms={() => {
+                setActive("LoyaltyPrograms");
+              }}
+            />
+          ) : active === "LoyaltyPrograms" ? (
+            <LoyaltyProgramsScreen
+              {...runtime}
+              onBack={() => {
+                setActive("MansaPoints");
               }}
             />
           ) : active === "MesServices" ? (

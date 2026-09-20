@@ -14,7 +14,7 @@ function pointEntryLabel(type: ClientLoyaltyMembership["history"][number]["type"
   return ({ EARN: "Points gagnés", REDEEM: "Points utilisés", EXPIRE: "Points expirés", REVERSE: "Points annulés", ADJUST: "Ajustement", TRANSFER_IN: "Points reçus", TRANSFER_OUT: "Points transférés", LOCK: "Points réservés", UNLOCK: "Points libérés" })[type];
 }
 
-export function LoyaltyScreen({ onBack, ...runtime }: ClientRuntime & { onBack: () => void }) {
+export function LoyaltyScreen({ onBack, onOpenPrograms, ...runtime }: ClientRuntime & { onBack: () => void; onOpenPrograms: () => void }) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [memberships, setMemberships] = useState<ClientLoyaltyMembership[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +41,7 @@ export function LoyaltyScreen({ onBack, ...runtime }: ClientRuntime & { onBack: 
         <Text accessibilityRole="header" style={styles.title}>Mansa Points</Text>
         <View style={styles.headerPlaceholder} />
       </View>
+      <ActionButton accessibilityHint="Ouvre les programmes disponibles dans votre pays" onPress={onOpenPrograms} variant="secondary">Découvrir les programmes</ActionButton>
       {pointMemberships.map((membership) => (
         <View key={membership.id} style={styles.program}>
           <GlassPanel accentColor={plusTheme.accent} style={styles.hero}>
