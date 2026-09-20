@@ -13,6 +13,7 @@ import {
 } from "../api/services";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { MansaIcon } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const servicesTheme = clientSpaceThemes.services;
@@ -81,7 +82,8 @@ function ServiceDetail({
         onPress={onBack}
         style={styles.backButton}
       >
-        <Text style={styles.backText}>‹ Services</Text>
+        <MansaIcon color={servicesTheme.accent} name="chevronLeft" size={19} />
+        <Text style={styles.backText}>Services</Text>
       </MotionPressable>
       <GlassPanel accentColor={servicesTheme.accent}>
         <View style={styles.rowBetween}>
@@ -445,6 +447,12 @@ const styles = StyleSheet.create({
   safeActions: { gap: spacing.sm },
   section: { gap: spacing.sm },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  backButton: { alignSelf: "flex-start", paddingVertical: spacing.sm },
+  backButton: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+  },
   backText: { color: servicesTheme.accent, fontSize: typography.body, fontWeight: "800" },
 });
