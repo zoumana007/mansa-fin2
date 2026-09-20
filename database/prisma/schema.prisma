@@ -4349,21 +4349,24 @@ model UserSession {
 /// Un programme est gouverné séparément des récompenses monétaires. Les campagnes,
 /// budgets et sources de financement seront requis avant toute activation cashback.
 model LoyaltyProgram {
-  id              String                    @id @default(uuid()) @db.Uuid
-  code            String                    @db.VarChar(100)
-  countryCode     String                    @map("country_code") @db.Char(2)
-  name            String                    @db.VarChar(160)
-  type            LoyaltyProgramType
-  status          LoyaltyProgramStatus      @default(DRAFT)
-  requiresConsent Boolean                   @default(false) @map("requires_consent")
-  termsVersion    String                    @map("terms_version") @db.VarChar(100)
-  validFrom       DateTime?                 @map("valid_from") @db.Timestamptz(6)
-  validUntil      DateTime?                 @map("valid_until") @db.Timestamptz(6)
-  createdAt       DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
-  memberships     LoyaltyMembership[]
-  pointEntries    LoyaltyPointLedgerEntry[]
-  auditEntries    LoyaltyAudit[]
+  id                String                    @id @default(uuid()) @db.Uuid
+  code              String                    @db.VarChar(100)
+  countryCode       String                    @map("country_code") @db.Char(2)
+  name              String                    @db.VarChar(160)
+  type              LoyaltyProgramType
+  status            LoyaltyProgramStatus      @default(DRAFT)
+  requiresConsent   Boolean                   @default(false) @map("requires_consent")
+  termsVersion      String                    @map("terms_version") @db.VarChar(100)
+  validFrom         DateTime?                 @map("valid_from") @db.Timestamptz(6)
+  validUntil        DateTime?                 @map("valid_until") @db.Timestamptz(6)
+  createdByUserId   String?                   @map("created_by_user_id") @db.Uuid
+  reviewedByUserId  String?                   @map("reviewed_by_user_id") @db.Uuid
+  activatedByUserId String?                   @map("activated_by_user_id") @db.Uuid
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  memberships       LoyaltyMembership[]
+  pointEntries      LoyaltyPointLedgerEntry[]
+  auditEntries      LoyaltyAudit[]
 
   @@unique([countryCode, code])
   @@index([countryCode, status, validFrom, validUntil])

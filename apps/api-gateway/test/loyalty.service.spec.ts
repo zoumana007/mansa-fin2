@@ -26,6 +26,8 @@ void test("the client loyalty read returns a derived point balance and serialize
     },
   };
   const result = await new LoyaltyService(prisma as never).getMine("user-1");
-  assert.equal(result.memberships[0].points.balance, "42");
-  assert.equal(result.memberships[0].history[0]?.amount, "42");
+  const [membership] = result.memberships;
+  assert.ok(membership);
+  assert.equal(membership.points.balance, "42");
+  assert.equal(membership.history[0]?.amount, "42");
 });
