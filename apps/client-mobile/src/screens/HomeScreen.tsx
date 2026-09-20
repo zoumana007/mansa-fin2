@@ -114,12 +114,12 @@ export function HomeScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <GlassPanel accentColor={homeTheme.accent} style={styles.welcomePanel}>
+      <View style={styles.welcomePanel}>
         <Text accessibilityRole="header" style={styles.title}>
           Bonjour
         </Text>
         <Text style={styles.subtitle}>Votre argent, vos projets et vos services en un regard.</Text>
-      </GlassPanel>
+      </View>
       {snapshot === null ? null : (
         <View
           accessibilityLabel={
@@ -280,8 +280,8 @@ export function HomeScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
-  welcomePanel: { backgroundColor: homeTheme.glow },
+  container: { flexGrow: 1, gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xxl },
+  welcomePanel: { gap: spacing.xs, paddingTop: spacing.xs },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: typography.body, marginTop: spacing.xs },
   balanceCard: {
@@ -289,8 +289,8 @@ const styles = StyleSheet.create({
     borderColor: homeTheme.accent,
     borderRadius: radius.lg,
     borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.lg,
+    gap: spacing.md,
+    padding: spacing.md,
     shadowColor: homeTheme.accent,
     shadowOffset: { height: 12, width: 0 },
     shadowOpacity: 0.15,
@@ -325,8 +325,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   activityText: { flex: 1, gap: spacing.xs },
-  quickActions: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
-  quickAction: { alignItems: "center", flex: 1, gap: spacing.sm },
+  quickActions: { flexDirection: "row", gap: spacing.xs, justifyContent: "space-between" },
+  quickAction: { alignItems: "center", flex: 1, gap: spacing.xs },
   quickActionGlyph: {
     alignItems: "center",
     aspectRatio: 1,
@@ -335,8 +335,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     borderWidth: 1,
     justifyContent: "center",
-    maxWidth: 58,
-    minHeight: 48,
+    maxWidth: 54,
+    minHeight: 44,
     width: "100%",
   },
   quickActionGlyphText: { color: homeTheme.accent, fontSize: typography.heading, fontWeight: "800" },

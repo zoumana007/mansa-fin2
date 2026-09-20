@@ -33,7 +33,7 @@ export function ClientSpaceHeader({
 }) {
   const theme = clientSpaceThemes[space];
   return (
-    <View style={[styles.container, { backgroundColor: theme.glow }]}>
+    <View style={styles.container}>
       <GlassActionButton
         accentColor={theme.accent}
         accessibilityLabel="Ouvrir mon profil Mansa"
@@ -78,13 +78,14 @@ export function ClientSpaceHeader({
 const styles = StyleSheet.create({
   container: {
     alignItems: "center",
+    backgroundColor: colors.background,
+    borderBottomColor: colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: spacing.sm,
-    borderBottomLeftRadius: radius.lg,
-    borderBottomRightRadius: radius.lg,
     paddingBottom: spacing.sm,
     paddingHorizontal: spacing.md,
-    paddingTop: spacing.md,
+    paddingTop: spacing.sm,
   },
   searchContainer: { flex: 1 },
   search: {

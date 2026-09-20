@@ -16,7 +16,7 @@ test("client shell keeps exactly five distinct accessible spaces", async () => {
   assert.match(navigation, /accessibilityRole="tab"/);
   assert.match(navigation, /accessibilityState=\{\{ selected \}\}/);
   assert.match(header, /accentColor=\{theme\.accent\}/);
-  assert.match(header, /backgroundColor: theme\.glow/);
+  assert.match(header, /backgroundColor: colors\.background/);
   assert.match(navigation, /getClientProfileOverview\(runtime\.session\)/);
   assert.match(header, /profileInitials \?\? "◉"/);
   assert.doesNotMatch(header, />\s*M\s*</);
