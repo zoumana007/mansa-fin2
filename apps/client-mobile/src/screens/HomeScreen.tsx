@@ -145,7 +145,7 @@ export function HomeScreen({
                 setVisibility(!balanceVisible);
               }}
             >
-              {balanceVisible ? "◉" : "○"}
+              <MansaIcon color={homeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
             </GlassActionButton>
           </View>
           <View style={styles.balanceMeta}>
@@ -182,7 +182,7 @@ export function HomeScreen({
                 void load();
               }}
             >
-              ↻
+              <MansaIcon color={homeTheme.accent} name="refresh" />
             </GlassActionButton>
           </View>
         </View>

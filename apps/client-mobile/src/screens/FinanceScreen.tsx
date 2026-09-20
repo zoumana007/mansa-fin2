@@ -23,19 +23,20 @@ import { formatMinorAmount } from "../api/wallet";
 import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
+import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 
 export type FinanceView =
   "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
 
 const financeTheme = clientSpaceThemes.finance;
 const financeViews = [
-  { glyph: "◫", label: "Wallet" },
-  { glyph: "⇄", label: "Paiements" },
-  { glyph: "◎", label: "Budgets" },
-  { glyph: "◇", label: "Coffres" },
-  { glyph: "↗", label: "Crédit & Projets" },
-  { glyph: "▥", label: "Analyse" },
-] as const satisfies readonly { glyph: string; label: FinanceView }[];
+  { icon: "finance", label: "Wallet" },
+  { icon: "cards", label: "Paiements" },
+  { icon: "activity", label: "Budgets" },
+  { icon: "services", label: "Coffres" },
+  { icon: "plus", label: "Crédit & Projets" },
+  { icon: "activity", label: "Analyse" },
+] as const satisfies readonly { icon: MansaIconName; label: FinanceView }[];
 
 export function FinanceScreen({
   initialView = "Wallet",
@@ -130,9 +131,7 @@ export function FinanceScreen({
             }}
             style={[styles.option, view === item.label ? styles.selected : null]}
           >
-            <Text style={[styles.optionGlyph, view === item.label ? styles.selectedText : null]}>
-              {item.glyph}
-            </Text>
+            <MansaIcon color={view === item.label ? financeTheme.accent : colors.textMuted} name={item.icon} size={18} />
             <Text style={[styles.text, view === item.label ? styles.selectedText : null]}>
               {item.label}
             </Text>
@@ -301,7 +300,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   selected: { backgroundColor: financeTheme.glow, borderColor: financeTheme.accent },
-  optionGlyph: { color: colors.textMuted, fontSize: typography.body, fontWeight: "800" },
   text: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   selectedText: { color: financeTheme.accent, fontWeight: "800" },
   analysisContent: { gap: spacing.md, padding: spacing.md },

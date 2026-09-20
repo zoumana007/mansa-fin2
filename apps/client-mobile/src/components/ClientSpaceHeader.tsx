@@ -41,7 +41,7 @@ export function ClientSpaceHeader({
         onPress={onOpenProfile}
         shape="circle"
       >
-        {profileInitials ?? "◉"}
+        {profileInitials ?? <MansaIcon color={theme.accent} name="profile" />}
       </GlassActionButton>
       <View style={styles.searchContainer}>
         <MotionPressable

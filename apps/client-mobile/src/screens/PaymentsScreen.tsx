@@ -17,6 +17,7 @@ import { ExpenseShareScreen } from "./ExpenseShareScreen";
 import { TransferQuickSheet } from "../components/TransferQuickSheet";
 import type { ClientTransfer } from "../api/transfers";
 import type { WalletHistoryEntry } from "../api/wallet";
+import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 
 export type PaymentView =
   | "Payer"
@@ -39,15 +40,15 @@ const transferViews = [
   "Dépenses",
   "Transferts",
 ] as const satisfies readonly PaymentView[];
-const paymentViewGlyphs: Record<PaymentView, string> = {
-  Payer: "⌁",
-  Envoyer: "↗",
-  Demander: "↙",
-  Bénéficiaires: "◎",
-  Planifiés: "◷",
-  Dépenses: "◌",
-  Paiements: "◫",
-  Transferts: "⇄",
+const paymentViewIcons: Record<PaymentView, MansaIconName> = {
+  Payer: "cards",
+  Envoyer: "transfer",
+  Demander: "plus",
+  Bénéficiaires: "profile",
+  Planifiés: "calendar",
+  Dépenses: "activity",
+  Paiements: "cards",
+  Transferts: "transfer",
 };
 
 export function PaymentsScreen({
@@ -160,9 +161,7 @@ export function PaymentsScreen({
             }}
             style={[styles.option, view === item ? styles.selected : null]}
           >
-            <Text style={[styles.optionGlyph, view === item ? styles.selectedText : null]}>
-              {paymentViewGlyphs[item]}
-            </Text>
+            <MansaIcon color={view === item ? transferTheme.accent : colors.textMuted} name={paymentViewIcons[item]} size={18} />
             <Text style={[styles.text, view === item ? styles.selectedText : null]}>{item}</Text>
           </MotionPressable>
         ))}
@@ -257,7 +256,6 @@ const styles = StyleSheet.create({
     backgroundColor: transferTheme.glow,
     borderColor: transferTheme.accent,
   },
-  optionGlyph: { color: colors.textMuted, fontSize: typography.body, fontWeight: "800" },
   text: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   selectedText: { color: transferTheme.accent, fontWeight: "800" },
 });
