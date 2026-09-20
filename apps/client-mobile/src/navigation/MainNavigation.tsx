@@ -18,6 +18,7 @@ import type { FinanceView } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { MansaPlusScreen } from "../screens/MansaPlusScreen";
+import { LoyaltyScreen } from "../screens/LoyaltyScreen";
 import { ServicesScreen } from "../screens/ServicesScreen";
 import { CardsScreen } from "../screens/CardsScreen";
 import {
@@ -443,13 +444,11 @@ export function MainNavigation(
               title="Marchés"
             />
           ) : active === "MansaPoints" ? (
-            <ClientFeatureStatusScreen
-              body="Mansa Points doit être alimenté par des événements de fidélité vérifiables. Le shell est réservé, mais aucun solde ni avantage fictif n’est affiché tant que le moteur n’est pas raccordé."
+            <LoyaltyScreen
+              {...runtime}
               onBack={() => {
                 setActive("Mansa+");
               }}
-              space="plus"
-              title="Mansa Points"
             />
           ) : active === "MesServices" ? (
             <ClientFeatureStatusScreen

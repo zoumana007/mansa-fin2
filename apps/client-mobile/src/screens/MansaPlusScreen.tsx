@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
@@ -72,18 +72,32 @@ function availabilityDescription(availability: MansaPlusAvailability | undefined
 function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: () => void }) {
   const reducedMotion = useReducedMotion();
   const progress = useRef(new Animated.Value(0)).current;
+  const dragY = useRef(new Animated.Value(0)).current;
   useEffect(() => {
     if (reducedMotion) { progress.setValue(1); return; }
     Animated.spring(progress, { bounciness: 0, speed: 22, toValue: 1, useNativeDriver: true }).start();
   }, [progress, reducedMotion]);
   const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [72, 0] });
+  const panResponder = useMemo(
+    () => PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < 24,
+      onPanResponderMove: (_event, gesture) => { dragY.setValue(Math.max(0, gesture.dy)); },
+      onPanResponderRelease: (_event, gesture) => {
+        if (gesture.dy >= 88) { onClose(); return; }
+        if (reducedMotion) { dragY.setValue(0); return; }
+        Animated.spring(dragY, { bounciness: 0, speed: 24, toValue: 0, useNativeDriver: true }).start();
+      },
+      onPanResponderTerminate: () => { dragY.setValue(0); },
+    }),
+    [dragY, onClose, reducedMotion],
+  );
   const availability = item.availability === undefined ? "À vérifier" : availabilityLabel[item.availability] ?? "À vérifier";
   return (
     <Modal animationType={reducedMotion ? "none" : "fade"} onRequestClose={onClose} transparent visible>
       <View style={styles.sheetBackdrop}>
         <Pressable accessibilityLabel={`Fermer ${item.title}`} onPress={onClose} style={styles.sheetDismiss} />
-        <Animated.View accessibilityViewIsModal style={[styles.itemSheet, { opacity: progress, transform: [{ translateY }] }]}>
-          <View style={styles.sheetHandle} />
+        <Animated.View accessibilityViewIsModal style={[styles.itemSheet, { opacity: progress, transform: [{ translateY: Animated.add(translateY, dragY) }] }]}>
+          <View accessibilityHint="Glissez vers le bas ou utilisez Fermer" accessibilityLabel="Poignée de fermeture" accessible {...panResponder.panHandlers} style={styles.sheetHandle} />
           <View style={styles.sheetHeader}>
             <View style={styles.itemIcon}><ItemIcon item={item} size={22} /></View>
             <MotionPressable accessibilityLabel="Fermer" onPress={onClose} style={styles.sheetClose}><MansaIcon color={colors.text} name="close" size={19} /></MotionPressable>
