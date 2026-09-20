@@ -13,6 +13,7 @@ import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
+import { SplashScreen } from "../screens/SplashScreen";
 
 export function ClientApp({
   // Expo injects public build-time variables as an untyped runtime map.
@@ -104,7 +105,7 @@ export function ClientApp({
   };
 
   let content;
-  if (restoring) content = <ContentState message="Restauration de la session…" state="loading" />;
+  if (restoring) content = <SplashScreen />;
   else if (!onboardingComplete)
     content = (
       <OnboardingScreen
