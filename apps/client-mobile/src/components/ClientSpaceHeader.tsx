@@ -16,12 +16,15 @@ export interface ClientSpaceHeaderAction {
 }
 
 export function ClientSpaceHeader({
+  profileInitials,
   onOpenProfile,
   onOpenSearch,
   primaryAction,
   secondaryAction,
   space,
 }: {
+  /** Initiales issues du profil authentifié ; aucun avatar fictif n'est affiché. */
+  profileInitials?: string;
   onOpenProfile: () => void;
   onOpenSearch: () => void;
   primaryAction: ClientSpaceHeaderAction;
@@ -37,7 +40,7 @@ export function ClientSpaceHeader({
         onPress={onOpenProfile}
         shape="circle"
       >
-        M
+        {profileInitials ?? "◉"}
       </GlassActionButton>
       <View style={styles.searchContainer}>
         <MotionPressable

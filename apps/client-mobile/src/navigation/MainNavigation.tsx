@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { HomeScreen } from "../screens/HomeScreen";
@@ -10,6 +10,7 @@ import { SecurityCenterScreen } from "../screens/SecurityCenterScreen";
 import { KycScreen } from "../screens/KycScreen";
 import type { ClientKycStatus } from "../api/profile";
 import type { ClientProfile } from "../api/profile";
+import { getClientProfileOverview } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
@@ -92,6 +93,12 @@ function visualKeyForTab(tab: Tab): ClientSpaceVisualKey {
   return tabDefinitions.find(({ label }) => label === tab)?.space ?? "home";
 }
 
+function profileInitials(profile: ClientProfile | null): string | undefined {
+  if (profile === null) return undefined;
+  const initials = `${profile.firstName.slice(0, 1)}${profile.lastName.slice(0, 1)}`.trim();
+  return initials.length > 0 ? initials.toLocaleUpperCase("fr-FR") : undefined;
+}
+
 export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
   const [active, setActive] = useState<ViewName>("Accueil");
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
@@ -108,6 +115,21 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
   const [searchReturnTo, setSearchReturnTo] = useState<Tab>("Accueil");
   const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
   const [cashReturnTo, setCashReturnTo] = useState<Tab | "Search">("Services");
+
+  useEffect(() => {
+    if (runtime.session === null || runtime.connectionState !== "online") return;
+    let cancelled = false;
+    void getClientProfileOverview(runtime.session)
+      .then((overview) => {
+        if (!cancelled) setClientProfile(overview.profile);
+      })
+      .catch(() => {
+        // The navigation stays usable when the optional profile header cannot refresh.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runtime.connectionState, runtime.session]);
 
   const openTransferView = (view: PaymentView) => {
     setTransferView(view);
@@ -227,8 +249,10 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
     setActive("Services");
   };
 
+  const headerProfileInitials = profileInitials(clientProfile);
   const header = isPrimaryTab(active) ? (
     <ClientSpaceHeader
+      {...(headerProfileInitials === undefined ? {} : { profileInitials: headerProfileInitials })}
       onOpenProfile={() => {
         setActive("Profil");
       }}

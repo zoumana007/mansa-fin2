@@ -17,6 +17,9 @@ test("client shell keeps exactly five distinct accessible spaces", async () => {
   assert.match(navigation, /accessibilityState=\{\{ selected \}\}/);
   assert.match(header, /accentColor=\{theme\.accent\}/);
   assert.match(header, /backgroundColor: theme\.glow/);
+  assert.match(navigation, /getClientProfileOverview\(runtime\.session\)/);
+  assert.match(header, /profileInitials \?\? "◉"/);
+  assert.doesNotMatch(header, />\s*M\s*</);
   for (const key of ["home", "transfers", "finance", "plus", "services"])
     assert.match(tokens, new RegExp(`${key}: \\{ accent:`));
 });
