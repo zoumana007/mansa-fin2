@@ -30,12 +30,14 @@ export function OnboardingScreen({ onContinue, onLogin }: { onContinue: (context
   const pages = useRef<ScrollView>(null);
   const { width } = useWindowDimensions();
   const configuring = step === stories.length;
-  const selectStep = (next: number) => {
+  const selectStep = (next: number, options: { animated?: boolean; feedback?: boolean } = {}) => {
     const bounded = Math.max(0, Math.min(stories.length, next));
-    pages.current?.scrollTo({ animated: true, x: bounded * width, y: 0 });
+    pages.current?.scrollTo({ animated: options.animated ?? true, x: bounded * width, y: 0 });
     setStep(bounded);
-    // Discret : le système respecte ses propres préférences de vibration/silence.
-    Vibration.vibrate(8);
+    if (options.feedback ?? true) {
+      // Discret : le système respecte ses propres préférences de vibration/silence.
+      Vibration.vibrate(8);
+    }
   };
   const advance = () => {
     if (configuring) onContinue({ countryCode: country.code, currencyCode: country.currencyCode, locale });
@@ -73,11 +75,47 @@ export function OnboardingScreen({ onContinue, onLogin }: { onContinue: (context
         })}</View>
       </GlassPanel></View>
     </ScrollView>
-    <View style={styles.footer}><View accessibilityLabel={`Étape ${String(step + 1)} sur 4`} style={styles.steps}>{Array.from({ length: 4 }, (_, index) => <MotionPressable accessibilityHint={`Affiche l’étape ${String(index + 1)}`} accessibilityLabel={`Étape ${String(index + 1)} sur 4`} accessibilityState={{ selected: index === step }} key={index} onPress={() => { selectStep(index); }} style={[styles.step, index === step ? styles.stepActive : null]}><View /></MotionPressable>)}</View>
+    <View style={styles.footer}><OnboardingProgress step={step} onSelect={selectStep} />
       <ActionButton accessibilityHint={configuring ? "Continue vers la création sécurisée du compte" : "Continue la présentation de Mansa"} onPress={advance}>{configuring ? "Créer mon compte" : "Continuer"}</ActionButton>
       {step === 0 ? null : <Pressable accessibilityRole="button" onPress={() => { selectStep(step - 1); }} style={styles.backLink}><Text style={styles.backText}>Retour</Text></Pressable>}
     </View>
     <Text style={styles.legalHint}>Les services accessibles dépendent de votre pays, de la réglementation et des partenaires activés par Mansa.</Text>
+  </View>;
+}
+
+function OnboardingProgress({
+  onSelect,
+  step,
+}: {
+  onSelect: (step: number, options?: { animated?: boolean; feedback?: boolean }) => void;
+  step: number;
+}) {
+  const [trackWidth, setTrackWidth] = useState(0);
+  const lastStep = useRef(step);
+  const pageFromPosition = (position: number) => trackWidth <= 0 ? step : Math.max(0, Math.min(3, Math.round((position / trackWidth) * 3)));
+  const moveTo = (position: number, final = false) => {
+    const next = pageFromPosition(position);
+    if (lastStep.current !== next || final) {
+      lastStep.current = next;
+      onSelect(next, { animated: final, feedback: final || next !== step });
+    }
+  };
+  return <View
+    accessibilityActions={[{ name: "increment", label: "Étape suivante" }, { name: "decrement", label: "Étape précédente" }]}
+    accessibilityHint="Faites glisser le repère pour parcourir la présentation"
+    accessibilityLabel="Progression de la présentation Mansa"
+    accessibilityRole="adjustable"
+    accessibilityValue={{ max: 4, min: 1, now: step + 1, text: `Étape ${String(step + 1)} sur 4` }}
+    onAccessibilityAction={(event) => { onSelect(event.nativeEvent.actionName === "increment" ? step + 1 : step - 1); }}
+    onLayout={(event) => { setTrackWidth(event.nativeEvent.layout.width); }}
+    onMoveShouldSetResponder={() => true}
+    onResponderMove={(event) => { moveTo(event.nativeEvent.locationX); }}
+    onResponderRelease={(event) => { moveTo(event.nativeEvent.locationX, true); }}
+    onStartShouldSetResponder={() => true}
+    style={styles.progressTrack}
+  >
+    {Array.from({ length: 4 }, (_, index) => <View key={index} style={[styles.progressDot, index === step ? styles.progressDotActive : null]} />)}
+    <View pointerEvents="none" style={[styles.progressThumb, { left: (step / 3) * Math.max(0, trackWidth - 22) }]} />
   </View>;
 }
 
@@ -89,5 +127,5 @@ const styles = StyleSheet.create({
   loginLink: { padding: spacing.sm }, loginText: { color: colors.accent, fontSize: typography.caption, fontWeight: "800" },
   story: { flex: 1, gap: spacing.md, justifyContent: "center", minHeight: 410 }, illustration: { alignItems: "center", height: 235, justifyContent: "center" }, orb: { borderRadius: radius.pill, position: "absolute" }, orbBack: { backgroundColor: "rgba(123, 216, 195, 0.14)", height: 204, transform: [{ translateX: -30 }, { translateY: -10 }], width: 204 }, orbFront: { backgroundColor: "rgba(210, 174, 115, 0.18)", height: 160, transform: [{ translateX: 38 }, { translateY: 31 }], width: 160 }, iconOrb: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, height: 112, justifyContent: "center", width: 112 },
   configuration: { gap: spacing.md, marginTop: spacing.xl }, kicker: { color: colors.accent, fontSize: 12, fontWeight: "900", letterSpacing: 1.8 }, title: { color: colors.text, fontSize: 35, fontWeight: "800", letterSpacing: -1.2, lineHeight: 40 }, body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 25 }, fieldLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "800", marginTop: spacing.xs }, languageList: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }, language: { borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm }, languageActive: { backgroundColor: "rgba(123, 216, 195, 0.12)", borderColor: colors.accent }, languageText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" }, languageTextActive: { color: colors.text },
-  footer: { gap: spacing.md, paddingHorizontal: spacing.lg }, steps: { alignItems: "center", flexDirection: "row", gap: spacing.xs, justifyContent: "center" }, step: { alignItems: "center", backgroundColor: colors.border, borderRadius: radius.pill, height: 8, justifyContent: "center", width: 8 }, stepActive: { backgroundColor: colors.primary, width: 30 }, backLink: { alignSelf: "center", padding: spacing.sm }, backText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" }, legalHint: { color: colors.textMuted, fontSize: 12, lineHeight: 18, paddingHorizontal: spacing.xl, textAlign: "center" },
+  footer: { gap: spacing.md, paddingHorizontal: spacing.lg }, progressTrack: { alignItems: "center", alignSelf: "center", backgroundColor: "rgba(244, 248, 245, 0.08)", borderColor: "rgba(244, 248, 245, 0.14)", borderRadius: radius.pill, borderWidth: 1, flexDirection: "row", height: 30, justifyContent: "space-between", paddingHorizontal: 10, width: 148 }, progressDot: { backgroundColor: "rgba(244, 248, 245, 0.23)", borderRadius: radius.pill, height: 6, width: 6 }, progressDotActive: { backgroundColor: colors.primary }, progressThumb: { backgroundColor: "rgba(210, 174, 115, 0.22)", borderColor: colors.primary, borderRadius: radius.pill, borderWidth: 1, height: 22, position: "absolute", top: 3, width: 22 }, backLink: { alignSelf: "center", padding: spacing.sm }, backText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" }, legalHint: { color: colors.textMuted, fontSize: 12, lineHeight: 18, paddingHorizontal: spacing.xl, textAlign: "center" },
 });
