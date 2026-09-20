@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -56,21 +56,65 @@ function isActionable(item: MansaPlusItem) {
     (item.availability === undefined || item.availability === "AVAILABLE" || item.availability === "AVAILABLE_WITH_PROVIDER");
 }
 
-function SectionItem({ item, onNavigate, variant = "card" }: {
+function availabilityDescription(availability: MansaPlusAvailability | undefined) {
+  switch (availability) {
+    case "AVAILABLE_WITH_PROVIDER": return "Ce parcours sera ouvert lorsque son fournisseur vérifié sera disponible.";
+    case "COMING_SOON": return "Ce parcours est prévu, mais aucune disponibilité ni offre n’est encore annoncée.";
+    case "WAITLIST": return "Une liste d’attente sera proposée uniquement lorsqu’elle aura été publiée et autorisée.";
+    case "TEMPORARILY_UNAVAILABLE": return "Ce parcours est temporairement indisponible. Aucun contournement n’est proposé.";
+    case "UNAVAILABLE_COUNTRY": return "Ce parcours n’est pas disponible pour le pays de votre compte.";
+    case "UNAVAILABLE_PLAN": return "Votre plan actuel ne donne pas accès à ce parcours.";
+    case "UNSUPPORTED_CLIENT": return "Une mise à jour de l’application sera nécessaire avant de continuer.";
+    default: return "Les détails et actions s’afficheront uniquement lorsqu’un parcours vérifié sera publié.";
+  }
+}
+
+function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: () => void }) {
+  const reducedMotion = useReducedMotion();
+  const progress = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reducedMotion) { progress.setValue(1); return; }
+    Animated.spring(progress, { bounciness: 0, speed: 22, toValue: 1, useNativeDriver: true }).start();
+  }, [progress, reducedMotion]);
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [72, 0] });
+  const availability = item.availability === undefined ? "À vérifier" : availabilityLabel[item.availability] ?? "À vérifier";
+  return (
+    <Modal animationType={reducedMotion ? "none" : "fade"} onRequestClose={onClose} transparent visible>
+      <View style={styles.sheetBackdrop}>
+        <Pressable accessibilityLabel={`Fermer ${item.title}`} onPress={onClose} style={styles.sheetDismiss} />
+        <Animated.View accessibilityViewIsModal style={[styles.itemSheet, { opacity: progress, transform: [{ translateY }] }]}>
+          <View style={styles.sheetHandle} />
+          <View style={styles.sheetHeader}>
+            <View style={styles.itemIcon}><ItemIcon item={item} size={22} /></View>
+            <MotionPressable accessibilityLabel="Fermer" onPress={onClose} style={styles.sheetClose}><MansaIcon color={colors.text} name="close" size={19} /></MotionPressable>
+          </View>
+          <Text accessibilityRole="header" style={styles.sheetTitle}>{item.title}</Text>
+          <Text style={styles.sheetStatus}>{availability}</Text>
+          {item.subtitle === undefined ? null : <Text style={styles.sheetBody}>{item.subtitle}</Text>}
+          <Text style={styles.sheetBody}>{availabilityDescription(item.availability)}</Text>
+          {item.pointsLabel === undefined ? null : <Text style={styles.sheetPoints}>{item.pointsLabel}</Text>}
+          <Text style={styles.sheetCaption}>Les conditions et l’éligibilité sont vérifiées côté serveur avant toute action.</Text>
+          <ActionButton accessibilityHint="Ferme cette fiche" onPress={onClose} variant="secondary">Retour à Mansa+</ActionButton>
+        </Animated.View>
+      </View>
+    </Modal>
+  );
+}
+
+function SectionItem({ item, onNavigate, onOpenItem, variant = "card" }: {
   item: MansaPlusItem;
   onNavigate: (destination: MansaPlusDestination) => void;
+  onOpenItem: (item: MansaPlusItem) => void;
   variant?: "card" | "banner" | "mini";
 }) {
   const actionable = isActionable(item);
   const availability = item.availability === undefined ? undefined : availabilityLabel[item.availability];
   return (
     <MotionPressable
-      accessibilityHint={actionable ? (item.subtitle ?? "Ouvre ce contenu Mansa+") : (availability ?? "Ce contenu ne peut pas encore être ouvert")}
+      accessibilityHint={actionable ? (item.subtitle ?? "Ouvre ce contenu Mansa+") : (availability ?? "Ouvre les informations de disponibilité")}
       accessibilityLabel={item.title}
-      accessibilityRole={actionable ? "button" : "text"}
-      accessibilityState={{ disabled: !actionable }}
-      disabled={!actionable}
-      onPress={() => { if (item.destination !== undefined && actionable) onNavigate(item.destination); }}
+      accessibilityRole="button"
+      onPress={() => { if (item.destination !== undefined && actionable) onNavigate(item.destination); else onOpenItem(item); }}
       style={[styles.itemCard, variant === "banner" && styles.bannerCard, variant === "mini" && styles.miniCard]}
     >
       <View style={styles.itemTopLine}>
@@ -166,7 +210,7 @@ function DiscoveryChips({ section, onNavigate }: { section: MansaPlusSection; on
   );
 }
 
-function MansaPlusSectionRenderer({ section, onNavigate }: { section: MansaPlusSection; onNavigate: (destination: MansaPlusDestination) => void }) {
+function MansaPlusSectionRenderer({ section, onNavigate, onOpenItem }: { section: MansaPlusSection; onNavigate: (destination: MansaPlusDestination) => void; onOpenItem: (item: MansaPlusItem) => void }) {
   const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   if (!supportedTypes.has(section.componentType)) return null;
   if (section.items.length === 0) {
@@ -183,7 +227,7 @@ function MansaPlusSectionRenderer({ section, onNavigate }: { section: MansaPlusS
   const isBanner = section.componentType === "SMART_BANNER_CAROUSEL";
   const isMiniGrid = section.componentType === "MINI_PRODUCT_GRID" || section.componentType === "PRIMARY_ACTION_ROW";
   const horizontal = isBanner || section.componentType === "PARTNER_HORIZONTAL_RAIL";
-  const items = section.items.map((item) => <SectionItem item={item} key={item.id} onNavigate={onNavigate} variant={isBanner ? "banner" : isMiniGrid ? "mini" : "card"} />);
+  const items = section.items.map((item) => <SectionItem item={item} key={item.id} onNavigate={onNavigate} onOpenItem={onOpenItem} variant={isBanner ? "banner" : isMiniGrid ? "mini" : "card"} />);
 
   return (
     <View style={styles.section}>
@@ -213,6 +257,7 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [compactHeader, setCompactHeader] = useState(false);
+  const [selectedItem, setSelectedItem] = useState<MansaPlusItem | null>(null);
 
   useEffect(() => {
     if (runtime.session === null) { setState("ready"); setData(null); setLoyalty(null); return; }
@@ -257,8 +302,9 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
     <ScrollView contentContainerStyle={styles.container} onScroll={(event) => { setCompactHeader(event.nativeEvent.contentOffset.y > 86); }} scrollEventThrottle={32}>
       <View style={[styles.compactHeader, compactHeader && styles.compactHeaderVisible]}><Text style={styles.compactHeaderText}>Mansa+</Text><Text style={styles.compactVersion}>v{data.snapshot.version}</Text></View>
       {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
-      {sections.map((section) => <MansaPlusSectionRenderer key={section.sectionId} onNavigate={onNavigate} section={section} />)}
+      {sections.map((section) => <MansaPlusSectionRenderer key={section.sectionId} onNavigate={onNavigate} onOpenItem={setSelectedItem} section={section} />)}
       <Text style={styles.freshness}>Contenu publié · version {data.snapshot.version}</Text>
+      {selectedItem === null ? null : <MansaPlusItemSheet item={selectedItem} onClose={() => { setSelectedItem(null); }} />}
     </ScrollView>
   );
 }
@@ -295,4 +341,5 @@ const styles = StyleSheet.create({
   itemTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, badge: { backgroundColor: plusTheme.glow, borderRadius: radius.pill, color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800", maxWidth: 150, overflow: "hidden", paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
   points: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" }, pagination: { alignItems: "center", flexDirection: "row", gap: 5, justifyContent: "center", minHeight: 12 }, pageDot: { backgroundColor: colors.border, borderRadius: radius.pill, height: 5, width: 5 }, pageDotActive: { backgroundColor: plusTheme.accent, width: 16 },
   compactHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", maxHeight: 0, opacity: 0, overflow: "hidden" }, compactHeaderVisible: { maxHeight: 32, opacity: 1 }, compactHeaderText: { color: colors.text, fontSize: typography.heading, fontWeight: "900" }, compactVersion: { color: colors.textMuted, fontSize: typography.caption }, freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" }, safeActions: { gap: spacing.sm },
+  sheetBackdrop: { backgroundColor: "rgba(2, 7, 16, 0.7)", flex: 1, justifyContent: "flex-end" }, sheetDismiss: { ...StyleSheet.absoluteFill }, itemSheet: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, borderWidth: 1, gap: spacing.md, maxHeight: "82%", padding: spacing.lg, paddingBottom: spacing.xxl }, sheetHandle: { alignSelf: "center", backgroundColor: colors.border, borderRadius: radius.pill, height: 4, width: 44 }, sheetHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" }, sheetClose: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, height: 42, justifyContent: "center", width: 42 }, sheetTitle: { color: colors.text, fontSize: typography.title, fontWeight: "900", letterSpacing: -0.7 }, sheetStatus: { alignSelf: "flex-start", backgroundColor: plusTheme.glow, borderRadius: radius.pill, color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800", paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }, sheetBody: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 }, sheetPoints: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" }, sheetCaption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
 });
