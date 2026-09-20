@@ -20,4 +20,11 @@ test("transfer space exposes connected accessible routes and Control unavailabil
   assert.match(source, /decision\.clientMessage/);
   assert.match(source, /<TransferQuickSheet/);
   assert.match(source, /clientSpaceThemes\.transfers/);
+  const quickSheet = await readFile(
+    new URL("../src/components/TransferQuickSheet.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(quickSheet, /MotionPressable/);
+  assert.match(quickSheet, /keyboardShouldPersistTaps="handled"/);
+  assert.doesNotMatch(quickSheet, /\? "M"/);
 });
