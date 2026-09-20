@@ -3,6 +3,11 @@ import test from "node:test";
 
 import { MansaPlusService } from "../src/mansa-plus/mansa-plus.service.js";
 
+const prisma = {
+  user: { findUnique: () => Promise.resolve({ countryCode: "ML" }) },
+  mansaPlusExperienceSnapshot: { findMany: () => Promise.resolve([]) },
+};
+
 void test("Mansa+ returns EMPTY without fabricating content when capability is allowed", async () => {
   const capabilities = {
     evaluateForClient: () =>
@@ -19,7 +24,7 @@ void test("Mansa+ returns EMPTY without fabricating content when capability is a
         clientMessage: null,
       }),
   };
-  const service = new MansaPlusService(capabilities as never);
+  const service = new MansaPlusService(capabilities as never, prisma as never);
   const runtime = await service.getRuntime("user-1");
 
   assert.equal(runtime.state, "EMPTY");
@@ -43,10 +48,72 @@ void test("Mansa+ returns UNAVAILABLE when Control denies the capability", async
         clientMessage: "Mansa+ est indisponible pour ce compte.",
       }),
   };
-  const service = new MansaPlusService(capabilities as never);
+  const service = new MansaPlusService(capabilities as never, prisma as never);
   const runtime = await service.getRuntime("user-1");
 
   assert.equal(runtime.state, "UNAVAILABLE");
   assert.equal(runtime.snapshot, null);
   assert.equal(runtime.message, "Mansa+ est indisponible pour ce compte.");
+});
+
+void test("Mansa+ returns only a current validated published snapshot for the client country", async () => {
+  const capabilities = {
+    evaluateForClient: () =>
+      Promise.resolve({
+        allowed: true,
+        backendEnabled: true,
+        configVersion: 9,
+        mode: "ENABLED",
+        newOperationsEnabled: true,
+        reasonCode: "ALLOWED",
+        servicingEnabled: true,
+        visible: true,
+        clientPresentation: "STANDARD",
+        clientMessage: null,
+      }),
+  };
+  const current = new Date();
+  const snapshotPrisma = {
+    user: { findUnique: () => Promise.resolve({ countryCode: "ML" }) },
+    mansaPlusExperienceSnapshot: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "snapshot-1",
+            version: 3,
+            countryCode: "ML",
+            appSurface: "CLIENT_MOBILE",
+            locale: "fr-ML",
+            validFrom: current,
+            validUntil: null,
+            publishedAt: current,
+            updatedAt: current,
+            schemaVersion: 1,
+            contentHash: "content-hash",
+            assetsManifestVersion: "assets-1",
+            eligibilityPolicyVersion: "rules-1",
+            sections: [
+              {
+                sectionId: "hero",
+                componentType: "LOYALTY_HERO",
+                placementKey: "LOYALTY_HERO",
+                position: 0,
+                contentVersion: 1,
+                emptyBehavior: "COLLAPSE",
+                trackingKey: "hero",
+                items: [{ id: "points", title: "Mansa Points" }],
+              },
+            ],
+          },
+        ]),
+    },
+  };
+
+  const runtime = await new MansaPlusService(capabilities as never, snapshotPrisma as never).getRuntime(
+    "user-1",
+  );
+
+  assert.equal(runtime.state, "READY");
+  assert.equal(runtime.snapshot?.id, "snapshot-1");
+  assert.equal(runtime.snapshot.sections[0].componentType, "LOYALTY_HERO");
 });

@@ -907,6 +907,20 @@ enum CapabilityClientPresentation {
   CUSTOM_MESSAGE
 }
 
+enum MansaPlusSnapshotStatus {
+  DRAFT
+  CONTENT_REVIEW
+  RULE_VALIDATION
+  LINK_VALIDATION
+  PREVIEW
+  SCHEDULED
+  PUBLISHED
+  SUPERSEDED
+  ROLLED_BACK
+  EXPIRED
+  DISABLED
+}
+
 enum ClientProjectStatus {
   DRAFT
   ACTIVE
@@ -1183,6 +1197,38 @@ model CapabilityRule {
   @@map("capability_rules")
 }
 
+/// Immutable client-facing composition of an approved Mansa+ experience.
+/// The API validates its JSON sections against a closed component registry before
+/// returning it to a client; executable behavior is never stored here.
+model MansaPlusExperienceSnapshot {
+  id                       String                  @id @default(uuid()) @db.Uuid
+  version                  Int
+  countryCode              String                  @map("country_code") @db.Char(2)
+  legalEntityId            String?                 @map("legal_entity_id") @db.VarChar(100)
+  appSurface               String                  @default("CLIENT_MOBILE") @map("app_surface") @db.VarChar(80)
+  locale                   String                  @db.VarChar(35)
+  segmentKey               String?                 @map("segment_key") @db.VarChar(120)
+  planKey                  String?                 @map("plan_key") @db.VarChar(120)
+  validFrom                DateTime                @map("valid_from") @db.Timestamptz(6)
+  validUntil               DateTime?               @map("valid_until") @db.Timestamptz(6)
+  publishedAt              DateTime?               @map("published_at") @db.Timestamptz(6)
+  publishedByUserId        String?                 @map("published_by_user_id") @db.Uuid
+  schemaVersion            Int                     @default(1) @map("schema_version")
+  contentHash              String                  @map("content_hash") @db.VarChar(128)
+  assetsManifestVersion    String                  @map("assets_manifest_version") @db.VarChar(80)
+  eligibilityPolicyVersion String                  @map("eligibility_policy_version") @db.VarChar(80)
+  status                   MansaPlusSnapshotStatus @default(DRAFT)
+  sections                 Json                    @db.JsonB
+  createdAt                DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  publishedBy              User?                   @relation("MansaPlusSnapshotPublisher", fields: [publishedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([countryCode, locale, appSurface, version], map: "mansa_plus_snapshots_country_locale_surface_version_key")
+  @@index([status, countryCode, locale, appSurface, validFrom, validUntil])
+  @@index([publishedByUserId, publishedAt])
+  @@map("mansa_plus_experience_snapshots")
+}
+
 model ClientProject {
   id              String                       @id @default(uuid()) @db.Uuid
   ownerUserId     String                       @map("owner_user_id") @db.Uuid
@@ -1302,6 +1348,7 @@ model User {
   contactProofAuditEntries             ContactProofAudit[]                   @relation("ContactProofAuditActor")
   createdCapabilityRules               CapabilityRule[]                      @relation("CapabilityRuleCreator")
   approvedCapabilityRules              CapabilityRule[]                      @relation("CapabilityRuleApprover")
+  publishedMansaPlusSnapshots          MansaPlusExperienceSnapshot[]         @relation("MansaPlusSnapshotPublisher")
   clientProjects                       ClientProject[]                       @relation("ClientProjectOwner")
   clientBudgets                        ClientBudget[]                        @relation("ClientBudgetOwner")
   clientSavingsVaults                  ClientSavingsVault[]                  @relation("ClientSavingsVaultOwner")
