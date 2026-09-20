@@ -20,7 +20,12 @@ export function GlassPanel({
     <View
       style={[
         styles.panel,
-        accentColor === undefined ? null : { borderColor: accentColor },
+        accentColor === undefined
+          ? null
+          : {
+              backgroundColor: withOpacity(accentColor, 0.075),
+              borderColor: withOpacity(accentColor, 0.42),
+            },
         style,
       ]}
     >
@@ -29,17 +34,28 @@ export function GlassPanel({
   );
 }
 
+function withOpacity(color: string, opacity: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (match === null) return color;
+  const channels = match[1];
+  if (channels === undefined) return color;
+  const red = Number.parseInt(channels.slice(0, 2), 16);
+  const green = Number.parseInt(channels.slice(2, 4), 16);
+  const blue = Number.parseInt(channels.slice(4, 6), 16);
+  return `rgba(${String(red)}, ${String(green)}, ${String(blue)}, ${String(opacity)})`;
+}
+
 const styles = StyleSheet.create({
   panel: {
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
-    elevation: 8,
+    elevation: 4,
     padding: spacing.lg,
     shadowColor: "#000000",
     shadowOffset: { height: 12, width: 0 },
-    shadowOpacity: 0.2,
-    shadowRadius: 24,
+    shadowOpacity: 0.14,
+    shadowRadius: 20,
   },
 });

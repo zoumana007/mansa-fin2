@@ -550,7 +550,7 @@ export function MainNavigation(
                 style={[
                   styles.tab,
                   selected ? styles.tabActive : null,
-                  selected ? { backgroundColor: theme.glow, borderColor: theme.accent } : null,
+                  selected ? { backgroundColor: theme.glow, borderColor: "rgba(244, 248, 245, 0.16)" } : null,
                 ]}
               >
                 <MansaIcon color={selected ? theme.accent : colors.textMuted} name={tab.icon} />
@@ -570,16 +570,20 @@ const styles = StyleSheet.create({
   container: { backgroundColor: colors.background, flex: 1 },
   content: { flex: 1 },
   tabs: {
+    alignSelf: "stretch",
     backgroundColor: colors.surfaceGlass,
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-    elevation: 8,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    elevation: 4,
     flexDirection: "row",
-    minHeight: 64,
+    marginBottom: spacing.sm,
+    marginHorizontal: spacing.md,
+    minHeight: 60,
     shadowColor: "#000000",
     shadowOffset: { height: -8, width: 0 },
-    shadowOpacity: 0.16,
-    shadowRadius: 20,
+    shadowOpacity: 0.12,
+    shadowRadius: 18,
   },
   tab: {
     alignItems: "center",

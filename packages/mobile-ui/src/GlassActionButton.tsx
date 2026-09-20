@@ -29,7 +29,12 @@ export function GlassActionButton({
       style={[
         styles.base,
         shape === "circle" ? styles.circle : styles.pill,
-        accentColor === undefined ? null : { borderColor: accentColor },
+        accentColor === undefined
+          ? null
+          : {
+              backgroundColor: withOpacity(accentColor, 0.09),
+              borderColor: withOpacity(accentColor, 0.5),
+            },
       ]}
     >
       {typeof children === "string" ? (
@@ -41,6 +46,17 @@ export function GlassActionButton({
       )}
     </MotionPressable>
   );
+}
+
+function withOpacity(color: string, opacity: number): string {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (match === null) return color;
+  const channels = match[1];
+  if (channels === undefined) return color;
+  const red = Number.parseInt(channels.slice(0, 2), 16);
+  const green = Number.parseInt(channels.slice(2, 4), 16);
+  const blue = Number.parseInt(channels.slice(4, 6), 16);
+  return `rgba(${String(red)}, ${String(green)}, ${String(blue)}, ${String(opacity)})`;
 }
 
 export function GlassIdentityBubble({ initials }: { initials: string }) {
@@ -61,8 +77,8 @@ const styles = StyleSheet.create({
     minHeight: 44,
     shadowColor: "#000000",
     shadowOffset: { height: 6, width: 0 },
-    shadowOpacity: 0.14,
-    shadowRadius: 14,
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
   },
   circle: { borderRadius: radius.pill, minWidth: 44 },
   pill: { borderRadius: radius.pill, paddingHorizontal: spacing.md },
