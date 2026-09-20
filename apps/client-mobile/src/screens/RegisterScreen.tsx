@@ -74,7 +74,7 @@ export function RegisterScreen({
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.eyebrow}>OUVERTURE DE COMPTE</Text>
         <Text accessibilityRole="header" style={styles.title}>

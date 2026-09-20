@@ -1,5 +1,13 @@
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 import type { PersistedClientSession } from "../api/client-session";
 import { authenticationErrorMessage, login } from "../api/auth";
@@ -44,58 +52,87 @@ export function LoginScreen({
   };
 
   return (
-    <View style={styles.container}>
-      <GlassPanel accentColor={identityTheme.accent} style={styles.intro}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Connexion
-        </Text>
-        <Text style={styles.body}>Accédez à votre espace Mansa depuis cet appareil.</Text>
-      </GlassPanel>
-      <TextInput
-        accessibilityLabel="Adresse e-mail"
-        autoCapitalize="none"
-        autoComplete="email"
-        keyboardType="email-address"
-        onChangeText={setEmail}
-        placeholder="nom@exemple.com"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={email}
-      />
-      <TextInput
-        accessibilityLabel="Mot de passe"
-        autoCapitalize="none"
-        autoComplete="current-password"
-        onChangeText={setPassword}
-        placeholder="Mot de passe"
-        placeholderTextColor={colors.textMuted}
-        secureTextEntry
-        style={styles.input}
-        value={password}
-      />
-      <ActionButton
-        accessibilityHint="Ouvre une session sécurisée Mansa"
-        disabled={loading || email.trim().length === 0 || password.length === 0}
-        onPress={() => void submit()}
-      >
-        {loading ? "Connexion…" : "Se connecter"}
-      </ActionButton>
-      {error === null ? null : <ContentState message={error} state="error" />}
-      <ActionButton
-        accessibilityHint="Ouvre le formulaire de création de compte Mansa"
-        onPress={onRegister}
-        variant="secondary"
-      >
-        Créer un compte
-      </ActionButton>
-    </View>
+    <KeyboardAvoidingView
+      behavior={Platform.select({ android: "height", ios: "padding" })}
+      style={styles.viewport}
+    >
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <View style={styles.brandRow}>
+          <View accessibilityElementsHidden style={styles.brandMark}>
+            <Text style={styles.brandInitial}>M</Text>
+          </View>
+          <Text style={styles.brand}>MANSA</Text>
+        </View>
+        <GlassPanel accentColor={identityTheme.accent} style={styles.intro}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Connexion
+          </Text>
+          <Text style={styles.body}>Accédez à votre espace Mansa depuis cet appareil.</Text>
+        </GlassPanel>
+        <View style={styles.form}>
+          <Text style={styles.label}>Adresse e-mail</Text>
+          <TextInput
+            accessibilityLabel="Adresse e-mail"
+            autoCapitalize="none"
+            autoComplete="email"
+            keyboardType="email-address"
+            onChangeText={setEmail}
+            placeholder="nom@exemple.com"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={email}
+          />
+          <Text style={styles.label}>Mot de passe</Text>
+          <TextInput
+            accessibilityLabel="Mot de passe"
+            autoCapitalize="none"
+            autoComplete="current-password"
+            onChangeText={setPassword}
+            placeholder="Mot de passe"
+            placeholderTextColor={colors.textMuted}
+            secureTextEntry
+            style={styles.input}
+            value={password}
+          />
+        </View>
+        <ActionButton
+          accessibilityHint="Ouvre une session sécurisée Mansa"
+          disabled={loading || email.trim().length === 0 || password.length === 0}
+          onPress={() => void submit()}
+        >
+          {loading ? "Connexion…" : "Se connecter"}
+        </ActionButton>
+        {error === null ? null : <ContentState message={error} state="error" />}
+        <ActionButton
+          accessibilityHint="Ouvre le formulaire de création de compte Mansa"
+          onPress={onRegister}
+          variant="secondary"
+        >
+          Créer un compte
+        </ActionButton>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, gap: spacing.lg, padding: spacing.lg },
+  viewport: { flex: 1 },
+  container: { flexGrow: 1, gap: spacing.md, padding: spacing.lg, paddingVertical: spacing.xl },
+  brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  brandMark: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: radius.pill,
+    height: 34,
+    justifyContent: "center",
+    width: 34,
+  },
+  brandInitial: { color: colors.primaryText, fontSize: typography.body, fontWeight: "900" },
+  brand: { color: colors.text, fontSize: typography.caption, fontWeight: "900", letterSpacing: 3 },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
+  form: { gap: spacing.sm },
+  label: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   input: {
     backgroundColor: colors.surfaceGlass,
     borderColor: identityTheme.accent,
@@ -104,5 +141,5 @@ const styles = StyleSheet.create({
     color: colors.text,
     padding: spacing.md,
   },
-  intro: { gap: spacing.sm },
+  intro: { gap: spacing.xs },
 });

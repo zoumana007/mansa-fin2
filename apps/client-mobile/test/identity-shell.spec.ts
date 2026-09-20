@@ -12,6 +12,8 @@ void test("login keeps secure device-bound authentication in the glass account s
   assert.match(source, /setPassword\(""\)/);
   assert.match(source, /GlassPanel/);
   assert.match(source, /clientSpaceThemes\.home/);
+  assert.match(source, /KeyboardAvoidingView/);
+  assert.match(source, /keyboardShouldPersistTaps="handled"/);
 });
 
 void test("KYC never simulates provider capture or local raw document storage", async () => {
