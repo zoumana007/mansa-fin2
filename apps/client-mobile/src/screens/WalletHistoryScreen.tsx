@@ -24,6 +24,7 @@ import {
 import { ActionButton } from "../components/ActionButton";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ContentState } from "../components/ContentState";
+import { MansaIcon } from "../components/MansaIcon";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { filterWalletHistory } from "../utils/wallet-history";
@@ -424,7 +425,7 @@ export function WalletHistoryScreen({
               }}
               shape="circle"
             >
-              ⌕
+              <MansaIcon color={colors.text} name="search" />
             </GlassActionButton>
             <GlassActionButton
               accessibilityLabel="Afficher les filtres d’activité"
@@ -433,7 +434,7 @@ export function WalletHistoryScreen({
               }}
               shape="circle"
             >
-              ≡
+              <MansaIcon color={colors.text} name="filter" />
             </GlassActionButton>
           </View>
         )}
@@ -490,7 +491,7 @@ export function WalletHistoryScreen({
                   }}
                   shape="circle"
                 >
-                  ×
+                  <MansaIcon color={colors.text} name="close" />
                 </GlassActionButton>
               </View>
               {filterControls}
@@ -646,7 +647,10 @@ export function WalletHistoryScreen({
                 }}
                 shape="circle"
               >
-                {splitOpen || annotationMode !== null ? "‹" : "×"}
+                <MansaIcon
+                  color={colors.text}
+                  name={splitOpen || annotationMode !== null ? "chevronLeft" : "close"}
+                />
               </GlassActionButton>
               <Text accessibilityRole="header" style={styles.heading}>
                 Détail
@@ -659,7 +663,7 @@ export function WalletHistoryScreen({
                   }}
                   shape="circle"
                 >
-                  •••
+                  <MansaIcon color={colors.text} name="more" />
                 </GlassActionButton>
               ) : (
                 <View style={styles.actionPlaceholder} />

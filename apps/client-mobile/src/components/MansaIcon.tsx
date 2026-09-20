@@ -9,13 +9,16 @@ export type MansaIconName =
   | "activity"
   | "calendar"
   | "cards"
+  | "chevronLeft"
   | "chevronDown"
   | "close"
   | "eye"
   | "eyeOff"
   | "finance"
+  | "filter"
   | "globe"
   | "home"
+  | "more"
   | "plus"
   | "profile"
   | "refresh"
@@ -112,10 +115,25 @@ export function MansaIcon({
         </>
       ) : name === "chevronDown" ? (
         <Path {...props} d="m7 10 5 5 5-5" />
+      ) : name === "chevronLeft" ? (
+        <Path {...props} d="m14 7-5 5 5 5" />
+      ) : name === "filter" ? (
+        <>
+          <Path {...props} d="M4 6h16M7 12h10M10 18h4" />
+          <Circle fill={color} cx="7" cy="6" r="1.35" />
+          <Circle fill={color} cx="16" cy="12" r="1.35" />
+          <Circle fill={color} cx="12" cy="18" r="1.35" />
+        </>
       ) : name === "globe" ? (
         <>
           <Circle {...props} cx="12" cy="12" r="8.5" />
           <Path {...props} d="M3.8 12h16.4M12 3.5c2.2 2.3 3.25 5.13 3.25 8.5S14.2 18.2 12 20.5c-2.2-2.3-3.25-5.13-3.25-8.5S9.8 5.8 12 3.5Z" />
+        </>
+      ) : name === "more" ? (
+        <>
+          <Circle fill={color} cx="6" cy="12" r="1.35" />
+          <Circle fill={color} cx="12" cy="12" r="1.35" />
+          <Circle fill={color} cx="18" cy="12" r="1.35" />
         </>
       ) : (
         <Path {...props} d="m7 7 10 10M17 7 7 17" />
