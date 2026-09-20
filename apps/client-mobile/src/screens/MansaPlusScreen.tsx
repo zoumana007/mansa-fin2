@@ -13,6 +13,7 @@ import {
   type MansaPlusRuntime,
   type MansaPlusSection,
 } from "../api/mansa-plus";
+import { getClientLoyalty, type ClientLoyaltyMembership, type ClientLoyaltyRuntime } from "../api/loyalty";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
@@ -118,6 +119,25 @@ function LoyaltyHero({ items, onNavigate }: { items: MansaPlusItem[]; onNavigate
   );
 }
 
+function ClientLoyaltyHero({ membership }: { membership: ClientLoyaltyMembership }) {
+  const { points, program } = membership;
+  return (
+    <GlassPanel accentColor={plusTheme.accent} style={styles.hero}>
+      <View style={styles.heroTopLine}>
+        <View>
+          <Text style={styles.heroEyebrow}>FIDÉLITÉ</Text>
+          <Text accessibilityRole="header" style={styles.heroTitle}>{program.name}</Text>
+        </View>
+        <View style={styles.heroIcon}><MansaIcon color={plusTheme.accent} name="sparkle" size={24} /></View>
+      </View>
+      <Text style={styles.heroPoints}>{points.balance} points</Text>
+      {points.pendingBalance === "0" ? null : <Text style={styles.heroBody}>{points.pendingBalance} point{points.pendingBalance === "1" ? "" : "s"} en attente</Text>}
+      {points.nextExpiration === null ? null : <Text style={styles.caption}>Expiration la plus proche : {new Date(points.nextExpiration).toLocaleDateString("fr-FR")}</Text>}
+      <Text style={styles.caption}>Solde issu du journal de fidélité · ce n’est pas un solde wallet.</Text>
+    </GlassPanel>
+  );
+}
+
 function DiscoveryChips({ section, onNavigate }: { section: MansaPlusSection; onNavigate: (destination: MansaPlusDestination) => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   return (
@@ -189,22 +209,27 @@ function MansaPlusSectionRenderer({ section, onNavigate }: { section: MansaPlusS
 export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { onNavigate: (destination: MansaPlusDestination) => void }) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [data, setData] = useState<MansaPlusRuntime | null>(null);
+  const [loyalty, setLoyalty] = useState<ClientLoyaltyRuntime | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [compactHeader, setCompactHeader] = useState(false);
 
   useEffect(() => {
-    if (runtime.session === null) { setState("ready"); setData(null); return; }
+    if (runtime.session === null) { setState("ready"); setData(null); setLoyalty(null); return; }
     if (runtime.connectionState !== "online") { setState("ready"); return; }
     let active = true;
     setState("loading"); setError(null);
-    void getMansaPlusRuntime(runtime.session)
-      .then((value) => { if (active) { setData(value); setState("ready"); } })
+    void Promise.all([getMansaPlusRuntime(runtime.session), getClientLoyalty(runtime.session).catch(() => null)])
+      .then(([value, loyaltyValue]) => { if (active) { setData(value); setLoyalty(loyaltyValue); setState("ready"); } })
       .catch((reason: unknown) => { if (active) { setError(reason instanceof Error ? reason.message : "Mansa+ est indisponible."); setState("error"); } });
     return () => { active = false; };
   }, [refreshKey, runtime.connectionState, runtime.session]);
 
   const sections = useMemo(() => [...(data?.snapshot?.sections ?? [])].sort((left, right) => left.position - right.position), [data?.snapshot?.sections]);
+  const pointsMembership = useMemo(
+    () => loyalty?.memberships.find((membership) => membership.program.type === "POINTS") ?? null,
+    [loyalty],
+  );
 
   if (runtime.session === null) return <ContentState message="Connectez-vous pour accéder à Mansa+." state="empty" />;
   if (runtime.connectionState !== "online" && data === null) return <ContentState message="Mansa+ nécessite une première connexion pour charger un contenu publié." state="empty" />;
@@ -214,6 +239,7 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
   if (data.state === "EMPTY" || data.snapshot === null) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
+        {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
         <GlassPanel accentColor={plusTheme.accent} style={styles.emptyHero}>
           <View style={styles.heroIcon}><MansaIcon color={plusTheme.accent} name="sparkle" size={24} /></View>
           <Text accessibilityRole="header" style={styles.heroTitle}>Mansa+</Text>
@@ -230,6 +256,7 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
   return (
     <ScrollView contentContainerStyle={styles.container} onScroll={(event) => { setCompactHeader(event.nativeEvent.contentOffset.y > 86); }} scrollEventThrottle={32}>
       <View style={[styles.compactHeader, compactHeader && styles.compactHeaderVisible]}><Text style={styles.compactHeaderText}>Mansa+</Text><Text style={styles.compactVersion}>v{data.snapshot.version}</Text></View>
+      {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
       {sections.map((section) => <MansaPlusSectionRenderer key={section.sectionId} onNavigate={onNavigate} section={section} />)}
       <Text style={styles.freshness}>Contenu publié · version {data.snapshot.version}</Text>
     </ScrollView>
