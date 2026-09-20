@@ -31,3 +31,24 @@ void test("the client loyalty read returns a derived point balance and serialize
   assert.equal(membership.points.balance, "42");
   assert.equal(membership.history[0]?.amount, "42");
 });
+
+void test("loyalty enrollment requires an active same-country program and explicit consent when required", async () => {
+  const database = {
+    user: { findUnique: () => Promise.resolve({ countryCode: "ML" }) },
+    loyaltyProgram: { findFirst: () => Promise.resolve({ id: "program-1", requiresConsent: true, termsVersion: "v2" }) },
+    loyaltyMembership: { upsert: () => Promise.resolve({ id: "membership-1", status: "ACTIVE" }) },
+    loyaltyAudit: { create: () => Promise.resolve({}) },
+    accessAudit: { create: () => Promise.resolve({}) },
+  };
+  const prisma = { ...database, $transaction: (callback: (transaction: typeof database) => Promise<unknown>) => callback(database) };
+  const service = new LoyaltyService(prisma as never);
+  await assert.rejects(() => service.joinProgram("user-1", "program-1", false), /consent is required/);
+  const joined = await service.joinProgram("user-1", "program-1", true);
+  assert.equal(joined.id, "membership-1");
+});
+
+void test("loyalty enrollment lists no programs when the client country is unknown", async () => {
+  const prisma = { user: { findUnique: () => Promise.resolve({ countryCode: null }) } };
+  const result = await new LoyaltyService(prisma as never).getAvailablePrograms("user-1");
+  assert.deepEqual(result, { programs: [] });
+});

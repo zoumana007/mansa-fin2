@@ -1,4 +1,5 @@
-import { Controller, Get, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { IsBoolean } from "class-validator";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -14,4 +15,27 @@ export class LoyaltyController {
   getMine(@Req() request: AuthenticatedRequest) {
     return this.loyalty.getMine(request.authentication.userId);
   }
+
+  @Get("programs")
+  getPrograms(@Req() request: AuthenticatedRequest) {
+    return this.loyalty.getAvailablePrograms(request.authentication.userId);
+  }
+
+  @Post("programs/:programId/join")
+  join(
+    @Param("programId", new ParseUUIDPipe()) programId: string,
+    @Body() input: JoinProgramDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.loyalty.joinProgram(request.authentication.userId, programId, input.consented);
+  }
+
+  @Post("programs/:programId/leave")
+  leave(@Param("programId", new ParseUUIDPipe()) programId: string, @Req() request: AuthenticatedRequest) {
+    return this.loyalty.leaveProgram(request.authentication.userId, programId);
+  }
+}
+
+class JoinProgramDto {
+  @IsBoolean() consented!: boolean;
 }

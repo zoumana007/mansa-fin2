@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
 
@@ -82,5 +82,99 @@ export class LoyaltyService {
         };
       }),
     };
+  }
+
+  async getAvailablePrograms(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId }, select: { countryCode: true },
+    });
+    if (user?.countryCode === null || user?.countryCode === undefined) return { programs: [] };
+    const now = new Date();
+    const programs = await this.prisma.loyaltyProgram.findMany({
+      where: {
+        countryCode: user.countryCode,
+        status: "ACTIVE",
+        AND: [
+          { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+          { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+        ],
+      },
+      orderBy: { name: "asc" },
+      select: {
+        code: true, countryCode: true, id: true, name: true, requiresConsent: true,
+        termsVersion: true, type: true,
+        memberships: { where: { userId }, select: { id: true, status: true } },
+      },
+    });
+    return {
+      programs: programs.map(({ memberships, ...program }) => ({
+        ...program,
+        membership: memberships[0] ?? null,
+      })),
+    };
+  }
+
+  async joinProgram(userId: string, programId: string, consented: boolean) {
+    const now = new Date();
+    return this.prisma.$transaction(async (database) => {
+      const user = await database.user.findUnique({
+        where: { id: userId }, select: { countryCode: true },
+      });
+      if (user?.countryCode === null || user?.countryCode === undefined)
+        throw new ConflictException("A verified country is required for loyalty enrollment");
+      const program = await database.loyaltyProgram.findFirst({
+        where: {
+          id: programId, countryCode: user.countryCode, status: "ACTIVE",
+          AND: [
+            { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
+            { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
+          ],
+        },
+      });
+      if (program === null) throw new NotFoundException("Active loyalty program not found");
+      if (program.requiresConsent && !consented)
+        throw new ConflictException("Program consent is required before enrollment");
+      const membership = await database.loyaltyMembership.upsert({
+        where: { programId_userId: { programId, userId } },
+        create: { programId, userId, source: "SELF_SERVICE", consentedAt: consented ? now : null },
+        update: {
+          status: "ACTIVE", endedAt: null,
+          ...(consented ? { consentedAt: now } : {}),
+        },
+      });
+      await this.audit(database, programId, membership.id, userId, "loyalty.membership.joined", {
+        consented, termsVersion: program.termsVersion,
+      });
+      return membership;
+    });
+  }
+
+  async leaveProgram(userId: string, programId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const membership = await database.loyaltyMembership.findFirst({
+        where: { programId, userId, status: { in: ["ACTIVE", "PAUSED"] } },
+      });
+      if (membership === null) throw new NotFoundException("Active loyalty membership not found");
+      const endedAt = new Date();
+      const updated = await database.loyaltyMembership.update({
+        where: { id: membership.id }, data: { status: "LEFT", endedAt },
+      });
+      await this.audit(database, programId, membership.id, userId, "loyalty.membership.left");
+      return updated;
+    });
+  }
+
+  private audit(
+    database: Pick<PrismaService, "loyaltyAudit" | "accessAudit">,
+    programId: string,
+    membershipId: string,
+    actorUserId: string,
+    action: string,
+    details?: Record<string, boolean | string>,
+  ) {
+    return Promise.all([
+      database.loyaltyAudit.create({ data: { action, actorUserId, details, membershipId, programId } }),
+      database.accessAudit.create({ data: { action, actorUserId, details, targetId: membershipId, targetType: "loyalty_membership" } }),
+    ]);
   }
 }
