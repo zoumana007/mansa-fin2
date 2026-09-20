@@ -1,0 +1,113 @@
+import Svg, { Circle, Path, Rect } from "react-native-svg";
+
+/**
+ * Petite famille d’icônes vectorielles propre à l’interface MANSA.
+ * Les symboles restent volontairement sobres : le libellé accessible porte
+ * le sens complet, l’icône sert à la reconnaissance immédiate.
+ */
+export type MansaIconName =
+  | "activity"
+  | "calendar"
+  | "cards"
+  | "close"
+  | "finance"
+  | "globe"
+  | "home"
+  | "plus"
+  | "profile"
+  | "search"
+  | "services"
+  | "transfer";
+
+export function MansaIcon({
+  color = "currentColor",
+  name,
+  size = 21,
+}: {
+  color?: string;
+  name: MansaIconName;
+  size?: number;
+}) {
+  const props = {
+    fill: "none",
+    stroke: color,
+    strokeLinecap: "round" as const,
+    strokeLinejoin: "round" as const,
+    strokeWidth: 1.8,
+  };
+
+  return (
+    <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      {name === "home" ? (
+        <>
+          <Path {...props} d="m3.5 10 8.5-7 8.5 7" />
+          <Path {...props} d="M5.5 9.5V21h13V9.5" />
+          <Path {...props} d="M9.5 21v-6h5v6" />
+        </>
+      ) : name === "transfer" ? (
+        <>
+          <Path {...props} d="M5 7h12" />
+          <Path {...props} d="m14 3 4 4-4 4" />
+          <Path {...props} d="M19 17H7" />
+          <Path {...props} d="m10 13-4 4 4 4" />
+        </>
+      ) : name === "finance" ? (
+        <>
+          <Rect {...props} height="14" rx="2.5" transform="translate(3 5)" width="18" />
+          <Path {...props} d="M3 10h18" />
+          <Path {...props} d="M7 15h3" />
+          <Path {...props} d="M14 15h3" />
+        </>
+      ) : name === "plus" ? (
+        <>
+          <Circle {...props} cx="12" cy="12" r="8.5" />
+          <Path {...props} d="M12 8v8M8 12h8" />
+        </>
+      ) : name === "services" ? (
+        <>
+          <Rect {...props} height="6" rx="1.5" transform="translate(4 4)" width="6" />
+          <Rect {...props} height="6" rx="1.5" transform="translate(14 4)" width="6" />
+          <Rect {...props} height="6" rx="1.5" transform="translate(4 14)" width="6" />
+          <Rect {...props} height="6" rx="1.5" transform="translate(14 14)" width="6" />
+        </>
+      ) : name === "search" ? (
+        <>
+          <Circle {...props} cx="10.5" cy="10.5" r="5.5" />
+          <Path {...props} d="m15 15 4.5 4.5" />
+        </>
+      ) : name === "profile" ? (
+        <>
+          <Circle {...props} cx="12" cy="8" r="3.25" />
+          <Path {...props} d="M5.25 20c.65-3.35 3.02-5 6.75-5s6.1 1.65 6.75 5" />
+        </>
+      ) : name === "activity" ? (
+        <>
+          <Path {...props} d="M4 17.5 8.1 13l3 2.8L16.8 8 20 10.5" />
+          <Path {...props} d="M16.5 8H20v3.5" />
+          <Path {...props} d="M4 20h16" />
+        </>
+      ) : name === "calendar" ? (
+        <>
+          <Rect {...props} height="16" rx="2.5" transform="translate(4 5)" width="16" />
+          <Path {...props} d="M8 3v4M16 3v4M4 10h16" />
+          <Circle fill={color} cx="9" cy="14" r="1" />
+          <Circle fill={color} cx="15" cy="14" r="1" />
+        </>
+      ) : name === "cards" ? (
+        <>
+          <Rect {...props} height="13" rx="2.5" transform="translate(3 6)" width="17" />
+          <Path {...props} d="M3 10h17" />
+          <Path {...props} d="M7 15h4" />
+          <Path {...props} d="M17 4.5h1.5A2.5 2.5 0 0 1 21 7v8" />
+        </>
+      ) : name === "globe" ? (
+        <>
+          <Circle {...props} cx="12" cy="12" r="8.5" />
+          <Path {...props} d="M3.8 12h16.4M12 3.5c2.2 2.3 3.25 5.13 3.25 8.5S14.2 18.2 12 20.5c-2.2-2.3-3.25-5.13-3.25-8.5S9.8 5.8 12 3.5Z" />
+        </>
+      ) : (
+        <Path {...props} d="m7 7 10 10M17 7 7 17" />
+      )}
+    </Svg>
+  );
+}

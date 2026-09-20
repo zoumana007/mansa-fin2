@@ -27,6 +27,7 @@ import {
 import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
+import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { JiniPullShell } from "../components/JiniPullShell";
 import type { ClientRuntime } from "../api/client-session";
 import type { JiniClientRoute } from "../api/jini";
@@ -39,18 +40,17 @@ import {
   colors,
   radius,
   spacing,
-  typography,
   type ClientSpaceVisualKey,
 } from "../theme/tokens";
 
 const tabDefinitions = [
-  { glyph: "⌂", label: "Accueil", space: "home" },
-  { glyph: "↗", label: "Virements", space: "transfers" },
-  { glyph: "◫", label: "Finances", space: "finance" },
-  { glyph: "✦", label: "Mansa+", space: "plus" },
-  { glyph: "▦", label: "Services", space: "services" },
+  { icon: "home", label: "Accueil", space: "home" },
+  { icon: "transfer", label: "Virements", space: "transfers" },
+  { icon: "finance", label: "Finances", space: "finance" },
+  { icon: "plus", label: "Mansa+", space: "plus" },
+  { icon: "services", label: "Services", space: "services" },
 ] as const satisfies readonly {
-  glyph: string;
+  icon: MansaIconName;
   label: string;
   space: ClientSpaceVisualKey;
 }[];
@@ -263,7 +263,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         active === "Accueil"
           ? {
               accessibilityLabel: "Ouvrir l’analyse financière",
-              glyph: "▥",
+              icon: "activity",
               onPress: () => {
                 openFinanceView("Analyse");
               },
@@ -271,7 +271,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           : active === "Virements"
             ? {
                 accessibilityLabel: "Ouvrir les virements planifiés",
-                glyph: "◷",
+                icon: "calendar",
                 onPress: () => {
                   openTransferView("Planifiés");
                 },
@@ -279,7 +279,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
             : active === "Finances"
               ? {
                   accessibilityLabel: "Ouvrir l’analyse financière",
-                  glyph: "▥",
+                  icon: "activity",
                   onPress: () => {
                     openFinanceView("Analyse");
                   },
@@ -287,14 +287,14 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               : active === "Mansa+"
                 ? {
                     accessibilityLabel: "Ouvrir Mansa Points",
-                    glyph: "✦",
+                    icon: "plus",
                     onPress: () => {
                       openFeature("MansaPoints", "Mansa+");
                     },
                   }
                 : {
                     accessibilityLabel: "Ouvrir mes services",
-                    glyph: "▦",
+                    icon: "services",
                     onPress: () => {
                       openFeature("MesServices", "Services");
                     },
@@ -304,7 +304,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
         active === "Virements"
           ? {
               accessibilityLabel: "Ouvrir un nouveau paiement ou virement",
-              glyph: "+",
+              icon: "plus",
               onPress: () => {
                 setTransferQuickSheetRequestKey((current) => current + 1);
               },
@@ -312,14 +312,14 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
           : active === "Finances"
             ? {
                 accessibilityLabel: "Ouvrir les marchés",
-                glyph: "◎",
+                icon: "globe",
                 onPress: () => {
                   openFeature("Marchés", "Finances");
                 },
               }
             : {
                 accessibilityLabel: "Ouvrir les cartes Mansa",
-                glyph: "▰",
+                icon: "cards",
                 onPress: () => {
                   openFeature("Cartes", active);
                 },
@@ -546,9 +546,7 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
                   selected ? { backgroundColor: theme.glow, borderColor: theme.accent } : null,
                 ]}
               >
-                <Text style={[styles.tabGlyph, selected ? { color: theme.accent } : null]}>
-                  {tab.glyph}
-                </Text>
+                <MansaIcon color={selected ? theme.accent : colors.textMuted} name={tab.icon} />
                 <Text style={[styles.tabText, selected ? { color: theme.accent } : null]}>
                   {tab.label}
                 </Text>
@@ -588,6 +586,5 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   tabActive: { backgroundColor: colors.surfaceRaised },
-  tabGlyph: { color: colors.textMuted, fontSize: typography.body, fontWeight: "800" },
   tabText: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
 });

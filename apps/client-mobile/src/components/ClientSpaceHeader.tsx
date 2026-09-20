@@ -1,5 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { GlassActionButton, MotionPressable } from "@mansa/mobile-ui";
+import { MansaIcon, type MansaIconName } from "./MansaIcon";
 import {
   clientSpaceThemes,
   colors,
@@ -11,7 +12,7 @@ import {
 
 export interface ClientSpaceHeaderAction {
   accessibilityLabel: string;
-  glyph: string;
+  icon: MansaIconName;
   onPress: () => void;
 }
 
@@ -49,7 +50,7 @@ export function ClientSpaceHeader({
           onPress={onOpenSearch}
           style={[styles.search, { borderColor: theme.accent }]}
         >
-          <Text style={styles.searchGlyph}>⌕</Text>
+          <MansaIcon color={theme.accent} name="search" size={19} />
           <Text numberOfLines={1} style={styles.searchText}>
             Rechercher
           </Text>
@@ -61,7 +62,7 @@ export function ClientSpaceHeader({
         onPress={primaryAction.onPress}
         shape="circle"
       >
-        {primaryAction.glyph}
+        <MansaIcon color={theme.accent} name={primaryAction.icon} />
       </GlassActionButton>
       <GlassActionButton
         accentColor={theme.accent}
@@ -69,7 +70,7 @@ export function ClientSpaceHeader({
         onPress={secondaryAction.onPress}
         shape="circle"
       >
-        {secondaryAction.glyph}
+        <MansaIcon color={theme.accent} name={secondaryAction.icon} />
       </GlassActionButton>
     </View>
   );
@@ -99,6 +100,5 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingHorizontal: spacing.md,
   },
-  searchGlyph: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   searchText: { color: colors.textMuted, flex: 1, fontSize: typography.body },
 });
