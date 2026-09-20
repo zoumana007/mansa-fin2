@@ -58,9 +58,7 @@ export function TransferQuickSheet({
           `${action.label} ${action.detail}`.toLocaleLowerCase().includes(normalizedQuery),
         );
   const initials =
-    profile === null
-      ? "◉"
-      : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
+    profile === null ? null : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
   return (
     <Modal animationType="slide" onRequestClose={onClose} transparent visible>
       <View style={styles.backdrop}>
@@ -73,7 +71,7 @@ export function TransferQuickSheet({
           <View style={styles.handle} />
           <View style={styles.sheetHeader}>
             <GlassActionButton accessibilityLabel="Fermer" onPress={onClose}>
-              ×
+              <MansaIcon color={colors.text} name="close" />
             </GlassActionButton>
             <Text accessibilityRole="header" style={styles.title}>
               Nouveau paiement
@@ -89,7 +87,7 @@ export function TransferQuickSheet({
             </GlassActionButton>
           </View>
           <View style={styles.search}>
-            <Text style={styles.searchIcon}>⌕</Text>
+            <MansaIcon color={colors.textMuted} name="search" />
             <TextInput
               accessibilityLabel="Rechercher une action de paiement"
               onChangeText={setQuery}
@@ -121,7 +119,13 @@ export function TransferQuickSheet({
               ))}
             </View>
             <View style={styles.profileCard}>
-              <GlassIdentityBubble initials={initials} />
+              {initials === null ? (
+                <View style={styles.profileFallback}>
+                  <MansaIcon color={colors.text} name="profile" />
+                </View>
+              ) : (
+                <GlassIdentityBubble initials={initials} />
+              )}
               <View style={styles.profileText}>
                 <Text style={styles.profileName}>
                   {profile === null ? "Profil Mansa" : `${profile.firstName} ${profile.lastName}`}
@@ -193,7 +197,6 @@ const styles = StyleSheet.create({
     marginHorizontal: spacing.lg,
     paddingHorizontal: spacing.md,
   },
-  searchIcon: { color: colors.textMuted, fontSize: typography.heading },
   input: { color: colors.text, flex: 1, minHeight: 48 },
   content: { gap: spacing.lg, padding: spacing.lg },
   sectionTitle: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
@@ -231,6 +234,16 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   profileText: { flex: 1 },
+  profileFallback: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceRaised,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
   profileName: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   profileHandle: { color: colors.textMuted, fontSize: typography.caption },
   mansaBadge: {
