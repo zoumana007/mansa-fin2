@@ -3,6 +3,7 @@ import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "r
 import { SafeAreaView } from "react-native-safe-area-context";
 import { countryFlag, countryOptions, type CountryOption } from "../config/countries";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { MansaIcon } from "./MansaIcon";
 
 export function CountryPicker({
   selected,
@@ -46,9 +47,9 @@ export function CountryPicker({
             {selected.dialCode} · {selected.currencyCode}
           </Text>
         </View>
-        <Text accessibilityElementsHidden style={styles.chevron}>
-          ⌄
-        </Text>
+        <View accessibilityElementsHidden>
+          <MansaIcon color={colors.textMuted} name="chevronDown" />
+        </View>
       </Pressable>
 
       <Modal
@@ -73,13 +74,13 @@ export function CountryPicker({
               onPress={close}
               style={styles.close}
             >
-              <Text style={styles.closeText}>×</Text>
+              <MansaIcon color={colors.text} name="close" />
             </Pressable>
           </View>
           <View style={styles.searchShell}>
-            <Text accessibilityElementsHidden style={styles.searchIcon}>
-              ⌕
-            </Text>
+            <View accessibilityElementsHidden>
+              <MansaIcon color={colors.textMuted} name="search" />
+            </View>
             <TextInput
               autoCorrect={false}
               onChangeText={setQuery}

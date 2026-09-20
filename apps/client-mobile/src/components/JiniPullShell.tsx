@@ -14,6 +14,7 @@ import { GlassPanel, useReducedMotion } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { resolveJiniContext, type JiniClientRoute } from "../api/jini";
 import { ActionButton } from "./ActionButton";
+import { MansaIcon } from "./MansaIcon";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 const OPEN_THRESHOLD = 96;
@@ -192,7 +193,7 @@ export function JiniPullShell({
               onPress={close}
               style={styles.closeButton}
             >
-              <Text style={styles.closeText}>×</Text>
+              <MansaIcon color={colors.text} name="close" />
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">

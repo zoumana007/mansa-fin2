@@ -9,6 +9,7 @@ export type MansaIconName =
   | "activity"
   | "calendar"
   | "cards"
+  | "chevronDown"
   | "close"
   | "eye"
   | "eyeOff"
@@ -109,6 +110,8 @@ export function MansaIcon({
           <Path {...props} d="M7 15h4" />
           <Path {...props} d="M17 4.5h1.5A2.5 2.5 0 0 1 21 7v8" />
         </>
+      ) : name === "chevronDown" ? (
+        <Path {...props} d="m7 10 5 5 5-5" />
       ) : name === "globe" ? (
         <>
           <Circle {...props} cx="12" cy="12" r="8.5" />
