@@ -23,6 +23,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Transferts", "transfer.audit.read"],
     ["Capacités Client", "capability.definition.read"],
     ["Mansa+ Content Studio", "mansa_plus.snapshot.read"],
+    ["Gouvernance fidélité", "loyalty.program.read"],
   ] as const;
   return sections
     .filter(([, permission]) => context.permissions.has(permission))
