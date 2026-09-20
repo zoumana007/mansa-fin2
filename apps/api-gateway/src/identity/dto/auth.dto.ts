@@ -57,6 +57,23 @@ export class RegisterDto {
   @MaxLength(320)
   email!: string;
 
+  @ApiPropertyOptional({ minLength: 1, maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  firstName?: string;
+
+  @ApiPropertyOptional({ minLength: 1, maxLength: 100 })
+  @IsOptional()
+  @IsString()
+  @Length(1, 100)
+  lastName?: string;
+
+  @ApiPropertyOptional({ pattern: "^[a-z][a-z0-9_]{2,29}$" })
+  @IsOptional()
+  @Matches(/^[a-z][a-z0-9_]{2,29}$/)
+  username?: string;
+
   @ApiProperty({ minLength: 12, maxLength: 128 })
   @IsString()
   @Length(12, 128)

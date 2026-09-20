@@ -95,6 +95,9 @@ export async function register(
   baseUrl: string,
   input: {
     email: string;
+    firstName?: string;
+    lastName?: string;
+    username?: string;
     password: string;
     countryCode: string;
     currencyCode: string;
@@ -111,6 +114,9 @@ export async function register(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         email: input.email,
+        firstName: input.firstName,
+        lastName: input.lastName,
+        username: input.username,
         password: input.password,
         countryCode: input.countryCode.toUpperCase(),
         currencyCode: input.currencyCode.toUpperCase(),

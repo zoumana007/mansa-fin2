@@ -25,6 +25,9 @@ export function RegisterScreen({
   onLogin: () => void;
 }) {
   const [email, setEmail] = useState("");
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +54,9 @@ export function RegisterScreen({
     try {
       const session = await register(apiBaseUrl, {
         email: email.trim(),
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        username: username.trim().toLowerCase(),
         password,
         countryCode: onboarding.countryCode,
         currencyCode: onboarding.currencyCode,
@@ -106,6 +112,35 @@ export function RegisterScreen({
         </Pressable>
       </View>
       <View style={styles.formCard}>
+        <Text style={styles.label}>Prénom</Text>
+        <TextInput
+          autoComplete="given-name"
+          onChangeText={setFirstName}
+          placeholder="Votre prénom"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={firstName}
+        />
+        <Text style={styles.label}>Nom</Text>
+        <TextInput
+          autoComplete="family-name"
+          onChangeText={setLastName}
+          placeholder="Votre nom"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={lastName}
+        />
+        <Text style={styles.label}>Identifiant Mansa</Text>
+        <TextInput
+          autoCapitalize="none"
+          autoComplete="username-new"
+          onChangeText={setUsername}
+          placeholder="ex. amina_traore"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={username}
+        />
+        <Text style={styles.passwordHint}>Votre identifiant est visible lors d’un virement Mansa. Il contient 3 à 30 caractères minuscules, chiffres ou _.</Text>
         <Text style={styles.label}>Adresse e-mail</Text>
         <TextInput
           autoCapitalize="none"
@@ -181,6 +216,9 @@ export function RegisterScreen({
         disabled={
           loading ||
           email.trim().length === 0 ||
+          firstName.trim().length === 0 ||
+          lastName.trim().length === 0 ||
+          !/^[a-z][a-z0-9_]{2,29}$/.test(username.trim()) ||
           !passwordValid ||
           !termsAccepted ||
           !privacyAccepted

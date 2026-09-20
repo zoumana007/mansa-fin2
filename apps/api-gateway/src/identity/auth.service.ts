@@ -24,7 +24,11 @@ export class AuthService {
   async register(input: RegisterDto): Promise<AuthTokens & { userId: string }> {
     const email = input.email.trim().toLowerCase();
     this.assertRequiredLegalConsents(input.legalConsents);
+    this.assertProfileInput(input);
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
+      throw new ConflictException("Unable to create account");
+    }
+    if (input.username && await this.prisma.userProfile.findUnique({ where: { username: input.username }, select: { id: true } })) {
       throw new ConflictException("Unable to create account");
     }
     const passwordHash = await hash(input.password, {
@@ -43,6 +47,20 @@ export class AuthService {
         },
       });
       const device = await tx.userDevice.create({ data: this.deviceData(user.id, input.device) });
+      if (input.firstName && input.lastName && input.username) {
+        const profile = await tx.userProfile.create({
+          data: {
+            userId: user.id,
+            mansaIdentifier: `mansa_${randomUUID().replaceAll("-", "").slice(0, 20)}`,
+            username: input.username,
+            firstName: input.firstName.trim(),
+            lastName: input.lastName.trim(),
+          },
+        });
+        await tx.userProfileAudit.create({
+          data: { profileId: profile.id, actorUserId: user.id, action: "profile.create.registration" },
+        });
+      }
       await tx.roleAssignment.create({
         data: {
           userId: user.id,
@@ -238,6 +256,13 @@ export class AuthService {
       throw new ConflictException("Required legal consents are missing");
     }
     if (purposes.size !== consents.length) throw new ConflictException("Duplicate legal consent");
+  }
+
+  private assertProfileInput(input: RegisterDto): void {
+    const values = [input.firstName, input.lastName, input.username];
+    if (values.some((value) => value !== undefined) && values.some((value) => value === undefined)) {
+      throw new ConflictException("Profile details must be provided together");
+    }
   }
 
   private refreshExpiry(): Date {
