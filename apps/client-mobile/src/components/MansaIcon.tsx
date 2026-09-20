@@ -24,6 +24,9 @@ export type MansaIconName =
   | "refresh"
   | "search"
   | "services"
+  | "shield"
+  | "sparkle"
+  | "ticket"
   | "transfer";
 
 export function MansaIcon({
@@ -76,6 +79,21 @@ export function MansaIcon({
           <Rect {...props} height="6" rx="1.5" transform="translate(14 4)" width="6" />
           <Rect {...props} height="6" rx="1.5" transform="translate(4 14)" width="6" />
           <Rect {...props} height="6" rx="1.5" transform="translate(14 14)" width="6" />
+        </>
+      ) : name === "ticket" ? (
+        <>
+          <Path {...props} d="M4 7.5A2.5 2.5 0 0 0 6.5 5h11A2.5 2.5 0 0 0 20 7.5v2a2.5 2.5 0 0 0 0 5v2a2.5 2.5 0 0 0-2.5 2.5h-11A2.5 2.5 0 0 0 4 16.5v-2a2.5 2.5 0 0 0 0-5v-2Z" />
+          <Path {...props} d="M12 8v1M12 12v1M12 16v1" />
+        </>
+      ) : name === "shield" ? (
+        <>
+          <Path {...props} d="M12 3.5 19 6v5.7c0 4.2-2.7 7.2-7 8.8-4.3-1.6-7-4.6-7-8.8V6l7-2.5Z" />
+          <Path {...props} d="m8.8 12 2 2 4.5-4.5" />
+        </>
+      ) : name === "sparkle" ? (
+        <>
+          <Path {...props} d="m12 3 1.55 5.45L19 10l-5.45 1.55L12 17l-1.55-5.45L5 10l5.45-1.55L12 3Z" />
+          <Path {...props} d="m18.5 16 .65 2.35L21.5 19l-2.35.65L18.5 22l-.65-2.35L15.5 19l2.35-.65.65-2.35Z" />
         </>
       ) : name === "search" ? (
         <>

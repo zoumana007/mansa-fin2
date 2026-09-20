@@ -6,254 +6,223 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   getMansaPlusRuntime,
   MANSA_PLUS_COMPONENT_TYPES,
+  type MansaPlusAvailability,
   type MansaPlusDestination,
+  type MansaPlusIconKey,
+  type MansaPlusItem,
   type MansaPlusRuntime,
   type MansaPlusSection,
 } from "../api/mansa-plus";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const supportedTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
 const plusTheme = clientSpaceThemes.plus;
 
+const availabilityLabel: Partial<Record<MansaPlusAvailability, string>> = {
+  COMING_SOON: "Bientôt",
+  WAITLIST: "Liste d’attente",
+  TEMPORARILY_UNAVAILABLE: "Indisponible",
+  UNAVAILABLE_COUNTRY: "Non disponible dans votre pays",
+  UNAVAILABLE_PLAN: "Plan requis",
+  UNSUPPORTED_CLIENT: "Mise à jour requise",
+};
+
+const iconForKey: Record<MansaPlusIconKey, MansaIconName> = {
+  POINTS: "sparkle",
+  TRAVEL: "globe",
+  TICKET: "ticket",
+  ESIM: "cards",
+  GIFT_CARD: "cards",
+  LOUNGE: "services",
+  INSURANCE: "shield",
+  PARTNER: "profile",
+  OTHER: "plus",
+};
+
 function SkeletonBlock({ height = 104 }: { height?: number }) {
-  return <View accessibilityLabel="Chargement" style={[styles.skeleton, { height }]} />;
+  return <View accessibilityLabel="Chargement de Mansa+" style={[styles.skeleton, { height }]} />;
 }
 
-function SectionCard({
-  section,
-  onNavigate,
-}: {
-  section: MansaPlusSection;
-  onNavigate: (destination: MansaPlusDestination) => void;
-}) {
-  if (!supportedTypes.has(section.componentType)) return null;
-  if (section.items.length === 0 && section.emptyBehavior === "COLLAPSE") return null;
+function ItemIcon({ item, size = 21 }: { item: MansaPlusItem; size?: number }) {
+  return <MansaIcon color={plusTheme.accent} name={iconForKey[item.iconKey ?? "OTHER"]} size={size} />;
+}
 
+function isActionable(item: MansaPlusItem) {
+  return item.destination !== undefined &&
+    (item.availability === undefined || item.availability === "AVAILABLE" || item.availability === "AVAILABLE_WITH_PROVIDER");
+}
+
+function SectionItem({ item, onNavigate, variant = "card" }: {
+  item: MansaPlusItem;
+  onNavigate: (destination: MansaPlusDestination) => void;
+  variant?: "card" | "banner" | "mini";
+}) {
+  const actionable = isActionable(item);
+  const availability = item.availability === undefined ? undefined : availabilityLabel[item.availability];
+  return (
+    <MotionPressable
+      accessibilityHint={actionable ? (item.subtitle ?? "Ouvre ce contenu Mansa+") : (availability ?? "Ce contenu ne peut pas encore être ouvert")}
+      accessibilityLabel={item.title}
+      accessibilityRole={actionable ? "button" : "text"}
+      accessibilityState={{ disabled: !actionable }}
+      disabled={!actionable}
+      onPress={() => { if (item.destination !== undefined && actionable) onNavigate(item.destination); }}
+      style={[styles.itemCard, variant === "banner" && styles.bannerCard, variant === "mini" && styles.miniCard]}
+    >
+      <View style={styles.itemTopLine}>
+        <View style={styles.itemIcon}><ItemIcon item={item} /></View>
+        {item.badge === undefined && availability === undefined ? null : <Text style={styles.badge}>{item.badge ?? availability}</Text>}
+      </View>
+      <Text numberOfLines={variant === "mini" ? 2 : undefined} style={styles.itemTitle}>{item.title}</Text>
+      {item.subtitle === undefined ? null : <Text numberOfLines={variant === "mini" ? 2 : undefined} style={styles.body}>{item.subtitle}</Text>}
+      {item.pointsLabel === undefined ? null : <Text style={styles.points}>{item.pointsLabel}</Text>}
+    </MotionPressable>
+  );
+}
+
+function LoyaltyHero({ items, onNavigate }: { items: MansaPlusItem[]; onNavigate: (destination: MansaPlusDestination) => void }) {
+  const hero = items[0];
+  if (hero === undefined) return null;
+  return (
+    <GlassPanel accentColor={plusTheme.accent} style={styles.hero}>
+      <View style={styles.heroTopLine}>
+        <View>
+          <Text style={styles.heroEyebrow}>MANSA+</Text>
+          <Text accessibilityRole="header" style={styles.heroTitle}>{hero.title}</Text>
+        </View>
+        <View style={styles.heroIcon}><ItemIcon item={hero} size={24} /></View>
+      </View>
+      {hero.pointsLabel === undefined ? null : <Text style={styles.heroPoints}>{hero.pointsLabel}</Text>}
+      {hero.subtitle === undefined ? null : <Text style={styles.heroBody}>{hero.subtitle}</Text>}
+      {items.length < 2 ? null : (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.heroActions}>
+          {items.slice(1).map((item) => (
+            <MotionPressable
+              accessibilityLabel={item.title}
+              accessibilityState={{ disabled: !isActionable(item) }}
+              disabled={!isActionable(item)}
+              key={item.id}
+              onPress={() => { if (item.destination !== undefined && isActionable(item)) onNavigate(item.destination); }}
+              style={styles.heroAction}
+            >
+              <ItemIcon item={item} size={18} />
+              <Text style={styles.heroActionText}>{item.title}</Text>
+            </MotionPressable>
+          ))}
+        </ScrollView>
+      )}
+    </GlassPanel>
+  );
+}
+
+function DiscoveryChips({ section, onNavigate }: { section: MansaPlusSection; onNavigate: (destination: MansaPlusDestination) => void }) {
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  return (
+    <View style={styles.section}>
+      <Text style={styles.eyebrow}>{section.placementKey.replaceAll("_", " ")}</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
+        {section.items.map((item) => {
+          const selected = selectedId === item.id;
+          const actionable = isActionable(item);
+          return (
+            <MotionPressable
+              accessibilityLabel={item.title}
+              accessibilityRole="tab"
+              accessibilityState={{ disabled: !actionable, selected }}
+              disabled={!actionable}
+              key={item.id}
+              onPress={() => { setSelectedId(item.id); if (item.destination !== undefined) onNavigate(item.destination); }}
+              style={[styles.chip, selected && styles.chipSelected]}
+            >
+              <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{item.title}</Text>
+            </MotionPressable>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+}
+
+function MansaPlusSectionRenderer({ section, onNavigate }: { section: MansaPlusSection; onNavigate: (destination: MansaPlusDestination) => void }) {
+  if (!supportedTypes.has(section.componentType)) return null;
   if (section.items.length === 0) {
-    return (
+    return section.emptyBehavior === "COLLAPSE" ? null : (
       <GlassPanel accentColor={plusTheme.accent}>
-        <Text style={styles.sectionTitle}>Mansa+</Text>
-        <Text style={styles.body}>Aucun contenu disponible dans cette section.</Text>
+        <Text style={styles.sectionTitle}>{section.placementKey.replaceAll("_", " ")}</Text>
+        <Text style={styles.body}>Aucun contenu n’est disponible dans cette section.</Text>
       </GlassPanel>
     );
   }
+  if (section.componentType === "LOYALTY_HERO") return <LoyaltyHero items={section.items} onNavigate={onNavigate} />;
+  if (section.componentType === "DISCOVERY_CHIP_ROW" || section.componentType === "FILTER_CHIP_ROW") return <DiscoveryChips onNavigate={onNavigate} section={section} />;
 
-  if (
-    section.componentType === "DISCOVERY_CHIP_ROW" ||
-    section.componentType === "FILTER_CHIP_ROW"
-  ) {
-    return (
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-      >
-        {section.items.map((item) => (
-          <MotionPressable
-            accessibilityLabel={item.title}
-            accessibilityState={{ disabled: !item.destination }}
-            disabled={!item.destination}
-            key={item.id}
-            onPress={() => {
-              if (item.destination) onNavigate(item.destination);
-            }}
-            style={styles.chip}
-          >
-            <Text style={styles.chipText}>{item.title}</Text>
-          </MotionPressable>
-        ))}
-      </ScrollView>
-    );
-  }
-
-  const horizontal = [
-    "SMART_BANNER_CAROUSEL",
-    "PARTNER_HORIZONTAL_RAIL",
-    "PRIMARY_ACTION_ROW",
-  ].includes(section.componentType);
-
-  const content = section.items.map((item) => (
-    <MotionPressable
-      accessibilityLabel={item.title}
-      accessibilityRole={item.destination ? "button" : "text"}
-      key={item.id}
-      disabled={!item.destination}
-      onPress={() => {
-        if (item.destination) onNavigate(item.destination);
-      }}
-      style={styles.itemCard}
-    >
-      <View style={styles.itemHeader}>
-        <Text style={styles.itemTitle}>{item.title}</Text>
-        {item.badge ? <Text style={styles.badge}>{item.badge}</Text> : null}
-      </View>
-      {item.subtitle ? <Text style={styles.body}>{item.subtitle}</Text> : null}
-      {item.pointsLabel ? <Text style={styles.points}>{item.pointsLabel}</Text> : null}
-    </MotionPressable>
-  ));
+  const isBanner = section.componentType === "SMART_BANNER_CAROUSEL";
+  const isMiniGrid = section.componentType === "MINI_PRODUCT_GRID" || section.componentType === "PRIMARY_ACTION_ROW";
+  const horizontal = isBanner || section.componentType === "PARTNER_HORIZONTAL_RAIL";
+  const items = section.items.map((item) => <SectionItem item={item} key={item.id} onNavigate={onNavigate} variant={isBanner ? "banner" : isMiniGrid ? "mini" : "card"} />);
 
   return (
     <View style={styles.section}>
       <Text style={styles.eyebrow}>{section.placementKey.replaceAll("_", " ")}</Text>
       {horizontal ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.horizontalRail}
-        >
-          {content}
-        </ScrollView>
-      ) : (
-        <View style={styles.grid}>{content}</View>
-      )}
+        <>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalRail}>{items}</ScrollView>
+          {isBanner ? <View accessibilityLabel="Pagination des bannières" style={styles.pagination}>{section.items.map((item, index) => <View key={item.id} style={[styles.pageDot, index === 0 && styles.pageDotActive]} />)}</View> : null}
+        </>
+      ) : <View style={isMiniGrid ? styles.miniGrid : styles.grid}>{items}</View>}
     </View>
   );
 }
 
-export function MansaPlusScreen({
-  onNavigate,
-  ...runtime
-}: ClientRuntime & { onNavigate: (destination: MansaPlusDestination) => void }) {
+export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { onNavigate: (destination: MansaPlusDestination) => void }) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [data, setData] = useState<MansaPlusRuntime | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [compactHeader, setCompactHeader] = useState(false);
 
   useEffect(() => {
-    if (runtime.session === null) {
-      setState("ready");
-      setData(null);
-      return;
-    }
-    if (runtime.connectionState !== "online") {
-      setState("ready");
-      return;
-    }
+    if (runtime.session === null) { setState("ready"); setData(null); return; }
+    if (runtime.connectionState !== "online") { setState("ready"); return; }
     let active = true;
-    setState("loading");
-    setError(null);
+    setState("loading"); setError(null);
     void getMansaPlusRuntime(runtime.session)
-      .then((value) => {
-        if (!active) return;
-        setData(value);
-        setState("ready");
-      })
-      .catch((reason: unknown) => {
-        if (!active) return;
-        setError(reason instanceof Error ? reason.message : "Mansa+ est indisponible.");
-        setState("error");
-      });
-    return () => {
-      active = false;
-    };
+      .then((value) => { if (active) { setData(value); setState("ready"); } })
+      .catch((reason: unknown) => { if (active) { setError(reason instanceof Error ? reason.message : "Mansa+ est indisponible."); setState("error"); } });
+    return () => { active = false; };
   }, [refreshKey, runtime.connectionState, runtime.session]);
 
-  const sections = useMemo(
-    () => [...(data?.snapshot?.sections ?? [])].sort((a, b) => a.position - b.position),
-    [data?.snapshot?.sections],
-  );
+  const sections = useMemo(() => [...(data?.snapshot?.sections ?? [])].sort((left, right) => left.position - right.position), [data?.snapshot?.sections]);
 
-  if (runtime.session === null) {
-    return <ContentState message="Connectez-vous pour accéder à Mansa+." state="empty" />;
-  }
-
-  if (runtime.connectionState !== "online" && data === null) {
-    return (
-      <ContentState
-        message="Mansa+ nécessite une première connexion pour charger un snapshot publié."
-        state="empty"
-      />
-    );
-  }
-
-  if (state === "loading") {
-    return (
-      <ScrollView contentContainerStyle={styles.container}>
-        <SkeletonBlock height={144} />
-        <SkeletonBlock height={72} />
-        <SkeletonBlock height={180} />
-        <SkeletonBlock height={116} />
-      </ScrollView>
-    );
-  }
-
-  if (state === "error") {
-    return (
-      <View style={styles.centered}>
-        <ContentState message={error ?? "Mansa+ est indisponible."} state="empty" />
-        <ActionButton
-          accessibilityHint="Recharge Mansa+"
-          onPress={() => {
-            setRefreshKey((value) => value + 1);
-          }}
-        >
-          Réessayer
-        </ActionButton>
-      </View>
-    );
-  }
-
-  if (data === null) {
-    return <ContentState message="Mansa+ n’a pas encore de contenu disponible." state="empty" />;
-  }
-
-  if (data.state === "UNAVAILABLE") {
-    return <ContentState message={data.message} state="empty" />;
-  }
-
+  if (runtime.session === null) return <ContentState message="Connectez-vous pour accéder à Mansa+." state="empty" />;
+  if (runtime.connectionState !== "online" && data === null) return <ContentState message="Mansa+ nécessite une première connexion pour charger un contenu publié." state="empty" />;
+  if (state === "loading") return <ScrollView contentContainerStyle={styles.container}><SkeletonBlock height={188} /><SkeletonBlock height={74} /><SkeletonBlock height={142} /><SkeletonBlock height={192} /></ScrollView>;
+  if (state === "error") return <View style={styles.centered}><ContentState message={error ?? "Mansa+ est indisponible."} state="empty" /><ActionButton accessibilityHint="Recharge Mansa+" onPress={() => { setRefreshKey((value) => value + 1); }}>Réessayer</ActionButton></View>;
+  if (data === null || data.state === "UNAVAILABLE") return <ContentState message={data?.message ?? "Mansa+ est indisponible."} state="empty" />;
   if (data.state === "EMPTY" || data.snapshot === null) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
-        <GlassPanel accentColor={plusTheme.accent}>
-          <Text accessibilityRole="header" style={styles.title}>
-            Mansa+
-          </Text>
-          <Text style={styles.body}>{data.message}</Text>
-          <Text style={styles.caption}>
-            Aucun point, avantage, partenaire ou offre n’est simulé : ils apparaîtront uniquement
-            depuis un snapshot publié et éligible.
-          </Text>
+        <GlassPanel accentColor={plusTheme.accent} style={styles.emptyHero}>
+          <View style={styles.heroIcon}><MansaIcon color={plusTheme.accent} name="sparkle" size={24} /></View>
+          <Text accessibilityRole="header" style={styles.heroTitle}>Mansa+</Text>
+          <Text style={styles.heroBody}>{data.message}</Text>
+          <Text style={styles.caption}>Aucun point, avantage, partenaire ou offre n’est simulé. Ils s’afficheront uniquement depuis un snapshot publié et éligible pour votre pays.</Text>
         </GlassPanel>
         <View style={styles.safeActions}>
-          <ActionButton
-            accessibilityHint="Ouvre votre activité"
-            onPress={() => {
-              onNavigate("ACTIVITY");
-            }}
-            variant="secondary"
-          >
-            Voir mon activité
-          </ActionButton>
-          <ActionButton
-            accessibilityHint="Ouvre l’assistance"
-            onPress={() => {
-              onNavigate("SUPPORT");
-            }}
-            variant="secondary"
-          >
-            Aide Mansa+
-          </ActionButton>
+          <ActionButton accessibilityHint="Ouvre votre activité" onPress={() => { onNavigate("ACTIVITY"); }} variant="secondary">Voir mon activité</ActionButton>
+          <ActionButton accessibilityHint="Ouvre l’assistance Mansa" onPress={() => { onNavigate("SUPPORT"); }} variant="secondary">Aide Mansa+</ActionButton>
         </View>
       </ScrollView>
     );
   }
-
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <GlassPanel accentColor={plusTheme.accent} style={styles.snapshotMeta}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Mansa+
-        </Text>
-        <Text style={styles.caption}>
-          Version {data.snapshot.version} · publiée{" "}
-          {new Date(data.snapshot.publishedAt).toLocaleDateString("fr-FR")}
-        </Text>
-      </GlassPanel>
-      {sections.map((section) => (
-        <SectionCard key={section.sectionId} section={section} onNavigate={onNavigate} />
-      ))}
+    <ScrollView contentContainerStyle={styles.container} onScroll={(event) => { setCompactHeader(event.nativeEvent.contentOffset.y > 86); }} scrollEventThrottle={32}>
+      <View style={[styles.compactHeader, compactHeader && styles.compactHeaderVisible]}><Text style={styles.compactHeaderText}>Mansa+</Text><Text style={styles.compactVersion}>v{data.snapshot.version}</Text></View>
+      {sections.map((section) => <MansaPlusSectionRenderer key={section.sectionId} onNavigate={onNavigate} section={section} />)}
+      <Text style={styles.freshness}>Contenu publié · version {data.snapshot.version}</Text>
     </ScrollView>
   );
 }
@@ -261,62 +230,33 @@ export function MansaPlusScreen({
 const styles = StyleSheet.create({
   container: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
   centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
-  skeleton: {
-    backgroundColor: plusTheme.glow,
-    borderColor: plusTheme.accent,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    opacity: 0.65,
-  },
-  title: { color: colors.text, fontSize: typography.title, fontWeight: "900" },
-  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
-  caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
+  skeleton: { backgroundColor: plusTheme.glow, borderRadius: radius.lg, opacity: 0.72 },
+  emptyHero: { alignItems: "flex-start", gap: spacing.md, padding: spacing.xl },
+  hero: { gap: spacing.md, overflow: "hidden", padding: spacing.xl },
+  heroTopLine: { alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" },
+  heroEyebrow: { color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800", letterSpacing: 1.1 },
+  heroTitle: { color: colors.text, fontSize: typography.title, fontWeight: "900", letterSpacing: -0.7 },
+  heroPoints: { color: colors.text, fontSize: 30, fontWeight: "900", letterSpacing: -1 },
+  heroBody: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  heroIcon: { alignItems: "center", backgroundColor: plusTheme.glow, borderRadius: radius.pill, height: 48, justifyContent: "center", width: 48 },
+  heroActions: { gap: spacing.sm, paddingTop: spacing.xs },
+  heroAction: { alignItems: "center", backgroundColor: "rgba(250, 246, 244, 0.09)", borderRadius: radius.pill, flexDirection: "row", gap: spacing.xs, minHeight: 42, paddingHorizontal: spacing.md },
+  heroActionText: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   section: { gap: spacing.sm },
+  eyebrow: { color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800", letterSpacing: 0.8, textTransform: "uppercase" },
   sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
-  eyebrow: {
-    color: plusTheme.accent,
-    fontSize: typography.caption,
-    fontWeight: "700",
-    textTransform: "uppercase",
-  },
+  body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
+  caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },
-  chip: {
-    backgroundColor: plusTheme.glow,
-    borderColor: plusTheme.accent,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  chipText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
-  horizontalRail: { gap: spacing.md, paddingRight: spacing.lg },
-  grid: { gap: spacing.md },
-  itemCard: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    gap: spacing.sm,
-    minWidth: 196,
-    padding: spacing.lg,
-  },
-  itemHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-    justifyContent: "space-between",
-  },
-  itemTitle: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "800" },
-  badge: {
-    backgroundColor: plusTheme.glow,
-    borderRadius: radius.pill,
-    color: plusTheme.accent,
-    fontSize: typography.caption,
-    overflow: "hidden",
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-  },
-  points: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" },
-  safeActions: { gap: spacing.sm },
-  snapshotMeta: { gap: spacing.xs },
+  chip: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, justifyContent: "center", minHeight: 38, paddingHorizontal: spacing.md },
+  chipSelected: { backgroundColor: plusTheme.glow, borderColor: plusTheme.accent },
+  chipText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  chipTextSelected: { color: colors.text },
+  horizontalRail: { gap: spacing.md, paddingRight: spacing.lg }, grid: { gap: spacing.md }, miniGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  itemCard: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, minWidth: 196, padding: spacing.lg },
+  bannerCard: { minHeight: 188, width: 286 }, miniCard: { flexGrow: 1, minHeight: 136, minWidth: "47%", padding: spacing.md },
+  itemTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" }, itemIcon: { alignItems: "center", backgroundColor: plusTheme.glow, borderRadius: radius.pill, height: 40, justifyContent: "center", width: 40 },
+  itemTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, badge: { backgroundColor: plusTheme.glow, borderRadius: radius.pill, color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800", maxWidth: 150, overflow: "hidden", paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  points: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" }, pagination: { alignItems: "center", flexDirection: "row", gap: 5, justifyContent: "center", minHeight: 12 }, pageDot: { backgroundColor: colors.border, borderRadius: radius.pill, height: 5, width: 5 }, pageDotActive: { backgroundColor: plusTheme.accent, width: 16 },
+  compactHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", maxHeight: 0, opacity: 0, overflow: "hidden" }, compactHeaderVisible: { maxHeight: 32, opacity: 1 }, compactHeaderText: { color: colors.text, fontSize: typography.heading, fontWeight: "900" }, compactVersion: { color: colors.textMuted, fontSize: typography.caption }, freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" }, safeActions: { gap: spacing.sm },
 });

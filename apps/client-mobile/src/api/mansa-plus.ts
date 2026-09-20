@@ -25,6 +25,31 @@ export const MANSA_PLUS_COMPONENT_TYPES = [
 export type MansaPlusComponentType = (typeof MANSA_PLUS_COMPONENT_TYPES)[number];
 export type MansaPlusDestination = "ACTIVITY" | "CASH_NETWORK" | "SUPPORT" | "MANSAPLUS_HOME";
 
+export const MANSA_PLUS_ICON_KEYS = [
+  "POINTS",
+  "TRAVEL",
+  "TICKET",
+  "ESIM",
+  "GIFT_CARD",
+  "LOUNGE",
+  "INSURANCE",
+  "PARTNER",
+  "OTHER",
+] as const;
+export type MansaPlusIconKey = (typeof MANSA_PLUS_ICON_KEYS)[number];
+
+export const MANSA_PLUS_AVAILABILITY = [
+  "AVAILABLE",
+  "AVAILABLE_WITH_PROVIDER",
+  "COMING_SOON",
+  "WAITLIST",
+  "TEMPORARILY_UNAVAILABLE",
+  "UNAVAILABLE_COUNTRY",
+  "UNAVAILABLE_PLAN",
+  "UNSUPPORTED_CLIENT",
+] as const;
+export type MansaPlusAvailability = (typeof MANSA_PLUS_AVAILABILITY)[number];
+
 export interface MansaPlusItem {
   id: string;
   title: string;
@@ -32,6 +57,8 @@ export interface MansaPlusItem {
   badge?: string;
   destination?: MansaPlusDestination;
   pointsLabel?: string;
+  iconKey?: MansaPlusIconKey;
+  availability?: MansaPlusAvailability;
 }
 
 export interface MansaPlusSection {
@@ -72,6 +99,8 @@ export interface MansaPlusRuntime {
 
 const componentTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
 const destinations = new Set<string>(["ACTIVITY", "CASH_NETWORK", "SUPPORT", "MANSAPLUS_HOME"]);
+const iconKeys = new Set<string>(MANSA_PLUS_ICON_KEYS);
+const availabilityValues = new Set<string>(MANSA_PLUS_AVAILABILITY);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -85,7 +114,15 @@ function validItem(value: unknown): boolean {
     (typeof value.destination !== "string" || !destinations.has(value.destination))
   )
     return false;
-  return true;
+  return (
+    (value.subtitle === undefined || typeof value.subtitle === "string") &&
+    (value.badge === undefined || typeof value.badge === "string") &&
+    (value.pointsLabel === undefined || typeof value.pointsLabel === "string") &&
+    (value.iconKey === undefined ||
+      (typeof value.iconKey === "string" && iconKeys.has(value.iconKey))) &&
+    (value.availability === undefined ||
+      (typeof value.availability === "string" && availabilityValues.has(value.availability)))
+  );
 }
 
 function validSection(value: unknown): boolean {

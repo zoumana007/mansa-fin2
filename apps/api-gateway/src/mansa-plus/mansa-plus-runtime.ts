@@ -25,6 +25,31 @@ export type MansaPlusRuntimeState = "READY" | "EMPTY" | "UNAVAILABLE";
 
 export type MansaPlusDestination = "ACTIVITY" | "CASH_NETWORK" | "SUPPORT" | "MANSAPLUS_HOME";
 
+export const MANSA_PLUS_ICON_KEYS = [
+  "POINTS",
+  "TRAVEL",
+  "TICKET",
+  "ESIM",
+  "GIFT_CARD",
+  "LOUNGE",
+  "INSURANCE",
+  "PARTNER",
+  "OTHER",
+] as const;
+export type MansaPlusIconKey = (typeof MANSA_PLUS_ICON_KEYS)[number];
+
+export const MANSA_PLUS_AVAILABILITY = [
+  "AVAILABLE",
+  "AVAILABLE_WITH_PROVIDER",
+  "COMING_SOON",
+  "WAITLIST",
+  "TEMPORARILY_UNAVAILABLE",
+  "UNAVAILABLE_COUNTRY",
+  "UNAVAILABLE_PLAN",
+  "UNSUPPORTED_CLIENT",
+] as const;
+export type MansaPlusAvailability = (typeof MANSA_PLUS_AVAILABILITY)[number];
+
 export interface MansaPlusRuntimeItem {
   id: string;
   title: string;
@@ -32,6 +57,8 @@ export interface MansaPlusRuntimeItem {
   badge?: string;
   destination?: MansaPlusDestination;
   pointsLabel?: string;
+  iconKey?: MansaPlusIconKey;
+  availability?: MansaPlusAvailability;
 }
 
 export interface MansaPlusRuntimeSection {
@@ -51,6 +78,8 @@ const destinations = new Set<MansaPlusDestination>([
   "SUPPORT",
   "MANSAPLUS_HOME",
 ]);
+const iconKeys = new Set<string>(MANSA_PLUS_ICON_KEYS);
+const availabilityValues = new Set<string>(MANSA_PLUS_AVAILABILITY);
 const componentTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -64,8 +93,13 @@ function isItem(value: unknown): value is MansaPlusRuntimeItem {
     (value.subtitle === undefined || typeof value.subtitle === "string") &&
     (value.badge === undefined || typeof value.badge === "string") &&
     (value.pointsLabel === undefined || typeof value.pointsLabel === "string") &&
+    (value.iconKey === undefined ||
+      (typeof value.iconKey === "string" && iconKeys.has(value.iconKey))) &&
+    (value.availability === undefined ||
+      (typeof value.availability === "string" && availabilityValues.has(value.availability))) &&
     (value.destination === undefined ||
-      (typeof value.destination === "string" && destinations.has(value.destination)))
+      (typeof value.destination === "string" &&
+        destinations.has(value.destination as MansaPlusDestination)))
   );
 }
 
