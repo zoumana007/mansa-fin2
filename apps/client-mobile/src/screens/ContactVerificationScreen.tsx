@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
 
 import type { ClientRuntime } from "../api/client-session";
+import { GlassPanel } from "@mansa/mobile-ui";
 import {
   createClientVerificationChallenge,
   createVerificationRequestId,
@@ -12,9 +13,13 @@ import {
 import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
-export function ContactVerificationScreen({ connectionState, session }: ClientRuntime) {
+export function ContactVerificationScreen({
+  connectionState,
+  onComplete,
+  session,
+}: ClientRuntime & { onComplete?: () => void }) {
   const [phone, setPhone] = useState("");
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [maskedContact, setMaskedContact] = useState<string | null>(null);
@@ -25,7 +30,9 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
   const [error, setError] = useState<string | null>(null);
 
   if (session === null || connectionState !== "online")
-    return <ContentState message="La vérification de contact nécessite une connexion." state="empty" />;
+    return (
+      <ContentState message="La vérification de contact nécessite une connexion." state="empty" />
+    );
 
   const start = async () => {
     setLoading(true);
@@ -41,7 +48,8 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
         countryCode: wallet.countryCode,
         purpose: "SIGNUP_PHONE_VERIFY",
       });
-      if (challenge.challengeId === undefined) throw new Error("Challenge de vérification indisponible.");
+      if (challenge.challengeId === undefined)
+        throw new Error("Challenge de vérification indisponible.");
       if (challenge.status !== "SENT" && challenge.status !== "DELIVERED") {
         throw new Error("Le code n’a pas pu être envoyé. Réessayez dans quelques instants.");
       }
@@ -98,18 +106,21 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
     }
   };
 
-  if (complete) return <ContentState message="Votre numéro est vérifié par Mansa." state="empty" />;
+  if (complete) return <ScrollView contentContainerStyle={styles.container}>
+    <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.completeCard}>
+      <Text accessibilityRole="header" style={styles.title}>Numéro vérifié</Text>
+      <Text style={styles.body}>Votre numéro est maintenant confirmé par Mansa. Vous pourrez choisir plus tard qui peut vous retrouver via ses contacts.</Text>
+      {onComplete ? <ActionButton accessibilityHint="Ouvre votre accueil Mansa" onPress={onComplete}>Accéder à mon espace</ActionButton> : null}
+    </GlassPanel>
+  </ScrollView>;
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>
-        Vérifier mon numéro
-      </Text>
+      <Text style={styles.eyebrow}>SÉCURITÉ DU COMPTE</Text><Text accessibilityRole="header" style={styles.title}>Vérifier votre numéro</Text>
       <Text style={styles.body}>
         Mansa n’affichera votre numéro qu’après confirmation sécurisée côté serveur.
       </Text>
-      {challengeId === null ? (
-        <>
+      {challengeId === null ? <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.card}>
           <Text style={styles.label}>Numéro de téléphone</Text>
           <TextInput
             accessibilityLabel="Numéro de téléphone à vérifier"
@@ -128,9 +139,7 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
           >
             {loading ? "Préparation…" : "Recevoir un code"}
           </ActionButton>
-        </>
-      ) : (
-        <>
+        </GlassPanel> : <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.card}>
           <Text style={styles.body}>Code envoyé à {maskedContact ?? "votre numéro"}.</Text>
           <TextInput
             accessibilityLabel="Code de vérification à six chiffres"
@@ -159,8 +168,7 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
           >
             Actualiser le statut
           </ActionButton>
-        </>
-      )}
+        </GlassPanel>}
       {error === null ? null : <ContentState message={error} state="error" />}
     </ScrollView>
   );
@@ -168,15 +176,18 @@ export function ContactVerificationScreen({ connectionState, session }: ClientRu
 
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  eyebrow: { color: colors.accent, fontSize: 12, fontWeight: "900", letterSpacing: 1.8 },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   label: { color: colors.textMuted, fontSize: typography.caption },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   input: {
-    backgroundColor: colors.surface,
+    backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
     padding: spacing.md,
   },
+  card: { gap: spacing.md },
+  completeCard: { gap: spacing.md, marginTop: spacing.xl },
 });

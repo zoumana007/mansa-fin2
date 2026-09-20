@@ -33,6 +33,7 @@ export function ClientApp({
   const [restoring, setRestoring] = useState(true);
   const [authView, setAuthView] = useState<"login" | "register">("login");
   const [onboardingContext, setOnboardingContext] = useState<OnboardingContext | null>(null);
+  const [startPhoneVerification, setStartPhoneVerification] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -129,7 +130,10 @@ export function ClientApp({
           apiBaseUrl={apiBaseUrl}
           onboarding={onboardingContext}
           environment={environment}
-          onAuthenticated={authenticated}
+          onAuthenticated={async (createdSession) => {
+            setStartPhoneVerification(true);
+            await authenticated(createdSession);
+          }}
           onEditContext={() => {
             setOnboardingComplete(false);
           }}
@@ -149,7 +153,12 @@ export function ClientApp({
       );
   else
     content = (
-      <MainNavigation connectionState={connectionState} onLogout={signOut} session={session} />
+      <MainNavigation
+        connectionState={connectionState}
+        onLogout={signOut}
+        session={session}
+        startPhoneVerification={startPhoneVerification}
+      />
     );
 
   return (

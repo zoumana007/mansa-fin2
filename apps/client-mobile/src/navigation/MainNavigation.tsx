@@ -99,8 +99,12 @@ function profileInitials(profile: ClientProfile | null): string | undefined {
   return initials.length > 0 ? initials.toLocaleUpperCase("fr-FR") : undefined;
 }
 
-export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promise<void> }) {
-  const [active, setActive] = useState<ViewName>("Accueil");
+export function MainNavigation(
+  runtime: ClientRuntime & { onLogout: () => Promise<void>; startPhoneVerification?: boolean },
+) {
+  const [active, setActive] = useState<ViewName>(
+    runtime.startPhoneVerification ? "ContactVerification" : "Accueil",
+  );
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
@@ -503,7 +507,10 @@ export function MainNavigation(runtime: ClientRuntime & { onLogout: () => Promis
               onStatusChanged={setKycStatus}
             />
           ) : active === "ContactVerification" ? (
-            <ContactVerificationScreen {...runtime} />
+            <ContactVerificationScreen
+              {...runtime}
+              onComplete={() => { setActive("Accueil"); }}
+            />
           ) : active === "Notifications" ? (
             <NotificationsScreen
               {...runtime}
