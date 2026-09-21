@@ -991,6 +991,16 @@ enum LoyaltyRewardEventStatus {
   BLOCKED
 }
 
+enum LoyaltyCampaignStatus {
+  DRAFT
+  REVIEW
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  ENDED
+  ARCHIVED
+}
+
 enum ClientProjectStatus {
   DRAFT
   ACTIVE
@@ -4386,6 +4396,7 @@ model LoyaltyProgram {
   memberships       LoyaltyMembership[]
   pointEntries      LoyaltyPointLedgerEntry[]
   rewardRules       LoyaltyRewardRule[]
+  campaigns         LoyaltyCampaign[]
   rewardEvents      LoyaltyRewardEvent[]
   auditEntries      LoyaltyAudit[]
 
@@ -4477,16 +4488,56 @@ model LoyaltyRewardRuleVersion {
   maximumPoints   BigInt?                 @map("maximum_points")
   validFrom       DateTime?               @map("valid_from") @db.Timestamptz(6)
   validUntil      DateTime?               @map("valid_until") @db.Timestamptz(6)
+  campaignId      String?                 @map("campaign_id") @db.Uuid
   reason          String                  @db.VarChar(500)
   createdByUserId String?                 @map("created_by_user_id") @db.Uuid
   reviewedByUserId String?                @map("reviewed_by_user_id") @db.Uuid
   createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
   rule            LoyaltyRewardRule       @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  campaign        LoyaltyCampaign?        @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   rewardEvents    LoyaltyRewardEvent[]
 
   @@unique([ruleId, version])
   @@index([ruleId, status, validFrom, validUntil])
   @@map("loyalty_reward_rule_versions")
+}
+
+/// Campaigns provide operational scope and a hard points budget; they do not
+/// themselves grant value. Rule versions opt into one explicitly.
+model LoyaltyCampaign {
+  id              String                @id @default(uuid()) @db.Uuid
+  programId       String                @map("program_id") @db.Uuid
+  code            String                @db.VarChar(100)
+  name            String                @db.VarChar(160)
+  status          LoyaltyCampaignStatus @default(DRAFT)
+  validFrom       DateTime?             @map("valid_from") @db.Timestamptz(6)
+  validUntil      DateTime?             @map("valid_until") @db.Timestamptz(6)
+  createdByUserId String?               @map("created_by_user_id") @db.Uuid
+  reviewedByUserId String?              @map("reviewed_by_user_id") @db.Uuid
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program         LoyaltyProgram        @relation(fields: [programId], references: [id], onDelete: Restrict)
+  budget          LoyaltyCampaignBudget?
+  ruleVersions    LoyaltyRewardRuleVersion[]
+
+  @@unique([programId, code])
+  @@index([programId, status, validFrom, validUntil])
+  @@map("loyalty_campaigns")
+}
+
+/// `consumedPoints` is changed only through a conditional atomic update in the
+/// execution workflow; cached values must never authorize an attribution.
+model LoyaltyCampaignBudget {
+  id             String          @id @default(uuid()) @db.Uuid
+  campaignId     String          @unique @map("campaign_id") @db.Uuid
+  maximumPoints  BigInt          @map("maximum_points")
+  consumedPoints BigInt          @default(0) @map("consumed_points")
+  version        Int             @default(1)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  campaign       LoyaltyCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+
+  @@map("loyalty_campaign_budgets")
 }
 
 /// One immutable record per source event and rule version. The functional key
