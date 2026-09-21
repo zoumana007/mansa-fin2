@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
 import {
   canUseQrPayment,
@@ -13,6 +14,7 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { QrScanner } from "../components/QrScanner";
+import { getClientProfileOverview, type ClientProfile } from "../api/profile";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const qrTheme = clientSpaceThemes.transfers;
@@ -25,6 +27,23 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [profile, setProfile] = useState<ClientProfile | null>(null);
+  const [showPersonalQr, setShowPersonalQr] = useState(false);
+
+  useEffect(() => {
+    if (session === null || connectionState !== "online") return;
+    let active = true;
+    void getClientProfileOverview(session)
+      .then((overview) => {
+        if (active) setProfile(overview.profile);
+      })
+      .catch(() => {
+        if (active) setProfile(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [connectionState, session]);
 
   if (session === null)
     return <ContentState message="Connectez-vous pour effectuer un paiement QR." state="empty" />;
@@ -136,6 +155,28 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
       </GlassPanel>
       {resolved === null ? (
         <>
+          <View style={styles.qrActions}>
+            <ActionButton
+              accessibilityHint="Affiche votre QR Mansa personnel"
+              onPress={() => setShowPersonalQr((current) => !current)}
+              variant="secondary"
+            >
+              {showPersonalQr ? "Masquer mon QR" : "Afficher mon QR"}
+            </ActionButton>
+          </View>
+          {!showPersonalQr ? null : profile === null ? (
+            <ContentState message="Votre QR personnel sera disponible dès que votre profil Mansa aura été chargé." state="loading" />
+          ) : (
+            <GlassPanel accentColor={qrTheme.accent} style={styles.personalQrCard}>
+              <Text style={styles.label}>MON QR MANSA</Text>
+              <View accessibilityLabel="QR personnel Mansa" style={styles.qrFrame}>
+                <QRCode backgroundColor="#F7F9FC" color="#101828" size={188} value={`mansa://transfer/${profile.username}`} />
+              </View>
+              <Text style={styles.heading}>{profile.firstName} {profile.lastName}</Text>
+              <Text selectable style={styles.personalHandle}>@{profile.username}</Text>
+              <Text style={styles.body}>Ce QR partage uniquement votre identifiant Mansa public. Il ne contient ni solde, ni jeton, ni donnée bancaire.</Text>
+            </GlassPanel>
+          )}
           <ActionButton
             accessibilityHint="Ouvre la caméra pour scanner un QR commerçant"
             disabled={connectionState !== "online"}
@@ -211,6 +252,10 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing.sm,
   },
+  qrActions: { alignItems: "flex-start" },
+  personalQrCard: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.lg },
+  qrFrame: { backgroundColor: "#F7F9FC", borderRadius: radius.lg, padding: spacing.md },
+  personalHandle: { color: qrTheme.accent, fontSize: typography.body, fontWeight: "800" },
   input: {
     backgroundColor: colors.surfaceGlass,
     borderColor: qrTheme.accent,

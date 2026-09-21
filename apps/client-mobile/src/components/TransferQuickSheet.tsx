@@ -28,7 +28,7 @@ const actions: readonly { label: string; icon: MansaIconName; view: PaymentView;
 
 const paymentModes = ["Mansa", "Mobile Money", "Banque", "Carte", "Groupe", "Lien"] as const;
 const providerModes = [
-  { label: "Mobile Money", detail: "Orange Money, Moov et opérateurs activés", icon: "transfer" as const },
+  { label: "Mobile Money", detail: "Envoyer vers un numéro ou un contact", icon: "transfer" as const },
   { label: "Compte bancaire", detail: "Virement local ou international", icon: "finance" as const },
   { label: "Carte", detail: "Payer un particulier ou un commerçant", icon: "cards" as const },
   { label: "Lien de paiement", detail: "Créer et partager une demande", icon: "plus" as const },
@@ -195,7 +195,7 @@ export function TransferQuickSheet({
                   accessibilityHint={`Affiche l’état de ${mode.label}`}
                   accessibilityLabel={mode.label}
                   key={mode.label}
-                  onPress={() => setProviderNotice(`${mode.label} sera utilisable dès que son fournisseur aura été activé dans Mansa Control.`)}
+                  onPress={() => setProviderNotice(`${mode.label} est sélectionné. Le formulaire de destinataire, montant, frais et confirmation s’ouvrira dans ce parcours.`)}
                   style={styles.providerRow}
                 >
                   <View style={styles.providerIcon}><MansaIcon color={colors.text} name={mode.icon} size={18} /></View>
@@ -203,7 +203,7 @@ export function TransferQuickSheet({
                     <Text style={styles.actionLabel}>{mode.label}</Text>
                     <Text style={styles.actionDetail}>{mode.detail}</Text>
                   </View>
-                  <Text style={styles.providerState}>À configurer</Text>
+                  <Text style={styles.providerState}>Choisir</Text>
                 </MotionPressable>
               ))}
             </View>
