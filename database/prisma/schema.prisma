@@ -972,6 +972,25 @@ enum LoyaltyPointEntryStatus {
   BLOCKED
 }
 
+/// Stable lifecycle for an administrator-governed reward rule.
+enum LoyaltyRewardRuleStatus {
+  DRAFT
+  REVIEW
+  SCHEDULED
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+/// Evaluation events remain separate from point entries so retries and reversals
+/// can be correlated to the exact financial source event.
+enum LoyaltyRewardEventStatus {
+  EVALUATED
+  GRANTED
+  REVERSED
+  BLOCKED
+}
+
 enum ClientProjectStatus {
   DRAFT
   ACTIVE
@@ -4366,6 +4385,8 @@ model LoyaltyProgram {
   updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships       LoyaltyMembership[]
   pointEntries      LoyaltyPointLedgerEntry[]
+  rewardRules       LoyaltyRewardRule[]
+  rewardEvents      LoyaltyRewardEvent[]
   auditEntries      LoyaltyAudit[]
 
   @@unique([countryCode, code])
@@ -4414,12 +4435,84 @@ model LoyaltyPointLedgerEntry {
   user            User                      @relation("LoyaltyPointEntryUser", fields: [userId], references: [id], onDelete: Restrict)
   originalEntry   LoyaltyPointLedgerEntry?  @relation("LoyaltyPointEntryReversal", fields: [originalEntryId], references: [id], onDelete: Restrict)
   reversalEntries LoyaltyPointLedgerEntry[] @relation("LoyaltyPointEntryReversal")
+  rewardEventId   String?                   @map("reward_event_id") @db.Uuid
+  rewardEvent     LoyaltyRewardEvent?       @relation(fields: [rewardEventId], references: [id], onDelete: Restrict)
 
   @@unique([programId, idempotencyKey])
   @@index([membershipId, status, createdAt])
   @@index([userId, expiresAt])
   @@index([sourceReference])
   @@map("loyalty_point_ledger_entries")
+}
+
+/// A stable rule identifier; executable configuration is immutable once a version
+/// has entered review. This avoids changing the conditions of an already granted reward.
+model LoyaltyRewardRule {
+  id          String                  @id @default(uuid()) @db.Uuid
+  programId   String                  @map("program_id") @db.Uuid
+  code        String                  @db.VarChar(100)
+  status      LoyaltyRewardRuleStatus @default(DRAFT)
+  priority    Int                     @default(0)
+  stackable   Boolean                 @default(false)
+  createdByUserId String?             @map("created_by_user_id") @db.Uuid
+  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program     LoyaltyProgram          @relation(fields: [programId], references: [id], onDelete: Restrict)
+  versions    LoyaltyRewardRuleVersion[]
+
+  @@unique([programId, code])
+  @@index([programId, status, priority])
+  @@map("loyalty_reward_rules")
+}
+
+/// Conditions and formulas are versioned JSON contracts, interpreted only by the
+/// deterministic reward engine. A grant permanently references this exact version.
+model LoyaltyRewardRuleVersion {
+  id              String                  @id @default(uuid()) @db.Uuid
+  ruleId          String                  @map("rule_id") @db.Uuid
+  version         Int
+  status          LoyaltyRewardRuleStatus @default(DRAFT)
+  conditions      Json
+  formula         Json
+  maximumPoints   BigInt?                 @map("maximum_points")
+  validFrom       DateTime?               @map("valid_from") @db.Timestamptz(6)
+  validUntil      DateTime?               @map("valid_until") @db.Timestamptz(6)
+  reason          String                  @db.VarChar(500)
+  createdByUserId String?                 @map("created_by_user_id") @db.Uuid
+  reviewedByUserId String?                @map("reviewed_by_user_id") @db.Uuid
+  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  rule            LoyaltyRewardRule       @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  rewardEvents    LoyaltyRewardEvent[]
+
+  @@unique([ruleId, version])
+  @@index([ruleId, status, validFrom, validUntil])
+  @@map("loyalty_reward_rule_versions")
+}
+
+/// One immutable record per source event and rule version. The functional key
+/// prevents retries, duplicate webhooks and concurrent workers from double-granting.
+model LoyaltyRewardEvent {
+  id                String                   @id @default(uuid()) @db.Uuid
+  programId         String                   @map("program_id") @db.Uuid
+  ruleVersionId     String                   @map("rule_version_id") @db.Uuid
+  membershipId      String                   @map("membership_id") @db.Uuid
+  userId            String                   @map("user_id") @db.Uuid
+  sourceReference   String                   @map("source_reference") @db.VarChar(160)
+  idempotencyKey    String                   @map("idempotency_key") @db.VarChar(160)
+  status            LoyaltyRewardEventStatus @default(EVALUATED)
+  evaluation        Json
+  evaluatedAt       DateTime                 @default(now()) @map("evaluated_at") @db.Timestamptz(6)
+  grantedAt         DateTime?                @map("granted_at") @db.Timestamptz(6)
+  reversedAt        DateTime?                @map("reversed_at") @db.Timestamptz(6)
+  program           LoyaltyProgram           @relation(fields: [programId], references: [id], onDelete: Restrict)
+  ruleVersion       LoyaltyRewardRuleVersion @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
+  pointEntries      LoyaltyPointLedgerEntry[]
+
+  @@unique([programId, ruleVersionId, sourceReference, userId])
+  @@unique([programId, idempotencyKey])
+  @@index([membershipId, evaluatedAt])
+  @@index([userId, sourceReference])
+  @@map("loyalty_reward_events")
 }
 
 model LoyaltyAudit {
