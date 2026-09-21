@@ -5,6 +5,10 @@ import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { LoyaltyService } from "./loyalty.service.js";
 
+class JoinProgramDto {
+  @IsBoolean() consented!: boolean;
+}
+
 @Controller("v1/loyalty")
 @RequireAuthenticated()
 export class LoyaltyController {
@@ -34,8 +38,4 @@ export class LoyaltyController {
   leave(@Param("programId", new ParseUUIDPipe()) programId: string, @Req() request: AuthenticatedRequest) {
     return this.loyalty.leaveProgram(request.authentication.userId, programId);
   }
-}
-
-class JoinProgramDto {
-  @IsBoolean() consented!: boolean;
 }

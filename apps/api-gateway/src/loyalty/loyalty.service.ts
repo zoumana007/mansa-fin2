@@ -173,8 +173,18 @@ export class LoyaltyService {
     details?: Record<string, boolean | string>,
   ) {
     return Promise.all([
-      database.loyaltyAudit.create({ data: { action, actorUserId, details, membershipId, programId } }),
-      database.accessAudit.create({ data: { action, actorUserId, details, targetId: membershipId, targetType: "loyalty_membership" } }),
+      database.loyaltyAudit.create({
+        data: { action, actorUserId, ...(details === undefined ? {} : { details }), membershipId, programId },
+      }),
+      database.accessAudit.create({
+        data: {
+          action,
+          actorUserId,
+          ...(details === undefined ? {} : { details }),
+          targetId: membershipId,
+          targetType: "loyalty_membership",
+        },
+      }),
     ]);
   }
 }
