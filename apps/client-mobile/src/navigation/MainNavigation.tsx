@@ -41,7 +41,6 @@ import {
   clientSpaceThemes,
   colors,
   radius,
-  spacing,
   type ClientSpaceVisualKey,
 } from "../theme/tokens";
 
@@ -552,6 +551,7 @@ export function MainNavigation(
                 accessibilityLabel={tab.label}
                 accessibilityRole="tab"
                 accessibilityState={{ selected }}
+                containerStyle={styles.tabContainer}
                 key={tab.label}
                 onPress={() => {
                   if (tab.label === "Virements") openTransferView("Envoyer");
@@ -604,12 +604,12 @@ const styles = StyleSheet.create({
     borderColor: "transparent",
     borderRadius: radius.lg,
     borderWidth: 1,
-    flex: 1,
     gap: 2,
     justifyContent: "center",
     margin: 0,
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: 2,
   },
+  tabContainer: { flex: 1 },
   tabActive: { backgroundColor: colors.surfaceRaised },
   tabText: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
 });

@@ -23,6 +23,7 @@ export function MotionPressable({
   children,
   disabled = false,
   onPress,
+  containerStyle,
   style,
 }: {
   accessibilityHint?: string;
@@ -32,6 +33,8 @@ export function MotionPressable({
   children: ReactNode;
   disabled?: boolean;
   onPress: () => void;
+  /** Style appliqué au conteneur tactile ; utile lorsqu’un item doit occuper une part du layout. */
+  containerStyle?: StyleProp<ViewStyle>;
   style?: StyleProp<ViewStyle>;
 }) {
   const reducedMotion = useReducedMotion();
@@ -57,6 +60,7 @@ export function MotionPressable({
       accessibilityState={{ ...accessibilityState, disabled }}
       disabled={disabled}
       onPress={onPress}
+      style={containerStyle}
       onPressIn={() => {
         animate(PRESS_SCALE);
       }}
