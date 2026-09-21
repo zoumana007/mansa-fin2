@@ -52,4 +52,38 @@ export class LoyaltyRewardExecutionService {
       return { event, points: outcome.points.toString() };
     }, { isolationLevel: "Serializable" });
   }
+
+  /** Internal-only compensation path. It appends a negative point entry instead
+   * of rewriting a historical grant, and is safe to replay after duplicate refund events. */
+  async reverseRewardForReversedPayment(paymentId: string, programId: string, ruleVersionId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const payment = await database.payment.findUnique({
+        where: { id: paymentId }, select: { id: true, initiatedByUserId: true, status: true },
+      });
+      if (payment === null) throw new NotFoundException("Payment not found");
+      if (payment.status !== "REVERSED") throw new ConflictException("Only a reversed payment can reverse a reward");
+      const event = await database.loyaltyRewardEvent.findFirst({
+        where: { programId, ruleVersionId, sourceReference: payment.id, userId: payment.initiatedByUserId },
+      });
+      if (event === null || event.status === "EVALUATED") return { reversed: false, reason: "no_granted_reward" };
+      if (event.status === "REVERSED") return { reversed: false, reason: "already_reversed" };
+      if (event.status !== "GRANTED") throw new ConflictException("Reward event cannot be reversed from its current state");
+      const original = await database.loyaltyPointLedgerEntry.findFirst({
+        where: { rewardEventId: event.id, status: "POSTED", type: "EARN" }, orderBy: { createdAt: "asc" },
+      });
+      if (original === null) throw new ConflictException("Granted reward is missing its immutable point entry");
+      const idempotencyKey = `reverse:payment:${payment.id}:rule:${ruleVersionId}`;
+      const reversal = await database.loyaltyPointLedgerEntry.upsert({
+        where: { programId_idempotencyKey: { programId, idempotencyKey } },
+        create: { amount: -original.amount, idempotencyKey, membershipId: event.membershipId, originalEntryId: original.id, programId, rewardEventId: event.id, sourceReference: payment.id, status: "POSTED", type: "REVERSE", userId: payment.initiatedByUserId },
+        update: {},
+      });
+      await database.loyaltyRewardEvent.updateMany({ where: { id: event.id, status: "GRANTED" }, data: { reversedAt: new Date(), status: "REVERSED" } });
+      await Promise.all([
+        database.loyaltyAudit.create({ data: { action: "loyalty.reward.reversed", entryId: reversal.id, programId, details: { paymentId, ruleVersionId } } }),
+        database.accessAudit.create({ data: { action: "loyalty.reward.reversed", details: { paymentId, ruleVersionId }, targetId: event.id, targetType: "loyalty_reward_event" } }),
+      ]);
+      return { reversed: true, points: (-original.amount).toString(), reversalEntryId: reversal.id };
+    }, { isolationLevel: "Serializable" });
+  }
 }
