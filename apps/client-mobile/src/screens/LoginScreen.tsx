@@ -22,10 +22,12 @@ export function LoginScreen({
   apiBaseUrl,
   onAuthenticated,
   onRegister,
+  onRecover,
 }: {
   apiBaseUrl: string;
   onAuthenticated: (session: PersistedClientSession) => Promise<void>;
   onRegister: () => void;
+  onRecover: () => void;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -104,6 +106,9 @@ export function LoginScreen({
           {loading ? "Connexion…" : "Se connecter"}
         </ActionButton>
         {error === null ? null : <ContentState message={error} state="error" />}
+        <ActionButton accessibilityHint="Ouvre la récupération sécurisée du compte" onPress={onRecover} variant="secondary">
+          Mot de passe oublié ?
+        </ActionButton>
         <ActionButton
           accessibilityHint="Ouvre le formulaire de création de compte Mansa"
           onPress={onRegister}

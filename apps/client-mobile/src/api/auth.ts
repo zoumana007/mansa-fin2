@@ -135,6 +135,54 @@ export async function register(
   return completeSession(baseUrl, tokens, fetcher);
 }
 
+export interface PasswordRecoveryChallenge {
+  accepted: true;
+  challengeId?: string;
+  expiresAt?: string;
+  maskedContact?: string;
+}
+
+export async function startPasswordRecovery(
+  baseUrl: string,
+  email: string,
+  fetcher: Fetcher = fetch,
+): Promise<PasswordRecoveryChallenge> {
+  return json<PasswordRecoveryChallenge>(
+    await fetcher(endpoint(baseUrl, "/v1/auth/password-recovery"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: email.trim() }),
+    }),
+  );
+}
+
+export async function verifyPasswordRecovery(
+  baseUrl: string,
+  input: { challengeId: string; code: string; verificationRequestId: string },
+  fetcher: Fetcher = fetch,
+): Promise<{ recoveryToken: string }> {
+  return json<{ recoveryToken: string }>(
+    await fetcher(endpoint(baseUrl, "/v1/auth/password-recovery/verify"), {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    }),
+  );
+}
+
+export async function completePasswordRecovery(
+  baseUrl: string,
+  input: { recoveryToken: string; password: string },
+  fetcher: Fetcher = fetch,
+): Promise<void> {
+  const response = await fetcher(endpoint(baseUrl, "/v1/auth/password-recovery/complete"), {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) await json<unknown>(response);
+}
+
 export async function refreshSession(
   session: PersistedClientSession,
   fetcher: Fetcher = fetch,

@@ -13,6 +13,7 @@ import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
+import { PasswordRecoveryScreen } from "../screens/PasswordRecoveryScreen";
 import { SplashScreen } from "../screens/SplashScreen";
 
 export function ClientApp({
@@ -31,7 +32,7 @@ export function ClientApp({
   const [onboardingComplete, setOnboardingComplete] = useState(false);
   const [session, setSession] = useState<PersistedClientSession | null>(null);
   const [restoring, setRestoring] = useState(true);
-  const [authView, setAuthView] = useState<"login" | "register">("login");
+  const [authView, setAuthView] = useState<"login" | "register" | "recovery">("login");
   const [onboardingContext, setOnboardingContext] = useState<OnboardingContext | null>(null);
   const [startPhoneVerification, setStartPhoneVerification] = useState(false);
 
@@ -125,7 +126,9 @@ export function ClientApp({
     content = <ContentState message="L’URL de l’API Mansa n’est pas configurée." state="error" />;
   else if (session === null)
     content =
-      authView === "register" ? (
+      authView === "recovery" ? (
+        <PasswordRecoveryScreen apiBaseUrl={apiBaseUrl} onLogin={() => setAuthView("login")} />
+      ) : authView === "register" ? (
         <RegisterScreen
           apiBaseUrl={apiBaseUrl}
           onboarding={onboardingContext}
@@ -149,6 +152,7 @@ export function ClientApp({
             if (onboardingContext === null) setOnboardingComplete(false);
             setAuthView("register");
           }}
+          onRecover={() => setAuthView("recovery")}
         />
       );
   else
