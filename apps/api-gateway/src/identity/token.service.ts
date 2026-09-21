@@ -48,6 +48,30 @@ export class TokenService {
     return { userId: payload.sub, sessionId: payload.sid };
   }
 
+  async createPasswordRecoveryToken(userId: string, challengeId: string): Promise<string> {
+    return new SignJWT({ cid: challengeId })
+      .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+      .setSubject(userId)
+      .setIssuer("mansa-identity")
+      .setAudience("mansa-password-recovery")
+      .setJti(randomBytes(16).toString("hex"))
+      .setIssuedAt()
+      .setExpirationTime("10m")
+      .sign(this.accessSecret);
+  }
+
+  async verifyPasswordRecoveryToken(token: string): Promise<{ userId: string; challengeId: string }> {
+    const { payload } = await jwtVerify(token, this.accessSecret, {
+      algorithms: ["HS256"],
+      issuer: "mansa-identity",
+      audience: "mansa-password-recovery",
+    });
+    if (payload.sub === undefined || typeof payload.cid !== "string") {
+      throw new Error("Invalid password recovery token claims");
+    }
+    return { userId: payload.sub, challengeId: payload.cid };
+  }
+
   createRefreshToken(sessionId: string): { token: string; hash: string } {
     const secret = randomBytes(32).toString("base64url");
     return { token: `${sessionId}.${secret}`, hash: this.hash(secret) };

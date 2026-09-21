@@ -137,3 +137,26 @@ export class RefreshDto {
 }
 
 export class LogoutDto extends RefreshDto {}
+
+export class StartPasswordRecoveryDto {
+  @ApiProperty() @IsEmail() @MaxLength(320) email!: string;
+}
+
+export class VerifyPasswordRecoveryDto {
+  @ApiProperty({ format: "uuid" }) @IsString() @Matches(/^[0-9a-f-]{36}$/i) challengeId!: string;
+  @ApiProperty({ minLength: 6, maxLength: 6 }) @Matches(/^\d{6}$/) code!: string;
+  @ApiProperty({ minLength: 16, maxLength: 100 })
+  @Matches(/^[A-Za-z0-9._-]{16,100}$/)
+  verificationRequestId!: string;
+}
+
+export class CompletePasswordRecoveryDto {
+  @ApiProperty() @IsString() @Length(40, 2000) recoveryToken!: string;
+  @ApiProperty({ minLength: 12, maxLength: 128 })
+  @IsString()
+  @Length(12, 128)
+  @Matches(/[a-z]/, { message: "password must contain a lowercase letter" })
+  @Matches(/[A-Z]/, { message: "password must contain an uppercase letter" })
+  @Matches(/[0-9]/, { message: "password must contain a digit" })
+  password!: string;
+}

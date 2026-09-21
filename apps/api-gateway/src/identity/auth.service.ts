@@ -5,6 +5,8 @@ import { argon2id, hash, verify } from "argon2";
 import { PrismaService } from "../database/prisma.service.js";
 import type { DeviceDto, LegalConsentDto, LoginDto, RegisterDto } from "./dto/auth.dto.js";
 import { TokenService } from "./token.service.js";
+import { VerificationChallengeService } from "./verification-challenge.service.js";
+import { maskVerificationContact, normalizeEmailContact } from "./contact-normalization.js";
 
 const CLIENT_SELF_SERVICE_ROLE_ID = "00000000-0000-4000-8000-00000000c001";
 
@@ -19,6 +21,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
+    private readonly challenges: VerificationChallengeService,
   ) {}
 
   async register(input: RegisterDto): Promise<AuthTokens & { userId: string }> {
@@ -220,6 +223,74 @@ export class AuthService {
     await this.prisma.userSession.updateMany({
       where: { id: parsed.sessionId, status: "ACTIVE" },
       data: { status: "REVOKED", revokedAt: new Date() },
+    });
+  }
+
+  async startPasswordRecovery(emailInput: string) {
+    const email = normalizeEmailContact(emailInput);
+    // Never reveal whether this address owns a Mansa account.
+    if (email === null) return { accepted: true };
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, countryCode: true, status: true },
+    });
+    if (user === null || user.status === "CLOSED") return { accepted: true };
+    const issued = await this.challenges.issue({
+      application: "CLIENT",
+      channel: "EMAIL_OTP",
+      clientRequestId: `recovery_${randomUUID().replaceAll("-", "")}`,
+      contact: email,
+      contactType: "EMAIL",
+      maskedContact: maskVerificationContact(email, "EMAIL"),
+      policyVersion: "2026-09",
+      purpose: "PASSWORD_RECOVERY_EMAIL",
+      userId: user.id,
+      ...(user.countryCode === null ? {} : { countryCode: user.countryCode }),
+    });
+    return { accepted: true, challengeId: issued.challengeId, expiresAt: issued.expiresAt, maskedContact: issued.maskedContact };
+  }
+
+  async verifyPasswordRecovery(challengeId: string, code: string, verificationRequestId: string) {
+    const challenge = await this.prisma.verificationChallenge.findUnique({
+      where: { id: challengeId },
+      select: { purpose: true, userId: true },
+    });
+    if (challenge === null || challenge.purpose !== "PASSWORD_RECOVERY_EMAIL") {
+      throw new UnauthorizedException("Invalid password recovery");
+    }
+    await this.challenges.verify({ challengeId, code, userId: challenge.userId, verificationRequestId });
+    return { recoveryToken: await this.tokens.createPasswordRecoveryToken(challenge.userId, challengeId) };
+  }
+
+  async completePasswordRecovery(recoveryToken: string, password: string): Promise<void> {
+    let recovered: { userId: string; challengeId: string };
+    try {
+      recovered = await this.tokens.verifyPasswordRecoveryToken(recoveryToken);
+    } catch {
+      throw new UnauthorizedException("Invalid password recovery");
+    }
+    const challenge = await this.prisma.verificationChallenge.findFirst({
+      where: { id: recovered.challengeId, userId: recovered.userId, purpose: "PASSWORD_RECOVERY_EMAIL", status: "VERIFIED" },
+      select: { id: true },
+    });
+    if (challenge === null) throw new UnauthorizedException("Invalid password recovery");
+    const passwordHash = await hash(password, { type: argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
+    await this.prisma.$transaction(async (tx) => {
+      // Claiming the verified challenge in the same transaction makes the short-lived
+      // recovery token single-use even when two requests arrive concurrently.
+      const claimed = await tx.verificationChallenge.updateMany({
+        where: { id: challenge.id, status: "VERIFIED" },
+        data: { status: "SUPERSEDED" },
+      });
+      if (claimed.count !== 1) throw new UnauthorizedException("Invalid password recovery");
+      await tx.authenticationMethod.update({
+        where: { userId_type: { userId: recovered.userId, type: "PASSWORD" } },
+        data: { secretHash: passwordHash },
+      });
+      await tx.userSession.updateMany({
+        where: { userId: recovered.userId, status: "ACTIVE" },
+        data: { status: "REVOKED", revokedAt: new Date() },
+      });
     });
   }
 

@@ -404,7 +404,8 @@ export class VerificationChallengeService {
   ): void {
     if (
       (purpose === "SIGNUP_PHONE_VERIFY" && contactType !== "PHONE") ||
-      (purpose === "SIGNUP_EMAIL_VERIFY" && contactType !== "EMAIL")
+      ((purpose === "SIGNUP_EMAIL_VERIFY" || purpose === "PASSWORD_RECOVERY_EMAIL") &&
+        contactType !== "EMAIL")
     ) {
       throw new BadRequestException("Verification purpose does not match contact type");
     }
