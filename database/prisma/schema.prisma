@@ -451,6 +451,27 @@ enum KycStatus {
   SUSPENDED
 }
 
+enum KycDocumentKind {
+  IDENTITY_FRONT
+  IDENTITY_BACK
+  PASSPORT
+  PROOF_OF_ADDRESS
+  SELFIE
+  LIVENESS_VIDEO
+  OTHER
+}
+
+enum KycDocumentStatus {
+  CAPTURED
+  SUBMITTED
+  UNDER_REVIEW
+  ADDITIONAL_INFORMATION_REQUIRED
+  ACCEPTED
+  REJECTED
+  EXPIRED
+  REMOVED
+}
+
 enum TransferType {
   MANSA_TO_MANSA
 }
@@ -1466,6 +1487,7 @@ model User {
   paymentAuditEntries                  PaymentAudit[]                        @relation("PaymentAuditActor")
   kycProfile                           KycProfile?
   kycAuditEntries                      KycAudit[]                            @relation("KycAuditActor")
+  kycDocumentAuditEntries              KycDocumentAudit[]                    @relation("KycDocumentAuditActor")
   profile                              UserProfile?
   contactProofs                        ContactProof[]
   verificationChallenges               VerificationChallenge[]
@@ -3759,9 +3781,54 @@ model KycProfile {
   updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
   user              User       @relation(fields: [userId], references: [id], onDelete: Restrict)
   auditEntries      KycAudit[]
+  documents         KycDocument[]
 
   @@index([status, submittedAt])
   @@map("kyc_profiles")
+}
+
+/// KYC media is kept outside PostgreSQL. This record contains only a scoped storage
+/// reference and immutable integrity metadata, never a raw document or biometric payload.
+model KycDocument {
+  id                 String            @id @default(uuid()) @db.Uuid
+  profileId          String            @map("profile_id") @db.Uuid
+  kind               KycDocumentKind
+  status             KycDocumentStatus @default(CAPTURED)
+  countryCode        String            @map("country_code") @db.Char(2)
+  storageKey         String            @unique @map("storage_key") @db.VarChar(500)
+  contentHash        String            @map("content_hash") @db.Char(64)
+  contentType        String            @map("content_type") @db.VarChar(100)
+  byteSize           BigInt            @map("byte_size") @db.BigInt
+  capturedAt         DateTime          @default(now()) @map("captured_at") @db.Timestamptz(6)
+  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz(6)
+  reviewedAt         DateTime?         @map("reviewed_at") @db.Timestamptz(6)
+  expiresAt          DateTime?         @map("expires_at") @db.Timestamptz(6)
+  reviewReason       String?           @map("review_reason") @db.VarChar(500)
+  version            Int               @default(1)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  profile            KycProfile        @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  auditEntries       KycDocumentAudit[]
+
+  @@index([profileId, kind, status])
+  @@index([status, updatedAt])
+  @@map("kyc_documents")
+}
+
+model KycDocumentAudit {
+  id            String      @id @default(uuid()) @db.Uuid
+  documentId    String      @map("document_id") @db.Uuid
+  actorUserId   String?     @map("actor_user_id") @db.Uuid
+  action        String      @db.VarChar(150)
+  reason        String?     @db.VarChar(500)
+  details       Json?
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  document      KycDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  actor         User?       @relation("KycDocumentAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([documentId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("kyc_document_audit")
 }
 
 model KycAudit {
