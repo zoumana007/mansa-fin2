@@ -45,5 +45,5 @@ export class LoyaltyRuleGovernanceController {
   @Post(":ruleId/pause") @RequirePermissions(LOYALTY_PERMISSIONS.ruleReview)
   pause(@Param("ruleId", new ParseUUIDPipe()) ruleId: string, @Body() body: ReasonDto, @Req() request: AuthenticatedRequest) { return this.governance.pause(ruleId, request.authentication.userId, body.reason); }
 
-  private input(body: RewardRuleDraftDto) { return { code: body.code, conditions: body.conditions, formula: body.formula, maximumPoints: body.maximumPoints, priority: body.priority, stackable: body.stackable, validFrom: body.validFrom === undefined ? null : new Date(body.validFrom), validUntil: body.validUntil === undefined ? null : new Date(body.validUntil) }; }
+  private input(body: RewardRuleDraftDto) { return { code: body.code, conditions: body.conditions, formula: body.formula, maximumPoints: body.maximumPoints ?? null, priority: body.priority, stackable: body.stackable, validFrom: body.validFrom === undefined ? null : new Date(body.validFrom), validUntil: body.validUntil === undefined ? null : new Date(body.validUntil) }; }
 }

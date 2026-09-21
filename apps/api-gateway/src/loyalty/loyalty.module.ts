@@ -5,11 +5,12 @@ import { LoyaltyGovernanceController } from "./loyalty-governance.controller.js"
 import { LoyaltyGovernanceService } from "./loyalty-governance.service.js";
 import { LoyaltyRuleGovernanceController } from "./loyalty-rule-governance.controller.js";
 import { LoyaltyRuleGovernanceService } from "./loyalty-rule-governance.service.js";
+import { LoyaltyRewardExecutionService } from "./loyalty-reward-execution.service.js";
 import { LoyaltyController } from "./loyalty.controller.js";
 import { LoyaltyService } from "./loyalty.service.js";
 
 @Module({
   controllers: [LoyaltyController, LoyaltyGovernanceController, LoyaltyRuleGovernanceController],
-  providers: [LoyaltyGovernanceService, LoyaltyRuleGovernanceService, LoyaltyService, PrismaService],
+  providers: [LoyaltyGovernanceService, LoyaltyRuleGovernanceService, LoyaltyRewardExecutionService, LoyaltyService, PrismaService],
 })
 export class LoyaltyModule {}
