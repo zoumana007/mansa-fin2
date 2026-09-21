@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createScheduledTransfer,
@@ -26,6 +26,8 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
   const [intervalDays, setIntervalDays] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [maxOccurrences, setMaxOccurrences] = useState("");
+  const [executionDate, setExecutionDate] = useState(() => dateKey(new Date(Date.now() + 24 * 60 * 60 * 1000)));
+  const [executionTime, setExecutionTime] = useState("09:00");
   const [currency, setCurrency] = useState<string | null>(null);
   const [wallet, setWallet] = useState<ClientWalletContext | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,6 +52,10 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
   useEffect(() => {
     void load();
   }, [load]);
+  const calendarDays = useMemo(
+    () => Array.from({ length: 14 }, (_, offset) => new Date(Date.now() + (offset + 1) * 24 * 60 * 60 * 1000)),
+    [],
+  );
   if (session === null || connectionState !== "online")
     return (
       <ContentState state="empty" message="Connectez-vous pour gérer les virements planifiés." />
@@ -76,6 +82,11 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
       setError("La date de fin doit être au format ISO, par exemple 2027-06-30T12:00:00Z.");
       return;
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(executionDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(executionTime)) {
+      setError("Choisissez une date et une heure de première exécution valides.");
+      return;
+    }
+    const firstExecutionAt = new Date(`${executionDate}T${executionTime}:00`).toISOString();
     setLoading(true);
     setError(null);
     try {
@@ -91,7 +102,7 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
         ...(customDays === undefined ? {} : { intervalDays: customDays }),
         ...(endsAt.length === 0 ? {} : { endsAt }),
         ...(maximum === undefined ? {} : { maxOccurrences: maximum }),
-        firstExecutionAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        firstExecutionAt,
       });
       setHandle("");
       setAmount("");
@@ -156,7 +167,43 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
           ) : null}
         </GlassPanel>
       ))}
-      <Text style={styles.heading}>Programmer une occurrence</Text>
+      <View style={styles.composerHeader}>
+        <Text style={styles.heading}>Programmer une occurrence</Text>
+        <Text style={styles.body}>Sélectionnez le premier passage, puis la fréquence.</Text>
+      </View>
+      <GlassPanel accentColor={scheduledTheme.accent} style={styles.calendarPanel}>
+        <View style={styles.calendarHeader}>
+          <Text style={styles.calendarTitle}>Premier virement</Text>
+          <Text style={styles.calendarMonth}>{new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(calendarDays[0])}</Text>
+        </View>
+        <View style={styles.dayRail}>
+          {calendarDays.map((day) => {
+            const key = dateKey(day);
+            const selected = key === executionDate;
+            return (
+              <MotionPressable
+                accessibilityHint={`Programme le premier virement le ${day.toLocaleDateString("fr-FR")}`}
+                accessibilityLabel={day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
+                accessibilityState={{ selected }}
+                key={key}
+                onPress={() => setExecutionDate(key)}
+                style={[styles.dayCell, selected && styles.dayCellSelected]}
+              >
+                <Text style={[styles.dayName, selected && styles.dayTextSelected]}>{new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(day).slice(0, 3)}</Text>
+                <Text style={[styles.dayNumber, selected && styles.dayTextSelected]}>{day.getDate()}</Text>
+              </MotionPressable>
+            );
+          })}
+        </View>
+        <TextInput
+          accessibilityLabel="Heure de première exécution"
+          onChangeText={setExecutionTime}
+          placeholder="09:00"
+          placeholderTextColor={colors.textMuted}
+          style={styles.timeInput}
+          value={executionTime}
+        />
+      </GlassPanel>
       <View style={styles.frequencies}>
         {(["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"] as const).map((item) => (
           <ActionButton
@@ -227,11 +274,19 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
         disabled={loading}
         onPress={() => void submit()}
       >
-        Programmer
+        {loading ? "Programmation…" : "Programmer"}
       </ActionButton>
     </ScrollView>
   );
 }
+
+function dateKey(value: Date) {
+  const year = value.getFullYear();
+  const month = String(value.getMonth() + 1).padStart(2, "0");
+  const day = String(value.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 const styles = StyleSheet.create({
   container: { gap: spacing.md, padding: spacing.md },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
@@ -250,4 +305,16 @@ const styles = StyleSheet.create({
   },
   frequencies: { gap: spacing.xs },
   intro: { gap: spacing.sm },
+  composerHeader: { gap: spacing.xs, marginTop: spacing.sm },
+  calendarPanel: { gap: spacing.md },
+  calendarHeader: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" },
+  calendarTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  calendarMonth: { color: colors.textMuted, fontSize: typography.caption, textTransform: "capitalize" },
+  dayRail: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  dayCell: { alignItems: "center", borderColor: "transparent", borderRadius: radius.md, borderWidth: 1, gap: 2, minWidth: 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+  dayCellSelected: { backgroundColor: scheduledTheme.glow, borderColor: scheduledTheme.accent },
+  dayName: { color: colors.textMuted, fontSize: 10, fontWeight: "700", textTransform: "uppercase" },
+  dayNumber: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  dayTextSelected: { color: scheduledTheme.accent },
+  timeInput: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, color: colors.text, minHeight: 46, paddingHorizontal: spacing.md },
 });

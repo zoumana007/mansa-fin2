@@ -27,6 +27,12 @@ const actions: readonly { label: string; icon: MansaIconName; view: PaymentView;
 ];
 
 const paymentModes = ["Mansa", "Mobile Money", "Banque", "Carte", "Groupe", "Lien"] as const;
+const providerModes = [
+  { label: "Mobile Money", detail: "Orange Money, Moov et opérateurs activés", icon: "transfer" as const },
+  { label: "Compte bancaire", detail: "Virement local ou international", icon: "finance" as const },
+  { label: "Carte", detail: "Payer un particulier ou un commerçant", icon: "cards" as const },
+  { label: "Lien de paiement", detail: "Créer et partager une demande", icon: "plus" as const },
+] as const;
 
 export function TransferQuickSheet({
   onClose,
@@ -38,6 +44,7 @@ export function TransferQuickSheet({
 }) {
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
+  const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
   const progress = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
@@ -116,7 +123,7 @@ export function TransferQuickSheet({
               <MansaIcon color={colors.text} name="close" />
             </GlassActionButton>
             <Text accessibilityRole="header" style={styles.title}>
-              Nouveau paiement
+              Nouveau transfert
             </Text>
             <GlassActionButton
               accessibilityHint="Ouvre le paiement par QR"
@@ -140,7 +147,12 @@ export function TransferQuickSheet({
             />
           </View>
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-            <Text style={styles.sectionTitle}>Choisir un parcours</Text>
+            <View style={styles.intro}>
+              <Text style={styles.eyebrow}>VIREMENTS</Text>
+              <Text style={styles.introTitle}>Comment voulez-vous payer&nbsp;?</Text>
+              <Text style={styles.introBody}>Choisissez un destinataire, un moyen de paiement ou une demande à partager.</Text>
+            </View>
+            <Text style={styles.sectionTitle}>Actions Mansa</Text>
             <View style={styles.actionList}>
               {visibleActions.map((action) => (
                 <MotionPressable
@@ -177,6 +189,29 @@ export function TransferQuickSheet({
                 </MotionPressable>
               ))}
             </ScrollView>
+            <View style={styles.providerList}>
+              {providerModes.map((mode) => (
+                <MotionPressable
+                  accessibilityHint={`Affiche l’état de ${mode.label}`}
+                  accessibilityLabel={mode.label}
+                  key={mode.label}
+                  onPress={() => setProviderNotice(`${mode.label} sera utilisable dès que son fournisseur aura été activé dans Mansa Control.`)}
+                  style={styles.providerRow}
+                >
+                  <View style={styles.providerIcon}><MansaIcon color={colors.text} name={mode.icon} size={18} /></View>
+                  <View style={styles.actionCopy}>
+                    <Text style={styles.actionLabel}>{mode.label}</Text>
+                    <Text style={styles.actionDetail}>{mode.detail}</Text>
+                  </View>
+                  <Text style={styles.providerState}>À configurer</Text>
+                </MotionPressable>
+              ))}
+            </View>
+            {providerNotice === null ? null : (
+              <View accessibilityLiveRegion="polite" style={styles.providerNotice}>
+                <Text style={styles.providerNoticeText}>{providerNotice}</Text>
+              </View>
+            )}
             <View style={styles.profileCard}>
               {initials === null ? (
                 <View style={styles.profileFallback}>
@@ -223,12 +258,13 @@ const styles = StyleSheet.create({
   backdrop: { backgroundColor: "rgba(3, 8, 20, 0.56)", flex: 1, justifyContent: "flex-end" },
   dismiss: { ...StyleSheet.absoluteFill },
   sheet: {
-    backgroundColor: "rgba(18, 24, 40, 0.94)",
+    backgroundColor: "rgba(18, 24, 40, 0.86)",
     borderColor: colors.border,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
+    borderRadius: radius.lg,
     borderWidth: 1,
-    maxHeight: "82%",
+    flex: 1,
+    marginHorizontal: spacing.xs,
+    marginTop: spacing.md,
     paddingTop: spacing.sm,
   },
   handle: {
@@ -259,6 +295,10 @@ const styles = StyleSheet.create({
   },
   input: { color: colors.text, flex: 1, minHeight: 48 },
   content: { gap: spacing.md, padding: spacing.lg },
+  intro: { gap: spacing.xs, paddingBottom: spacing.xs },
+  eyebrow: { color: colors.accent, fontSize: typography.caption, fontWeight: "800", letterSpacing: 1.1 },
+  introTitle: { color: colors.text, fontSize: typography.title, fontWeight: "800", letterSpacing: -0.3 },
+  introBody: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   sectionTitle: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800", letterSpacing: 0.3 },
   actionList: { gap: spacing.xs },
   actionCard: {
@@ -297,6 +337,30 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   modeText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
+  providerList: { gap: spacing.xs },
+  providerRow: {
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.045)",
+    borderColor: "rgba(255, 255, 255, 0.11)",
+    borderRadius: radius.md,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 58,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  providerIcon: {
+    alignItems: "center",
+    backgroundColor: "rgba(255, 255, 255, 0.09)",
+    borderRadius: radius.pill,
+    height: 34,
+    justifyContent: "center",
+    width: 34,
+  },
+  providerState: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
+  providerNotice: { backgroundColor: "rgba(74, 144, 226, 0.13)", borderColor: "rgba(74, 144, 226, 0.25)", borderRadius: radius.md, borderWidth: 1, padding: spacing.md },
+  providerNoticeText: { color: colors.text, fontSize: typography.caption, lineHeight: 18 },
   profileCard: {
     alignItems: "center",
     backgroundColor: colors.surfaceGlass,
