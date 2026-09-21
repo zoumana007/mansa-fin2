@@ -7,33 +7,18 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { MansaIcon, type MansaIconName } from "./MansaIcon";
 
-const actions: readonly { label: string; icon: MansaIconName; view: PaymentView; detail: string }[] = [
-  { label: "Scanner un QR", icon: "cards", view: "Payer", detail: "Paiement QR Mansa" },
-  { label: "Envoyer", icon: "transfer", view: "Envoyer", detail: "Vers un contact ou bénéficiaire" },
-  { label: "Demander", icon: "plus", view: "Demander", detail: "Créer une demande d’argent" },
-  {
-    label: "Bénéficiaires",
-    icon: "profile",
-    view: "Bénéficiaires",
-    detail: "Contacts et destinataires autorisés",
-  },
+const quickActions: readonly { label: string; icon: MansaIconName; view: PaymentView }[] = [
+  { label: "Scanner", icon: "cards", view: "Payer" },
+  { label: "Demander", icon: "plus", view: "Demander" },
   {
     label: "Planifiés",
     icon: "calendar",
     view: "Planifiés",
-    detail: "Virements récurrents et échéances",
   },
-  { label: "Groupe", icon: "activity", view: "Dépenses", detail: "Partager une dépense" },
+  { label: "Diviser", icon: "activity", view: "Dépenses" },
 ];
 
 const paymentModes = ["Mansa", "Mobile Money", "Banque", "Carte", "Groupe", "Lien"] as const;
-const providerModes = [
-  { label: "Mobile Money", detail: "Envoyer vers un numéro ou un contact", icon: "transfer" as const },
-  { label: "Compte bancaire", detail: "Virement local ou international", icon: "finance" as const },
-  { label: "Carte", detail: "Payer un particulier ou un commerçant", icon: "cards" as const },
-  { label: "Lien de paiement", detail: "Créer et partager une demande", icon: "plus" as const },
-] as const;
-
 export function TransferQuickSheet({
   onClose,
   onSelect,
@@ -44,7 +29,6 @@ export function TransferQuickSheet({
 }) {
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
-  const [providerNotice, setProviderNotice] = useState<string | null>(null);
   const reducedMotion = useReducedMotion();
   const progress = useRef(new Animated.Value(0)).current;
   const dragY = useRef(new Animated.Value(0)).current;
@@ -62,13 +46,6 @@ export function TransferQuickSheet({
       cancelled = true;
     };
   }, [runtime.connectionState, runtime.session]);
-  const normalizedQuery = query.trim().toLocaleLowerCase();
-  const visibleActions =
-    normalizedQuery.length === 0
-      ? actions
-      : actions.filter((action) =>
-          `${action.label} ${action.detail}`.toLocaleLowerCase().includes(normalizedQuery),
-        );
   const initials =
     profile === null ? null : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
   useEffect(() => {
@@ -140,7 +117,7 @@ export function TransferQuickSheet({
             <TextInput
               accessibilityLabel="Rechercher une action de paiement"
               onChangeText={setQuery}
-              placeholder="Rechercher un moyen ou un destinataire"
+              placeholder="Rechercher un contact, @identifiant ou numéro"
               placeholderTextColor={colors.textMuted}
               style={styles.input}
               value={query}
@@ -149,29 +126,38 @@ export function TransferQuickSheet({
           <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
             <View style={styles.intro}>
               <Text style={styles.eyebrow}>VIREMENTS</Text>
-              <Text style={styles.introTitle}>Comment voulez-vous payer&nbsp;?</Text>
-              <Text style={styles.introBody}>Choisissez un destinataire, un moyen de paiement ou une demande à partager.</Text>
+              <Text style={styles.introTitle}>Envoyer ou demander</Text>
+              <Text style={styles.introBody}>Commencez par un contact, un identifiant Mansa ou un numéro.</Text>
             </View>
-            <Text style={styles.sectionTitle}>Actions Mansa</Text>
-            <View style={styles.actionList}>
-              {visibleActions.map((action) => (
+            <MotionPressable
+              accessibilityHint="Ouvre la sélection d’un contact ou bénéficiaire"
+              accessibilityLabel="Envoyer à un contact"
+              onPress={() => onSelect("Envoyer")}
+              style={styles.primaryAction}
+            >
+              <View style={styles.primaryActionIcon}>
+                <MansaIcon color={colors.primaryText} name="transfer" />
+              </View>
+              <View style={styles.actionCopy}>
+                <Text style={styles.primaryActionTitle}>Envoyer à un contact</Text>
+                <Text style={styles.primaryActionDetail}>Mansa, numéro, identifiant ou bénéficiaire</Text>
+              </View>
+              <Text accessibilityElementsHidden style={styles.primaryActionChevron}>›</Text>
+            </MotionPressable>
+            <View style={styles.shortcutRail}>
+              {quickActions.map((action) => (
                 <MotionPressable
-                  accessibilityHint={action.detail}
+                  accessibilityHint={`Ouvre ${action.label.toLocaleLowerCase()}`}
                   accessibilityRole="button"
                   key={action.view}
                   onPress={() => {
                     onSelect(action.view);
                   }}
-                  style={styles.actionCard}
+                  containerStyle={styles.shortcutCell}
+                  style={styles.shortcut}
                 >
-                  <View style={styles.actionIcon}>
-                    <MansaIcon color={colors.accent} name={action.icon} />
-                  </View>
-                  <View style={styles.actionCopy}>
-                    <Text style={styles.actionLabel}>{action.label}</Text>
-                    <Text style={styles.actionDetail}>{action.detail}</Text>
-                  </View>
-                  <Text accessibilityElementsHidden style={styles.actionChevron}>›</Text>
+                  <View style={styles.shortcutIcon}><MansaIcon color={colors.text} name={action.icon} size={19} /></View>
+                  <Text style={styles.shortcutLabel}>{action.label}</Text>
                 </MotionPressable>
               ))}
             </View>
@@ -189,29 +175,6 @@ export function TransferQuickSheet({
                 </MotionPressable>
               ))}
             </ScrollView>
-            <View style={styles.providerList}>
-              {providerModes.map((mode) => (
-                <MotionPressable
-                  accessibilityHint={`Affiche l’état de ${mode.label}`}
-                  accessibilityLabel={mode.label}
-                  key={mode.label}
-                  onPress={() => setProviderNotice(`${mode.label} est sélectionné. Le formulaire de destinataire, montant, frais et confirmation s’ouvrira dans ce parcours.`)}
-                  style={styles.providerRow}
-                >
-                  <View style={styles.providerIcon}><MansaIcon color={colors.text} name={mode.icon} size={18} /></View>
-                  <View style={styles.actionCopy}>
-                    <Text style={styles.actionLabel}>{mode.label}</Text>
-                    <Text style={styles.actionDetail}>{mode.detail}</Text>
-                  </View>
-                  <Text style={styles.providerState}>Choisir</Text>
-                </MotionPressable>
-              ))}
-            </View>
-            {providerNotice === null ? null : (
-              <View accessibilityLiveRegion="polite" style={styles.providerNotice}>
-                <Text style={styles.providerNoticeText}>{providerNotice}</Text>
-              </View>
-            )}
             <View style={styles.profileCard}>
               {initials === null ? (
                 <View style={styles.profileFallback}>
@@ -300,23 +263,22 @@ const styles = StyleSheet.create({
   introTitle: { color: colors.text, fontSize: typography.title, fontWeight: "800", letterSpacing: -0.3 },
   introBody: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   sectionTitle: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800", letterSpacing: 0.3 },
-  actionList: { gap: spacing.xs },
-  actionCard: {
+  primaryAction: {
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.075)",
-    borderColor: colors.border,
+    backgroundColor: colors.primary,
+    borderColor: "rgba(255, 255, 255, 0.2)",
     borderRadius: radius.lg,
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.sm,
-    minHeight: 62,
+    minHeight: 70,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  actionIcon: {
+  primaryActionIcon: {
     alignItems: "center",
-    backgroundColor: colors.surfaceRaised,
-    borderColor: colors.border,
+    backgroundColor: "rgba(255, 255, 255, 0.18)",
+    borderColor: "rgba(255, 255, 255, 0.2)",
     borderRadius: radius.pill,
     borderWidth: 1,
     height: 40,
@@ -324,9 +286,23 @@ const styles = StyleSheet.create({
     width: 40,
   },
   actionCopy: { flex: 1, gap: 1 },
-  actionLabel: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
-  actionDetail: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 17 },
-  actionChevron: { color: colors.textMuted, fontSize: 28, fontWeight: "300", lineHeight: 28 },
+  primaryActionTitle: { color: colors.primaryText, fontSize: typography.body, fontWeight: "800" },
+  primaryActionDetail: { color: colors.primaryText, fontSize: typography.caption, lineHeight: 17, opacity: 0.82 },
+  primaryActionChevron: { color: colors.primaryText, fontSize: 28, fontWeight: "300", lineHeight: 28 },
+  shortcutRail: { flexDirection: "row", gap: spacing.xs },
+  shortcutCell: { flex: 1 },
+  shortcut: { alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xs },
+  shortcutIcon: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: 46,
+    justifyContent: "center",
+    width: 46,
+  },
+  shortcutLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
   modeRail: { gap: spacing.sm, paddingRight: spacing.lg },
   modePill: {
     backgroundColor: "rgba(255, 255, 255, 0.085)",
@@ -337,30 +313,6 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   modeText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
-  providerList: { gap: spacing.xs },
-  providerRow: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.045)",
-    borderColor: "rgba(255, 255, 255, 0.11)",
-    borderRadius: radius.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 58,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  providerIcon: {
-    alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.09)",
-    borderRadius: radius.pill,
-    height: 34,
-    justifyContent: "center",
-    width: 34,
-  },
-  providerState: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
-  providerNotice: { backgroundColor: "rgba(74, 144, 226, 0.13)", borderColor: "rgba(74, 144, 226, 0.25)", borderRadius: radius.md, borderWidth: 1, padding: spacing.md },
-  providerNoticeText: { color: colors.text, fontSize: typography.caption, lineHeight: 18 },
   profileCard: {
     alignItems: "center",
     backgroundColor: colors.surfaceGlass,
