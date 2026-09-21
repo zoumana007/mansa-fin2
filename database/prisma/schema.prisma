@@ -1001,6 +1001,26 @@ enum LoyaltyCampaignStatus {
   ARCHIVED
 }
 
+enum LoyaltyCouponStatus {
+  DRAFT
+  ACTIVE
+  RESERVED
+  REDEEMED
+  EXPIRED
+  PAUSED
+  CANCELLED
+}
+
+enum LoyaltyCouponType {
+  FIXED_DISCOUNT
+  PERCENTAGE_DISCOUNT
+  FREE_ITEM
+  FREE_SERVICE
+  BONUS_POINTS
+  BONUS_CASHBACK
+  PARTNER_BENEFIT
+}
+
 enum ClientProjectStatus {
   DRAFT
   ACTIVE
@@ -4397,6 +4417,7 @@ model LoyaltyProgram {
   pointEntries      LoyaltyPointLedgerEntry[]
   rewardRules       LoyaltyRewardRule[]
   campaigns         LoyaltyCampaign[]
+  coupons           LoyaltyCoupon[]
   rewardEvents      LoyaltyRewardEvent[]
   auditEntries      LoyaltyAudit[]
 
@@ -4519,10 +4540,51 @@ model LoyaltyCampaign {
   program         LoyaltyProgram        @relation(fields: [programId], references: [id], onDelete: Restrict)
   budget          LoyaltyCampaignBudget?
   ruleVersions    LoyaltyRewardRuleVersion[]
+  coupons         LoyaltyCoupon[]
 
   @@unique([programId, code])
   @@index([programId, status, validFrom, validUntil])
   @@map("loyalty_campaigns")
+}
+
+/// Coupons remain non-monetary claims. Monetary cashback is deliberately not
+/// fulfilled here until a funded Ledger workflow is configured.
+model LoyaltyCoupon {
+  id                String              @id @default(uuid()) @db.Uuid
+  programId         String              @map("program_id") @db.Uuid
+  campaignId        String?             @map("campaign_id") @db.Uuid
+  holderUserId      String?             @map("holder_user_id") @db.Uuid
+  code              String              @db.VarChar(100)
+  type              LoyaltyCouponType
+  status            LoyaltyCouponStatus @default(DRAFT)
+  value             Json
+  restrictions      Json?
+  validFrom         DateTime?           @map("valid_from") @db.Timestamptz(6)
+  validUntil        DateTime?           @map("valid_until") @db.Timestamptz(6)
+  maximumUses       Int                 @default(1) @map("maximum_uses")
+  consumedUses      Int                 @default(0) @map("consumed_uses")
+  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program           LoyaltyProgram      @relation(fields: [programId], references: [id], onDelete: Restrict)
+  campaign          LoyaltyCampaign?    @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  redemptions       LoyaltyCouponRedemption[]
+
+  @@unique([programId, code])
+  @@index([holderUserId, status, validUntil])
+  @@map("loyalty_coupons")
+}
+
+model LoyaltyCouponRedemption {
+  id              String        @id @default(uuid()) @db.Uuid
+  couponId        String        @map("coupon_id") @db.Uuid
+  userId          String        @map("user_id") @db.Uuid
+  sourceReference String        @map("source_reference") @db.VarChar(160)
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  coupon          LoyaltyCoupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+
+  @@unique([couponId, sourceReference])
+  @@index([userId, createdAt])
+  @@map("loyalty_coupon_redemptions")
 }
 
 /// `consumedPoints` is changed only through a conditional atomic update in the
