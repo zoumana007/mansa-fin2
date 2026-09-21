@@ -41,7 +41,7 @@ export function LoyaltyProgramsScreen({ onBack, ...runtime }: ClientRuntime & { 
   if (runtime.session === null) return <ContentState message="Connectez-vous pour voir les programmes Mansa+." state="empty" />;
   if (runtime.connectionState !== "online") return <ContentState message="Une connexion est requise pour vérifier les programmes disponibles." state="empty" />;
   if (state === "loading") return <View style={styles.centered}><Text style={styles.body}>Chargement des programmes…</Text></View>;
-  if (state === "error") return <View style={styles.centered}><ContentState message={error ?? "Les programmes sont indisponibles."} state="empty" /><ActionButton onPress={load} variant="secondary">Réessayer</ActionButton></View>;
+  if (state === "error") return <View style={styles.centered}><ContentState message={error ?? "Les programmes sont indisponibles."} state="empty" /><ActionButton accessibilityHint="Relance le chargement des programmes" onPress={load} variant="secondary">Réessayer</ActionButton></View>;
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.header}><GlassActionButton accessibilityLabel="Retour à Mansa Points" onPress={onBack}><MansaIcon color={colors.text} name="chevronLeft" /></GlassActionButton><Text accessibilityRole="header" style={styles.title}>Programmes</Text><View style={styles.placeholder} /></View>
@@ -55,7 +55,7 @@ export function LoyaltyProgramsScreen({ onBack, ...runtime }: ClientRuntime & { 
           <View style={styles.cardTop}><View><Text style={styles.programTitle}>{program.name}</Text><Text style={styles.caption}>Conditions · version {program.termsVersion}</Text></View><View style={styles.icon}><MansaIcon color={plusTheme.accent} name="sparkle" /></View></View>
           <Text style={styles.body}>{program.type === "POINTS" ? "Programme de Points" : "Programme de fidélité"}</Text>
           {needsConsent ? <MotionPressable accessibilityLabel={`Accepter les conditions du programme ${program.name}`} accessibilityRole="checkbox" accessibilityState={{ checked: consented }} onPress={() => { setConsentByProgram((current) => ({ ...current, [program.id]: !consented })); }} style={[styles.consent, consented && styles.consentChecked]}><MansaIcon color={consented ? colors.text : colors.textMuted} name={consented ? "shield" : "plus"} size={17} /><Text style={styles.consentText}>J’accepte les conditions de ce programme.</Text></MotionPressable> : null}
-          <ActionButton disabled={pendingProgramId !== null || (needsConsent && !consented)} onPress={() => { void changeMembership(program); }} variant={enrolled ? "secondary" : "primary"}>{pendingProgramId === program.id ? "Mise à jour…" : enrolled ? "Se désinscrire" : "Adhérer"}</ActionButton>
+          <ActionButton accessibilityHint={enrolled ? "Quitte ce programme de fidélité" : "Adhère à ce programme de fidélité"} disabled={pendingProgramId !== null || (needsConsent && !consented)} onPress={() => { void changeMembership(program); }} variant={enrolled ? "secondary" : "primary"}>{pendingProgramId === program.id ? "Mise à jour…" : enrolled ? "Se désinscrire" : "Adhérer"}</ActionButton>
         </GlassPanel>;
       })}
     </ScrollView>
