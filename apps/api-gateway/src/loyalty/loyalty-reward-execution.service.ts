@@ -1,5 +1,5 @@
 import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import type { Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { evaluateRewardRule, type RewardConditions, type RewardFormula } from "./loyalty-reward-evaluator.js";
@@ -20,7 +20,7 @@ export class LoyaltyRewardExecutionService {
       if (payment.status !== "COMPLETED" || payment.completedAt === null || payment.ledgerTransaction?.status !== "POSTED")
         throw new ConflictException("Only a completed, posted payment can be evaluated for rewards");
       const version = await database.loyaltyRewardRuleVersion.findFirst({
-        where: { id: ruleVersionId, status: "ACTIVE", rule: { programId, status: "ACTIVE" } }, include: { rule: true },
+        where: { id: ruleVersionId, status: "ACTIVE", rule: { programId, status: "ACTIVE" } }, include: { campaign: { include: { budget: true } }, rule: true },
       });
       if (version === null) throw new ConflictException("Active reward rule version not found");
       const program = await database.loyaltyProgram.findFirst({ where: { id: programId, status: "ACTIVE", countryCode: payment.countryCode } });
@@ -34,6 +34,28 @@ export class LoyaltyRewardExecutionService {
         version.maximumPoints,
       );
       const idempotencyKey = `payment:${payment.id}:rule:${version.id}`;
+      const existing = await database.loyaltyRewardEvent.findUnique({
+        where: { programId_idempotencyKey: { programId, idempotencyKey } },
+      });
+      if (existing !== null) return { event: existing, points: "replayed" };
+      if (outcome.eligible && version.campaignId !== null) {
+        const campaign = version.campaign;
+        const now = new Date();
+        if (campaign?.status !== "ACTIVE" || campaign.budget === null ||
+          (campaign.validFrom !== null && campaign.validFrom > now) ||
+          (campaign.validUntil !== null && campaign.validUntil <= now))
+          throw new ConflictException("Reward campaign is unavailable");
+        const reserved = await database.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+          UPDATE "loyalty_campaign_budgets"
+          SET "consumed_points" = "consumed_points" + ${outcome.points},
+              "version" = "version" + 1,
+              "updated_at" = CURRENT_TIMESTAMP
+          WHERE "campaign_id" = ${campaign.id}
+            AND "consumed_points" + ${outcome.points} <= "maximum_points"
+          RETURNING "id"
+        `);
+        if (reserved.length !== 1) throw new ConflictException("Reward campaign budget is exhausted");
+      }
       const event = await database.loyaltyRewardEvent.upsert({
         where: { programId_idempotencyKey: { programId, idempotencyKey } },
         create: { evaluation: { eligible: outcome.eligible, points: outcome.points.toString(), reason: outcome.reason } as Prisma.InputJsonValue, idempotencyKey, membershipId: membership.id, programId, ruleVersionId: version.id, sourceReference: payment.id, status: outcome.eligible ? "GRANTED" : "EVALUATED", userId: payment.initiatedByUserId, ...(outcome.eligible ? { grantedAt: new Date() } : {}) },
