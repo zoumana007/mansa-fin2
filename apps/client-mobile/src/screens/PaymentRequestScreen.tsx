@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
+import { ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
+import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
 import {
   acceptClientPaymentRequest,
@@ -251,7 +252,8 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
       {error === null ? null : <ContentState message={error} state="error" />}
       {created === null ? null : (
         <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
-          <Text style={styles.heading}>Demande créée</Text>
+          <Text style={styles.label}>DEMANDE CRÉÉE</Text>
+          <Text style={styles.heading}>Partagez votre demande</Text>
           <Text style={styles.body}>
             {created.amount === null
               ? "Montant libre"
@@ -263,6 +265,27 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
           <Text style={styles.body}>
             Expire le {new Date(created.expiresAt).toLocaleDateString("fr-FR")}
           </Text>
+          <View accessibilityLabel="QR de la demande de paiement" style={styles.qrFrame}>
+            <QRCode
+              backgroundColor="#F7F9FC"
+              color="#101828"
+              size={176}
+              value={`mansa://request/${created.publicReference}`}
+            />
+          </View>
+          <Text style={styles.qrCaption}>Le QR et le lien portent uniquement la référence de cette demande Mansa.</Text>
+          <ActionButton
+            accessibilityHint="Ouvre les options de partage du téléphone avec la référence Mansa"
+            onPress={() => {
+              void Share.share({
+                message: `Demande Mansa : ${created.publicReference}`,
+                title: "Demande Mansa",
+              });
+            }}
+            variant="secondary"
+          >
+            Partager la demande
+          </ActionButton>
         </GlassPanel>
       )}
       <Text accessibilityRole="header" style={styles.heading}>
@@ -389,4 +412,6 @@ const styles = StyleSheet.create({
   },
   status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
   reference: { color: colors.textMuted, fontSize: typography.caption },
+  qrFrame: { alignSelf: "center", backgroundColor: "#F7F9FC", borderRadius: radius.lg, padding: spacing.md },
+  qrCaption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18, textAlign: "center" },
 });
