@@ -26,6 +26,7 @@ function HomeQuickAction({
     <MotionPressable
       accessibilityHint={accessibilityHint}
       accessibilityLabel={label}
+      containerStyle={styles.quickActionContainer}
       onPress={onPress}
       style={styles.quickAction}
     >
@@ -327,6 +328,7 @@ const styles = StyleSheet.create({
   },
   activityText: { flex: 1, gap: spacing.xs },
   quickActions: { flexDirection: "row", gap: spacing.xs, justifyContent: "space-between" },
+  quickActionContainer: { flex: 1 },
   quickAction: { alignItems: "center", flex: 1, gap: spacing.xs },
   quickActionGlyph: {
     alignItems: "center",

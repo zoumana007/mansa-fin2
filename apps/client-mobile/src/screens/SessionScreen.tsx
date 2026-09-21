@@ -229,7 +229,7 @@ export function SessionScreen({
 }
 
 function ProfileAction({ icon, label, onPress }: { icon: MansaIconName; label: string; onPress: () => void }) {
-  return <MotionPressable accessibilityLabel={label} onPress={onPress} style={styles.quickAction}><MansaIcon color={profileTheme.accent} name={icon} size={20} /><Text style={styles.quickActionText}>{label}</Text></MotionPressable>;
+  return <MotionPressable accessibilityLabel={label} containerStyle={styles.quickActionContainer} onPress={onPress} style={styles.quickAction}><MansaIcon color={profileTheme.accent} name={icon} size={20} /><Text style={styles.quickActionText}>{label}</Text></MotionPressable>;
 }
 
 function ProfileRow({ detail, icon, label, onPress }: { detail: string; icon: MansaIconName; label: string; onPress: () => void }) {
@@ -248,6 +248,7 @@ const styles = StyleSheet.create({
   identityBubble: { transform: [{ scale: 1.32 }] },
   identityCopy: { flex: 1, gap: 2 },
   quickActions: { flexDirection: "row", gap: spacing.sm },
+  quickActionContainer: { flex: 1 },
   quickAction: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 18, borderWidth: 1, flex: 1, gap: spacing.xs, minHeight: 74, justifyContent: "center", padding: spacing.sm },
   quickActionText: { color: colors.text, fontSize: 11, fontWeight: "700", textAlign: "center" },
   profileRow: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 18, borderWidth: 1, flexDirection: "row", gap: spacing.md, minHeight: 72, padding: spacing.md },
