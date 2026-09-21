@@ -29,6 +29,7 @@ export function GlassPanel({
         style,
       ]}
     >
+      <View pointerEvents="none" style={styles.highlight} />
       {children}
     </View>
   );
@@ -51,11 +52,20 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
-    elevation: 4,
+    elevation: 3,
+    overflow: "hidden",
     padding: spacing.lg,
     shadowColor: "#000000",
     shadowOffset: { height: 12, width: 0 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
+    shadowOpacity: 0.1,
+    shadowRadius: 18,
+  },
+  highlight: {
+    backgroundColor: "rgba(255, 255, 255, 0.12)",
+    height: 1,
+    left: spacing.md,
+    position: "absolute",
+    right: spacing.md,
+    top: 0,
   },
 });
