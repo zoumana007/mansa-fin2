@@ -106,11 +106,15 @@ export async function getClientProfileOverview(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ClientProfileOverview> {
-  const [profile, kyc] = await Promise.all([
+  const [profileResult, kycResult] = await Promise.allSettled([
     get<ClientProfile | null>(session, "/v1/profiles/me", fetcher),
     get<ClientKycStatus | null>(session, "/v1/kyc/me", fetcher),
   ]);
-  return { profile, kyc };
+  if (profileResult.status === "rejected") throw profileResult.reason;
+  return {
+    profile: profileResult.value,
+    kyc: kycResult.status === "fulfilled" ? kycResult.value : null,
+  };
 }
 
 export async function saveClientProfile(
