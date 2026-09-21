@@ -1,9 +1,10 @@
 export function formatMinorAmount(amount: string, currencyCode: string): string {
-  const digits =
-    new Intl.NumberFormat("fr-FR", {
-      style: "currency",
-      currency: currencyCode,
-    }).resolvedOptions().maximumFractionDigits ?? 2;
+  // Do not depend on Intl in Hermes: it can be absent or incomplete in an Expo
+  // preview. Mansa's local formatter must stay deterministic and lossless.
+  const digits = ({
+    BIF: 0, CLP: 0, DJF: 0, GNF: 0, JPY: 0, KMF: 0, KRW: 0, MGA: 0,
+    PYG: 0, RWF: 0, UGX: 0, VND: 0, XAF: 0, XOF: 0, XPF: 0,
+  } as Record<string, number>)[currencyCode.toUpperCase()] ?? 2;
   const negative = amount.startsWith("-");
   const unsigned = negative ? amount.slice(1) : amount;
   if (!/^\d+$/.test(unsigned)) return `${amount} ${currencyCode}`;
