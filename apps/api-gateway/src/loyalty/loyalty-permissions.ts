@@ -11,4 +11,8 @@ export const LOYALTY_PERMISSIONS = {
   ruleRead: "loyalty.rule.read",
   ruleReview: "loyalty.rule.review",
   ruleUpdate: "loyalty.rule.update",
+  campaignBudgetManage: "loyalty.campaign.budget.manage",
+  campaignCreate: "loyalty.campaign.create",
+  campaignRead: "loyalty.campaign.read",
+  campaignReview: "loyalty.campaign.review",
 } as const;
