@@ -403,10 +403,10 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
   if (runtime.connectionState !== "online" && data === null) return <ContentState message="Mansa+ nécessite une première connexion pour charger un contenu publié." state="empty" />;
   if (state === "loading") return <ScrollView contentContainerStyle={styles.container}><SkeletonBlock height={188} /><SkeletonBlock height={74} /><SkeletonBlock height={142} /><SkeletonBlock height={192} /></ScrollView>;
   if (state === "error") return <View style={styles.centered}><ContentState message={error ?? "Mansa+ est indisponible."} state="empty" /><ActionButton accessibilityHint="Recharge Mansa+" onPress={() => { setRefreshKey((value) => value + 1); }}>Réessayer</ActionButton></View>;
-  if (data === null || data.state === "UNAVAILABLE") return <ContentState message={data?.message ?? "Mansa+ est indisponible."} state="empty" />;
+  if (data === null) return <ContentState message="Mansa+ est indisponible." state="empty" />;
   // A newly published Control snapshot can be structurally READY while deliberately
   // containing no products yet. It must still expose the client journeys.
-  if (data.state === "EMPTY" || data.snapshot === null || !hasVisiblePublishedSections) {
+  if (data.state === "UNAVAILABLE" || data.state === "EMPTY" || data.snapshot === null || !hasVisiblePublishedSections) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
@@ -417,7 +417,7 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
           <Text style={styles.caption}>Les parcours sont prêts. Les prix, stocks, contrats, éligibilités et actions réelles ne s’affichent qu’après publication depuis Mansa Control et vérification du fournisseur.</Text>
         </GlassPanel>
         {productPreviewSections.map((section) => <MansaPlusSectionRenderer key={section.sectionId} onNavigate={onNavigate} onOpenItem={setSelectedItem} section={section} />)}
-        <Text style={styles.freshness}>{data.message}</Text>
+        {data.state === "UNAVAILABLE" ? <Text style={styles.freshness}>Certaines actions seront disponibles après activation pour votre compte dans Mansa Control.</Text> : <Text style={styles.freshness}>{data.message}</Text>}
         {selectedItem === null ? null : <MansaPlusItemSheet item={selectedItem} onClose={() => { setSelectedItem(null); }} />}
       </ScrollView>
     );
