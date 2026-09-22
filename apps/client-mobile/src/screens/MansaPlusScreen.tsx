@@ -393,6 +393,7 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
   }, [refreshKey, runtime.connectionState, runtime.session]);
 
   const sections = useMemo(() => [...(data?.snapshot?.sections ?? [])].sort((left, right) => left.position - right.position), [data?.snapshot?.sections]);
+  const hasVisiblePublishedSections = sections.some((section) => section.items.length > 0);
   const pointsMembership = useMemo(
     () => loyalty?.memberships.find((membership) => membership.program.type === "POINTS") ?? null,
     [loyalty],
@@ -403,7 +404,9 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
   if (state === "loading") return <ScrollView contentContainerStyle={styles.container}><SkeletonBlock height={188} /><SkeletonBlock height={74} /><SkeletonBlock height={142} /><SkeletonBlock height={192} /></ScrollView>;
   if (state === "error") return <View style={styles.centered}><ContentState message={error ?? "Mansa+ est indisponible."} state="empty" /><ActionButton accessibilityHint="Recharge Mansa+" onPress={() => { setRefreshKey((value) => value + 1); }}>Réessayer</ActionButton></View>;
   if (data === null || data.state === "UNAVAILABLE") return <ContentState message={data?.message ?? "Mansa+ est indisponible."} state="empty" />;
-  if (data.state === "EMPTY" || data.snapshot === null) {
+  // A newly published Control snapshot can be structurally READY while deliberately
+  // containing no products yet. It must still expose the client journeys.
+  if (data.state === "EMPTY" || data.snapshot === null || !hasVisiblePublishedSections) {
     return (
       <ScrollView contentContainerStyle={styles.container}>
         {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
