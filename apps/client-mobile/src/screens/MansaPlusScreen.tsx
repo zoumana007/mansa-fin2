@@ -68,6 +68,56 @@ const productPreviewSections: MansaPlusSection[] = [
   },
 ];
 
+interface ProductShellDetail {
+  panels: readonly { label: string; value: string }[];
+  title: string;
+}
+
+// These panels make the planned journeys tangible without inventing a provider price,
+// inventory, contract or eligibility decision. Those remain server-published facts.
+const productShellDetails: Record<string, ProductShellDetail> = {
+  "preview-esim": { title: "Préparer votre eSIM", panels: [
+    { label: "Destination", value: "Choisir un pays ou une région" },
+    { label: "Forfait", value: "Comparer les données lorsqu’un opérateur est connecté" },
+    { label: "Installation", value: "Installer et suivre l’activation depuis Mansa" },
+  ] },
+  "preview-sim": { title: "Gérer votre SIM Mansa", panels: [
+    { label: "Ma ligne", value: "Statut et numéro une fois attribués" },
+    { label: "Données", value: "Consommation et recharges autorisées" },
+    { label: "Assistance", value: "Aide, suspension ou remplacement" },
+  ] },
+  "preview-miles": { title: "Vos miles", panels: [
+    { label: "Solde", value: "Miles des programmes partenaires liés" },
+    { label: "Gagner", value: "Règles de gain publiées pour votre compte" },
+    { label: "Utiliser", value: "Conversion ou utilisation une fois autorisée" },
+  ] },
+  "preview-lounges": { title: "Préparer votre passage", panels: [
+    { label: "Aéroport", value: "Rechercher un salon ou un Fast Track" },
+    { label: "Accès", value: "Vérifier invités, conditions et horaires" },
+    { label: "Pass", value: "Présenter un pass après réservation confirmée" },
+  ] },
+  "preview-insurance": { title: "Protection voyage", panels: [
+    { label: "Garanties", value: "Voir uniquement les garanties réellement incluses" },
+    { label: "Voyage", value: "Vérifier l’éligibilité avant le départ" },
+    { label: "Assistance", value: "Déclarer ou demander de l’aide depuis le parcours publié" },
+  ] },
+  "preview-tickets": { title: "Billets et réservations", panels: [
+    { label: "Mes voyages", value: "Retrouver les réservations confirmées" },
+    { label: "Documents", value: "Billets, reçus et références utiles" },
+    { label: "Assistance", value: "Obtenir de l’aide dans le bon contexte" },
+  ] },
+  "preview-points": { title: "Mansa Points", panels: [
+    { label: "Solde", value: "Consulter le journal de fidélité" },
+    { label: "Historique", value: "Comprendre les gains et expirations" },
+    { label: "Récompenses", value: "Voir les avantages publiés pour votre profil" },
+  ] },
+  "preview-partners": { title: "Avantages partenaires", panels: [
+    { label: "Pour vous", value: "Découvrir des avantages validés" },
+    { label: "Conditions", value: "Vérifier la période et l’éligibilité" },
+    { label: "Utilisation", value: "Accéder au parcours partenaire après publication" },
+  ] },
+};
+
 const availabilityLabel: Partial<Record<MansaPlusAvailability, string>> = {
   COMING_SOON: "Bientôt",
   WAITLIST: "Liste d’attente",
@@ -138,6 +188,7 @@ function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: (
     [dragY, onClose, reducedMotion],
   );
   const availability = item.availability === undefined ? "À vérifier" : availabilityLabel[item.availability] ?? "À vérifier";
+  const shellDetail = productShellDetails[item.id];
   return (
     <Modal animationType={reducedMotion ? "none" : "fade"} onRequestClose={onClose} transparent visible>
       <View style={styles.sheetBackdrop}>
@@ -151,6 +202,17 @@ function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: (
           <Text accessibilityRole="header" style={styles.sheetTitle}>{item.title}</Text>
           <Text style={styles.sheetStatus}>{availability}</Text>
           {item.subtitle === undefined ? null : <Text style={styles.sheetBody}>{item.subtitle}</Text>}
+          {shellDetail === undefined ? null : (
+            <View style={styles.productShell}>
+              <Text style={styles.productShellTitle}>{shellDetail.title}</Text>
+              {shellDetail.panels.map((panel) => (
+                <View key={panel.label} style={styles.productPanel}>
+                  <Text style={styles.productPanelLabel}>{panel.label}</Text>
+                  <Text style={styles.productPanelValue}>{panel.value}</Text>
+                </View>
+              ))}
+            </View>
+          )}
           <Text style={styles.sheetBody}>{availabilityDescription(item.availability)}</Text>
           {item.pointsLabel === undefined ? null : <Text style={styles.sheetPoints}>{item.pointsLabel}</Text>}
           <Text style={styles.sheetCaption}>Les conditions et l’éligibilité sont vérifiées côté serveur avant toute action.</Text>
@@ -401,4 +463,5 @@ const styles = StyleSheet.create({
   points: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" }, pagination: { alignItems: "center", flexDirection: "row", gap: 5, justifyContent: "center", minHeight: 12 }, pageDot: { backgroundColor: colors.border, borderRadius: radius.pill, height: 5, width: 5 }, pageDotActive: { backgroundColor: plusTheme.accent, width: 16 },
   compactHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between", maxHeight: 0, opacity: 0, overflow: "hidden" }, compactHeaderVisible: { maxHeight: 32, opacity: 1 }, compactHeaderText: { color: colors.text, fontSize: typography.heading, fontWeight: "900" }, compactVersion: { color: colors.textMuted, fontSize: typography.caption }, freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" }, safeActions: { gap: spacing.sm },
   sheetBackdrop: { backgroundColor: "rgba(2, 7, 16, 0.7)", flex: 1, justifyContent: "flex-end" }, sheetDismiss: { ...StyleSheet.absoluteFill }, itemSheet: { backgroundColor: colors.surfaceRaised, borderColor: colors.border, borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, borderWidth: 1, gap: spacing.md, maxHeight: "82%", padding: spacing.lg, paddingBottom: spacing.xxl }, sheetHandle: { alignSelf: "center", backgroundColor: colors.border, borderRadius: radius.pill, height: 4, width: 44 }, sheetHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" }, sheetClose: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, height: 42, justifyContent: "center", width: 42 }, sheetTitle: { color: colors.text, fontSize: typography.title, fontWeight: "900", letterSpacing: -0.7 }, sheetStatus: { alignSelf: "flex-start", backgroundColor: plusTheme.glow, borderRadius: radius.pill, color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800", paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }, sheetBody: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 }, sheetPoints: { color: plusTheme.accent, fontSize: typography.heading, fontWeight: "900" }, sheetCaption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
+  productShell: { gap: spacing.sm }, productShellTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, productPanel: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: 3, padding: spacing.md }, productPanelLabel: { color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800" }, productPanelValue: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
 });
