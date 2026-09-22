@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import type { DimensionValue } from "react-native";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -211,27 +212,32 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
         </ActionButton>
         </ScrollView>
       </FinanceActionSheet>
-      {vaults?.map((vault) => (
+      {vaults?.map((vault) => {
+        const targetPercent = vault.targetAmount === null || BigInt(vault.targetAmount) === 0n
+          ? null
+          : Math.min(100, Number((BigInt(vault.balance) * 100n) / BigInt(vault.targetAmount)));
+        return (
         <View key={vault.id} style={styles.card}>
-          <Text style={styles.name}>{vault.title}</Text>
-          <Text style={styles.text}>
-            {vault.category} · {formatMinorAmount(vault.balance, vault.wallet.currencyCode)}
-          </Text>
+          <View style={styles.cardHeader}>
+            <View style={styles.cardHeading}>
+              <Text style={styles.name}>{vault.title}</Text>
+              <Text style={styles.category}>{vault.category}</Text>
+            </View>
+            <View style={[styles.statusPill, vault.status !== "ACTIVE" && styles.statusPillMuted]}>
+              <Text style={styles.statusText}>{vault.status === "ACTIVE" ? "Actif" : vault.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+            </View>
+          </View>
+          <Text style={styles.amount}>{formatMinorAmount(vault.balance, vault.wallet.currencyCode)}</Text>
           {vault.targetAmount === null ? null : (
-            <Text style={styles.text}>
-              Objectif : {formatMinorAmount(vault.targetAmount, vault.wallet.currencyCode)}
-            </Text>
+            <>
+              <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${String(targetPercent ?? 0)}%` as DimensionValue }]} /></View>
+              <View style={styles.progressMeta}>
+                <Text style={styles.text}>Objectif {formatMinorAmount(vault.targetAmount, vault.wallet.currencyCode)}</Text>
+                <Text style={styles.percent}>{targetPercent}%</Text>
+              </View>
+            </>
           )}
           <View style={styles.statusRow}>
-            <View style={[styles.statusPill, vault.status !== "ACTIVE" && styles.statusPillMuted]}>
-              <Text style={styles.statusText}>
-                {vault.status === "ACTIVE"
-                  ? "Actif"
-                  : vault.status === "PAUSED"
-                    ? "En pause"
-                    : "Archivé"}
-              </Text>
-            </View>
             <Text style={styles.text}>
               {vault.withdrawalPolicy === "OWNER_APPROVAL"
                 ? "Retrait à approuver"
@@ -360,7 +366,8 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
             </>
           )}
         </View>
-      ))}
+        );
+      })}
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
   );
@@ -400,6 +407,10 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
   },
   name: { color: colors.text, fontWeight: "700" },
+  category: { color: colors.textMuted, fontSize: typography.caption },
+  amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  cardHeader: { alignItems: "flex-start", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  cardHeading: { flex: 1, gap: 3 },
   text: { color: colors.textMuted },
   error: { color: colors.danger },
   statusRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
@@ -411,6 +422,10 @@ const styles = StyleSheet.create({
   },
   statusPillMuted: { backgroundColor: colors.surfaceRaised },
   statusText: { color: colors.primaryText, fontSize: typography.caption, fontWeight: "700" },
+  progressTrack: { backgroundColor: colors.surfaceRaised, borderRadius: radius.pill, height: 8, overflow: "hidden" },
+  progressFill: { backgroundColor: colors.primary, borderRadius: radius.pill, height: "100%" },
+  progressMeta: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  percent: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   sectionLabel: {
     color: colors.text,
     fontSize: typography.caption,
