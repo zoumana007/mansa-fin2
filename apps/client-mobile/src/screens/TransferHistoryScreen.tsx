@@ -111,9 +111,12 @@ export function TransferHistoryScreen({
             Taxes : {formatMinorAmount(selectedReceipt.taxAmount, selectedReceipt.currencyCode)}
           </Text>
           <Text style={styles.body}>
-            Total débité : {formatMinorAmount(selectedReceipt.totalAmount, selectedReceipt.currencyCode)}
+            Total débité :{" "}
+            {formatMinorAmount(selectedReceipt.totalAmount, selectedReceipt.currencyCode)}
           </Text>
-          <Text style={styles.body}>Émis le {new Date(selectedReceipt.issuedAt).toLocaleString()}</Text>
+          <Text style={styles.body}>
+            Émis le {new Date(selectedReceipt.issuedAt).toLocaleString()}
+          </Text>
           <Text selectable style={styles.body}>
             Vérification : {selectedReceipt.verificationPayload}
           </Text>
@@ -143,7 +146,9 @@ export function TransferHistoryScreen({
                 {formatMinorAmount(transfer.amount, transfer.currencyCode)}
               </Text>
               <Text style={styles.body}>Statut : {transferStatusLabel(transfer.status)}</Text>
-              {transfer.message === null ? null : <Text style={styles.body}>{transfer.message}</Text>}
+              {transfer.message === null ? null : (
+                <Text style={styles.body}>{transfer.message}</Text>
+              )}
               <Text selectable style={styles.body}>
                 Référence : {transfer.publicReference}
               </Text>

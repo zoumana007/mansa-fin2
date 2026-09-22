@@ -53,7 +53,7 @@ export function filterWalletHistory(
         .toLocaleLowerCase()
         .includes(needle);
     })
-    .toSorted((left, right) => {
+    .sort((left, right) => {
       if (filters.sort === "NEWEST")
         return (
           asTimestamp(right.transaction.effectiveAt) - asTimestamp(left.transaction.effectiveAt)

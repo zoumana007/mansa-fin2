@@ -294,7 +294,11 @@ export function MansaTransferScreen({
         >
           Obtenir le nouveau devis
         </ActionButton>
-        <ActionButton accessibilityHint="Retourne au nouveau transfert" onPress={reset} variant="secondary">
+        <ActionButton
+          accessibilityHint="Retourne au nouveau transfert"
+          onPress={reset}
+          variant="secondary"
+        >
           Annuler
         </ActionButton>
       </View>

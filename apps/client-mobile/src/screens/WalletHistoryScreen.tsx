@@ -255,7 +255,7 @@ export function WalletHistoryScreen({
     setSelectedEntry(entries.find((entry) => entry.id === initialSelectedEntryId) ?? null);
   }, [entries, initialSelectedEntryId]);
   const operationTypes = useMemo(
-    () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).toSorted(),
+    () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).sort(),
     [entries],
   );
   const searchableEntries = useMemo(() => {

@@ -127,7 +127,7 @@ export function ClientApp({
   else if (session === null)
     content =
       authView === "recovery" ? (
-        <PasswordRecoveryScreen apiBaseUrl={apiBaseUrl} onLogin={() => setAuthView("login")} />
+        <PasswordRecoveryScreen apiBaseUrl={apiBaseUrl} onLogin={() => { setAuthView("login"); }} />
       ) : authView === "register" ? (
         <RegisterScreen
           apiBaseUrl={apiBaseUrl}
@@ -152,7 +152,7 @@ export function ClientApp({
             if (onboardingContext === null) setOnboardingComplete(false);
             setAuthView("register");
           }}
-          onRecover={() => setAuthView("recovery")}
+          onRecover={() => { setAuthView("recovery"); }}
         />
       );
   else

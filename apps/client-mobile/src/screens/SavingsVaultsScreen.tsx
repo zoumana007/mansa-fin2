@@ -155,12 +155,19 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           <Text style={styles.heroLabel}>Épargne organisée</Text>
           <Text style={styles.heroValue}>{vaults?.length ?? 0} coffre{(vaults?.length ?? 0) > 1 ? "s" : ""}</Text>
         </View>
-        <ActionButton accessibilityHint="Ouvre la création d’un coffre" onPress={() => setCreating(true)}>
+        <ActionButton
+          accessibilityHint="Ouvre la création d’un coffre"
+          onPress={() => {
+            setError(null);
+            setCreating(true);
+          }}
+        >
           Nouveau coffre
         </ActionButton>
       </View>
-      <FinanceActionSheet onClose={() => setCreating(false)} title="Nouveau coffre" visible={creating}>
+      <FinanceActionSheet onClose={() => { setCreating(false); }} title="Nouveau coffre" visible={creating}>
         <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
+        {error === null ? null : <Text style={styles.error}>{error}</Text>}
         <TextInput
           accessibilityLabel="Nom du coffre"
           onChangeText={setTitle}
@@ -383,7 +390,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   heroLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
-  heroValue: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  heroValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   sheetContent: { gap: spacing.md, paddingBottom: spacing.md },
   input: {
     borderColor: colors.border,

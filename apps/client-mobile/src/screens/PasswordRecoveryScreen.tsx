@@ -38,7 +38,7 @@ export function PasswordRecoveryScreen({ apiBaseUrl, onLogin }: { apiBaseUrl: st
     if (challengeId === null) return;
     setLoading(true); setError(null);
     try {
-      const result = await verifyPasswordRecovery(apiBaseUrl, { challengeId, code, verificationRequestId: `recovery_${Date.now()}_${Math.random().toString(36).slice(2, 12)}` });
+      const result = await verifyPasswordRecovery(apiBaseUrl, { challengeId, code, verificationRequestId: `recovery_${String(Date.now())}_${Math.random().toString(36).slice(2, 12)}` });
       setRecoveryToken(result.recoveryToken); setCode(""); setStep("password");
     } catch (caught) {
       setError(caught instanceof AuthApiError && caught.status === 429 ? "Trop de tentatives. Patientez avant de réessayer." : "Code invalide ou expiré. Demandez un nouveau code.");

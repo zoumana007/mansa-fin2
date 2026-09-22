@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  computePercentageAllocation,
   splitByAmount,
   splitByPercentage,
   splitDeliveryMode,
@@ -47,6 +48,17 @@ void test("percentage split is deterministic and never exceeds 100 percent", () 
   );
   assert.equal(result.remainderMinor, 0n);
   assert.throws(() => splitByPercentage(20_000n, participants, { awa: 70, moussa: 40 }), /100 %/);
+});
+
+void test("percentage allocation uses percentage math for the displayed remainder", () => {
+  assert.equal(
+    computePercentageAllocation(10_000n, participants, { awa: 50, moussa: 50, fatou: 0 }),
+    10_000n,
+  );
+  assert.equal(
+    computePercentageAllocation(10_000n, participants, { awa: 50, moussa: 30, fatou: 0 }),
+    8_000n,
+  );
 });
 
 void test("non-MANSA recipients are routed to payment link or QR", () => {

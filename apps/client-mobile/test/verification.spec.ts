@@ -13,7 +13,8 @@ void test("client contact verification uses the authenticated OTP challenge endp
   let requestUrl = "";
   let body: Record<string, unknown> | undefined;
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
-    requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requestUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (typeof init?.body === "string") body = JSON.parse(init.body) as Record<string, unknown>;
     return Promise.resolve(
       new Response(

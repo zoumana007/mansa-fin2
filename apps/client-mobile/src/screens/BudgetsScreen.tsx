@@ -28,6 +28,13 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const openCreation = () => {
+    const now = new Date();
+    if (start.trim() === "") setStart(now.toISOString());
+    if (end.trim() === "") setEnd(new Date(now.getFullYear(), now.getMonth() + 1, now.getDate()).toISOString());
+    setError(null);
+    setCreating(true);
+  };
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     try {
@@ -103,12 +110,13 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
           <Text style={styles.heroLabel}>Vue d’ensemble</Text>
           <Text style={styles.heroValue}>{budgets?.length ?? 0} budget{(budgets?.length ?? 0) > 1 ? "s" : ""}</Text>
         </View>
-        <ActionButton accessibilityHint="Ouvre la création d’un budget" onPress={() => setCreating(true)}>
+        <ActionButton accessibilityHint="Ouvre la création d’un budget" onPress={openCreation}>
           Nouveau budget
         </ActionButton>
       </View>
-      <FinanceActionSheet onClose={() => setCreating(false)} title="Nouveau budget" visible={creating}>
+      <FinanceActionSheet onClose={() => { setCreating(false); }} title="Nouveau budget" visible={creating}>
         <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
+        {error === null ? null : <Text style={styles.error}>{error}</Text>}
         <TextInput
           accessibilityLabel="Titre du budget"
           onChangeText={setTitle}
@@ -327,7 +335,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   heroLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
-  heroValue: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  heroValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   sheetContent: { gap: spacing.md, paddingBottom: spacing.md },
   input: {
     borderColor: colors.border,

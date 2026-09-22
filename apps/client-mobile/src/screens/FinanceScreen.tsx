@@ -115,7 +115,7 @@ export function FinanceScreen({
   useEffect(() => {
     void loadBalanceVisibility()
       .then(setBalanceVisible)
-      .catch(() => setBalanceVisible(true));
+      .catch(() => { setBalanceVisible(true); });
   }, []);
 
   useEffect(() => {
@@ -143,7 +143,7 @@ export function FinanceScreen({
           <GlassActionButton
             accentColor={financeTheme.accent}
             accessibilityLabel="Retour à Finances"
-            onPress={() => setView("Aperçu")}
+            onPress={() => { setView("Aperçu"); }}
           >
             <MansaIcon color={financeTheme.accent} name="chevronLeft" size={19} />
           </GlassActionButton>
@@ -221,38 +221,45 @@ function FinanceOverview({
     description: string;
     icon: MansaIconName;
     label: FinanceView;
+    section: "Mon argent" | "Planifier" | "Suivre";
     status?: string | undefined;
   }[] = [
     {
       label: "Wallet",
+      section: "Mon argent",
       icon: "finance",
       description: "Comptes, devises, solde comptable et opérations.",
     },
     {
       label: "Paiements",
+      section: "Mon argent",
       icon: "cards",
       description: "Paiements, reçus et informations associées.",
     },
     {
       label: "Budgets",
+      section: "Planifier",
       icon: "activity",
       description: "Enveloppes, consommation et alertes de période.",
       status: capabilities[CLIENT_CAPABILITY_KEYS.budgets]?.clientMessage ?? undefined,
     },
     {
       label: "Coffres",
+      section: "Planifier",
       icon: "services",
       description: "Épargne, objectifs, retraits et règles consenties.",
       status: capabilities[CLIENT_CAPABILITY_KEYS.savingsVaults]?.clientMessage ?? undefined,
     },
     {
       label: "Analyse",
+      section: "Suivre",
       icon: "activity",
       description: "Catégories, tendances, abonnements et anomalies.",
       status: capabilities[CLIENT_CAPABILITY_KEYS.spendingAnalysis]?.clientMessage ?? undefined,
     },
     {
       label: "Crédit & Projets",
+      section: "Planifier",
       icon: "plus",
       description: "Projets personnels et information crédit selon disponibilité réelle.",
     },
@@ -267,7 +274,7 @@ function FinanceOverview({
             accentColor={financeTheme.accent}
             accessibilityHint="Masque ou affiche les montants sur cet appareil"
             accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
-            onPress={() => onSetBalanceVisible(!balanceVisible)}
+            onPress={() => { onSetBalanceVisible(!balanceVisible); }}
           >
             <MansaIcon color={financeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
           </GlassActionButton>
@@ -291,7 +298,7 @@ function FinanceOverview({
         )}
         <MotionPressable
           accessibilityLabel="Ouvrir le wallet"
-          onPress={() => onOpen("Wallet")}
+          onPress={() => { onOpen("Wallet"); }}
           style={styles.balanceAction}
         >
           <Text style={styles.balanceActionText}>Voir le wallet</Text>
@@ -308,26 +315,32 @@ function FinanceOverview({
         )}
       </View>
 
-      <View style={styles.overviewGrid}>
-        {entries.map((entry) => (
-          <MotionPressable
-            accessibilityLabel={`Ouvrir ${entry.label}`}
-            key={entry.label}
-            onPress={() => onOpen(entry.label)}
-            style={styles.overviewEntry}
-          >
-            <View style={styles.overviewEntryIcon}>
-              <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
-            </View>
-            <View style={styles.overviewEntryCopy}>
-              <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
-              <Text numberOfLines={2} style={styles.overviewEntryDescription}>
-                {entry.status ?? entry.description}
-              </Text>
-            </View>
-          </MotionPressable>
-        ))}
-      </View>
+      {(["Mon argent", "Planifier", "Suivre"] as const).map((section) => (
+        <View key={section} style={styles.section}>
+          <Text style={styles.sectionTitle}>{section}</Text>
+          <View style={styles.overviewGrid}>
+            {entries.filter((entry) => entry.section === section).map((entry) => (
+              <MotionPressable
+                accessibilityLabel={`Ouvrir ${entry.label}`}
+                key={entry.label}
+                onPress={() => { onOpen(entry.label); }}
+                style={styles.overviewEntry}
+              >
+                <View style={styles.overviewEntryIcon}>
+                  <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
+                </View>
+                <View style={styles.overviewEntryCopy}>
+                  <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
+                  <Text numberOfLines={2} style={styles.overviewEntryDescription}>
+                    {entry.status ?? entry.description}
+                  </Text>
+                </View>
+                <MansaIcon color={colors.textMuted} name="chevronDown" size={16} />
+              </MotionPressable>
+            ))}
+          </View>
+        </View>
+      ))}
     </ScrollView>
   );
 }
@@ -479,6 +492,8 @@ const styles = StyleSheet.create({
   overviewTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   overviewSubtitle: { color: colors.textMuted, fontSize: typography.caption },
   overviewGrid: { gap: spacing.sm },
+  section: { gap: spacing.sm },
+  sectionTitle: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800", paddingHorizontal: spacing.xs },
   overviewEntry: {
     alignItems: "center",
     backgroundColor: colors.surfaceGlass,

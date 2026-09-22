@@ -67,6 +67,29 @@ export function splitByAmount(
   return { totalMinor, allocations, remainderMinor: totalMinor - allocated };
 }
 
+export function computePercentageAllocation(
+  totalMinor: bigint,
+  participants: SplitParticipant[],
+  percentages: Readonly<Record<string, number>>,
+): bigint {
+  assertParticipants(participants);
+  if (totalMinor <= 0n) throw new Error("Le montant à partager doit être positif.");
+
+  const basisPoints = participants.map((participant) => {
+    const percentage = percentages[participant.id] ?? 0;
+    if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100)
+      throw new Error("Chaque pourcentage doit être compris entre 0 et 100.");
+    return { participantId: participant.id, points: Math.round(percentage * 100) };
+  });
+  const totalBasisPoints = basisPoints.reduce((sum, entry) => sum + entry.points, 0);
+  if (totalBasisPoints > 10_000) throw new Error("Le partage dépasse 100 %.");
+
+  return basisPoints.reduce(
+    (sum, { points }) => sum + (totalMinor * BigInt(points)) / 10_000n,
+    0n,
+  );
+}
+
 export function splitByPercentage(
   totalMinor: bigint,
   participants: SplitParticipant[],
@@ -90,7 +113,7 @@ export function splitByPercentage(
     amountMinor: (totalMinor * BigInt(points)) / 10_000n,
     percentageBasisPoints: points,
   }));
-  const allocated = allocations.reduce((sum, allocation) => sum + allocation.amountMinor, 0n);
+  const allocated = computePercentageAllocation(totalMinor, participants, percentages);
   return { totalMinor, allocations, remainderMinor: totalMinor - allocated };
 }
 

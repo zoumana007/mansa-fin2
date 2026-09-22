@@ -37,14 +37,42 @@ export function InternalTransferPricingWorkspace({ session }: { session: Control
       <p>Configurez les comptes Ledger correspondant à un contexte P2P déjà activé.</p>
       <form className="auth-form" onSubmit={(event) => void submit(event)}>
         <label htmlFor="p2p-context">ID du contexte opérationnel</label>
-        <input id="p2p-context" required value={operatingContextId} onChange={(event) => { setOperatingContextId(event.target.value); }} />
+        <input
+          id="p2p-context"
+          required
+          value={operatingContextId}
+          onChange={(event) => {
+            setOperatingContextId(event.target.value);
+          }}
+        />
         <label htmlFor="p2p-fee-account">ID du compte de revenus de frais</label>
-        <input id="p2p-fee-account" required value={feeRevenueLedgerAccountId} onChange={(event) => { setFeeRevenueLedgerAccountId(event.target.value); }} />
+        <input
+          id="p2p-fee-account"
+          required
+          value={feeRevenueLedgerAccountId}
+          onChange={(event) => {
+            setFeeRevenueLedgerAccountId(event.target.value);
+          }}
+        />
         <label htmlFor="p2p-tax-account">ID du compte de taxe — facultatif</label>
-        <input id="p2p-tax-account" value={taxLedgerAccountId} onChange={(event) => { setTaxLedgerAccountId(event.target.value); }} />
+        <input
+          id="p2p-tax-account"
+          value={taxLedgerAccountId}
+          onChange={(event) => {
+            setTaxLedgerAccountId(event.target.value);
+          }}
+        />
         <label htmlFor="p2p-commission-account">ID du compte de commission — facultatif</label>
-        <input id="p2p-commission-account" value={commissionLedgerAccountId} onChange={(event) => { setCommissionLedgerAccountId(event.target.value); }} />
-        <button type="submit" disabled={pending}>{pending ? "Enregistrement…" : "Enregistrer la liaison"}</button>
+        <input
+          id="p2p-commission-account"
+          value={commissionLedgerAccountId}
+          onChange={(event) => {
+            setCommissionLedgerAccountId(event.target.value);
+          }}
+        />
+        <button type="submit" disabled={pending}>
+          {pending ? "Enregistrement…" : "Enregistrer la liaison"}
+        </button>
       </form>
       {message ? <p role="status">{message}</p> : null}
     </section>

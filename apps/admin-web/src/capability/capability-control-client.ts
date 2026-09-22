@@ -1,6 +1,7 @@
 import type { ControlSession } from "../auth/control-session";
 
-export type CapabilityClientPresentation = "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
+export type CapabilityClientPresentation =
+  "STANDARD" | "COMING_SOON" | "UNAVAILABLE" | "CUSTOM_MESSAGE";
 
 export interface ControlCapabilityDefinition {
   criticality: "LOW" | "MEDIUM" | "HIGH" | "CRITICAL";
@@ -41,13 +42,16 @@ export function canManageCapabilityRules(session: ControlSession) {
 }
 
 async function request<T>(session: ControlSession, path: string, init: RequestInit = {}) {
-  const response = await fetch(`${session.apiBaseUrl.replace(/\/$/, "")}/v1/admin/capability-rules${path}`, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      "content-type": "application/json",
+  const response = await fetch(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/admin/capability-rules${path}`,
+    {
+      ...init,
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        "content-type": "application/json",
+      },
     },
-  });
+  );
   if (!response.ok) throw new Error("La configuration des capacités a échoué.");
   return (await response.json()) as T;
 }
@@ -57,7 +61,10 @@ export function listControlCapabilityDefinitions(session: ControlSession) {
 }
 
 export function listControlCapabilityRules(session: ControlSession, capabilityKey: string) {
-  return request<ControlCapabilityRule[]>(session, `?capabilityKey=${encodeURIComponent(capabilityKey)}`);
+  return request<ControlCapabilityRule[]>(
+    session,
+    `?capabilityKey=${encodeURIComponent(capabilityKey)}`,
+  );
 }
 
 export function createControlCapabilityDraft(
@@ -73,7 +80,11 @@ export function createControlCapabilityDraft(
 export function updateControlCapabilityPresentation(
   session: ControlSession,
   ruleId: string,
-  input: { clientMessage?: string; clientPresentation: CapabilityClientPresentation; reason: string },
+  input: {
+    clientMessage?: string;
+    clientPresentation: CapabilityClientPresentation;
+    reason: string;
+  },
 ) {
   return request<ControlCapabilityRule>(session, `/${encodeURIComponent(ruleId)}/presentation`, {
     body: JSON.stringify(input),

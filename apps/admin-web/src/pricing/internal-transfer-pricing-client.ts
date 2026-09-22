@@ -18,7 +18,10 @@ export async function bindInternalTransferPricingLedger(
     `${session.apiBaseUrl.replace(/\/$/, "")}/v1/transfers/pricing/internal-transfer/ledger-binding`,
     {
       method: "POST",
-      headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        "content-type": "application/json",
+      },
       body: JSON.stringify(input),
       cache: "no-store",
     },

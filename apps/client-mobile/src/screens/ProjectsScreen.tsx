@@ -137,6 +137,15 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [deadlineDate, setDeadlineDate] = useState("");
   const [deadlineReminderDate, setDeadlineReminderDate] = useState("");
   const [deadlineLoadingId, setDeadlineLoadingId] = useState<string | null>(null);
+  const openCreation = () => {
+    if (dateInput.trim() === "") {
+      const target = new Date();
+      target.setMonth(target.getMonth() + 3);
+      setDateInput(target.toISOString());
+    }
+    setError(null);
+    setCreationSheetOpen(true);
+  };
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -501,16 +510,17 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
           <Text style={styles.heroLabel}>Objectifs en cours</Text>
           <Text style={styles.heroValue}>{projects?.length ?? 0} projet{(projects?.length ?? 0) > 1 ? "s" : ""}</Text>
         </View>
-        <ActionButton accessibilityHint="Ouvre la création d’un projet" onPress={() => setCreationSheetOpen(true)}>
+        <ActionButton accessibilityHint="Ouvre la création d’un projet" onPress={openCreation}>
           Nouveau projet
         </ActionButton>
       </View>
       <FinanceActionSheet
-        onClose={() => setCreationSheetOpen(false)}
+        onClose={() => { setCreationSheetOpen(false); }}
         title="Nouveau projet"
         visible={creationSheetOpen}
       >
         <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
+        {error === null ? null : <Text style={styles.error}>{error}</Text>}
         <TextInput
           accessibilityLabel="Titre du projet"
           onChangeText={setTitleInput}
@@ -963,7 +973,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   heroLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
-  heroValue: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  heroValue: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   sheetContent: { gap: spacing.md, paddingBottom: spacing.md },
   input: {
     borderColor: colors.border,

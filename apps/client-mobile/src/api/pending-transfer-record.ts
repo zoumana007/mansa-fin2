@@ -25,7 +25,8 @@ export function parsePendingMansaTransfer(raw: string | null): PendingMansaTrans
       typeof candidate.environment !== "string" ||
       typeof candidate.idempotencyKey !== "string" ||
       (candidate.message !== undefined && typeof candidate.message !== "string") ||
-      (candidate.reviewedTransferId !== undefined && typeof candidate.reviewedTransferId !== "string")
+      (candidate.reviewedTransferId !== undefined &&
+        typeof candidate.reviewedTransferId !== "string")
     )
       return null;
     return {

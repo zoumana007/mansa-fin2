@@ -33,7 +33,10 @@ export async function getClientCapabilities(
   fetcher: typeof fetch = fetch,
 ): Promise<Record<string, ClientCapabilityDecision>> {
   const entries = await Promise.all(
-    capabilityKeys.map(async (capabilityKey) => [capabilityKey, await getClientCapability(session, capabilityKey, fetcher)] as const),
+    capabilityKeys.map(
+      async (capabilityKey) =>
+        [capabilityKey, await getClientCapability(session, capabilityKey, fetcher)] as const,
+    ),
   );
   return Object.fromEntries(entries);
 }

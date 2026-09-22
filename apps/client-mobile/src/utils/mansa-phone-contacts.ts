@@ -6,7 +6,8 @@ import { getWalletContext } from "../api/wallet";
 /** Resolves a bounded, permissioned phone-book subset without persisting the address book. */
 export async function findMansaPhoneContacts(session: ClientSession): Promise<MansaPhoneContact[]> {
   const permission = await Contacts.requestPermissionsAsync();
-  if (!permission.granted) throw new Error("L’accès aux contacts est nécessaire pour cette recherche.");
+  if (!permission.granted)
+    throw new Error("L’accès aux contacts est nécessaire pour cette recherche.");
   const deviceContacts = await Contacts.Contact.getAll({ limit: 500 });
   const phoneGroups = await Promise.all(deviceContacts.map((contact) => contact.getPhones()));
   const phoneNumbers = [

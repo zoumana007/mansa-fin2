@@ -38,20 +38,23 @@ export function CapabilityConfigurationWorkspace({ session }: { session: Control
   const [feedback, setFeedback] = useState<string | null>(null);
   const canManage = canManageCapabilityRules(session);
 
-  const loadRules = useCallback(async (key: string) => {
-    if (key === "") return;
-    const nextRules = await listControlCapabilityRules(session, key);
-    setRules(nextRules);
-    const draft = nextRules.find((rule) => rule.status === "DRAFT");
-    const selected = draft ?? nextRules[0];
-    if (selected === undefined) {
-      setRuleId("");
-      return;
-    }
-    setRuleId(selected.id);
-    setPresentation(selected.clientPresentation);
-    setMessage(selected.clientMessage ?? "");
-  }, [session]);
+  const loadRules = useCallback(
+    async (key: string) => {
+      if (key === "") return;
+      const nextRules = await listControlCapabilityRules(session, key);
+      setRules(nextRules);
+      const draft = nextRules.find((rule) => rule.status === "DRAFT");
+      const selected = draft ?? nextRules[0];
+      if (selected === undefined) {
+        setRuleId("");
+        return;
+      }
+      setRuleId(selected.id);
+      setPresentation(selected.clientPresentation);
+      setMessage(selected.clientMessage ?? "");
+    },
+    [session],
+  );
 
   useEffect(() => {
     void listControlCapabilityDefinitions(session)
@@ -149,8 +152,18 @@ export function CapabilityConfigurationWorkspace({ session }: { session: Control
       <div className="capability-layout">
         <div className="trace-card">
           <label htmlFor="capability-definition">Module</label>
-          <select id="capability-definition" value={capabilityKey} onChange={(event) => { setCapabilityKey(event.target.value); }}>
-            {definitions.map((definition) => <option key={definition.key} value={definition.key}>{definition.key}</option>)}
+          <select
+            id="capability-definition"
+            value={capabilityKey}
+            onChange={(event) => {
+              setCapabilityKey(event.target.value);
+            }}
+          >
+            {definitions.map((definition) => (
+              <option key={definition.key} value={definition.key}>
+                {definition.key}
+              </option>
+            ))}
           </select>
           {selectedDefinition === undefined ? null : <p>{selectedDefinition.description}</p>}
           <button disabled={!canManage || pending} type="button" onClick={() => void createDraft()}>
@@ -159,22 +172,87 @@ export function CapabilityConfigurationWorkspace({ session }: { session: Control
         </div>
         <form className="trace-card auth-form" onSubmit={(event) => void savePresentation(event)}>
           <label htmlFor="capability-rule">Version</label>
-          <select id="capability-rule" value={ruleId} onChange={(event) => { setRuleId(event.target.value); }}>
+          <select
+            id="capability-rule"
+            value={ruleId}
+            onChange={(event) => {
+              setRuleId(event.target.value);
+            }}
+          >
             <option value="">Aucun brouillon disponible</option>
-            {rules.map((rule) => <option key={rule.id} value={rule.id}>v{rule.version} · {rule.status}</option>)}
+            {rules.map((rule) => (
+              <option key={rule.id} value={rule.id}>
+                v{rule.version} · {rule.status}
+              </option>
+            ))}
           </select>
           <label htmlFor="capability-presentation">Ce que voit le client</label>
-          <select disabled={selectedRule?.status !== "DRAFT"} id="capability-presentation" value={presentation} onChange={(event) => { setPresentation(event.target.value as CapabilityClientPresentation); }}>
-            {Object.entries(presentationLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          <select
+            disabled={selectedRule?.status !== "DRAFT"}
+            id="capability-presentation"
+            value={presentation}
+            onChange={(event) => {
+              setPresentation(event.target.value as CapabilityClientPresentation);
+            }}
+          >
+            {Object.entries(presentationLabels).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
           </select>
-          {presentation === "CUSTOM_MESSAGE" ? <><label htmlFor="capability-message">Message client</label><textarea id="capability-message" maxLength={280} required value={message} onChange={(event) => { setMessage(event.target.value); }} /></> : null}
+          {presentation === "CUSTOM_MESSAGE" ? (
+            <>
+              <label htmlFor="capability-message">Message client</label>
+              <textarea
+                id="capability-message"
+                maxLength={280}
+                required
+                value={message}
+                onChange={(event) => {
+                  setMessage(event.target.value);
+                }}
+              />
+            </>
+          ) : null}
           <label htmlFor="capability-reason">Justification d’audit</label>
-          <input id="capability-reason" minLength={3} required value={reason} onChange={(event) => { setReason(event.target.value); }} />
-          <button disabled={!canManage || pending || selectedRule?.status !== "DRAFT"} type="submit">Enregistrer l’affichage</button>
+          <input
+            id="capability-reason"
+            minLength={3}
+            required
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+            }}
+          />
+          <button
+            disabled={!canManage || pending || selectedRule?.status !== "DRAFT"}
+            type="submit"
+          >
+            Enregistrer l’affichage
+          </button>
           <div className="actions">
-            <button disabled={pending || selectedRule?.status !== "DRAFT"} type="button" onClick={() => void transition("submit")}>Soumettre</button>
-            <button disabled={pending || selectedRule?.status !== "REVIEW"} type="button" onClick={() => void transition("approve")}>Approuver</button>
-            <button disabled={pending || selectedRule?.status !== "APPROVED"} type="button" onClick={() => void transition("publish")}>Publier</button>
+            <button
+              disabled={pending || selectedRule?.status !== "DRAFT"}
+              type="button"
+              onClick={() => void transition("submit")}
+            >
+              Soumettre
+            </button>
+            <button
+              disabled={pending || selectedRule?.status !== "REVIEW"}
+              type="button"
+              onClick={() => void transition("approve")}
+            >
+              Approuver
+            </button>
+            <button
+              disabled={pending || selectedRule?.status !== "APPROVED"}
+              type="button"
+              onClick={() => void transition("publish")}
+            >
+              Publier
+            </button>
           </div>
         </form>
       </div>

@@ -27,7 +27,8 @@ export function buildTransactionSupportDraft(
 export function buildWalletHistorySupportDraft(
   entry: WalletHistoryEntry,
 ): TransactionSupportDraft | null {
-  const reference = entry.operation?.reference ?? entry.reference ?? entry.transaction.businessReference;
+  const reference =
+    entry.operation?.reference ?? entry.reference ?? entry.transaction.businessReference;
   if (reference === null || reference.length === 0) return null;
   return {
     categoryCode: "transaction.assistance",

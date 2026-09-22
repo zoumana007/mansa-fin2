@@ -186,7 +186,7 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
                 accessibilityLabel={day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
                 accessibilityState={{ selected }}
                 key={key}
-                onPress={() => setExecutionDate(key)}
+                onPress={() => { setExecutionDate(key); }}
                 style={[styles.dayCell, selected && styles.dayCellSelected]}
               >
                 <Text style={[styles.dayName, selected && styles.dayTextSelected]}>{new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(day).slice(0, 3)}</Text>
@@ -284,7 +284,7 @@ function dateKey(value: Date) {
   const year = value.getFullYear();
   const month = String(value.getMonth() + 1).padStart(2, "0");
   const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return `${String(year)}-${month}-${day}`;
 }
 
 const styles = StyleSheet.create({

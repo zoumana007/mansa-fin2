@@ -54,5 +54,5 @@ const styles = StyleSheet.create({
   },
   handle: { alignSelf: "center", backgroundColor: colors.border, borderRadius: radius.pill, height: 4, width: 42 },
   header: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  title: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  title: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
 });

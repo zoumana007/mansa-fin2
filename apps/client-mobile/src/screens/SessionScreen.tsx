@@ -115,9 +115,9 @@ export function SessionScreen({
             </GlassPanel>
           )}
           <View style={styles.quickActions}>
-            <ProfileAction icon="profile" label="Mes informations" onPress={() => onOpenProfile(overview?.profile ?? null)} />
+            <ProfileAction icon="profile" label="Mes informations" onPress={() => { onOpenProfile(overview?.profile ?? null); }} />
             <ProfileAction icon="shield" label="Sécurité" onPress={onOpenSecurityCenter} />
-            <ProfileAction icon="calendar" label="Vérification" onPress={() => onOpenKyc(overview?.kyc ?? null)} />
+            <ProfileAction icon="calendar" label="Vérification" onPress={() => { onOpenKyc(overview?.kyc ?? null); }} />
           </View>
           <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
             <Text style={styles.label}>Vérification KYC</Text>
@@ -174,9 +174,9 @@ export function SessionScreen({
             )}
           </GlassPanel>
           <Text style={styles.sectionTitle}>Mon compte</Text>
-          <ProfileRow icon="profile" label="Informations personnelles" detail="Nom, identifiant et paramètres du profil" onPress={() => onOpenProfile(overview?.profile ?? null)} />
+          <ProfileRow icon="profile" label="Informations personnelles" detail="Nom, identifiant et paramètres du profil" onPress={() => { onOpenProfile(overview?.profile ?? null); }} />
           <ProfileRow icon="shield" label="Numéro et connexion" detail="Vérifier ou modifier votre numéro Mansa" onPress={onOpenContactVerification} />
-          <ProfileRow icon="calendar" label="Identité et documents" detail="Niveau KYC, pièces et vérification" onPress={() => onOpenKyc(overview?.kyc ?? null)} />
+          <ProfileRow icon="calendar" label="Identité et documents" detail="Niveau KYC, pièces et vérification" onPress={() => { onOpenKyc(overview?.kyc ?? null); }} />
           <ProfileRow icon="services" label="Préférences" detail="Notifications, langue et confidentialité" onPress={onOpenSecurityCenter} />
           <ActionButton
             accessibilityHint="Ouvre le formulaire du profil public Mansa"

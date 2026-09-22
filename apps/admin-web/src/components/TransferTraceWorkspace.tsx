@@ -109,12 +109,14 @@ export function TransferTraceWorkspace({ session }: { session: ControlSession })
               <ul className="trace-list">
                 {trace.reviewedTransfer === null ? null : (
                   <li>
-                    Reprise de {trace.reviewedTransfer.publicReference} · {trace.reviewedTransfer.status}
+                    Reprise de {trace.reviewedTransfer.publicReference} ·{" "}
+                    {trace.reviewedTransfer.status}
                   </li>
                 )}
                 {trace.reviewReplacement === null ? null : (
                   <li>
-                    Remplacé par {trace.reviewReplacement.publicReference} · {trace.reviewReplacement.status}
+                    Remplacé par {trace.reviewReplacement.publicReference} ·{" "}
+                    {trace.reviewReplacement.status}
                   </li>
                 )}
               </ul>
@@ -128,7 +130,8 @@ export function TransferTraceWorkspace({ session }: { session: ControlSession })
               <ul className="trace-list">
                 {trace.notifications.map((notification) => (
                   <li key={`${notification.type}:${notification.recipientUserId}`}>
-                    {notification.type} · {notification.status} · {new Date(notification.createdAt).toLocaleString("fr-FR")}
+                    {notification.type} · {notification.status} ·{" "}
+                    {new Date(notification.createdAt).toLocaleString("fr-FR")}
                   </li>
                 ))}
               </ul>

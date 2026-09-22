@@ -41,14 +41,24 @@ void test("transfer history uses the authenticated self-service endpoint", async
 });
 
 void test("a transfer detail remains scoped to the authenticated client", async () => {
-  const session: ClientSession = { accessToken: "access-token", apiBaseUrl: "https://api.mansa.test/", payerWalletId: "wallet-id" };
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test/",
+    payerWalletId: "wallet-id",
+  };
   let requestUrl = "";
   const fetcher = ((input: URL | RequestInfo) => {
-    requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    return Promise.resolve(new Response("{}", { status: 200, headers: { "content-type": "application/json" } }));
+    requestUrl =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    return Promise.resolve(
+      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+    );
   }) as typeof fetch;
   await getClientTransfer(session, "00000000-0000-4000-8000-000000000001", fetcher);
-  assert.equal(requestUrl, "https://api.mansa.test/v1/transfers/me/00000000-0000-4000-8000-000000000001");
+  assert.equal(
+    requestUrl,
+    "https://api.mansa.test/v1/transfers/me/00000000-0000-4000-8000-000000000001",
+  );
 });
 
 void test("transfer receipts use the authenticated self-service endpoint", async () => {
@@ -197,7 +207,10 @@ void test("only the authenticated client can request transfer cancellation", asy
   }) as typeof fetch;
 
   await cancelClientTransfer(session, "00000000-0000-4000-8000-000000000001", fetcher);
-  assert.equal(requestUrl, "https://api.mansa.test/v1/transfers/00000000-0000-4000-8000-000000000001/cancel");
+  assert.equal(
+    requestUrl,
+    "https://api.mansa.test/v1/transfers/00000000-0000-4000-8000-000000000001/cancel",
+  );
 });
 
 void test("transfer amounts convert to minor units without floating-point arithmetic", () => {

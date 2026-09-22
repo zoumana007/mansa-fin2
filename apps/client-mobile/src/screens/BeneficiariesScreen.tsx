@@ -28,7 +28,8 @@ export function BeneficiariesScreen({
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const load = useCallback(async () => {
-    if (session !== null && connectionState === "online") setItems(await getClientBeneficiaries(session));
+    if (session !== null && connectionState === "online")
+      setItems(await getClientBeneficiaries(session));
   }, [connectionState, session]);
   useEffect(() => {
     void load().catch(() => {
@@ -40,10 +41,12 @@ export function BeneficiariesScreen({
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <GlassPanel>
-        <Text accessibilityRole="header" style={styles.title}>Bénéficiaires</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Bénéficiaires
+        </Text>
         <Text style={styles.body}>
-        Recherchez vos contacts déjà sur Mansa. Le répertoire n’est ni enregistré ni partagé avec
-        un tiers.
+          Recherchez vos contacts déjà sur Mansa. Le répertoire n’est ni enregistré ni partagé avec
+          un tiers.
         </Text>
       </GlassPanel>
       <ActionButton
@@ -58,7 +61,9 @@ export function BeneficiariesScreen({
               setMansaContacts(contacts);
               if (contacts.length === 0) setError("Aucun contact Mansa n’a été trouvé.");
             } catch (caught) {
-              setError(caught instanceof Error ? caught.message : "Recherche des contacts impossible.");
+              setError(
+                caught instanceof Error ? caught.message : "Recherche des contacts impossible.",
+              );
             } finally {
               setLoadingContacts(false);
             }
@@ -72,7 +77,9 @@ export function BeneficiariesScreen({
           <Text style={styles.heading}>
             {contact.firstName} {contact.lastNameMasked} · sur Mansa
           </Text>
-          <Text selectable style={styles.body}>{contact.phoneNumber}</Text>
+          <Text selectable style={styles.body}>
+            {contact.phoneNumber}
+          </Text>
           <ActionButton
             accessibilityHint={`Prépare un transfert vers ${contact.firstName}`}
             onPress={() => {
@@ -84,7 +91,14 @@ export function BeneficiariesScreen({
         </View>
       ))}
       <Text style={styles.sectionTitle}>Ajouter un bénéficiaire</Text>
-      <TextInput accessibilityLabel="Identifiant Mansa du bénéficiaire" value={handle} onChangeText={setHandle} placeholder="Identifiant Mansa" placeholderTextColor={colors.textMuted} style={styles.input} />
+      <TextInput
+        accessibilityLabel="Identifiant Mansa du bénéficiaire"
+        value={handle}
+        onChangeText={setHandle}
+        placeholder="Identifiant Mansa"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+      />
       <ActionButton
         accessibilityHint="Enregistre un bénéficiaire Mansa vérifié"
         onPress={() => {
@@ -112,7 +126,9 @@ export function BeneficiariesScreen({
               ? "aucun"
               : new Date(item.lastTransferAt).toLocaleDateString("fr-FR")}
           </Text>
-          <Text style={styles.body}>Moyen disponible : {item.availableTransferMethods.join(", ")}</Text>
+          <Text style={styles.body}>
+            Moyen disponible : {item.availableTransferMethods.join(", ")}
+          </Text>
           <TextInput
             accessibilityLabel="Surnom du bénéficiaire"
             onChangeText={(value) => {
@@ -227,6 +243,21 @@ const styles = StyleSheet.create({
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
-  card: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.lg, borderWidth: 1, gap: spacing.sm, padding: spacing.lg },
-  input: { backgroundColor: colors.surface, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, color: colors.text, minHeight: 48, paddingHorizontal: spacing.md },
+  card: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    gap: spacing.sm,
+    padding: spacing.lg,
+  },
+  input: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+  },
 });

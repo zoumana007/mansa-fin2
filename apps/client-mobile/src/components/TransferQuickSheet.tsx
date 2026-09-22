@@ -59,7 +59,7 @@ export function TransferQuickSheet({
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < 24,
-        onPanResponderMove: (_event, gesture) => dragY.setValue(Math.max(0, gesture.dy)),
+        onPanResponderMove: (_event, gesture) => { dragY.setValue(Math.max(0, gesture.dy)); },
         onPanResponderRelease: (_event, gesture) => {
           if (gesture.dy >= 88) {
             onClose();
@@ -71,7 +71,7 @@ export function TransferQuickSheet({
           }
           Animated.spring(dragY, { bounciness: 0, speed: 24, toValue: 0, useNativeDriver: true }).start();
         },
-        onPanResponderTerminate: () => dragY.setValue(0),
+        onPanResponderTerminate: () => { dragY.setValue(0); },
       }),
     [dragY, onClose, reducedMotion],
   );
@@ -132,7 +132,7 @@ export function TransferQuickSheet({
             <MotionPressable
               accessibilityHint="Ouvre la sélection d’un contact ou bénéficiaire"
               accessibilityLabel="Envoyer à un contact"
-              onPress={() => onSelect("Envoyer")}
+              onPress={() => { onSelect("Envoyer"); }}
               style={styles.primaryAction}
             >
               <View style={styles.primaryActionIcon}>
@@ -168,7 +168,7 @@ export function TransferQuickSheet({
                   accessibilityHint={`Prépare un paiement ${mode}`}
                   accessibilityLabel={`Payer avec ${mode}`}
                   key={mode}
-                  onPress={() => onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer")}
+                  onPress={() => { onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer"); }}
                   style={styles.modePill}
                 >
                   <Text style={styles.modeText}>{mode}</Text>

@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
-import { getClientPaymentReceipts, getPaymentReceipt, getPaymentsOverview } from "../src/api/payments";
+import {
+  getClientPaymentReceipts,
+  getPaymentReceipt,
+  getPaymentsOverview,
+} from "../src/api/payments";
 
 const session: ClientSession = {
   accessToken: "access-token",

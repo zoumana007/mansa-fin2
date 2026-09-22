@@ -158,7 +158,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
           <View style={styles.qrActions}>
             <ActionButton
               accessibilityHint="Affiche votre QR Mansa personnel"
-              onPress={() => setShowPersonalQr((current) => !current)}
+              onPress={() => { setShowPersonalQr((current) => !current); }}
               variant="secondary"
             >
               {showPersonalQr ? "Masquer mon QR" : "Afficher mon QR"}

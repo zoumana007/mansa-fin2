@@ -65,11 +65,17 @@ export function verifyClientVerificationChallenge(
   verificationRequestId: string,
   fetcher?: Fetcher,
 ): Promise<{ challengeId: string; verified: true }> {
-  return request(session, `/v1/verification-challenges/${encodeURIComponent(challengeId)}/verify`, "POST", {
-    code,
-    verificationRequestId,
-    source: "MANUAL_ENTRY",
-  }, fetcher);
+  return request(
+    session,
+    `/v1/verification-challenges/${encodeURIComponent(challengeId)}/verify`,
+    "POST",
+    {
+      code,
+      verificationRequestId,
+      source: "MANUAL_ENTRY",
+    },
+    fetcher,
+  );
 }
 
 export function promoteClientContactProof(
@@ -77,7 +83,13 @@ export function promoteClientContactProof(
   challengeId: string,
   fetcher?: Fetcher,
 ): Promise<{ id: string; status: string }> {
-  return request(session, `/v1/verification-challenges/${encodeURIComponent(challengeId)}/contact-proof`, "POST", {}, fetcher);
+  return request(
+    session,
+    `/v1/verification-challenges/${encodeURIComponent(challengeId)}/contact-proof`,
+    "POST",
+    {},
+    fetcher,
+  );
 }
 
 export function getClientVerificationChallenge(
@@ -85,5 +97,11 @@ export function getClientVerificationChallenge(
   challengeId: string,
   fetcher?: Fetcher,
 ): Promise<ClientVerificationChallenge> {
-  return request(session, `/v1/verification-challenges/${encodeURIComponent(challengeId)}`, "GET", undefined, fetcher);
+  return request(
+    session,
+    `/v1/verification-challenges/${encodeURIComponent(challengeId)}`,
+    "GET",
+    undefined,
+    fetcher,
+  );
 }

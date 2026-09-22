@@ -92,10 +92,7 @@ void test("phone contact resolution posts only the selected phone numbers to the
     );
   }) as typeof fetch;
 
-  assert.deepEqual(
-    await resolveMansaPhoneContacts(session, ["76 12 34 56"], "ML", fetcher),
-    [],
-  );
+  assert.deepEqual(await resolveMansaPhoneContacts(session, ["76 12 34 56"], "ML", fetcher), []);
   assert.equal(requestUrl, "https://api.mansa.test/v1/profiles/recipients/contacts");
   assert.deepEqual(requestBody, { contacts: ["76 12 34 56"], defaultCountryCode: "ML" });
 });

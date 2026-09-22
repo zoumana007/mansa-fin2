@@ -16,7 +16,11 @@ import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
-import { splitByPercentage, splitEqual } from "../utils/transaction-splitting";
+import {
+  computePercentageAllocation,
+  splitByPercentage,
+  splitEqual,
+} from "../utils/transaction-splitting";
 
 export function ExpenseShareScreen({
   session,
@@ -71,7 +75,11 @@ export function ExpenseShareScreen({
       try {
         const result = splitByPercentage(
           BigInt(total),
-          entries.map((item) => ({ id: item.participantRef, displayName: item.participantRef, isMansaUser: true })),
+          entries.map((item) => ({
+            id: item.participantRef,
+            displayName: item.participantRef,
+            isMansaUser: true,
+          })),
           Object.fromEntries(entries.map((item) => [item.participantRef, Number(item.amount)])),
         );
         entries = result.allocations.map((allocation) => ({
@@ -144,10 +152,49 @@ export function ExpenseShareScreen({
   const allocatedMinor = (() => {
     if (!/^\d+$/.test(total)) return null;
     if (splitMode === "PERCENTAGE") {
-      const percentages = Object.fromEntries(participants.split(",").map((value) => { const [id, raw] = value.split(":"); return [id?.trim() ?? "", Number(raw?.trim() ?? "")]; }));
-      try { return splitByPercentage(BigInt(total), participants.split(",").filter(Boolean).map((value) => ({ id: value.split(":")[0]?.trim() ?? "", displayName: value.split(":")[0]?.trim() ?? "", isMansaUser: true })), percentages).allocations.reduce((sum, allocation) => sum + allocation.amountMinor, 0n); } catch { return null; }
+      const percentages = Object.fromEntries(
+        participants.split(",").map((value) => {
+          const [id, raw] = value.split(":");
+          return [id?.trim() ?? "", Number(raw?.trim() ?? "")];
+        }),
+      );
+      try {
+        return computePercentageAllocation(
+          BigInt(total),
+          participants
+            .split(",")
+            .filter(Boolean)
+            .map((value) => ({
+              id: value.split(":")[0]?.trim() ?? "",
+              displayName: value.split(":")[0]?.trim() ?? "",
+              isMansaUser: true,
+            })),
+          percentages,
+        );
+      } catch {
+        return null;
+      }
     }
-    return participants.split(",").reduce((sum, value) => { const amount = value.split(":")[1]?.trim() ?? ""; return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum; }, 0n);
+    return participants.split(",").reduce((sum, value) => {
+      const amount = value.split(":")[1]?.trim() ?? "";
+      return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum;
+    }, 0n);
+  })();
+  const remainingPercentage = (() => {
+    if (splitMode !== "PERCENTAGE") return null;
+    const percentages = participants
+      .split(",")
+      .filter(Boolean)
+      .map((value) => {
+        const [id, raw] = value.split(":");
+        if (!id || !raw) return 0;
+        const parsed = Number(raw.trim());
+        return Number.isFinite(parsed) ? parsed : 0;
+      })
+      .filter((value) => value >= 0);
+    if (percentages.length === 0) return null;
+    const used = percentages.reduce((sum, value) => sum + value, 0);
+    return Math.max(0, 100 - used);
   })();
   const remainingMinor = allocatedMinor === null ? null : BigInt(total) - allocatedMinor;
   return (
@@ -159,11 +206,15 @@ export function ExpenseShareScreen({
         <GlassPanel>
           <View style={styles.sourceSummary}>
             <Text style={styles.sourceLabel}>Dépense sélectionnée</Text>
-            <Text style={styles.sourceTitle}>{sourceEntry.transaction.description || sourceEntry.label}</Text>
+            <Text style={styles.sourceTitle}>
+              {sourceEntry.transaction.description || sourceEntry.label}
+            </Text>
             <Text style={styles.sourceAmount}>
               {formatMinorAmount(sourceEntry.amount, sourceEntry.currencyCode)}
             </Text>
-            <Text style={styles.body}>Le montant et la devise sont verrouillés pour cette dépense.</Text>
+            <Text style={styles.body}>
+              Le montant et la devise sont verrouillés pour cette dépense.
+            </Text>
           </View>
         </GlassPanel>
       )}
@@ -180,17 +231,55 @@ export function ExpenseShareScreen({
       <TextInput
         accessibilityLabel="Participants et montants"
         onChangeText={setParticipants}
-        placeholder={splitMode === "PERCENTAGE" ? "identifiant:pourcentage, identifiant:pourcentage" : "identifiant:montant, identifiant:montant"}
+        placeholder={
+          splitMode === "PERCENTAGE"
+            ? "identifiant:pourcentage, identifiant:pourcentage"
+            : "identifiant:montant, identifiant:montant"
+        }
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={participants}
       />
       <View style={styles.modeRow}>
-        <ActionButton accessibilityHint="Répartissez librement les montants" onPress={() => { setSplitMode("CUSTOM"); }} variant="secondary">Montants</ActionButton>
-        <ActionButton accessibilityHint="Partage le total équitablement" onPress={() => { setSplitMode("EQUAL"); splitEqually(); }} variant="secondary">Égal</ActionButton>
-        <ActionButton accessibilityHint="Utilisez des pourcentages par participant" onPress={() => { setSplitMode("PERCENTAGE"); setParticipants(""); }} variant="secondary">Pourcentage</ActionButton>
+        <ActionButton
+          accessibilityHint="Répartissez librement les montants"
+          onPress={() => {
+            setSplitMode("CUSTOM");
+          }}
+          variant="secondary"
+        >
+          Montants
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Partage le total équitablement"
+          onPress={() => {
+            setSplitMode("EQUAL");
+            splitEqually();
+          }}
+          variant="secondary"
+        >
+          Égal
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Utilisez des pourcentages par participant"
+          onPress={() => {
+            setSplitMode("PERCENTAGE");
+            setParticipants("");
+          }}
+          variant="secondary"
+        >
+          Pourcentage
+        </ActionButton>
       </View>
-      {remainingMinor === null || remainingMinor < 0n ? null : (
+      {splitMode === "PERCENTAGE" && remainingPercentage !== null ? (
+        <GlassPanel>
+          <Text style={styles.sourceLabel}>Reste à répartir</Text>
+          <Text style={styles.sourceAmount}>{remainingPercentage.toFixed(0)}%</Text>
+          <Text style={styles.body}>
+            Il reste {remainingPercentage.toFixed(0)} % du montant total à attribuer.
+          </Text>
+        </GlassPanel>
+      ) : remainingMinor === null || remainingMinor < 0n ? null : (
         <GlassPanel>
           <Text style={styles.sourceLabel}>Votre part restante</Text>
           <Text style={styles.sourceAmount}>
@@ -213,7 +302,9 @@ export function ExpenseShareScreen({
               setMansaContacts(contacts);
               if (contacts.length === 0) setError("Aucun contact Mansa n’a été trouvé.");
             } catch (caught) {
-              setError(caught instanceof Error ? caught.message : "Recherche des contacts impossible.");
+              setError(
+                caught instanceof Error ? caught.message : "Recherche des contacts impossible.",
+              );
             } finally {
               setLoadingContacts(false);
             }
@@ -227,7 +318,9 @@ export function ExpenseShareScreen({
         <GlassPanel key={contact.mansaIdentifier}>
           <View style={styles.contactRow}>
             <View style={styles.contactCopy}>
-              <Text style={styles.sourceTitle}>{contact.firstName} {contact.lastNameMasked}</Text>
+              <Text style={styles.sourceTitle}>
+                {contact.firstName} {contact.lastNameMasked}
+              </Text>
               <Text style={styles.body}>Sur Mansa · {contact.mansaIdentifier}</Text>
             </View>
             <ActionButton
@@ -246,13 +339,15 @@ export function ExpenseShareScreen({
           </View>
         </GlassPanel>
       ))}
-      {splitMode === "EQUAL" ? null : <ActionButton
-        accessibilityHint="Répartit exactement le montant entre les participants ajoutés"
-        onPress={splitEqually}
-        variant="secondary"
-      >
-        Répartir également
-      </ActionButton>}
+      {splitMode === "EQUAL" ? null : (
+        <ActionButton
+          accessibilityHint="Répartit exactement le montant entre les participants ajoutés"
+          onPress={splitEqually}
+          variant="secondary"
+        >
+          Répartir également
+        </ActionButton>
+      )}
       {error ? <ContentState state="error" message={error} /> : null}
       <ActionButton accessibilityHint="Crée le partage de dépense" onPress={() => void submit()}>
         Créer le partage
@@ -265,18 +360,25 @@ export function ExpenseShareScreen({
           </Text>
           {item.participants.map((participant) => (
             <Text key={participant.id} style={styles.body}>
-              {participant.participantRef} · {formatMinorAmount(participant.amount, item.currencyCode)} · {participant.status}
+              {participant.participantRef} ·{" "}
+              {formatMinorAmount(participant.amount, item.currencyCode)} · {participant.status}
             </Text>
           ))}
           {item.status === "OPEN"
             ? item.participants
-                .filter((participant) => participant.status === "PENDING" && participant.userId !== null)
+                .filter(
+                  (participant) => participant.status === "PENDING" && participant.userId !== null,
+                )
                 .map((participant) => (
                   <ActionButton
                     key={`remind-${participant.id}`}
                     accessibilityHint="Envoie une relance bornée au participant"
                     onPress={() =>
-                      void remindExpenseShareParticipant(session, item.publicReference, participant.id).then(load)
+                      void remindExpenseShareParticipant(
+                        session,
+                        item.publicReference,
+                        participant.id,
+                      ).then(load)
                     }
                     variant="secondary"
                   >
@@ -318,7 +420,12 @@ const styles = StyleSheet.create({
   sourceLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   sourceTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   sourceAmount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
-  contactRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  contactRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "space-between",
+  },
   contactCopy: { flex: 1, gap: spacing.xs },
   modeRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   input: {
