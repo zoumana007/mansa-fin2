@@ -78,7 +78,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       setCreating(false);
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Création impossible.");
+      setError(describeSavingsError(caught));
     } finally {
       setSubmitting(false);
     }
@@ -371,6 +371,13 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
   );
+}
+
+function describeSavingsError(caught: unknown) {
+  const message = caught instanceof Error ? caught.message : "";
+  if (message.toLowerCase().includes("capability"))
+    return "La création de coffres est désactivée. Activez « Coffres d’épargne » et les nouvelles opérations dans Mansa Control.";
+  return message || "Création impossible.";
 }
 
 const styles = StyleSheet.create({

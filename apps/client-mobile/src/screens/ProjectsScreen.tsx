@@ -219,7 +219,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setCreationSheetOpen(false);
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Création du projet impossible.");
+      setError(describeProjectError(caught));
     } finally {
       setCreating(false);
     }
@@ -928,6 +928,13 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       )}
     </ScrollView>
   );
+}
+
+function describeProjectError(caught: unknown) {
+  const message = caught instanceof Error ? caught.message : "";
+  if (message.toLowerCase().includes("capability"))
+    return "La création de projets est désactivée. Activez « Projets » et les nouvelles opérations dans Mansa Control.";
+  return message || "Création du projet impossible.";
 }
 
 const styles = StyleSheet.create({

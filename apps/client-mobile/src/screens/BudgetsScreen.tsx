@@ -83,7 +83,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       setCreating(false);
       await load();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Création impossible.");
+      setError(describeBudgetError(caught));
     }
   };
   const updateStatus = async (budget: ClientBudget, status: ClientBudget["status"]) => {
@@ -268,6 +268,13 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
   );
+}
+
+function describeBudgetError(caught: unknown) {
+  const message = caught instanceof Error ? caught.message : "";
+  if (message.toLowerCase().includes("capability"))
+    return "La création de budgets est désactivée. Activez « Budgets » et les nouvelles opérations dans Mansa Control.";
+  return message || "Création impossible.";
 }
 
 const budgetScopeOptions = [
