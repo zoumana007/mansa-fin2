@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
-import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
@@ -20,6 +20,7 @@ import {
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
 import { formatMinorAmount, getWalletSnapshot, type WalletBalance } from "../api/wallet";
+import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
@@ -53,6 +54,7 @@ export function FinanceScreen({
   const [view, setView] = useState<FinanceView>(initialView);
   const [viewPickerOpen, setViewPickerOpen] = useState(false);
   const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
+  const [balanceVisible, setBalanceVisible] = useState(true);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
@@ -122,6 +124,12 @@ export function FinanceScreen({
   }, [runtime.connectionState, runtime.session]);
 
   useEffect(() => {
+    void loadBalanceVisibility()
+      .then(setBalanceVisible)
+      .catch(() => setBalanceVisible(true));
+  }, []);
+
+  useEffect(() => {
     if (runtime.session === null || runtime.connectionState !== "online") {
       setWalletBalance(null);
       return;
@@ -162,7 +170,14 @@ export function FinanceScreen({
         {view === "Aperçu" ? (
           <FinanceOverview
             capabilities={capabilities}
+            balanceVisible={balanceVisible}
             onOpen={setView}
+            onSetBalanceVisible={(visible) => {
+              setBalanceVisible(visible);
+              void saveBalanceVisibility(visible).catch(() => {
+                // The display remains private for the current session even if persistence fails.
+              });
+            }}
             spendingSummary={spendingSummary}
             walletBalance={walletBalance}
           />
@@ -262,12 +277,16 @@ const financeViewDescriptions: Record<FinanceView, string> = {
 
 function FinanceOverview({
   capabilities,
+  balanceVisible,
   onOpen,
+  onSetBalanceVisible,
   spendingSummary,
   walletBalance,
 }: {
   capabilities: Record<string, ClientCapabilityDecision>;
+  balanceVisible: boolean;
   onOpen: (view: FinanceView) => void;
+  onSetBalanceVisible: (visible: boolean) => void;
   spendingSummary: ClientSpendingCategoryTotal[];
   walletBalance: WalletBalance | null;
 }) {
@@ -276,6 +295,8 @@ function FinanceOverview({
     0n,
   );
   const spendingCurrency = spendingSummary[0]?.currencyCode ?? null;
+  const displayAmount = (amount: string, currencyCode: string) =>
+    balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
   const entries: {
     description: string;
     icon: MansaIconName;
@@ -320,20 +341,30 @@ function FinanceOverview({
   return (
     <ScrollView contentContainerStyle={styles.overviewContent}>
       <GlassPanel accentColor={financeTheme.accent} style={styles.balancePanel}>
-        <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
+        <View style={styles.balancePanelHeader}>
+          <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
+          <GlassActionButton
+            accentColor={financeTheme.accent}
+            accessibilityHint="Masque ou affiche les montants sur cet appareil"
+            accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
+            onPress={() => onSetBalanceVisible(!balanceVisible)}
+          >
+            <MansaIcon color={financeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
+          </GlassActionButton>
+        </View>
         {walletBalance === null ? (
           <Text style={styles.balanceUnavailable}>Le solde apparaît après synchronisation sécurisée.</Text>
         ) : (
           <>
             <Text style={styles.balanceValue}>
-              {formatMinorAmount(walletBalance.availableBalance, walletBalance.currencyCode)}
+              {displayAmount(walletBalance.availableBalance, walletBalance.currencyCode)}
             </Text>
             <View style={styles.balanceDetails}>
               <Text style={styles.balanceDetail}>
-                Comptable {formatMinorAmount(walletBalance.accountingBalance, walletBalance.currencyCode)}
+                Comptable {displayAmount(walletBalance.accountingBalance, walletBalance.currencyCode)}
               </Text>
               <Text style={styles.balanceDetail}>
-                Réservé {formatMinorAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
+                Réservé {displayAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
               </Text>
             </View>
           </>
@@ -352,7 +383,7 @@ function FinanceOverview({
         <Text accessibilityRole="header" style={styles.overviewTitle}>Gérer mes finances</Text>
         {spendingCurrency === null ? null : (
           <Text style={styles.overviewSubtitle}>
-            Dépenses catégorisées : {formatMinorAmount(spendingTotal.toString(), spendingCurrency)}
+            Dépenses catégorisées : {displayAmount(spendingTotal.toString(), spendingCurrency)}
           </Text>
         )}
       </View>
@@ -571,6 +602,7 @@ const styles = StyleSheet.create({
   currentLabel: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   overviewContent: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
   balancePanel: { gap: spacing.sm, padding: spacing.lg },
+  balancePanelHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   balanceLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "800", letterSpacing: 1.1 },
   balanceValue: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   balanceUnavailable: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
