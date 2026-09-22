@@ -113,7 +113,7 @@ export function MainNavigation(
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
   const [transferViewRequestKey, setTransferViewRequestKey] = useState(0);
   const [transferQuickSheetRequestKey, setTransferQuickSheetRequestKey] = useState(0);
-  const [financeView, setFinanceView] = useState<FinanceView>("Wallet");
+  const [financeView, setFinanceView] = useState<FinanceView>("Aperçu");
   const [financeViewRequestKey, setFinanceViewRequestKey] = useState(0);
   const [expenseShareSource, setExpenseShareSource] = useState<WalletHistoryEntry | null>(null);
   const [kycStatus, setKycStatus] = useState<ClientKycStatus | null>(null);
@@ -176,7 +176,7 @@ export function MainNavigation(
   const handleSearchNavigate = (destination: ClientSearchDestination) => {
     if (tabs.includes(destination as Tab)) {
       if (destination === "Virements") openTransferView("Envoyer");
-      else if (destination === "Finances") openFinanceView("Wallet");
+      else if (destination === "Finances") openFinanceView("Aperçu");
       else setActive(destination);
       return;
     }
@@ -215,7 +215,7 @@ export function MainNavigation(
       return;
     }
     if (destination === "Finances") {
-      openFinanceView("Wallet");
+      openFinanceView("Aperçu");
       return;
     }
     setActive(destination);
@@ -555,7 +555,7 @@ export function MainNavigation(
                 key={tab.label}
                 onPress={() => {
                   if (tab.label === "Virements") openTransferView("Envoyer");
-                  else if (tab.label === "Finances") openFinanceView("Wallet");
+                  else if (tab.label === "Finances") openFinanceView("Aperçu");
                   else setActive(tab.label);
                 }}
                 style={[

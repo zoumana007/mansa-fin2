@@ -19,17 +19,24 @@ import {
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
-import { formatMinorAmount } from "../api/wallet";
+import { formatMinorAmount, getWalletSnapshot, type WalletBalance } from "../api/wallet";
 import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 
 export type FinanceView =
-  "Wallet" | "Paiements" | "Budgets" | "Coffres" | "Crédit & Projets" | "Analyse";
+  | "Aperçu"
+  | "Wallet"
+  | "Paiements"
+  | "Budgets"
+  | "Coffres"
+  | "Crédit & Projets"
+  | "Analyse";
 
 const financeTheme = clientSpaceThemes.finance;
 const financeViews = [
+  { icon: "finance", label: "Aperçu" },
   { icon: "finance", label: "Wallet" },
   { icon: "cards", label: "Paiements" },
   { icon: "activity", label: "Budgets" },
@@ -45,6 +52,7 @@ export function FinanceScreen({
 }: ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number }) {
   const [view, setView] = useState<FinanceView>(initialView);
   const [viewPickerOpen, setViewPickerOpen] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
@@ -113,6 +121,24 @@ export function FinanceScreen({
     };
   }, [runtime.connectionState, runtime.session]);
 
+  useEffect(() => {
+    if (runtime.session === null || runtime.connectionState !== "online") {
+      setWalletBalance(null);
+      return;
+    }
+    let cancelled = false;
+    void getWalletSnapshot(runtime.session)
+      .then((snapshot) => {
+        if (!cancelled) setWalletBalance(snapshot.balance);
+      })
+      .catch(() => {
+        if (!cancelled) setWalletBalance(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [runtime.connectionState, runtime.session]);
+
   return (
     <View style={styles.container}>
       <View style={styles.pageHeader}>
@@ -133,7 +159,14 @@ export function FinanceScreen({
         </MotionPressable>
       </View>
       <View style={styles.content}>
-        {view === "Analyse" ? (
+        {view === "Aperçu" ? (
+          <FinanceOverview
+            capabilities={capabilities}
+            onOpen={setView}
+            spendingSummary={spendingSummary}
+            walletBalance={walletBalance}
+          />
+        ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
             decision={capabilities.spendingAnalysis}
             merchantSummary={merchantSummary}
@@ -218,6 +251,7 @@ export function FinanceScreen({
 }
 
 const financeViewDescriptions: Record<FinanceView, string> = {
+  Aperçu: "Vue générale de vos finances et accès aux parcours.",
   Wallet: "Solde, devises et historique de vos comptes.",
   Paiements: "Paiements et reçus liés à vos opérations.",
   Budgets: "Suivi des enveloppes et objectifs de dépense.",
@@ -225,6 +259,127 @@ const financeViewDescriptions: Record<FinanceView, string> = {
   "Crédit & Projets": "Disponibilité du crédit et projets personnels.",
   Analyse: "Tendances, catégories et alertes de dépense.",
 };
+
+function FinanceOverview({
+  capabilities,
+  onOpen,
+  spendingSummary,
+  walletBalance,
+}: {
+  capabilities: Record<string, ClientCapabilityDecision>;
+  onOpen: (view: FinanceView) => void;
+  spendingSummary: ClientSpendingCategoryTotal[];
+  walletBalance: WalletBalance | null;
+}) {
+  const spendingTotal = spendingSummary.reduce(
+    (total, item) => total + BigInt(item.amount),
+    0n,
+  );
+  const spendingCurrency = spendingSummary[0]?.currencyCode ?? null;
+  const entries: {
+    description: string;
+    icon: MansaIconName;
+    label: FinanceView;
+    status?: string | undefined;
+  }[] = [
+    {
+      label: "Wallet",
+      icon: "finance",
+      description: "Comptes, devises, solde comptable et opérations.",
+    },
+    {
+      label: "Paiements",
+      icon: "cards",
+      description: "Paiements, reçus et informations associées.",
+    },
+    {
+      label: "Budgets",
+      icon: "activity",
+      description: "Enveloppes, consommation et alertes de période.",
+      status: capabilities[CLIENT_CAPABILITY_KEYS.budgets]?.clientMessage ?? undefined,
+    },
+    {
+      label: "Coffres",
+      icon: "services",
+      description: "Épargne, objectifs, retraits et règles consenties.",
+      status: capabilities[CLIENT_CAPABILITY_KEYS.savingsVaults]?.clientMessage ?? undefined,
+    },
+    {
+      label: "Analyse",
+      icon: "activity",
+      description: "Catégories, tendances, abonnements et anomalies.",
+      status: capabilities[CLIENT_CAPABILITY_KEYS.spendingAnalysis]?.clientMessage ?? undefined,
+    },
+    {
+      label: "Crédit & Projets",
+      icon: "plus",
+      description: "Projets personnels et information crédit selon disponibilité réelle.",
+    },
+  ];
+
+  return (
+    <ScrollView contentContainerStyle={styles.overviewContent}>
+      <GlassPanel accentColor={financeTheme.accent} style={styles.balancePanel}>
+        <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
+        {walletBalance === null ? (
+          <Text style={styles.balanceUnavailable}>Le solde apparaît après synchronisation sécurisée.</Text>
+        ) : (
+          <>
+            <Text style={styles.balanceValue}>
+              {formatMinorAmount(walletBalance.availableBalance, walletBalance.currencyCode)}
+            </Text>
+            <View style={styles.balanceDetails}>
+              <Text style={styles.balanceDetail}>
+                Comptable {formatMinorAmount(walletBalance.accountingBalance, walletBalance.currencyCode)}
+              </Text>
+              <Text style={styles.balanceDetail}>
+                Réservé {formatMinorAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
+              </Text>
+            </View>
+          </>
+        )}
+        <MotionPressable
+          accessibilityLabel="Ouvrir le wallet"
+          onPress={() => onOpen("Wallet")}
+          style={styles.balanceAction}
+        >
+          <Text style={styles.balanceActionText}>Voir le wallet</Text>
+          <MansaIcon color={financeTheme.accent} name="chevronDown" size={18} />
+        </MotionPressable>
+      </GlassPanel>
+
+      <View style={styles.overviewHeading}>
+        <Text accessibilityRole="header" style={styles.overviewTitle}>Gérer mes finances</Text>
+        {spendingCurrency === null ? null : (
+          <Text style={styles.overviewSubtitle}>
+            Dépenses catégorisées : {formatMinorAmount(spendingTotal.toString(), spendingCurrency)}
+          </Text>
+        )}
+      </View>
+
+      <View style={styles.overviewGrid}>
+        {entries.map((entry) => (
+          <MotionPressable
+            accessibilityLabel={`Ouvrir ${entry.label}`}
+            key={entry.label}
+            onPress={() => onOpen(entry.label)}
+            style={styles.overviewEntry}
+          >
+            <View style={styles.overviewEntryIcon}>
+              <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
+            </View>
+            <View style={styles.overviewEntryCopy}>
+              <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
+              <Text numberOfLines={2} style={styles.overviewEntryDescription}>
+                {entry.status ?? entry.description}
+              </Text>
+            </View>
+          </MotionPressable>
+        ))}
+      </View>
+    </ScrollView>
+  );
+}
 
 function FinanceAnalysisScreen({
   decision,
@@ -414,6 +569,41 @@ const styles = StyleSheet.create({
   pickerOptionTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   pickerOptionDescription: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
   currentLabel: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
+  overviewContent: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
+  balancePanel: { gap: spacing.sm, padding: spacing.lg },
+  balanceLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "800", letterSpacing: 1.1 },
+  balanceValue: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  balanceUnavailable: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  balanceDetails: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  balanceDetail: { color: colors.textMuted, fontSize: typography.caption },
+  balanceAction: { alignItems: "center", flexDirection: "row", gap: spacing.xs, marginTop: spacing.xs },
+  balanceActionText: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
+  overviewHeading: { gap: 3, paddingHorizontal: spacing.xs },
+  overviewTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  overviewSubtitle: { color: colors.textMuted, fontSize: typography.caption },
+  overviewGrid: { gap: spacing.sm },
+  overviewEntry: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    minHeight: 78,
+    padding: spacing.md,
+  },
+  overviewEntryIcon: {
+    alignItems: "center",
+    backgroundColor: financeTheme.glow,
+    borderRadius: radius.pill,
+    height: 42,
+    justifyContent: "center",
+    width: 42,
+  },
+  overviewEntryCopy: { flex: 1, gap: 3 },
+  overviewEntryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  overviewEntryDescription: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
   analysisContent: { gap: spacing.md, padding: spacing.md },
   analysisState: { flex: 1, justifyContent: "center", padding: spacing.lg },
   summary: {
