@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
@@ -44,6 +44,7 @@ export function FinanceScreen({
   ...runtime
 }: ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number }) {
   const [view, setView] = useState<FinanceView>(initialView);
+  const [viewPickerOpen, setViewPickerOpen] = useState(false);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
@@ -114,30 +115,23 @@ export function FinanceScreen({
 
   return (
     <View style={styles.container}>
-      <ScrollView
-        accessibilityRole="tablist"
-        contentContainerStyle={styles.switcher}
-        horizontal
-        showsHorizontalScrollIndicator={false}
-      >
-        {financeViews.map((item) => (
-          <MotionPressable
-            accessibilityLabel={item.label}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: view === item.label }}
-            key={item.label}
-            onPress={() => {
-              setView(item.label);
-            }}
-            style={[styles.option, view === item.label ? styles.selected : null]}
-          >
-            <MansaIcon color={view === item.label ? financeTheme.accent : colors.textMuted} name={item.icon} size={18} />
-            <Text style={[styles.text, view === item.label ? styles.selectedText : null]}>
-              {item.label}
-            </Text>
-          </MotionPressable>
-        ))}
-      </ScrollView>
+      <View style={styles.pageHeader}>
+        <View>
+          <Text style={styles.eyebrow}>FINANCES</Text>
+          <Text accessibilityRole="header" style={styles.pageTitle}>
+            {view}
+          </Text>
+        </View>
+        <MotionPressable
+          accessibilityHint="Ouvre les espaces Finance"
+          accessibilityLabel="Choisir un espace Finance"
+          onPress={() => setViewPickerOpen(true)}
+          style={styles.switcherButton}
+        >
+          <MansaIcon color={financeTheme.accent} name="chevronDown" size={19} />
+          <Text style={styles.switcherButtonText}>Espaces</Text>
+        </MotionPressable>
+      </View>
       <View style={styles.content}>
         {view === "Analyse" ? (
           <FinanceAnalysisScreen
@@ -160,9 +154,77 @@ export function FinanceScreen({
           <CreditScreen {...runtime} />
         )}
       </View>
+      <Modal
+        animationType="slide"
+        onRequestClose={() => setViewPickerOpen(false)}
+        presentationStyle="pageSheet"
+        transparent={false}
+        visible={viewPickerOpen}
+      >
+        <View style={styles.pickerPage}>
+          <View style={styles.pickerHeader}>
+            <View>
+              <Text style={styles.eyebrow}>FINANCES</Text>
+              <Text accessibilityRole="header" style={styles.pickerTitle}>
+                Choisir un espace
+              </Text>
+            </View>
+            <MotionPressable
+              accessibilityLabel="Fermer"
+              onPress={() => setViewPickerOpen(false)}
+              style={styles.closeButton}
+            >
+              <MansaIcon color={colors.text} name="close" size={19} />
+            </MotionPressable>
+          </View>
+          <ScrollView accessibilityRole="tablist" contentContainerStyle={styles.pickerContent}>
+            {financeViews.map((item) => {
+              const selected = view === item.label;
+              return (
+                <MotionPressable
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected }}
+                  key={item.label}
+                  onPress={() => {
+                    setView(item.label);
+                    setViewPickerOpen(false);
+                  }}
+                  style={[styles.pickerOption, selected ? styles.pickerOptionSelected : null]}
+                >
+                  <View style={styles.pickerOptionIcon}>
+                    <MansaIcon
+                      color={selected ? financeTheme.accent : colors.textMuted}
+                      name={item.icon}
+                      size={21}
+                    />
+                  </View>
+                  <View style={styles.pickerOptionCopy}>
+                    <Text style={[styles.pickerOptionTitle, selected ? styles.selectedText : null]}>
+                      {item.label}
+                    </Text>
+                    <Text style={styles.pickerOptionDescription}>
+                      {financeViewDescriptions[item.label]}
+                    </Text>
+                  </View>
+                  {selected ? <Text style={styles.currentLabel}>Ouvert</Text> : null}
+                </MotionPressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+      </Modal>
     </View>
   );
 }
+
+const financeViewDescriptions: Record<FinanceView, string> = {
+  Wallet: "Solde, devises et historique de vos comptes.",
+  Paiements: "Paiements et reçus liés à vos opérations.",
+  Budgets: "Suivi des enveloppes et objectifs de dépense.",
+  Coffres: "Épargne, objectifs et règles de contribution.",
+  "Crédit & Projets": "Disponibilité du crédit et projets personnels.",
+  Analyse: "Tendances, catégories et alertes de dépense.",
+};
 
 function FinanceAnalysisScreen({
   decision,
@@ -286,8 +348,17 @@ function FinanceAnalysisScreen({
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1 },
-  switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
-  option: {
+  pageHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.sm,
+  },
+  eyebrow: { color: colors.textMuted, fontSize: 11, fontWeight: "800", letterSpacing: 1.1 },
+  pageTitle: { color: colors.text, fontSize: typography.title, fontWeight: "800", marginTop: 2 },
+  switcherButton: {
     alignItems: "center",
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
@@ -295,13 +366,54 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.xs,
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    minHeight: 40,
+    paddingHorizontal: spacing.sm,
   },
-  selected: { backgroundColor: financeTheme.glow, borderColor: financeTheme.accent },
-  text: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  switcherButtonText: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   selectedText: { color: financeTheme.accent, fontWeight: "800" },
+  pickerPage: { backgroundColor: colors.background, flex: 1 },
+  pickerHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: spacing.lg,
+  },
+  pickerTitle: { color: colors.text, fontSize: typography.title, fontWeight: "800", marginTop: 3 },
+  closeButton: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
+  pickerContent: { gap: spacing.sm, padding: spacing.lg, paddingTop: spacing.sm },
+  pickerOption: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    minHeight: 80,
+    padding: spacing.md,
+  },
+  pickerOptionSelected: { backgroundColor: financeTheme.glow, borderColor: financeTheme.accent },
+  pickerOptionIcon: {
+    alignItems: "center",
+    backgroundColor: colors.background,
+    borderRadius: radius.pill,
+    height: 42,
+    justifyContent: "center",
+    width: 42,
+  },
+  pickerOptionCopy: { flex: 1, gap: 3 },
+  pickerOptionTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  pickerOptionDescription: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
+  currentLabel: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
   analysisContent: { gap: spacing.md, padding: spacing.md },
   analysisState: { flex: 1, justifyContent: "center", padding: spacing.lg },
   summary: {
