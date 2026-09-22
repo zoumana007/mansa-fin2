@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
@@ -79,6 +79,7 @@ export function PaymentsScreen({
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
+  const consumedQuickSheetRequestKey = useRef(quickSheetRequestKey ?? 0);
   const capabilityKeys = useMemo(
     () =>
       mode === "payment"
@@ -99,7 +100,12 @@ export function PaymentsScreen({
   }, [initialView, viewRequestKey]);
 
   useEffect(() => {
-    if (mode === "transfer" && quickSheetRequestKey !== undefined && quickSheetRequestKey > 0) {
+    if (
+      mode === "transfer" &&
+      quickSheetRequestKey !== undefined &&
+      quickSheetRequestKey > consumedQuickSheetRequestKey.current
+    ) {
+      consumedQuickSheetRequestKey.current = quickSheetRequestKey;
       setQuickSheetOpen(true);
     }
   }, [mode, quickSheetRequestKey]);
