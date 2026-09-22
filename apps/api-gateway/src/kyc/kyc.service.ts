@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import type { RegisterKycDocumentDto, ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
 import type {
@@ -118,12 +119,13 @@ export class KycService {
       const document = await tx.kycDocument.create({
         data: {
           profileId: profile.id, kind: input.kind, countryCode: profile.countryCode,
-          storageKey: input.storageKey, contentHash: input.contentHash,
-          contentType: input.contentType, byteSize: BigInt(input.byteSize), status: "CAPTURED",
+          storageKey: `kyc/${profile.id}/${randomUUID()}`,
+          contentHash: "0".repeat(64), contentType: "application/octet-stream", byteSize: 0n,
+          status: "PENDING_UPLOAD",
         },
       });
       await tx.kycDocumentAudit.create({ data: { documentId: document.id, actorUserId: userId, action: "kyc.document.registered" } });
-      return { id: document.id, kind: document.kind, status: document.status };
+      return { id: document.id, kind: document.kind, status: document.status, storageKey: document.storageKey };
     });
   }
 
@@ -132,7 +134,8 @@ export class KycService {
       const profile = await tx.kycProfile.findUnique({ where: { userId }, include: { documents: true } });
       if (profile === null || !["IN_PROGRESS", "ADDITIONAL_INFORMATION_REQUIRED"].includes(profile.status))
         throw new ConflictException("KYC profile cannot be submitted");
-      if (profile.documents.length === 0) throw new BadRequestException("At least one KYC document is required");
+      if (profile.documents.length === 0 || profile.documents.some((document) => document.status === "PENDING_UPLOAD"))
+        throw new BadRequestException("All KYC documents must be securely uploaded before submission");
       const now = new Date();
       await tx.kycDocument.updateMany({ where: { profileId: profile.id, status: "CAPTURED" }, data: { status: "SUBMITTED", submittedAt: now } });
       const updated = await tx.kycProfile.update({ where: { id: profile.id }, data: { status: "MANUAL_REVIEW", submittedAt: now, providerReference: "MANSA_SELF_HOSTED", version: { increment: 1 } } });

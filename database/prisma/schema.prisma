@@ -462,6 +462,7 @@ enum KycDocumentKind {
 }
 
 enum KycDocumentStatus {
+  PENDING_UPLOAD
   CAPTURED
   SUBMITTED
   UNDER_REVIEW
