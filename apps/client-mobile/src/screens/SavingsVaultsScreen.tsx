@@ -17,6 +17,7 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
+import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -32,6 +33,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
   const [ruleDates, setRuleDates] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
@@ -72,6 +74,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       setCategory("");
       setTargetAmount("");
       setInitialContribution("");
+      setCreating(false);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création impossible.");
@@ -147,7 +150,17 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           Les fonds sont séparés dans un wallet d’épargne dédié. Aucun rendement n’est simulé.
         </Text>
       </GlassPanel>
-      <View style={styles.card}>
+      <View style={styles.hero}>
+        <View>
+          <Text style={styles.heroLabel}>Épargne organisée</Text>
+          <Text style={styles.heroValue}>{vaults?.length ?? 0} coffre{(vaults?.length ?? 0) > 1 ? "s" : ""}</Text>
+        </View>
+        <ActionButton accessibilityHint="Ouvre la création d’un coffre" onPress={() => setCreating(true)}>
+          Nouveau coffre
+        </ActionButton>
+      </View>
+      <FinanceActionSheet onClose={() => setCreating(false)} title="Nouveau coffre" visible={creating}>
+        <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
         <TextInput
           accessibilityLabel="Nom du coffre"
           onChangeText={setTitle}
@@ -189,7 +202,8 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
         >
           {submitting ? "Création…" : "Créer le coffre"}
         </ActionButton>
-      </View>
+        </ScrollView>
+      </FinanceActionSheet>
       {vaults?.map((vault) => (
         <View key={vault.id} style={styles.card}>
           <Text style={styles.name}>{vault.title}</Text>
@@ -357,6 +371,20 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
   },
+  hero: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "space-between",
+    padding: spacing.md,
+  },
+  heroLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  heroValue: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  sheetContent: { gap: spacing.md, paddingBottom: spacing.md },
   input: {
     borderColor: colors.border,
     borderRadius: radius.sm,

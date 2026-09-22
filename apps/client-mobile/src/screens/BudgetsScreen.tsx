@@ -13,6 +13,7 @@ import { getWalletContext, formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
+import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
@@ -26,6 +27,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const [end, setEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     try {
@@ -70,6 +72,7 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       setTitle("");
       setLimit("");
       setScopeValue("");
+      setCreating(false);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création impossible.");
@@ -95,7 +98,17 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Budgets</Text>
       <Text style={styles.subtitle}>Plafonds de planification, sans blocage automatique.</Text>
-      <View style={styles.card}>
+      <View style={styles.hero}>
+        <View>
+          <Text style={styles.heroLabel}>Vue d’ensemble</Text>
+          <Text style={styles.heroValue}>{budgets?.length ?? 0} budget{(budgets?.length ?? 0) > 1 ? "s" : ""}</Text>
+        </View>
+        <ActionButton accessibilityHint="Ouvre la création d’un budget" onPress={() => setCreating(true)}>
+          Nouveau budget
+        </ActionButton>
+      </View>
+      <FinanceActionSheet onClose={() => setCreating(false)} title="Nouveau budget" visible={creating}>
+        <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
         <TextInput
           accessibilityLabel="Titre du budget"
           onChangeText={setTitle}
@@ -155,7 +168,8 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
         >
           Créer le budget
         </ActionButton>
-      </View>
+        </ScrollView>
+      </FinanceActionSheet>
       {budgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
         return (
@@ -301,6 +315,20 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
   },
+  hero: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "space-between",
+    padding: spacing.md,
+  },
+  heroLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  heroValue: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  sheetContent: { gap: spacing.md, paddingBottom: spacing.md },
   input: {
     borderColor: colors.border,
     borderRadius: radius.sm,

@@ -33,6 +33,7 @@ import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
+import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 const statusLabels: Record<ClientProject["status"], string> = {
@@ -100,6 +101,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [creationSheetOpen, setCreationSheetOpen] = useState(false);
   const [titleInput, setTitleInput] = useState("");
   const [categoryInput, setCategoryInput] = useState("");
   const [targetInput, setTargetInput] = useState("");
@@ -205,6 +207,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       setDateInput("");
       setPriorityInput("");
       setNotesInput("");
+      setCreationSheetOpen(false);
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création du projet impossible.");
@@ -493,7 +496,21 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
         Mes projets
       </Text>
       <Text style={styles.subtitle}>Planifiez une dépense sans promesse de crédit.</Text>
-      <View style={styles.form}>
+      <View style={styles.hero}>
+        <View>
+          <Text style={styles.heroLabel}>Objectifs en cours</Text>
+          <Text style={styles.heroValue}>{projects?.length ?? 0} projet{(projects?.length ?? 0) > 1 ? "s" : ""}</Text>
+        </View>
+        <ActionButton accessibilityHint="Ouvre la création d’un projet" onPress={() => setCreationSheetOpen(true)}>
+          Nouveau projet
+        </ActionButton>
+      </View>
+      <FinanceActionSheet
+        onClose={() => setCreationSheetOpen(false)}
+        title="Nouveau projet"
+        visible={creationSheetOpen}
+      >
+        <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
         <TextInput
           accessibilityLabel="Titre du projet"
           onChangeText={setTitleInput}
@@ -579,7 +596,8 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             {purchasePlanLoading ? "Comparaison…" : "Comparer avec mes fonds disponibles"}
           </ActionButton>
         ) : null}
-      </View>
+        </ScrollView>
+      </FinanceActionSheet>
       {plan === null ? null : (
         <View style={styles.plan}>
           <Text style={styles.planTitle}>Plan indicatif</Text>
@@ -933,6 +951,20 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
   },
+  hero: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "space-between",
+    padding: spacing.md,
+  },
+  heroLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  heroValue: { color: colors.text, fontSize: typography.subtitle, fontWeight: "800" },
+  sheetContent: { gap: spacing.md, paddingBottom: spacing.md },
   input: {
     borderColor: colors.border,
     borderRadius: radius.sm,
