@@ -22,52 +22,6 @@ import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme
 const supportedTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
 const plusTheme = clientSpaceThemes.plus;
 
-// These are product shells, not commercial offers: their real availability, price and execution
-// remain entirely published by Mansa Control and validated by a provider integration.
-const productPreviewSections: MansaPlusSection[] = [
-  {
-    sectionId: "preview-connectivity",
-    componentType: "MINI_PRODUCT_GRID",
-    placementKey: "Connectivité",
-    position: 10,
-    contentVersion: 1,
-    emptyBehavior: "SHOW_EMPTY_STATE",
-    trackingKey: "mansa_plus_preview_connectivity",
-    items: [
-      { id: "preview-esim", title: "eSIM voyage", subtitle: "Choisir un pays, comparer un forfait et installer une eSIM quand un opérateur sera connecté.", iconKey: "ESIM", availability: "AVAILABLE_WITH_PROVIDER" },
-      { id: "preview-sim", title: "SIM Mansa", subtitle: "Gérer une SIM, ses données et son assistance quand cette offre sera activée.", iconKey: "ESIM", availability: "COMING_SOON" },
-    ],
-  },
-  {
-    sectionId: "preview-travel",
-    componentType: "MINI_PRODUCT_GRID",
-    placementKey: "Voyages",
-    position: 20,
-    contentVersion: 1,
-    emptyBehavior: "SHOW_EMPTY_STATE",
-    trackingKey: "mansa_plus_preview_travel",
-    items: [
-      { id: "preview-miles", title: "Miles & récompenses", subtitle: "Suivre, convertir ou utiliser des miles selon les programmes partenaires autorisés.", iconKey: "POINTS", availability: "AVAILABLE_WITH_PROVIDER" },
-      { id: "preview-lounges", title: "Salons & Fast Track", subtitle: "Rechercher un aéroport, vérifier les conditions et présenter un pass une fois publié.", iconKey: "LOUNGE", availability: "AVAILABLE_WITH_PROVIDER" },
-      { id: "preview-insurance", title: "Protection voyage", subtitle: "Consulter les garanties réellement incluses dans votre plan ou votre réservation.", iconKey: "INSURANCE", availability: "AVAILABLE_WITH_PROVIDER" },
-      { id: "preview-tickets", title: "Billets & réservations", subtitle: "Retrouver vos réservations et reçus lorsque le parcours partenaire sera disponible.", iconKey: "TICKET", availability: "COMING_SOON" },
-    ],
-  },
-  {
-    sectionId: "preview-benefits",
-    componentType: "MINI_PRODUCT_GRID",
-    placementKey: "Avantages Mansa+",
-    position: 30,
-    contentVersion: 1,
-    emptyBehavior: "SHOW_EMPTY_STATE",
-    trackingKey: "mansa_plus_preview_benefits",
-    items: [
-      { id: "preview-points", title: "Mansa Points", subtitle: "Voir votre solde, les règles de gain et les récompenses publiées pour votre compte.", iconKey: "POINTS", availability: "AVAILABLE_WITH_PROVIDER" },
-      { id: "preview-partners", title: "Avantages partenaires", subtitle: "Découvrir des avantages admissibles sans afficher de promotion non approuvée.", iconKey: "PARTNER", availability: "COMING_SOON" },
-    ],
-  },
-];
-
 const availabilityLabel: Partial<Record<MansaPlusAvailability, string>> = {
   COMING_SOON: "Bientôt",
   WAITLIST: "Liste d’attente",
@@ -348,12 +302,13 @@ export function MansaPlusScreen({ onNavigate, ...runtime }: ClientRuntime & { on
         <GlassPanel accentColor={plusTheme.accent} style={styles.emptyHero}>
           <View style={styles.heroIcon}><MansaIcon color={plusTheme.accent} name="sparkle" size={24} /></View>
           <Text accessibilityRole="header" style={styles.heroTitle}>Mansa+</Text>
-          <Text style={styles.heroBody}>Vos avantages, voyages et connectivité, réunis au même endroit.</Text>
-          <Text style={styles.caption}>Les parcours sont prêts. Les prix, stocks, contrats, éligibilités et actions réelles ne s’affichent qu’après publication depuis Mansa Control et vérification du fournisseur.</Text>
+          <Text style={styles.heroBody}>{data.message}</Text>
+          <Text style={styles.caption}>Aucun point, avantage, partenaire ou offre n’est simulé. Ils s’afficheront uniquement depuis un snapshot publié et éligible pour votre pays.</Text>
         </GlassPanel>
-        {productPreviewSections.map((section) => <MansaPlusSectionRenderer key={section.sectionId} onNavigate={onNavigate} onOpenItem={setSelectedItem} section={section} />)}
-        <Text style={styles.freshness}>{data.message}</Text>
-        {selectedItem === null ? null : <MansaPlusItemSheet item={selectedItem} onClose={() => { setSelectedItem(null); }} />}
+        <View style={styles.safeActions}>
+          <ActionButton accessibilityHint="Ouvre votre activité" onPress={() => { onNavigate("ACTIVITY"); }} variant="secondary">Voir mon activité</ActionButton>
+          <ActionButton accessibilityHint="Ouvre l’assistance Mansa" onPress={() => { onNavigate("SUPPORT"); }} variant="secondary">Aide Mansa+</ActionButton>
+        </View>
       </ScrollView>
     );
   }
