@@ -49,3 +49,32 @@ test("environment validation rejects a WebAuthn RP outside the origin domain", (
     }),
   );
 });
+
+test("environment validation rejects a partial private KYC storage configuration", () => {
+  assert.throws(() =>
+    validateEnvironment({
+      DATABASE_URL: "postgresql://localhost/mansa",
+      ACCESS_TOKEN_SECRET: "a".repeat(32),
+      TOKEN_HASH_SECRET: "b".repeat(32),
+      WEBAUTHN_ORIGIN: "http://localhost:3000",
+      WEBAUTHN_RP_ID: "localhost",
+      KYC_STORAGE_ENDPOINT: "http://localhost:9000",
+      KYC_STORAGE_BUCKET: "mansa-kyc",
+    }),
+  );
+});
+
+test("environment validation accepts a complete private KYC storage configuration", () => {
+  const environment = validateEnvironment({
+    DATABASE_URL: "postgresql://localhost/mansa",
+    ACCESS_TOKEN_SECRET: "a".repeat(32),
+    TOKEN_HASH_SECRET: "b".repeat(32),
+    WEBAUTHN_ORIGIN: "http://localhost:3000",
+    WEBAUTHN_RP_ID: "localhost",
+    KYC_STORAGE_ENDPOINT: "http://localhost:9000",
+    KYC_STORAGE_BUCKET: "mansa-kyc",
+    KYC_STORAGE_ACCESS_KEY: "example-access-key",
+    KYC_STORAGE_SECRET_KEY: "example-secret-key",
+  });
+  assert.equal(environment.KYC_STORAGE_BUCKET, "mansa-kyc");
+});

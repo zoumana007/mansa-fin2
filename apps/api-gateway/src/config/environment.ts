@@ -45,6 +45,28 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     throw new Error("PORT must be a valid TCP port");
   }
 
+  const kycStorageKeys = [
+    "KYC_STORAGE_ENDPOINT",
+    "KYC_STORAGE_BUCKET",
+    "KYC_STORAGE_ACCESS_KEY",
+    "KYC_STORAGE_SECRET_KEY",
+  ] as const;
+  const kycStorageValues = kycStorageKeys.map((key) => input[key]);
+  const configuredKycStorageValues = kycStorageValues.filter(
+    (value) => typeof value === "string" && value.trim().length > 0,
+  );
+  if (configuredKycStorageValues.length > 0 && configuredKycStorageValues.length !== kycStorageKeys.length) {
+    throw new Error("KYC storage must be configured with endpoint, bucket and both access credentials");
+  }
+  if (
+    kycStorageValues.some(
+      (value) => value !== undefined && (typeof value !== "string" || value.trim().length === 0),
+    )
+  ) {
+    throw new Error("KYC storage configuration values must be non-empty strings");
+  }
+  const kycStorageConfigured = configuredKycStorageValues.length === kycStorageKeys.length;
+
   return {
     ACCESS_TOKEN_SECRET: input.ACCESS_TOKEN_SECRET as string,
     DATABASE_URL: input.DATABASE_URL,
@@ -52,5 +74,13 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     WEBAUTHN_ORIGIN: webAuthnOrigin.origin,
     WEBAUTHN_RP_ID: webAuthnRpId,
     PORT: port,
+    ...(kycStorageConfigured
+      ? {
+          KYC_STORAGE_ENDPOINT: (input.KYC_STORAGE_ENDPOINT as string).trim(),
+          KYC_STORAGE_BUCKET: (input.KYC_STORAGE_BUCKET as string).trim(),
+          KYC_STORAGE_ACCESS_KEY: (input.KYC_STORAGE_ACCESS_KEY as string).trim(),
+          KYC_STORAGE_SECRET_KEY: input.KYC_STORAGE_SECRET_KEY as string,
+        }
+      : {}),
   };
 }
