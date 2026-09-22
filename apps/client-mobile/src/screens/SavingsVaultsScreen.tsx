@@ -16,6 +16,7 @@ import {
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { DateField } from "../components/DateField";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -260,14 +261,12 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                 style={styles.input}
                 value={ruleAmounts[vault.id] ?? ""}
               />
-              <TextInput
+              <DateField
                 accessibilityLabel={`Première date automatique pour ${vault.title}`}
-                onChangeText={(value) => {
+                minimumDate={new Date()}
+                onChange={(value) => {
                   setRuleDates((current) => ({ ...current, [vault.id]: value }));
                 }}
-                placeholder="Première date, ex. 2027-06-01"
-                placeholderTextColor={colors.textMuted}
-                style={styles.input}
                 value={ruleDates[vault.id] ?? ""}
               />
               <ActionButton

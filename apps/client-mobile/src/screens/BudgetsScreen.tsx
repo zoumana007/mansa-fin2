@@ -12,6 +12,7 @@ import {
 import { getWalletContext, formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { DateField } from "../components/DateField";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
@@ -141,20 +142,11 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
           style={styles.input}
           value={limit}
         />
-        <TextInput
-          accessibilityLabel="Début de période"
-          onChangeText={setStart}
-          placeholder="2027-01-01T00:00:00Z"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={start}
-        />
-        <TextInput
+        <DateField accessibilityLabel="Début de période" onChange={setStart} value={start} />
+        <DateField
           accessibilityLabel="Fin de période"
-          onChangeText={setEnd}
-          placeholder="2027-02-01T00:00:00Z"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
+          {...(start.trim() === "" ? {} : { minimumDate: new Date(start) })}
+          onChange={setEnd}
           value={end}
         />
         <ActionButton

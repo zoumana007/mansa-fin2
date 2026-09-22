@@ -19,7 +19,8 @@
         {
           "contactsPermission": "Autoriser Mansa à consulter vos contacts afin de trouver uniquement les personnes déjà sur Mansa."
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "scheme": "mansa",
     "ios": {

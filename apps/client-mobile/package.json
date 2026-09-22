@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@mansa/mobile-ui": "workspace:*",
+    "@react-native-community/datetimepicker": "9.1.0",
     "expo": "57.0.0",
     "expo-camera": "catalog:",
     "expo-contacts": "catalog:",
@@ -25,8 +26,8 @@
     "react": "19.2.3",
     "react-native": "0.86.0",
     "react-native-qrcode-svg": "catalog:",
-    "react-native-svg": "catalog:",
-    "react-native-safe-area-context": "~5.7.0"
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-svg": "catalog:"
   },
   "devDependencies": {
     "@types/react": "19.2.14",

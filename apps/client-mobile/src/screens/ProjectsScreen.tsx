@@ -32,6 +32,7 @@ import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
+import { DateField } from "../components/DateField";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 const statusLabels: Record<ClientProject["status"], string> = {
@@ -527,12 +528,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
           style={styles.input}
           value={currentInput}
         />
-        <TextInput
+        <DateField
           accessibilityLabel="Date cible du projet"
-          onChangeText={setDateInput}
-          placeholder="2027-06-30T12:00:00Z"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
+          minimumDate={new Date()}
+          onChange={setDateInput}
           value={dateInput}
         />
         <TextInput
@@ -705,12 +704,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
                     style={styles.input}
                     value={reminderTitle}
                   />
-                  <TextInput
+                  <DateField
                     accessibilityLabel="Date du rappel"
-                    onChangeText={setReminderDate}
-                    placeholder="2027-06-01T09:00:00Z"
-                    placeholderTextColor={colors.textMuted}
-                    style={styles.input}
+                    minimumDate={new Date()}
+                    onChange={setReminderDate}
                     value={reminderDate}
                   />
                   <ActionButton
@@ -771,20 +768,16 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
                         style={styles.input}
                         value={deadlineAmount}
                       />
-                      <TextInput
+                      <DateField
                         accessibilityLabel="Date de l’échéance"
-                        onChangeText={setDeadlineDate}
-                        placeholder="2027-06-01T09:00:00Z"
-                        placeholderTextColor={colors.textMuted}
-                        style={styles.input}
+                        minimumDate={new Date()}
+                        onChange={setDeadlineDate}
                         value={deadlineDate}
                       />
-                      <TextInput
-                        accessibilityLabel="Rappel optionnel de l’échéance"
-                        onChangeText={setDeadlineReminderDate}
-                        placeholder="Rappel optionnel, avant l’échéance"
-                        placeholderTextColor={colors.textMuted}
-                        style={styles.input}
+                      <DateField
+                        accessibilityLabel="Rappel de l’échéance"
+                        minimumDate={new Date()}
+                        onChange={setDeadlineReminderDate}
                         value={deadlineReminderDate}
                       />
                       <ActionButton
