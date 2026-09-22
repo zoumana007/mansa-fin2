@@ -648,6 +648,10 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       ) : (
         projects?.map((project) => {
           const actions = projectActions(project.status);
+          const progressPercent = Math.min(
+            100,
+            Number((BigInt(project.currentAmount) * 100n) / BigInt(project.targetAmount)),
+          );
           const reminders = remindersByProjectId[project.id];
           const checklist = checklistByProjectId[project.id];
           const deadlines = deadlinesByProjectId[project.id];
@@ -659,31 +663,29 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             >
               <View style={styles.row}>
                 <Text style={styles.cardTitle}>{project.title}</Text>
-                <Text style={styles.status}>{statusLabels[project.status]}</Text>
+                <View style={styles.statusPill}><Text style={styles.status}>{statusLabels[project.status]}</Text></View>
               </View>
-              <Text style={styles.category}>{project.category}</Text>
-              {project.priority === null ? null : (
-                <Text style={styles.category}>Priorité : {project.priority}/5</Text>
-              )}
+              <Text style={styles.category}>{project.category}{project.priority === null ? "" : ` · Priorité ${String(project.priority)}/5`}</Text>
               {project.notes === null ? null : <Text style={styles.notes}>{project.notes}</Text>}
-              <Text style={styles.amount}>
-                {formatMinorAmount(project.currentAmount, project.currencyCode)} /{" "}
-                {formatMinorAmount(project.targetAmount, project.currencyCode)}
-              </Text>
+              <Text style={styles.amount}>{formatMinorAmount(project.currentAmount, project.currencyCode)}</Text>
+              <View style={styles.progressMeta}>
+                <Text style={styles.category}>sur {formatMinorAmount(project.targetAmount, project.currencyCode)}</Text>
+                <Text style={styles.percent}>{progressPercent}%</Text>
+              </View>
               <View accessibilityLabel="Progression du projet" style={styles.progressTrack}>
                 <View
                   style={[
                     styles.progress,
                     {
                       width:
-                        `${String(Math.min(100, Number((BigInt(project.currentAmount) * 100n) / BigInt(project.targetAmount))))}%` as DimensionValue,
+                        `${String(progressPercent)}%` as DimensionValue,
                     },
                   ]}
                 />
               </View>
               {project.targetDate === null ? null : (
                 <Text style={styles.date}>
-                  Objectif : {new Date(project.targetDate).toLocaleDateString()}
+                  Échéance · {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(new Date(project.targetDate))}
                 </Text>
               )}
               {actions.map((action) => (
@@ -942,9 +944,12 @@ const styles = StyleSheet.create({
   },
   row: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   cardTitle: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "700" },
-  status: { color: colors.primary, fontSize: typography.caption, fontWeight: "700" },
+  statusPill: { backgroundColor: colors.surfaceRaised, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  status: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
   category: { color: colors.textMuted, fontSize: typography.caption },
-  amount: { color: colors.text, fontSize: typography.body },
+  amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  progressMeta: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  percent: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   date: { color: colors.textMuted, fontSize: typography.caption },
   notes: { color: colors.text, fontSize: typography.caption },
   history: { color: colors.textMuted, fontSize: typography.caption },
