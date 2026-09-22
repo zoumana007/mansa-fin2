@@ -6,7 +6,14 @@ import {
   RequireSelfPermissions,
 } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { RegisterKycDocumentDto, ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
+import {
+  ConfirmKycDocumentUploadDto,
+  RegisterKycDocumentDto,
+  RequestKycDocumentUploadDto,
+  ReviewKycDto,
+  StartKycDto,
+  SubmitKycDto,
+} from "./dto/kyc.dto.js";
 import { KycService } from "./kyc.service.js";
 import { KYC_PERMISSIONS } from "./permissions.js";
 
@@ -45,6 +52,26 @@ export class KycController {
   @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
   registerDocument(@Body() i: RegisterKycDocumentDto, @Req() r: AuthenticatedRequest) {
     return this.kyc.registerDocument(i, r.authentication.userId);
+  }
+
+  @Post("me/documents/:id/upload-url")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
+  requestDocumentUploadUrl(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() i: RequestKycDocumentUploadDto,
+    @Req() r: AuthenticatedRequest,
+  ) {
+    return this.kyc.requestDocumentUploadUrl(id, i, r.authentication.userId);
+  }
+
+  @Post("me/documents/:id/confirm-upload")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
+  confirmDocumentUpload(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() i: ConfirmKycDocumentUploadDto,
+    @Req() r: AuthenticatedRequest,
+  ) {
+    return this.kyc.confirmDocumentUpload(id, i, r.authentication.userId);
   }
 
   @Post("me/documents/submit")
