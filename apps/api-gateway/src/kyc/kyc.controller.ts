@@ -6,7 +6,7 @@ import {
   RequireSelfPermissions,
 } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
+import { RegisterKycDocumentDto, ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
 import { KycService } from "./kyc.service.js";
 import { KYC_PERMISSIONS } from "./permissions.js";
 
@@ -39,6 +39,18 @@ export class KycController {
   @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
   submit(@Body() i: SubmitKycDto, @Req() r: AuthenticatedRequest) {
     return this.kyc.submit(i, r.authentication.userId);
+  }
+
+  @Post("me/documents")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
+  registerDocument(@Body() i: RegisterKycDocumentDto, @Req() r: AuthenticatedRequest) {
+    return this.kyc.registerDocument(i, r.authentication.userId);
+  }
+
+  @Post("me/documents/submit")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
+  submitDocuments(@Req() r: AuthenticatedRequest) {
+    return this.kyc.submitDocuments(r.authentication.userId);
   }
 
   @Get()

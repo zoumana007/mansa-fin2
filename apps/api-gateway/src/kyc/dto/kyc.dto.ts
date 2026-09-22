@@ -18,6 +18,15 @@ export class StartKycDto {
 export class SubmitKycDto {
   @ApiProperty() @IsString() @Length(6, 150) providerReference!: string;
 }
+export class RegisterKycDocumentDto {
+  @ApiProperty({ enum: ["IDENTITY_FRONT", "IDENTITY_BACK", "PASSPORT", "PROOF_OF_ADDRESS", "SELFIE", "LIVENESS_VIDEO", "OTHER"] })
+  @IsIn(["IDENTITY_FRONT", "IDENTITY_BACK", "PASSPORT", "PROOF_OF_ADDRESS", "SELFIE", "LIVENESS_VIDEO", "OTHER"])
+  kind!: "IDENTITY_FRONT" | "IDENTITY_BACK" | "PASSPORT" | "PROOF_OF_ADDRESS" | "SELFIE" | "LIVENESS_VIDEO" | "OTHER";
+  @ApiProperty() @Matches(/^[a-f0-9]{64}$/) contentHash!: string;
+  @ApiProperty() @IsString() @Length(3, 100) contentType!: string;
+  @ApiProperty() @IsInt() @Min(1) byteSize!: number;
+  @ApiProperty() @IsString() @Length(12, 500) storageKey!: string;
+}
 export class ReviewKycDto {
   @ApiProperty({ minimum: 1 })
   @IsInt()

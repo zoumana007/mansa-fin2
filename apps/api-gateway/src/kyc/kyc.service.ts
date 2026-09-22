@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
-import type { ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
+import type { RegisterKycDocumentDto, ReviewKycDto, StartKycDto, SubmitKycDto } from "./dto/kyc.dto.js";
 import type {
   ClientKycProfileSnapshot,
   ClientKycRuntimeResponse,
@@ -106,6 +106,37 @@ export class KycService {
       await tx.kycAudit.create({
         data: { profileId: profile.id, actorUserId: userId, action: "kyc.submit" },
       });
+      return updated;
+    });
+  }
+
+  async registerDocument(input: RegisterKycDocumentDto, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const profile = await tx.kycProfile.findUnique({ where: { userId } });
+      if (profile === null || !["IN_PROGRESS", "ADDITIONAL_INFORMATION_REQUIRED"].includes(profile.status))
+        throw new ConflictException("KYC profile cannot accept documents");
+      const document = await tx.kycDocument.create({
+        data: {
+          profileId: profile.id, kind: input.kind, countryCode: profile.countryCode,
+          storageKey: input.storageKey, contentHash: input.contentHash,
+          contentType: input.contentType, byteSize: BigInt(input.byteSize), status: "CAPTURED",
+        },
+      });
+      await tx.kycDocumentAudit.create({ data: { documentId: document.id, actorUserId: userId, action: "kyc.document.registered" } });
+      return { id: document.id, kind: document.kind, status: document.status };
+    });
+  }
+
+  async submitDocuments(userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const profile = await tx.kycProfile.findUnique({ where: { userId }, include: { documents: true } });
+      if (profile === null || !["IN_PROGRESS", "ADDITIONAL_INFORMATION_REQUIRED"].includes(profile.status))
+        throw new ConflictException("KYC profile cannot be submitted");
+      if (profile.documents.length === 0) throw new BadRequestException("At least one KYC document is required");
+      const now = new Date();
+      await tx.kycDocument.updateMany({ where: { profileId: profile.id, status: "CAPTURED" }, data: { status: "SUBMITTED", submittedAt: now } });
+      const updated = await tx.kycProfile.update({ where: { id: profile.id }, data: { status: "MANUAL_REVIEW", submittedAt: now, providerReference: "MANSA_SELF_HOSTED", version: { increment: 1 } } });
+      await tx.kycAudit.create({ data: { profileId: profile.id, actorUserId: userId, action: "kyc.manual_review.submit" } });
       return updated;
     });
   }
