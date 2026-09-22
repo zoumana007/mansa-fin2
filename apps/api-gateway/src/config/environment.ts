@@ -5,6 +5,10 @@ export interface Environment {
   WEBAUTHN_ORIGIN: string;
   WEBAUTHN_RP_ID: string;
   PORT: number;
+  KYC_STORAGE_ENDPOINT?: string;
+  KYC_STORAGE_BUCKET?: string;
+  KYC_STORAGE_ACCESS_KEY?: string;
+  KYC_STORAGE_SECRET_KEY?: string;
 }
 
 export function validateEnvironment(input: Record<string, unknown>): Environment {
