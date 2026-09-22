@@ -129,7 +129,13 @@ export function listClientSavingsVaultParticipants(
   vaultId: string,
   fetcher?: Fetcher,
 ) {
-  return request<ClientSavingsVaultParticipant[]>(session, `/v1/savings/${encodeURIComponent(vaultId)}/participants`, "GET", undefined, fetcher);
+  return request<ClientSavingsVaultParticipant[]>(
+    session,
+    `/v1/savings/${encodeURIComponent(vaultId)}/participants`,
+    "GET",
+    undefined,
+    fetcher,
+  );
 }
 
 export function addClientSavingsVaultParticipant(
@@ -138,7 +144,13 @@ export function addClientSavingsVaultParticipant(
   input: { userId: string; role: "CONTRIBUTOR" | "VIEWER" },
   fetcher?: Fetcher,
 ) {
-  return request<ClientSavingsVaultParticipant>(session, `/v1/savings/${encodeURIComponent(vaultId)}/participants`, "POST", input, fetcher);
+  return request<ClientSavingsVaultParticipant>(
+    session,
+    `/v1/savings/${encodeURIComponent(vaultId)}/participants`,
+    "POST",
+    input,
+    fetcher,
+  );
 }
 
 export function requestClientSavingsVaultWithdrawal(
@@ -147,18 +159,43 @@ export function requestClientSavingsVaultWithdrawal(
   input: { walletId: string; amount: string; idempotencyKey: string },
   fetcher?: Fetcher,
 ) {
-  return request(session, `/v1/savings/${encodeURIComponent(vaultId)}/withdrawal-requests`, "POST", input, fetcher);
+  return request(
+    session,
+    `/v1/savings/${encodeURIComponent(vaultId)}/withdrawal-requests`,
+    "POST",
+    input,
+    fetcher,
+  );
 }
 
 export function listClientSavingsRules(session: ClientSession, vaultId: string, fetcher?: Fetcher) {
-  return request<ClientSavingsRule[]>(session, `/v1/savings/${encodeURIComponent(vaultId)}/rules`, "GET", undefined, fetcher);
+  return request<ClientSavingsRule[]>(
+    session,
+    `/v1/savings/${encodeURIComponent(vaultId)}/rules`,
+    "GET",
+    undefined,
+    fetcher,
+  );
 }
 
 export function createClientSavingsRule(
   session: ClientSession,
   vaultId: string,
-  input: { sourceWalletId: string; amount: string; frequency: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS"; firstExecutionAt: string; intervalDays?: string; idempotencyKey: string },
+  input: {
+    sourceWalletId: string;
+    amount: string;
+    frequency: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
+    firstExecutionAt: string;
+    intervalDays?: string;
+    idempotencyKey: string;
+  },
   fetcher?: Fetcher,
 ) {
-  return request<ClientSavingsRule>(session, `/v1/savings/${encodeURIComponent(vaultId)}/rules`, "POST", input, fetcher);
+  return request<ClientSavingsRule>(
+    session,
+    `/v1/savings/${encodeURIComponent(vaultId)}/rules`,
+    "POST",
+    input,
+    fetcher,
+  );
 }

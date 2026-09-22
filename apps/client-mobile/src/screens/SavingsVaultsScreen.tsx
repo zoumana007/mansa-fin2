@@ -202,10 +202,18 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           )}
           <View style={styles.statusRow}>
             <View style={[styles.statusPill, vault.status !== "ACTIVE" && styles.statusPillMuted]}>
-              <Text style={styles.statusText}>{vault.status === "ACTIVE" ? "Actif" : vault.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+              <Text style={styles.statusText}>
+                {vault.status === "ACTIVE"
+                  ? "Actif"
+                  : vault.status === "PAUSED"
+                    ? "En pause"
+                    : "Archivé"}
+              </Text>
             </View>
             <Text style={styles.text}>
-              {vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Retrait à approuver" : "Retrait libre"}
+              {vault.withdrawalPolicy === "OWNER_APPROVAL"
+                ? "Retrait à approuver"
+                : "Retrait libre"}
             </Text>
           </View>
           {vault.status !== "ACTIVE" ? null : (
@@ -229,7 +237,11 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                 Ajouter de l’argent
               </ActionButton>
               <ActionButton
-                accessibilityHint={vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Envoie une demande de retrait au créateur du coffre" : "Retire les fonds de ce coffre vers votre wallet principal"}
+                accessibilityHint={
+                  vault.withdrawalPolicy === "OWNER_APPROVAL"
+                    ? "Envoie une demande de retrait au créateur du coffre"
+                    : "Retire les fonds de ce coffre vers votre wallet principal"
+                }
                 disabled={submitting}
                 onPress={() => void move(vault, "withdraw")}
                 variant="secondary"
@@ -240,7 +252,9 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
               <TextInput
                 accessibilityLabel={`Montant automatique pour ${vault.title}`}
                 keyboardType="numeric"
-                onChangeText={(value) => { setRuleAmounts((current) => ({ ...current, [vault.id]: value })); }}
+                onChangeText={(value) => {
+                  setRuleAmounts((current) => ({ ...current, [vault.id]: value }));
+                }}
                 placeholder="Montant en unité mineure"
                 placeholderTextColor={colors.textMuted}
                 style={styles.input}
@@ -248,7 +262,9 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
               />
               <TextInput
                 accessibilityLabel={`Première date automatique pour ${vault.title}`}
-                onChangeText={(value) => { setRuleDates((current) => ({ ...current, [vault.id]: value })); }}
+                onChangeText={(value) => {
+                  setRuleDates((current) => ({ ...current, [vault.id]: value }));
+                }}
                 placeholder="Première date, ex. 2027-06-01"
                 placeholderTextColor={colors.textMuted}
                 style={styles.input}
@@ -262,14 +278,18 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
               >
                 Programmer chaque semaine
               </ActionButton>
-              {(
+              {
                 <>
                   <TextInput
                     accessibilityLabel={`Identifiant du participant pour ${vault.title}`}
                     onChangeText={(value) => {
                       setParticipantIds((current) => ({ ...current, [vault.id]: value }));
                     }}
-                    placeholder={vault.visibility === "SHARED" ? "Identifiant d’un autre participant" : "Identifiant du premier participant"}
+                    placeholder={
+                      vault.visibility === "SHARED"
+                        ? "Identifiant d’un autre participant"
+                        : "Identifiant du premier participant"
+                    }
                     placeholderTextColor={colors.textMuted}
                     style={styles.input}
                     value={participantIds[vault.id] ?? ""}
@@ -279,7 +299,10 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                     disabled={submitting || !(participantIds[vault.id] ?? "").trim()}
                     onPress={() => {
                       setSubmitting(true);
-                      void addClientSavingsVaultParticipant(session, vault.id, { userId: (participantIds[vault.id] ?? "").trim(), role: "CONTRIBUTOR" })
+                      void addClientSavingsVaultParticipant(session, vault.id, {
+                        userId: (participantIds[vault.id] ?? "").trim(),
+                        role: "CONTRIBUTOR",
+                      })
                         .then(() => {
                           setParticipantIds((current) => ({ ...current, [vault.id]: "" }));
                         })
@@ -292,10 +315,12 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                     }}
                     variant="secondary"
                   >
-                    {vault.visibility === "SHARED" ? "Ajouter un contributeur" : "Partager ce coffre"}
+                    {vault.visibility === "SHARED"
+                      ? "Ajouter un contributeur"
+                      : "Partager ce coffre"}
                   </ActionButton>
                 </>
-              )}
+              }
               <ActionButton
                 accessibilityHint="Met ce coffre en pause"
                 disabled={submitting}
@@ -344,8 +369,18 @@ const styles = StyleSheet.create({
   text: { color: colors.textMuted },
   error: { color: colors.danger },
   statusRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
-  statusPill: { backgroundColor: colors.success, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  statusPill: {
+    backgroundColor: colors.success,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
   statusPillMuted: { backgroundColor: colors.surfaceRaised },
   statusText: { color: colors.primaryText, fontSize: typography.caption, fontWeight: "700" },
-  sectionLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "700", marginTop: spacing.sm },
+  sectionLabel: {
+    color: colors.text,
+    fontSize: typography.caption,
+    fontWeight: "700",
+    marginTop: spacing.sm,
+  },
 });
