@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createClientBudget,
@@ -180,32 +181,33 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       </FinanceActionSheet>
       {budgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
+        const usedPercent = usage === undefined || BigInt(usage.limitAmount) === 0n
+          ? 0
+          : Math.min(100, Number((BigInt(usage.spentAmount) * 100n) / BigInt(usage.limitAmount)));
         return (
           <View key={budget.id} style={styles.card}>
-            <Text style={styles.name}>{budget.title}</Text>
-            <Text style={styles.text}>
-              {budget.scope} · {formatMinorAmount(budget.limitAmount, budget.currencyCode)}
-            </Text>
+            <View style={styles.cardHeader}>
+              <View style={styles.cardHeading}>
+                <Text style={styles.name}>{budget.title}</Text>
+                <Text style={styles.period}>
+                  {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(budget.periodStart))} — {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(budget.periodEnd))}
+                </Text>
+              </View>
+              <View style={[styles.statusPill, budget.status !== "ACTIVE" && styles.statusPillMuted]}>
+                <Text style={styles.statusText}>{budget.status === "ACTIVE" ? "Actif" : budget.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+              </View>
+            </View>
+            <Text style={styles.amount}>{formatMinorAmount(budget.limitAmount, budget.currencyCode)}</Text>
             {budget.scopeValue === null ? null : (
-              <Text style={styles.text}>{budget.scopeValue}</Text>
+              <Text style={styles.text}>{budget.scopeValue} · {budget.scope.toLocaleLowerCase("fr-FR")}</Text>
             )}
-            <Text style={styles.text}>
-              {new Date(budget.periodStart).toLocaleDateString()} —{" "}
-              {new Date(budget.periodEnd).toLocaleDateString()}
-            </Text>
-            <Text style={styles.text}>
-              {budget.status === "ACTIVE"
-                ? "Actif"
-                : budget.status === "PAUSED"
-                  ? "En pause"
-                  : "Archivé"}
-            </Text>
             {usage === undefined ? null : (
               <>
-                <Text style={styles.text}>
-                  Dépensé : {formatMinorAmount(usage.spentAmount, budget.currencyCode)} sur{" "}
-                  {formatMinorAmount(usage.limitAmount, budget.currencyCode)}
-                </Text>
+                <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${String(usedPercent)}%` as DimensionValue }]} /></View>
+                <View style={styles.usageRow}>
+                  <Text style={styles.text}>Dépensé {formatMinorAmount(usage.spentAmount, budget.currencyCode)}</Text>
+                  <Text style={styles.percent}>{usedPercent}%</Text>
+                </View>
                 <Text style={usage.exceeded ? styles.exceeded : styles.text}>
                   {usage.exceeded
                     ? "Plafond dépassé"
@@ -345,6 +347,17 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
   },
   name: { color: colors.text, fontWeight: "700" },
+  amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  cardHeader: { alignItems: "flex-start", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  cardHeading: { flex: 1, gap: 3 },
+  period: { color: colors.textMuted, fontSize: typography.caption },
+  statusPill: { backgroundColor: colors.success, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  statusPillMuted: { backgroundColor: colors.surfaceRaised },
+  statusText: { color: colors.primaryText, fontSize: typography.caption, fontWeight: "800" },
+  progressTrack: { backgroundColor: colors.surfaceRaised, borderRadius: radius.pill, height: 8, overflow: "hidden" },
+  progressFill: { backgroundColor: colors.primary, borderRadius: radius.pill, height: "100%" },
+  usageRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  percent: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   label: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   scopeRow: { gap: spacing.sm },
   scope: {
