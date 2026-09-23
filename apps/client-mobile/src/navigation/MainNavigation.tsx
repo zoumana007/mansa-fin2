@@ -601,9 +601,11 @@ const styles = StyleSheet.create({
   },
   tab: {
     alignItems: "center",
+    alignSelf: "stretch",
     borderColor: "transparent",
     borderRadius: radius.lg,
     borderWidth: 1,
+    flex: 1,
     gap: 2,
     justifyContent: "center",
     margin: 0,
