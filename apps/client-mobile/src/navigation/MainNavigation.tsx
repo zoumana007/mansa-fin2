@@ -38,7 +38,13 @@ import type { MansaPlusDestination } from "../api/mansa-plus";
 import type { ServicesDestination } from "../api/services";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
-import { clientSpaceThemes, colors, radius, type ClientSpaceVisualKey } from "../theme/tokens";
+import {
+  clientSpaceThemes,
+  colors,
+  radius,
+  spacing,
+  type ClientSpaceVisualKey,
+} from "../theme/tokens";
 
 const tabDefinitions = [
   { icon: "home", label: "Accueil", space: "home" },
@@ -590,18 +596,17 @@ const styles = StyleSheet.create({
   content: { flex: 1 },
   tabs: {
     alignSelf: "stretch",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: "rgba(18, 31, 29, 0.92)",
+    borderColor: "rgba(244, 248, 245, 0.16)",
     borderRadius: radius.lg,
     borderWidth: 1,
     elevation: 4,
     flexDirection: "row",
-    gap: 2,
-    marginBottom: 0,
-    marginHorizontal: 0,
-    minHeight: 60,
-    paddingHorizontal: 3,
-    paddingTop: 3,
+    gap: 3,
+    marginBottom: spacing.xs,
+    marginHorizontal: spacing.xs,
+    minHeight: 66,
+    padding: 4,
     shadowColor: "#000000",
     shadowOffset: { height: -8, width: 0 },
     shadowOpacity: 0.12,
@@ -611,15 +616,15 @@ const styles = StyleSheet.create({
     alignItems: "center",
     alignSelf: "stretch",
     borderColor: "transparent",
-    borderRadius: radius.lg,
+    borderRadius: radius.md,
     borderWidth: 1,
     flex: 1,
-    gap: 2,
+    gap: 3,
     justifyContent: "center",
     margin: 0,
     paddingHorizontal: 2,
   },
   tabContainer: { flex: 1 },
   tabActive: { backgroundColor: colors.surfaceRaised },
-  tabText: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
+  tabText: { color: colors.textMuted, fontSize: 10, fontWeight: "800", letterSpacing: 0.1 },
 });

@@ -167,7 +167,11 @@ export function PaymentsScreen({
             }}
             style={[styles.option, view === item ? styles.selected : null]}
           >
-            <MansaIcon color={view === item ? transferTheme.accent : colors.textMuted} name={paymentViewIcons[item]} size={18} />
+            <MansaIcon
+              color={view === item ? transferTheme.accent : colors.textMuted}
+              name={paymentViewIcons[item]}
+              size={18}
+            />
             <Text style={[styles.text, view === item ? styles.selectedText : null]}>{item}</Text>
           </MotionPressable>
         ))}
@@ -245,16 +249,22 @@ export function PaymentsScreen({
 const styles = StyleSheet.create({
   container: { flex: 1 },
   content: { flex: 1 },
-  switcher: { flexDirection: "row", gap: spacing.sm, padding: spacing.md },
+  switcher: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
+  },
   option: {
     alignItems: "center",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: "rgba(24, 38, 36, 0.72)",
+    borderColor: "rgba(244, 248, 245, 0.14)",
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.xs,
-    minHeight: 44,
+    minHeight: 42,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
