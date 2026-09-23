@@ -333,7 +333,7 @@ Support : afficher l’état effectif et la raison sans fournir automatiquement 
 
 ## 22. Crédit et Projets — règles officielles
 
-Dans l’App Client, les six espaces officiels sont : `Accueil`, `Virements`, `Finances`, `Crédit`, `Mansa+`, `Services`. `Crédit` est le label par défaut, mais label, icône, ordre et visibilité sont pilotés par le Navigation Engine sans modifier l’ID métier.
+Dans l’App Client, les cinq espaces officiels sont : `Accueil`, `Virements`, `Finances (Crédit & Projets)`, `Mansa+`, `Services`. `Crédit` reste un module métier stable sous `Finances`, sans onglet primaire distinct ; ses routes, analytics, permissions et API restent inchangés.
 
 Le moteur Crédit est développé même s’il est OFF au lancement. Capabilities minimales :
 

@@ -304,7 +304,7 @@ Le journal d’audit permet de reconstruire quelle navigation exacte était serv
 
 | Surface | Configurable | Contraintes supplémentaires |
 |---|---|---|
-| Client | labels, icônes métier, ordre, sections, visibilité | ne jamais casser les six espaces/navigation primaire validée sans changement produit explicite ; compatibilité app obligatoire |
+| Client | labels, icônes métier, ordre, sections, visibilité | ne jamais casser les cinq espaces/navigation primaire validée sans changement produit explicite ; compatibilité app obligatoire |
 | Pro/Commerce | labels, modules, raccourcis, sections | RBAC organisation, plan, métier, site |
 | Services | catégories, services, campagnes | disponibilité réelle pays/partenaire/capability |
 | Agent | actions métier et services disponibles | droits agent, float/capabilities et conformité |

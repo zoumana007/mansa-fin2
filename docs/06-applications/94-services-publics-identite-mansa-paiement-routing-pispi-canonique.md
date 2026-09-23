@@ -10,18 +10,17 @@ MANSA ne copie pas l’organisation de Max it ni celle d’une autre super-app. 
 
 Un fournisseur, un rail de paiement, une administration, un contenu, un partenaire ou une capability technique ne devient jamais automatiquement un espace principal de navigation.
 
-## 2. Les six espaces principaux de l’application MANSA
+## 2. Les cinq espaces principaux de l’application MANSA
 
-La navigation principale de l’application client MANSA conserve explicitement ces six espaces :
+La navigation principale de l’application client MANSA conserve explicitement ces cinq espaces :
 
 1. `Accueil`
 2. `Virements`
-3. `Finances`
-4. `Crédit`
-5. `MANSA+`
-6. `Services`
+3. `Finances (Crédit & Projets)`
+4. `MANSA+`
+5. `Services`
 
-Ces six espaces sont la structure UX canonique de l’application client. Les services, partenaires, contenus, rails, produits techniques et intégrations sont routés à l’intérieur de ces espaces ou via des deep links contrôlés. Ils ne créent pas de septième espace principal par simple ajout dans MANSA Control.
+Ces cinq espaces sont la structure UX canonique de l’application client. Crédit & Projets reste un sous-espace de Finances, avec ses routes, permissions, analytics et moteurs métier propres. Les services, partenaires, contenus, rails, produits techniques et intégrations sont routés à l’intérieur de ces espaces ou via des deep links contrôlés. Ils ne créent pas de sixième espace principal par simple ajout dans MANSA Control.
 
 Les anciennes navigations décrites dans des documents legacy sont explicitement supersédées lorsqu’elles contredisent cette structure ; le registre 93 documente ces cas.
 
@@ -164,7 +163,7 @@ Un service public, film, sport, contenu TV, partenaire ou autre service peut :
 - être mis en avant sur `Accueil` via bannière, carte ou section dynamique ;
 - être atteint via deep link contrôlé.
 
-Cela ne change jamais les six espaces principaux.
+Cela ne change jamais les cinq espaces principaux.
 
 MANSA Control pilote au minimum : média image/vidéo autorisé, texte, CTA, ordre, priorité, audience, pays, segment, langue, dates/heures, destination, deep link, entitlement, fréquence, campagne, A/B test si disponible, version d’app, dépendances, fallback, kill switch et analytics respectueux de la vie privée.
 

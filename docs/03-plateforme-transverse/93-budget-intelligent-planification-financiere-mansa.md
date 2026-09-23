@@ -467,7 +467,7 @@ Le module est validé lorsque : un budget peut être créé ; les opérations so
 
 ## 64. Vue client `Accueil > Analyse`
 
-Le module alimente l’écran `Accueil > Analyse` sans modifier la navigation des six espaces. La surface client doit pouvoir afficher, selon disponibilité des données et droits :
+Le module alimente l’écran `Accueil > Analyse` sans modifier la navigation des cinq espaces. La surface client doit pouvoir afficher, selon disponibilité des données et droits :
 
 - dépenses et revenus sur une période choisie ;
 - comparaison avec la période précédente ;

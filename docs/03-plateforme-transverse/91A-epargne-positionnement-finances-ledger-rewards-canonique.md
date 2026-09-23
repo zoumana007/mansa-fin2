@@ -4,12 +4,12 @@
 >
 > Ce document est un **complément normatif** de `91-epargne-avancee-objectifs-coffres-automatisations-mansa.md`. Il ne crée ni second moteur d’épargne, ni second Ledger, ni second modèle de coffre. Il fixe les règles de placement produit, de navigation, de séparation avec MANSA+ / Points, d’automatisation consentie, d’états financiers, de réconciliation et d’administration qui doivent être appliquées par toutes les surfaces.
 
-## 1. Placement dans les six espaces Client
+## 1. Placement dans les cinq espaces Client
 
 La navigation Client de référence reste :
 
 ```text
-Accueil · Virements · Finances · Crédit · Mansa+ · Services
+Accueil · Virements · Finances (Crédit & Projets) · Mansa+ · Services
 ```
 
 L’épargne monétaire appartient canoniquement à :
@@ -539,4 +539,4 @@ Avant création d’une nouvelle table, vérifier l’autorité des modèles Wal
 27. Jini ne déplace aucun fonds sur simple suggestion.
 28. Une campagne MANSA+ récompense uniquement des événements d’épargne confirmés.
 29. Accessibilité couvre VoiceOver/TalkBack, tailles dynamiques, contraste et reduced-motion.
-30. Les six espaces restent cohérents après activation/désactivation d’un produit d’épargne.
+30. Les cinq espaces restent cohérents après activation/désactivation d’un produit d’épargne.

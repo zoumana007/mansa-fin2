@@ -2,18 +2,17 @@
 
 ## 1. Statut
 
-Ce document complète le cahier canonique App Client et le `MANSA Capability & Feature Control Center`. Il formalise la décision produit suivante : **Crédit est un espace principal permanent de navigation, mais toutes ses capacités peuvent être activées ou désactivées depuis MANSA Control ; Projets est une fonctionnalité durable et indépendante qui peut rester disponible avec ou sans crédit actif.**
+Ce document complète le cahier canonique App Client et le `MANSA Capability & Feature Control Center`. Il formalise la décision produit suivante : **Crédit & Projets est un sous-espace permanent de `Finances`, mais toutes ses capacités peuvent être activées ou désactivées depuis MANSA Control ; Projets est une fonctionnalité durable et indépendante qui peut rester disponible avec ou sans crédit actif.**
 
-Les six espaces officiels de l’App Client sont :
+Les cinq espaces officiels de l’App Client sont :
 
 1. `Accueil`
 2. `Virements`
-3. `Finances`
-4. `Crédit`
-5. `Mansa+`
-6. `Services`
+3. `Finances (Crédit & Projets)`
+4. `Mansa+`
+5. `Services`
 
-Le label `Crédit` est le nom par défaut. MANSA Control peut modifier le label affiché, l’icône, l’ordre, la visibilité et certains contenus via le Navigation & Icon Configuration Engine, mais **l’identifiant métier interne reste stable** pour préserver routes, analytics, permissions, API et historique.
+Le label `Crédit & Projets` est le nom affiché dans `Finances`. MANSA Control peut modifier les contenus et disponibilités via le Navigation & Icon Configuration Engine, mais **l’identifiant métier interne Crédit reste stable** pour préserver routes, analytics, permissions, API et historique.
 
 ---
 
