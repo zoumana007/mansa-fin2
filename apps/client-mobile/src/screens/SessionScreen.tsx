@@ -105,19 +105,50 @@ export function SessionScreen({
             />
           ) : (
             <GlassPanel accentColor={profileTheme.accent} style={styles.identityCard}>
-              <View style={styles.identityBubble}><GlassIdentityBubble initials={`${overview.profile.firstName.slice(0, 1)}${overview.profile.lastName.slice(0, 1)}`.toLocaleUpperCase("fr-FR")} /></View>
+              <View style={styles.identityBubble}>
+                <GlassIdentityBubble
+                  initials={`${overview.profile.firstName.slice(0, 1)}${overview.profile.lastName.slice(
+                    0,
+                    1,
+                  )}`.toLocaleUpperCase("fr-FR")}
+                />
+              </View>
               <View style={styles.identityCopy}>
                 <Text style={styles.label}>COMPTE MANSA</Text>
-                <Text style={styles.heading}>{overview.profile.firstName} {overview.profile.lastName}</Text>
+                <Text style={styles.heading}>
+                  {overview.profile.firstName} {overview.profile.lastName}
+                </Text>
                 <Text style={styles.body}>@{overview.profile.username}</Text>
-                <Text selectable style={styles.reference}>{overview.profile.mansaIdentifier}</Text>
+                <Text selectable style={styles.reference}>
+                  {overview.profile.mansaIdentifier}
+                </Text>
+              </View>
+              <View style={styles.identityState}>
+                <MansaIcon color={profileTheme.accent} name="shield" size={16} />
+                <Text style={styles.identityStateText}>
+                  {overview.kyc === null || overview.kyc === undefined
+                    ? "À vérifier"
+                    : kycStatusLabel(overview.kyc.status)}
+                </Text>
               </View>
             </GlassPanel>
           )}
           <View style={styles.quickActions}>
-            <ProfileAction icon="profile" label="Mes informations" onPress={() => { onOpenProfile(overview?.profile ?? null); }} />
+            <ProfileAction
+              icon="profile"
+              label="Mes informations"
+              onPress={() => {
+                onOpenProfile(overview?.profile ?? null);
+              }}
+            />
             <ProfileAction icon="shield" label="Sécurité" onPress={onOpenSecurityCenter} />
-            <ProfileAction icon="calendar" label="Vérification" onPress={() => { onOpenKyc(overview?.kyc ?? null); }} />
+            <ProfileAction
+              icon="calendar"
+              label="Vérification"
+              onPress={() => {
+                onOpenKyc(overview?.kyc ?? null);
+              }}
+            />
           </View>
           <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
             <Text style={styles.label}>Vérification KYC</Text>
@@ -146,6 +177,7 @@ export function SessionScreen({
           >
             Actualiser
           </ActionButton>
+          {error === null ? null : <ContentState message={error} state="error" />}
           <GlassPanel accentColor={profileTheme.accent} style={styles.card}>
             <Text style={styles.label}>Appareils et sessions</Text>
             {securitySessions.length === 0 ? (
@@ -174,44 +206,55 @@ export function SessionScreen({
             )}
           </GlassPanel>
           <Text style={styles.sectionTitle}>Mon compte</Text>
-          <ProfileRow icon="profile" label="Informations personnelles" detail="Nom, identifiant et paramètres du profil" onPress={() => { onOpenProfile(overview?.profile ?? null); }} />
-          <ProfileRow icon="shield" label="Numéro et connexion" detail="Vérifier ou modifier votre numéro Mansa" onPress={onOpenContactVerification} />
-          <ProfileRow icon="calendar" label="Identité et documents" detail="Niveau KYC, pièces et vérification" onPress={() => { onOpenKyc(overview?.kyc ?? null); }} />
-          <ProfileRow icon="services" label="Préférences" detail="Notifications, langue et confidentialité" onPress={onOpenSecurityCenter} />
-          <ActionButton
-            accessibilityHint="Ouvre le formulaire du profil public Mansa"
-            onPress={() => {
-              onOpenProfile(overview?.profile ?? null);
-            }}
-            variant="secondary"
-          >
-            {overview?.profile === null || overview?.profile === undefined
-              ? "Créer mon profil"
-              : "Modifier mon profil"}
-          </ActionButton>
-          <ActionButton
-            accessibilityHint="Ouvre le suivi de vérification d’identité"
-            onPress={() => {
-              onOpenKyc(overview?.kyc ?? null);
-            }}
-            variant="secondary"
-          >
-            Gérer ma vérification
-          </ActionButton>
-          <ActionButton
-            accessibilityHint="Vérifie un numéro de téléphone par code Mansa"
-            onPress={onOpenContactVerification}
-            variant="secondary"
-          >
-            Vérifier mon numéro
-          </ActionButton>
-          <ActionButton
-            accessibilityHint="Ouvre les demandes adressées au support Mansa"
-            onPress={onOpenSupport}
-            variant="secondary"
-          >
-            Contacter le support
-          </ActionButton>
+          <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
+            <ProfileRow
+              icon="profile"
+              label={
+                overview?.profile === null || overview?.profile === undefined
+                  ? "Créer mon profil public"
+                  : "Informations personnelles"
+              }
+              detail="Nom, identifiant et paramètres du profil"
+              onPress={() => {
+                onOpenProfile(overview?.profile ?? null);
+              }}
+            />
+            <ProfileRow
+              icon="shield"
+              label="Numéro et connexion"
+              detail="Vérifier ou modifier votre numéro Mansa"
+              onPress={onOpenContactVerification}
+            />
+            <ProfileRow
+              icon="calendar"
+              label="Identité et documents"
+              detail="Niveau KYC, pièces et vérification"
+              onPress={() => {
+                onOpenKyc(overview?.kyc ?? null);
+              }}
+            />
+            <ProfileRow
+              icon="services"
+              label="Préférences"
+              detail="Notifications, langue et confidentialité"
+              onPress={onOpenSecurityCenter}
+            />
+          </GlassPanel>
+          <Text style={styles.sectionTitle}>Aide et accès</Text>
+          <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
+            <ProfileRow
+              icon="ticket"
+              label="Contacter le support"
+              detail="Suivre une demande ou obtenir de l’aide"
+              onPress={onOpenSupport}
+            />
+            <ProfileRow
+              icon="shield"
+              label="Sécurité de mon compte"
+              detail="Appareils, sessions et alertes de sécurité"
+              onPress={onOpenSecurityCenter}
+            />
+          </GlassPanel>
         </>
       )}
       <Text style={styles.body}>
@@ -228,12 +271,51 @@ export function SessionScreen({
   );
 }
 
-function ProfileAction({ icon, label, onPress }: { icon: MansaIconName; label: string; onPress: () => void }) {
-  return <MotionPressable accessibilityLabel={label} onPress={onPress} style={styles.quickAction}><MansaIcon color={profileTheme.accent} name={icon} size={20} /><Text style={styles.quickActionText}>{label}</Text></MotionPressable>;
+function ProfileAction({
+  icon,
+  label,
+  onPress,
+}: {
+  icon: MansaIconName;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <MotionPressable accessibilityLabel={label} onPress={onPress} style={styles.quickAction}>
+      <MansaIcon color={profileTheme.accent} name={icon} size={20} />
+      <Text style={styles.quickActionText}>{label}</Text>
+    </MotionPressable>
+  );
 }
 
-function ProfileRow({ detail, icon, label, onPress }: { detail: string; icon: MansaIconName; label: string; onPress: () => void }) {
-  return <MotionPressable accessibilityHint={detail} accessibilityLabel={label} onPress={onPress} style={styles.profileRow}><View style={styles.rowIcon}><MansaIcon color={profileTheme.accent} name={icon} size={19} /></View><View style={styles.rowCopy}><Text style={styles.rowLabel}>{label}</Text><Text style={styles.rowDetail}>{detail}</Text></View><Text style={styles.rowChevron}>›</Text></MotionPressable>;
+function ProfileRow({
+  detail,
+  icon,
+  label,
+  onPress,
+}: {
+  detail: string;
+  icon: MansaIconName;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <MotionPressable
+      accessibilityHint={detail}
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={styles.profileRow}
+    >
+      <View style={styles.rowIcon}>
+        <MansaIcon color={profileTheme.accent} name={icon} size={19} />
+      </View>
+      <View style={styles.rowCopy}>
+        <Text style={styles.rowLabel}>{label}</Text>
+        <Text style={styles.rowDetail}>{detail}</Text>
+      </View>
+      <Text style={styles.rowChevron}>›</Text>
+    </MotionPressable>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -243,15 +325,59 @@ const styles = StyleSheet.create({
   label: { color: colors.textMuted, fontSize: typography.caption },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
   reference: { color: colors.focus, fontSize: typography.caption },
-  sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800", marginTop: spacing.xs },
-  identityCard: { alignItems: "center", flexDirection: "row", gap: spacing.md },
+  sectionTitle: {
+    color: colors.text,
+    fontSize: typography.heading,
+    fontWeight: "800",
+    marginTop: spacing.xs,
+  },
+  identityCard: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.md },
   identityBubble: { transform: [{ scale: 1.32 }] },
   identityCopy: { flex: 1, gap: 2 },
+  identityState: {
+    alignItems: "center",
+    backgroundColor: profileTheme.glow,
+    borderColor: "rgba(244, 248, 245, 0.16)",
+    borderRadius: 99,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 5,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+  },
+  identityStateText: { color: colors.text, fontSize: 11, fontWeight: "800" },
   quickActions: { flexDirection: "row", gap: spacing.sm },
-  quickAction: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 18, borderWidth: 1, flex: 1, gap: spacing.xs, minHeight: 74, justifyContent: "center", padding: spacing.sm },
+  quickAction: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: 18,
+    borderWidth: 1,
+    flex: 1,
+    gap: spacing.xs,
+    minHeight: 74,
+    justifyContent: "center",
+    padding: spacing.sm,
+  },
   quickActionText: { color: colors.text, fontSize: 11, fontWeight: "700", textAlign: "center" },
-  profileRow: { alignItems: "center", backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 18, borderWidth: 1, flexDirection: "row", gap: spacing.md, minHeight: 72, padding: spacing.md },
-  rowIcon: { alignItems: "center", backgroundColor: profileTheme.glow, borderRadius: 16, height: 38, justifyContent: "center", width: 38 },
+  accountPanel: { gap: spacing.xs, padding: spacing.xs },
+  profileRow: {
+    alignItems: "center",
+    borderBottomColor: "rgba(244, 248, 245, 0.1)",
+    borderBottomWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    minHeight: 72,
+    padding: spacing.md,
+  },
+  rowIcon: {
+    alignItems: "center",
+    backgroundColor: profileTheme.glow,
+    borderRadius: 16,
+    height: 38,
+    justifyContent: "center",
+    width: 38,
+  },
   rowCopy: { flex: 1, gap: 2 },
   rowLabel: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   rowDetail: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 17 },
