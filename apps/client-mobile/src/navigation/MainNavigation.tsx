@@ -27,7 +27,7 @@ import {
   ClientGlobalSearchScreen,
   type ClientSearchDestination,
 } from "../screens/ClientGlobalSearchScreen";
-import { ClientFeatureStatusScreen } from "../screens/ClientFeatureStatusScreen";
+import { MyServicesScreen } from "../screens/MyServicesScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
@@ -471,13 +471,14 @@ export function MainNavigation(
               }}
             />
           ) : active === "MesServices" ? (
-            <ClientFeatureStatusScreen
-              body="Mes services affichera vos références, dossiers, échéances et services enregistrés uniquement après raccordement à leurs sources autoritatives. Rien n’est simulé localement."
+            <MyServicesScreen
+              {...runtime}
               onBack={() => {
                 setActive("Services");
               }}
-              space="services"
-              title="Mes services"
+              onExplore={() => {
+                setActive("Services");
+              }}
             />
           ) : active === "Profil" ? (
             <SessionScreen
