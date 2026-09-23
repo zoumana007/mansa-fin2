@@ -11,6 +11,7 @@ import {
   type ClientBudgetUsage,
 } from "../api/budgets";
 import { getWalletContext, formatMinorAmount } from "../api/wallet";
+import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
@@ -32,7 +33,8 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
   const openCreation = () => {
     const now = new Date();
     if (start.trim() === "") setStart(now.toISOString());
-    if (end.trim() === "") setEnd(new Date(now.getFullYear(), now.getMonth() + 1, now.getDate()).toISOString());
+    if (end.trim() === "")
+      setEnd(new Date(now.getFullYear(), now.getMonth() + 1, now.getDate()).toISOString());
     setError(null);
     setCreating(true);
   };
@@ -56,7 +58,6 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
     if (
       session === null ||
       title.trim() === "" ||
-      !/^\d+$/.test(limit) ||
       (scope === "CATEGORY" && scopeValue.trim() === "") ||
       Number.isNaN(new Date(start).getTime()) ||
       new Date(end) <= new Date(start)
@@ -66,13 +67,18 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
     }
     try {
       const wallet = await getWalletContext(session);
+      const limitAmount = majorAmountToMinor(limit, wallet.currencyCode);
+      if (limitAmount === null) {
+        setError("Saisissez une limite valide dans la devise de votre wallet.");
+        return;
+      }
       await createClientBudget(session, {
         title,
         scope: scope as ClientBudget["scope"],
         walletId: wallet.id,
         ...(scopeValue.trim() === "" ? {} : { scopeValue }),
         currencyCode: wallet.currencyCode,
-        limitAmount: limit,
+        limitAmount,
         periodStart: new Date(start).toISOString(),
         periodEnd: new Date(end).toISOString(),
         countryCode: wallet.countryCode,
@@ -109,103 +115,142 @@ export function BudgetsScreen({ session, connectionState }: ClientRuntime) {
       <View style={styles.hero}>
         <View>
           <Text style={styles.heroLabel}>Vue d’ensemble</Text>
-          <Text style={styles.heroValue}>{budgets?.length ?? 0} budget{(budgets?.length ?? 0) > 1 ? "s" : ""}</Text>
+          <Text style={styles.heroValue}>
+            {budgets?.length ?? 0} budget{(budgets?.length ?? 0) > 1 ? "s" : ""}
+          </Text>
         </View>
         <ActionButton accessibilityHint="Ouvre la création d’un budget" onPress={openCreation}>
           Nouveau budget
         </ActionButton>
       </View>
-      <FinanceActionSheet onClose={() => { setCreating(false); }} title="Nouveau budget" visible={creating}>
-        <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
-        {error === null ? null : <Text style={styles.error}>{error}</Text>}
-        <TextInput
-          accessibilityLabel="Titre du budget"
-          onChangeText={setTitle}
-          placeholder="Ex. Transport"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={title}
-        />
-        <Text style={styles.label}>Périmètre</Text>
-        <ScopeRow
-          selected={scope}
-          onSelect={(value) => {
-            setScope(value);
-            if (value === "CATEGORY") setScopeValue("");
-          }}
-        />
-        {scope !== "CATEGORY" ? null : (
-          <>
-            <Text style={styles.label}>Catégorie</Text>
-            <ScopeRow
-              selected={scopeValue}
-              onSelect={setScopeValue}
-              options={expenseCategoryOptions}
-            />
-          </>
-        )}
-        <TextInput
-          accessibilityLabel="Valeur du périmètre du budget"
-          onChangeText={setScopeValue}
-          placeholder={
-            scope === "CATEGORY" ? "Choisissez une catégorie ci-dessus" : "Ex. marchand ou projet"
-          }
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={scope === "CATEGORY" ? "" : scopeValue}
-          editable={scope !== "CATEGORY"}
-        />
-        <TextInput
-          accessibilityLabel="Limite du budget"
-          keyboardType="numeric"
-          onChangeText={setLimit}
-          placeholder="Limite en unité mineure"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={limit}
-        />
-        <DateField accessibilityLabel="Début de période" onChange={setStart} value={start} />
-        <DateField
-          accessibilityLabel="Fin de période"
-          {...(start.trim() === "" ? {} : { minimumDate: new Date(start) })}
-          onChange={setEnd}
-          value={end}
-        />
-        <ActionButton
-          accessibilityHint="Crée un plafond de budget indicatif"
-          onPress={() => void create()}
+      <FinanceActionSheet
+        onClose={() => {
+          setCreating(false);
+        }}
+        title="Nouveau budget"
+        visible={creating}
+      >
+        <ScrollView
+          contentContainerStyle={styles.sheetContent}
+          showsVerticalScrollIndicator={false}
         >
-          Créer le budget
-        </ActionButton>
+          {error === null ? null : <Text style={styles.error}>{error}</Text>}
+          <TextInput
+            accessibilityLabel="Titre du budget"
+            onChangeText={setTitle}
+            placeholder="Ex. Transport"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={title}
+          />
+          <Text style={styles.label}>Périmètre</Text>
+          <ScopeRow
+            selected={scope}
+            onSelect={(value) => {
+              setScope(value);
+              if (value === "CATEGORY") setScopeValue("");
+            }}
+          />
+          {scope !== "CATEGORY" ? null : (
+            <>
+              <Text style={styles.label}>Catégorie</Text>
+              <ScopeRow
+                selected={scopeValue}
+                onSelect={setScopeValue}
+                options={expenseCategoryOptions}
+              />
+            </>
+          )}
+          <TextInput
+            accessibilityLabel="Valeur du périmètre du budget"
+            onChangeText={setScopeValue}
+            placeholder={
+              scope === "CATEGORY" ? "Choisissez une catégorie ci-dessus" : "Ex. marchand ou projet"
+            }
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={scope === "CATEGORY" ? "" : scopeValue}
+            editable={scope !== "CATEGORY"}
+          />
+          <TextInput
+            accessibilityLabel="Limite du budget"
+            keyboardType="numeric"
+            onChangeText={setLimit}
+            placeholder="Limite (ex. 25 000,50)"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={limit}
+          />
+          <DateField accessibilityLabel="Début de période" onChange={setStart} value={start} />
+          <DateField
+            accessibilityLabel="Fin de période"
+            {...(start.trim() === "" ? {} : { minimumDate: new Date(start) })}
+            onChange={setEnd}
+            value={end}
+          />
+          <ActionButton
+            accessibilityHint="Crée un plafond de budget indicatif"
+            onPress={() => void create()}
+          >
+            Créer le budget
+          </ActionButton>
         </ScrollView>
       </FinanceActionSheet>
       {budgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
-        const usedPercent = usage === undefined || BigInt(usage.limitAmount) === 0n
-          ? 0
-          : Math.min(100, Number((BigInt(usage.spentAmount) * 100n) / BigInt(usage.limitAmount)));
+        const usedPercent =
+          usage === undefined || BigInt(usage.limitAmount) === 0n
+            ? 0
+            : Math.min(100, Number((BigInt(usage.spentAmount) * 100n) / BigInt(usage.limitAmount)));
         return (
           <View key={budget.id} style={styles.card}>
             <View style={styles.cardHeader}>
               <View style={styles.cardHeading}>
                 <Text style={styles.name}>{budget.title}</Text>
                 <Text style={styles.period}>
-                  {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(budget.periodStart))} — {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(new Date(budget.periodEnd))}
+                  {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(
+                    new Date(budget.periodStart),
+                  )}{" "}
+                  —{" "}
+                  {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(
+                    new Date(budget.periodEnd),
+                  )}
                 </Text>
               </View>
-              <View style={[styles.statusPill, budget.status !== "ACTIVE" && styles.statusPillMuted]}>
-                <Text style={styles.statusText}>{budget.status === "ACTIVE" ? "Actif" : budget.status === "PAUSED" ? "En pause" : "Archivé"}</Text>
+              <View
+                style={[styles.statusPill, budget.status !== "ACTIVE" && styles.statusPillMuted]}
+              >
+                <Text style={styles.statusText}>
+                  {budget.status === "ACTIVE"
+                    ? "Actif"
+                    : budget.status === "PAUSED"
+                      ? "En pause"
+                      : "Archivé"}
+                </Text>
               </View>
             </View>
-            <Text style={styles.amount}>{formatMinorAmount(budget.limitAmount, budget.currencyCode)}</Text>
+            <Text style={styles.amount}>
+              {formatMinorAmount(budget.limitAmount, budget.currencyCode)}
+            </Text>
             {budget.scopeValue === null ? null : (
-              <Text style={styles.text}>{budget.scopeValue} · {budget.scope.toLocaleLowerCase("fr-FR")}</Text>
+              <Text style={styles.text}>
+                {budget.scopeValue} · {budget.scope.toLocaleLowerCase("fr-FR")}
+              </Text>
             )}
             {usage === undefined ? null : (
               <>
-                <View style={styles.progressTrack}><View style={[styles.progressFill, { width: `${String(usedPercent)}%` as DimensionValue }]} /></View>
+                <View style={styles.progressTrack}>
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { width: `${String(usedPercent)}%` as DimensionValue },
+                    ]}
+                  />
+                </View>
                 <View style={styles.usageRow}>
-                  <Text style={styles.text}>Dépensé {formatMinorAmount(usage.spentAmount, budget.currencyCode)}</Text>
+                  <Text style={styles.text}>
+                    Dépensé {formatMinorAmount(usage.spentAmount, budget.currencyCode)}
+                  </Text>
                   <Text style={styles.percent}>{usedPercent}%</Text>
                 </View>
                 <Text style={usage.exceeded ? styles.exceeded : styles.text}>
@@ -355,13 +400,28 @@ const styles = StyleSheet.create({
   },
   name: { color: colors.text, fontWeight: "700" },
   amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
-  cardHeader: { alignItems: "flex-start", flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  cardHeader: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "space-between",
+  },
   cardHeading: { flex: 1, gap: 3 },
   period: { color: colors.textMuted, fontSize: typography.caption },
-  statusPill: { backgroundColor: colors.success, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  statusPill: {
+    backgroundColor: colors.success,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
   statusPillMuted: { backgroundColor: colors.surfaceRaised },
   statusText: { color: colors.primaryText, fontSize: typography.caption, fontWeight: "800" },
-  progressTrack: { backgroundColor: colors.surfaceRaised, borderRadius: radius.pill, height: 8, overflow: "hidden" },
+  progressTrack: {
+    backgroundColor: colors.surfaceRaised,
+    borderRadius: radius.pill,
+    height: 8,
+    overflow: "hidden",
+  },
   progressFill: { backgroundColor: colors.primary, borderRadius: radius.pill, height: "100%" },
   usageRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   percent: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
