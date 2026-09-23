@@ -17,6 +17,7 @@ import { MansaIcon } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const servicesTheme = clientSpaceThemes.services;
+const servicesPublicationRule = "publication et activation par Mansa Control";
 
 const categoryLabels: Record<ServiceCategory, string> = {
   PUBLIC_SERVICES: "Public",
@@ -54,6 +55,113 @@ const methodLabels: Record<string, string> = {
   CONTACT_PICKER: "Contacts",
   PROVIDER_SEARCH: "Recherche organisme",
 };
+
+const plannedUniverses: readonly { category: ServiceCategory; description: string }[] = [
+  {
+    category: "PUBLIC_SERVICES",
+    description: "Démarches, documents, taxes, rendez-vous et suivi de dossier.",
+  },
+  {
+    category: "BILLS",
+    description: "Factures, échéances, références enregistrées et reçus de paiement.",
+  },
+  { category: "EDUCATION", description: "Scolarité, frais, bourses et démarches autorisées." },
+  { category: "VEHICLE", description: "Véhicule, amendes, vignettes, documents et échéances." },
+  { category: "MOBILITY", description: "Transport et mobilité, selon les partenaires activés." },
+  { category: "TELECOM", description: "Télécom, forfaits et références opérateur publiées." },
+  { category: "INSURANCE", description: "Contrats, échéances, documents et assistance autorisés." },
+];
+
+function ServicesCataloguePreview({ message }: { message: string }) {
+  const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
+  const selected =
+    plannedUniverses.find((universe) => universe.category === selectedCategory) ?? null;
+  if (selected !== null) {
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <MotionPressable
+          accessibilityLabel="Retour aux univers Services"
+          onPress={() => {
+            setSelectedCategory(null);
+          }}
+          style={styles.backButton}
+        >
+          <MansaIcon color={servicesTheme.accent} name="chevronLeft" size={19} />
+          <Text style={styles.backText}>Services</Text>
+        </MotionPressable>
+        <GlassPanel accentColor={servicesTheme.accent} style={styles.previewHero}>
+          <Text style={styles.previewEyebrow}>SERVICES</Text>
+          <Text accessibilityRole="header" style={styles.title}>
+            {categoryLabels[selected.category]}
+          </Text>
+          <Text style={styles.body}>{selected.description}</Text>
+        </GlassPanel>
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Parcours quand le service est activé</Text>
+          {[
+            "Informations et conditions",
+            "Identification et pièces autorisées",
+            "Dossier, paiement et reçu distincts",
+            "Suivi, notifications et assistance",
+          ].map((stage, index) => (
+            <View key={stage} style={styles.previewStage}>
+              <Text style={styles.previewNumber}>{String(index + 1).padStart(2, "0")}</Text>
+              <Text style={styles.previewStageText}>{stage}</Text>
+            </View>
+          ))}
+        </View>
+        <GlassPanel accentColor={servicesTheme.accent} style={styles.previewNotice}>
+          <Text style={styles.sectionTitle}>Publication requise</Text>
+          <Text style={styles.body}>
+            Cet univers devient opérationnel uniquement après {servicesPublicationRule}, conformité
+            et raccordement. Aucun formulaire, tarif, document ou organisme n’est simulé.
+          </Text>
+        </GlassPanel>
+      </ScrollView>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <GlassPanel accentColor={servicesTheme.accent} style={styles.previewHero}>
+        <Text style={styles.previewEyebrow}>SERVICES</Text>
+        <Text accessibilityRole="header" style={styles.title}>
+          Vos services du quotidien.
+        </Text>
+        <Text style={styles.body}>
+          Explorez les univers prévus. Les organismes et actions apparaîtront seulement lorsqu’ils
+          seront réellement disponibles pour votre compte.
+        </Text>
+      </GlassPanel>
+      <View style={styles.previewMessage}>
+        <Text style={styles.caption}>{message}</Text>
+      </View>
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Univers Services</Text>
+        <View style={styles.previewGrid}>
+          {plannedUniverses.map((universe) => (
+            <MotionPressable
+              accessibilityLabel={`Découvrir ${categoryLabels[universe.category]}`}
+              key={universe.category}
+              onPress={() => {
+                setSelectedCategory(universe.category);
+              }}
+              style={styles.previewCard}
+            >
+              <Text style={styles.itemTitle}>{categoryLabels[universe.category]}</Text>
+              <Text numberOfLines={3} style={styles.caption}>
+                {universe.description}
+              </Text>
+              <Text style={styles.previewLink}>Découvrir</Text>
+            </MotionPressable>
+          ))}
+        </View>
+      </View>
+      <Text style={styles.previewFooter}>
+        Aucun organisme, tarif, échéance, dette, document officiel ou démarche n’est simulé.
+      </Text>
+    </ScrollView>
+  );
+}
 
 function SkeletonBlock({ height = 104 }: { height?: number }) {
   return <View accessibilityLabel="Chargement" style={[styles.skeleton, { height }]} />;
@@ -253,53 +361,13 @@ export function ServicesScreen({
   }
 
   if (data === null)
-    return <ContentState message="Aucun catalogue Services n’est disponible." state="empty" />;
-  if (data.state === "UNAVAILABLE") return <ContentState message={data.message} state="empty" />;
+    return (
+      <ServicesCataloguePreview message="Le catalogue Services est en cours de préparation." />
+    );
+  if (data.state === "UNAVAILABLE") return <ServicesCataloguePreview message={data.message} />;
 
   if (data.state === "EMPTY" || data.snapshot === null) {
-    return (
-      <ScrollView contentContainerStyle={styles.container}>
-        <GlassPanel accentColor={servicesTheme.accent}>
-          <Text accessibilityRole="header" style={styles.title}>
-            Services
-          </Text>
-          <Text style={styles.body}>{data.message}</Text>
-          <Text style={styles.caption}>
-            Aucun organisme, tarif, échéance, dette, document officiel ou démarche n’est simulé. Ils
-            apparaîtront uniquement après publication et activation par Mansa Control.
-          </Text>
-        </GlassPanel>
-        <View style={styles.safeActions}>
-          <ActionButton
-            accessibilityHint="Ouvre votre activité"
-            onPress={() => {
-              onNavigate("ACTIVITY");
-            }}
-            variant="secondary"
-          >
-            Voir mon activité
-          </ActionButton>
-          <ActionButton
-            accessibilityHint="Ouvre le réseau Cash"
-            onPress={() => {
-              onNavigate("CASH_NETWORK");
-            }}
-            variant="secondary"
-          >
-            Cash Network
-          </ActionButton>
-          <ActionButton
-            accessibilityHint="Ouvre l’assistance"
-            onPress={() => {
-              onNavigate("SUPPORT");
-            }}
-            variant="secondary"
-          >
-            Aide Services
-          </ActionButton>
-        </View>
-      </ScrollView>
-    );
+    return <ServicesCataloguePreview message={data.message} />;
   }
 
   return (
@@ -445,6 +513,58 @@ const styles = StyleSheet.create({
   },
   warningBadge: { color: colors.accent },
   safeActions: { gap: spacing.sm },
+  previewHero: { gap: spacing.sm, padding: spacing.xl },
+  previewEyebrow: {
+    color: servicesTheme.accent,
+    fontSize: typography.caption,
+    fontWeight: "900",
+    letterSpacing: 1,
+  },
+  previewMessage: {
+    backgroundColor: servicesTheme.glow,
+    borderColor: "rgba(171, 201, 139, 0.34)",
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    padding: spacing.md,
+  },
+  previewGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  previewCard: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexGrow: 1,
+    gap: spacing.sm,
+    minHeight: 140,
+    minWidth: "47%",
+    padding: spacing.md,
+  },
+  previewLink: { color: servicesTheme.accent, fontSize: typography.caption, fontWeight: "900" },
+  previewFooter: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: 19,
+    textAlign: "center",
+  },
+  previewStage: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    minHeight: 60,
+    paddingHorizontal: spacing.md,
+  },
+  previewNumber: {
+    color: servicesTheme.accent,
+    fontSize: typography.caption,
+    fontWeight: "900",
+    width: 24,
+  },
+  previewStageText: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "700" },
+  previewNotice: { gap: spacing.sm, padding: spacing.lg },
   section: { gap: spacing.sm },
   wrap: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   backButton: {
