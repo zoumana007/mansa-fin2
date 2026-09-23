@@ -91,15 +91,20 @@ export class ProfileService {
       take: 500,
     });
     const phonesByHash = new Map(normalized.map((contact) => [this.tokens.hash(contact), contact]));
+    // A person may have more than one verified phone number in a device address book.
+    // The client must receive one recipient, not duplicate transfer targets.
+    const seenRecipients = new Set<string>();
     return proofs.flatMap((proof) => {
       const phoneNumber = phonesByHash.get(proof.contactHash);
       const profile = proof.user.profile;
       if (
         phoneNumber === undefined ||
         profile === null ||
-        proof.user.kycProfile?.status !== "APPROVED"
+        proof.user.kycProfile?.status !== "APPROVED" ||
+        seenRecipients.has(profile.mansaIdentifier)
       )
         return [];
+      seenRecipients.add(profile.mansaIdentifier);
       return [
         {
           phoneNumber,

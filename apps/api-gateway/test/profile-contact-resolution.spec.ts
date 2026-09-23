@@ -28,6 +28,18 @@ void test("phone contact resolution returns only verified Mansa recipients", asy
               contactHash: "hash:+33612345678",
               user: { profile: null, kycProfile: { status: "APPROVED", level: "LEVEL_1" } },
             },
+            {
+              contactHash: "hash:+22370112233",
+              user: {
+                profile: {
+                  mansaIdentifier: "mansa_mamadou",
+                  username: "mamadou",
+                  firstName: "Mamadou",
+                  lastName: "Traoré",
+                },
+                kycProfile: { status: "APPROVED", level: "LEVEL_1" },
+              },
+            },
           ]);
         },
       },
@@ -36,12 +48,18 @@ void test("phone contact resolution returns only verified Mansa recipients", asy
   );
 
   const matches = await service.resolvePhoneContacts(
-    ["+223 76 12 34 56", "+22376123456", "76 12 34 56", "not-a-phone"],
+    [
+      "+223 76 12 34 56",
+      "+22376123456",
+      "76 12 34 56",
+      "+22370112233",
+      "not-a-phone",
+    ],
     "current-user",
     "ML",
   );
 
-  assert.deepEqual(requestedHashes, ["hash:+22376123456"]);
+  assert.deepEqual(requestedHashes, ["hash:+22376123456", "hash:+22370112233"]);
   assert.deepEqual(matches, [
     {
       phoneNumber: "+22376123456",
