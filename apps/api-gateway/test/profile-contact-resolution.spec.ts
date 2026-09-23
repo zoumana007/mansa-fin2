@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { validate } from "class-validator";
 
+import { ResolvePhoneContactsDto } from "../src/profile/dto/profile.dto.js";
 import { ProfileService } from "../src/profile/profile.service.js";
+
+void test("phone contact lookup rejects oversized entries before phone normalization", async () => {
+  const input = Object.assign(new ResolvePhoneContactsDto(), {
+    contacts: ["+22376123456", "x".repeat(65)],
+  });
+  const errors = await validate(input);
+  assert.equal(errors.some((error) => error.property === "contacts"), true);
+});
 
 void test("phone contact resolution returns only verified Mansa recipients", async () => {
   const requestedHashes: string[] = [];
