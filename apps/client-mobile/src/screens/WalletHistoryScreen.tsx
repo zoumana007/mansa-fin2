@@ -63,6 +63,17 @@ function operationStatusLabel(status: string): string {
   return labels[status] ?? status;
 }
 
+function operationTypeLabel(type: string): string {
+  const labels: Record<string, string> = {
+    CASH: "Espèces",
+    INTERNAL: "Mansa",
+    PAYMENT: "Paiement",
+    QR: "Paiement QR",
+    TRANSFER: "Virement",
+  };
+  return labels[type] ?? type;
+}
+
 export function WalletHistoryScreen({
   connectionState,
   onBack,
@@ -372,7 +383,7 @@ export function WalletHistoryScreen({
           <FilterRow
             options={[
               { label: "Tous", value: "ALL" },
-              ...operationTypes.map((type) => ({ label: type, value: type })),
+              ...operationTypes.map((type) => ({ label: operationTypeLabel(type), value: type })),
             ]}
             selected={operationType}
             onSelect={setOperationType}
