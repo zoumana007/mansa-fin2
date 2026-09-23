@@ -121,3 +121,40 @@ void test("Mansa+ rejects non-whitelisted destinations", () => {
     }),
   );
 });
+
+void test("Mansa+ accepts a declared mini-product journey destination", () => {
+  const runtime = parseMansaPlusRuntime({
+    schemaVersion: 1,
+    state: "READY",
+    capability,
+    message: "ready",
+    snapshot: {
+      id: "snap-1",
+      version: 1,
+      countryCode: "ML",
+      appSurface: "CLIENT_MOBILE",
+      locale: "fr-ML",
+      validFrom: "2026-09-17T00:00:00.000Z",
+      validUntil: null,
+      publishedAt: "2026-09-17T00:00:00.000Z",
+      schemaVersion: 1,
+      contentHash: "hash",
+      assetsManifestVersion: "1",
+      eligibilityPolicyVersion: "1",
+      status: "PUBLISHED",
+      sections: [
+        {
+          sectionId: "travel",
+          componentType: "MINI_PRODUCT_GRID",
+          placementKey: "travel",
+          position: 0,
+          contentVersion: 1,
+          emptyBehavior: "COLLAPSE",
+          trackingKey: "travel",
+          items: [{ id: "travel", title: "Voyages", destination: "TRAVEL" }],
+        },
+      ],
+    },
+  });
+  assert.equal(runtime.snapshot?.sections[0]?.items[0]?.destination, "TRAVEL");
+});

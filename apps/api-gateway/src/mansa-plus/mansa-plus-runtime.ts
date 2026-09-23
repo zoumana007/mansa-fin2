@@ -23,7 +23,24 @@ export type MansaPlusComponentType = (typeof MANSA_PLUS_COMPONENT_TYPES)[number]
 
 export type MansaPlusRuntimeState = "READY" | "EMPTY" | "UNAVAILABLE";
 
-export type MansaPlusDestination = "ACTIVITY" | "CASH_NETWORK" | "SUPPORT" | "MANSAPLUS_HOME";
+export const MANSA_PLUS_DESTINATIONS = [
+  "ACTIVITY",
+  "CASH_NETWORK",
+  "SUPPORT",
+  "MANSAPLUS_HOME",
+  "POINTS",
+  "TRAVEL",
+  "FLIGHTS",
+  "ESIM",
+  "GIFT_CARDS",
+  "LOUNGES",
+  "FAST_TRACK",
+  "EVENTS",
+  "TRAVEL_INSURANCE",
+  "EXPERIENCES",
+  "PARTNERS",
+] as const;
+export type MansaPlusDestination = (typeof MANSA_PLUS_DESTINATIONS)[number];
 
 export const MANSA_PLUS_ICON_KEYS = [
   "POINTS",
@@ -72,12 +89,7 @@ export interface MansaPlusRuntimeSection {
   items: MansaPlusRuntimeItem[];
 }
 
-const destinations = new Set<MansaPlusDestination>([
-  "ACTIVITY",
-  "CASH_NETWORK",
-  "SUPPORT",
-  "MANSAPLUS_HOME",
-]);
+const destinations = new Set<MansaPlusDestination>(MANSA_PLUS_DESTINATIONS);
 const iconKeys = new Set<string>(MANSA_PLUS_ICON_KEYS);
 const availabilityValues = new Set<string>(MANSA_PLUS_AVAILABILITY);
 const componentTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);

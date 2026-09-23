@@ -18,6 +18,7 @@ import type { FinanceView } from "../screens/FinanceScreen";
 import { ActivityScreen } from "../screens/ActivityScreen";
 import { ContactVerificationScreen } from "../screens/ContactVerificationScreen";
 import { MansaPlusScreen } from "../screens/MansaPlusScreen";
+import { isMansaPlusJourney, MansaPlusJourneyScreen } from "../screens/MansaPlusJourneyScreen";
 import { LoyaltyScreen } from "../screens/LoyaltyScreen";
 import { LoyaltyProgramsScreen } from "../screens/LoyaltyProgramsScreen";
 import { ServicesScreen } from "../screens/ServicesScreen";
@@ -37,12 +38,7 @@ import type { MansaPlusDestination } from "../api/mansa-plus";
 import type { ServicesDestination } from "../api/services";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
-import {
-  clientSpaceThemes,
-  colors,
-  radius,
-  type ClientSpaceVisualKey,
-} from "../theme/tokens";
+import { clientSpaceThemes, colors, radius, type ClientSpaceVisualKey } from "../theme/tokens";
 
 const tabDefinitions = [
   { icon: "home", label: "Accueil", space: "home" },
@@ -121,6 +117,7 @@ export function MainNavigation(
   const [searchReturnTo, setSearchReturnTo] = useState<Tab>("Accueil");
   const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
   const [cashReturnTo, setCashReturnTo] = useState<Tab | "Search">("Services");
+  const [mansaPlusJourney, setMansaPlusJourney] = useState<MansaPlusDestination | null>(null);
 
   useEffect(() => {
     if (runtime.session === null || runtime.connectionState !== "online") return;
@@ -235,6 +232,10 @@ export function MainNavigation(
       openSupport();
       return;
     }
+    if (isMansaPlusJourney(destination)) {
+      setMansaPlusJourney(destination);
+      return;
+    }
     setActive("Mansa+");
   };
 
@@ -256,84 +257,85 @@ export function MainNavigation(
   };
 
   const headerProfileInitials = profileInitials(clientProfile);
-  const header = isPrimaryTab(active) ? (
-    <ClientSpaceHeader
-      {...(headerProfileInitials === undefined ? {} : { profileInitials: headerProfileInitials })}
-      onOpenProfile={() => {
-        setActive("Profil");
-      }}
-      onOpenSearch={() => {
-        openSearch(active);
-      }}
-      primaryAction={
-        active === "Accueil"
-          ? {
-              accessibilityLabel: "Ouvrir l’analyse financière",
-              icon: "activity",
-              onPress: () => {
-                openFinanceView("Analyse");
-              },
-            }
-          : active === "Virements"
+  const header =
+    isPrimaryTab(active) && mansaPlusJourney === null ? (
+      <ClientSpaceHeader
+        {...(headerProfileInitials === undefined ? {} : { profileInitials: headerProfileInitials })}
+        onOpenProfile={() => {
+          setActive("Profil");
+        }}
+        onOpenSearch={() => {
+          openSearch(active);
+        }}
+        primaryAction={
+          active === "Accueil"
             ? {
-                accessibilityLabel: "Ouvrir les virements planifiés",
-                icon: "calendar",
+                accessibilityLabel: "Ouvrir l’analyse financière",
+                icon: "activity",
                 onPress: () => {
-                  openTransferView("Planifiés");
+                  openFinanceView("Analyse");
+                },
+              }
+            : active === "Virements"
+              ? {
+                  accessibilityLabel: "Ouvrir les virements planifiés",
+                  icon: "calendar",
+                  onPress: () => {
+                    openTransferView("Planifiés");
+                  },
+                }
+              : active === "Finances"
+                ? {
+                    accessibilityLabel: "Ouvrir l’analyse financière",
+                    icon: "activity",
+                    onPress: () => {
+                      openFinanceView("Analyse");
+                    },
+                  }
+                : active === "Mansa+"
+                  ? {
+                      accessibilityLabel: "Ouvrir Mansa Points",
+                      icon: "plus",
+                      onPress: () => {
+                        openFeature("MansaPoints", "Mansa+");
+                      },
+                    }
+                  : {
+                      accessibilityLabel: "Ouvrir mes services",
+                      icon: "services",
+                      onPress: () => {
+                        openFeature("MesServices", "Services");
+                      },
+                    }
+        }
+        secondaryAction={
+          active === "Virements"
+            ? {
+                accessibilityLabel: "Ouvrir un nouveau paiement ou virement",
+                icon: "plus",
+                onPress: () => {
+                  setTransferQuickSheetRequestKey((current) => current + 1);
                 },
               }
             : active === "Finances"
               ? {
-                  accessibilityLabel: "Ouvrir l’analyse financière",
-                  icon: "activity",
+                  accessibilityLabel: "Ouvrir les marchés",
+                  icon: "globe",
                   onPress: () => {
-                    openFinanceView("Analyse");
+                    openFeature("Marchés", "Finances");
                   },
                 }
-              : active === "Mansa+"
-                ? {
-                    accessibilityLabel: "Ouvrir Mansa Points",
-                    icon: "plus",
-                    onPress: () => {
-                      openFeature("MansaPoints", "Mansa+");
-                    },
-                  }
-                : {
-                    accessibilityLabel: "Ouvrir mes services",
-                    icon: "services",
-                    onPress: () => {
-                      openFeature("MesServices", "Services");
-                    },
-                  }
-      }
-      secondaryAction={
-        active === "Virements"
-          ? {
-              accessibilityLabel: "Ouvrir un nouveau paiement ou virement",
-              icon: "plus",
-              onPress: () => {
-                setTransferQuickSheetRequestKey((current) => current + 1);
-              },
-            }
-          : active === "Finances"
-            ? {
-                accessibilityLabel: "Ouvrir les marchés",
-                icon: "globe",
-                onPress: () => {
-                  openFeature("Marchés", "Finances");
-                },
-              }
-            : {
-                accessibilityLabel: "Ouvrir les cartes Mansa",
-                icon: "cards",
-                onPress: () => {
-                  openFeature("Cartes", active);
-                },
-              }
-      }
-      space={visualKeyForTab(active)}
-    />
-  ) : null;
+              : {
+                  accessibilityLabel: "Ouvrir les cartes Mansa",
+                  icon: "cards",
+                  onPress: () => {
+                    openFeature("Cartes", active);
+                  },
+                }
+        }
+        space={visualKeyForTab(active)}
+      />
+    ) : null;
 
   return (
     <JiniPullShell {...runtime} onNavigate={handleJiniNavigate} route={jiniRouteForView(active)}>
@@ -400,6 +402,14 @@ export function MainNavigation(
               onSplitExpense={(entry) => {
                 setExpenseShareSource(entry);
                 openTransferView("Dépenses");
+              }}
+            />
+          ) : mansaPlusJourney !== null ? (
+            <MansaPlusJourneyScreen
+              destination={mansaPlusJourney}
+              onBack={() => {
+                setMansaPlusJourney(null);
+                setActive("Mansa+");
               }}
             />
           ) : active === "Mansa+" ? (
@@ -519,7 +529,9 @@ export function MainNavigation(
           ) : active === "ContactVerification" ? (
             <ContactVerificationScreen
               {...runtime}
-              onComplete={() => { setActive("Accueil"); }}
+              onComplete={() => {
+                setActive("Accueil");
+              }}
             />
           ) : active === "Notifications" ? (
             <NotificationsScreen
@@ -554,6 +566,7 @@ export function MainNavigation(
                 containerStyle={styles.tabContainer}
                 key={tab.label}
                 onPress={() => {
+                  setMansaPlusJourney(null);
                   if (tab.label === "Virements") openTransferView("Envoyer");
                   else if (tab.label === "Finances") openFinanceView("Aperçu");
                   else setActive(tab.label);
@@ -561,7 +574,9 @@ export function MainNavigation(
                 style={[
                   styles.tab,
                   selected ? styles.tabActive : null,
-                  selected ? { backgroundColor: theme.glow, borderColor: "rgba(244, 248, 245, 0.16)" } : null,
+                  selected
+                    ? { backgroundColor: theme.glow, borderColor: "rgba(244, 248, 245, 0.16)" }
+                    : null,
                 ]}
               >
                 <MansaIcon color={selected ? theme.accent : colors.textMuted} name={tab.icon} />
