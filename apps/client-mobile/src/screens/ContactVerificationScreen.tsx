@@ -106,21 +106,45 @@ export function ContactVerificationScreen({
     }
   };
 
-  if (complete) return <ScrollView contentContainerStyle={styles.container}>
-    <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.completeCard}>
-      <Text accessibilityRole="header" style={styles.title}>Numéro vérifié</Text>
-      <Text style={styles.body}>Votre numéro est maintenant confirmé par Mansa. Vous pourrez choisir plus tard qui peut vous retrouver via ses contacts.</Text>
-      {onComplete ? <ActionButton accessibilityHint="Ouvre votre accueil Mansa" onPress={onComplete}>Accéder à mon espace</ActionButton> : null}
-    </GlassPanel>
-  </ScrollView>;
+  const changePhone = () => {
+    setChallengeId(null);
+    setMaskedContact(null);
+    setCode("");
+    setRequestId(null);
+    setError(null);
+  };
+
+  if (complete)
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.completeCard}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Numéro vérifié
+          </Text>
+          <Text style={styles.body}>
+            Votre numéro est maintenant confirmé par Mansa. Vous pourrez choisir plus tard qui peut
+            vous retrouver via ses contacts.
+          </Text>
+          {onComplete ? (
+            <ActionButton accessibilityHint="Ouvre votre accueil Mansa" onPress={onComplete}>
+              Accéder à mon espace
+            </ActionButton>
+          ) : null}
+        </GlassPanel>
+      </ScrollView>
+    );
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text style={styles.eyebrow}>SÉCURITÉ DU COMPTE</Text><Text accessibilityRole="header" style={styles.title}>Vérifier votre numéro</Text>
+      <Text style={styles.eyebrow}>SÉCURITÉ DU COMPTE</Text>
+      <Text accessibilityRole="header" style={styles.title}>
+        Vérifier votre numéro
+      </Text>
       <Text style={styles.body}>
         Mansa n’affichera votre numéro qu’après confirmation sécurisée côté serveur.
       </Text>
-      {challengeId === null ? <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.card}>
+      {challengeId === null ? (
+        <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.card}>
           <Text style={styles.label}>Numéro de téléphone</Text>
           <TextInput
             accessibilityLabel="Numéro de téléphone à vérifier"
@@ -139,7 +163,9 @@ export function ContactVerificationScreen({
           >
             {loading ? "Préparation…" : "Recevoir un code"}
           </ActionButton>
-        </GlassPanel> : <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.card}>
+        </GlassPanel>
+      ) : (
+        <GlassPanel accentColor={clientSpaceThemes.home.accent} style={styles.card}>
           <Text style={styles.body}>Code envoyé à {maskedContact ?? "votre numéro"}.</Text>
           <TextInput
             accessibilityLabel="Code de vérification à six chiffres"
@@ -168,7 +194,16 @@ export function ContactVerificationScreen({
           >
             Actualiser le statut
           </ActionButton>
-        </GlassPanel>}
+          <ActionButton
+            accessibilityHint="Revient à la saisie du numéro sans contourner le challenge serveur"
+            disabled={loading}
+            onPress={changePhone}
+            variant="secondary"
+          >
+            Modifier le numéro
+          </ActionButton>
+        </GlassPanel>
+      )}
       {error === null ? null : <ContentState message={error} state="error" />}
     </ScrollView>
   );
