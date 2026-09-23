@@ -49,6 +49,19 @@ const periodOptions = [
 ] as const;
 const activityTheme = clientSpaceThemes.home;
 
+function operationStatusLabel(status: string): string {
+  const labels: Record<string, string> = {
+    CANCELLED: "Annulée",
+    COMPLETED: "Terminée",
+    FAILED: "Échouée",
+    INITIATED: "Initiée",
+    PENDING: "En attente",
+    PROCESSING: "En cours",
+    REVERSED: "Annulée et reversée",
+  };
+  return labels[status] ?? status;
+}
+
 export function WalletHistoryScreen({
   connectionState,
   onBack,
@@ -808,7 +821,9 @@ export function WalletHistoryScreen({
                           ? "Virement Mansa"
                           : "Paiement"}
                       </Text>
-                      <Text style={styles.body}>Statut : {selectedEntry.operation.status}</Text>
+                      <Text style={styles.body}>
+                        Statut : {operationStatusLabel(selectedEntry.operation.status)}
+                      </Text>
                       <Text style={styles.body}>
                         Frais :{" "}
                         {formatMinorAmount(
