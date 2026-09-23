@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
@@ -175,7 +176,15 @@ export function MansaPlusJourneyScreen({
   onBack: () => void;
 }) {
   const journey = journeys[destination];
+  const [selectedTab, setSelectedTab] = useState(0);
   if (journey === undefined) return null;
+  const activeTab = journey.tabs[selectedTab] ?? "Découvrir";
+  const personalTab = selectedTab > 0;
+  const personalTitle = activeTab === "Avantages" ? "Vos avantages" : activeTab;
+  const personalDescription =
+    activeTab === "Avantages"
+      ? "Les avantages auxquels votre compte est réellement éligible apparaîtront ici après publication et vérification."
+      : `Vos ${activeTab.toLocaleLowerCase("fr-FR")} confirmés apparaîtront ici. Aucun élément n’est créé localement.`;
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.topBar}>
@@ -200,26 +209,46 @@ export function MansaPlusJourneyScreen({
         </Text>
         <Text style={styles.description}>{journey.description}</Text>
       </GlassPanel>
-      <View style={styles.tabs}>
+      <View accessibilityRole="tablist" style={styles.tabs}>
         {journey.tabs.map((tab, index) => (
-          <View key={tab} style={[styles.tab, index === 0 && styles.tabSelected]}>
-            <Text style={[styles.tabText, index === 0 && styles.tabTextSelected]}>{tab}</Text>
-          </View>
+          <MotionPressable
+            accessibilityLabel={`Afficher ${tab}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: index === selectedTab }}
+            key={tab}
+            onPress={() => {
+              setSelectedTab(index);
+            }}
+            style={[styles.tab, index === selectedTab && styles.tabSelected]}
+          >
+            <Text style={[styles.tabText, index === selectedTab && styles.tabTextSelected]}>
+              {tab}
+            </Text>
+          </MotionPressable>
         ))}
       </View>
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Votre parcours</Text>
-        {journey.stages.map((stage, index) => (
-          <View key={stage} style={styles.stage}>
-            <Text style={styles.stageNumber}>{String(index + 1).padStart(2, "0")}</Text>
-            <Text style={styles.stageText}>{stage}</Text>
+      {personalTab ? (
+        <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
+          <Text style={styles.noticeTitle}>{personalTitle}</Text>
+          <Text style={styles.noticeText}>{personalDescription}</Text>
+        </GlassPanel>
+      ) : (
+        <>
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Votre parcours</Text>
+            {journey.stages.map((stage, index) => (
+              <View key={stage} style={styles.stage}>
+                <Text style={styles.stageNumber}>{String(index + 1).padStart(2, "0")}</Text>
+                <Text style={styles.stageText}>{stage}</Text>
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
-      <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
-        <Text style={styles.noticeTitle}>Préparation du service</Text>
-        <Text style={styles.noticeText}>{journey.providerNote}</Text>
-      </GlassPanel>
+          <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
+            <Text style={styles.noticeTitle}>Préparation du service</Text>
+            <Text style={styles.noticeText}>{journey.providerNote}</Text>
+          </GlassPanel>
+        </>
+      )}
       <MotionPressable
         accessibilityLabel="Retour à Mansa+"
         onPress={onBack}
@@ -253,7 +282,7 @@ const styles = StyleSheet.create({
   },
   title: { color: colors.text, fontSize: 30, fontWeight: "900", letterSpacing: -0.9 },
   description: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
-  tabs: { flexDirection: "row", gap: spacing.sm },
+  tabs: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   tab: {
     borderColor: colors.border,
     borderRadius: radius.pill,
