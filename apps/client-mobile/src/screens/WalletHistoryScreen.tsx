@@ -9,6 +9,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  Vibration,
   View,
 } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
@@ -92,6 +93,7 @@ export function WalletHistoryScreen({
   const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null);
   const entryOffsets = useRef<Record<string, number>>({});
   const visibleEntryId = useRef<string | null>(null);
+  const lastHistoricalFeedbackAt = useRef(0);
   const [historicalEntryId, setHistoricalEntryId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(!activityMode);
   const [filtersOpen, setFiltersOpen] = useState(!activityMode);
@@ -329,6 +331,12 @@ export function WalletHistoryScreen({
       if (candidate !== visibleEntryId.current) {
         visibleEntryId.current = candidate;
         setHistoricalEntryId(candidate);
+        const now = Date.now();
+        if (candidate !== null && now - lastHistoricalFeedbackAt.current >= 90) {
+          // Retour tactile discret lors du passage à un solde comptable précédent.
+          Vibration.vibrate(4);
+          lastHistoricalFeedbackAt.current = now;
+        }
       }
     },
     [activityMode, filtered],
