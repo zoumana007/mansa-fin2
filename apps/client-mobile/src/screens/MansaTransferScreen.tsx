@@ -419,7 +419,7 @@ export function MansaTransferScreen({
         accessibilityLabel={`Montant du transfert en ${walletCurrency ?? "devise du wallet"}`}
         keyboardType="decimal-pad"
         onChangeText={setAmount}
-        placeholder="5000"
+        placeholder="Ex. 5 000,00"
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={amount}

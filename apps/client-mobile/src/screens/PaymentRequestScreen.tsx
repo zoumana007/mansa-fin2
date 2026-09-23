@@ -220,7 +220,7 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
         accessibilityLabel="Montant demandé"
         keyboardType="decimal-pad"
         onChangeText={setAmount}
-        placeholder="5000 ou montant libre"
+        placeholder="Ex. 5 000,00 ou montant libre"
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={amount}
@@ -273,7 +273,9 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
               value={`mansa://request/${created.publicReference}`}
             />
           </View>
-          <Text style={styles.qrCaption}>Le QR et le lien portent uniquement la référence de cette demande Mansa.</Text>
+          <Text style={styles.qrCaption}>
+            Le QR et le lien portent uniquement la référence de cette demande Mansa.
+          </Text>
           <ActionButton
             accessibilityHint="Ouvre les options de partage du téléphone avec la référence Mansa"
             onPress={() => {
@@ -412,6 +414,16 @@ const styles = StyleSheet.create({
   },
   status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
   reference: { color: colors.textMuted, fontSize: typography.caption },
-  qrFrame: { alignSelf: "center", backgroundColor: "#F7F9FC", borderRadius: radius.lg, padding: spacing.md },
-  qrCaption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18, textAlign: "center" },
+  qrFrame: {
+    alignSelf: "center",
+    backgroundColor: "#F7F9FC",
+    borderRadius: radius.lg,
+    padding: spacing.md,
+  },
+  qrCaption: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: 18,
+    textAlign: "center",
+  },
 });

@@ -26,7 +26,9 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
   const [intervalDays, setIntervalDays] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [maxOccurrences, setMaxOccurrences] = useState("");
-  const [executionDate, setExecutionDate] = useState(() => dateKey(new Date(Date.now() + 24 * 60 * 60 * 1000)));
+  const [executionDate, setExecutionDate] = useState(() =>
+    dateKey(new Date(Date.now() + 24 * 60 * 60 * 1000)),
+  );
   const [executionTime, setExecutionTime] = useState("09:00");
   const [currency, setCurrency] = useState<string | null>(null);
   const [wallet, setWallet] = useState<ClientWalletContext | null>(null);
@@ -53,7 +55,11 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
     void load();
   }, [load]);
   const calendarDays = useMemo(
-    () => Array.from({ length: 14 }, (_, offset) => new Date(Date.now() + (offset + 1) * 24 * 60 * 60 * 1000)),
+    () =>
+      Array.from(
+        { length: 14 },
+        (_, offset) => new Date(Date.now() + (offset + 1) * 24 * 60 * 60 * 1000),
+      ),
     [],
   );
   if (session === null || connectionState !== "online")
@@ -82,7 +88,10 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
       setError("La date de fin doit être au format ISO, par exemple 2027-06-30T12:00:00Z.");
       return;
     }
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(executionDate) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(executionTime)) {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(executionDate) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(executionTime)
+    ) {
       setError("Choisissez une date et une heure de première exécution valides.");
       return;
     }
@@ -174,7 +183,9 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
       <GlassPanel accentColor={scheduledTheme.accent} style={styles.calendarPanel}>
         <View style={styles.calendarHeader}>
           <Text style={styles.calendarTitle}>Premier virement</Text>
-          <Text style={styles.calendarMonth}>{new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(calendarDays[0])}</Text>
+          <Text style={styles.calendarMonth}>
+            {new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(calendarDays[0])}
+          </Text>
         </View>
         <View style={styles.dayRail}>
           {calendarDays.map((day) => {
@@ -183,14 +194,24 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
             return (
               <MotionPressable
                 accessibilityHint={`Programme le premier virement le ${day.toLocaleDateString("fr-FR")}`}
-                accessibilityLabel={day.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}
+                accessibilityLabel={day.toLocaleDateString("fr-FR", {
+                  weekday: "long",
+                  day: "numeric",
+                  month: "long",
+                })}
                 accessibilityState={{ selected }}
                 key={key}
-                onPress={() => { setExecutionDate(key); }}
+                onPress={() => {
+                  setExecutionDate(key);
+                }}
                 style={[styles.dayCell, selected && styles.dayCellSelected]}
               >
-                <Text style={[styles.dayName, selected && styles.dayTextSelected]}>{new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(day).slice(0, 3)}</Text>
-                <Text style={[styles.dayNumber, selected && styles.dayTextSelected]}>{day.getDate()}</Text>
+                <Text style={[styles.dayName, selected && styles.dayTextSelected]}>
+                  {new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(day).slice(0, 3)}
+                </Text>
+                <Text style={[styles.dayNumber, selected && styles.dayTextSelected]}>
+                  {day.getDate()}
+                </Text>
               </MotionPressable>
             );
           })}
@@ -263,7 +284,7 @@ export function ScheduledTransfersScreen({ connectionState, session }: ClientRun
         accessibilityLabel="Montant du virement planifié"
         keyboardType="decimal-pad"
         onChangeText={setAmount}
-        placeholder={`Montant ${currency ?? ""}`}
+        placeholder={`Montant ${currency ?? ""} (ex. 5 000,00)`}
         placeholderTextColor={colors.textMuted}
         style={styles.input}
         value={amount}
@@ -309,12 +330,33 @@ const styles = StyleSheet.create({
   calendarPanel: { gap: spacing.md },
   calendarHeader: { alignItems: "baseline", flexDirection: "row", justifyContent: "space-between" },
   calendarTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
-  calendarMonth: { color: colors.textMuted, fontSize: typography.caption, textTransform: "capitalize" },
+  calendarMonth: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    textTransform: "capitalize",
+  },
   dayRail: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
-  dayCell: { alignItems: "center", borderColor: "transparent", borderRadius: radius.md, borderWidth: 1, gap: 2, minWidth: 48, paddingHorizontal: spacing.sm, paddingVertical: spacing.sm },
+  dayCell: {
+    alignItems: "center",
+    borderColor: "transparent",
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: 2,
+    minWidth: 48,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
   dayCellSelected: { backgroundColor: scheduledTheme.glow, borderColor: scheduledTheme.accent },
   dayName: { color: colors.textMuted, fontSize: 10, fontWeight: "700", textTransform: "uppercase" },
   dayNumber: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   dayTextSelected: { color: scheduledTheme.accent },
-  timeInput: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.pill, borderWidth: 1, color: colors.text, minHeight: 46, paddingHorizontal: spacing.md },
+  timeInput: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    color: colors.text,
+    minHeight: 46,
+    paddingHorizontal: spacing.md,
+  },
 });
