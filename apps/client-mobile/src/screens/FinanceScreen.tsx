@@ -33,7 +33,8 @@ export type FinanceView =
   | "Budgets"
   | "Coffres"
   | "Crédit & Projets"
-  | "Analyse";
+  | "Analyse"
+  | "Marchés";
 
 const financeTheme = clientSpaceThemes.finance;
 export function FinanceScreen({
@@ -115,7 +116,9 @@ export function FinanceScreen({
   useEffect(() => {
     void loadBalanceVisibility()
       .then(setBalanceVisible)
-      .catch(() => { setBalanceVisible(true); });
+      .catch(() => {
+        setBalanceVisible(true);
+      });
   }, []);
 
   useEffect(() => {
@@ -143,7 +146,9 @@ export function FinanceScreen({
           <GlassActionButton
             accentColor={financeTheme.accent}
             accessibilityLabel="Retour à Finances"
-            onPress={() => { setView("Aperçu"); }}
+            onPress={() => {
+              setView("Aperçu");
+            }}
           >
             <MansaIcon color={financeTheme.accent} name="chevronLeft" size={19} />
           </GlassActionButton>
@@ -179,6 +184,8 @@ export function FinanceScreen({
             subscriptionCandidates={subscriptionCandidates}
             unusualSpending={unusualSpending}
           />
+        ) : view === "Marchés" ? (
+          <FinanceMarketsScreen />
         ) : view === "Wallet" ? (
           <WalletHistoryScreen {...runtime} onBack={() => undefined} showBack={false} />
         ) : view === "Paiements" ? (
@@ -210,10 +217,7 @@ function FinanceOverview({
   spendingSummary: ClientSpendingCategoryTotal[];
   walletBalance: WalletBalance | null;
 }) {
-  const spendingTotal = spendingSummary.reduce(
-    (total, item) => total + BigInt(item.amount),
-    0n,
-  );
+  const spendingTotal = spendingSummary.reduce((total, item) => total + BigInt(item.amount), 0n);
   const spendingCurrency = spendingSummary[0]?.currencyCode ?? null;
   const displayAmount = (amount: string, currencyCode: string) =>
     balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
@@ -258,6 +262,12 @@ function FinanceOverview({
       status: capabilities[CLIENT_CAPABILITY_KEYS.spendingAnalysis]?.clientMessage ?? undefined,
     },
     {
+      label: "Marchés",
+      section: "Suivre",
+      icon: "globe",
+      description: "Marchés, crypto, bourse et devises selon les sources autorisées.",
+    },
+    {
       label: "Crédit & Projets",
       section: "Planifier",
       icon: "plus",
@@ -274,13 +284,17 @@ function FinanceOverview({
             accentColor={financeTheme.accent}
             accessibilityHint="Masque ou affiche les montants sur cet appareil"
             accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
-            onPress={() => { onSetBalanceVisible(!balanceVisible); }}
+            onPress={() => {
+              onSetBalanceVisible(!balanceVisible);
+            }}
           >
             <MansaIcon color={financeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
           </GlassActionButton>
         </View>
         {walletBalance === null ? (
-          <Text style={styles.balanceUnavailable}>Le solde apparaît après synchronisation sécurisée.</Text>
+          <Text style={styles.balanceUnavailable}>
+            Le solde apparaît après synchronisation sécurisée.
+          </Text>
         ) : (
           <>
             <Text style={styles.balanceValue}>
@@ -288,7 +302,8 @@ function FinanceOverview({
             </Text>
             <View style={styles.balanceDetails}>
               <Text style={styles.balanceDetail}>
-                Comptable {displayAmount(walletBalance.accountingBalance, walletBalance.currencyCode)}
+                Comptable{" "}
+                {displayAmount(walletBalance.accountingBalance, walletBalance.currencyCode)}
               </Text>
               <Text style={styles.balanceDetail}>
                 Réservé {displayAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
@@ -298,7 +313,9 @@ function FinanceOverview({
         )}
         <MotionPressable
           accessibilityLabel="Ouvrir le wallet"
-          onPress={() => { onOpen("Wallet"); }}
+          onPress={() => {
+            onOpen("Wallet");
+          }}
           style={styles.balanceAction}
         >
           <Text style={styles.balanceActionText}>Voir le wallet</Text>
@@ -307,7 +324,9 @@ function FinanceOverview({
       </GlassPanel>
 
       <View style={styles.overviewHeading}>
-        <Text accessibilityRole="header" style={styles.overviewTitle}>Gérer mes finances</Text>
+        <Text accessibilityRole="header" style={styles.overviewTitle}>
+          Gérer mes finances
+        </Text>
         {spendingCurrency === null ? null : (
           <Text style={styles.overviewSubtitle}>
             Dépenses catégorisées : {displayAmount(spendingTotal.toString(), spendingCurrency)}
@@ -319,28 +338,86 @@ function FinanceOverview({
         <View key={section} style={styles.section}>
           <Text style={styles.sectionTitle}>{section}</Text>
           <View style={styles.overviewGrid}>
-            {entries.filter((entry) => entry.section === section).map((entry) => (
-              <MotionPressable
-                accessibilityLabel={`Ouvrir ${entry.label}`}
-                key={entry.label}
-                onPress={() => { onOpen(entry.label); }}
-                style={styles.overviewEntry}
-              >
-                <View style={styles.overviewEntryIcon}>
-                  <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
-                </View>
-                <View style={styles.overviewEntryCopy}>
-                  <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
-                  <Text numberOfLines={2} style={styles.overviewEntryDescription}>
-                    {entry.status ?? entry.description}
-                  </Text>
-                </View>
-                <MansaIcon color={colors.textMuted} name="chevronDown" size={16} />
-              </MotionPressable>
-            ))}
+            {entries
+              .filter((entry) => entry.section === section)
+              .map((entry) => (
+                <MotionPressable
+                  accessibilityLabel={`Ouvrir ${entry.label}`}
+                  key={entry.label}
+                  onPress={() => {
+                    onOpen(entry.label);
+                  }}
+                  style={styles.overviewEntry}
+                >
+                  <View style={styles.overviewEntryIcon}>
+                    <MansaIcon color={financeTheme.accent} name={entry.icon} size={21} />
+                  </View>
+                  <View style={styles.overviewEntryCopy}>
+                    <Text style={styles.overviewEntryTitle}>{entry.label}</Text>
+                    <Text numberOfLines={2} style={styles.overviewEntryDescription}>
+                      {entry.status ?? entry.description}
+                    </Text>
+                  </View>
+                  <MansaIcon color={colors.textMuted} name="chevronDown" size={16} />
+                </MotionPressable>
+              ))}
           </View>
         </View>
       ))}
+    </ScrollView>
+  );
+}
+
+function FinanceMarketsScreen() {
+  const [selectedMarket, setSelectedMarket] = useState("Marchés");
+  const markets = [
+    { label: "Marchés", description: "Indices et marchés autorisés pour votre pays." },
+    { label: "Crypto", description: "Actifs autorisés, risques et informations réglementaires." },
+    { label: "Bourse", description: "Places, instruments et informations de marché publiées." },
+    { label: "Devises", description: "Paires de devises et taux issus de sources vérifiées." },
+  ] as const;
+  const current = markets.find((market) => market.label === selectedMarket) ?? markets[0];
+  return (
+    <ScrollView contentContainerStyle={styles.analysisContent}>
+      <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
+        <Text accessibilityRole="header" style={styles.summaryTitle}>
+          Marchés
+        </Text>
+        <Text style={styles.summaryText}>
+          Suivez les univers financiers rendus disponibles dans votre pays, sans données simulées ni
+          recommandations personnalisées non autorisées.
+        </Text>
+      </GlassPanel>
+      <View accessibilityRole="tablist" style={styles.marketTabs}>
+        {markets.map((market) => {
+          const selected = market.label === selectedMarket;
+          return (
+            <MotionPressable
+              accessibilityLabel={`Afficher ${market.label}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              key={market.label}
+              onPress={() => {
+                setSelectedMarket(market.label);
+              }}
+              style={[styles.marketTab, selected && styles.marketTabSelected]}
+            >
+              <Text style={[styles.marketTabText, selected && styles.marketTabTextSelected]}>
+                {market.label}
+              </Text>
+            </MotionPressable>
+          );
+        })}
+      </View>
+      <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
+        <Text style={styles.summaryTitle}>{current.label}</Text>
+        <Text style={styles.summaryText}>{current.description}</Text>
+        <Text style={styles.marketNotice}>
+          Aucune cotation, valeur de portefeuille, actif, conseil, rendement ou ordre n’est affiché
+          tant qu’un fournisseur de données et les contrôles réglementaires ne sont pas activés dans
+          Mansa Control.
+        </Text>
+      </GlassPanel>
     </ScrollView>
   );
 }
@@ -477,23 +554,46 @@ const styles = StyleSheet.create({
   },
   journeyHeaderCopy: { flex: 1 },
   eyebrow: { color: colors.textMuted, fontSize: 11, fontWeight: "800", letterSpacing: 1.1 },
-  journeyTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800", marginTop: 2 },
+  journeyTitle: {
+    color: colors.text,
+    fontSize: typography.heading,
+    fontWeight: "800",
+    marginTop: 2,
+  },
   overviewContent: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
   balancePanel: { gap: spacing.sm, padding: spacing.lg },
-  balancePanelHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  balancePanelHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
   balanceLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "800", letterSpacing: 1.1 },
   balanceValue: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   balanceUnavailable: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
   balanceDetails: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   balanceDetail: { color: colors.textMuted, fontSize: typography.caption },
-  balanceAction: { alignItems: "center", flexDirection: "row", gap: spacing.xs, marginTop: spacing.xs },
-  balanceActionText: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
+  balanceAction: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  balanceActionText: {
+    color: financeTheme.accent,
+    fontSize: typography.caption,
+    fontWeight: "800",
+  },
   overviewHeading: { gap: 3, paddingHorizontal: spacing.xs },
   overviewTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   overviewSubtitle: { color: colors.textMuted, fontSize: typography.caption },
   overviewGrid: { gap: spacing.sm },
   section: { gap: spacing.sm },
-  sectionTitle: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800", paddingHorizontal: spacing.xs },
+  sectionTitle: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    fontWeight: "800",
+    paddingHorizontal: spacing.xs,
+  },
   overviewEntry: {
     alignItems: "center",
     backgroundColor: colors.surfaceGlass,
@@ -515,7 +615,11 @@ const styles = StyleSheet.create({
   },
   overviewEntryCopy: { flex: 1, gap: 3 },
   overviewEntryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
-  overviewEntryDescription: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
+  overviewEntryDescription: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: 18,
+  },
   analysisContent: { gap: spacing.md, padding: spacing.md },
   analysisState: { flex: 1, justifyContent: "center", padding: spacing.lg },
   summary: {
@@ -524,4 +628,26 @@ const styles = StyleSheet.create({
   },
   summaryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   summaryText: { color: colors.textMuted, fontSize: typography.caption },
+  marketTabs: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+  },
+  marketTab: {
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  marketTabSelected: { backgroundColor: financeTheme.glow, borderColor: financeTheme.accent },
+  marketTabText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800" },
+  marketTabTextSelected: { color: colors.text },
+  marketNotice: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    lineHeight: 19,
+    marginTop: spacing.sm,
+  },
 });

@@ -65,7 +65,6 @@ type ViewName =
   | "ContactVerification"
   | "Search"
   | "Cartes"
-  | "Marchés"
   | "MansaPoints"
   | "LoyaltyPrograms"
   | "MesServices"
@@ -146,10 +145,7 @@ export function MainNavigation(
     setActive("Finances");
   };
 
-  const openFeature = (
-    view: "Cartes" | "Marchés" | "MansaPoints" | "MesServices",
-    returnTo: Tab,
-  ) => {
+  const openFeature = (view: "Cartes" | "MansaPoints" | "MesServices", returnTo: Tab) => {
     setFeatureReturnTo(returnTo);
     setActive(view);
   };
@@ -174,7 +170,13 @@ export function MainNavigation(
     if (tabs.includes(destination as Tab)) {
       if (destination === "Virements") openTransferView("Envoyer");
       else if (destination === "Finances") openFinanceView("Aperçu");
-      else setActive(destination);
+      else if (
+        destination === "Accueil" ||
+        destination === "Mansa+" ||
+        destination === "Services"
+      ) {
+        setActive(destination);
+      }
       return;
     }
     if (destination === "Activity") {
@@ -183,7 +185,7 @@ export function MainNavigation(
       return;
     }
     if (destination === "Marchés") {
-      openFeature("Marchés", "Finances");
+      openFinanceView("Marchés");
       return;
     }
     if (destination === "CashNetwork") {
@@ -322,7 +324,7 @@ export function MainNavigation(
                   accessibilityLabel: "Ouvrir les marchés",
                   icon: "globe",
                   onPress: () => {
-                    openFeature("Marchés", "Finances");
+                    openFinanceView("Marchés");
                   },
                 }
               : {
@@ -444,15 +446,6 @@ export function MainNavigation(
               onBack={() => {
                 setActive(featureReturnTo);
               }}
-            />
-          ) : active === "Marchés" ? (
-            <ClientFeatureStatusScreen
-              body="Aucune source de marché vérifiée n’est encore configurée. Les cotations BRVM ou autres marchés ne seront affichées qu’après raccordement à un fournisseur réel et autorisé."
-              onBack={() => {
-                setActive("Finances");
-              }}
-              space="finance"
-              title="Marchés"
             />
           ) : active === "MansaPoints" ? (
             <LoyaltyScreen
