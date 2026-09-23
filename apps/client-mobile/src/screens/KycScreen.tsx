@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
@@ -13,7 +13,9 @@ import type { ClientKycStatus } from "../api/profile";
 import { kycStatusLabel } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { CountryPicker } from "../components/CountryPicker";
+import { countryOptions, defaultCountryOption } from "../config/countries";
+import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
 
 const journeySteps = ["Dossier", "Fournisseur", "Examen", "Décision"] as const;
 const kycTheme = clientSpaceThemes.home;
@@ -103,6 +105,8 @@ export function KycScreen({
           status.status,
         )));
   const activeStep = useMemo(() => activeStepForState(clientState), [clientState]);
+  const selectedCountry =
+    countryOptions.find((candidate) => candidate.code === countryCode) ?? defaultCountryOption;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -197,17 +201,11 @@ export function KycScreen({
       {canStart ? (
         <>
           <Text style={styles.label}>Pays de vérification</Text>
-          <TextInput
-            accessibilityLabel="Code pays de vérification KYC"
-            autoCapitalize="characters"
-            autoCorrect={false}
-            editable={!submitting}
-            maxLength={2}
-            onChangeText={setCountryCode}
-            placeholder="ML"
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            value={countryCode}
+          <CountryPicker
+            onSelect={(country) => {
+              setCountryCode(country.code);
+            }}
+            selected={selectedCountry}
           />
           <ActionButton
             accessibilityHint="Ouvre ou relance un dossier KYC initial auprès de Mansa"
@@ -276,13 +274,4 @@ const styles = StyleSheet.create({
   stepDotTextActive: { color: kycTheme.accent },
   stepLabel: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" },
   stepLabelActive: { color: colors.text, fontWeight: "800" },
-  input: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: kycTheme.accent,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    color: colors.text,
-    fontSize: typography.body,
-    padding: spacing.md,
-  },
 });
