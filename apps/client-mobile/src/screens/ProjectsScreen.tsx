@@ -29,6 +29,7 @@ import {
   updateClientProjectStatus,
 } from "../api/projects";
 import { getWalletContext } from "../api/wallet";
+import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
@@ -185,25 +186,27 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       session === null ||
       titleInput.trim() === "" ||
       categoryInput.trim() === "" ||
-      !/^\d+$/.test(targetInput) ||
       dateInput.trim() === "" ||
       Number.isNaN(targetDate.getTime()) ||
       targetDate <= new Date() ||
       (priority !== undefined && (!Number.isInteger(priority) || priority < 1 || priority > 5))
     ) {
-      setError(
-        "Renseignez un titre, une catégorie, un montant entier et une date cible future valide.",
-      );
+      setError("Renseignez un titre, une catégorie, un montant et une date cible future valide.");
       return;
     }
     setCreating(true);
     setError(null);
     try {
       const wallet = await getWalletContext(session);
+      const targetAmount = majorAmountToMinor(targetInput, wallet.currencyCode);
+      if (targetAmount === null) {
+        setError("Saisissez un montant cible valide dans la devise de votre wallet.");
+        return;
+      }
       await createClientProject(session, {
         title: titleInput,
         category: categoryInput,
-        targetAmount: targetInput,
+        targetAmount,
         currencyCode: wallet.currencyCode,
         countryCode: wallet.countryCode,
         targetDate: targetDate.toISOString(),
@@ -225,12 +228,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     }
   };
   const calculate = async () => {
-    if (
-      session === null ||
-      !/^\d+$/.test(targetInput) ||
-      !/^\d+$/.test(currentInput) ||
-      dateInput.trim() === ""
-    ) {
+    if (session === null || dateInput.trim() === "") {
       setError("Renseignez l’épargne actuelle, le montant cible et une date.");
       return;
     }
@@ -238,10 +236,17 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     setError(null);
     try {
       const wallet = await getWalletContext(session);
+      const targetAmount = majorAmountToMinor(targetInput, wallet.currencyCode);
+      const currentAmount =
+        currentInput.trim() === "" ? "0" : majorAmountToMinor(currentInput, wallet.currencyCode);
+      if (targetAmount === null || (currentAmount === null && currentInput.trim() !== "")) {
+        setError("Saisissez des montants valides dans la devise de votre wallet.");
+        return;
+      }
       setPlan(
         await calculateClientProjectPlan(session, {
-          targetAmount: targetInput,
-          currentAmount: currentInput,
+          targetAmount,
+          currentAmount: currentAmount ?? "0",
           targetDate: dateInput,
           countryCode: wallet.countryCode,
         }),
@@ -253,17 +258,23 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     }
   };
   const calculatePurchasePlan = async () => {
-    if (session === null || !/^\d+$/.test(targetInput) || dateInput.trim() === "") {
+    if (session === null || dateInput.trim() === "") {
       setError("Renseignez un montant cible et une date future.");
       return;
     }
     setPurchasePlanLoading(true);
     setError(null);
     try {
+      const wallet = await getWalletContext(session);
+      const targetAmount = majorAmountToMinor(targetInput, wallet.currencyCode);
+      if (targetAmount === null) {
+        setError("Saisissez un montant cible valide dans la devise de votre wallet.");
+        return;
+      }
       setPurchasePlan(
         await calculateClientProjectPurchasePlan(session, {
           walletId: session.payerWalletId,
-          targetAmount: targetInput,
+          targetAmount,
           targetDate: dateInput,
         }),
       );
@@ -426,7 +437,6 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     if (
       session === null ||
       deadlineTitle.trim() === "" ||
-      !/^\d+$/.test(deadlineAmount) ||
       Number.isNaN(new Date(deadlineDate).getTime()) ||
       new Date(deadlineDate) <= new Date() ||
       (reminderAt !== undefined &&
@@ -437,9 +447,14 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
     }
     setDeadlineLoadingId(project.id);
     try {
+      const plannedAmount = majorAmountToMinor(deadlineAmount, project.currencyCode);
+      if (plannedAmount === null) {
+        setError("Saisissez un montant d’échéance valide.");
+        return;
+      }
       await createClientProjectDeadline(session, project.id, {
         title: deadlineTitle,
-        plannedAmount: deadlineAmount,
+        plannedAmount,
         currencyCode: project.currencyCode,
         scheduledAt: new Date(deadlineDate).toISOString(),
         ...(reminderAt === undefined ? {} : { reminderAt: reminderAt.toISOString() }),
@@ -508,104 +523,111 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
       <View style={styles.hero}>
         <View>
           <Text style={styles.heroLabel}>Objectifs en cours</Text>
-          <Text style={styles.heroValue}>{projects?.length ?? 0} projet{(projects?.length ?? 0) > 1 ? "s" : ""}</Text>
+          <Text style={styles.heroValue}>
+            {projects?.length ?? 0} projet{(projects?.length ?? 0) > 1 ? "s" : ""}
+          </Text>
         </View>
         <ActionButton accessibilityHint="Ouvre la création d’un projet" onPress={openCreation}>
           Nouveau projet
         </ActionButton>
       </View>
       <FinanceActionSheet
-        onClose={() => { setCreationSheetOpen(false); }}
+        onClose={() => {
+          setCreationSheetOpen(false);
+        }}
         title="Nouveau projet"
         visible={creationSheetOpen}
       >
-        <ScrollView contentContainerStyle={styles.sheetContent} showsVerticalScrollIndicator={false}>
-        {error === null ? null : <Text style={styles.error}>{error}</Text>}
-        <TextInput
-          accessibilityLabel="Titre du projet"
-          onChangeText={setTitleInput}
-          placeholder="Titre du projet"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={titleInput}
-        />
-        <TextInput
-          accessibilityLabel="Catégorie du projet"
-          onChangeText={setCategoryInput}
-          placeholder="Catégorie (moto, études…)"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={categoryInput}
-        />
-        <TextInput
-          accessibilityLabel="Montant cible du projet"
-          keyboardType="numeric"
-          onChangeText={setTargetInput}
-          placeholder="Montant cible en unité mineure"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={targetInput}
-        />
-        <TextInput
-          accessibilityLabel="Épargne actuelle du projet"
-          keyboardType="numeric"
-          onChangeText={setCurrentInput}
-          placeholder="Épargne actuelle en unité mineure"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={currentInput}
-        />
-        <DateField
-          accessibilityLabel="Date cible du projet"
-          minimumDate={new Date()}
-          onChange={setDateInput}
-          value={dateInput}
-        />
-        <TextInput
-          accessibilityLabel="Priorité du projet"
-          keyboardType="numeric"
-          onChangeText={setPriorityInput}
-          placeholder="Priorité facultative : 1 à 5"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={priorityInput}
-        />
-        <TextInput
-          accessibilityLabel="Notes du projet"
-          multiline
-          onChangeText={setNotesInput}
-          placeholder="Notes facultatives"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={notesInput}
-        />
-        <ActionButton
-          accessibilityHint="Crée un projet d’épargne indicatif"
-          disabled={creating}
-          onPress={() => void create()}
+        <ScrollView
+          contentContainerStyle={styles.sheetContent}
+          showsVerticalScrollIndicator={false}
         >
-          {creating ? "Création…" : "Créer un projet"}
-        </ActionButton>
-        <ActionButton
-          accessibilityHint="Calcule un effort d’épargne indicatif"
-          disabled={planLoading}
-          onPress={() => void calculate()}
-          variant="secondary"
-        >
-          {planLoading ? "Calcul…" : "Calculer mon effort"}
-        </ActionButton>
-        {purchasePlannerCapability !== null &&
-        purchasePlannerCapability.visible &&
-        purchasePlannerCapability.allowed ? (
+          {error === null ? null : <Text style={styles.error}>{error}</Text>}
+          <TextInput
+            accessibilityLabel="Titre du projet"
+            onChangeText={setTitleInput}
+            placeholder="Titre du projet"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={titleInput}
+          />
+          <TextInput
+            accessibilityLabel="Catégorie du projet"
+            onChangeText={setCategoryInput}
+            placeholder="Catégorie (moto, études…)"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={categoryInput}
+          />
+          <TextInput
+            accessibilityLabel="Montant cible du projet"
+            keyboardType="numeric"
+            onChangeText={setTargetInput}
+            placeholder="Montant cible (ex. 25 000,50)"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={targetInput}
+          />
+          <TextInput
+            accessibilityLabel="Épargne actuelle du projet"
+            keyboardType="numeric"
+            onChangeText={setCurrentInput}
+            placeholder="Épargne actuelle (facultatif)"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={currentInput}
+          />
+          <DateField
+            accessibilityLabel="Date cible du projet"
+            minimumDate={new Date()}
+            onChange={setDateInput}
+            value={dateInput}
+          />
+          <TextInput
+            accessibilityLabel="Priorité du projet"
+            keyboardType="numeric"
+            onChangeText={setPriorityInput}
+            placeholder="Priorité facultative : 1 à 5"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={priorityInput}
+          />
+          <TextInput
+            accessibilityLabel="Notes du projet"
+            multiline
+            onChangeText={setNotesInput}
+            placeholder="Notes facultatives"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={notesInput}
+          />
           <ActionButton
-            accessibilityHint="Compare les fonds disponibles avec votre objectif"
-            disabled={purchasePlanLoading}
-            onPress={() => void calculatePurchasePlan()}
+            accessibilityHint="Crée un projet d’épargne indicatif"
+            disabled={creating}
+            onPress={() => void create()}
+          >
+            {creating ? "Création…" : "Créer un projet"}
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Calcule un effort d’épargne indicatif"
+            disabled={planLoading}
+            onPress={() => void calculate()}
             variant="secondary"
           >
-            {purchasePlanLoading ? "Comparaison…" : "Comparer avec mes fonds disponibles"}
+            {planLoading ? "Calcul…" : "Calculer mon effort"}
           </ActionButton>
-        ) : null}
+          {purchasePlannerCapability !== null &&
+          purchasePlannerCapability.visible &&
+          purchasePlannerCapability.allowed ? (
+            <ActionButton
+              accessibilityHint="Compare les fonds disponibles avec votre objectif"
+              disabled={purchasePlanLoading}
+              onPress={() => void calculatePurchasePlan()}
+              variant="secondary"
+            >
+              {purchasePlanLoading ? "Comparaison…" : "Comparer avec mes fonds disponibles"}
+            </ActionButton>
+          ) : null}
         </ScrollView>
       </FinanceActionSheet>
       {plan === null ? null : (
@@ -663,13 +685,22 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
             >
               <View style={styles.row}>
                 <Text style={styles.cardTitle}>{project.title}</Text>
-                <View style={styles.statusPill}><Text style={styles.status}>{statusLabels[project.status]}</Text></View>
+                <View style={styles.statusPill}>
+                  <Text style={styles.status}>{statusLabels[project.status]}</Text>
+                </View>
               </View>
-              <Text style={styles.category}>{project.category}{project.priority === null ? "" : ` · Priorité ${String(project.priority)}/5`}</Text>
+              <Text style={styles.category}>
+                {project.category}
+                {project.priority === null ? "" : ` · Priorité ${String(project.priority)}/5`}
+              </Text>
               {project.notes === null ? null : <Text style={styles.notes}>{project.notes}</Text>}
-              <Text style={styles.amount}>{formatMinorAmount(project.currentAmount, project.currencyCode)}</Text>
+              <Text style={styles.amount}>
+                {formatMinorAmount(project.currentAmount, project.currencyCode)}
+              </Text>
               <View style={styles.progressMeta}>
-                <Text style={styles.category}>sur {formatMinorAmount(project.targetAmount, project.currencyCode)}</Text>
+                <Text style={styles.category}>
+                  sur {formatMinorAmount(project.targetAmount, project.currencyCode)}
+                </Text>
                 <Text style={styles.percent}>{progressPercent}%</Text>
               </View>
               <View accessibilityLabel="Progression du projet" style={styles.progressTrack}>
@@ -677,15 +708,19 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
                   style={[
                     styles.progress,
                     {
-                      width:
-                        `${String(progressPercent)}%` as DimensionValue,
+                      width: `${String(progressPercent)}%` as DimensionValue,
                     },
                   ]}
                 />
               </View>
               {project.targetDate === null ? null : (
                 <Text style={styles.date}>
-                  Échéance · {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "long", year: "numeric" }).format(new Date(project.targetDate))}
+                  Échéance ·{" "}
+                  {new Intl.DateTimeFormat("fr-FR", {
+                    day: "numeric",
+                    month: "long",
+                    year: "numeric",
+                  }).format(new Date(project.targetDate))}
                 </Text>
               )}
               {actions.map((action) => (
@@ -793,7 +828,7 @@ export function ProjectsScreen({ connectionState, session }: ClientRuntime) {
                         accessibilityLabel="Montant de l’échéance"
                         keyboardType="numeric"
                         onChangeText={setDeadlineAmount}
-                        placeholder="Montant en unité mineure"
+                        placeholder="Montant (ex. 25 000,50)"
                         placeholderTextColor={colors.textMuted}
                         style={styles.input}
                         value={deadlineAmount}
@@ -951,7 +986,12 @@ const styles = StyleSheet.create({
   },
   row: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   cardTitle: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "700" },
-  statusPill: { backgroundColor: colors.surfaceRaised, borderRadius: radius.pill, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  statusPill: {
+    backgroundColor: colors.surfaceRaised,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
   status: { color: colors.primary, fontSize: typography.caption, fontWeight: "800" },
   category: { color: colors.textMuted, fontSize: typography.caption },
   amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
