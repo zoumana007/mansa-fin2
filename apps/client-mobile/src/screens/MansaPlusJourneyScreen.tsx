@@ -16,6 +16,62 @@ type Journey = {
   providerNote: string;
 };
 
+type JourneyCriterion = { label: string; options: readonly string[] };
+
+const criteriaByDestination: Partial<Record<MansaPlusDestination, readonly JourneyCriterion[]>> = {
+  TRAVEL: [
+    {
+      label: "Destination",
+      options: ["Choisir une destination", "Afrique", "Europe", "Autre région"],
+    },
+    { label: "Dates", options: ["Dates flexibles", "Ce mois-ci", "Prochains mois"] },
+    { label: "Voyageurs", options: ["1 voyageur", "2 voyageurs", "Groupe"] },
+  ],
+  FLIGHTS: [
+    { label: "Trajet", options: ["Aller-retour", "Aller simple", "Multi-destinations"] },
+    { label: "Dates", options: ["Choisir des dates", "Dates flexibles"] },
+    { label: "Voyageurs", options: ["1 voyageur", "2 voyageurs", "Famille"] },
+  ],
+  ESIM: [
+    { label: "Destination", options: ["Pays", "Région", "Mondial"] },
+    { label: "Volume", options: ["Données légères", "Données régulières", "Données intensives"] },
+    { label: "Durée", options: ["Courte durée", "Une semaine", "Long séjour"] },
+  ],
+  LOUNGES: [
+    { label: "Aéroport", options: ["Choisir un aéroport", "Départ", "Correspondance"] },
+    { label: "Terminal", options: ["Terminal à confirmer", "Terminal connu"] },
+    { label: "Voyageurs", options: ["Moi uniquement", "Avec invités"] },
+  ],
+  FAST_TRACK: [
+    { label: "Aéroport", options: ["Choisir un aéroport", "Départ", "Arrivée"] },
+    { label: "Parcours", options: ["Départ", "Arrivée", "Transit"] },
+    { label: "Voyageurs", options: ["1 voyageur", "Plusieurs voyageurs"] },
+  ],
+  EVENTS: [
+    { label: "Catégorie", options: ["Musique", "Sport", "Culture"] },
+    { label: "Lieu", options: ["Près de moi", "Une ville", "À l’international"] },
+    { label: "Date", options: ["Cette semaine", "Ce mois-ci", "Plus tard"] },
+  ],
+  EXPERIENCES: [
+    { label: "Destination", options: ["Près de moi", "Une ville", "À l’international"] },
+    { label: "Catégorie", options: ["Culture", "Gastronomie", "Loisirs"] },
+    { label: "Date", options: ["Aujourd’hui", "Cette semaine", "Plus tard"] },
+  ],
+  TRAVEL_INSURANCE: [
+    { label: "Voyageurs", options: ["Moi", "Couple", "Famille"] },
+    { label: "Durée", options: ["Court séjour", "Une à deux semaines", "Long séjour"] },
+    { label: "Destination", options: ["Zone de voyage", "Plusieurs destinations"] },
+  ],
+  GIFT_CARDS: [
+    { label: "Catégorie", options: ["Shopping", "Restaurants", "Divertissement"] },
+    { label: "Valeur", options: ["À choisir", "Petite valeur", "Valeur élevée"] },
+  ],
+  PARTNERS: [
+    { label: "Catégorie", options: ["Voyage", "Shopping", "Services"] },
+    { label: "Préférences", options: ["Pour vous", "Nouveautés", "À proximité"] },
+  ],
+};
+
 const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
   POINTS: {
     title: "Mansa Points",
@@ -177,6 +233,7 @@ export function MansaPlusJourneyScreen({
 }) {
   const journey = journeys[destination];
   const [selectedTab, setSelectedTab] = useState(0);
+  const [criteria, setCriteria] = useState<Record<string, string>>({});
   if (journey === undefined) return null;
   const activeTab = journey.tabs[selectedTab] ?? "Découvrir";
   const personalTab = selectedTab > 0;
@@ -185,6 +242,7 @@ export function MansaPlusJourneyScreen({
     activeTab === "Avantages"
       ? "Les avantages auxquels votre compte est réellement éligible apparaîtront ici après publication et vérification."
       : `Vos ${activeTab.toLocaleLowerCase("fr-FR")} confirmés apparaîtront ici. Aucun élément n’est créé localement.`;
+  const journeyCriteria = criteriaByDestination[destination] ?? [];
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.topBar}>
@@ -243,6 +301,50 @@ export function MansaPlusJourneyScreen({
               </View>
             ))}
           </View>
+          {journeyCriteria.length === 0 ? null : (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Préparer votre recherche</Text>
+              <Text style={styles.criteriaCaption}>
+                Ces choix restent sur votre appareil tant qu’aucune recherche autorisée n’est
+                lancée.
+              </Text>
+              {journeyCriteria.map((criterion) => (
+                <View key={criterion.label} style={styles.criterion}>
+                  <Text style={styles.criterionLabel}>{criterion.label}</Text>
+                  <View style={styles.criteriaOptions}>
+                    {criterion.options.map((option, optionIndex) => {
+                      const selected =
+                        criteria[criterion.label] === option ||
+                        (criteria[criterion.label] === undefined && optionIndex === 0);
+                      return (
+                        <MotionPressable
+                          accessibilityLabel={`${criterion.label} : ${option}`}
+                          accessibilityState={{ selected }}
+                          key={option}
+                          onPress={() => {
+                            setCriteria((current) => ({ ...current, [criterion.label]: option }));
+                          }}
+                          style={[
+                            styles.criterionOption,
+                            selected && styles.criterionOptionSelected,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.criterionOptionText,
+                              selected && styles.criterionOptionTextSelected,
+                            ]}
+                          >
+                            {option}
+                          </Text>
+                        </MotionPressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ))}
+            </View>
+          )}
           <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
             <Text style={styles.noticeTitle}>Préparation du service</Text>
             <Text style={styles.noticeText}>{journey.providerNote}</Text>
@@ -316,6 +418,23 @@ const styles = StyleSheet.create({
     width: 24,
   },
   stageText: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "700" },
+  criteriaCaption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
+  criterion: { gap: spacing.xs },
+  criterionLabel: { color: colors.text, fontSize: typography.caption, fontWeight: "900" },
+  criteriaOptions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  criterionOption: {
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  criterionOptionSelected: {
+    backgroundColor: clientSpaceThemes.plus.glow,
+    borderColor: clientSpaceThemes.plus.accent,
+  },
+  criterionOptionText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  criterionOptionTextSelected: { color: colors.text },
   notice: { gap: spacing.xs, padding: spacing.lg },
   noticeTitle: { color: colors.text, fontSize: typography.body, fontWeight: "900" },
   noticeText: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
