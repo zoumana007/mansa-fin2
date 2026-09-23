@@ -5,7 +5,7 @@
 
 ## 1. Architecture finale de navigation Client
 
-La navigation principale mobile comporte **6 espaces**. Le profil ne consomme pas un onglet inférieur.
+La navigation principale mobile comporte **5 espaces**. Le profil ne consomme pas un onglet inférieur. Crédit & Projets est accessible à l’intérieur de `Finances`, sans onglet inférieur séparé.
 
 ```text
 1. Accueil
@@ -46,7 +46,7 @@ Hub des services du quotidien : assurances générales, factures, abonnements, s
 
 ## 2. Navigation inférieure adaptative au scroll
 
-État initial : icône + libellé pour les 6 espaces.
+État initial : icône + libellé pour les 5 espaces.
 
 Au défilement descendant, après seuil de mouvement :
 
@@ -116,7 +116,7 @@ La destination est déclarée via un registre de routes approuvées ; l’Admin 
 
 ### 3.4 Carte permanente
 
-Le bouton le plus à droite reste au même emplacement dans les 6 espaces. Il ouvre **Portefeuille MANSA / Cartes** selon la route canonique déjà définie. Cette constance crée une mémoire musculaire et ne dépend pas du module actif.
+Le bouton le plus à droite reste au même emplacement dans les 5 espaces. Il ouvre **Portefeuille MANSA / Cartes** selon la route canonique déjà définie. Cette constance crée une mémoire musculaire et ne dépend pas du module actif.
 
 Sur `Accueil`, ce bouton est l’accès `Carte`, distinct de `Analyse`. Les deux ne doivent pas être fusionnés.
 
@@ -363,7 +363,7 @@ Métriques techniques : latence par widget, taux d’erreur, fraîcheur des agr�
 
 ## 6. MANSA Smart Banner
 
-Composant transversal officiel pour information, marketing et campagnes partenaires. Il peut apparaître dans Accueil, Virements, Finances, Crédit, Mansa+, Services et sous-modules.
+Composant transversal officiel pour information, marketing et campagnes partenaires. Il peut apparaître dans Accueil, Virements, Finances, Crédit & Projets, Mansa+, Services et sous-modules.
 
 Usages :
 
@@ -642,7 +642,7 @@ Aucune donnée analytique sensible ne doit contenir PAN, secret, document d’id
 | Une action supérieure varie par module | Action contextuelle sûre | Route déclarative allowlistée |
 | Accueil avec analyse financière détaillée | `Accueil > Analyse` | Graphiques, périodes, catégories, marchands, récurrences et drill-down réconciliables |
 | Carte mondiale de dépenses | Vue géographique analytique dans `Analyse` | Pays -> ville -> commerçant -> transaction, données partielles explicites |
-| Accès carte récurrent en haut droite | `Carte` / Portefeuille permanent | Même position dans les 6 espaces ; distinct de `Analyse` |
+| Accès carte récurrent en haut droite | `Carte` / Portefeuille permanent | Même position dans les 5 espaces ; distinct de `Analyse` |
 | Centre sécurité riche | Conserver l’espace Sécurité déjà défini dans Profil/Moi et parcours contextuels | Ne pas ajouter Sécurité en haut à droite de l’Accueil |
 | Portefeuille puis ajout de carte par catégorie | CardProductCatalogue dynamique | Config Admin + filtrage pays/KYC |
 | Carte aperçue sur Accueil | Carrousel `Mes cartes` après activité | Vue rapide, même source de données |
@@ -653,7 +653,7 @@ Aucune donnée analytique sensible ne doit contenir PAN, secret, document d’id
 
 ## 16. Critères d’acceptation
 
-- les 6 espaces restent ceux définis dans ce document ;
+- les 5 espaces restent ceux définis dans ce document ;
 - le profil est accessible par avatar et utilise les initiales de la personne sans photo ;
 - sur Accueil, l’App Bar expose `Analyse` puis `Carte`, sans ajouter `Sécurité` comme troisième action supérieure ;
 - `Analyse` fournit périodes, dépenses/revenus, catégories, commerçants, tendances, comparaison, récurrences, budget/impact, filtres et drill-down vers les transactions ;

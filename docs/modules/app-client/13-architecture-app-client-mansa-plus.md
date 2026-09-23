@@ -3,20 +3,21 @@
 ## Objectif
 Cette spécification consolide les décisions UX et produit récentes pour l’application client MANSA. Elle complète les modules métier existants sans les remplacer.
 
-## Navigation principale — 6 espaces
-La barre inférieure comporte six espaces. Sur l’accueil, chaque espace affiche icône + libellé. Lorsque l’utilisateur fait défiler l’écran vers le bas, les libellés disparaissent progressivement et seules les icônes restent visibles afin de libérer de l’espace, avec animation fluide et respect de l’accessibilité/réduction des animations.
+## Navigation principale — 5 espaces
+La barre inférieure comporte cinq espaces. Sur l’accueil, chaque espace affiche icône + libellé. Lorsque l’utilisateur fait défiler l’écran vers le bas, les libellés disparaissent progressivement et seules les icônes restent visibles afin de libérer de l’espace, avec animation fluide et respect de l’accessibilité/réduction des animations.
 
 1. **Accueil** — icône MANSA « M » dédiée, dont le visuel peut être changé depuis l’Admin sans nouvelle version de l’application.
 2. **Virements** — envoyer, recevoir, bénéficiaires, transferts locaux/internationaux, Mobile Money et suivi « Où est mon argent ? ».
 3. **Finances** — patrimoine consolidé, budgets, épargne/objectifs, investissements, crypto autorisée, banques connectées, factures et abonnements selon disponibilité.
-4. **Crédit** — simulation, demandes, offres partenaires, échéanciers et remboursements.
-5. **MansaPoints** — fidélité, points, récompenses, boosts, marques, Miles et avantages. Le nom commercial doit rester configurable dans l’Admin pour permettre un futur rebranding.
-6. **Mansa+** — hub de découverte et services : voyages, assurances, événements, billets, expériences, services partenaires et éditions spéciales.
+4. **Mansa+** — fidélité, points, récompenses, boosts, marques, Miles, avantages, voyages, assurances, événements, billets, expériences, services partenaires et éditions spéciales. Le nom commercial reste configurable dans l’Admin pour permettre un futur rebranding.
+5. **Services** — hub des services du quotidien selon les capacités activées.
+
+**Crédit & Projets** est un sous-espace durable de **Finances** : simulation, demandes, offres partenaires, échéanciers, remboursements et projets restent des modules métier distincts, sans onglet primaire séparé.
 
 L’Admin peut activer/désactiver un espace par pays, segment ou environnement lorsque la réglementation ou les partenaires ne permettent pas le service.
 
 ## En-tête global
-L’en-tête est cohérent sur les six espaces :
+L’en-tête est cohérent sur les cinq espaces :
 - avatar/profil à gauche ;
 - recherche universelle ;
 - bouton contextuel dont la fonction change selon l’espace ;

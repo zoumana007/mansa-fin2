@@ -198,7 +198,7 @@ Compagnies | Rechercher des vols
 Associations | Contribution
 ```
 
-Le composant doit rester indépendant du moteur métier et recevoir les tabs via une configuration approuvée. Il ne remplace pas la navigation globale des six espaces.
+Le composant doit rester indépendant du moteur métier et recevoir les tabs via une configuration approuvée. Il ne remplace pas la navigation globale des cinq espaces.
 
 ## 10. CTA sticky
 

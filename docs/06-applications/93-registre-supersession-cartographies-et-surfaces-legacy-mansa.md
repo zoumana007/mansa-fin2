@@ -25,7 +25,7 @@ Le complément canonique `docs/06-applications/102-mansa-pro-business-alerts-app
 | `docs/06-applications/70-architecture-globale-finale-cartographie-complete-ecosysteme-mansa.md` | « architecture globale finale » | `SUPERSEDED_FOR_PRODUCT_TAXONOMY` | conserver architecture/services utiles, ignorer sa liste d’apps comme source de vérité produit |
 | `docs/82-referentiel-final-et-matrice-globale-mansa.md` | « référentiel final » | `SUPERSEDED_FOR_PRODUCT_TAXONOMY` | conserver matrices/capacités utiles, utiliser 92 pour produit/surface/parent |
 | `docs/00-fondations/01-carte-complete-des-produits-et-modules.md` | inventaire officiel | `SUPERSEDED_FOR_PRODUCT_TAXONOMY` | conserver inventaire fonctionnel, utiliser 92 pour noms et parents actuels |
-| `docs/06-applications/42-application-client-mansa-architecture-navigation-fonctionnalites-securite-et-experience-utilisateur.md` | navigation client historique `Accueil / Paiements / Cartes / Hub / Profil` | `SUPERSEDED_FOR_PRIMARY_NAVIGATION` | conserver ses exigences fonctionnelles ; remplacer uniquement la navigation principale par les six espaces canon 94 |
+| `docs/06-applications/42-application-client-mansa-architecture-navigation-fonctionnalites-securite-et-experience-utilisateur.md` | navigation client historique `Accueil / Paiements / Cartes / Hub / Profil` | `SUPERSEDED_FOR_PRIMARY_NAVIGATION` | conserver ses exigences fonctionnelles ; remplacer uniquement la navigation principale par les cinq espaces canon 94 |
 | `docs/06-applications/53-portail-entreprises-employeurs-mansa-gestion-rh-paie-depenses-cartes-professionnelles-budgets-avantages-et-administration-complete.md` | portail entreprise unique mélangeant OS interne et relation externe | `SPLIT_BY_CANONICAL_OWNERSHIP` | conserver toutes les capacités utiles mais répartir leur ownership entre MANSA Pro Business et MANSA Services Entreprises selon la section 7.1 |
 | `docs/06-applications/78-site-web-public-mansa.md` | vitrine publique présentant Client, Commerce, Agent, TPE et Admin Lite comme produits/applications distincts | `SUPERSEDED_FOR_PUBLIC_PRODUCT_NAMING` | conserver l’intégralité de ses exigences fonctionnelles de site public, CMS, support, SEO, sécurité, analytics, formulaires, carrières, investisseurs, statut et contenu ; remplacer sa taxonomie publique, ses téléchargements, ses catégories produit et ses surfaces d’administration par les règles de la section 7.2 |
 
@@ -33,16 +33,15 @@ Aucun nouveau code, écran, package ou application ne doit être créé uniqueme
 
 ### 2.1 Navigation principale client obligatoire
 
-Toute implémentation de l’application MANSA doit utiliser exactement les six espaces principaux suivants comme structure canonique :
+Toute implémentation de l’application MANSA doit utiliser exactement les cinq espaces principaux suivants comme structure canonique :
 
 1. `Accueil`
 2. `Virements`
-3. `Finances`
-4. `Crédit`
-5. `MANSA+`
-6. `Services`
+3. `Finances (Crédit & Projets)`
+4. `MANSA+`
+5. `Services`
 
-`Paiements`, `Cartes`, `Hub`, `Profil`, un fournisseur, un organisme public, un rail de paiement, un contenu ou un partenaire peuvent être des écrans, destinations, raccourcis, sous-espaces, surfaces ou deep links selon la cartographie, mais ne remplacent pas ces six espaces principaux sans nouvelle décision canonique explicite.
+`Crédit`, `Projets`, `Paiements`, `Cartes`, `Hub`, `Profil`, un fournisseur, un organisme public, un rail de paiement, un contenu ou un partenaire peuvent être des écrans, destinations, raccourcis, sous-espaces, surfaces ou deep links selon la cartographie, mais ne remplacent pas ces cinq espaces principaux sans nouvelle décision canonique explicite.
 
 La visibilité interne des capacités peut varier selon pays, KYC, segment, entitlement, disponibilité provider et feature flags, mais un feature flag ne doit pas silencieusement redéfinir la taxonomie principale.
 
@@ -218,7 +217,7 @@ Avant de créer une nouvelle app, un nouveau portail, une nouvelle console, un n
 
 1. si le besoin appartient déjà à l’un des produits de la cartographie 92 ;
 2. si l’objet demandé est une surface, un workspace, un module, un service ou un placement plutôt qu’un produit ;
-3. si le besoin doit être routé dans l’un des six espaces client du canon 94 ;
+3. si le besoin doit être routé dans l’un des cinq espaces client du canon 94 ;
 4. si un document legacy existe déjà et doit être rattaché plutôt que dupliqué ;
 5. si les `productId` et entitlements existants peuvent être réutilisés ;
 6. si les hard gates Legal/Compliance/Security/Provider/Risk autorisent réellement la capacité ;
@@ -231,7 +230,7 @@ Avant de créer une nouvelle app, un nouveau portail, une nouvelle console, un n
 - une lecture du README racine mène à la cartographie 92 et au canon 94 avant les anciennes listes ;
 - les anciennes cartographies listées en section 2 ne peuvent plus être utilisées comme source de vérité hiérarchique ;
 - la navigation historique du document 42 ne peut plus être utilisée comme navigation principale ;
-- les six espaces `Accueil / Virements / Finances / Crédit / MANSA+ / Services` sont préservés ;
+- les cinq espaces `Accueil / Virements / Finances (Crédit & Projets) / MANSA+ / Services` sont préservés ;
 - Agent est traité comme espace MANSA Pro ;
 - Business est traité comme espace MANSA Pro, jamais comme application autonome ;
 - les fonctions internes du document 53 sont rattachées à MANSA Pro Business ;
