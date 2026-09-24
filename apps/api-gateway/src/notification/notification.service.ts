@@ -224,7 +224,7 @@ export class NotificationService {
         return {
           category,
           channel,
-          enabled: preference?.enabled ?? true,
+          enabled: preference?.enabled ?? (category !== "PROMOTION"),
           quietHoursStartMinute: preference?.quietHoursStartMinute ?? null,
           quietHoursEndMinute: preference?.quietHoursEndMinute ?? null,
           locale: preference?.locale ?? null,

@@ -10,3 +10,20 @@ void test("mandatory notification categories cannot be disabled by the client", 
     (error: unknown) => error instanceof BadRequestException,
   );
 });
+
+void test("marketing notifications are opt-in when no preference exists", async () => {
+  const service = new NotificationService({
+    notificationPreference: { findMany: async () => [] },
+  } as never);
+  const preferences = await service.getPreferences("user-id");
+  assert.equal(
+    preferences.find(({ category, channel }) => category === "PROMOTION" && channel === "PUSH")
+      ?.enabled,
+    false,
+  );
+  assert.equal(
+    preferences.find(({ category, channel }) => category === "SECURITY" && channel === "PUSH")
+      ?.enabled,
+    true,
+  );
+});
