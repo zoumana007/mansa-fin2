@@ -15,6 +15,15 @@ export interface ClientAddress {
 }
 
 export type ClientAddressInput = Omit<ClientAddress, "id" | "updatedAt">;
+
+export interface ClientAddressMode {
+  countryCode: string;
+  version: number;
+  manualEntryEnabled: boolean;
+  mapSelectionEnabled: boolean;
+  mapStyleUrl: string | null;
+  mapAttribution: string | null;
+}
 type Fetcher = typeof fetch;
 
 async function request<T>(
@@ -79,6 +88,19 @@ export function archiveClientAddress(
     session,
     `/v1/profiles/me/addresses/${encodeURIComponent(addressId)}`,
     { method: "DELETE" },
+    fetcher,
+  );
+}
+
+export function getClientAddressMode(
+  session: ClientSession,
+  countryCode: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientAddressMode> {
+  return request(
+    session,
+    `/v1/address-modes/${encodeURIComponent(countryCode.trim().toUpperCase())}`,
+    {},
     fetcher,
   );
 }

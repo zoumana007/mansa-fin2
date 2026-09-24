@@ -5,10 +5,12 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   archiveClientAddress,
   createClientAddress,
+  getClientAddressMode,
   listClientAddresses,
   updateClientAddress,
   type ClientAddress,
   type ClientAddressInput,
+  type ClientAddressMode,
 } from "../api/addresses";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -31,6 +33,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
   const [addresses, setAddresses] = useState<ClientAddress[] | null>(null);
   const [draft, setDraft] = useState<ClientAddressInput>(emptyAddress);
   const [adding, setAdding] = useState(false);
+  const [addressMode, setAddressMode] = useState<ClientAddressMode | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -46,6 +49,21 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
   }, [connectionState, session]);
 
   useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    if (session === null || connectionState !== "online" || !adding) return;
+    let cancelled = false;
+    void getClientAddressMode(session, draft.countryCode)
+      .then((mode) => {
+        if (!cancelled) setAddressMode(mode);
+      })
+      .catch(() => {
+        if (!cancelled) setAddressMode(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [adding, connectionState, draft.countryCode, session]);
 
   const save = async () => {
     if (session === null || saving) return;
@@ -133,6 +151,13 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
       {adding ? (
         <GlassPanel accentColor={theme.accent} style={styles.form}>
           <Text style={styles.cardTitle}>Nouvelle adresse</Text>
+          {addressMode === null ? (
+            <Text style={styles.address}>La configuration d’adresse de ce pays n’est pas encore publiée.</Text>
+          ) : (
+            <Text style={styles.address}>
+              Configuration {addressMode.countryCode} · v{addressMode.version} · saisie manuelle {addressMode.manualEntryEnabled ? "autorisée" : "non autorisée"} · carte {addressMode.mapSelectionEnabled ? "autorisée" : "non autorisée"}
+            </Text>
+          )}
           <Field label="Libellé" onChangeText={(label) => { setDraft((value) => ({ ...value, label })); }} value={draft.label} />
           <Field label="Destinataire" onChangeText={(recipientName) => { setDraft((value) => ({ ...value, recipientName })); }} value={draft.recipientName} />
           <Field label="Adresse" onChangeText={(line1) => { setDraft((value) => ({ ...value, line1 })); }} value={draft.line1} />
@@ -144,7 +169,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
             <View style={[styles.check, draft.isDelivery ? styles.checkActive : null]} />
             <Text style={styles.address}>Utiliser pour les livraisons</Text>
           </MotionPressable>
-          <ActionButton accessibilityHint="Enregistre cette adresse dans votre profil" disabled={saving} onPress={() => void save()}>{saving ? "Enregistrement…" : "Enregistrer l’adresse"}</ActionButton>
+          <ActionButton accessibilityHint="Enregistre cette adresse dans votre profil" disabled={saving || addressMode?.manualEntryEnabled === false} onPress={() => void save()}>{saving ? "Enregistrement…" : "Enregistrer l’adresse"}</ActionButton>
           <ActionButton accessibilityHint="Ferme le formulaire sans enregistrer" disabled={saving} onPress={() => { setAdding(false); }} variant="secondary">Annuler</ActionButton>
         </GlassPanel>
       ) : <ActionButton accessibilityHint="Ouvre le formulaire d’une nouvelle adresse" onPress={() => { setAdding(true); }}>Ajouter une adresse</ActionButton>}
