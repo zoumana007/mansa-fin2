@@ -1,0 +1,134 @@
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import type { ClientRuntime } from "../api/client-session";
+import {
+  financialDocumentStatusLabel,
+  financialDocumentTypeLabel,
+  getClientFinancialDocument,
+  listClientFinancialDocuments,
+  type ClientFinancialDocument,
+} from "../api/financial-documents";
+import { ActionButton } from "../components/ActionButton";
+import { ContentState } from "../components/ContentState";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const theme = clientSpaceThemes.home;
+
+function dateLabel(value: string | null) {
+  return value === null ? "—" : new Date(value).toLocaleDateString("fr-FR");
+}
+
+export function FinancialDocumentsScreen({
+  connectionState,
+  onBack,
+  session,
+}: ClientRuntime & { onBack: () => void }) {
+  const [documents, setDocuments] = useState<ClientFinancialDocument[] | null>(null);
+  const [selected, setSelected] = useState<ClientFinancialDocument | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    if (session === null || connectionState !== "online") return;
+    setLoading(true);
+    setError(null);
+    try {
+      setDocuments(await listClientFinancialDocuments(session));
+    } catch (caught) {
+      setDocuments(null);
+      setError(caught instanceof Error ? caught.message : "Documents indisponibles.");
+    } finally {
+      setLoading(false);
+    }
+  }, [connectionState, session]);
+  useEffect(() => void load(), [load]);
+
+  const open = async (document: ClientFinancialDocument) => {
+    if (session === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setSelected(await getClientFinancialDocument(session, document.id));
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Document indisponible.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (session === null || connectionState !== "online") {
+    return <ContentState message="Connectez-vous pour consulter vos documents." state="empty" />;
+  }
+  if (loading && documents === null) return <ContentState message="Chargement des documents…" state="loading" />;
+  if (selected !== null) {
+    const version = selected.versions[0] ?? null;
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text accessibilityRole="header" style={styles.title}>
+          {financialDocumentTypeLabel(selected.documentType)}
+        </Text>
+        <ActionButton accessibilityHint="Retourne à la liste des documents" onPress={() => { setSelected(null); }} variant="secondary">
+          Retour aux documents
+        </ActionButton>
+        <GlassPanel accentColor={theme.accent} style={styles.card}>
+          <Text style={styles.reference}>{selected.publicReference}</Text>
+          <Text style={styles.status}>{financialDocumentStatusLabel(selected.status)}</Text>
+          <Detail label="Émis le" value={dateLabel(selected.issuedAt)} />
+          <Detail label="Période" value={`${dateLabel(selected.periodStart)} — ${dateLabel(selected.periodEnd)}`} />
+          <Detail label="Pays" value={selected.countryCode} />
+          <Detail label="Devise" value={selected.currencyCode ?? "Non applicable"} />
+          {version === null ? null : (
+            <>
+              <Detail label="Version" value={`v${String(version.versionNumber)} · ${version.locale}`} />
+              <Detail label="Généré le" value={dateLabel(version.generatedAt)} />
+            </>
+          )}
+        </GlassPanel>
+        <Text style={styles.notice}>
+          Le téléchargement ou le partage n’apparaîtra ici que lorsqu’un document signé et autorisé
+          sera disponible côté Mansa.
+        </Text>
+      </ScrollView>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text accessibilityRole="header" style={styles.title}>Mes documents</Text>
+      <Text style={styles.intro}>Relevés, reçus et documents émis pour votre compte.</Text>
+      <ActionButton accessibilityHint="Retourne au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
+      {error === null ? null : <ContentState message={error} state="error" />}
+      {documents?.length === 0 ? <ContentState message="Aucun document émis pour le moment." state="empty" /> : null}
+      {documents?.map((document) => (
+        <MotionPressable accessibilityHint="Ouvre les informations du document" accessibilityRole="button" key={document.id} onPress={() => void open(document)} style={styles.pressable}>
+          <GlassPanel accentColor={theme.accent} style={styles.card}>
+            <View style={styles.cardHeader}>
+              <Text style={styles.documentType}>{financialDocumentTypeLabel(document.documentType)}</Text>
+              <Text style={styles.status}>{financialDocumentStatusLabel(document.status)}</Text>
+            </View>
+            <Text style={styles.reference}>{document.publicReference}</Text>
+            <Text style={styles.caption}>Émis le {dateLabel(document.issuedAt ?? document.createdAt)}</Text>
+          </GlassPanel>
+        </MotionPressable>
+      ))}
+      <ActionButton accessibilityHint="Actualise les documents depuis Mansa" disabled={loading} onPress={() => void load()} variant="secondary">Actualiser</ActionButton>
+    </ScrollView>
+  );
+}
+
+function Detail({ label, value }: { label: string; value: string }) {
+  return <View style={styles.detail}><Text style={styles.detailLabel}>{label}</Text><Text style={styles.detailValue}>{value}</Text></View>;
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, gap: spacing.md, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  intro: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  pressable: { borderRadius: radius.lg }, card: { gap: spacing.sm },
+  cardHeader: { flexDirection: "row", justifyContent: "space-between", gap: spacing.sm },
+  documentType: { color: colors.text, fontSize: typography.heading, fontWeight: "700", flex: 1 },
+  status: { color: theme.accent, fontSize: typography.caption, fontWeight: "800" },
+  reference: { color: colors.textMuted, fontSize: typography.caption }, caption: { color: colors.textMuted, fontSize: typography.caption },
+  detail: { borderTopColor: colors.border, borderTopWidth: 1, gap: 2, paddingTop: spacing.sm },
+  detailLabel: { color: colors.textMuted, fontSize: typography.caption }, detailValue: { color: colors.text, fontSize: typography.body, fontWeight: "600" },
+  notice: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
+});

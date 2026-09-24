@@ -24,6 +24,7 @@ export function SessionScreen({
   onOpenContactVerification,
   onOpenSecurityCenter,
   onOpenPrivacy,
+  onOpenDocuments,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -33,6 +34,7 @@ export function SessionScreen({
   onOpenContactVerification: () => void;
   onOpenSecurityCenter: () => void;
   onOpenPrivacy: () => void;
+  onOpenDocuments: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -234,6 +236,12 @@ export function SessionScreen({
               onPress={() => {
                 onOpenKyc(overview?.kyc ?? null);
               }}
+            />
+            <ProfileRow
+              icon="ticket"
+              label="Mes relevés et documents"
+              detail="Relevés, reçus et documents financiers émis"
+              onPress={onOpenDocuments}
             />
             <ProfileRow
               icon="services"

@@ -13,6 +13,7 @@ import type { ClientProfile } from "../api/profile";
 import { getClientProfileOverview } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { PrivacyRequestsScreen } from "../screens/PrivacyRequestsScreen";
+import { FinancialDocumentsScreen } from "../screens/FinancialDocumentsScreen";
 import { NotificationPreferencesScreen } from "../screens/NotificationPreferencesScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
@@ -70,6 +71,7 @@ type ViewName =
   | "KYC"
   | "EditProfile"
   | "Privacy"
+  | "Documents"
   | "Support"
   | "Activity"
   | "ContactVerification"
@@ -507,6 +509,9 @@ export function MainNavigation(
               onOpenPrivacy={() => {
                 setActive("Privacy");
               }}
+              onOpenDocuments={() => {
+                setActive("Documents");
+              }}
             />
           ) : active === "SecurityCenter" ? (
             <SecurityCenterScreen
@@ -517,6 +522,13 @@ export function MainNavigation(
             />
           ) : active === "Privacy" ? (
             <PrivacyRequestsScreen
+              {...runtime}
+              onBack={() => {
+                setActive("Profil");
+              }}
+            />
+          ) : active === "Documents" ? (
+            <FinancialDocumentsScreen
               {...runtime}
               onBack={() => {
                 setActive("Profil");
