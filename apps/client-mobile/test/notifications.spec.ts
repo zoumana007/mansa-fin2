@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
 import {
@@ -53,4 +54,17 @@ void test("notification labels remain forward compatible", () => {
   assert.equal(notificationPriorityLabel("FUTURE_PRIORITY"), "FUTURE_PRIORITY");
   assert.equal(notificationStatusLabel("EXPIRED"), "Expirée");
   assert.equal(notificationStatusLabel("FUTURE_STATUS"), "FUTURE_STATUS");
+});
+
+void test("notification centre keeps search local to already authorized notifications", async () => {
+  const source = await readFile(
+    new URL("../src/screens/NotificationsScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /accessibilityLabel="Rechercher dans les notifications"/);
+  assert.match(
+    source,
+    /notification\.title, notification\.body, notification\.type, notification\.publicReference/,
+  );
+  assert.doesNotMatch(source, /search=|query=/);
 });

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -27,6 +27,7 @@ export function NotificationsScreen({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -62,10 +63,18 @@ export function NotificationsScreen({
       statusFilter === "ALL" ||
       (statusFilter === "UNREAD" && notification.status === "CREATED") ||
       (statusFilter === "READ" && notification.status === "READ");
+    const query = searchQuery.trim().toLocaleLowerCase("fr-FR");
+    const searchMatches =
+      query.length === 0 ||
+      [notification.title, notification.body, notification.type, notification.publicReference]
+        .join(" ")
+        .toLocaleLowerCase("fr-FR")
+        .includes(query);
     return (
       statusMatches &&
       (categoryFilter === "ALL" || notification.category === categoryFilter) &&
-      (priorityFilter === "ALL" || notification.priority === priorityFilter)
+      (priorityFilter === "ALL" || notification.priority === priorityFilter) &&
+      searchMatches
     );
   });
 
@@ -128,6 +137,16 @@ export function NotificationsScreen({
           Tout marquer comme lu
         </ActionButton>
       </View>
+      <TextInput
+        accessibilityLabel="Rechercher dans les notifications"
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChangeText={setSearchQuery}
+        placeholder="Rechercher une notification"
+        placeholderTextColor={colors.textMuted}
+        style={styles.searchInput}
+        value={searchQuery}
+      />
       <Text style={styles.filterTitle}>Statut</Text>
       <View style={styles.filters}>
         {(["ALL", "UNREAD", "READ"] as const).map((filter) => (
@@ -266,6 +285,15 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   counter: { color: notificationTheme.accent, fontSize: typography.body, fontWeight: "800" },
   actions: { gap: spacing.sm },
+  searchInput: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+  },
   filterTitle: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   filter: {
