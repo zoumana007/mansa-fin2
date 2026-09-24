@@ -23,6 +23,7 @@ export function SessionScreen({
   onOpenSupport,
   onOpenContactVerification,
   onOpenSecurityCenter,
+  onOpenPrivacy,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -31,6 +32,7 @@ export function SessionScreen({
   onOpenSupport: () => void;
   onOpenContactVerification: () => void;
   onOpenSecurityCenter: () => void;
+  onOpenPrivacy: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -235,9 +237,9 @@ export function SessionScreen({
             />
             <ProfileRow
               icon="services"
-              label="Préférences"
-              detail="Notifications, langue et confidentialité"
-              onPress={onOpenSecurityCenter}
+              label="Confidentialité et données"
+              detail="Demandes, téléchargement et contrôle de vos données"
+              onPress={onOpenPrivacy}
             />
           </GlassPanel>
           <Text style={styles.sectionTitle}>Aide et accès</Text>
