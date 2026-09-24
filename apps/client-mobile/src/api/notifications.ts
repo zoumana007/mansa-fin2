@@ -64,6 +64,19 @@ export function markAllClientNotificationsRead(
   return request<{ updated: number }>(session, "/v1/notifications/me/read-all", fetcher, "POST");
 }
 
+export function archiveClientNotification(
+  session: ClientSession,
+  notificationId: string,
+  fetcher: Fetcher = fetch,
+): Promise<ClientNotification> {
+  return request<ClientNotification>(
+    session,
+    `/v1/notifications/me/${encodeURIComponent(notificationId)}/archive`,
+    fetcher,
+    "POST",
+  );
+}
+
 export function notificationCategoryLabel(category: string): string {
   const labels: Record<string, string> = {
     ADMINISTRATION: "Administration",
@@ -91,6 +104,7 @@ export function notificationPriorityLabel(priority: string): string {
 export function notificationStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     CANCELLED: "Annulée",
+    ARCHIVED: "Archivée",
     CREATED: "Non lue",
     EXPIRED: "Expirée",
     READ: "Lue",

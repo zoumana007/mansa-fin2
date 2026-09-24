@@ -124,7 +124,7 @@ export class NotificationService {
   async listSelf(userId: string) {
     await this.expireDue(userId);
     return this.prisma.notification.findMany({
-      where: { recipientUserId: userId },
+      where: { recipientUserId: userId, status: { not: "ARCHIVED" } },
       orderBy: { createdAt: "desc" },
       take: 100,
     });
@@ -145,7 +145,11 @@ export class NotificationService {
         where: { id, recipientUserId: userId },
       });
       if (notification === null) throw new NotFoundException("Notification not found");
-      if (notification.status === "EXPIRED" || notification.status === "CANCELLED")
+      if (
+        notification.status === "EXPIRED" ||
+        notification.status === "CANCELLED" ||
+        notification.status === "ARCHIVED"
+      )
         throw new ConflictException("Notification cannot be marked as read");
       if (notification.status === "READ") return notification;
       const updated = await database.notification.update({
@@ -184,6 +188,24 @@ export class NotificationService {
         })),
       });
       return { updated: result.count };
+    });
+  }
+
+  archiveSelf(id: string, userId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const notification = await database.notification.findFirst({
+        where: { id, recipientUserId: userId },
+      });
+      if (notification === null) throw new NotFoundException("Notification not found");
+      if (notification.status === "ARCHIVED") return notification;
+      const archived = await database.notification.update({
+        where: { id },
+        data: { status: "ARCHIVED" },
+      });
+      await database.notificationAudit.create({
+        data: { notificationId: id, actorUserId: userId, action: "notification.archive" },
+      });
+      return archived;
     });
   }
 

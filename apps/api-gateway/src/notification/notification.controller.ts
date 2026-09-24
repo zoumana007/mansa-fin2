@@ -55,6 +55,15 @@ export class NotificationController {
   ) {
     return this.notifications.markRead(id, request.authentication.userId);
   }
+  @Post("me/:notificationId/archive")
+  @RequireSelfPermissions(NOTIFICATION_PERMISSIONS.selfUpdate)
+  @ApiOkResponse()
+  archiveSelf(
+    @Param("notificationId", new ParseUUIDPipe()) id: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.notifications.archiveSelf(id, request.authentication.userId);
+  }
   @Post()
   @RequirePermissions(NOTIFICATION_PERMISSIONS.send)
   @ApiCreatedResponse()

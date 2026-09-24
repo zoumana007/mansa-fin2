@@ -3,6 +3,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
+  archiveClientNotification,
   getClientNotifications,
   markAllClientNotificationsRead,
   markClientNotificationRead,
@@ -105,6 +106,19 @@ export function NotificationsScreen({
       await load();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Lecture impossible à enregistrer.");
+      setLoading(false);
+    }
+  };
+  const archive = async (notification: ClientNotification) => {
+    if (session === null) return;
+    setLoading(true);
+    setError(null);
+    try {
+      await archiveClientNotification(session, notification.id);
+      setNotifications((current) => current?.filter((candidate) => candidate.id !== notification.id) ?? null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Archivage impossible.");
+    } finally {
       setLoading(false);
     }
   };
@@ -247,6 +261,14 @@ export function NotificationsScreen({
                   Marquer comme lue
                 </ActionButton>
               ) : null}
+              <ActionButton
+                accessibilityHint={`Archive la notification ${notification.title}`}
+                disabled={loading}
+                onPress={() => void archive(notification)}
+                variant="secondary"
+              >
+                Archiver
+              </ActionButton>
             </View>
           </GlassPanel>
         ))

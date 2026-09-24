@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
 import {
+  archiveClientNotification,
   getClientNotifications,
   markAllClientNotificationsRead,
   markClientNotificationRead,
@@ -36,12 +37,17 @@ void test("notification center uses authenticated self-service endpoints", async
 
   assert.deepEqual(await getClientNotifications(session, fetcher), []);
   await markClientNotificationRead(session, "notification/id", fetcher);
+  await archiveClientNotification(session, "notification/id", fetcher);
   assert.deepEqual(await markAllClientNotificationsRead(session, fetcher), { updated: 1 });
   assert.deepEqual(calls, [
     { method: "GET", url: "https://api.mansa.test/v1/notifications/me" },
     {
       method: "POST",
       url: "https://api.mansa.test/v1/notifications/me/notification%2Fid/read",
+    },
+    {
+      method: "POST",
+      url: "https://api.mansa.test/v1/notifications/me/notification%2Fid/archive",
     },
     { method: "POST", url: "https://api.mansa.test/v1/notifications/me/read-all" },
   ]);
