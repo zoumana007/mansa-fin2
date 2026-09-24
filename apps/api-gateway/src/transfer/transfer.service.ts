@@ -1384,7 +1384,7 @@ export class TransferService {
   }
   async reportBeneficiary(id: string, input: CreateBeneficiaryReportDto, userId: string) {
     const beneficiary = await this.prisma.clientBeneficiary.findFirst({ where: { id } });
-    if (beneficiary === null || beneficiary.ownerUserId === userId)
+    if (beneficiary === null || beneficiary.ownerUserId !== userId)
       throw new NotFoundException("Beneficiary not found");
     return this.prisma.clientBeneficiaryReport.create({
       data: {
