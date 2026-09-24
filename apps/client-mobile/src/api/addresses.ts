@@ -9,6 +9,11 @@ export interface ClientAddress {
   city: string;
   region: string | null;
   postalCode: string | null;
+  neighborhood: string | null;
+  landmark: string | null;
+  contactPhone: string | null;
+  deliveryInstructions: string | null;
+  pickupPointLabel: string | null;
   countryCode: string;
   isDelivery: boolean;
   locationPoint: ClientAddressLocation | null;
@@ -29,8 +34,23 @@ export interface ClientAddressLocationInput {
   accuracyMeters?: number;
 }
 
-export type ClientAddressInput = Omit<ClientAddress, "id" | "updatedAt" | "locationPoint"> & {
+export type ClientAddressInput = Omit<
+  ClientAddress,
+  | "id"
+  | "updatedAt"
+  | "locationPoint"
+  | "neighborhood"
+  | "landmark"
+  | "contactPhone"
+  | "deliveryInstructions"
+  | "pickupPointLabel"
+> & {
   location?: ClientAddressLocationInput;
+  neighborhood?: string | null;
+  landmark?: string | null;
+  contactPhone?: string | null;
+  deliveryInstructions?: string | null;
+  pickupPointLabel?: string | null;
 };
 
 export interface ClientAddressMode {

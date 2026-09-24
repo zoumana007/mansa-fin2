@@ -27,6 +27,11 @@ const emptyAddress: ClientAddressInput = {
   city: "",
   region: null,
   postalCode: null,
+  neighborhood: null,
+  landmark: null,
+  contactPhone: null,
+  deliveryInstructions: null,
+  pickupPointLabel: null,
   countryCode: "ML",
   isDelivery: false,
 };
@@ -188,6 +193,9 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
           <Text style={styles.address}>{address.line1}</Text>
           {address.line2 === null ? null : <Text style={styles.address}>{address.line2}</Text>}
           <Text style={styles.address}>{address.city}{address.region === null ? "" : `, ${address.region}`}</Text>
+          {address.neighborhood === null ? null : <Text style={styles.address}>{address.neighborhood}</Text>}
+          {address.landmark === null ? null : <Text style={styles.address}>Repère : {address.landmark}</Text>}
+          {address.pickupPointLabel === null ? null : <Text style={styles.address}>Retrait : {address.pickupPointLabel}</Text>}
           <Text style={styles.address}>{address.countryCode}</Text>
           {address.locationPoint === null ? null : <Text style={styles.location}>Point de livraison associé</Text>}
           <View style={styles.actions}>
@@ -230,6 +238,11 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
           <Field label="Complément (facultatif)" onChangeText={(line2) => { setDraft((value) => ({ ...value, line2: line2 || null })); }} value={draft.line2 ?? ""} />
           <Field label="Ville" onChangeText={(city) => { setDraft((value) => ({ ...value, city })); }} value={draft.city} />
           <Field label="Région (facultatif)" onChangeText={(region) => { setDraft((value) => ({ ...value, region: region || null })); }} value={draft.region ?? ""} />
+          <Field label="Quartier (facultatif)" onChangeText={(neighborhood) => { setDraft((value) => ({ ...value, neighborhood: neighborhood || null })); }} value={draft.neighborhood ?? ""} />
+          <Field label="Repère (facultatif)" onChangeText={(landmark) => { setDraft((value) => ({ ...value, landmark: landmark || null })); }} value={draft.landmark ?? ""} />
+          <Field keyboardType="phone-pad" label="Téléphone de livraison (facultatif)" onChangeText={(contactPhone) => { setDraft((value) => ({ ...value, contactPhone: contactPhone || null })); }} value={draft.contactPhone ?? ""} />
+          <Field label="Instructions de livraison (facultatif)" multiline onChangeText={(deliveryInstructions) => { setDraft((value) => ({ ...value, deliveryInstructions: deliveryInstructions || null })); }} value={draft.deliveryInstructions ?? ""} />
+          <Field label="Point de retrait (facultatif)" onChangeText={(pickupPointLabel) => { setDraft((value) => ({ ...value, pickupPointLabel: pickupPointLabel || null })); }} value={draft.pickupPointLabel ?? ""} />
           <Field autoCapitalize="characters" label="Pays (code ISO)" maxLength={2} onChangeText={(countryCode) => { setDraft((value) => ({ ...value, countryCode })); }} value={draft.countryCode} />
           <MotionPressable accessibilityRole="checkbox" accessibilityState={{ checked: draft.isDelivery }} onPress={() => { setDraft((value) => ({ ...value, isDelivery: !value.isDelivery })); }} style={styles.deliveryToggle}>
             <View style={[styles.check, draft.isDelivery ? styles.checkActive : null]} />

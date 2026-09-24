@@ -33,6 +33,11 @@ export class CreateClientAddressDto {
   @ApiProperty() @IsString() @Length(1, 100) city!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) region?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 30) postalCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) neighborhood?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 200) landmark?: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(/^\+[1-9]\d{6,14}$/) contactPhone?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 500) deliveryInstructions?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 160) pickupPointLabel?: string;
   @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDelivery?: boolean;
   @ApiPropertyOptional() @IsOptional() @ValidateNested() @Type(() => AddressLocationDto) location?: AddressLocationDto;
@@ -46,6 +51,11 @@ export class UpdateClientAddressDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) city?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) region?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 30) postalCode?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) neighborhood?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 200) landmark?: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(/^\+[1-9]\d{6,14}$/) contactPhone?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 500) deliveryInstructions?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 160) pickupPointLabel?: string;
   @ApiPropertyOptional({ pattern: "^[A-Z]{2}$" }) @IsOptional() @Matches(/^[A-Z]{2}$/) countryCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDelivery?: boolean;
   @ApiPropertyOptional() @IsOptional() @ValidateNested() @Type(() => AddressLocationDto) location?: AddressLocationDto;
