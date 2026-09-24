@@ -21,8 +21,9 @@ const notificationTheme = clientSpaceThemes.home;
 export function NotificationsScreen({
   connectionState,
   onBack,
+  onOpenPreferences,
   session,
-}: ClientRuntime & { onBack: () => void }) {
+}: ClientRuntime & { onBack: () => void; onOpenPreferences: () => void }) {
   const [notifications, setNotifications] = useState<ClientNotification[] | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
@@ -128,6 +129,9 @@ export function NotificationsScreen({
       <View style={styles.actions}>
         <ActionButton accessibilityHint="Retourne à l’accueil" onPress={onBack} variant="secondary">
           Retour
+        </ActionButton>
+        <ActionButton accessibilityHint="Ouvre les préférences de notification" onPress={onOpenPreferences} variant="secondary">
+          Préférences
         </ActionButton>
         <ActionButton
           accessibilityHint="Marque toutes les notifications non lues comme lues"

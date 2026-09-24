@@ -8,6 +8,12 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CreateNotificationDto } from "./dto/notification.dto.js";
+import {
+  notificationCategories,
+  notificationChannels,
+  type UpdateNotificationPreferenceDto,
+} from "./dto/notification.dto.js";
+import { isMandatoryCategory } from "./notification-policy.js";
 
 function hashRequest(input: CreateNotificationDto): string {
   return createHash("sha256")
@@ -183,6 +189,79 @@ export class NotificationService {
 
   listAll() {
     return this.prisma.notification.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
+  }
+  async getPreferences(userId: string) {
+    const saved = await this.prisma.notificationPreference.findMany({
+      where: { recipientUserId: userId },
+      orderBy: [{ category: "asc" }, { channel: "asc" }],
+    });
+    const byKey = new Map(saved.map((item) => [`${item.category}:${item.channel}`, item]));
+    return notificationCategories.flatMap((category) =>
+      notificationChannels.map((channel) => {
+        const preference = byKey.get(`${category}:${channel}`);
+        return {
+          category,
+          channel,
+          enabled: preference?.enabled ?? true,
+          quietHoursStartMinute: preference?.quietHoursStartMinute ?? null,
+          quietHoursEndMinute: preference?.quietHoursEndMinute ?? null,
+          locale: preference?.locale ?? null,
+          mandatory: isMandatoryCategory(category),
+        };
+      }),
+    );
+  }
+
+  async updatePreference(userId: string, input: UpdateNotificationPreferenceDto) {
+    if (isMandatoryCategory(input.category) && !input.enabled)
+      throw new BadRequestException("Mandatory notification categories cannot be disabled");
+    const start = input.quietHoursStartMinute;
+    const end = input.quietHoursEndMinute;
+    if ((start === undefined) !== (end === undefined))
+      throw new BadRequestException("Quiet hours require both start and end times");
+    const preference = await this.prisma.$transaction(async (database) => {
+      const saved = await database.notificationPreference.upsert({
+        where: {
+          recipientUserId_category_channel: {
+            recipientUserId: userId,
+            category: input.category,
+            channel: input.channel,
+          },
+        },
+        create: {
+          recipientUserId: userId,
+          category: input.category,
+          channel: input.channel,
+          enabled: input.enabled,
+          quietHoursStartMinute: start ?? null,
+          quietHoursEndMinute: end ?? null,
+          locale: input.locale ?? null,
+        },
+        update: {
+          enabled: input.enabled,
+          quietHoursStartMinute: start ?? null,
+          quietHoursEndMinute: end ?? null,
+          locale: input.locale ?? null,
+        },
+      });
+      await database.notificationPreferenceAudit.create({
+        data: {
+          notificationPreferenceId: saved.id,
+          actorUserId: userId,
+          action: "notification.preference.update",
+          details: {
+            category: input.category,
+            channel: input.channel,
+            enabled: input.enabled,
+            quietHoursStartMinute: start ?? null,
+            quietHoursEndMinute: end ?? null,
+            locale: input.locale ?? null,
+          },
+        },
+      });
+      return saved;
+    });
+    return { ...preference, mandatory: isMandatoryCategory(preference.category) };
   }
   listAudit() {
     return this.prisma.notificationAudit.findMany({ orderBy: { createdAt: "desc" }, take: 100 });

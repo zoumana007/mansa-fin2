@@ -566,6 +566,12 @@ enum NotificationCategory {
   ADMINISTRATION
 }
 
+enum NotificationChannel {
+  PUSH
+  SMS
+  EMAIL
+}
+
 enum NotificationPriority {
   LOW
   NORMAL
@@ -1527,6 +1533,8 @@ model User {
   scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
   notifications                        Notification[]                        @relation("NotificationRecipient")
   notificationAudits                   NotificationAudit[]                   @relation("NotificationAuditActor")
+  notificationPreferences              NotificationPreference[]              @relation("NotificationPreferenceRecipient")
+  notificationPreferenceAudits         NotificationPreferenceAudit[]         @relation("NotificationPreferenceAuditActor")
   supportTickets                       SupportTicket[]                       @relation("SupportTicketRequester")
   supportMessages                      SupportMessage[]                      @relation("SupportMessageAuthor")
   supportAuditEntries                  SupportAudit[]                        @relation("SupportAuditActor")
@@ -4307,6 +4315,40 @@ model NotificationAudit {
   @@index([notificationId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("notification_audit")
+}
+
+model NotificationPreference {
+  id                    String               @id @default(uuid()) @db.Uuid
+  recipientUserId       String               @map("recipient_user_id") @db.Uuid
+  category              NotificationCategory
+  channel               NotificationChannel
+  enabled               Boolean              @default(true)
+  quietHoursStartMinute Int?                 @map("quiet_hours_start_minute") @db.SmallInt
+  quietHoursEndMinute   Int?                 @map("quiet_hours_end_minute") @db.SmallInt
+  locale                String?              @db.VarChar(15)
+  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recipient             User                 @relation("NotificationPreferenceRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  auditEntries          NotificationPreferenceAudit[]
+
+  @@unique([recipientUserId, category, channel])
+  @@index([recipientUserId, updatedAt])
+  @@map("notification_preferences")
+}
+
+model NotificationPreferenceAudit {
+  id                       String                 @id @default(uuid()) @db.Uuid
+  notificationPreferenceId String                 @map("notification_preference_id") @db.Uuid
+  actorUserId              String?                @map("actor_user_id") @db.Uuid
+  action                   String                 @db.VarChar(150)
+  details                  Json?
+  createdAt                DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  notificationPreference   NotificationPreference @relation(fields: [notificationPreferenceId], references: [id], onDelete: Restrict)
+  actor                    User?                  @relation("NotificationPreferenceAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([notificationPreferenceId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("notification_preference_audit")
 }
 
 model SupportTicket {

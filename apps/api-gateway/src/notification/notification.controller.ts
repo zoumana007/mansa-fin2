@@ -1,8 +1,8 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { CreateNotificationDto } from "./dto/notification.dto.js";
+import { CreateNotificationDto, UpdateNotificationPreferenceDto } from "./dto/notification.dto.js";
 import { NotificationService } from "./notification.service.js";
 import { NOTIFICATION_PERMISSIONS } from "./permissions.js";
 
@@ -15,6 +15,21 @@ export class NotificationController {
   @ApiOkResponse()
   listSelf(@Req() request: AuthenticatedRequest) {
     return this.notifications.listSelf(request.authentication.userId);
+  }
+  @Get("me/preferences")
+  @RequireSelfPermissions(NOTIFICATION_PERMISSIONS.selfRead)
+  @ApiOkResponse()
+  getPreferences(@Req() request: AuthenticatedRequest) {
+    return this.notifications.getPreferences(request.authentication.userId);
+  }
+  @Patch("me/preferences")
+  @RequireSelfPermissions(NOTIFICATION_PERMISSIONS.selfUpdate)
+  @ApiOkResponse()
+  updatePreference(
+    @Body() input: UpdateNotificationPreferenceDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.notifications.updatePreference(request.authentication.userId, input);
   }
   @Get("me/:notificationId")
   @RequireSelfPermissions(NOTIFICATION_PERMISSIONS.selfRead)

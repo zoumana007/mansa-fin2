@@ -13,6 +13,7 @@ import type { ClientProfile } from "../api/profile";
 import { getClientProfileOverview } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { PrivacyRequestsScreen } from "../screens/PrivacyRequestsScreen";
+import { NotificationPreferencesScreen } from "../screens/NotificationPreferencesScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
 import type { FinanceView } from "../screens/FinanceScreen";
@@ -65,6 +66,7 @@ type ViewName =
   | "Profil"
   | "SecurityCenter"
   | "Notifications"
+  | "NotificationPreferences"
   | "KYC"
   | "EditProfile"
   | "Privacy"
@@ -550,6 +552,16 @@ export function MainNavigation(
               {...runtime}
               onBack={() => {
                 setActive("Accueil");
+              }}
+              onOpenPreferences={() => {
+                setActive("NotificationPreferences");
+              }}
+            />
+          ) : active === "NotificationPreferences" ? (
+            <NotificationPreferencesScreen
+              {...runtime}
+              onBack={() => {
+                setActive("Notifications");
               }}
             />
           ) : (

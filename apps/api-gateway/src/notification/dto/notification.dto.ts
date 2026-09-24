@@ -1,9 +1,13 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
+  IsBoolean,
   IsIn,
+  IsInt,
   IsISO8601,
   IsObject,
   IsOptional,
+  Max,
+  Min,
   IsString,
   IsUUID,
   Length,
@@ -22,6 +26,8 @@ const categories = [
 ] as const;
 const priorities = ["LOW", "NORMAL", "HIGH", "CRITICAL"] as const;
 const sensitivities = ["PUBLIC", "PRIVATE", "SENSITIVE"] as const;
+export const notificationChannels = ["PUSH", "SMS", "EMAIL"] as const;
+export { categories as notificationCategories };
 
 export class CreateNotificationDto {
   @ApiProperty() @IsUUID() recipientUserId!: string;
@@ -42,4 +48,28 @@ export class CreateNotificationDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) correlationId?: string;
   @ApiPropertyOptional() @IsOptional() @IsObject() metadata?: Record<string, unknown>;
   @ApiPropertyOptional() @IsOptional() @IsISO8601({ strict: true }) expiresAt?: string;
+}
+
+export class UpdateNotificationPreferenceDto {
+  @ApiProperty({ enum: categories }) @IsIn(categories) category!: (typeof categories)[number];
+  @ApiProperty({ enum: notificationChannels })
+  @IsIn(notificationChannels)
+  channel!: (typeof notificationChannels)[number];
+  @ApiProperty() @IsBoolean() enabled!: boolean;
+  @ApiPropertyOptional({ minimum: 0, maximum: 1439 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  quietHoursStartMinute?: number;
+  @ApiPropertyOptional({ minimum: 0, maximum: 1439 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1439)
+  quietHoursEndMinute?: number;
+  @ApiPropertyOptional({ example: "fr-FR" })
+  @IsOptional()
+  @Matches(/^[a-z]{2}(?:-[A-Z]{2})?$/)
+  locale?: string;
 }
