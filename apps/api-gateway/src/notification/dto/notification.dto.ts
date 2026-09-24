@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
+import { Type } from "class-transformer";
 import {
   IsBoolean,
   IsIn,
@@ -72,4 +73,15 @@ export class UpdateNotificationPreferenceDto {
   @IsOptional()
   @Matches(/^[a-z]{2}(?:-[A-Z]{2})?$/)
   locale?: string;
+}
+
+export class ListNotificationPageDto {
+  @ApiPropertyOptional({ format: "uuid" }) @IsOptional() @IsUUID() cursor?: string;
+  @ApiPropertyOptional({ minimum: 1, maximum: 100, default: 25 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  limit?: number;
 }

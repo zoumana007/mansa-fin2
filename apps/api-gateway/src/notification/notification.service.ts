@@ -7,7 +7,7 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
-import type { CreateNotificationDto } from "./dto/notification.dto.js";
+import type { CreateNotificationDto, ListNotificationPageDto } from "./dto/notification.dto.js";
 import {
   notificationCategories,
   notificationChannels,
@@ -128,6 +128,29 @@ export class NotificationService {
       orderBy: { createdAt: "desc" },
       take: 100,
     });
+  }
+
+  async listSelfPage(userId: string, input: ListNotificationPageDto) {
+    await this.expireDue(userId);
+    const limit = input.limit ?? 25;
+    if (input.cursor !== undefined) {
+      const cursor = await this.prisma.notification.findFirst({
+        where: { id: input.cursor, recipientUserId: userId, status: { not: "ARCHIVED" } },
+        select: { id: true },
+      });
+      if (cursor === null) throw new NotFoundException("Notification cursor not found");
+    }
+    const records = await this.prisma.notification.findMany({
+      where: { recipientUserId: userId, status: { not: "ARCHIVED" } },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: limit + 1,
+      ...(input.cursor === undefined ? {} : { cursor: { id: input.cursor }, skip: 1 }),
+    });
+    const items = records.slice(0, limit);
+    return {
+      items,
+      nextCursor: records.length > limit ? (items.at(-1)?.id ?? null) : null,
+    };
   }
 
   async getSelf(id: string, userId: string) {

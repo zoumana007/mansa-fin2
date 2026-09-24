@@ -14,6 +14,11 @@ export interface ClientNotification {
   createdAt: string;
 }
 
+export interface ClientNotificationPage {
+  items: ClientNotification[];
+  nextCursor: string | null;
+}
+
 type Fetcher = typeof fetch;
 
 async function request<T>(
@@ -42,6 +47,18 @@ export function getClientNotifications(
   fetcher: Fetcher = fetch,
 ): Promise<ClientNotification[]> {
   return request<ClientNotification[]>(session, "/v1/notifications/me", fetcher);
+}
+
+export function getClientNotificationPage(
+  session: ClientSession,
+  options: { cursor?: string; limit?: number } = {},
+  fetcher: Fetcher = fetch,
+): Promise<ClientNotificationPage> {
+  const query = new URLSearchParams();
+  if (options.cursor !== undefined) query.set("cursor", options.cursor);
+  if (options.limit !== undefined) query.set("limit", String(options.limit));
+  const suffix = query.size === 0 ? "" : `?${query.toString()}`;
+  return request<ClientNotificationPage>(session, `/v1/notifications/me/page${suffix}`, fetcher);
 }
 
 export function markClientNotificationRead(

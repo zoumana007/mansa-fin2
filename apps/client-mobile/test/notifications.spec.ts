@@ -5,6 +5,7 @@ import type { ClientSession } from "../src/api/client-session";
 import {
   archiveClientNotification,
   getClientNotifications,
+  getClientNotificationPage,
   markAllClientNotificationsRead,
   markClientNotificationRead,
   notificationCategoryLabel,
@@ -25,7 +26,9 @@ void test("notification center uses authenticated self-service endpoints", async
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
     calls.push({ method: init?.method ?? "GET", url });
-    const body = url.endsWith("read-all")
+    const body = url.includes("/me/page")
+      ? '{"items":[],"nextCursor":null}'
+      : url.endsWith("read-all")
       ? '{"updated":1}'
       : url.endsWith("/read")
         ? '{"id":"notification-id"}'
@@ -36,11 +39,19 @@ void test("notification center uses authenticated self-service endpoints", async
   }) as typeof fetch;
 
   assert.deepEqual(await getClientNotifications(session, fetcher), []);
+  assert.deepEqual(await getClientNotificationPage(session, { cursor: "cursor-id", limit: 25 }, fetcher), {
+    items: [],
+    nextCursor: null,
+  });
   await markClientNotificationRead(session, "notification/id", fetcher);
   await archiveClientNotification(session, "notification/id", fetcher);
   assert.deepEqual(await markAllClientNotificationsRead(session, fetcher), { updated: 1 });
   assert.deepEqual(calls, [
     { method: "GET", url: "https://api.mansa.test/v1/notifications/me" },
+    {
+      method: "GET",
+      url: "https://api.mansa.test/v1/notifications/me/page?cursor=cursor-id&limit=25",
+    },
     {
       method: "POST",
       url: "https://api.mansa.test/v1/notifications/me/notification%2Fid/read",

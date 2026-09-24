@@ -4,7 +4,7 @@ import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   archiveClientNotification,
-  getClientNotifications,
+  getClientNotificationPage,
   markAllClientNotificationsRead,
   markClientNotificationRead,
   notificationCategoryLabel,
@@ -26,6 +26,7 @@ export function NotificationsScreen({
   session,
 }: ClientRuntime & { onBack: () => void; onOpenPreferences: () => void }) {
   const [notifications, setNotifications] = useState<ClientNotification[] | null>(null);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [priorityFilter, setPriorityFilter] = useState("ALL");
@@ -38,14 +39,32 @@ export function NotificationsScreen({
     setLoading(true);
     setError(null);
     try {
-      setNotifications(await getClientNotifications(session));
+      const page = await getClientNotificationPage(session);
+      setNotifications(page.items);
+      setNextCursor(page.nextCursor);
     } catch (caught) {
       setNotifications(null);
+      setNextCursor(null);
       setError(caught instanceof Error ? caught.message : "Notifications impossibles à charger.");
     } finally {
       setLoading(false);
     }
   }, [connectionState, session]);
+
+  const loadMore = async () => {
+    if (session === null || nextCursor === null || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const page = await getClientNotificationPage(session, { cursor: nextCursor });
+      setNotifications((current) => [...(current ?? []), ...page.items]);
+      setNextCursor(page.nextCursor);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Notifications impossibles à charger.");
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     void load();
@@ -281,6 +300,16 @@ export function NotificationsScreen({
       >
         Actualiser
       </ActionButton>
+      {nextCursor === null ? null : (
+        <ActionButton
+          accessibilityHint="Charge les notifications plus anciennes"
+          disabled={loading}
+          onPress={() => void loadMore()}
+          variant="secondary"
+        >
+          Afficher plus
+        </ActionButton>
+      )}
     </ScrollView>
   );
 }
