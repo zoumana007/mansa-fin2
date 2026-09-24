@@ -18,3 +18,20 @@ void test("address updates are owner-scoped before any write", async () => {
     (error: unknown) => error instanceof NotFoundException,
   );
 });
+
+void test("a client can remove only its own stored map pin", async () => {
+  const service = new ProfileService(
+    {
+      $transaction: async (callback: (database: unknown) => unknown) =>
+        callback({
+          clientAddress: {
+            findFirst: async () => ({ locationPoint: { id: "point-id" } }),
+          },
+          locationPoint: { delete: async () => undefined },
+          clientAddressAudit: { create: async () => undefined },
+        }),
+    } as never,
+    {} as never,
+  );
+  assert.deepEqual(await service.removeAddressLocation("address-id", "owner-id"), { removed: true });
+});

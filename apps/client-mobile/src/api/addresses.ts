@@ -109,6 +109,19 @@ export function archiveClientAddress(
   );
 }
 
+export function removeClientAddressLocation(
+  session: ClientSession,
+  addressId: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ removed: boolean }> {
+  return request(
+    session,
+    `/v1/profiles/me/addresses/${encodeURIComponent(addressId)}/location`,
+    { method: "DELETE" },
+    fetcher,
+  );
+}
+
 export function getClientAddressMode(
   session: ClientSession,
   countryCode: string,

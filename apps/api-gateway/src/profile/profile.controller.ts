@@ -44,6 +44,14 @@ export class ProfileController {
   ) {
     return this.profiles.archiveAddress(addressId, request.authentication.userId);
   }
+
+  @Delete("me/addresses/:addressId/location") @RequireSelfPermissions(PROFILE_PERMISSIONS.selfWrite)
+  removeAddressLocation(
+    @Param("addressId", new ParseUUIDPipe()) addressId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profiles.removeAddressLocation(addressId, request.authentication.userId);
+  }
   @Get("recipients/:handle") @RequireSelfPermissions(PROFILE_PERMISSIONS.recipientResolve) resolve(
     @Param("handle") h: string,
     @Req() r: AuthenticatedRequest,

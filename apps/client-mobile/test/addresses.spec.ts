@@ -6,6 +6,7 @@ import {
   createClientAddress,
   getClientAddressMode,
   listClientAddresses,
+  removeClientAddressLocation,
   updateClientAddress,
 } from "../src/api/addresses";
 
@@ -41,6 +42,7 @@ void test("client address routes are authenticated and owner-scoped", async () =
   await updateClientAddress(session, "address/id", { isDelivery: false }, fetcher);
   await archiveClientAddress(session, "address/id", fetcher);
   await getClientAddressMode(session, "ml", fetcher);
+  await removeClientAddressLocation(session, "address/id", fetcher);
 
   assert.deepEqual(calls.map(({ url, method }) => ({ url, method })), [
     { url: "https://api.mansa.test/v1/profiles/me/addresses", method: "GET" },
@@ -48,6 +50,7 @@ void test("client address routes are authenticated and owner-scoped", async () =
     { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid", method: "PUT" },
     { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid", method: "DELETE" },
     { url: "https://api.mansa.test/v1/address-modes/ML", method: "GET" },
+    { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid/location", method: "DELETE" },
   ]);
   assert.deepEqual(JSON.parse(calls[1]?.body ?? "{}"), address);
 });

@@ -222,6 +222,22 @@ export class ProfileService {
       return archived;
     });
   }
+
+  async removeAddressLocation(addressId: string, userId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const address = await database.clientAddress.findFirst({
+        where: { id: addressId, userId, archivedAt: null },
+        select: { locationPoint: { select: { id: true } } },
+      });
+      if (address === null) throw new NotFoundException("Address not found");
+      if (address.locationPoint === null) return { removed: false };
+      await database.locationPoint.delete({ where: { id: address.locationPoint.id } });
+      await database.clientAddressAudit.create({
+        data: { addressId, actorUserId: userId, action: "address.location.remove" },
+      });
+      return { removed: true };
+    });
+  }
 }
 
 function locationData(location: NonNullable<CreateClientAddressDto["location"]>) {

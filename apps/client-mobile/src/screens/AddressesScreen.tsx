@@ -7,6 +7,7 @@ import {
   createClientAddress,
   getClientAddressMode,
   listClientAddresses,
+  removeClientAddressLocation,
   updateClientAddress,
   type ClientAddress,
   type ClientAddressInput,
@@ -135,6 +136,20 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
     }
   };
 
+  const removeLocation = async (address: ClientAddress) => {
+    if (session === null || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await removeClientAddressLocation(session, address.id);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Impossible de retirer le point.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   if (session === null || connectionState !== "online") {
     return <ContentState message="Connectez-vous pour gérer vos adresses." state="empty" />;
   }
@@ -177,6 +192,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
           {address.locationPoint === null ? null : <Text style={styles.location}>Point de livraison associé</Text>}
           <View style={styles.actions}>
             {address.isDelivery ? null : <ActionButton accessibilityHint="Utilise cette adresse pour les livraisons" disabled={saving} onPress={() => { void makeDelivery(address); }} variant="secondary">Définir pour livraison</ActionButton>}
+            {address.locationPoint === null ? null : <ActionButton accessibilityHint="Retire le pin cartographique sans supprimer l’adresse" disabled={saving} onPress={() => { void removeLocation(address); }} variant="secondary">Retirer le point</ActionButton>}
             <ActionButton accessibilityHint="Archive cette adresse sans supprimer son historique" disabled={saving} onPress={() => { void archive(address); }} variant="secondary">Archiver</ActionButton>
           </View>
         </GlassPanel>
