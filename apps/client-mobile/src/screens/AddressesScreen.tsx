@@ -22,7 +22,7 @@ const theme = clientSpaceThemes.home;
 const emptyAddress: ClientAddressInput = {
   label: "Domicile",
   recipientName: "",
-  line1: "",
+  line1: null,
   line2: null,
   city: "",
   region: null,
@@ -89,8 +89,8 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
 
   const save = async () => {
     if (session === null || saving) return;
-    if (!draft.recipientName.trim() || !draft.line1.trim() || !draft.city.trim()) {
-      setError("Le destinataire, l’adresse et la ville sont obligatoires.");
+    if (!draft.recipientName.trim() || !draft.city.trim()) {
+      setError("Le destinataire et la ville sont obligatoires.");
       return;
     }
     setSaving(true);
@@ -190,7 +190,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
             {address.isDelivery ? <Text style={styles.delivery}>Livraison</Text> : null}
           </View>
           <Text style={styles.address}>{address.recipientName}</Text>
-          <Text style={styles.address}>{address.line1}</Text>
+          {address.line1 === null ? null : <Text style={styles.address}>{address.line1}</Text>}
           {address.line2 === null ? null : <Text style={styles.address}>{address.line2}</Text>}
           <Text style={styles.address}>{address.city}{address.region === null ? "" : `, ${address.region}`}</Text>
           {address.neighborhood === null ? null : <Text style={styles.address}>{address.neighborhood}</Text>}
@@ -223,6 +223,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
                 longitude={selectedPoint?.longitude ?? 0}
                 onSelect={setSelectedPoint}
                 styleUrl={addressMode.mapStyleUrl}
+                zoom={selectedPoint === null ? 1 : 15}
               />
               <Text style={styles.address}>
                 {selectedPoint === null
@@ -234,10 +235,11 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
           ) : null}
           <Field label="Libellé" onChangeText={(label) => { setDraft((value) => ({ ...value, label })); }} value={draft.label} />
           <Field label="Destinataire" onChangeText={(recipientName) => { setDraft((value) => ({ ...value, recipientName })); }} value={draft.recipientName} />
-          <Field label="Adresse" onChangeText={(line1) => { setDraft((value) => ({ ...value, line1 })); }} value={draft.line1} />
+          <Field label="Rue ou adresse (facultatif)" onChangeText={(line1) => { setDraft((value) => ({ ...value, line1: line1 || null })); }} value={draft.line1 ?? ""} />
           <Field label="Complément (facultatif)" onChangeText={(line2) => { setDraft((value) => ({ ...value, line2: line2 || null })); }} value={draft.line2 ?? ""} />
           <Field label="Ville" onChangeText={(city) => { setDraft((value) => ({ ...value, city })); }} value={draft.city} />
           <Field label="Région (facultatif)" onChangeText={(region) => { setDraft((value) => ({ ...value, region: region || null })); }} value={draft.region ?? ""} />
+          <Field label="Code postal (facultatif)" onChangeText={(postalCode) => { setDraft((value) => ({ ...value, postalCode: postalCode || null })); }} value={draft.postalCode ?? ""} />
           <Field label="Quartier (facultatif)" onChangeText={(neighborhood) => { setDraft((value) => ({ ...value, neighborhood: neighborhood || null })); }} value={draft.neighborhood ?? ""} />
           <Field label="Repère (facultatif)" onChangeText={(landmark) => { setDraft((value) => ({ ...value, landmark: landmark || null })); }} value={draft.landmark ?? ""} />
           <Field keyboardType="phone-pad" label="Téléphone de livraison (facultatif)" onChangeText={(contactPhone) => { setDraft((value) => ({ ...value, contactPhone: contactPhone || null })); }} value={draft.contactPhone ?? ""} />

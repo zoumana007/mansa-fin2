@@ -4,7 +4,7 @@ export interface ClientAddress {
   id: string;
   label: string;
   recipientName: string;
-  line1: string;
+  line1: string | null;
   line2: string | null;
   city: string;
   region: string | null;
@@ -39,12 +39,14 @@ export type ClientAddressInput = Omit<
   | "id"
   | "updatedAt"
   | "locationPoint"
+  | "line1"
   | "neighborhood"
   | "landmark"
   | "contactPhone"
   | "deliveryInstructions"
   | "pickupPointLabel"
 > & {
+  line1?: string | null;
   location?: ClientAddressLocationInput;
   neighborhood?: string | null;
   landmark?: string | null;

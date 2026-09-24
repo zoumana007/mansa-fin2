@@ -28,7 +28,7 @@ export class ResolvePhoneContactsDto {
 export class CreateClientAddressDto {
   @ApiProperty() @IsString() @Length(1, 80) label!: string;
   @ApiProperty() @IsString() @Length(1, 200) recipientName!: string;
-  @ApiProperty() @IsString() @Length(1, 200) line1!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 200) line1?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 200) line2?: string;
   @ApiProperty() @IsString() @Length(1, 100) city!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) region?: string;

@@ -3898,7 +3898,7 @@ model ClientAddress {
   userId        String               @map("user_id") @db.Uuid
   label         String               @db.VarChar(80)
   recipientName String               @map("recipient_name") @db.VarChar(200)
-  line1         String               @db.VarChar(200)
+  line1         String?              @db.VarChar(200)
   line2         String?              @db.VarChar(200)
   city          String               @db.VarChar(100)
   region        String?              @db.VarChar(100)

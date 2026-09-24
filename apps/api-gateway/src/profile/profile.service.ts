@@ -140,7 +140,7 @@ export class ProfileService {
           userId,
           label: input.label.trim(),
           recipientName: input.recipientName.trim(),
-          line1: input.line1.trim(),
+          line1: input.line1?.trim() ?? null,
           line2: input.line2?.trim() ?? null,
           city: input.city.trim(),
           region: input.region?.trim() ?? null,
