@@ -3,7 +3,7 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { PrismaService } from "../database/prisma.service.js";
 import { TokenService } from "../identity/token.service.js";
 import { normalizePhoneContact } from "../identity/contact-normalization.js";
-import type { UpsertProfileDto } from "./dto/profile.dto.js";
+import type { CreateClientAddressDto, UpdateClientAddressDto, UpsertProfileDto } from "./dto/profile.dto.js";
 import { maskFamilyName } from "./profile-policy.js";
 const unique = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e && e.code === "P2002";
@@ -116,6 +116,98 @@ export class ProfileService {
           verificationLevel: proof.user.kycProfile.level,
         },
       ];
+    });
+  }
+
+  listAddresses(userId: string) {
+    return this.prisma.clientAddress.findMany({
+      where: { userId, archivedAt: null },
+      orderBy: [{ isDelivery: "desc" }, { updatedAt: "desc" }],
+    });
+  }
+
+  createAddress(input: CreateClientAddressDto, userId: string) {
+    return this.prisma.$transaction(async (database) => {
+      if (input.isDelivery === true) {
+        await database.clientAddress.updateMany({
+          where: { userId, archivedAt: null, isDelivery: true },
+          data: { isDelivery: false, version: { increment: 1 } },
+        });
+      }
+      const address = await database.clientAddress.create({
+        data: {
+          userId,
+          label: input.label.trim(),
+          recipientName: input.recipientName.trim(),
+          line1: input.line1.trim(),
+          line2: input.line2?.trim() ?? null,
+          city: input.city.trim(),
+          region: input.region?.trim() ?? null,
+          postalCode: input.postalCode?.trim() ?? null,
+          countryCode: input.countryCode,
+          isDelivery: input.isDelivery ?? false,
+        },
+      });
+      await database.clientAddressAudit.create({
+        data: { addressId: address.id, actorUserId: userId, action: "address.create" },
+      });
+      return address;
+    });
+  }
+
+  async updateAddress(addressId: string, input: UpdateClientAddressDto, userId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const address = await database.clientAddress.findFirst({
+        where: { id: addressId, userId, archivedAt: null },
+      });
+      if (address === null) throw new NotFoundException("Address not found");
+      if (input.isDelivery === true) {
+        await database.clientAddress.updateMany({
+          where: { userId, archivedAt: null, isDelivery: true, id: { not: addressId } },
+          data: { isDelivery: false, version: { increment: 1 } },
+        });
+      }
+      const updated = await database.clientAddress.update({
+        where: { id: addressId },
+        data: {
+          ...(input.label === undefined ? {} : { label: input.label.trim() }),
+          ...(input.recipientName === undefined ? {} : { recipientName: input.recipientName.trim() }),
+          ...(input.line1 === undefined ? {} : { line1: input.line1.trim() }),
+          ...(input.line2 === undefined ? {} : { line2: input.line2.trim() }),
+          ...(input.city === undefined ? {} : { city: input.city.trim() }),
+          ...(input.region === undefined ? {} : { region: input.region.trim() }),
+          ...(input.postalCode === undefined ? {} : { postalCode: input.postalCode.trim() }),
+          ...(input.countryCode === undefined ? {} : { countryCode: input.countryCode }),
+          ...(input.isDelivery === undefined ? {} : { isDelivery: input.isDelivery }),
+          version: { increment: 1 },
+        },
+      });
+      await database.clientAddressAudit.create({
+        data: {
+          addressId,
+          actorUserId: userId,
+          action: "address.update",
+          details: { fields: Object.keys(input) },
+        },
+      });
+      return updated;
+    });
+  }
+
+  async archiveAddress(addressId: string, userId: string) {
+    return this.prisma.$transaction(async (database) => {
+      const address = await database.clientAddress.findFirst({
+        where: { id: addressId, userId, archivedAt: null },
+      });
+      if (address === null) throw new NotFoundException("Address not found");
+      const archived = await database.clientAddress.update({
+        where: { id: addressId },
+        data: { archivedAt: new Date(), isDelivery: false, version: { increment: 1 } },
+      });
+      await database.clientAddressAudit.create({
+        data: { addressId, actorUserId: userId, action: "address.archive" },
+      });
+      return archived;
     });
   }
 }

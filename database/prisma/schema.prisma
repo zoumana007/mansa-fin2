@@ -1497,6 +1497,8 @@ model User {
   kycAuditEntries                      KycAudit[]                            @relation("KycAuditActor")
   kycDocumentAuditEntries              KycDocumentAudit[]                    @relation("KycDocumentAuditActor")
   profile                              UserProfile?
+  clientAddresses                      ClientAddress[]
+  clientAddressAudits                  ClientAddressAudit[]                  @relation("ClientAddressAuditActor")
   contactProofs                        ContactProof[]
   verificationChallenges               VerificationChallenge[]
   contactProofAuditEntries             ContactProofAudit[]                   @relation("ContactProofAuditActor")
@@ -3886,6 +3888,44 @@ model UserProfileAudit {
   @@index([profileId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("user_profile_audit")
+}
+
+model ClientAddress {
+  id              String               @id @default(uuid()) @db.Uuid
+  userId          String               @map("user_id") @db.Uuid
+  label           String               @db.VarChar(80)
+  recipientName   String               @map("recipient_name") @db.VarChar(200)
+  line1           String               @db.VarChar(200)
+  line2           String?              @db.VarChar(200)
+  city            String               @db.VarChar(100)
+  region          String?              @db.VarChar(100)
+  postalCode      String?              @map("postal_code") @db.VarChar(30)
+  countryCode     String               @map("country_code") @db.Char(2)
+  isDelivery      Boolean              @default(false) @map("is_delivery")
+  archivedAt      DateTime?            @map("archived_at") @db.Timestamptz(6)
+  version         Int                  @default(1)
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user            User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  auditEntries    ClientAddressAudit[]
+
+  @@index([userId, archivedAt, updatedAt])
+  @@map("client_addresses")
+}
+
+model ClientAddressAudit {
+  id        String        @id @default(uuid()) @db.Uuid
+  addressId String        @map("address_id") @db.Uuid
+  actorUserId String?     @map("actor_user_id") @db.Uuid
+  action    String        @db.VarChar(150)
+  details   Json?
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  address   ClientAddress @relation(fields: [addressId], references: [id], onDelete: Restrict)
+  actor     User?         @relation("ClientAddressAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([addressId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("client_address_audit")
 }
 
 model Transfer {

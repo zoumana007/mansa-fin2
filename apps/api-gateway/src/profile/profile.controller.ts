@@ -1,9 +1,9 @@
-import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Put, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 import { RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
-import { ResolvePhoneContactsDto, UpsertProfileDto } from "./dto/profile.dto.js";
+import { CreateClientAddressDto, ResolvePhoneContactsDto, UpdateClientAddressDto, UpsertProfileDto } from "./dto/profile.dto.js";
 import { PROFILE_PERMISSIONS } from "./permissions.js";
 import { ProfileService } from "./profile.service.js";
 @ApiTags("profile")
@@ -20,6 +20,29 @@ export class ProfileController {
     @Req() r: AuthenticatedRequest,
   ) {
     return this.profiles.upsert(i, r.authentication.userId);
+  }
+  @Get("me/addresses") @RequireSelfPermissions(PROFILE_PERMISSIONS.selfRead) @ApiOkResponse()
+  listAddresses(@Req() request: AuthenticatedRequest) {
+    return this.profiles.listAddresses(request.authentication.userId);
+  }
+  @Post("me/addresses") @RequireSelfPermissions(PROFILE_PERMISSIONS.selfWrite)
+  createAddress(@Body() input: CreateClientAddressDto, @Req() request: AuthenticatedRequest) {
+    return this.profiles.createAddress(input, request.authentication.userId);
+  }
+  @Put("me/addresses/:addressId") @RequireSelfPermissions(PROFILE_PERMISSIONS.selfWrite)
+  updateAddress(
+    @Param("addressId", new ParseUUIDPipe()) addressId: string,
+    @Body() input: UpdateClientAddressDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profiles.updateAddress(addressId, input, request.authentication.userId);
+  }
+  @Delete("me/addresses/:addressId") @RequireSelfPermissions(PROFILE_PERMISSIONS.selfWrite)
+  archiveAddress(
+    @Param("addressId", new ParseUUIDPipe()) addressId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.profiles.archiveAddress(addressId, request.authentication.userId);
   }
   @Get("recipients/:handle") @RequireSelfPermissions(PROFILE_PERMISSIONS.recipientResolve) resolve(
     @Param("handle") h: string,
