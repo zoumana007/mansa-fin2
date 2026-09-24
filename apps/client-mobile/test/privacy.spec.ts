@@ -17,7 +17,9 @@ const session: ClientSession = {
 void test("privacy requests stay authenticated, scoped and versioned", async () => {
   const requests: { url: string; init: RequestInit | undefined }[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
-    requests.push({ url: typeof input === "string" ? input : input.toString(), init });
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requests.push({ url, init });
     return Promise.resolve(
       new Response(
         JSON.stringify(init?.method === "POST" ? { id: "request-id", version: 1 } : []),
@@ -40,10 +42,14 @@ void test("privacy requests stay authenticated, scoped and versioned", async () 
     "https://api.mansa.test/v1/privacy/requests/me/request-id/cancel",
   ]);
   assert.equal(new Headers(requests[0]?.init?.headers).get("authorization"), "Bearer access-token");
-  assert.deepEqual(JSON.parse(String(requests[1]?.init?.body)), {
+  const createBody = requests[1]?.init?.body;
+  if (typeof createBody !== "string") assert.fail("The create request must have a JSON body");
+  assert.deepEqual(JSON.parse(createBody), {
     type: "PORTABILITY",
     description: "Je demande une copie de mes données.",
     idempotencyKey: "privacy-key",
   });
-  assert.deepEqual(JSON.parse(String(requests[2]?.init?.body)), { expectedVersion: 1 });
+  const cancelBody = requests[2]?.init?.body;
+  if (typeof cancelBody !== "string") assert.fail("The cancel request must have a JSON body");
+  assert.deepEqual(JSON.parse(cancelBody), { expectedVersion: 1 });
 });
