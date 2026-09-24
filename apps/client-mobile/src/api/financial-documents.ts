@@ -57,12 +57,15 @@ export function getClientFinancialDocument(
 
 export function financialDocumentTypeLabel(type: string): string {
   const labels: Record<string, string> = {
-    ACCOUNT_DETAILS: "Coordonnées de compte",
-    ATTESTATION: "Attestation",
-    CONTRACT: "Contrat",
-    RECEIPT: "Reçu",
-    STATEMENT: "Relevé",
-    TAX_DOCUMENT: "Document fiscal",
+    ACCOUNT_OWNERSHIP_CERTIFICATE: "Attestation de compte",
+    ACCOUNT_STATEMENT: "Relevé de compte",
+    BALANCE_CERTIFICATE: "Attestation de solde",
+    CUSTOM_EXPORT: "Export personnalisé",
+    PAYMENT_RECEIPT: "Reçu de paiement",
+    RIB_OR_ACCOUNT_DETAILS: "Coordonnées de compte",
+    TRANSACTION_STATEMENT: "Relevé de transaction",
+    TRANSFER_RECEIPT: "Reçu de virement",
+    WALLET_ACTIVITY_STATEMENT: "Relevé d’activité",
   };
   return labels[type] ?? type;
 }
@@ -70,7 +73,11 @@ export function financialDocumentTypeLabel(type: string): string {
 export function financialDocumentStatusLabel(status: string): string {
   const labels: Record<string, string> = {
     DRAFT: "Préparation",
-    ISSUED: "Disponible",
+    AVAILABLE: "Disponible",
+    GENERATING: "Génération en cours",
+    ISSUED: "Émis",
+    REPLACED: "Remplacé",
+    EXPIRED: "Expiré",
     VOIDED: "Annulé",
   };
   return labels[status] ?? status;

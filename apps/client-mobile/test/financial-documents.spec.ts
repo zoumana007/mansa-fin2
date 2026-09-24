@@ -31,7 +31,7 @@ void test("financial documents use only authenticated self-service routes", asyn
 });
 
 void test("financial document labels stay forward compatible", () => {
-  assert.equal(financialDocumentTypeLabel("STATEMENT"), "Relevé");
-  assert.equal(financialDocumentStatusLabel("ISSUED"), "Disponible");
+  assert.equal(financialDocumentTypeLabel("ACCOUNT_STATEMENT"), "Relevé de compte");
+  assert.equal(financialDocumentStatusLabel("AVAILABLE"), "Disponible");
   assert.equal(financialDocumentTypeLabel("FUTURE_TYPE"), "FUTURE_TYPE");
 });
