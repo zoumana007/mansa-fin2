@@ -27,3 +27,25 @@ void test("marketing notifications are opt-in when no preference exists", async 
     true,
   );
 });
+
+void test("a channel update preserves unspecified quiet hours and locale", async () => {
+  let update: Record<string, unknown> | null = null;
+  const service = new NotificationService({
+    $transaction: async (callback: (database: unknown) => unknown) =>
+      callback({
+        notificationPreference: {
+          upsert: async ({ update: input }: { update: Record<string, unknown> }) => {
+            update = input;
+            return { id: "preference-id", category: "PROMOTION" };
+          },
+        },
+        notificationPreferenceAudit: { create: async () => null },
+      }),
+  } as never);
+  await service.updatePreference("user-id", {
+    category: "PROMOTION",
+    channel: "PUSH",
+    enabled: true,
+  });
+  assert.deepEqual(update, { enabled: true });
+});

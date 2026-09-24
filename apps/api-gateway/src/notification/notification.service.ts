@@ -241,6 +241,11 @@ export class NotificationService {
     const end = input.quietHoursEndMinute;
     if ((start === undefined) !== (end === undefined))
       throw new BadRequestException("Quiet hours require both start and end times");
+    const quietHoursUpdate =
+      start === undefined
+        ? {}
+        : { quietHoursStartMinute: start, quietHoursEndMinute: end as number };
+    const localeUpdate = input.locale === undefined ? {} : { locale: input.locale };
     const preference = await this.prisma.$transaction(async (database) => {
       const saved = await database.notificationPreference.upsert({
         where: {
@@ -261,9 +266,8 @@ export class NotificationService {
         },
         update: {
           enabled: input.enabled,
-          quietHoursStartMinute: start ?? null,
-          quietHoursEndMinute: end ?? null,
-          locale: input.locale ?? null,
+          ...quietHoursUpdate,
+          ...localeUpdate,
         },
       });
       await database.notificationPreferenceAudit.create({
@@ -275,9 +279,8 @@ export class NotificationService {
             category: input.category,
             channel: input.channel,
             enabled: input.enabled,
-            quietHoursStartMinute: start ?? null,
-            quietHoursEndMinute: end ?? null,
-            locale: input.locale ?? null,
+            ...quietHoursUpdate,
+            ...localeUpdate,
           },
         },
       });
