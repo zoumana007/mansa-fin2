@@ -179,16 +179,16 @@ export class ProfileService {
         data: {
           ...(input.label === undefined ? {} : { label: input.label.trim() }),
           ...(input.recipientName === undefined ? {} : { recipientName: input.recipientName.trim() }),
-          ...(input.line1 === undefined ? {} : { line1: input.line1.trim() }),
-          ...(input.line2 === undefined ? {} : { line2: input.line2.trim() }),
+          ...(input.line1 === undefined ? {} : { line1: nullableText(input.line1) }),
+          ...(input.line2 === undefined ? {} : { line2: nullableText(input.line2) }),
           ...(input.city === undefined ? {} : { city: input.city.trim() }),
-          ...(input.region === undefined ? {} : { region: input.region.trim() }),
-          ...(input.postalCode === undefined ? {} : { postalCode: input.postalCode.trim() }),
-          ...(input.neighborhood === undefined ? {} : { neighborhood: input.neighborhood.trim() }),
-          ...(input.landmark === undefined ? {} : { landmark: input.landmark.trim() }),
-          ...(input.contactPhone === undefined ? {} : { contactPhone: input.contactPhone.trim() }),
-          ...(input.deliveryInstructions === undefined ? {} : { deliveryInstructions: input.deliveryInstructions.trim() }),
-          ...(input.pickupPointLabel === undefined ? {} : { pickupPointLabel: input.pickupPointLabel.trim() }),
+          ...(input.region === undefined ? {} : { region: nullableText(input.region) }),
+          ...(input.postalCode === undefined ? {} : { postalCode: nullableText(input.postalCode) }),
+          ...(input.neighborhood === undefined ? {} : { neighborhood: nullableText(input.neighborhood) }),
+          ...(input.landmark === undefined ? {} : { landmark: nullableText(input.landmark) }),
+          ...(input.contactPhone === undefined ? {} : { contactPhone: nullableText(input.contactPhone) }),
+          ...(input.deliveryInstructions === undefined ? {} : { deliveryInstructions: nullableText(input.deliveryInstructions) }),
+          ...(input.pickupPointLabel === undefined ? {} : { pickupPointLabel: nullableText(input.pickupPointLabel) }),
           ...(input.countryCode === undefined ? {} : { countryCode: input.countryCode }),
           ...(input.isDelivery === undefined ? {} : { isDelivery: input.isDelivery }),
           ...(input.location === undefined
@@ -260,4 +260,9 @@ function locationData(location: NonNullable<CreateClientAddressDto["location"]>)
     precisionClass: "USER_SELECTED_PIN",
     retentionClass: "ACCOUNT_ACTIVE",
   };
+}
+
+function nullableText(value: string | null | undefined) {
+  const trimmed = value?.trim();
+  return trimmed === undefined || trimmed === "" ? null : trimmed;
 }

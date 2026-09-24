@@ -40,6 +40,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
   const [addresses, setAddresses] = useState<ClientAddress[] | null>(null);
   const [draft, setDraft] = useState<ClientAddressInput>(emptyAddress);
   const [adding, setAdding] = useState(false);
+  const [editingAddress, setEditingAddress] = useState<ClientAddress | null>(null);
   const [addressMode, setAddressMode] = useState<ClientAddressMode | null>(null);
   const [overviewMode, setOverviewMode] = useState<ClientAddressMode | null>(null);
   const [selectedPoint, setSelectedPoint] = useState<{ latitude: number; longitude: number } | null>(null);
@@ -96,14 +97,20 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
     setSaving(true);
     setError(null);
     try {
-      await createClientAddress(session, {
+      const input = {
         ...draft,
         label: draft.label.trim() || "Adresse",
         countryCode: draft.countryCode.trim().toUpperCase(),
         ...(selectedPoint === null ? {} : { location: selectedPoint }),
-      });
+      };
+      if (editingAddress === null) {
+        await createClientAddress(session, input);
+      } else {
+        await updateClientAddress(session, editingAddress.id, input);
+      }
       setDraft(emptyAddress);
       setSelectedPoint(null);
+      setEditingAddress(null);
       setAdding(false);
       await load();
     } catch (caught) {
@@ -155,6 +162,33 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
     }
   };
 
+  const edit = (address: ClientAddress) => {
+    setDraft({
+      label: address.label,
+      recipientName: address.recipientName,
+      line1: address.line1,
+      line2: address.line2,
+      city: address.city,
+      region: address.region,
+      postalCode: address.postalCode,
+      neighborhood: address.neighborhood,
+      landmark: address.landmark,
+      contactPhone: address.contactPhone,
+      deliveryInstructions: address.deliveryInstructions,
+      pickupPointLabel: address.pickupPointLabel,
+      countryCode: address.countryCode,
+      isDelivery: address.isDelivery,
+    });
+    setSelectedPoint(address.locationPoint === null ? null : {
+      latitude: Number(address.locationPoint.latitude),
+      longitude: Number(address.locationPoint.longitude),
+      ...(address.locationPoint.accuracyMeters === null ? {} : { accuracyMeters: address.locationPoint.accuracyMeters }),
+    });
+    setEditingAddress(address);
+    setAdding(true);
+    setError(null);
+  };
+
   if (session === null || connectionState !== "online") {
     return <ContentState message="Connectez-vous pour gérer vos adresses." state="empty" />;
   }
@@ -200,6 +234,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
           {address.locationPoint === null ? null : <Text style={styles.location}>Point de livraison associé</Text>}
           <View style={styles.actions}>
             {address.isDelivery ? null : <ActionButton accessibilityHint="Utilise cette adresse pour les livraisons" disabled={saving} onPress={() => { void makeDelivery(address); }} variant="secondary">Définir pour livraison</ActionButton>}
+            <ActionButton accessibilityHint="Modifie les informations de cette adresse" disabled={saving} onPress={() => { edit(address); }} variant="secondary">Modifier</ActionButton>
             {address.locationPoint === null ? null : <ActionButton accessibilityHint="Retire le pin cartographique sans supprimer l’adresse" disabled={saving} onPress={() => { void removeLocation(address); }} variant="secondary">Retirer le point</ActionButton>}
             <ActionButton accessibilityHint="Archive cette adresse sans supprimer son historique" disabled={saving} onPress={() => { void archive(address); }} variant="secondary">Archiver</ActionButton>
           </View>
@@ -207,7 +242,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
       ))}
       {adding ? (
         <GlassPanel accentColor={theme.accent} style={styles.form}>
-          <Text style={styles.cardTitle}>Nouvelle adresse</Text>
+          <Text style={styles.cardTitle}>{editingAddress === null ? "Nouvelle adresse" : "Modifier l’adresse"}</Text>
           {addressMode === null ? (
             <Text style={styles.address}>La configuration d’adresse de ce pays n’est pas encore publiée.</Text>
           ) : (
@@ -250,8 +285,8 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
             <View style={[styles.check, draft.isDelivery ? styles.checkActive : null]} />
             <Text style={styles.address}>Utiliser pour les livraisons</Text>
           </MotionPressable>
-          <ActionButton accessibilityHint="Enregistre cette adresse dans votre profil" disabled={saving || addressMode?.manualEntryEnabled === false} onPress={() => void save()}>{saving ? "Enregistrement…" : "Enregistrer l’adresse"}</ActionButton>
-          <ActionButton accessibilityHint="Ferme le formulaire sans enregistrer" disabled={saving} onPress={() => { setAdding(false); }} variant="secondary">Annuler</ActionButton>
+          <ActionButton accessibilityHint="Enregistre cette adresse dans votre profil" disabled={saving || addressMode?.manualEntryEnabled === false} onPress={() => void save()}>{saving ? "Enregistrement…" : editingAddress === null ? "Enregistrer l’adresse" : "Enregistrer les modifications"}</ActionButton>
+          <ActionButton accessibilityHint="Ferme le formulaire sans enregistrer" disabled={saving} onPress={() => { setAdding(false); setEditingAddress(null); setDraft(emptyAddress); setSelectedPoint(null); }} variant="secondary">Annuler</ActionButton>
         </GlassPanel>
       ) : <ActionButton accessibilityHint="Ouvre le formulaire d’une nouvelle adresse" onPress={() => { setAdding(true); }}>Ajouter une adresse</ActionButton>}
     </ScrollView>
