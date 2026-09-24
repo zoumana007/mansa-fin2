@@ -123,6 +123,7 @@ export class ProfileService {
     return this.prisma.clientAddress.findMany({
       where: { userId, archivedAt: null },
       orderBy: [{ isDelivery: "desc" }, { updatedAt: "desc" }],
+      include: { locationPoint: true },
     });
   }
 
@@ -146,6 +147,7 @@ export class ProfileService {
           postalCode: input.postalCode?.trim() ?? null,
           countryCode: input.countryCode,
           isDelivery: input.isDelivery ?? false,
+          ...(input.location === undefined ? {} : { locationPoint: { create: locationData(input.location) } }),
         },
       });
       await database.clientAddressAudit.create({
@@ -179,6 +181,16 @@ export class ProfileService {
           ...(input.postalCode === undefined ? {} : { postalCode: input.postalCode.trim() }),
           ...(input.countryCode === undefined ? {} : { countryCode: input.countryCode }),
           ...(input.isDelivery === undefined ? {} : { isDelivery: input.isDelivery }),
+          ...(input.location === undefined
+            ? {}
+            : {
+                locationPoint: {
+                  upsert: {
+                    create: locationData(input.location),
+                    update: { ...locationData(input.location), version: { increment: 1 } },
+                  },
+                },
+              }),
           version: { increment: 1 },
         },
       });
@@ -187,7 +199,7 @@ export class ProfileService {
           addressId,
           actorUserId: userId,
           action: "address.update",
-          details: { fields: Object.keys(input) },
+          details: { fields: Object.keys(input), locationUpdated: input.location !== undefined },
         },
       });
       return updated;
@@ -210,4 +222,16 @@ export class ProfileService {
       return archived;
     });
   }
+}
+
+function locationData(location: NonNullable<CreateClientAddressDto["location"]>) {
+  return {
+    latitude: location.latitude,
+    longitude: location.longitude,
+    ...(location.accuracyMeters === undefined ? {} : { accuracyMeters: location.accuracyMeters }),
+    sourceType: "MAP_PIN",
+    purpose: "ADDRESS_DELIVERY",
+    precisionClass: "USER_SELECTED_PIN",
+    retentionClass: "ACCOUNT_ACTIVE",
+  };
 }

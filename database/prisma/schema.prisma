@@ -3911,9 +3911,34 @@ model ClientAddress {
   updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
   user          User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
   auditEntries  ClientAddressAudit[]
+  locationPoint LocationPoint?
 
   @@index([userId, archivedAt, updatedAt])
   @@map("client_addresses")
+}
+
+/// A voluntary map pin linked to a postal address. It is never inferred from the
+/// device; its explicit purpose and retention class make precise data reviewable.
+model LocationPoint {
+  id                String        @id @default(uuid()) @db.Uuid
+  addressId         String        @unique @map("address_id") @db.Uuid
+  latitude          Decimal       @db.Decimal(9, 6)
+  longitude         Decimal       @db.Decimal(9, 6)
+  accuracyMeters    Int?          @map("accuracy_meters")
+  sourceType        String        @map("source_type") @db.VarChar(50)
+  purpose           String        @db.VarChar(100)
+  precisionClass    String        @map("precision_class") @db.VarChar(50)
+  consentReference  String?       @map("consent_reference") @db.VarChar(160)
+  retentionClass    String        @map("retention_class") @db.VarChar(80)
+  capturedAt        DateTime      @default(now()) @map("captured_at") @db.Timestamptz(6)
+  expiresAt         DateTime?     @map("expires_at") @db.Timestamptz(6)
+  version           Int           @default(1)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  address           ClientAddress @relation(fields: [addressId], references: [id], onDelete: Restrict)
+
+  @@index([purpose, expiresAt])
+  @@map("location_points")
 }
 
 model ClientAddressAudit {

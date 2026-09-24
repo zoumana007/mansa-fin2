@@ -1,5 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Length, Matches, MaxLength } from "class-validator";
+import { Type } from "class-transformer";
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsLatitude, IsLongitude, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateNested } from "class-validator";
+
+export class AddressLocationDto {
+  @IsLatitude() latitude!: number;
+  @IsLongitude() longitude!: number;
+  @IsOptional() @IsInt() @Min(1) @Max(100_000) accuracyMeters?: number;
+}
 export class UpsertProfileDto {
   @ApiProperty() @Matches(/^[a-z][a-z0-9_]{2,29}$/) username!: string;
   @ApiProperty() @IsString() @Length(1, 100) firstName!: string;
@@ -28,6 +35,7 @@ export class CreateClientAddressDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 30) postalCode?: string;
   @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDelivery?: boolean;
+  @ApiPropertyOptional() @IsOptional() @ValidateNested() @Type(() => AddressLocationDto) location?: AddressLocationDto;
 }
 
 export class UpdateClientAddressDto {
@@ -40,4 +48,5 @@ export class UpdateClientAddressDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 30) postalCode?: string;
   @ApiPropertyOptional({ pattern: "^[A-Z]{2}$" }) @IsOptional() @Matches(/^[A-Z]{2}$/) countryCode?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isDelivery?: boolean;
+  @ApiPropertyOptional() @IsOptional() @ValidateNested() @Type(() => AddressLocationDto) location?: AddressLocationDto;
 }
