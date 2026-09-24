@@ -35,6 +35,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
   const [draft, setDraft] = useState<ClientAddressInput>(emptyAddress);
   const [adding, setAdding] = useState(false);
   const [addressMode, setAddressMode] = useState<ClientAddressMode | null>(null);
+  const [overviewMode, setOverviewMode] = useState<ClientAddressMode | null>(null);
   const [selectedPoint, setSelectedPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +52,19 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
   }, [connectionState, session]);
 
   useEffect(() => void load(), [load]);
+
+  useEffect(() => {
+    const countryCode = addresses?.find((address) => address.locationPoint !== null)?.countryCode;
+    if (session === null || connectionState !== "online" || countryCode === undefined) {
+      setOverviewMode(null);
+      return;
+    }
+    let cancelled = false;
+    void getClientAddressMode(session, countryCode)
+      .then((mode) => { if (!cancelled) setOverviewMode(mode); })
+      .catch(() => { if (!cancelled) setOverviewMode(null); });
+    return () => { cancelled = true; };
+  }, [addresses, connectionState, session]);
 
   useEffect(() => {
     if (session === null || connectionState !== "online" || !adding) return;
@@ -134,6 +148,20 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
       </Text>
       <ActionButton accessibilityHint="Revient au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
+      {overviewMode?.mapSelectionEnabled && overviewMode.mapStyleUrl !== null ? (
+        <GlassPanel accentColor={theme.accent} style={styles.mapSection}>
+          <Text style={styles.cardTitle}>Mes emplacements</Text>
+          <Text style={styles.address}>Vos repères enregistrés, y compris dans plusieurs pays.</Text>
+          <ControlledMap
+            latitude={0}
+            longitude={0}
+            markers={(addresses ?? []).flatMap((address) => address.locationPoint === null ? [] : [{ id: address.id, latitude: Number(address.locationPoint.latitude), longitude: Number(address.locationPoint.longitude) }])}
+            styleUrl={overviewMode.mapStyleUrl}
+            zoom={1}
+          />
+          {overviewMode.mapAttribution === null ? null : <Text style={styles.attribution}>{overviewMode.mapAttribution}</Text>}
+        </GlassPanel>
+      ) : null}
       {addresses?.length === 0 && !adding ? <ContentState message="Aucune adresse enregistrée." state="empty" /> : null}
       {addresses?.map((address) => (
         <GlassPanel accentColor={theme.accent} key={address.id} style={styles.card}>
