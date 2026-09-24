@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
 import { ScheduleModule } from "@nestjs/schedule";
 
 import { AgentModule } from "./agent/agent.module.js";
+import { AddressModeModule } from "./address-mode/address-mode.module.js";
 import { BudgetModule } from "./budget/budget.module.js";
 import { CapabilityModule } from "./capability/capability.module.js";
 import { CardsModule } from "./cards/cards.module.js";
@@ -45,6 +46,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 100 }]),
     ScheduleModule.forRoot(),
     AgentModule,
+    AddressModeModule,
     BudgetModule,
     CapabilityModule,
     CardsModule,

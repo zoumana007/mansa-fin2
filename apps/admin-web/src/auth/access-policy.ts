@@ -22,6 +22,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Tarification P2P", "transfer.pricing.manage"],
     ["Transferts", "transfer.audit.read"],
     ["Capacités Client", "capability.definition.read"],
+    ["Modes d’adresse et cartes", "address_mode.read"],
     ["Mansa+ Content Studio", "mansa_plus.snapshot.read"],
     ["Gouvernance fidélité", "loyalty.program.read"],
   ] as const;

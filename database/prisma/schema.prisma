@@ -1499,6 +1499,9 @@ model User {
   profile                              UserProfile?
   clientAddresses                      ClientAddress[]
   clientAddressAudits                  ClientAddressAudit[]                  @relation("ClientAddressAuditActor")
+  createdAddressModeConfigurations     AddressModeConfiguration[]            @relation("AddressModeConfigurationCreator")
+  approvedAddressModeConfigurations    AddressModeConfiguration[]            @relation("AddressModeConfigurationApprover")
+  publishedAddressModeConfigurations   AddressModeConfiguration[]            @relation("AddressModeConfigurationPublisher")
   contactProofs                        ContactProof[]
   verificationChallenges               VerificationChallenge[]
   contactProofAuditEntries             ContactProofAudit[]                   @relation("ContactProofAuditActor")
@@ -3777,21 +3780,21 @@ model PaymentReceipt {
 }
 
 model KycProfile {
-  id                String     @id @default(uuid()) @db.Uuid
-  userId            String     @unique @map("user_id") @db.Uuid
-  countryCode       String     @map("country_code") @db.Char(2)
-  level             KycLevel   @default(LEVEL_0)
-  requestedLevel    KycLevel   @default(LEVEL_1) @map("requested_level")
-  status            KycStatus  @default(NOT_STARTED)
-  providerReference String?    @map("provider_reference") @db.VarChar(150)
-  submittedAt       DateTime?  @map("submitted_at") @db.Timestamptz(6)
-  reviewedAt        DateTime?  @map("reviewed_at") @db.Timestamptz(6)
-  expiresAt         DateTime?  @map("expires_at") @db.Timestamptz(6)
-  decisionReason    String?    @map("decision_reason") @db.VarChar(500)
-  version           Int        @default(1)
-  createdAt         DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user              User       @relation(fields: [userId], references: [id], onDelete: Restrict)
+  id                String        @id @default(uuid()) @db.Uuid
+  userId            String        @unique @map("user_id") @db.Uuid
+  countryCode       String        @map("country_code") @db.Char(2)
+  level             KycLevel      @default(LEVEL_0)
+  requestedLevel    KycLevel      @default(LEVEL_1) @map("requested_level")
+  status            KycStatus     @default(NOT_STARTED)
+  providerReference String?       @map("provider_reference") @db.VarChar(150)
+  submittedAt       DateTime?     @map("submitted_at") @db.Timestamptz(6)
+  reviewedAt        DateTime?     @map("reviewed_at") @db.Timestamptz(6)
+  expiresAt         DateTime?     @map("expires_at") @db.Timestamptz(6)
+  decisionReason    String?       @map("decision_reason") @db.VarChar(500)
+  version           Int           @default(1)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user              User          @relation(fields: [userId], references: [id], onDelete: Restrict)
   auditEntries      KycAudit[]
   documents         KycDocument[]
 
@@ -3802,25 +3805,25 @@ model KycProfile {
 /// KYC media is kept outside PostgreSQL. This record contains only a scoped storage
 /// reference and immutable integrity metadata, never a raw document or biometric payload.
 model KycDocument {
-  id                 String            @id @default(uuid()) @db.Uuid
-  profileId          String            @map("profile_id") @db.Uuid
-  kind               KycDocumentKind
-  status             KycDocumentStatus @default(CAPTURED)
-  countryCode        String            @map("country_code") @db.Char(2)
-  storageKey         String            @unique @map("storage_key") @db.VarChar(500)
-  contentHash        String            @map("content_hash") @db.Char(64)
-  contentType        String            @map("content_type") @db.VarChar(100)
-  byteSize           BigInt            @map("byte_size") @db.BigInt
-  capturedAt         DateTime          @default(now()) @map("captured_at") @db.Timestamptz(6)
-  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz(6)
-  reviewedAt         DateTime?         @map("reviewed_at") @db.Timestamptz(6)
-  expiresAt          DateTime?         @map("expires_at") @db.Timestamptz(6)
-  reviewReason       String?           @map("review_reason") @db.VarChar(500)
-  version            Int               @default(1)
-  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  profile            KycProfile        @relation(fields: [profileId], references: [id], onDelete: Restrict)
-  auditEntries       KycDocumentAudit[]
+  id           String             @id @default(uuid()) @db.Uuid
+  profileId    String             @map("profile_id") @db.Uuid
+  kind         KycDocumentKind
+  status       KycDocumentStatus  @default(CAPTURED)
+  countryCode  String             @map("country_code") @db.Char(2)
+  storageKey   String             @unique @map("storage_key") @db.VarChar(500)
+  contentHash  String             @map("content_hash") @db.Char(64)
+  contentType  String             @map("content_type") @db.VarChar(100)
+  byteSize     BigInt             @map("byte_size") @db.BigInt
+  capturedAt   DateTime           @default(now()) @map("captured_at") @db.Timestamptz(6)
+  submittedAt  DateTime?          @map("submitted_at") @db.Timestamptz(6)
+  reviewedAt   DateTime?          @map("reviewed_at") @db.Timestamptz(6)
+  expiresAt    DateTime?          @map("expires_at") @db.Timestamptz(6)
+  reviewReason String?            @map("review_reason") @db.VarChar(500)
+  version      Int                @default(1)
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  profile      KycProfile         @relation(fields: [profileId], references: [id], onDelete: Restrict)
+  auditEntries KycDocumentAudit[]
 
   @@index([profileId, kind, status])
   @@index([status, updatedAt])
@@ -3828,15 +3831,15 @@ model KycDocument {
 }
 
 model KycDocumentAudit {
-  id            String      @id @default(uuid()) @db.Uuid
-  documentId    String      @map("document_id") @db.Uuid
-  actorUserId   String?     @map("actor_user_id") @db.Uuid
-  action        String      @db.VarChar(150)
-  reason        String?     @db.VarChar(500)
-  details       Json?
-  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  document      KycDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
-  actor         User?       @relation("KycDocumentAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  id          String      @id @default(uuid()) @db.Uuid
+  documentId  String      @map("document_id") @db.Uuid
+  actorUserId String?     @map("actor_user_id") @db.Uuid
+  action      String      @db.VarChar(150)
+  reason      String?     @db.VarChar(500)
+  details     Json?
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  document    KycDocument @relation(fields: [documentId], references: [id], onDelete: Restrict)
+  actor       User?       @relation("KycDocumentAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
   @@index([documentId, createdAt])
   @@index([actorUserId, createdAt])
@@ -3891,41 +3894,68 @@ model UserProfileAudit {
 }
 
 model ClientAddress {
-  id              String               @id @default(uuid()) @db.Uuid
-  userId          String               @map("user_id") @db.Uuid
-  label           String               @db.VarChar(80)
-  recipientName   String               @map("recipient_name") @db.VarChar(200)
-  line1           String               @db.VarChar(200)
-  line2           String?              @db.VarChar(200)
-  city            String               @db.VarChar(100)
-  region          String?              @db.VarChar(100)
-  postalCode      String?              @map("postal_code") @db.VarChar(30)
-  countryCode     String               @map("country_code") @db.Char(2)
-  isDelivery      Boolean              @default(false) @map("is_delivery")
-  archivedAt      DateTime?            @map("archived_at") @db.Timestamptz(6)
-  version         Int                  @default(1)
-  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user            User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
-  auditEntries    ClientAddressAudit[]
+  id            String               @id @default(uuid()) @db.Uuid
+  userId        String               @map("user_id") @db.Uuid
+  label         String               @db.VarChar(80)
+  recipientName String               @map("recipient_name") @db.VarChar(200)
+  line1         String               @db.VarChar(200)
+  line2         String?              @db.VarChar(200)
+  city          String               @db.VarChar(100)
+  region        String?              @db.VarChar(100)
+  postalCode    String?              @map("postal_code") @db.VarChar(30)
+  countryCode   String               @map("country_code") @db.Char(2)
+  isDelivery    Boolean              @default(false) @map("is_delivery")
+  archivedAt    DateTime?            @map("archived_at") @db.Timestamptz(6)
+  version       Int                  @default(1)
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user          User                 @relation(fields: [userId], references: [id], onDelete: Restrict)
+  auditEntries  ClientAddressAudit[]
 
   @@index([userId, archivedAt, updatedAt])
   @@map("client_addresses")
 }
 
 model ClientAddressAudit {
-  id        String        @id @default(uuid()) @db.Uuid
-  addressId String        @map("address_id") @db.Uuid
-  actorUserId String?     @map("actor_user_id") @db.Uuid
-  action    String        @db.VarChar(150)
-  details   Json?
-  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  address   ClientAddress @relation(fields: [addressId], references: [id], onDelete: Restrict)
-  actor     User?         @relation("ClientAddressAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+  id          String        @id @default(uuid()) @db.Uuid
+  addressId   String        @map("address_id") @db.Uuid
+  actorUserId String?       @map("actor_user_id") @db.Uuid
+  action      String        @db.VarChar(150)
+  details     Json?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  address     ClientAddress @relation(fields: [addressId], references: [id], onDelete: Restrict)
+  actor       User?         @relation("ClientAddressAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
   @@index([addressId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("client_address_audit")
+}
+
+/// Country-scoped presentation and input policy for client addresses. Provider
+/// credentials never belong here: a published map style must be safe for a client.
+model AddressModeConfiguration {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  countryCode         String                    @map("country_code") @db.Char(2)
+  version             Int
+  status              CapabilityLifecycleStatus @default(DRAFT)
+  manualEntryEnabled  Boolean                   @default(true) @map("manual_entry_enabled")
+  mapSelectionEnabled Boolean                   @default(false) @map("map_selection_enabled")
+  mapStyleUrl         String?                   @map("map_style_url") @db.VarChar(2048)
+  mapAttribution      String?                   @map("map_attribution") @db.VarChar(500)
+  sourceReference     String?                   @map("source_reference") @db.VarChar(160)
+  createdByUserId     String                    @map("created_by_user_id") @db.Uuid
+  approvedByUserId    String?                   @map("approved_by_user_id") @db.Uuid
+  publishedByUserId   String?                   @map("published_by_user_id") @db.Uuid
+  publishedAt         DateTime?                 @map("published_at") @db.Timestamptz(6)
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  createdBy           User                      @relation("AddressModeConfigurationCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  approvedBy          User?                     @relation("AddressModeConfigurationApprover", fields: [approvedByUserId], references: [id], onDelete: Restrict)
+  publishedBy         User?                     @relation("AddressModeConfigurationPublisher", fields: [publishedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([countryCode, version])
+  @@index([countryCode, status, publishedAt])
+  @@map("address_mode_configurations")
 }
 
 model Transfer {
@@ -4359,17 +4389,17 @@ model NotificationAudit {
 }
 
 model NotificationPreference {
-  id                    String               @id @default(uuid()) @db.Uuid
-  recipientUserId       String               @map("recipient_user_id") @db.Uuid
+  id                    String                        @id @default(uuid()) @db.Uuid
+  recipientUserId       String                        @map("recipient_user_id") @db.Uuid
   category              NotificationCategory
   channel               NotificationChannel
-  enabled               Boolean              @default(true)
-  quietHoursStartMinute Int?                 @map("quiet_hours_start_minute") @db.SmallInt
-  quietHoursEndMinute   Int?                 @map("quiet_hours_end_minute") @db.SmallInt
-  locale                String?              @db.VarChar(15)
-  createdAt             DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  recipient             User                 @relation("NotificationPreferenceRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  enabled               Boolean                       @default(true)
+  quietHoursStartMinute Int?                          @map("quiet_hours_start_minute") @db.SmallInt
+  quietHoursEndMinute   Int?                          @map("quiet_hours_end_minute") @db.SmallInt
+  locale                String?                       @db.VarChar(15)
+  createdAt             DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  recipient             User                          @relation("NotificationPreferenceRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
   auditEntries          NotificationPreferenceAudit[]
 
   @@unique([recipientUserId, category, channel])
@@ -4631,17 +4661,17 @@ model LoyaltyPointLedgerEntry {
 /// A stable rule identifier; executable configuration is immutable once a version
 /// has entered review. This avoids changing the conditions of an already granted reward.
 model LoyaltyRewardRule {
-  id          String                  @id @default(uuid()) @db.Uuid
-  programId   String                  @map("program_id") @db.Uuid
-  code        String                  @db.VarChar(100)
-  status      LoyaltyRewardRuleStatus @default(DRAFT)
-  priority    Int                     @default(0)
-  stackable   Boolean                 @default(false)
-  createdByUserId String?             @map("created_by_user_id") @db.Uuid
-  createdAt   DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime                @updatedAt @map("updated_at") @db.Timestamptz(6)
-  program     LoyaltyProgram          @relation(fields: [programId], references: [id], onDelete: Restrict)
-  versions    LoyaltyRewardRuleVersion[]
+  id              String                     @id @default(uuid()) @db.Uuid
+  programId       String                     @map("program_id") @db.Uuid
+  code            String                     @db.VarChar(100)
+  status          LoyaltyRewardRuleStatus    @default(DRAFT)
+  priority        Int                        @default(0)
+  stackable       Boolean                    @default(false)
+  createdByUserId String?                    @map("created_by_user_id") @db.Uuid
+  createdAt       DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program         LoyaltyProgram             @relation(fields: [programId], references: [id], onDelete: Restrict)
+  versions        LoyaltyRewardRuleVersion[]
 
   @@unique([programId, code])
   @@index([programId, status, priority])
@@ -4651,23 +4681,23 @@ model LoyaltyRewardRule {
 /// Conditions and formulas are versioned JSON contracts, interpreted only by the
 /// deterministic reward engine. A grant permanently references this exact version.
 model LoyaltyRewardRuleVersion {
-  id              String                  @id @default(uuid()) @db.Uuid
-  ruleId          String                  @map("rule_id") @db.Uuid
-  version         Int
-  status          LoyaltyRewardRuleStatus @default(DRAFT)
-  conditions      Json
-  formula         Json
-  maximumPoints   BigInt?                 @map("maximum_points")
-  validFrom       DateTime?               @map("valid_from") @db.Timestamptz(6)
-  validUntil      DateTime?               @map("valid_until") @db.Timestamptz(6)
-  campaignId      String?                 @map("campaign_id") @db.Uuid
-  reason          String                  @db.VarChar(500)
-  createdByUserId String?                 @map("created_by_user_id") @db.Uuid
-  reviewedByUserId String?                @map("reviewed_by_user_id") @db.Uuid
-  createdAt       DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
-  rule            LoyaltyRewardRule       @relation(fields: [ruleId], references: [id], onDelete: Restrict)
-  campaign        LoyaltyCampaign?        @relation(fields: [campaignId], references: [id], onDelete: Restrict)
-  rewardEvents    LoyaltyRewardEvent[]
+  id               String                  @id @default(uuid()) @db.Uuid
+  ruleId           String                  @map("rule_id") @db.Uuid
+  version          Int
+  status           LoyaltyRewardRuleStatus @default(DRAFT)
+  conditions       Json
+  formula          Json
+  maximumPoints    BigInt?                 @map("maximum_points")
+  validFrom        DateTime?               @map("valid_from") @db.Timestamptz(6)
+  validUntil       DateTime?               @map("valid_until") @db.Timestamptz(6)
+  campaignId       String?                 @map("campaign_id") @db.Uuid
+  reason           String                  @db.VarChar(500)
+  createdByUserId  String?                 @map("created_by_user_id") @db.Uuid
+  reviewedByUserId String?                 @map("reviewed_by_user_id") @db.Uuid
+  createdAt        DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  rule             LoyaltyRewardRule       @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  campaign         LoyaltyCampaign?        @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  rewardEvents     LoyaltyRewardEvent[]
 
   @@unique([ruleId, version])
   @@index([ruleId, status, validFrom, validUntil])
@@ -4677,21 +4707,21 @@ model LoyaltyRewardRuleVersion {
 /// Campaigns provide operational scope and a hard points budget; they do not
 /// themselves grant value. Rule versions opt into one explicitly.
 model LoyaltyCampaign {
-  id              String                @id @default(uuid()) @db.Uuid
-  programId       String                @map("program_id") @db.Uuid
-  code            String                @db.VarChar(100)
-  name            String                @db.VarChar(160)
-  status          LoyaltyCampaignStatus @default(DRAFT)
-  validFrom       DateTime?             @map("valid_from") @db.Timestamptz(6)
-  validUntil      DateTime?             @map("valid_until") @db.Timestamptz(6)
-  createdByUserId String?               @map("created_by_user_id") @db.Uuid
-  reviewedByUserId String?              @map("reviewed_by_user_id") @db.Uuid
-  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
-  program         LoyaltyProgram        @relation(fields: [programId], references: [id], onDelete: Restrict)
-  budget          LoyaltyCampaignBudget?
-  ruleVersions    LoyaltyRewardRuleVersion[]
-  coupons         LoyaltyCoupon[]
+  id               String                     @id @default(uuid()) @db.Uuid
+  programId        String                     @map("program_id") @db.Uuid
+  code             String                     @db.VarChar(100)
+  name             String                     @db.VarChar(160)
+  status           LoyaltyCampaignStatus      @default(DRAFT)
+  validFrom        DateTime?                  @map("valid_from") @db.Timestamptz(6)
+  validUntil       DateTime?                  @map("valid_until") @db.Timestamptz(6)
+  createdByUserId  String?                    @map("created_by_user_id") @db.Uuid
+  reviewedByUserId String?                    @map("reviewed_by_user_id") @db.Uuid
+  createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program          LoyaltyProgram             @relation(fields: [programId], references: [id], onDelete: Restrict)
+  budget           LoyaltyCampaignBudget?
+  ruleVersions     LoyaltyRewardRuleVersion[]
+  coupons          LoyaltyCoupon[]
 
   @@unique([programId, code])
   @@index([programId, status, validFrom, validUntil])
@@ -4701,24 +4731,24 @@ model LoyaltyCampaign {
 /// Coupons remain non-monetary claims. Monetary cashback is deliberately not
 /// fulfilled here until a funded Ledger workflow is configured.
 model LoyaltyCoupon {
-  id                String              @id @default(uuid()) @db.Uuid
-  programId         String              @map("program_id") @db.Uuid
-  campaignId        String?             @map("campaign_id") @db.Uuid
-  holderUserId      String?             @map("holder_user_id") @db.Uuid
-  code              String              @db.VarChar(100)
-  type              LoyaltyCouponType
-  status            LoyaltyCouponStatus @default(DRAFT)
-  value             Json
-  restrictions      Json?
-  validFrom         DateTime?           @map("valid_from") @db.Timestamptz(6)
-  validUntil        DateTime?           @map("valid_until") @db.Timestamptz(6)
-  maximumUses       Int                 @default(1) @map("maximum_uses")
-  consumedUses      Int                 @default(0) @map("consumed_uses")
-  createdAt         DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  program           LoyaltyProgram      @relation(fields: [programId], references: [id], onDelete: Restrict)
-  campaign          LoyaltyCampaign?    @relation(fields: [campaignId], references: [id], onDelete: Restrict)
-  redemptions       LoyaltyCouponRedemption[]
+  id           String                    @id @default(uuid()) @db.Uuid
+  programId    String                    @map("program_id") @db.Uuid
+  campaignId   String?                   @map("campaign_id") @db.Uuid
+  holderUserId String?                   @map("holder_user_id") @db.Uuid
+  code         String                    @db.VarChar(100)
+  type         LoyaltyCouponType
+  status       LoyaltyCouponStatus       @default(DRAFT)
+  value        Json
+  restrictions Json?
+  validFrom    DateTime?                 @map("valid_from") @db.Timestamptz(6)
+  validUntil   DateTime?                 @map("valid_until") @db.Timestamptz(6)
+  maximumUses  Int                       @default(1) @map("maximum_uses")
+  consumedUses Int                       @default(0) @map("consumed_uses")
+  createdAt    DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  program      LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
+  campaign     LoyaltyCampaign?          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  redemptions  LoyaltyCouponRedemption[]
 
   @@unique([programId, code])
   @@index([holderUserId, status, validUntil])
@@ -4756,21 +4786,21 @@ model LoyaltyCampaignBudget {
 /// One immutable record per source event and rule version. The functional key
 /// prevents retries, duplicate webhooks and concurrent workers from double-granting.
 model LoyaltyRewardEvent {
-  id                String                   @id @default(uuid()) @db.Uuid
-  programId         String                   @map("program_id") @db.Uuid
-  ruleVersionId     String                   @map("rule_version_id") @db.Uuid
-  membershipId      String                   @map("membership_id") @db.Uuid
-  userId            String                   @map("user_id") @db.Uuid
-  sourceReference   String                   @map("source_reference") @db.VarChar(160)
-  idempotencyKey    String                   @map("idempotency_key") @db.VarChar(160)
-  status            LoyaltyRewardEventStatus @default(EVALUATED)
-  evaluation        Json
-  evaluatedAt       DateTime                 @default(now()) @map("evaluated_at") @db.Timestamptz(6)
-  grantedAt         DateTime?                @map("granted_at") @db.Timestamptz(6)
-  reversedAt        DateTime?                @map("reversed_at") @db.Timestamptz(6)
-  program           LoyaltyProgram           @relation(fields: [programId], references: [id], onDelete: Restrict)
-  ruleVersion       LoyaltyRewardRuleVersion @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
-  pointEntries      LoyaltyPointLedgerEntry[]
+  id              String                    @id @default(uuid()) @db.Uuid
+  programId       String                    @map("program_id") @db.Uuid
+  ruleVersionId   String                    @map("rule_version_id") @db.Uuid
+  membershipId    String                    @map("membership_id") @db.Uuid
+  userId          String                    @map("user_id") @db.Uuid
+  sourceReference String                    @map("source_reference") @db.VarChar(160)
+  idempotencyKey  String                    @map("idempotency_key") @db.VarChar(160)
+  status          LoyaltyRewardEventStatus  @default(EVALUATED)
+  evaluation      Json
+  evaluatedAt     DateTime                  @default(now()) @map("evaluated_at") @db.Timestamptz(6)
+  grantedAt       DateTime?                 @map("granted_at") @db.Timestamptz(6)
+  reversedAt      DateTime?                 @map("reversed_at") @db.Timestamptz(6)
+  program         LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
+  ruleVersion     LoyaltyRewardRuleVersion  @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
+  pointEntries    LoyaltyPointLedgerEntry[]
 
   @@unique([programId, ruleVersionId, sourceReference, userId])
   @@unique([programId, idempotencyKey])

@@ -21,6 +21,7 @@ import { TransferTraceWorkspace } from "./TransferTraceWorkspace";
 import { CapabilityConfigurationWorkspace } from "./CapabilityConfigurationWorkspace";
 import { MansaPlusWorkspace } from "./MansaPlusWorkspace";
 import { LoyaltyWorkspace } from "./LoyaltyWorkspace";
+import { AddressModeWorkspace } from "./AddressModeWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -220,6 +221,9 @@ export function LockedAdminShell() {
       ) : null}
       {isAuthorized && session.access.permissions.has("capability.definition.read") ? (
         <CapabilityConfigurationWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("address_mode.read") ? (
+        <AddressModeWorkspace session={session} />
       ) : null}
       {isAuthorized && session.access.permissions.has("mansa_plus.snapshot.read") ? (
         <MansaPlusWorkspace session={session} />
