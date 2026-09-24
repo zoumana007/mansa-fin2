@@ -21,6 +21,7 @@
     "expo-camera": "catalog:",
     "expo-contacts": "catalog:",
     "expo-crypto": "catalog:",
+    "expo-local-authentication": "catalog:",
     "expo-secure-store": "catalog:",
     "expo-status-bar": "~57.0.0",
     "react": "19.2.3",

@@ -90,6 +90,9 @@ catalogs:
     expo-crypto:
       specifier: ^57.0.1
       version: 57.0.1
+    expo-local-authentication:
+      specifier: ^17.0.1
+      version: 17.0.9
     expo-secure-store:
       specifier: ^57.0.1
       version: 57.0.1
@@ -368,6 +371,9 @@ importers:
       expo-crypto:
         specifier: 'catalog:'
         version: 57.0.1(expo@57.0.0)
+      expo-local-authentication:
+        specifier: 'catalog:'
+        version: 17.0.9(expo@57.0.0)
       expo-secure-store:
         specifier: 'catalog:'
         version: 57.0.1(expo@57.0.0)
@@ -3330,6 +3336,11 @@ packages:
     peerDependencies:
       expo: '*'
       react: '*'
+
+  expo-local-authentication@17.0.9:
+    resolution: {integrity: sha512-Ro2m6JJ7ebaDCMsnh6CeXKqXUdK5xP2lnrJlAopUO2DGqX5693BWC14ANFihFWL6qEV7IIV4hGpdU5RYyBCbuQ==}
+    peerDependencies:
+      expo: '*'
 
   expo-modules-autolinking@57.0.9:
     resolution: {integrity: sha512-lj2nsAKMMRLXSFnGgaaQrWJ2fdSpLPc/bca6Rkiw4g8zYPn7qX4MRUJgavvzm/hBrzvMnlhXVgJtidOGuwBh+w==}
@@ -8729,6 +8740,11 @@ snapshots:
     dependencies:
       expo: 57.0.0(@babel/core@7.29.7(supports-color@8.1.1))(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.2.14)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1)(typescript@6.0.3)
       react: 19.2.3
+
+  expo-local-authentication@17.0.9(expo@57.0.0):
+    dependencies:
+      expo: 57.0.0(@babel/core@7.29.7(supports-color@8.1.1))(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.2.14)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1)(typescript@6.0.3)
+      invariant: 2.2.4
 
   expo-modules-autolinking@57.0.9(supports-color@8.1.1)(typescript@6.0.3):
     dependencies:

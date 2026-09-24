@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
-import { StyleSheet } from "react-native";
+import * as LocalAuthentication from "expo-local-authentication";
+import { AppState, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { MainNavigation } from "../navigation/MainNavigation";
@@ -35,6 +36,8 @@ export function ClientApp({
   const [authView, setAuthView] = useState<"login" | "register" | "recovery">("login");
   const [onboardingContext, setOnboardingContext] = useState<OnboardingContext | null>(null);
   const [startPhoneVerification, setStartPhoneVerification] = useState(false);
+  const [appLocked, setAppLocked] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   useEffect(() => {
     void (async () => {
@@ -91,6 +94,17 @@ export function ClientApp({
     };
   }, [connectionState, session]);
 
+  useEffect(() => {
+    if (session === null) {
+      setAppLocked(false);
+      return;
+    }
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") setAppLocked(true);
+    });
+    return () => subscription.remove();
+  }, [session]);
+
   const authenticated = async (authenticatedSession: PersistedClientSession) => {
     await saveSession(authenticatedSession);
     setSession(authenticatedSession);
@@ -104,6 +118,24 @@ export function ClientApp({
       await logout(current).catch(() => {
         // Local tokens are already erased; remote revocation can expire server-side.
       });
+  };
+
+  const unlock = async () => {
+    setUnlockError(null);
+    const [hasHardware, enrolled] = await Promise.all([
+      LocalAuthentication.hasHardwareAsync(),
+      LocalAuthentication.isEnrolledAsync(),
+    ]);
+    if (!hasHardware || !enrolled) {
+      setUnlockError("La biométrie n’est pas disponible sur cet appareil. Connectez-vous à nouveau.");
+      return;
+    }
+    const result = await LocalAuthentication.authenticateAsync({
+      cancelLabel: "Annuler",
+      promptMessage: "Déverrouiller Mansa",
+    });
+    if (result.success) setAppLocked(false);
+    else setUnlockError("Le déverrouillage n’a pas été confirmé.");
   };
 
   let content;
@@ -155,6 +187,16 @@ export function ClientApp({
           onRecover={() => { setAuthView("recovery"); }}
         />
       );
+  else if (appLocked)
+    content = (
+      <View style={styles.lockScreen}>
+        <Text accessibilityRole="header" style={styles.lockTitle}>Mansa est verrouillée</Text>
+        <Text style={styles.lockBody}>Déverrouillez avec la biométrie de cet appareil pour reprendre votre session.</Text>
+        <Text accessibilityLiveRegion="polite" style={styles.lockError}>{unlockError}</Text>
+        <Text accessibilityRole="button" onPress={() => void unlock()} style={styles.unlockButton}>Déverrouiller</Text>
+        <Text accessibilityRole="button" onPress={() => void signOut()} style={styles.signOutLink}>Se connecter à nouveau</Text>
+      </View>
+    );
   else
     content = (
       <MainNavigation
@@ -176,4 +218,12 @@ export function ClientApp({
   );
 }
 
-const styles = StyleSheet.create({ safeArea: { backgroundColor: colors.background, flex: 1 } });
+const styles = StyleSheet.create({
+  safeArea: { backgroundColor: colors.background, flex: 1 },
+  lockScreen: { alignItems: "center", flex: 1, gap: 18, justifyContent: "center", padding: 24 },
+  lockTitle: { color: colors.text, fontSize: 28, fontWeight: "800" },
+  lockBody: { color: colors.textMuted, fontSize: 16, lineHeight: 24, textAlign: "center" },
+  lockError: { color: colors.danger, fontSize: 14, textAlign: "center" },
+  unlockButton: { backgroundColor: colors.primary, borderRadius: 18, color: colors.primaryText, fontWeight: "800", overflow: "hidden", paddingHorizontal: 24, paddingVertical: 14 },
+  signOutLink: { color: colors.textMuted, fontWeight: "700", padding: 12 },
+});

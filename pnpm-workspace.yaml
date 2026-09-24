@@ -46,6 +46,7 @@ catalog:
   eslint: 10.8.0
   expo-camera: ^57.0.3
   expo-crypto: ^57.0.1
+  expo-local-authentication: ^17.0.1
   expo-secure-store: ^57.0.1
   globals: 17.8.0
   helmet: 8.3.0
