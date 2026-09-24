@@ -368,11 +368,11 @@ export function SecurityCenterScreen(
           </GlassPanel>
 
           <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
-            <Text style={styles.heading}>Protections à venir sur ce client</Text>
+            <Text style={styles.heading}>Protection de l’application</Text>
             <Text style={styles.body}>
-              Biométrie locale, ajout de passkey, verrouillage automatique et protection
-              anti-capture doivent être raccordés à des APIs natives vérifiées avant activation. Ils
-              ne sont pas simulés.
+              L’application se verrouille au retour d’arrière-plan et demande la biométrie native
+              de l’appareil. L’ajout de passkey et la protection anti-capture restent désactivés
+              tant que leurs ponts natifs ne sont pas raccordés et vérifiés.
             </Text>
           </GlassPanel>
         </>
