@@ -30,10 +30,7 @@ export interface ClientPrivacyRequest {
 type Fetcher = typeof fetch;
 
 function createPrivacyIdempotencyKey(): string {
-  const identifier = globalThis.crypto?.randomUUID?.();
-  return identifier === undefined
-    ? `mobile-privacy-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
-    : `mobile-privacy-${identifier}`;
+  return `mobile-privacy-${globalThis.crypto.randomUUID()}`;
 }
 
 async function request<T>(

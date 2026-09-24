@@ -256,6 +256,7 @@ export function ServicesScreen({
   onNavigate,
   ...runtime
 }: ClientRuntime & { onNavigate: (destination: ServicesDestination) => void }) {
+  void onNavigate;
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [data, setData] = useState<ServicesRuntime | null>(null);
   const [error, setError] = useState<string | null>(null);

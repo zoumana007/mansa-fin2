@@ -6,7 +6,7 @@ import type { MansaPlusDestination } from "../api/mansa-plus";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
-type Journey = {
+interface Journey {
   title: string;
   eyebrow: string;
   icon: MansaIconName;
@@ -14,9 +14,9 @@ type Journey = {
   tabs: readonly string[];
   stages: readonly string[];
   providerNote: string;
-};
+}
 
-type JourneyCriterion = { label: string; options: readonly string[] };
+interface JourneyCriterion { label: string; options: readonly string[] }
 
 const criteriaByDestination: Partial<Record<MansaPlusDestination, readonly JourneyCriterion[]>> = {
   TRAVEL: [

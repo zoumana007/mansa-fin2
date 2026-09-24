@@ -97,7 +97,7 @@ export function PrivacyRequestsScreen({ connectionState, onBack, session }: Clie
       {connectionState !== "online" ? <ContentState state="empty" message="Une connexion est nécessaire pour vos demandes de confidentialité." /> : <>
         <Text style={styles.sectionTitle}>Nouvelle demande</Text>
         <View accessibilityRole="radiogroup" style={styles.types}>
-          {requestTypes.map((item) => <MotionPressable accessibilityHint={item.hint} accessibilityRole="radio" accessibilityState={{ selected: type === item.type }} key={item.type} onPress={() => setType(item.type)} style={[styles.type, type === item.type ? styles.typeActive : null]}><Text style={[styles.typeText, type === item.type ? styles.typeTextActive : null]}>{item.label}</Text></MotionPressable>)}
+          {requestTypes.map((item) => <MotionPressable accessibilityHint={item.hint} accessibilityRole="radio" accessibilityState={{ selected: type === item.type }} key={item.type} onPress={() => { setType(item.type); }} style={[styles.type, type === item.type ? styles.typeActive : null]}><Text style={[styles.typeText, type === item.type ? styles.typeTextActive : null]}>{item.label}</Text></MotionPressable>)}
         </View>
         <TextInput accessibilityLabel="Description de la demande de confidentialité" maxLength={2000} multiline onChangeText={setDescription} placeholder="Décrivez votre demande" placeholderTextColor={colors.textMuted} style={[styles.input, styles.description]} textAlignVertical="top" value={description} />
         <ActionButton accessibilityHint="Envoie cette demande sécurisée à Mansa" disabled={loading} onPress={() => void submit()}>{loading ? "Envoi…" : "Envoyer la demande"}</ActionButton>

@@ -93,6 +93,9 @@ catalogs:
     expo-local-authentication:
       specifier: ^17.0.1
       version: 17.0.9
+    expo-screen-capture:
+      specifier: ^8.0.1
+      version: 8.0.10
     expo-secure-store:
       specifier: ^57.0.1
       version: 57.0.1
@@ -374,6 +377,9 @@ importers:
       expo-local-authentication:
         specifier: 'catalog:'
         version: 17.0.9(expo@57.0.0)
+      expo-screen-capture:
+        specifier: 'catalog:'
+        version: 8.0.10(expo@57.0.0)(react@19.2.3)
       expo-secure-store:
         specifier: 'catalog:'
         version: 57.0.1(expo@57.0.0)
@@ -3360,6 +3366,12 @@ packages:
     resolution: {integrity: sha512-vt7FyqUqqFXiRVnBqYD7y+GSPTgeua5Ocoy0+SYt+RSHkZEA2Fyop7If3g1TYDzQObYybPRo7TG2Rle1XLaWFw==}
     peerDependencies:
       react-native: '*'
+
+  expo-screen-capture@8.0.10:
+    resolution: {integrity: sha512-yoD4giW4gg3PHQxkOrL4ArZCn3NJtLnL9opdZV2rMv94PXYZSNbTvhMipYVoDXKEj19k+R3fjoQGZpH9gCFILA==}
+    peerDependencies:
+      expo: '*'
+      react: '*'
 
   expo-secure-store@57.0.1:
     resolution: {integrity: sha512-tLa1VmSadOq19mA/dwkl99RbHyjLE0T1qqBYMY3/OsguZTI+rlrDy/DDJjupqlVtmr95hD7o1pYqx5aL+B4YMA==}
@@ -8767,6 +8779,11 @@ snapshots:
   expo-modules-jsi@57.0.4(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.2.14)(react@19.2.3)(supports-color@8.1.1)):
     dependencies:
       react-native: 0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.2.14)(react@19.2.3)(supports-color@8.1.1)
+
+  expo-screen-capture@8.0.10(expo@57.0.0)(react@19.2.3):
+    dependencies:
+      expo: 57.0.0(@babel/core@7.29.7(supports-color@8.1.1))(@expo/dom-webview@57.0.1)(react-dom@19.2.3(react@19.2.3))(react-native@0.86.0(@babel/core@7.29.7(supports-color@8.1.1))(@types/react@19.2.14)(react@19.2.3)(supports-color@8.1.1))(react@19.2.3)(supports-color@8.1.1)(typescript@6.0.3)
+      react: 19.2.3
 
   expo-secure-store@57.0.1(expo@57.0.0):
     dependencies:

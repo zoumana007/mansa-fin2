@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import * as LocalAuthentication from "expo-local-authentication";
+import { usePreventScreenCapture } from "expo-screen-capture";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ConnectionBanner } from "../components/ConnectionBanner";
@@ -38,6 +39,7 @@ export function ClientApp({
   const [startPhoneVerification, setStartPhoneVerification] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+
 
   useEffect(() => {
     void (async () => {
@@ -102,7 +104,9 @@ export function ClientApp({
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (nextState !== "active") setAppLocked(true);
     });
-    return () => subscription.remove();
+    return () => {
+      subscription.remove();
+    };
   }, [session]);
 
   const authenticated = async (authenticatedSession: PersistedClientSession) => {
@@ -210,12 +214,18 @@ export function ClientApp({
   return (
     <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea}>
+        {session === null ? null : <AuthenticatedScreenCaptureGuard />}
         <StatusBar style="light" />
         <ConnectionBanner state={connectionState} />
         {content}
       </SafeAreaView>
     </SafeAreaProvider>
   );
+}
+
+function AuthenticatedScreenCaptureGuard() {
+  usePreventScreenCapture("mansa-authenticated");
+  return null;
 }
 
 const styles = StyleSheet.create({

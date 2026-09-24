@@ -128,7 +128,7 @@ export function SessionScreen({
               <View style={styles.identityState}>
                 <MansaIcon color={profileTheme.accent} name="shield" size={16} />
                 <Text style={styles.identityStateText}>
-                  {overview.kyc === null || overview.kyc === undefined
+                  {overview.kyc === null
                     ? "À vérifier"
                     : kycStatusLabel(overview.kyc.status)}
                 </Text>
