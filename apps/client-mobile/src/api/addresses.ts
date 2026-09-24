@@ -11,10 +11,27 @@ export interface ClientAddress {
   postalCode: string | null;
   countryCode: string;
   isDelivery: boolean;
+  locationPoint: ClientAddressLocation | null;
   updatedAt: string;
 }
 
-export type ClientAddressInput = Omit<ClientAddress, "id" | "updatedAt">;
+export interface ClientAddressLocation {
+  latitude: string;
+  longitude: string;
+  accuracyMeters: number | null;
+  purpose: string;
+  precisionClass: string;
+}
+
+export interface ClientAddressLocationInput {
+  latitude: number;
+  longitude: number;
+  accuracyMeters?: number;
+}
+
+export type ClientAddressInput = Omit<ClientAddress, "id" | "updatedAt" | "locationPoint"> & {
+  location?: ClientAddressLocationInput;
+};
 
 export interface ClientAddressMode {
   countryCode: string;

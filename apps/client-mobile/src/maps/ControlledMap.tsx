@@ -1,5 +1,6 @@
-import { StyleSheet } from "react-native";
+import { StyleSheet, type NativeSyntheticEvent } from "react-native";
 import { Camera, Map } from "@maplibre/maplibre-react-native";
+import type { PressEvent } from "@maplibre/maplibre-react-native";
 
 /**
  * Map rendering is deliberately separated from provider configuration.
@@ -9,10 +10,12 @@ import { Camera, Map } from "@maplibre/maplibre-react-native";
 export function ControlledMap({
   latitude,
   longitude,
+  onSelect,
   styleUrl,
 }: {
   latitude: number;
   longitude: number;
+  onSelect: (point: { latitude: number; longitude: number }) => void;
   styleUrl: string;
 }) {
   return (
@@ -22,6 +25,9 @@ export function ControlledMap({
       compass
       logo
       mapStyle={styleUrl}
+      onPress={(event: NativeSyntheticEvent<PressEvent>) => {
+        onSelect({ latitude: event.nativeEvent.lngLat[1], longitude: event.nativeEvent.lngLat[0] });
+      }}
       preferredFramesPerSecond={30}
       style={styles.map}
     >

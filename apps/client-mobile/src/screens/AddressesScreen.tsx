@@ -15,6 +15,7 @@ import {
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { ControlledMap } from "../maps/ControlledMap";
 
 const theme = clientSpaceThemes.home;
 const emptyAddress: ClientAddressInput = {
@@ -34,6 +35,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
   const [draft, setDraft] = useState<ClientAddressInput>(emptyAddress);
   const [adding, setAdding] = useState(false);
   const [addressMode, setAddressMode] = useState<ClientAddressMode | null>(null);
+  const [selectedPoint, setSelectedPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,8 +80,10 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
         ...draft,
         label: draft.label.trim() || "Adresse",
         countryCode: draft.countryCode.trim().toUpperCase(),
+        ...(selectedPoint === null ? {} : { location: selectedPoint }),
       });
       setDraft(emptyAddress);
+      setSelectedPoint(null);
       setAdding(false);
       await load();
     } catch (caught) {
@@ -142,6 +146,7 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
           {address.line2 === null ? null : <Text style={styles.address}>{address.line2}</Text>}
           <Text style={styles.address}>{address.city}{address.region === null ? "" : `, ${address.region}`}</Text>
           <Text style={styles.address}>{address.countryCode}</Text>
+          {address.locationPoint === null ? null : <Text style={styles.location}>Point de livraison associé</Text>}
           <View style={styles.actions}>
             {address.isDelivery ? null : <ActionButton accessibilityHint="Utilise cette adresse pour les livraisons" disabled={saving} onPress={() => { void makeDelivery(address); }} variant="secondary">Définir pour livraison</ActionButton>}
             <ActionButton accessibilityHint="Archive cette adresse sans supprimer son historique" disabled={saving} onPress={() => { void archive(address); }} variant="secondary">Archiver</ActionButton>
@@ -158,6 +163,23 @@ export function AddressesScreen({ connectionState, onBack, session }: ClientRunt
               Configuration {addressMode.countryCode} · v{addressMode.version} · saisie manuelle {addressMode.manualEntryEnabled ? "autorisée" : "non autorisée"} · carte {addressMode.mapSelectionEnabled ? "autorisée" : "non autorisée"}
             </Text>
           )}
+          {addressMode?.mapSelectionEnabled && addressMode.mapStyleUrl !== null ? (
+            <View style={styles.mapSection}>
+              <Text style={styles.mapHint}>Touchez la carte pour placer un repère volontaire.</Text>
+              <ControlledMap
+                latitude={selectedPoint?.latitude ?? 0}
+                longitude={selectedPoint?.longitude ?? 0}
+                onSelect={setSelectedPoint}
+                styleUrl={addressMode.mapStyleUrl}
+              />
+              <Text style={styles.address}>
+                {selectedPoint === null
+                  ? "Aucun point sélectionné. Vous pouvez enregistrer une adresse manuelle si elle est autorisée."
+                  : `Point sélectionné : ${selectedPoint.latitude.toFixed(5)}, ${selectedPoint.longitude.toFixed(5)}`}
+              </Text>
+              {addressMode.mapAttribution === null ? null : <Text style={styles.attribution}>{addressMode.mapAttribution}</Text>}
+            </View>
+          ) : null}
           <Field label="Libellé" onChangeText={(label) => { setDraft((value) => ({ ...value, label })); }} value={draft.label} />
           <Field label="Destinataire" onChangeText={(recipientName) => { setDraft((value) => ({ ...value, recipientName })); }} value={draft.recipientName} />
           <Field label="Adresse" onChangeText={(line1) => { setDraft((value) => ({ ...value, line1 })); }} value={draft.line1} />
@@ -189,10 +211,14 @@ const styles = StyleSheet.create({
   cardHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   cardTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   delivery: { color: theme.accent, fontSize: typography.caption, fontWeight: "800" },
+  location: { color: theme.accent, fontSize: typography.caption, fontWeight: "700" },
   address: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
   actions: { gap: spacing.sm, marginTop: spacing.sm },
   input: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, color: colors.text, padding: spacing.md },
   deliveryToggle: { alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs },
   check: { borderColor: colors.border, borderRadius: 5, borderWidth: 1, height: 18, width: 18 },
   checkActive: { backgroundColor: theme.accent, borderColor: theme.accent },
+  mapSection: { gap: spacing.sm },
+  mapHint: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  attribution: { color: colors.textMuted, fontSize: typography.caption },
 });

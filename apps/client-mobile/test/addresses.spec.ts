@@ -28,7 +28,7 @@ const address = {
 };
 
 void test("client address routes are authenticated and owner-scoped", async () => {
-  const calls: Array<{ url: string; method: string; body: string | null }> = [];
+  const calls: { url: string; method: string; body: string | null }[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
