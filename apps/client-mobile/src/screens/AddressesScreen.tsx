@@ -1,0 +1,173 @@
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import type { ClientRuntime } from "../api/client-session";
+import {
+  archiveClientAddress,
+  createClientAddress,
+  listClientAddresses,
+  updateClientAddress,
+  type ClientAddress,
+  type ClientAddressInput,
+} from "../api/addresses";
+import { ActionButton } from "../components/ActionButton";
+import { ContentState } from "../components/ContentState";
+import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+
+const theme = clientSpaceThemes.home;
+const emptyAddress: ClientAddressInput = {
+  label: "Domicile",
+  recipientName: "",
+  line1: "",
+  line2: null,
+  city: "",
+  region: null,
+  postalCode: null,
+  countryCode: "ML",
+  isDelivery: false,
+};
+
+export function AddressesScreen({ connectionState, onBack, session }: ClientRuntime & { onBack: () => void }) {
+  const [addresses, setAddresses] = useState<ClientAddress[] | null>(null);
+  const [draft, setDraft] = useState<ClientAddressInput>(emptyAddress);
+  const [adding, setAdding] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    if (session === null || connectionState !== "online") return;
+    setError(null);
+    try {
+      setAddresses(await listClientAddresses(session));
+    } catch (caught) {
+      setAddresses(null);
+      setError(caught instanceof Error ? caught.message : "Les adresses sont indisponibles.");
+    }
+  }, [connectionState, session]);
+
+  useEffect(() => void load(), [load]);
+
+  const save = async () => {
+    if (session === null || saving) return;
+    if (!draft.recipientName.trim() || !draft.line1.trim() || !draft.city.trim()) {
+      setError("Le destinataire, l’adresse et la ville sont obligatoires.");
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await createClientAddress(session, {
+        ...draft,
+        label: draft.label.trim() || "Adresse",
+        countryCode: draft.countryCode.trim().toUpperCase(),
+      });
+      setDraft(emptyAddress);
+      setAdding(false);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "L’adresse ne peut pas être enregistrée.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const makeDelivery = async (address: ClientAddress) => {
+    if (session === null || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateClientAddress(session, address.id, { isDelivery: true });
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Impossible de définir cette adresse.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const archive = async (address: ClientAddress) => {
+    if (session === null || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await archiveClientAddress(session, address.id);
+      await load();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Impossible d’archiver cette adresse.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (session === null || connectionState !== "online") {
+    return <ContentState message="Connectez-vous pour gérer vos adresses." state="empty" />;
+  }
+
+  return (
+    <ScrollView contentContainerStyle={styles.container}>
+      <Text accessibilityRole="header" style={styles.title}>Adresses et livraison</Text>
+      <Text style={styles.intro}>
+        Enregistrez vos adresses manuellement. La sélection cartographique sera activée uniquement
+        lorsqu’une source de carte approuvée sera publiée dans Mansa Control.
+      </Text>
+      <ActionButton accessibilityHint="Revient au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
+      {error === null ? null : <ContentState message={error} state="error" />}
+      {addresses?.length === 0 && !adding ? <ContentState message="Aucune adresse enregistrée." state="empty" /> : null}
+      {addresses?.map((address) => (
+        <GlassPanel accentColor={theme.accent} key={address.id} style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>{address.label}</Text>
+            {address.isDelivery ? <Text style={styles.delivery}>Livraison</Text> : null}
+          </View>
+          <Text style={styles.address}>{address.recipientName}</Text>
+          <Text style={styles.address}>{address.line1}</Text>
+          {address.line2 === null ? null : <Text style={styles.address}>{address.line2}</Text>}
+          <Text style={styles.address}>{address.city}{address.region === null ? "" : `, ${address.region}`}</Text>
+          <Text style={styles.address}>{address.countryCode}</Text>
+          <View style={styles.actions}>
+            {address.isDelivery ? null : <ActionButton accessibilityHint="Utilise cette adresse pour les livraisons" disabled={saving} onPress={() => { void makeDelivery(address); }} variant="secondary">Définir pour livraison</ActionButton>}
+            <ActionButton accessibilityHint="Archive cette adresse sans supprimer son historique" disabled={saving} onPress={() => { void archive(address); }} variant="secondary">Archiver</ActionButton>
+          </View>
+        </GlassPanel>
+      ))}
+      {adding ? (
+        <GlassPanel accentColor={theme.accent} style={styles.form}>
+          <Text style={styles.cardTitle}>Nouvelle adresse</Text>
+          <Field label="Libellé" onChangeText={(label) => { setDraft((value) => ({ ...value, label })); }} value={draft.label} />
+          <Field label="Destinataire" onChangeText={(recipientName) => { setDraft((value) => ({ ...value, recipientName })); }} value={draft.recipientName} />
+          <Field label="Adresse" onChangeText={(line1) => { setDraft((value) => ({ ...value, line1 })); }} value={draft.line1} />
+          <Field label="Complément (facultatif)" onChangeText={(line2) => { setDraft((value) => ({ ...value, line2: line2 || null })); }} value={draft.line2 ?? ""} />
+          <Field label="Ville" onChangeText={(city) => { setDraft((value) => ({ ...value, city })); }} value={draft.city} />
+          <Field label="Région (facultatif)" onChangeText={(region) => { setDraft((value) => ({ ...value, region: region || null })); }} value={draft.region ?? ""} />
+          <Field autoCapitalize="characters" label="Pays (code ISO)" maxLength={2} onChangeText={(countryCode) => { setDraft((value) => ({ ...value, countryCode })); }} value={draft.countryCode} />
+          <MotionPressable accessibilityRole="checkbox" accessibilityState={{ checked: draft.isDelivery }} onPress={() => { setDraft((value) => ({ ...value, isDelivery: !value.isDelivery })); }} style={styles.deliveryToggle}>
+            <View style={[styles.check, draft.isDelivery ? styles.checkActive : null]} />
+            <Text style={styles.address}>Utiliser pour les livraisons</Text>
+          </MotionPressable>
+          <ActionButton accessibilityHint="Enregistre cette adresse dans votre profil" disabled={saving} onPress={() => void save()}>{saving ? "Enregistrement…" : "Enregistrer l’adresse"}</ActionButton>
+          <ActionButton accessibilityHint="Ferme le formulaire sans enregistrer" disabled={saving} onPress={() => { setAdding(false); }} variant="secondary">Annuler</ActionButton>
+        </GlassPanel>
+      ) : <ActionButton accessibilityHint="Ouvre le formulaire d’une nouvelle adresse" onPress={() => { setAdding(true); }}>Ajouter une adresse</ActionButton>}
+    </ScrollView>
+  );
+}
+
+function Field({ label, ...props }: { label: string } & React.ComponentProps<typeof TextInput>) {
+  return <TextInput accessibilityLabel={label} placeholder={label} placeholderTextColor={colors.textMuted} style={styles.input} {...props} />;
+}
+
+const styles = StyleSheet.create({
+  container: { flexGrow: 1, gap: spacing.md, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  intro: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
+  card: { gap: spacing.xs }, form: { gap: spacing.sm },
+  cardHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  cardTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  delivery: { color: theme.accent, fontSize: typography.caption, fontWeight: "800" },
+  address: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
+  actions: { gap: spacing.sm, marginTop: spacing.sm },
+  input: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: radius.md, borderWidth: 1, color: colors.text, padding: spacing.md },
+  deliveryToggle: { alignItems: "center", flexDirection: "row", gap: spacing.sm, paddingVertical: spacing.xs },
+  check: { borderColor: colors.border, borderRadius: 5, borderWidth: 1, height: 18, width: 18 },
+  checkActive: { backgroundColor: theme.accent, borderColor: theme.accent },
+});

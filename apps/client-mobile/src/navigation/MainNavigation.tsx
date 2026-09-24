@@ -14,6 +14,7 @@ import { getClientProfileOverview } from "../api/profile";
 import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { PrivacyRequestsScreen } from "../screens/PrivacyRequestsScreen";
 import { FinancialDocumentsScreen } from "../screens/FinancialDocumentsScreen";
+import { AddressesScreen } from "../screens/AddressesScreen";
 import { NotificationPreferencesScreen } from "../screens/NotificationPreferencesScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
@@ -72,6 +73,7 @@ type ViewName =
   | "EditProfile"
   | "Privacy"
   | "Documents"
+  | "Addresses"
   | "Support"
   | "Activity"
   | "ContactVerification"
@@ -512,6 +514,9 @@ export function MainNavigation(
               onOpenDocuments={() => {
                 setActive("Documents");
               }}
+              onOpenAddresses={() => {
+                setActive("Addresses");
+              }}
             />
           ) : active === "SecurityCenter" ? (
             <SecurityCenterScreen
@@ -529,6 +534,13 @@ export function MainNavigation(
             />
           ) : active === "Documents" ? (
             <FinancialDocumentsScreen
+              {...runtime}
+              onBack={() => {
+                setActive("Profil");
+              }}
+            />
+          ) : active === "Addresses" ? (
+            <AddressesScreen
               {...runtime}
               onBack={() => {
                 setActive("Profil");
