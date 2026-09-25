@@ -41,6 +41,7 @@ export function ExpenseShareScreen({
   const [currency, setCurrency] = useState("XOF");
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [splitMode, setSplitMode] = useState<"CUSTOM" | "EQUAL" | "PERCENTAGE">("CUSTOM");
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
@@ -66,6 +67,7 @@ export function ExpenseShareScreen({
   if (!session || connectionState !== "online")
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
   const submit = async () => {
+    if (submitting) return;
     let entries = participants.map((participant) => ({
       participantRef: participant.reference.trim(), amount: participant.amount.trim(),
     }));
@@ -93,7 +95,15 @@ export function ExpenseShareScreen({
       !/^\d+$/.test(total) ||
       entries.some((item) => item.participantRef.length < 1 || !/^\d+$/.test(item.amount))
     ) {
-      setError("Format attendu : total puis participant:montant, séparés par des virgules.");
+      setError("Indiquez un montant valide pour chaque participant.");
+      return;
+    }
+    if (entries.length === 0) {
+      setError("Ajoutez au moins un participant.");
+      return;
+    }
+    if (new Set(entries.map((item) => item.participantRef)).size !== entries.length) {
+      setError("Un participant ne peut apparaître qu’une seule fois.");
       return;
     }
     const allocated = entries.reduce((sum, item) => sum + BigInt(item.amount), 0n);
@@ -102,6 +112,7 @@ export function ExpenseShareScreen({
       return;
     }
     try {
+      setSubmitting(true);
       const wallet = await getWalletContext(session);
       await createExpenseShare(session, {
         totalAmount: total,
@@ -117,6 +128,8 @@ export function ExpenseShareScreen({
       await load();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Création impossible.");
+    } finally {
+      setSubmitting(false);
     }
   };
   const splitEqually = () => {
@@ -350,8 +363,8 @@ export function ExpenseShareScreen({
         </ActionButton>
       )}
       {error ? <ContentState state="error" message={error} /> : null}
-      <ActionButton accessibilityHint="Crée le partage de dépense" onPress={() => void submit()}>
-        Créer le partage
+      <ActionButton accessibilityHint="Crée le partage de dépense" disabled={submitting} onPress={() => void submit()}>
+        {submitting ? "Création…" : "Créer le partage"}
       </ActionButton>
       {items.map((item) => (
         <ScrollView key={item.publicReference}>
