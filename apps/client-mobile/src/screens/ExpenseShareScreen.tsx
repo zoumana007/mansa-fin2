@@ -22,6 +22,8 @@ import {
   splitEqual,
 } from "../utils/transaction-splitting";
 
+interface DraftParticipant { reference: string; amount: string }
+
 export function ExpenseShareScreen({
   session,
   connectionState,
@@ -33,7 +35,8 @@ export function ExpenseShareScreen({
 }) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [total, setTotal] = useState("");
-  const [participants, setParticipants] = useState("");
+  const [participants, setParticipants] = useState<DraftParticipant[]>([]);
+  const [participantReference, setParticipantReference] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [currency, setCurrency] = useState("XOF");
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
@@ -63,14 +66,9 @@ export function ExpenseShareScreen({
   if (!session || connectionState !== "online")
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
   const submit = async () => {
-    let entries = participants
-      .split(",")
-      .map((value) => value.trim())
-      .filter(Boolean)
-      .map((value) => {
-        const [participantRef, amount] = value.split(":");
-        return { participantRef: participantRef?.trim() ?? "", amount: amount?.trim() ?? "" };
-      });
+    let entries = participants.map((participant) => ({
+      participantRef: participant.reference.trim(), amount: participant.amount.trim(),
+    }));
     if (splitMode === "PERCENTAGE" && /^\d+$/.test(total)) {
       try {
         const result = splitByPercentage(
@@ -114,7 +112,7 @@ export function ExpenseShareScreen({
         participants: entries,
       });
       setTotal("");
-      setParticipants("");
+      setParticipants([]);
       if (sourceEntry !== null) onSourceShared?.();
       await load();
     } catch (e) {
@@ -122,10 +120,7 @@ export function ExpenseShareScreen({
     }
   };
   const splitEqually = () => {
-    const participantRefs = participants
-      .split(",")
-      .map((value) => value.split(":")[0]?.trim().toLowerCase() ?? "")
-      .filter(Boolean);
+    const participantRefs = participants.map((participant) => participant.reference.trim()).filter(Boolean);
     if (!/^\d+$/.test(total) || participantRefs.length === 0) {
       setError("Ajoutez des participants avant de répartir la dépense.");
       return;
@@ -139,11 +134,10 @@ export function ExpenseShareScreen({
           isMansaUser: true,
         })),
       );
-      setParticipants(
-        result.allocations
-          .map((allocation) => `${allocation.participantId}:${allocation.amountMinor.toString()}`)
-          .join(", "),
-      );
+      setParticipants((current) => current.map((participant) => ({
+        ...participant,
+        amount: result.allocations.find((allocation) => allocation.participantId === participant.reference)?.amountMinor.toString() ?? "",
+      })));
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Répartition impossible.");
@@ -152,21 +146,15 @@ export function ExpenseShareScreen({
   const allocatedMinor = (() => {
     if (!/^\d+$/.test(total)) return null;
     if (splitMode === "PERCENTAGE") {
-      const percentages = Object.fromEntries(
-        participants.split(",").map((value) => {
-          const [id, raw] = value.split(":");
-          return [id?.trim() ?? "", Number(raw?.trim() ?? "")];
-        }),
-      );
+      const percentages = Object.fromEntries(participants.map((participant) => [participant.reference.trim(), Number(participant.amount)]));
       try {
         return computePercentageAllocation(
           BigInt(total),
           participants
-            .split(",")
-            .filter(Boolean)
-            .map((value) => ({
-              id: value.split(":")[0]?.trim() ?? "",
-              displayName: value.split(":")[0]?.trim() ?? "",
+            .filter((participant) => participant.reference.trim() !== "")
+            .map((participant) => ({
+              id: participant.reference.trim(),
+              displayName: participant.reference.trim(),
               isMansaUser: true,
             })),
           percentages,
@@ -175,20 +163,17 @@ export function ExpenseShareScreen({
         return null;
       }
     }
-    return participants.split(",").reduce((sum, value) => {
-      const amount = value.split(":")[1]?.trim() ?? "";
+    return participants.reduce((sum, participant) => {
+      const amount = participant.amount.trim();
       return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum;
     }, 0n);
   })();
   const remainingPercentage = (() => {
     if (splitMode !== "PERCENTAGE") return null;
     const percentages = participants
-      .split(",")
-      .filter(Boolean)
-      .map((value) => {
-        const [id, raw] = value.split(":");
-        if (!id || !raw) return 0;
-        const parsed = Number(raw.trim());
+      .filter((participant) => participant.reference.trim() !== "")
+      .map((participant) => {
+        const parsed = Number(participant.amount.trim());
         return Number.isFinite(parsed) ? parsed : 0;
       })
       .filter((value) => value >= 0);
@@ -228,18 +213,29 @@ export function ExpenseShareScreen({
         style={styles.input}
         value={total}
       />
-      <TextInput
-        accessibilityLabel="Participants et montants"
-        onChangeText={setParticipants}
-        placeholder={
-          splitMode === "PERCENTAGE"
-            ? "identifiant:pourcentage, identifiant:pourcentage"
-            : "identifiant:montant, identifiant:montant"
-        }
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={participants}
-      />
+      <View style={styles.participantComposer}>
+        <TextInput accessibilityLabel="Identifiant du participant" onChangeText={setParticipantReference} placeholder="Identifiant Mansa" placeholderTextColor={colors.textMuted} style={styles.input} value={participantReference} />
+        <ActionButton
+          accessibilityHint="Ajoute ce participant au partage"
+          onPress={() => {
+            const reference = participantReference.trim();
+            if (reference === "") { setError("Saisissez un identifiant avant de l’ajouter."); return; }
+            if (participants.some((participant) => participant.reference === reference)) { setError("Ce participant est déjà ajouté."); return; }
+            setParticipants((current) => [...current, { reference, amount: "" }]);
+            setParticipantReference(""); setError(null);
+          }}
+          variant="secondary"
+        >Ajouter</ActionButton>
+      </View>
+      {participants.map((participant) => (
+        <GlassPanel key={participant.reference}>
+          <View style={styles.participantRow}>
+            <Text style={styles.sourceTitle}>{participant.reference}</Text>
+            <TextInput accessibilityLabel={`Part de ${participant.reference}`} keyboardType="decimal-pad" onChangeText={(amount) => { setParticipants((current) => current.map((value) => value.reference === participant.reference ? { ...value, amount } : value)); }} placeholder={splitMode === "PERCENTAGE" ? "%" : `Montant ${currency}`} placeholderTextColor={colors.textMuted} style={styles.participantAmount} value={participant.amount} />
+            <ActionButton accessibilityHint={`Retire ${participant.reference} du partage`} onPress={() => { setParticipants((current) => current.filter((value) => value.reference !== participant.reference)); }} variant="secondary">Retirer</ActionButton>
+          </View>
+        </GlassPanel>
+      ))}
       <View style={styles.modeRow}>
         <ActionButton
           accessibilityHint="Répartissez librement les montants"
@@ -264,7 +260,7 @@ export function ExpenseShareScreen({
           accessibilityHint="Utilisez des pourcentages par participant"
           onPress={() => {
             setSplitMode("PERCENTAGE");
-            setParticipants("");
+            setParticipants((current) => current.map((participant) => ({ ...participant, amount: "" })));
           }}
           variant="secondary"
         >
@@ -326,11 +322,7 @@ export function ExpenseShareScreen({
             <ActionButton
               accessibilityHint={`Ajoute ${contact.firstName} au partage`}
               onPress={() => {
-                setParticipants((current) =>
-                  current.includes(`${contact.mansaIdentifier}:`)
-                    ? current
-                    : `${current}${current.length === 0 ? "" : ", "}${contact.mansaIdentifier}:`,
-                );
+                setParticipants((current) => current.some((participant) => participant.reference === contact.mansaIdentifier) ? current : [...current, { reference: contact.mansaIdentifier, amount: "" }]);
               }}
               variant="secondary"
             >
@@ -428,6 +420,9 @@ const styles = StyleSheet.create({
   },
   contactCopy: { flex: 1, gap: spacing.xs },
   modeRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  participantComposer: { gap: spacing.sm },
+  participantRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  participantAmount: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 12, borderWidth: 1, color: colors.text, flex: 1, minWidth: 96, padding: spacing.sm },
   input: {
     borderColor: colors.border,
     borderWidth: 1,
