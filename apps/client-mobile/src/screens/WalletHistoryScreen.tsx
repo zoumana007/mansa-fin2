@@ -810,6 +810,25 @@ export function WalletHistoryScreen({
                   <Text style={styles.body}>
                     Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
                   </Text>
+                  <GlassPanel accentColor={activityTheme.accent}>
+                    <Text style={styles.detailLabel}>Catégorie</Text>
+                    <Text style={styles.body}>
+                      {categories[selectedEntry.transaction.id]?.category ?? "Non définie"}
+                    </Text>
+                  </GlassPanel>
+                  <GlassPanel accentColor={activityTheme.accent}>
+                    <Text style={styles.detailLabel}>Vos annotations</Text>
+                    <Text style={styles.body}>
+                      {notes[selectedEntry.transaction.id]?.body
+                        ?? selectedEntry.transaction.personalNote?.body
+                        ?? "Aucune note personnelle."}
+                    </Text>
+                    <Text style={styles.body}>
+                      {(tags[selectedEntry.transaction.id]
+                        ?? selectedEntry.transaction.personalTags
+                        ?? []).map((tag) => `#${tag.tag}`).join(" · ") || "Aucun tag personnel."}
+                    </Text>
+                  </GlassPanel>
                   {!canSplitExpense || onSplitExpense === undefined ? null : (
                     <GlassPanel accentColor={activityTheme.accent}>
                       <ActionButton
