@@ -23,7 +23,7 @@ export class KycDocumentStorageService {
         })
       : null;
   }
-  async createUploadUrl(storageKey: string, contentType: string) {
+  async createUploadUrl(storageKey: string, contentType: string, contentHash: string) {
     if (this.client === null || this.bucket === null)
       throw new ServiceUnavailableException("KYC document storage is not configured");
     return getSignedUrl(
@@ -32,6 +32,7 @@ export class KycDocumentStorageService {
         Bucket: this.bucket,
         Key: storageKey,
         ContentType: contentType,
+        ChecksumSHA256: sha256HexToBase64(contentHash),
         ServerSideEncryption: "AES256",
       }),
       { expiresIn: 300 },
@@ -42,8 +43,16 @@ export class KycDocumentStorageService {
     if (this.client === null || this.bucket === null)
       throw new ServiceUnavailableException("KYC document storage is not configured");
     const object = await this.client.send(
-      new HeadObjectCommand({ Bucket: this.bucket, Key: storageKey }),
+      new HeadObjectCommand({ Bucket: this.bucket, Key: storageKey, ChecksumMode: "ENABLED" }),
     );
-    return { contentType: object.ContentType ?? null, byteSize: object.ContentLength ?? null };
+    return {
+      contentType: object.ContentType ?? null,
+      byteSize: object.ContentLength ?? null,
+      checksumSha256: object.ChecksumSHA256 ?? null,
+    };
   }
+}
+
+function sha256HexToBase64(value: string) {
+  return Buffer.from(value, "hex").toString("base64");
 }

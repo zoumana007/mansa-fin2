@@ -28,13 +28,13 @@ export class RequestKycDocumentUploadDto {
   @ApiProperty({ enum: ["image/jpeg", "image/png", "application/pdf"] })
   @IsIn(["image/jpeg", "image/png", "application/pdf"])
   contentType!: "image/jpeg" | "image/png" | "application/pdf";
-}
-export class ConfirmKycDocumentUploadDto extends RequestKycDocumentUploadDto {
-  @ApiProperty({ description: "SHA-256 hexadécimal du fichier envoyé", minLength: 64, maxLength: 64 })
+
+  @ApiProperty({ description: "SHA-256 hexadécimal du fichier à envoyer", minLength: 64, maxLength: 64 })
   @IsHexadecimal()
   @Length(64, 64)
   contentHash!: string;
-
+}
+export class ConfirmKycDocumentUploadDto extends RequestKycDocumentUploadDto {
   @ApiProperty({ minimum: 1, maximum: 15_000_000 })
   @IsInt()
   @Min(1)

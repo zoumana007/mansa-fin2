@@ -152,7 +152,7 @@ export class KycService {
       select: { id: true, storageKey: true },
     });
     if (document === null) throw new NotFoundException("KYC document upload not found");
-    const uploadUrl = await this.storage.createUploadUrl(document.storageKey, input.contentType);
+    const uploadUrl = await this.storage.createUploadUrl(document.storageKey, input.contentType, input.contentHash);
     await this.prisma.kycDocumentAudit.create({
       data: { documentId: document.id, actorUserId: userId, action: "kyc.document.upload_url_issued" },
     });
@@ -172,7 +172,11 @@ export class KycService {
     });
     if (document === null) throw new NotFoundException("KYC document upload not found");
     const object = await this.storage.getObjectMetadata(document.storageKey);
-    if (object.contentType !== input.contentType || object.byteSize !== input.byteSize)
+    if (
+      object.contentType !== input.contentType
+      || object.byteSize !== input.byteSize
+      || object.checksumSha256 !== sha256HexToBase64(input.contentHash)
+    )
       throw new BadRequestException("KYC document metadata does not match the uploaded object");
     return this.prisma.$transaction(async (tx) => {
       const result = await tx.kycDocument.updateMany({
@@ -267,6 +271,10 @@ export class KycService {
       return updated;
     });
   }
+}
+
+function sha256HexToBase64(value: string) {
+  return Buffer.from(value, "hex").toString("base64");
 }
 
 function toClientState(status: string): KycClientState {
