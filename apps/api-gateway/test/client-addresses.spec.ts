@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NotFoundException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { ProfileService } from "../src/profile/profile.service.js";
 
 void test("address updates are owner-scoped before any write", async () => {
@@ -34,4 +34,22 @@ void test("a client can remove only its own stored map pin", async () => {
     {} as never,
   );
   assert.deepEqual(await service.removeAddressLocation("address-id", "owner-id"), { removed: true });
+});
+
+void test("a map pin is rejected unless the published country mode explicitly enables it", async () => {
+  const service = new ProfileService(
+    {} as never,
+    {} as never,
+    { getPublished: async () => ({ mapSelectionEnabled: false, mapStyleUrl: null }) } as never,
+  );
+  await assert.rejects(
+    service.createAddress({
+      label: "Domicile",
+      recipientName: "Awa Traoré",
+      city: "Bamako",
+      countryCode: "ML",
+      location: { latitude: 12.6392, longitude: -8.0029 },
+    }, "user-id"),
+    (error: unknown) => error instanceof BadRequestException,
+  );
 });

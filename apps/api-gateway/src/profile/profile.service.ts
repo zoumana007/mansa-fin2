@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
+import { AddressModeService } from "../address-mode/address-mode.service.js";
 import { TokenService } from "../identity/token.service.js";
 import { normalizePhoneContact } from "../identity/contact-normalization.js";
 import type { CreateClientAddressDto, UpdateClientAddressDto, UpsertProfileDto } from "./dto/profile.dto.js";
@@ -12,6 +13,7 @@ export class ProfileService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
+    private readonly addressModes?: AddressModeService,
   ) {}
   getSelf(userId: string) {
     return this.prisma.userProfile.findUnique({ where: { userId } });
@@ -127,7 +129,8 @@ export class ProfileService {
     });
   }
 
-  createAddress(input: CreateClientAddressDto, userId: string) {
+  async createAddress(input: CreateClientAddressDto, userId: string) {
+    await this.assertLocationAllowed(input.countryCode, input.location);
     return this.prisma.$transaction(async (database) => {
       if (input.isDelivery === true) {
         await database.clientAddress.updateMany({
@@ -168,6 +171,7 @@ export class ProfileService {
         where: { id: addressId, userId, archivedAt: null },
       });
       if (address === null) throw new NotFoundException("Address not found");
+      await this.assertLocationAllowed(input.countryCode ?? address.countryCode, input.location);
       if (input.isDelivery === true) {
         await database.clientAddress.updateMany({
           where: { userId, archivedAt: null, isDelivery: true, id: { not: addressId } },
@@ -247,6 +251,15 @@ export class ProfileService {
       });
       return { removed: true };
     });
+  }
+
+  private async assertLocationAllowed(countryCode: string, location: CreateClientAddressDto["location"]) {
+    if (location === undefined) return;
+    if (this.addressModes === undefined) throw new BadRequestException("Address map policy is unavailable");
+    const mode = await this.addressModes.getPublished(countryCode);
+    if (!mode.mapSelectionEnabled || mode.mapStyleUrl === null) {
+      throw new BadRequestException("Map selection is not enabled for this country");
+    }
   }
 }
 
