@@ -143,6 +143,16 @@ export function ExpenseShareScreen({
       setError(caught instanceof Error ? caught.message : "Répartition impossible.");
     }
   };
+  const changeMode = (nextMode: "CUSTOM" | "PERCENTAGE") => {
+    if (nextMode === splitMode) return;
+    setSplitMode(nextMode);
+    setParticipants((current) => current.map((participant) => ({ ...participant, amount: "" })));
+    setError(
+      nextMode === "PERCENTAGE"
+        ? "Saisissez maintenant la part de chaque personne en pourcentage."
+        : "Saisissez maintenant la part de chaque personne dans la devise du partage.",
+    );
+  };
   const allocatedMinor = (() => {
     if (!/^\d+$/.test(total)) return null;
     if (splitMode === "PERCENTAGE") {
@@ -240,7 +250,7 @@ export function ExpenseShareScreen({
         <ActionButton
           accessibilityHint="Répartissez librement les montants"
           onPress={() => {
-            setSplitMode("CUSTOM");
+            changeMode("CUSTOM");
           }}
           variant="secondary"
         >
@@ -259,8 +269,7 @@ export function ExpenseShareScreen({
         <ActionButton
           accessibilityHint="Utilisez des pourcentages par participant"
           onPress={() => {
-            setSplitMode("PERCENTAGE");
-            setParticipants((current) => current.map((participant) => ({ ...participant, amount: "" })));
+            changeMode("PERCENTAGE");
           }}
           variant="secondary"
         >
@@ -270,9 +279,9 @@ export function ExpenseShareScreen({
       {splitMode === "PERCENTAGE" && remainingPercentage !== null ? (
         <GlassPanel>
           <Text style={styles.sourceLabel}>Reste à répartir</Text>
-          <Text style={styles.sourceAmount}>{remainingPercentage.toFixed(0)}%</Text>
+          <Text style={styles.sourceAmount}>{remainingPercentage.toFixed(2)}%</Text>
           <Text style={styles.body}>
-            Il reste {remainingPercentage.toFixed(0)} % du montant total à attribuer.
+            Il reste {remainingPercentage.toFixed(2)} % du montant total à attribuer.
           </Text>
         </GlassPanel>
       ) : remainingMinor === null || remainingMinor < 0n ? null : (
