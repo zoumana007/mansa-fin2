@@ -117,3 +117,20 @@ void test("an expense share rejects the same participant twice before any databa
     (error: unknown) => error instanceof BadRequestException,
   );
 });
+
+void test("an expense share keeps the creator's residual outside participant requests", async () => {
+  const database = {
+    ledgerEntry: { findFirst: () => Promise.resolve({ amount: 1200n, currencyCode: "XOF" }) },
+    expenseShare: { findFirst: () => Promise.resolve(null) },
+    userProfile: { findFirst: () => Promise.resolve({ userId: "user-id" }) },
+  };
+  const service = new TransferService(
+    { $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database) } as never,
+    {} as never,
+  );
+
+  await assert.rejects(
+    service.createExpenseShare({ ...input, participants: [{ participantRef: "me", amount: "1200" }] }, "user-id"),
+    (error: unknown) => error instanceof BadRequestException,
+  );
+});

@@ -1488,6 +1488,9 @@ export class TransferService {
               where: { OR: [{ username: participantRef }, { mansaIdentifier: participantRef }] },
               select: { userId: true },
             });
+            if (profile?.userId === userId) {
+              throw new BadRequestException("The creator cannot be an expense-share participant");
+            }
             participants.push({
               participantRef,
               amount: BigInt(item.amount),
