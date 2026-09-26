@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NotFoundException } from "@nestjs/common";
+import { ConflictException, NotFoundException } from "@nestjs/common";
 import { SubscriptionService } from "../src/subscription/subscription.service.js";
 
 void test("subscription details are scoped to their subscriber", async () => {
@@ -57,6 +57,32 @@ void test("a plan-change quote is unavailable outside the subscriber scope", asy
     service.quotePlanChange("user-a", "sub_private", {
       replacementPlanPublicReference: "spl_other",
       mode: "IMMEDIATE",
+    }),
+    (error: unknown) => error instanceof NotFoundException,
+  );
+});
+
+void test("an immediate plan change is refused until a ledger settlement exists", async () => {
+  const service = new SubscriptionService({} as never);
+  await assert.rejects(
+    service.schedulePlanChange("user-a", "sub_private", {
+      replacementPlanPublicReference: "spl_other",
+      mode: "IMMEDIATE",
+    }),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});
+
+void test("a deferred plan change remains scoped to its subscriber", async () => {
+  const service = new SubscriptionService(
+    {
+      subscription: { findFirst: () => Promise.resolve(null) },
+    } as never,
+  );
+  await assert.rejects(
+    service.schedulePlanChange("user-a", "sub_private", {
+      replacementPlanPublicReference: "spl_other",
+      mode: "NEXT_RENEWAL",
     }),
     (error: unknown) => error instanceof NotFoundException,
   );

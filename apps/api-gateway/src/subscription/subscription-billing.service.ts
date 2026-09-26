@@ -17,7 +17,7 @@ export class SubscriptionBillingService {
         nextBillingAt: { lte: now },
         consentRecord: { status: "GRANTED", withdrawnAt: null },
       },
-      include: { planVersion: true },
+      include: { planVersion: true, pendingPlanVersion: true },
       take: 500,
     });
     let prepared = 0;
@@ -31,14 +31,19 @@ export class SubscriptionBillingService {
           select: { id: true },
         });
         if (alreadyPrepared !== null) return false;
+        const usePendingPlan =
+          subscription.pendingPlanVersion !== null &&
+          subscription.pendingPlanChangeAt !== null &&
+          subscription.pendingPlanChangeAt <= now;
+        const billablePlanVersion = usePendingPlan ? subscription.pendingPlanVersion! : subscription.planVersion;
         const periodEnd = nextSubscriptionPeriodEnd(
           subscription.currentPeriodEnd,
-          subscription.planVersion.billingInterval,
-          subscription.planVersion.intervalCount,
+          billablePlanVersion.billingInterval,
+          billablePlanVersion.intervalCount,
         );
         const amounts = calculateSubscriptionTax(
-          subscription.planVersion.baseAmount,
-          subscription.planVersion.taxConfiguration,
+          billablePlanVersion.baseAmount,
+          billablePlanVersion.taxConfiguration,
         );
         await database.subscriptionInvoice.create({
           data: {
@@ -59,6 +64,9 @@ export class SubscriptionBillingService {
             currentPeriodStart: subscription.currentPeriodEnd,
             currentPeriodEnd: periodEnd,
             nextBillingAt: periodEnd,
+            ...(usePendingPlan
+              ? { planVersionId: billablePlanVersion.id, pendingPlanVersionId: null, pendingPlanChangeAt: null }
+              : {}),
           },
         });
         return true;

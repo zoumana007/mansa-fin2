@@ -18,6 +18,7 @@ export class SubscriptionService {
       where: { subscriberUserId: userId },
       include: {
         planVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
+        pendingPlanVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
         invoices: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -34,6 +35,7 @@ export class SubscriptionService {
       where: { subscriberUserId: userId, publicReference },
       include: {
         planVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
+        pendingPlanVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
         invoices: {
           orderBy: { createdAt: "desc" },
           take: 100,
@@ -124,6 +126,66 @@ export class SubscriptionService {
         effectiveAt: new Date(),
         mode: input.mode,
       }),
+    };
+  }
+
+  /**
+   * Records a customer-approved downgrade/upgrade for the end of the current
+   * paid period. An immediate change is deliberately refused here: it needs a
+   * ledger-backed settlement before the visible plan can change.
+   */
+  async schedulePlanChange(
+    userId: string,
+    subscriptionReference: string,
+    input: { replacementPlanPublicReference: string; mode: SubscriptionProrationMode },
+  ) {
+    if (input.mode !== "NEXT_RENEWAL")
+      throw new ConflictException("Immediate plan changes require an authorized settlement");
+
+    const subscription = await this.prisma.subscription.findFirst({
+      where: {
+        publicReference: subscriptionReference,
+        subscriberUserId: userId,
+        status: { in: ["TRIALING", "ACTIVE", "PAUSED"] },
+      },
+      include: { planVersion: { include: { plan: true } } },
+    });
+    if (subscription === null) throw new NotFoundException("Subscription not found");
+
+    const replacementPlan = await this.prisma.subscriptionPlan.findFirst({
+      where: {
+        publicReference: input.replacementPlanPublicReference,
+        status: "ACTIVE",
+        countryAvailability: { some: { countryCode: subscription.countryCode, enabled: true } },
+      },
+    });
+    if (replacementPlan === null) throw new NotFoundException("Replacement plan is not available");
+    const replacementVersion = await this.prisma.subscriptionPlanVersion.findFirst({
+      where: { planId: replacementPlan.id, effectiveAt: { lte: new Date() } },
+      orderBy: { effectiveAt: "desc" },
+    });
+    if (replacementVersion === null || replacementVersion.currencyCode !== subscription.currencyCode)
+      throw new ConflictException("Replacement plan is not compatible with this subscription");
+    if (replacementVersion.id === subscription.planVersionId)
+      throw new ConflictException("The selected plan is already active");
+
+    const updated = await this.prisma.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        pendingPlanVersionId: replacementVersion.id,
+        pendingPlanChangeAt: subscription.currentPeriodEnd,
+      },
+      include: { pendingPlanVersion: { include: { plan: { select: { publicReference: true, name: true } } } } },
+    });
+    return {
+      subscriptionReference: updated.publicReference,
+      effectiveAt: updated.pendingPlanChangeAt,
+      replacementPlan: updated.pendingPlanVersion === null
+        ? null
+        : {
+            publicReference: updated.pendingPlanVersion.plan.publicReference,
+            name: updated.pendingPlanVersion.plan.name,
+          },
     };
   }
 

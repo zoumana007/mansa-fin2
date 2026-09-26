@@ -45,6 +45,15 @@ export class SubscriptionController {
     return this.subscriptions.quotePlanChange(request.authentication.userId, reference, body);
   }
 
+  @Post("me/:publicReference/change-plan")
+  schedulePlanChange(
+    @Param("publicReference") reference: string,
+    @Body() body: PlanChangeQuoteDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.subscriptions.schedulePlanChange(request.authentication.userId, reference, body);
+  }
+
   @Get("me/:publicReference")
   @ApiOkResponse()
   getMine(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {

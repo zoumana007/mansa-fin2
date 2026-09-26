@@ -4519,6 +4519,7 @@ model SubscriptionPlanVersion {
   createdAt             DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
   plan                  SubscriptionPlan             @relation(fields: [planId], references: [id], onDelete: Restrict)
   subscriptions         Subscription[]
+  pendingSubscriptions  Subscription[]             @relation("SubscriptionPendingPlanVersion")
 
   @@unique([planId, versionNumber])
   @@index([planId, effectiveAt])
@@ -4530,6 +4531,8 @@ model Subscription {
   publicReference       String                        @unique @map("public_reference") @db.VarChar(50)
   subscriberUserId      String                        @map("subscriber_user_id") @db.Uuid
   planVersionId         String                        @map("plan_version_id") @db.Uuid
+  pendingPlanVersionId  String?                       @map("pending_plan_version_id") @db.Uuid
+  pendingPlanChangeAt   DateTime?                     @map("pending_plan_change_at") @db.Timestamptz(6)
   consentRecordId       String?                       @unique @map("consent_record_id") @db.Uuid
   currencyCode          String                        @map("currency_code") @db.Char(3)
   paymentMethodType     SubscriptionPaymentMethodType? @map("payment_method_type")
@@ -4548,11 +4551,13 @@ model Subscription {
   updatedAt             DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
   subscriber            User                          @relation("SubscriptionSubscriber", fields: [subscriberUserId], references: [id], onDelete: Restrict)
   planVersion           SubscriptionPlanVersion       @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  pendingPlanVersion    SubscriptionPlanVersion?      @relation("SubscriptionPendingPlanVersion", fields: [pendingPlanVersionId], references: [id], onDelete: Restrict)
   consentRecord         ConsentRecord?                @relation("SubscriptionRenewalConsent", fields: [consentRecordId], references: [id], onDelete: Restrict)
   invoices              SubscriptionInvoice[]
 
   @@index([subscriberUserId, status, createdAt])
   @@index([status, nextBillingAt])
+  @@index([pendingPlanChangeAt])
   @@map("subscriptions")
 }
 
