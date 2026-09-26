@@ -1679,6 +1679,7 @@ model User {
   sentTransferReceipts                 TransferReceipt[]                     @relation("TransferReceiptSender")
   receivedTransferReceipts             TransferReceipt[]                     @relation("TransferReceiptRecipient")
   financialDocuments                   FinancialDocument[]
+  subscriptionBillingProfiles           SubscriptionBillingProfile[]
   transferAuditEntries                 TransferAudit[]                       @relation("TransferAuditActor")
   createdTransferPricingLedgerBindings MansaTransferPricingLedgerBinding[]   @relation("MansaTransferPricingLedgerBindingCreator")
   requestedClientPayments              ClientPaymentRequest[]                @relation("ClientPaymentRequestRequester")
@@ -4272,6 +4273,43 @@ model FinancialDocumentAudit {
 
   @@index([documentId, createdAt])
   @@map("financial_document_audit")
+}
+
+/// Legal identity used to issue subscription invoices for an owner in one country.
+model SubscriptionLegalEntity {
+  id             String   @id @default(uuid()) @db.Uuid
+  ownerType      String   @map("owner_type") @db.VarChar(50)
+  ownerReference String   @map("owner_reference") @db.VarChar(100)
+  countryCode    String   @map("country_code") @db.Char(2)
+  legalName      String   @map("legal_name") @db.VarChar(250)
+  taxIdentifier  String?  @map("tax_identifier") @db.VarChar(100)
+  address        Json
+  legalMentions  String?  @map("legal_mentions") @db.VarChar(4000)
+  active         Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@unique([ownerType, ownerReference, countryCode])
+  @@index([countryCode, active])
+  @@map("subscription_legal_entities")
+}
+
+/// Customer billing identity. It may differ from the user profile for B2B invoices.
+model SubscriptionBillingProfile {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @map("user_id") @db.Uuid
+  countryCode    String   @map("country_code") @db.Char(2)
+  legalName      String   @map("legal_name") @db.VarChar(250)
+  taxIdentifier  String?  @map("tax_identifier") @db.VarChar(100)
+  address        Json
+  active         Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, countryCode])
+  @@index([countryCode, active])
+  @@map("subscription_billing_profiles")
 }
 
 model P2pLimitRule {
