@@ -627,6 +627,27 @@ enum SubscriptionPaymentMethodType {
   PARTNER_MANDATE
 }
 
+/// Subscription pricing promotions are distinct from Loyalty coupons: they
+/// affect invoicing and therefore need an explicit, auditable lifecycle.
+enum SubscriptionCouponStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  EXPIRED
+  ARCHIVED
+}
+
+enum SubscriptionCouponDiscountType {
+  FIXED_AMOUNT
+  PERCENTAGE
+}
+
+enum SubscriptionCouponDuration {
+  ONCE
+  REPEATING
+  FOREVER
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4480,6 +4501,7 @@ model SubscriptionPlan {
   updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
   versions       SubscriptionPlanVersion[]
   countryAvailability SubscriptionPlanCountry[]
+  couponEligibility SubscriptionCouponPlan[]
 
   @@unique([ownerType, ownerReference, internalCode])
   @@index([status, createdAt])
@@ -4554,11 +4576,73 @@ model Subscription {
   pendingPlanVersion    SubscriptionPlanVersion?      @relation("SubscriptionPendingPlanVersion", fields: [pendingPlanVersionId], references: [id], onDelete: Restrict)
   consentRecord         ConsentRecord?                @relation("SubscriptionRenewalConsent", fields: [consentRecordId], references: [id], onDelete: Restrict)
   invoices              SubscriptionInvoice[]
+  couponRedemptions     SubscriptionCouponRedemption[]
 
   @@index([subscriberUserId, status, createdAt])
   @@index([status, nextBillingAt])
   @@index([pendingPlanChangeAt])
   @@map("subscriptions")
+}
+
+/// Commercial discount policy for recurring billing. It is purposely not
+/// shared with the non-monetary LoyaltyCoupon model.
+model SubscriptionCoupon {
+  id                  String                         @id @default(uuid()) @db.Uuid
+  publicReference     String                         @unique @map("public_reference") @db.VarChar(50)
+  ownerType           String                         @map("owner_type") @db.VarChar(50)
+  ownerReference      String                         @map("owner_reference") @db.VarChar(100)
+  code                String                         @db.VarChar(100)
+  status              SubscriptionCouponStatus       @default(DRAFT)
+  discountType        SubscriptionCouponDiscountType @map("discount_type")
+  discountValue       BigInt                         @map("discount_value") @db.BigInt
+  duration            SubscriptionCouponDuration     @default(ONCE)
+  durationCycles      Int?                           @map("duration_cycles")
+  minimumAmount       BigInt?                        @map("minimum_amount") @db.BigInt
+  currencyCode        String?                        @map("currency_code") @db.Char(3)
+  validFrom           DateTime?                      @map("valid_from") @db.Timestamptz(6)
+  validUntil          DateTime?                      @map("valid_until") @db.Timestamptz(6)
+  maximumRedemptions  Int?                           @map("maximum_redemptions")
+  consumedRedemptions Int                            @default(0) @map("consumed_redemptions")
+  firstSubscriptionOnly Boolean                      @default(false) @map("first_subscription_only")
+  metadata            Json?
+  createdAt           DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  eligiblePlans       SubscriptionCouponPlan[]
+  redemptions         SubscriptionCouponRedemption[]
+
+  @@unique([ownerType, ownerReference, code])
+  @@index([ownerType, ownerReference, status, validUntil])
+  @@map("subscription_coupons")
+}
+
+model SubscriptionCouponPlan {
+  couponId  String             @map("coupon_id") @db.Uuid
+  planId    String             @map("plan_id") @db.Uuid
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  coupon    SubscriptionCoupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  plan      SubscriptionPlan   @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@id([couponId, planId])
+  @@index([planId])
+  @@map("subscription_coupon_plans")
+}
+
+/// A redemption is one-to-one with a subscription and is the anti-retry
+/// boundary. Invoice processing will advance appliedCycles only after the
+/// invoice itself is committed.
+model SubscriptionCouponRedemption {
+  id               String             @id @default(uuid()) @db.Uuid
+  couponId         String             @map("coupon_id") @db.Uuid
+  subscriptionId   String             @map("subscription_id") @db.Uuid
+  subscriberUserId String             @map("subscriber_user_id") @db.Uuid
+  appliedCycles    Int                @default(0) @map("applied_cycles")
+  redeemedAt       DateTime           @default(now()) @map("redeemed_at") @db.Timestamptz(6)
+  coupon           SubscriptionCoupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  subscription     Subscription       @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@unique([couponId, subscriptionId])
+  @@index([subscriberUserId, redeemedAt])
+  @@map("subscription_coupon_redemptions")
 }
 
 model SubscriptionInvoice {
