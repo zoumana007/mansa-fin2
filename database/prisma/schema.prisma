@@ -674,6 +674,14 @@ enum SubscriptionUsageAggregation {
   UNIQUE_EVENT_COUNT
 }
 
+enum SubscriptionAgreementStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4655,12 +4663,41 @@ model Subscription {
   couponRedemptions     SubscriptionCouponRedemption[]
   paymentAttempts       SubscriptionPaymentAttempt[]
   usageEvents           SubscriptionUsageEvent[]
+  agreement             SubscriptionAgreement?
 
   @@index([subscriberUserId, status, createdAt])
   @@index([status, nextBillingAt])
   @@index([status, nextCollectionAttemptAt])
   @@index([pendingPlanChangeAt])
   @@map("subscriptions")
+}
+
+/// Enterprise/Business commercial record. It keeps billed entity, commitment
+/// and payment terms outside the individual subscription state so that one
+/// agreement can evolve without rewriting financial history.
+model SubscriptionAgreement {
+  id                     String                      @id @default(uuid()) @db.Uuid
+  publicReference        String                      @unique @map("public_reference") @db.VarChar(50)
+  subscriptionId         String                      @unique @map("subscription_id") @db.Uuid
+  status                 SubscriptionAgreementStatus @default(DRAFT)
+  billingEntityType      String                      @map("billing_entity_type") @db.VarChar(50)
+  billingEntityReference String                      @map("billing_entity_reference") @db.VarChar(100)
+  costCenterReference    String?                     @map("cost_center_reference") @db.VarChar(100)
+  purchaseOrderReference String?                     @map("purchase_order_reference") @db.VarChar(100)
+  financeContactEmail    String?                     @map("finance_contact_email") @db.VarChar(320)
+  paymentTermsDays       Int                         @default(0) @map("payment_terms_days")
+  minimumCommitmentEndsAt DateTime?                  @map("minimum_commitment_ends_at") @db.Timestamptz(6)
+  customBillingDueAt     DateTime?                   @map("custom_billing_due_at") @db.Timestamptz(6)
+  consolidatedBilling    Boolean                     @default(false) @map("consolidated_billing")
+  approvedByUserId       String?                     @map("approved_by_user_id") @db.Uuid
+  approvedAt             DateTime?                   @map("approved_at") @db.Timestamptz(6)
+  metadata               Json?
+  createdAt              DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subscription           Subscription                @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@index([billingEntityType, billingEntityReference, status])
+  @@map("subscription_agreements")
 }
 
 /// Commercial discount policy for recurring billing. It is purposely not
