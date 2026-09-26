@@ -14,6 +14,10 @@ class SubscribeDto {
   @IsOptional() @IsIn(["WALLET"]) paymentMethodType?: "WALLET";
   @IsOptional() @IsString() @Length(1, 150) paymentMethodReference?: string;
 }
+class PlanChangeQuoteDto {
+  @IsString() @Length(4, 50) replacementPlanPublicReference!: string;
+  @IsIn(["NONE", "IMMEDIATE", "NEXT_RENEWAL"]) mode!: "NONE" | "IMMEDIATE" | "NEXT_RENEWAL";
+}
 
 @ApiTags("subscriptions")
 @Controller("v1/subscriptions")
@@ -30,6 +34,15 @@ export class SubscriptionController {
   @Post()
   subscribe(@Body() body: SubscribeDto, @Req() request: AuthenticatedRequest) {
     return this.subscriptions.subscribe(request.authentication.userId, body);
+  }
+
+  @Post("me/:publicReference/change-plan/quote")
+  quotePlanChange(
+    @Param("publicReference") reference: string,
+    @Body() body: PlanChangeQuoteDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.subscriptions.quotePlanChange(request.authentication.userId, reference, body);
   }
 
   @Get("me/:publicReference")

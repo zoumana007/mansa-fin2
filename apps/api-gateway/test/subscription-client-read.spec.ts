@@ -46,3 +46,18 @@ void test("subscription invoice details remain scoped to their subscriber", asyn
     (error: unknown) => error instanceof NotFoundException,
   );
 });
+
+void test("a plan-change quote is unavailable outside the subscriber scope", async () => {
+  const service = new SubscriptionService(
+    {
+      subscription: { findFirst: () => Promise.resolve(null) },
+    } as never,
+  );
+  await assert.rejects(
+    service.quotePlanChange("user-a", "sub_private", {
+      replacementPlanPublicReference: "spl_other",
+      mode: "IMMEDIATE",
+    }),
+    (error: unknown) => error instanceof NotFoundException,
+  );
+});

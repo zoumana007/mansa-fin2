@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
+import { calculateSubscriptionProration, type SubscriptionProrationMode } from "./subscription-proration-policy.js";
 
 /**
  * Read model for the client subscription surface.  Mutation and billing stay
@@ -80,6 +81,50 @@ export class SubscriptionService {
     });
     if (invoice === null) throw new NotFoundException("Subscription invoice not found");
     return invoice;
+  }
+
+  async quotePlanChange(
+    userId: string,
+    subscriptionReference: string,
+    input: { replacementPlanPublicReference: string; mode: SubscriptionProrationMode },
+  ) {
+    const subscription = await this.prisma.subscription.findFirst({
+      where: {
+        publicReference: subscriptionReference,
+        subscriberUserId: userId,
+        status: { in: ["TRIALING", "ACTIVE", "PAUSED"] },
+      },
+      include: { planVersion: { include: { plan: true } } },
+    });
+    if (subscription === null) throw new NotFoundException("Subscription not found");
+    const replacementPlan = await this.prisma.subscriptionPlan.findFirst({
+      where: {
+        publicReference: input.replacementPlanPublicReference,
+        status: "ACTIVE",
+        countryAvailability: { some: { countryCode: subscription.countryCode, enabled: true } },
+      },
+    });
+    if (replacementPlan === null) throw new NotFoundException("Replacement plan is not available");
+    const replacementVersion = await this.prisma.subscriptionPlanVersion.findFirst({
+      where: { planId: replacementPlan.id, effectiveAt: { lte: new Date() } },
+      orderBy: { effectiveAt: "desc" },
+    });
+    if (replacementVersion === null || replacementVersion.currencyCode !== subscription.currencyCode)
+      throw new ConflictException("Replacement plan is not compatible with this subscription");
+    return {
+      subscriptionReference: subscription.publicReference,
+      currentPlan: { publicReference: subscription.planVersion.plan.publicReference, name: subscription.planVersion.plan.name },
+      replacementPlan: { publicReference: replacementPlan.publicReference, name: replacementPlan.name },
+      currencyCode: subscription.currencyCode,
+      ...calculateSubscriptionProration({
+        currentAmount: subscription.planVersion.baseAmount,
+        replacementAmount: replacementVersion.baseAmount,
+        periodStart: subscription.currentPeriodStart,
+        periodEnd: subscription.currentPeriodEnd,
+        effectiveAt: new Date(),
+        mode: input.mode,
+      }),
+    };
   }
 
   async subscribe(
