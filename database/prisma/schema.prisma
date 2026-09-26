@@ -689,6 +689,19 @@ enum SubscriptionSeatStatus {
   REVOKED
 }
 
+enum SubscriptionWebhookEndpointStatus {
+  ACTIVE
+  PAUSED
+  DISABLED
+}
+
+enum SubscriptionWebhookDeliveryStatus {
+  PENDING
+  DELIVERED
+  FAILED
+  ABANDONED
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4745,6 +4758,59 @@ model SubscriptionAgreement {
 
   @@index([billingEntityType, billingEntityReference, status])
   @@map("subscription_agreements")
+}
+
+/// Endpoint configuration keeps only a reference to signing material held by
+/// the secret manager. Secrets and private keys never enter Prisma data.
+model SubscriptionWebhookEndpoint {
+  id                  String                            @id @default(uuid()) @db.Uuid
+  publicReference     String                            @unique @map("public_reference") @db.VarChar(50)
+  ownerType           String                            @map("owner_type") @db.VarChar(50)
+  ownerReference      String                            @map("owner_reference") @db.VarChar(100)
+  endpointUrl         String                            @map("endpoint_url") @db.VarChar(2000)
+  signingKeyReference String                            @map("signing_key_reference") @db.VarChar(200)
+  status              SubscriptionWebhookEndpointStatus @default(ACTIVE)
+  eventTypes          Json                              @map("event_types")
+  createdAt           DateTime                          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deliveries          SubscriptionWebhookDelivery[]
+
+  @@index([ownerType, ownerReference, status])
+  @@map("subscription_webhook_endpoints")
+}
+
+/// Outbox event retained independently of delivery attempts. Its idempotency
+/// key lets consumers safely deduplicate controlled replays.
+model SubscriptionWebhookEvent {
+  id               String                         @id @default(uuid()) @db.Uuid
+  publicReference  String                         @unique @map("public_reference") @db.VarChar(50)
+  eventType        String                         @map("event_type") @db.VarChar(100)
+  idempotencyKey   String                         @unique @map("idempotency_key") @db.VarChar(150)
+  subjectReference String                         @map("subject_reference") @db.VarChar(160)
+  payload          Json
+  occurredAt       DateTime                       @map("occurred_at") @db.Timestamptz(6)
+  createdAt        DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  deliveries       SubscriptionWebhookDelivery[]
+
+  @@index([eventType, occurredAt])
+  @@map("subscription_webhook_events")
+}
+
+model SubscriptionWebhookDelivery {
+  id          String                            @id @default(uuid()) @db.Uuid
+  endpointId  String                            @map("endpoint_id") @db.Uuid
+  eventId     String                            @map("event_id") @db.Uuid
+  attempt     Int                               @default(1)
+  status      SubscriptionWebhookDeliveryStatus @default(PENDING)
+  responseCode Int?                             @map("response_code")
+  attemptedAt DateTime?                         @map("attempted_at") @db.Timestamptz(6)
+  createdAt   DateTime                          @default(now()) @map("created_at") @db.Timestamptz(6)
+  endpoint    SubscriptionWebhookEndpoint       @relation(fields: [endpointId], references: [id], onDelete: Restrict)
+  event       SubscriptionWebhookEvent          @relation(fields: [eventId], references: [id], onDelete: Restrict)
+
+  @@unique([endpointId, eventId, attempt])
+  @@index([status, attemptedAt])
+  @@map("subscription_webhook_deliveries")
 }
 
 /// Commercial discount policy for recurring billing. It is purposely not
