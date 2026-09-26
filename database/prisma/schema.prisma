@@ -702,6 +702,13 @@ enum SubscriptionWebhookDeliveryStatus {
   ABANDONED
 }
 
+enum SubscriptionReconciliationStatus {
+  OPEN
+  INVESTIGATING
+  RESOLVED
+  ESCALATED
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4894,11 +4901,36 @@ model SubscriptionInvoice {
   subscription        Subscription              @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   ledgerTransaction   LedgerTransaction?        @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
   paymentAttempts     SubscriptionPaymentAttempt[]
+  reconciliationCases SubscriptionReconciliationCase[]
 
   @@unique([subscriptionId, periodStart, periodEnd])
   @@index([subscriptionId, status, createdAt])
   @@index([status, dueAt])
   @@map("subscription_invoices")
+}
+
+/// An immutable mismatch record produced by reconciliation. Resolution is a
+/// review decision; no workflow may silently mutate Ledger or issued invoices.
+model SubscriptionReconciliationCase {
+  id                String                           @id @default(uuid()) @db.Uuid
+  publicReference   String                           @unique @map("public_reference") @db.VarChar(50)
+  invoiceId         String?                          @map("invoice_id") @db.Uuid
+  sourceReference   String                           @map("source_reference") @db.VarChar(160)
+  mismatchType      String                           @map("mismatch_type") @db.VarChar(100)
+  expectedAmount    BigInt?                          @map("expected_amount") @db.BigInt
+  observedAmount    BigInt?                          @map("observed_amount") @db.BigInt
+  currencyCode      String?                          @map("currency_code") @db.Char(3)
+  status            SubscriptionReconciliationStatus @default(OPEN)
+  evidence          Json
+  resolvedByUserId  String?                          @map("resolved_by_user_id") @db.Uuid
+  resolvedAt        DateTime?                        @map("resolved_at") @db.Timestamptz(6)
+  resolutionNote    String?                          @map("resolution_note") @db.VarChar(2000)
+  createdAt         DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
+  invoice           SubscriptionInvoice?             @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([sourceReference, mismatchType])
+  @@index([status, createdAt])
+  @@map("subscription_reconciliation_cases")
 }
 
 /// A payment provider may report the same result many times. The idempotency
