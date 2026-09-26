@@ -682,6 +682,13 @@ enum SubscriptionAgreementStatus {
   TERMINATED
 }
 
+enum SubscriptionSeatStatus {
+  INVITED
+  ACTIVE
+  REMOVAL_SCHEDULED
+  REVOKED
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4664,12 +4671,52 @@ model Subscription {
   paymentAttempts       SubscriptionPaymentAttempt[]
   usageEvents           SubscriptionUsageEvent[]
   agreement             SubscriptionAgreement?
+  seats                 SubscriptionSeat[]
+  workspaces            SubscriptionWorkspace[]
 
   @@index([subscriberUserId, status, createdAt])
   @@index([status, nextBillingAt])
   @@index([status, nextCollectionAttemptAt])
   @@index([pendingPlanChangeAt])
   @@map("subscriptions")
+}
+
+/// Per-seat entitlement. Removal may be scheduled, rather than immediately
+/// deleting access or history, so subscription policy can apply it at a safe
+/// billing boundary.
+model SubscriptionSeat {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  subscriptionId     String                 @map("subscription_id") @db.Uuid
+  assigneeUserId     String?                @map("assignee_user_id") @db.Uuid
+  assigneeReference  String?                @map("assignee_reference") @db.VarChar(160)
+  status             SubscriptionSeatStatus @default(INVITED)
+  activeAt           DateTime?              @map("active_at") @db.Timestamptz(6)
+  removalScheduledAt DateTime?              @map("removal_scheduled_at") @db.Timestamptz(6)
+  revokedAt          DateTime?              @map("revoked_at") @db.Timestamptz(6)
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subscription       Subscription           @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, assigneeUserId])
+  @@index([subscriptionId, status])
+  @@map("subscription_seats")
+}
+
+/// Allows an Enterprise agreement to govern multiple application workspaces
+/// without coupling the subscription engine to any one application module.
+model SubscriptionWorkspace {
+  id                 String       @id @default(uuid()) @db.Uuid
+  subscriptionId     String       @map("subscription_id") @db.Uuid
+  workspaceType      String       @map("workspace_type") @db.VarChar(50)
+  workspaceReference String       @map("workspace_reference") @db.VarChar(100)
+  active             Boolean      @default(true)
+  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subscription       Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, workspaceType, workspaceReference])
+  @@index([workspaceType, workspaceReference, active])
+  @@map("subscription_workspaces")
 }
 
 /// Enterprise/Business commercial record. It keeps billed entity, commitment
