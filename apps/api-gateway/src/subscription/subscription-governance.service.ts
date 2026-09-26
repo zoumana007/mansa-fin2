@@ -121,12 +121,30 @@ export class SubscriptionGovernanceService {
   }
 
   async issueInvoice(publicReference: string) {
-    const updated = await this.prisma.subscriptionInvoice.updateMany({
-      where: { publicReference, status: "DRAFT" },
-      data: { status: "ISSUED", issuedAt: new Date() },
+    return this.prisma.$transaction(async (database) => {
+      const invoice = await database.subscriptionInvoice.findFirst({
+        where: { publicReference, status: "DRAFT" },
+        include: { subscription: { select: { subscriberUserId: true, countryCode: true } } },
+      });
+      if (invoice === null) throw new ConflictException("Only a draft subscription invoice can be issued");
+      const document = await database.financialDocument.create({
+        data: {
+          publicReference: `fdoc_${randomUUID().replaceAll("-", "")}`,
+          userId: invoice.subscription.subscriberUserId,
+          documentType: "SUBSCRIPTION_INVOICE",
+          status: "ISSUED",
+          countryCode: invoice.subscription.countryCode,
+          currencyCode: invoice.currencyCode,
+          periodStart: invoice.periodStart,
+          periodEnd: invoice.periodEnd,
+          issuedAt: new Date(),
+        },
+      });
+      return database.subscriptionInvoice.update({
+        where: { id: invoice.id },
+        data: { status: "ISSUED", issuedAt: new Date(), financialDocumentId: document.id },
+        include: { financialDocument: true },
+      });
     });
-    if (updated.count !== 1)
-      throw new ConflictException("Only a draft subscription invoice can be issued");
-    return this.prisma.subscriptionInvoice.findUniqueOrThrow({ where: { publicReference } });
   }
 }

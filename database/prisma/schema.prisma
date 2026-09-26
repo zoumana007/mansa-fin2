@@ -169,6 +169,7 @@ enum TransferReceiptStatus {
 }
 
 enum FinancialDocumentType {
+  SUBSCRIPTION_INVOICE
   TRANSFER_RECEIPT
   PAYMENT_RECEIPT
   ACCOUNT_STATEMENT
@@ -4231,6 +4232,7 @@ model FinancialDocument {
   wallet             Wallet?                    @relation(fields: [walletId], references: [id], onDelete: Restrict)
   versions           FinancialDocumentVersion[]
   auditEntries       FinancialDocumentAudit[]
+  subscriptionInvoice SubscriptionInvoice?
 
   @@index([userId, createdAt])
   @@index([walletId, createdAt])
@@ -4886,6 +4888,7 @@ model SubscriptionInvoice {
   publicReference     String                    @unique @map("public_reference") @db.VarChar(50)
   subscriptionId      String                    @map("subscription_id") @db.Uuid
   ledgerTransactionId String?                   @unique @map("ledger_transaction_id") @db.Uuid
+  financialDocumentId String?                   @unique @map("financial_document_id") @db.Uuid
   status              SubscriptionInvoiceStatus @default(DRAFT)
   currencyCode        String                    @map("currency_code") @db.Char(3)
   subtotalAmount      BigInt                    @map("subtotal_amount") @db.BigInt
@@ -4900,6 +4903,7 @@ model SubscriptionInvoice {
   updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   subscription        Subscription              @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   ledgerTransaction   LedgerTransaction?        @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  financialDocument   FinancialDocument?        @relation(fields: [financialDocumentId], references: [id], onDelete: Restrict)
   paymentAttempts     SubscriptionPaymentAttempt[]
   reconciliationCases SubscriptionReconciliationCase[]
 
