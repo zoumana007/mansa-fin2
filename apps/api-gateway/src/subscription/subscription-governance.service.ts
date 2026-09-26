@@ -1,0 +1,115 @@
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+
+import { PrismaService } from "../database/prisma.service.js";
+
+interface CreatePlanInput {
+  ownerType: string;
+  ownerReference: string;
+  internalCode: string;
+  name: string;
+  description?: string;
+  type:
+    | "FREE"
+    | "FIXED_RECURRING"
+    | "PER_SEAT"
+    | "USAGE_BASED"
+    | "TIERED_USAGE"
+    | "FIXED_PLUS_USAGE"
+    | "PREPAID_RECURRING"
+    | "CONTRACTUAL"
+    | "CUSTOM_ENTERPRISE";
+}
+
+interface CreateVersionInput {
+  effectiveAt: Date;
+  currencyCode: string;
+  baseAmount: string;
+  billingInterval:
+    | "DAY"
+    | "WEEK"
+    | "MONTH"
+    | "QUARTER"
+    | "SEMESTER"
+    | "YEAR"
+    | "CUSTOM_DAYS"
+    | "CUSTOM_CALENDAR";
+  intervalCount?: number;
+  trialDays?: number;
+  termsVersion: string;
+}
+
+@Injectable()
+export class SubscriptionGovernanceService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  listPlans() {
+    return this.prisma.subscriptionPlan.findMany({
+      include: { countryAvailability: true, versions: { orderBy: { versionNumber: "desc" }, take: 1 } },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
+    });
+  }
+
+  createPlan(input: CreatePlanInput) {
+    return this.prisma.subscriptionPlan.create({
+      data: {
+        publicReference: `spl_${randomUUID().replaceAll("-", "")}`,
+        ownerType: input.ownerType.trim(),
+        ownerReference: input.ownerReference.trim(),
+        internalCode: input.internalCode.trim(),
+        name: input.name.trim(),
+        description: input.description?.trim() ?? null,
+        type: input.type,
+      },
+    });
+  }
+
+  async createVersion(publicReference: string, input: CreateVersionInput) {
+    if (!/^\d+$/.test(input.baseAmount) || BigInt(input.baseAmount) < 0n)
+      throw new ConflictException("Subscription plan amount is invalid");
+    if ((input.intervalCount ?? 1) < 1 || (input.trialDays ?? 0) < 0)
+      throw new ConflictException("Subscription plan interval is invalid");
+    const plan = await this.prisma.subscriptionPlan.findUnique({ where: { publicReference } });
+    if (plan === null) throw new NotFoundException("Subscription plan not found");
+    const latest = await this.prisma.subscriptionPlanVersion.findFirst({
+      where: { planId: plan.id },
+      orderBy: { versionNumber: "desc" },
+      select: { versionNumber: true },
+    });
+    return this.prisma.subscriptionPlanVersion.create({
+      data: {
+        planId: plan.id,
+        versionNumber: (latest?.versionNumber ?? 0) + 1,
+        effectiveAt: input.effectiveAt,
+        currencyCode: input.currencyCode,
+        baseAmount: BigInt(input.baseAmount),
+        billingInterval: input.billingInterval,
+        intervalCount: input.intervalCount ?? 1,
+        trialDays: input.trialDays ?? 0,
+        termsVersion: input.termsVersion.trim(),
+      },
+    });
+  }
+
+  async setCountryAvailability(publicReference: string, countryCode: string, enabled: boolean) {
+    const plan = await this.prisma.subscriptionPlan.findUnique({ where: { publicReference } });
+    if (plan === null) throw new NotFoundException("Subscription plan not found");
+    if (enabled && plan.status !== "ACTIVE")
+      throw new ConflictException("Only an active plan can be published in a country");
+    return this.prisma.subscriptionPlanCountry.upsert({
+      where: { planId_countryCode: { planId: plan.id, countryCode } },
+      create: { planId: plan.id, countryCode, enabled },
+      update: { enabled },
+    });
+  }
+
+  async activate(publicReference: string) {
+    const updated = await this.prisma.subscriptionPlan.updateMany({
+      where: { publicReference, status: "DRAFT" },
+      data: { status: "ACTIVE" },
+    });
+    if (updated.count !== 1) throw new ConflictException("Only a draft subscription plan can be activated");
+    return this.prisma.subscriptionPlan.findUniqueOrThrow({ where: { publicReference } });
+  }
+}

@@ -4479,10 +4479,25 @@ model SubscriptionPlan {
   createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
   versions       SubscriptionPlanVersion[]
+  countryAvailability SubscriptionPlanCountry[]
 
   @@unique([ownerType, ownerReference, internalCode])
   @@index([status, createdAt])
   @@map("subscription_plans")
+}
+
+model SubscriptionPlanCountry {
+  id        String           @id @default(uuid()) @db.Uuid
+  planId    String           @map("plan_id") @db.Uuid
+  countryCode String          @map("country_code") @db.Char(2)
+  enabled   Boolean          @default(false)
+  createdAt DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@unique([planId, countryCode])
+  @@index([countryCode, enabled])
+  @@map("subscription_plan_countries")
 }
 
 model SubscriptionPlanVersion {
