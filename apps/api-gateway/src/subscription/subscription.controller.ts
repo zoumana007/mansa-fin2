@@ -1,10 +1,11 @@
-import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { SubscriptionService } from "./subscription.service.js";
+import { SubscriptionInvoicePdfService } from "./subscription-invoice-pdf.service.js";
 
 class SubscribeDto {
   @IsString() @Length(4, 50) planPublicReference!: string;
@@ -24,7 +25,7 @@ class PlanChangeQuoteDto {
 @Controller("v1/subscriptions")
 @RequireAuthenticated()
 export class SubscriptionController {
-  constructor(private readonly subscriptions: SubscriptionService) {}
+  constructor(private readonly subscriptions: SubscriptionService, private readonly invoicePdf: SubscriptionInvoicePdfService) {}
 
   @Get("me")
   @ApiOkResponse()
@@ -80,5 +81,12 @@ export class SubscriptionController {
   @ApiOkResponse()
   getInvoice(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.subscriptions.getInvoiceForSubscriber(request.authentication.userId, publicReference);
+  }
+
+  @Get("invoices/:publicReference/pdf")
+  @Header("Content-Type", "application/pdf")
+  @Header("Content-Disposition", "inline")
+  getInvoicePdf(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.invoicePdf.renderForSubscriber(request.authentication.userId, publicReference);
   }
 }

@@ -32,6 +32,7 @@
     "helmet": "catalog:",
     "jose": "catalog:",
     "libphonenumber-js": "catalog:",
+    "pdf-lib": "catalog:",
     "pg": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"
