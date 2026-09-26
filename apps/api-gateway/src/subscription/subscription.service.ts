@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { isKycEligible } from "../transfer/transfer-policy.js";
 import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
 import { calculateSubscriptionCouponDiscount } from "./subscription-coupon-policy.js";
 import { calculateSubscriptionProration, type SubscriptionProrationMode } from "./subscription-proration-policy.js";
@@ -300,6 +301,14 @@ export class SubscriptionService {
       throw new ConflictException("Subscription coupon is not eligible");
     if (coupon !== null) calculateSubscriptionCouponDiscount(version.baseAmount, coupon);
     const isFree = version.baseAmount === 0n;
+    if (!isFree) {
+      const kyc = await this.prisma.kycProfile.findUnique({
+        where: { userId },
+        select: { status: true, expiresAt: true },
+      });
+      if (!isKycEligible(kyc?.status, kyc?.expiresAt))
+        throw new ConflictException("An approved, valid KYC profile is required for this subscription");
+    }
     if (!isFree && (input.paymentMethodType !== "WALLET" || input.paymentMethodReference === undefined))
       throw new ConflictException("An eligible Mansa Wallet is required for this subscription");
     if (input.paymentMethodType === "WALLET") {

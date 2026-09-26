@@ -35,6 +35,20 @@ void test("a client cannot subscribe to a plan unavailable in its country", asyn
   );
 });
 
+void test("a paid subscription requires approved and current KYC", async () => {
+  const service = new SubscriptionService(
+    {
+      subscriptionPlan: { findFirst: () => Promise.resolve({ id: "plan", ownerType: "MANSA", ownerReference: "mansa" }) },
+      subscriptionPlanVersion: { findFirst: () => Promise.resolve({ baseAmount: 1n, currencyCode: "XOF" }) },
+      kycProfile: { findUnique: () => Promise.resolve({ status: "EXPIRED", expiresAt: null }) },
+    } as never,
+  );
+  await assert.rejects(
+    service.subscribe("user-a", { planPublicReference: "spl_paid", countryCode: "ML", environment: "test", locale: "fr-FR" }),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});
+
 void test("subscription invoice details remain scoped to their subscriber", async () => {
   const service = new SubscriptionService(
     {
