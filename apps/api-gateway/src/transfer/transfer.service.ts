@@ -1606,8 +1606,8 @@ export class TransferService {
       include: { memberships: true },
     });
   }
-  listExpenseGroups(userId: string) {
-    return this.prisma.expenseGroup.findMany({
+  async listExpenseGroups(userId: string) {
+    const groups = await this.prisma.expenseGroup.findMany({
       where: { memberships: { some: { userId } } },
       include: {
         memberships: {
@@ -1617,6 +1617,16 @@ export class TransferService {
       orderBy: { updatedAt: "desc" },
       take: 100,
     });
+    return groups.map(({ memberships, ...group }) => ({
+      ...group,
+      members: memberships
+        .filter((membership) => membership.userId !== userId)
+        .map(({ user, role }) => ({
+          role,
+          firstName: user.profile?.firstName ?? "Membre Mansa",
+          mansaIdentifier: user.profile?.mansaIdentifier ?? null,
+        })),
+    }));
   }
   async listExpenseShares(userId: string) {
     await this.expireDueExpenseShareRequests();

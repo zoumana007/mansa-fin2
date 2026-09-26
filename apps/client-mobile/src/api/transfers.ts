@@ -202,6 +202,7 @@ export function transitionScheduledTransfer(
 export interface ExpenseShare {
   publicReference: string;
   sourceTransactionId: string | null;
+  expenseGroupId?: string | null;
   totalAmount: string;
   currencyCode: string;
   description: string | null;
@@ -215,6 +216,33 @@ export interface ExpenseShare {
     reminderCount: number;
     lastRemindedAt: string | null;
   }[];
+}
+export interface ExpenseGroup {
+  publicReference: string;
+  name: string;
+  description: string | null;
+  countryCode: string;
+  environment: string;
+  members: { role: "OWNER" | "MEMBER"; firstName: string; mansaIdentifier: string | null }[];
+}
+export function listExpenseGroups(
+  session: ClientSession,
+  fetcher: Fetcher = fetch,
+): Promise<ExpenseGroup[]> {
+  return request(session, "/v1/transfers/expense-groups/me", fetcher);
+}
+export function createExpenseGroup(
+  session: ClientSession,
+  input: {
+    name: string;
+    description?: string;
+    countryCode: string;
+    environment: string;
+    memberHandles: string[];
+  },
+  fetcher: Fetcher = fetch,
+): Promise<ExpenseGroup> {
+  return request(session, "/v1/transfers/expense-groups", fetcher, { method: "POST", body: input });
 }
 export function listExpenseShares(
   session: ClientSession,
@@ -230,6 +258,7 @@ export function createExpenseShare(
     countryCode: string;
     environment: string;
     sourceTransactionId?: string;
+    expenseGroupReference?: string;
     participants: { participantRef: string; amount: string }[];
   },
   fetcher: Fetcher = fetch,

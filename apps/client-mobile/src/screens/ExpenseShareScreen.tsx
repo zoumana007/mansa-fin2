@@ -3,10 +3,13 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
+  createExpenseGroup,
+  listExpenseGroups,
   listExpenseShares,
   remindExpenseShareParticipant,
   transitionExpenseShare,
   type ExpenseShare,
+  type ExpenseGroup,
 } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
@@ -34,6 +37,9 @@ export function ExpenseShareScreen({
   sourceEntry: WalletHistoryEntry | null;
 }) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
+  const [groups, setGroups] = useState<ExpenseGroup[]>([]);
+  const [selectedGroupReference, setSelectedGroupReference] = useState<string | null>(null);
+  const [groupName, setGroupName] = useState("");
   const [total, setTotal] = useState("");
   const [participants, setParticipants] = useState<DraftParticipant[]>([]);
   const [participantReference, setParticipantReference] = useState("");
@@ -46,11 +52,13 @@ export function ExpenseShareScreen({
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
     try {
-      const [shares, wallet] = await Promise.all([
+      const [shares, expenseGroups, wallet] = await Promise.all([
         listExpenseShares(session),
+        listExpenseGroups(session),
         getWalletContext(session),
       ]);
       setItems(shares);
+      setGroups(expenseGroups);
       setCurrency(wallet.currencyCode);
     } catch {
       setError("Partages indisponibles.");
@@ -120,10 +128,12 @@ export function ExpenseShareScreen({
         countryCode: wallet.countryCode,
         environment: wallet.environment,
         ...(sourceEntry === null ? {} : { sourceTransactionId: sourceEntry.transaction.id }),
+        ...(selectedGroupReference === null ? {} : { expenseGroupReference: selectedGroupReference }),
         participants: entries,
       });
       setTotal("");
       setParticipants([]);
+      setSelectedGroupReference(null);
       if (sourceEntry !== null) onSourceShared?.();
       await load();
     } catch (e) {
@@ -205,9 +215,69 @@ export function ExpenseShareScreen({
     return Math.max(0, 100 - used);
   })();
   const remainingMinor = allocatedMinor === null ? null : BigInt(total) - allocatedMinor;
+  const selectGroup = (group: ExpenseGroup) => {
+    const members = group.members
+      .flatMap((member) => member.mansaIdentifier === null ? [] : [member.mansaIdentifier])
+      .map((reference) => ({ reference, amount: "" }));
+    setSelectedGroupReference(group.publicReference);
+    setParticipants(members);
+    setError(members.length === 0 ? "Ce groupe ne contient pas encore de contact Mansa exploitable." : null);
+  };
+  const saveCurrentGroup = async () => {
+    const name = groupName.trim();
+    const handles = participants.map((participant) => participant.reference.trim()).filter(Boolean);
+    if (name === "" || handles.length === 0) {
+      setError("Nommez le groupe et ajoutez au moins un contact Mansa.");
+      return;
+    }
+    try {
+      const wallet = await getWalletContext(session);
+      const group = await createExpenseGroup(session, {
+        name,
+        countryCode: wallet.countryCode,
+        environment: wallet.environment,
+        memberHandles: handles,
+      });
+      setGroups((current) => [group, ...current]);
+      setSelectedGroupReference(group.publicReference);
+      setGroupName("");
+      setError(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Création du groupe impossible.");
+    }
+  };
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Partager une dépense</Text>
+      <GlassPanel>
+        <View style={styles.sourceSummary}>
+          <Text style={styles.sourceLabel}>Groupes Mansa</Text>
+          <Text style={styles.body}>Réutilisez un cercle de dépenses pour un voyage, une famille ou une colocation.</Text>
+          <View style={styles.modeRow}>
+            {groups.map((group) => (
+              <ActionButton
+                key={group.publicReference}
+                accessibilityHint={`Utilise le groupe ${group.name}`}
+                onPress={() => selectGroup(group)}
+                variant="secondary"
+              >
+                {selectedGroupReference === group.publicReference ? `✓ ${group.name}` : group.name}
+              </ActionButton>
+            ))}
+          </View>
+          <TextInput
+            accessibilityLabel="Nom du groupe de dépense"
+            onChangeText={setGroupName}
+            placeholder="Nommer ce groupe"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={groupName}
+          />
+          <ActionButton accessibilityHint="Enregistre les participants actuels comme groupe Mansa" onPress={() => void saveCurrentGroup()} variant="secondary">
+            Enregistrer le groupe actuel
+          </ActionButton>
+        </View>
+      </GlassPanel>
       {sourceEntry === null ? (
         <Text style={styles.body}>Exemple : ali:2000, awa:3000</Text>
       ) : (
