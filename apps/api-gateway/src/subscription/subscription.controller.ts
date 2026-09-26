@@ -13,6 +13,7 @@ class SubscribeDto {
   @Matches(/^[a-z]{2}(?:-[A-Z]{2})?$/) locale!: string;
   @IsOptional() @IsIn(["WALLET"]) paymentMethodType?: "WALLET";
   @IsOptional() @IsString() @Length(1, 150) paymentMethodReference?: string;
+  @IsOptional() @IsString() @Length(3, 100) couponCode?: string;
 }
 class PlanChangeQuoteDto {
   @IsString() @Length(4, 50) replacementPlanPublicReference!: string;

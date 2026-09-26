@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
+import { calculateSubscriptionCouponDiscount } from "./subscription-coupon-policy.js";
 import { calculateSubscriptionProration, type SubscriptionProrationMode } from "./subscription-proration-policy.js";
 
 /**
@@ -200,6 +201,7 @@ export class SubscriptionService {
       locale: string;
       paymentMethodType?: "WALLET";
       paymentMethodReference?: string;
+      couponCode?: string;
     },
   ) {
     const plan = await this.prisma.subscriptionPlan.findFirst({
@@ -215,6 +217,27 @@ export class SubscriptionService {
       orderBy: { effectiveAt: "desc" },
     });
     if (version === null) throw new ConflictException("Subscription plan has no effective version");
+    const couponCode = input.couponCode?.trim().toUpperCase();
+    const coupon = couponCode === undefined || couponCode.length === 0
+      ? null
+      : await this.prisma.subscriptionCoupon.findFirst({
+          where: {
+            ownerType: plan.ownerType,
+            ownerReference: plan.ownerReference,
+            code: couponCode,
+            status: "ACTIVE",
+            AND: [
+              { OR: [{ validFrom: null }, { validFrom: { lte: new Date() } }] },
+              { OR: [{ validUntil: null }, { validUntil: { gte: new Date() } }] },
+              { OR: [{ currencyCode: null }, { currencyCode: version.currencyCode }] },
+              { OR: [{ minimumAmount: null }, { minimumAmount: { lte: version.baseAmount } }] },
+              { OR: [{ eligiblePlans: { none: {} } }, { eligiblePlans: { some: { planId: plan.id } } }] },
+            ],
+          },
+        });
+    if (couponCode !== undefined && couponCode.length > 0 && coupon === null)
+      throw new ConflictException("Subscription coupon is not eligible");
+    if (coupon !== null) calculateSubscriptionCouponDiscount(version.baseAmount, coupon);
     const isFree = version.baseAmount === 0n;
     if (!isFree && (input.paymentMethodType !== "WALLET" || input.paymentMethodReference === undefined))
       throw new ConflictException("An eligible Mansa Wallet is required for this subscription");
@@ -259,7 +282,26 @@ export class SubscriptionService {
           proofReference: `subscription:${plan.publicReference}:${version.versionNumber}`,
         },
       });
-      return database.subscription.create({
+      if (coupon?.firstSubscriptionOnly) {
+        const previousSubscriptions = await database.subscription.count({
+          where: { subscriberUserId: userId },
+        });
+        if (previousSubscriptions > 0) throw new ConflictException("Coupon applies to a first subscription only");
+      }
+      if (coupon !== null) {
+        const claimed = await database.subscriptionCoupon.updateMany({
+          where: {
+            id: coupon.id,
+            status: "ACTIVE",
+            ...(coupon.maximumRedemptions === null
+              ? {}
+              : { consumedRedemptions: { lt: coupon.maximumRedemptions } }),
+          },
+          data: { consumedRedemptions: { increment: 1 } },
+        });
+        if (claimed.count !== 1) throw new ConflictException("Subscription coupon usage limit reached");
+      }
+      const subscription = await database.subscription.create({
         data: {
           publicReference: `sub_${randomUUID().replaceAll("-", "")}`,
           subscriberUserId: userId,
@@ -278,6 +320,12 @@ export class SubscriptionService {
           environment: input.environment,
         },
       });
+      if (coupon !== null) {
+        await database.subscriptionCouponRedemption.create({
+          data: { couponId: coupon.id, subscriptionId: subscription.id, subscriberUserId: userId },
+        });
+      }
+      return subscription;
     });
   }
 
