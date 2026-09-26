@@ -666,6 +666,14 @@ enum SubscriptionPaymentFailureCategory {
   UNKNOWN
 }
 
+enum SubscriptionUsageAggregation {
+  SUM
+  MAXIMUM
+  AVERAGE
+  LAST_VALUE
+  UNIQUE_EVENT_COUNT
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4561,10 +4569,55 @@ model SubscriptionPlanVersion {
   plan                  SubscriptionPlan             @relation(fields: [planId], references: [id], onDelete: Restrict)
   subscriptions         Subscription[]
   pendingSubscriptions  Subscription[]             @relation("SubscriptionPendingPlanVersion")
+  usageMetrics          SubscriptionUsageMetric[]
 
   @@unique([planId, versionNumber])
   @@index([planId, effectiveAt])
   @@map("subscription_plan_versions")
+}
+
+/// Version-scoped definition of a billable metric. Tier configuration remains
+/// data (and is therefore versioned with the plan), while source events remain
+/// immutable and deduplicated below.
+model SubscriptionUsageMetric {
+  id                  String                        @id @default(uuid()) @db.Uuid
+  planVersionId       String                        @map("plan_version_id") @db.Uuid
+  internalCode        String                        @map("internal_code") @db.VarChar(100)
+  name                String                        @db.VarChar(160)
+  aggregation         SubscriptionUsageAggregation
+  includedUnits       BigInt                        @default(0) @map("included_units") @db.BigInt
+  unitPrice           BigInt?                       @map("unit_price") @db.BigInt
+  tierConfiguration   Json?                         @map("tier_configuration")
+  minimumBillableAmount BigInt?                     @map("minimum_billable_amount") @db.BigInt
+  maximumBillableAmount BigInt?                     @map("maximum_billable_amount") @db.BigInt
+  createdAt           DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  planVersion         SubscriptionPlanVersion       @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  events              SubscriptionUsageEvent[]
+
+  @@unique([planVersionId, internalCode])
+  @@index([planVersionId])
+  @@map("subscription_usage_metrics")
+}
+
+/// Immutable source measurement. The compound key is the double-counting
+/// boundary for retries, webhooks and asynchronous provider replays.
+model SubscriptionUsageEvent {
+  id               String                  @id @default(uuid()) @db.Uuid
+  subscriptionId   String                  @map("subscription_id") @db.Uuid
+  metricId         String                  @map("metric_id") @db.Uuid
+  sourceReference  String                  @map("source_reference") @db.VarChar(160)
+  quantity         BigInt                  @map("quantity") @db.BigInt
+  occurredAt       DateTime                @map("occurred_at") @db.Timestamptz(6)
+  recordedAt       DateTime                @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  metadata         Json?
+  subscription     Subscription            @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  metric           SubscriptionUsageMetric @relation(fields: [metricId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, metricId, sourceReference])
+  @@index([subscriptionId, occurredAt])
+  @@index([metricId, occurredAt])
+  @@map("subscription_usage_events")
 }
 
 model Subscription {
@@ -4601,6 +4654,7 @@ model Subscription {
   invoices              SubscriptionInvoice[]
   couponRedemptions     SubscriptionCouponRedemption[]
   paymentAttempts       SubscriptionPaymentAttempt[]
+  usageEvents           SubscriptionUsageEvent[]
 
   @@index([subscriberUserId, status, createdAt])
   @@index([status, nextBillingAt])
