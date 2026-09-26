@@ -36,6 +36,7 @@ import { TransactionCategoryModule } from "./transaction-category/transaction-ca
 import { TransactionNoteModule } from "./transaction-note/transaction-note.module.js";
 import { TransactionTagModule } from "./transaction-tag/transaction-tag.module.js";
 import { SupportModule } from "./support/support.module.js";
+import { SubscriptionModule } from "./subscription/subscription.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
 import { ServicesModule } from "./services/services.module.js";
 import { FinancialDocumentModule } from "./financial-document/financial-document.module.js";
@@ -66,6 +67,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     ProjectModule,
     RbacModule,
     SupportModule,
+    SubscriptionModule,
     SavingsModule,
     ServicesModule,
     TransferModule,
