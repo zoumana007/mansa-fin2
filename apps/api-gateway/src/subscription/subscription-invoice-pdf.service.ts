@@ -4,6 +4,14 @@ import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { PrismaService } from "../database/prisma.service.js";
 import { hashSubscriptionInvoiceDocument, type SubscriptionInvoiceDocumentSnapshot } from "./subscription-invoice-document.js";
 
+function addressLines(address: Record<string, unknown>): string[] {
+  return Object.values(address)
+    .filter((value): value is string | number => typeof value === "string" || typeof value === "number")
+    .map((value) => String(value).trim())
+    .filter((value) => value.length > 0)
+    .slice(0, 4);
+}
+
 @Injectable()
 export class SubscriptionInvoicePdfService {
   constructor(private readonly prisma: PrismaService) {}
@@ -28,15 +36,31 @@ export class SubscriptionInvoicePdfService {
     const navy = rgb(0.05, 0.12, 0.2);
     const muted = rgb(0.3, 0.35, 0.4);
     page.drawRectangle({ x: 0, y: 765, width: 595.28, height: 76.89, color: navy });
-    page.drawText("MANSA", { x: 48, y: 796, size: 23, font: bold, color: rgb(1, 1, 1) });
+    page.drawText(snapshot.issuer.legalName, { x: 48, y: 796, size: 18, font: bold, color: rgb(1, 1, 1) });
     page.drawText("FACTURE D'ABONNEMENT", { x: 48, y: 775, size: 10, font: regular, color: rgb(0.85, 0.91, 0.96) });
     page.drawText(`N° ${snapshot.legalNumber}`, { x: 48, y: 725, size: 16, font: bold, color: navy });
+    let partyY = 700;
+    for (const line of addressLines(snapshot.issuer.address)) {
+      page.drawText(line, { x: 48, y: partyY, size: 8, font: regular, color: muted });
+      partyY -= 11;
+    }
+    if (snapshot.issuer.taxIdentifier !== null)
+      page.drawText(`Identifiant fiscal : ${snapshot.issuer.taxIdentifier}`, { x: 48, y: partyY, size: 8, font: regular, color: muted });
+    if (snapshot.customer !== null) {
+      page.drawText("Facturé à", { x: 350, y: 700, size: 9, font: bold, color: navy });
+      page.drawText(snapshot.customer.legalName, { x: 350, y: 687, size: 8.5, font: regular, color: muted });
+      let customerY = 676;
+      for (const line of addressLines(snapshot.customer.address)) {
+        page.drawText(line, { x: 350, y: customerY, size: 8, font: regular, color: muted });
+        customerY -= 11;
+      }
+    }
     const lines: Array<[string, string]> = [
       ["Référence", snapshot.invoiceReference], ["Émise le", new Date(snapshot.issuedAt).toLocaleString("fr-FR", { timeZone: "UTC" })],
       ["Période", `${new Date(snapshot.periodStart).toLocaleDateString("fr-FR", { timeZone: "UTC" })} - ${new Date(snapshot.periodEnd).toLocaleDateString("fr-FR", { timeZone: "UTC" })}`],
       ["Devise", snapshot.currencyCode], ["Sous-total", snapshot.subtotalAmount], ["Remise", snapshot.discountAmount], ["Taxes", snapshot.taxAmount], ["Total TTC", snapshot.totalAmount],
     ];
-    let y = 675;
+    let y = 630;
     for (const [label, value] of lines) {
       page.drawText(label, { x: 48, y, size: 10, font: regular, color: muted });
       page.drawText(value, { x: 350, y, size: 10, font: label === "Total TTC" ? bold : regular, color: navy });
@@ -44,7 +68,9 @@ export class SubscriptionInvoicePdfService {
       y -= 36;
     }
     page.drawText(`Empreinte: ${financialDocument.sourceSnapshotHash}`, { x: 48, y: 85, size: 6.5, font: regular, color: muted });
-    page.drawText("Document généré depuis le snapshot immuable de la facture.", { x: 48, y: 65, size: 8, font: regular, color: muted });
+    if (snapshot.issuer.legalMentions !== null)
+      page.drawText(snapshot.issuer.legalMentions.slice(0, 180), { x: 48, y: 52, size: 7, font: regular, color: muted, maxWidth: 499, lineHeight: 9 });
+    page.drawText("Document généré depuis le snapshot immuable de la facture.", { x: 48, y: 35, size: 8, font: regular, color: muted });
     return Buffer.from(await document.save());
   }
 }

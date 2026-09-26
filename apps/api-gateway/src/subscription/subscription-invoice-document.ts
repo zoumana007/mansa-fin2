@@ -3,8 +3,21 @@ import { createHash } from "node:crypto";
 export type SubscriptionInvoiceDocumentSnapshot = {
   legalNumber: string;
   invoiceReference: string;
-  issuer: { type: string; reference: string; countryCode: string };
+  issuer: {
+    type: string;
+    reference: string;
+    countryCode: string;
+    legalName: string;
+    taxIdentifier: string | null;
+    address: Record<string, unknown>;
+    legalMentions: string | null;
+  };
   subscriberUserId: string;
+  customer: {
+    legalName: string;
+    taxIdentifier: string | null;
+    address: Record<string, unknown>;
+  } | null;
   currencyCode: string;
   periodStart: string;
   periodEnd: string;

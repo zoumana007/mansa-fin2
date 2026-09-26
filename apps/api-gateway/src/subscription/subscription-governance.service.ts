@@ -142,6 +142,23 @@ export class SubscriptionGovernanceService {
         countryCode: invoice.subscription.countryCode,
         calendarYear: issuedAt.getUTCFullYear(),
       };
+      const issuer = await database.subscriptionLegalEntity.findFirst({
+        where: {
+          ownerType: scope.issuerType,
+          ownerReference: scope.issuerReference,
+          countryCode: scope.countryCode,
+          active: true,
+        },
+      });
+      if (issuer === null)
+        throw new ConflictException("An active legal invoice issuer is required before invoice issuance");
+      const billingProfile = await database.subscriptionBillingProfile.findFirst({
+        where: {
+          userId: invoice.subscription.subscriberUserId,
+          countryCode: scope.countryCode,
+          active: true,
+        },
+      });
       const sequence = await database.subscriptionInvoiceNumberSequence.upsert({
         where: { issuerType_issuerReference_countryCode_calendarYear: scope },
         create: { ...scope, nextValue: 2 },
@@ -152,8 +169,21 @@ export class SubscriptionGovernanceService {
       const snapshot: SubscriptionInvoiceDocumentSnapshot = {
         legalNumber,
         invoiceReference: invoice.publicReference,
-        issuer: { type: scope.issuerType, reference: scope.issuerReference, countryCode: scope.countryCode },
+        issuer: {
+          type: scope.issuerType,
+          reference: scope.issuerReference,
+          countryCode: scope.countryCode,
+          legalName: issuer.legalName,
+          taxIdentifier: issuer.taxIdentifier,
+          address: issuer.address as Record<string, unknown>,
+          legalMentions: issuer.legalMentions,
+        },
         subscriberUserId: invoice.subscription.subscriberUserId,
+        customer: billingProfile === null ? null : {
+          legalName: billingProfile.legalName,
+          taxIdentifier: billingProfile.taxIdentifier,
+          address: billingProfile.address as Record<string, unknown>,
+        },
         currencyCode: invoice.currencyCode,
         periodStart: invoice.periodStart.toISOString(),
         periodEnd: invoice.periodEnd.toISOString(),
