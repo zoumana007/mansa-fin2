@@ -87,3 +87,12 @@ void test("a deferred plan change remains scoped to its subscriber", async () =>
     (error: unknown) => error instanceof NotFoundException,
   );
 });
+
+void test("subscription lifecycle actions remain scoped to their subscriber", async () => {
+  const service = new SubscriptionService(
+    { subscription: { findFirst: () => Promise.resolve(null) } } as never,
+  );
+  await assert.rejects(service.pause("user-a", "sub_private"), (error: unknown) => error instanceof NotFoundException);
+  await assert.rejects(service.resume("user-a", "sub_private"), (error: unknown) => error instanceof NotFoundException);
+  await assert.rejects(service.cancelAtPeriodEnd("user-a", "sub_private"), (error: unknown) => error instanceof NotFoundException);
+});

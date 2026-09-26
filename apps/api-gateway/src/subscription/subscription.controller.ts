@@ -55,6 +55,21 @@ export class SubscriptionController {
     return this.subscriptions.schedulePlanChange(request.authentication.userId, reference, body);
   }
 
+  @Post("me/:publicReference/pause")
+  pause(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
+    return this.subscriptions.pause(request.authentication.userId, reference);
+  }
+
+  @Post("me/:publicReference/resume")
+  resume(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
+    return this.subscriptions.resume(request.authentication.userId, reference);
+  }
+
+  @Post("me/:publicReference/cancel-at-period-end")
+  cancelAtPeriodEnd(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
+    return this.subscriptions.cancelAtPeriodEnd(request.authentication.userId, reference);
+  }
+
   @Get("me/:publicReference")
   @ApiOkResponse()
   getMine(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {

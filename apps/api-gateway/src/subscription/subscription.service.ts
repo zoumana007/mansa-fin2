@@ -192,6 +192,67 @@ export class SubscriptionService {
     };
   }
 
+  /** Pausing preserves all financial records and stops future collection scheduling. */
+  async pause(userId: string, subscriptionReference: string) {
+    const subscription = await this.prisma.subscription.findFirst({
+      where: {
+        publicReference: subscriptionReference,
+        subscriberUserId: userId,
+        status: { in: ["TRIALING", "ACTIVE"] },
+      },
+      select: { id: true, publicReference: true },
+    });
+    if (subscription === null) throw new NotFoundException("Subscription not found");
+    return this.prisma.subscription.update({
+      where: { id: subscription.id },
+      data: { status: "PAUSED", nextBillingAt: null, nextCollectionAttemptAt: null },
+    });
+  }
+
+  /** A paused entitlement may resume only within its already-paid period. */
+  async resume(userId: string, subscriptionReference: string, now = new Date()) {
+    const subscription = await this.prisma.subscription.findFirst({
+      where: { publicReference: subscriptionReference, subscriberUserId: userId, status: "PAUSED" },
+      select: { id: true, currentPeriodEnd: true, planVersion: { select: { baseAmount: true } } },
+    });
+    if (subscription === null) throw new NotFoundException("Subscription not found");
+    if (subscription.currentPeriodEnd <= now)
+      throw new ConflictException("A paused subscription cannot resume after its paid period");
+    return this.prisma.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        status: "ACTIVE",
+        nextBillingAt: subscription.planVersion.baseAmount === 0n ? null : subscription.currentPeriodEnd,
+      },
+    });
+  }
+
+  /**
+   * Universal safe cancellation mode: customer service remains available until
+   * the explicit period end. Immediate cancellation/refund remains governed by
+   * country-approved policy and a later Ledger-backed refund flow.
+   */
+  async cancelAtPeriodEnd(userId: string, subscriptionReference: string) {
+    const subscription = await this.prisma.subscription.findFirst({
+      where: {
+        publicReference: subscriptionReference,
+        subscriberUserId: userId,
+        status: { in: ["TRIALING", "ACTIVE", "PAUSED", "PAST_DUE", "GRACE_PERIOD"] },
+      },
+      select: { id: true, currentPeriodEnd: true },
+    });
+    if (subscription === null) throw new NotFoundException("Subscription not found");
+    return this.prisma.subscription.update({
+      where: { id: subscription.id },
+      data: {
+        status: "CANCEL_AT_PERIOD_END",
+        cancelAt: subscription.currentPeriodEnd,
+        nextBillingAt: null,
+        nextCollectionAttemptAt: null,
+      },
+    });
+  }
+
   async subscribe(
     userId: string,
     input: {
