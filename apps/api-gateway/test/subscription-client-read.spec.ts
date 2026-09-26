@@ -16,3 +16,21 @@ void test("subscription details are scoped to their subscriber", async () => {
     (error: unknown) => error instanceof NotFoundException,
   );
 });
+
+void test("a client cannot subscribe to a plan unavailable in its country", async () => {
+  const service = new SubscriptionService(
+    {
+      subscriptionPlan: { findFirst: () => Promise.resolve(null) },
+    } as never,
+  );
+
+  await assert.rejects(
+    service.subscribe("user-a", {
+      planPublicReference: "spl_private",
+      countryCode: "ML",
+      environment: "test",
+      locale: "fr-FR",
+    }),
+    (error: unknown) => error instanceof NotFoundException,
+  );
+});

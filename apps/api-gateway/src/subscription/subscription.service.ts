@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
 
@@ -51,5 +52,111 @@ export class SubscriptionService {
     });
     if (subscription === null) throw new NotFoundException("Subscription not found");
     return subscription;
+  }
+
+  async subscribe(
+    userId: string,
+    input: {
+      planPublicReference: string;
+      countryCode: string;
+      environment: string;
+      locale: string;
+      paymentMethodType?: "WALLET";
+      paymentMethodReference?: string;
+    },
+  ) {
+    const plan = await this.prisma.subscriptionPlan.findFirst({
+      where: {
+        publicReference: input.planPublicReference,
+        status: "ACTIVE",
+        countryAvailability: { some: { countryCode: input.countryCode, enabled: true } },
+      },
+    });
+    if (plan === null) throw new NotFoundException("Subscription plan is not available");
+    const version = await this.prisma.subscriptionPlanVersion.findFirst({
+      where: { planId: plan.id, effectiveAt: { lte: new Date() } },
+      orderBy: { effectiveAt: "desc" },
+    });
+    if (version === null) throw new ConflictException("Subscription plan has no effective version");
+    const isFree = version.baseAmount === 0n;
+    if (!isFree && (input.paymentMethodType !== "WALLET" || input.paymentMethodReference === undefined))
+      throw new ConflictException("An eligible Mansa Wallet is required for this subscription");
+    if (input.paymentMethodType === "WALLET") {
+      const walletId = input.paymentMethodReference;
+      if (walletId === undefined)
+        throw new ConflictException("Subscription wallet reference is required");
+      const wallet = await this.prisma.wallet.findFirst({
+        where: {
+          id: walletId,
+          ownerUserId: userId,
+          status: { in: ["ACTIVE", "LIMITED"] },
+          currencyCode: version.currencyCode,
+          countryCode: input.countryCode,
+          environment: input.environment,
+        },
+        select: { id: true },
+      });
+      if (wallet === null) throw new ConflictException("Subscription wallet is not eligible");
+    }
+    const existing = await this.prisma.subscription.findFirst({
+      where: {
+        subscriberUserId: userId,
+        planVersion: { planId: plan.id },
+        status: { in: ["TRIALING", "ACTIVE", "PAST_DUE", "GRACE_PERIOD", "PAUSED", "CANCEL_AT_PERIOD_END"] },
+      },
+      select: { publicReference: true },
+    });
+    if (existing !== null) throw new ConflictException("An active subscription already exists for this plan");
+    const now = new Date();
+    const periodEnd = this.periodEnd(now, version.billingInterval, version.intervalCount);
+    const purpose = `subscription-renewal:${randomUUID()}`;
+    return this.prisma.$transaction(async (database) => {
+      const consent = await database.consentRecord.create({
+        data: {
+          subjectId: userId,
+          countryCode: input.countryCode,
+          purpose,
+          policyVersion: version.termsVersion,
+          channel: "CLIENT_MOBILE",
+          locale: input.locale,
+          proofReference: `subscription:${plan.publicReference}:${version.versionNumber}`,
+        },
+      });
+      return database.subscription.create({
+        data: {
+          publicReference: `sub_${randomUUID().replaceAll("-", "")}`,
+          subscriberUserId: userId,
+          planVersionId: version.id,
+          consentRecordId: consent.id,
+          currencyCode: version.currencyCode,
+          ...(input.paymentMethodType === undefined
+            ? {}
+            : { paymentMethodType: input.paymentMethodType, paymentMethodReference: input.paymentMethodReference }),
+          status: version.trialDays > 0 ? "TRIALING" : "ACTIVE",
+          startedAt: now,
+          currentPeriodStart: now,
+          currentPeriodEnd: periodEnd,
+          nextBillingAt: isFree ? null : periodEnd,
+          countryCode: input.countryCode,
+          environment: input.environment,
+        },
+      });
+    });
+  }
+
+  private periodEnd(
+    start: Date,
+    interval: "DAY" | "WEEK" | "MONTH" | "QUARTER" | "SEMESTER" | "YEAR" | "CUSTOM_DAYS" | "CUSTOM_CALENDAR",
+    count: number,
+  ) {
+    const end = new Date(start);
+    if (interval === "DAY" || interval === "CUSTOM_DAYS") end.setUTCDate(end.getUTCDate() + count);
+    else if (interval === "WEEK") end.setUTCDate(end.getUTCDate() + 7 * count);
+    else if (interval === "MONTH") end.setUTCMonth(end.getUTCMonth() + count);
+    else if (interval === "QUARTER") end.setUTCMonth(end.getUTCMonth() + 3 * count);
+    else if (interval === "SEMESTER") end.setUTCMonth(end.getUTCMonth() + 6 * count);
+    else if (interval === "YEAR") end.setUTCFullYear(end.getUTCFullYear() + count);
+    else throw new ConflictException("A custom calendar requires a published billing schedule");
+    return end;
   }
 }

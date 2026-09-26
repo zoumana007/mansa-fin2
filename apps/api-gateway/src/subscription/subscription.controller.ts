@@ -1,9 +1,19 @@
-import { Controller, Get, Param, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
+import { IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { SubscriptionService } from "./subscription.service.js";
+
+class SubscribeDto {
+  @IsString() @Length(4, 50) planPublicReference!: string;
+  @Matches(/^[A-Z]{2}$/) countryCode!: string;
+  @IsString() @Length(2, 30) environment!: string;
+  @Matches(/^[a-z]{2}(?:-[A-Z]{2})?$/) locale!: string;
+  @IsOptional() @IsIn(["WALLET"]) paymentMethodType?: "WALLET";
+  @IsOptional() @IsString() @Length(1, 150) paymentMethodReference?: string;
+}
 
 @ApiTags("subscriptions")
 @Controller("v1/subscriptions")
@@ -15,6 +25,11 @@ export class SubscriptionController {
   @ApiOkResponse()
   listMine(@Req() request: AuthenticatedRequest) {
     return this.subscriptions.listForSubscriber(request.authentication.userId);
+  }
+
+  @Post()
+  subscribe(@Body() body: SubscribeDto, @Req() request: AuthenticatedRequest) {
+    return this.subscriptions.subscribe(request.authentication.userId, body);
   }
 
   @Get("me/:publicReference")
