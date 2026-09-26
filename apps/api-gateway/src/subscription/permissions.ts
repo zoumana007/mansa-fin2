@@ -4,5 +4,7 @@ export const SUBSCRIPTION_PERMISSIONS = {
   planRead: "subscription.plan.read",
   planVersion: "subscription.plan.version",
   invoiceIssue: "subscription.invoice.issue",
+  legalEntityRead: "subscription.legal_entity.read",
+  legalEntityWrite: "subscription.legal_entity.write",
   reportRead: "subscription.report.read",
 } as const;

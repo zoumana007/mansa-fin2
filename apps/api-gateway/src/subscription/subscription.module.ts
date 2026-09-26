@@ -16,10 +16,12 @@ import { SubscriptionWebhookOutboxService } from "./subscription-webhook-outbox.
 import { SubscriptionLifecycleService } from "./subscription-lifecycle.service.js";
 import { SubscriptionService } from "./subscription.service.js";
 import { SubscriptionInvoicePdfService } from "./subscription-invoice-pdf.service.js";
+import { SubscriptionLegalEntityController } from "./subscription-legal-entity.controller.js";
+import { SubscriptionLegalEntityService } from "./subscription-legal-entity.service.js";
 
 @Module({
-  controllers: [SubscriptionController, SubscriptionBillingProfileController, SubscriptionGovernanceController, SubscriptionReportingController],
-  providers: [SubscriptionBillingProcessor, SubscriptionBillingService, SubscriptionBillingProfileService, SubscriptionCollectionRecoveryService, SubscriptionGovernanceService, SubscriptionInvoicePdfService, SubscriptionLifecycleService, SubscriptionReportingService, SubscriptionService, SubscriptionUsageService, SubscriptionWebhookOutboxService, PrismaService],
+  controllers: [SubscriptionController, SubscriptionBillingProfileController, SubscriptionGovernanceController, SubscriptionLegalEntityController, SubscriptionReportingController],
+  providers: [SubscriptionBillingProcessor, SubscriptionBillingService, SubscriptionBillingProfileService, SubscriptionCollectionRecoveryService, SubscriptionGovernanceService, SubscriptionInvoicePdfService, SubscriptionLegalEntityService, SubscriptionLifecycleService, SubscriptionReportingService, SubscriptionService, SubscriptionUsageService, SubscriptionWebhookOutboxService, PrismaService],
   exports: [SubscriptionService],
 })
 export class SubscriptionModule {}
