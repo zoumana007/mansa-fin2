@@ -37,4 +37,10 @@ export class SubscriptionController {
   getMine(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.subscriptions.getForSubscriber(request.authentication.userId, publicReference);
   }
+
+  @Get("invoices/:publicReference")
+  @ApiOkResponse()
+  getInvoice(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.subscriptions.getInvoiceForSubscriber(request.authentication.userId, publicReference);
+  }
 }

@@ -55,6 +55,33 @@ export class SubscriptionService {
     return subscription;
   }
 
+  async getInvoiceForSubscriber(userId: string, publicReference: string) {
+    const invoice = await this.prisma.subscriptionInvoice.findFirst({
+      where: { publicReference, subscription: { subscriberUserId: userId } },
+      select: {
+        publicReference: true,
+        status: true,
+        currencyCode: true,
+        subtotalAmount: true,
+        taxAmount: true,
+        totalAmount: true,
+        issuedAt: true,
+        dueAt: true,
+        periodStart: true,
+        periodEnd: true,
+        ledgerTransactionId: true,
+        subscription: {
+          select: {
+            publicReference: true,
+            planVersion: { include: { plan: { select: { name: true } } } },
+          },
+        },
+      },
+    });
+    if (invoice === null) throw new NotFoundException("Subscription invoice not found");
+    return invoice;
+  }
+
   async subscribe(
     userId: string,
     input: {

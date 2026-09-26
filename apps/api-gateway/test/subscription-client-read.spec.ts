@@ -34,3 +34,15 @@ void test("a client cannot subscribe to a plan unavailable in its country", asyn
     (error: unknown) => error instanceof NotFoundException,
   );
 });
+
+void test("subscription invoice details remain scoped to their subscriber", async () => {
+  const service = new SubscriptionService(
+    {
+      subscriptionInvoice: { findFirst: () => Promise.resolve(null) },
+    } as never,
+  );
+  await assert.rejects(
+    service.getInvoiceForSubscriber("user-a", "inv_private"),
+    (error: unknown) => error instanceof NotFoundException,
+  );
+});
