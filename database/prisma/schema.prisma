@@ -557,6 +557,11 @@ enum ExpenseShareParticipantStatus {
   EXPIRED
 }
 
+enum ExpenseGroupMemberRole {
+  OWNER
+  MEMBER
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -1538,6 +1543,8 @@ model User {
   assignedBeneficiaryReports           ClientBeneficiaryReport[]             @relation("BeneficiaryReportAssignee")
   createdExpenseShares                 ExpenseShare[]                        @relation("ExpenseShareCreator")
   expenseShareParticipants             ExpenseShareParticipant[]             @relation("ExpenseShareParticipantUser")
+  ownedExpenseGroups                   ExpenseGroup[]                        @relation("ExpenseGroupOwner")
+  expenseGroupMemberships              ExpenseGroupMember[]                  @relation("ExpenseGroupMember")
   scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
   notifications                        Notification[]                        @relation("NotificationRecipient")
   notificationAudits                   NotificationAudit[]                   @relation("NotificationAuditActor")
@@ -4332,6 +4339,7 @@ model ExpenseShare {
   publicReference     String                    @unique @map("public_reference") @db.VarChar(50)
   creatorUserId       String                    @map("creator_user_id") @db.Uuid
   sourceTransactionId String?                   @map("source_transaction_id") @db.Uuid
+  expenseGroupId      String?                   @map("expense_group_id") @db.Uuid
   totalAmount         BigInt                    @map("total_amount") @db.BigInt
   currencyCode        String                    @map("currency_code") @db.Char(3)
   countryCode         String                    @map("country_code") @db.Char(2)
@@ -4342,13 +4350,48 @@ model ExpenseShare {
   updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   creator             User                      @relation("ExpenseShareCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)
   sourceTransaction   LedgerTransaction?        @relation("ExpenseShareSourceTransaction", fields: [sourceTransactionId], references: [id], onDelete: Restrict)
+  expenseGroup        ExpenseGroup?            @relation(fields: [expenseGroupId], references: [id], onDelete: Restrict)
   participants        ExpenseShareParticipant[]
 
   @@unique([creatorUserId, sourceTransactionId])
   @@index([creatorUserId, createdAt])
   @@index([sourceTransactionId])
+  @@index([expenseGroupId, createdAt])
   @@index([status, createdAt])
   @@map("expense_shares")
+}
+
+model ExpenseGroup {
+  id              String                 @id @default(uuid()) @db.Uuid
+  publicReference String                 @unique @map("public_reference") @db.VarChar(50)
+  ownerUserId     String                 @map("owner_user_id") @db.Uuid
+  name            String                 @db.VarChar(80)
+  description     String?                @db.VarChar(280)
+  countryCode     String                 @map("country_code") @db.Char(2)
+  environment     String                 @db.VarChar(30)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner           User                   @relation("ExpenseGroupOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  memberships     ExpenseGroupMember[]
+  expenseShares   ExpenseShare[]
+
+  @@index([ownerUserId, createdAt])
+  @@index([countryCode, environment])
+  @@map("expense_groups")
+}
+
+model ExpenseGroupMember {
+  id             String                 @id @default(uuid()) @db.Uuid
+  expenseGroupId String                 @map("expense_group_id") @db.Uuid
+  userId         String                 @map("user_id") @db.Uuid
+  role           ExpenseGroupMemberRole @default(MEMBER)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  expenseGroup  ExpenseGroup           @relation(fields: [expenseGroupId], references: [id], onDelete: Restrict)
+  user          User                   @relation("ExpenseGroupMember", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([expenseGroupId, userId])
+  @@index([userId, createdAt])
+  @@map("expense_group_members")
 }
 
 model ExpenseShareParticipant {

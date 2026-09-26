@@ -20,6 +20,7 @@ import type {
   CreateBeneficiaryReportDto,
   UpdateBeneficiaryReportDto,
   CreateExpenseShareDto,
+  CreateExpenseGroupDto,
   BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
@@ -1456,6 +1457,24 @@ export class TransferService {
     const share = await (async () => {
       try {
         return await this.prisma.$transaction(async (database) => {
+          const expenseGroup =
+            input.expenseGroupReference === undefined
+              ? null
+              : await database.expenseGroup.findFirst({
+                  where: {
+                    publicReference: input.expenseGroupReference,
+                    memberships: { some: { userId } },
+                  },
+                  select: { id: true, countryCode: true, environment: true },
+                });
+          if (input.expenseGroupReference !== undefined && expenseGroup === null)
+            throw new NotFoundException("Expense group not found");
+          if (
+            expenseGroup !== null &&
+            (expenseGroup.countryCode !== input.countryCode ||
+              expenseGroup.environment !== input.environment)
+          )
+            throw new BadRequestException("Expense group context does not match the share");
           if (input.sourceTransactionId !== undefined) {
             const sourceEntry = await database.ledgerEntry.findFirst({
               where: {
@@ -1502,6 +1521,7 @@ export class TransferService {
               publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
               creatorUserId: userId,
               sourceTransactionId: input.sourceTransactionId ?? null,
+              expenseGroupId: expenseGroup?.id ?? null,
               totalAmount: total,
               currencyCode: input.currencyCode,
               countryCode: input.countryCode,
@@ -1552,6 +1572,50 @@ export class TransferService {
     return this.prisma.expenseShare.findUniqueOrThrow({
       where: { id: share.id },
       include: { participants: true },
+    });
+  }
+  async createExpenseGroup(input: CreateExpenseGroupDto, userId: string) {
+    const handles = input.memberHandles.map((handle) => handle.trim().toLowerCase()).filter(Boolean);
+    if (new Set(handles).size !== handles.length)
+      throw new BadRequestException("Each expense-group member must be unique");
+    const profiles = handles.length === 0
+      ? []
+      : await this.prisma.userProfile.findMany({
+          where: { OR: handles.flatMap((handle) => [{ username: handle }, { mansaIdentifier: handle }]) },
+          select: { userId: true },
+        });
+    if (profiles.length !== handles.length)
+      throw new NotFoundException("Every expense-group member must be on Mansa");
+    if (profiles.some((profile) => profile.userId === userId))
+      throw new BadRequestException("The group owner is added automatically");
+    return this.prisma.expenseGroup.create({
+      data: {
+        publicReference: `exg_${randomUUID().replaceAll("-", "")}`,
+        ownerUserId: userId,
+        name: input.name.trim(),
+        description: input.description?.trim() ?? null,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        memberships: {
+          create: [
+            { userId, role: "OWNER" },
+            ...profiles.map((profile) => ({ userId: profile.userId, role: "MEMBER" as const })),
+          ],
+        },
+      },
+      include: { memberships: true },
+    });
+  }
+  listExpenseGroups(userId: string) {
+    return this.prisma.expenseGroup.findMany({
+      where: { memberships: { some: { userId } } },
+      include: {
+        memberships: {
+          include: { user: { include: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
+        },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 100,
     });
   }
   async listExpenseShares(userId: string) {

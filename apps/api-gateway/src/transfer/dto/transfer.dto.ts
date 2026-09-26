@@ -142,6 +142,7 @@ export class ExpenseShareParticipantDto {
 }
 export class CreateExpenseShareDto {
   @ApiPropertyOptional() @IsOptional() @IsUUID() sourceTransactionId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(4, 50) expenseGroupReference?: string;
   @ApiProperty() @Matches(/^[1-9]\d*$/) totalAmount!: string;
   @ApiProperty({ pattern: "^[A-Z]{3}$" }) @Matches(/^[A-Z]{3}$/) currencyCode!: string;
   @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
@@ -152,6 +153,13 @@ export class CreateExpenseShareDto {
   @ValidateNested({ each: true })
   @Type(() => ExpenseShareParticipantDto)
   participants!: ExpenseShareParticipantDto[];
+}
+export class CreateExpenseGroupDto {
+  @ApiProperty() @IsString() @Length(1, 80) name!: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) description?: string;
+  @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
+  @ApiProperty() @IsString() @Length(2, 30) environment!: string;
+  @ApiProperty({ type: [String] }) @IsArray() @IsString({ each: true }) @Length(1, 100, { each: true }) memberHandles!: string[];
 }
 export class BindMansaTransferPricingLedgerDto {
   @ApiProperty() @IsUUID() operatingContextId!: string;

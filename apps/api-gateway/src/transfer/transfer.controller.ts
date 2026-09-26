@@ -15,6 +15,7 @@ import {
   CreateBeneficiaryReportDto,
   UpdateBeneficiaryReportDto,
   CreateExpenseShareDto,
+  CreateExpenseGroupDto,
   BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
   CreateScheduledTransferDto,
@@ -174,6 +175,16 @@ export class TransferController {
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   createExpenseShare(@Body() input: CreateExpenseShareDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createExpenseShare(input, request.authentication.userId);
+  }
+  @Post("expense-groups")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
+  createExpenseGroup(@Body() input: CreateExpenseGroupDto, @Req() request: AuthenticatedRequest) {
+    return this.transfers.createExpenseGroup(input, request.authentication.userId);
+  }
+  @Get("expense-groups/me")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  listExpenseGroups(@Req() request: AuthenticatedRequest) {
+    return this.transfers.listExpenseGroups(request.authentication.userId);
   }
   @Get("expense-shares/me")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
