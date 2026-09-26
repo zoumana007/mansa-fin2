@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post } from "@nestjs/common";
-import { IsBoolean, IsEnum, IsISO8601, IsInt, IsOptional, IsString, Length, Matches, Min } from "class-validator";
+import { IsBoolean, IsEnum, IsISO8601, IsInt, IsObject, IsOptional, IsString, Length, Matches, Min } from "class-validator";
 
 import { RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import { SUBSCRIPTION_PERMISSIONS } from "./permissions.js";
@@ -21,6 +21,7 @@ class CreateVersionDto {
   @IsOptional() @IsInt() @Min(1) intervalCount?: number;
   @IsOptional() @IsInt() @Min(0) trialDays?: number;
   @IsString() @Length(1, 100) termsVersion!: string;
+  @IsOptional() @IsObject() taxConfiguration?: unknown;
 }
 class CountryAvailabilityDto { @Matches(/^[A-Z]{2}$/) countryCode!: string; @IsBoolean() enabled!: boolean; }
 

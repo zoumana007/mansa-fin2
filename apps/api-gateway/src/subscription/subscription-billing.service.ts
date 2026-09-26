@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
+import { calculateSubscriptionTax } from "./subscription-tax-policy.js";
 
 /** Prepares idempotent invoice drafts. Charging is owned by a later payment lot. */
 @Injectable()
@@ -35,13 +36,18 @@ export class SubscriptionBillingService {
           subscription.planVersion.billingInterval,
           subscription.planVersion.intervalCount,
         );
+        const amounts = calculateSubscriptionTax(
+          subscription.planVersion.baseAmount,
+          subscription.planVersion.taxConfiguration,
+        );
         await database.subscriptionInvoice.create({
           data: {
             publicReference: `inv_${randomUUID().replaceAll("-", "")}`,
             subscriptionId: subscription.id,
             currencyCode: subscription.currencyCode,
-            subtotalAmount: subscription.planVersion.baseAmount,
-            totalAmount: subscription.planVersion.baseAmount,
+            subtotalAmount: amounts.subtotalAmount,
+            taxAmount: amounts.taxAmount,
+            totalAmount: amounts.totalAmount,
             periodStart: subscription.currentPeriodEnd,
             periodEnd,
             dueAt: now,

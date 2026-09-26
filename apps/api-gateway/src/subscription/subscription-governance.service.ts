@@ -2,6 +2,8 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { parseSubscriptionTaxConfiguration } from "./subscription-tax-policy.js";
 
 interface CreatePlanInput {
   ownerType: string;
@@ -37,6 +39,7 @@ interface CreateVersionInput {
   intervalCount?: number;
   trialDays?: number;
   termsVersion: string;
+  taxConfiguration?: unknown;
 }
 
 @Injectable()
@@ -70,6 +73,7 @@ export class SubscriptionGovernanceService {
       throw new ConflictException("Subscription plan amount is invalid");
     if ((input.intervalCount ?? 1) < 1 || (input.trialDays ?? 0) < 0)
       throw new ConflictException("Subscription plan interval is invalid");
+    const taxConfiguration = parseSubscriptionTaxConfiguration(input.taxConfiguration);
     const plan = await this.prisma.subscriptionPlan.findUnique({ where: { publicReference } });
     if (plan === null) throw new NotFoundException("Subscription plan not found");
     const latest = await this.prisma.subscriptionPlanVersion.findFirst({
@@ -87,6 +91,9 @@ export class SubscriptionGovernanceService {
         billingInterval: input.billingInterval,
         intervalCount: input.intervalCount ?? 1,
         trialDays: input.trialDays ?? 0,
+        ...(taxConfiguration === null
+          ? {}
+          : { taxConfiguration: taxConfiguration as unknown as Prisma.InputJsonValue }),
         termsVersion: input.termsVersion.trim(),
       },
     });
