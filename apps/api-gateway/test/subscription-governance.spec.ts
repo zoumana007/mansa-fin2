@@ -78,4 +78,5 @@ void test("issuance allocates a scoped number and shares its date with the docum
   assert.match(invoiceData.legalNumber, /^ML-\d{4}-series-00000042$/);
   assert.equal(invoiceData.financialDocumentId, "document");
   assert.equal(invoiceData.issuedAt, documentData.issuedAt);
+  assert.equal(documentData.sourceSnapshot.legalNumber, invoiceData.legalNumber);
 });

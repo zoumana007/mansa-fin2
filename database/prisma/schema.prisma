@@ -4225,6 +4225,7 @@ model FinancialDocument {
   periodStart        DateTime?                  @map("period_start") @db.Timestamptz(6)
   periodEnd          DateTime?                  @map("period_end") @db.Timestamptz(6)
   sourceSnapshotHash String?                    @map("source_snapshot_hash") @db.Char(64)
+  sourceSnapshot     Json?                      @map("source_snapshot")
   createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
   issuedAt           DateTime?                  @map("issued_at") @db.Timestamptz(6)
   voidedAt           DateTime?                  @map("voided_at") @db.Timestamptz(6)

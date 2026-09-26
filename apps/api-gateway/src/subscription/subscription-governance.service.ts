@@ -175,6 +175,7 @@ export class SubscriptionGovernanceService {
           periodEnd: invoice.periodEnd,
           issuedAt,
           sourceSnapshotHash: hashSubscriptionInvoiceDocument(snapshot),
+          sourceSnapshot: snapshot as unknown as Prisma.InputJsonValue,
         },
       });
       return database.subscriptionInvoice.update({
