@@ -11,6 +11,7 @@ import {
 } from "../api/financial-documents";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const theme = clientSpaceThemes.home;
@@ -28,6 +29,7 @@ export function FinancialDocumentsScreen({
   const [selected, setSelected] = useState<ClientFinancialDocument | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -53,6 +55,19 @@ export function FinancialDocumentsScreen({
       setError(caught instanceof Error ? caught.message : "Document indisponible.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const downloadPdf = async () => {
+    if (session === null || selected?.subscriptionInvoice === null || selected === null) return;
+    setDownloading(true);
+    setError(null);
+    try {
+      await downloadAndShareSubscriptionInvoicePdf(session, selected.subscriptionInvoice.publicReference);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "La facture PDF est indisponible.");
+    } finally {
+      setDownloading(false);
     }
   };
 
@@ -84,10 +99,25 @@ export function FinancialDocumentsScreen({
             </>
           )}
         </GlassPanel>
-        <Text style={styles.notice}>
-          Le téléchargement ou le partage n’apparaîtra ici que lorsqu’un document signé et autorisé
-          sera disponible côté Mansa.
-        </Text>
+        {selected.documentType === "SUBSCRIPTION_INVOICE" && selected.subscriptionInvoice !== null ? (
+          <>
+            <ActionButton
+              accessibilityHint="Télécharge la facture puis ouvre les options d’enregistrement ou de partage de l’appareil"
+              disabled={downloading}
+              onPress={() => void downloadPdf()}
+            >
+              {downloading ? "Téléchargement…" : "Télécharger le PDF"}
+            </ActionButton>
+            <Text style={styles.notice}>
+              La facture est téléchargée dans Mansa, puis vous choisissez « Enregistrer dans Fichiers » ou une autre destination sûre.
+            </Text>
+          </>
+        ) : (
+          <Text style={styles.notice}>
+            Le téléchargement apparaîtra ici lorsque ce type de document disposera d’un fichier signé et autorisé.
+          </Text>
+        )}
+        {error === null ? null : <ContentState message={error} state="error" />}
       </ScrollView>
     );
   }

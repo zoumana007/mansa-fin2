@@ -7,6 +7,10 @@ import {
   getClientFinancialDocument,
   listClientFinancialDocuments,
 } from "../src/api/financial-documents";
+import {
+  subscriptionInvoicePdfFileName,
+  subscriptionInvoicePdfUrl,
+} from "../src/api/subscription-invoice-pdf";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -31,7 +35,16 @@ void test("financial documents use only authenticated self-service routes", asyn
 });
 
 void test("financial document labels stay forward compatible", () => {
+  assert.equal(financialDocumentTypeLabel("SUBSCRIPTION_INVOICE"), "Facture d’abonnement");
   assert.equal(financialDocumentTypeLabel("ACCOUNT_STATEMENT"), "Relevé de compte");
   assert.equal(financialDocumentStatusLabel("AVAILABLE"), "Disponible");
   assert.equal(financialDocumentTypeLabel("FUTURE_TYPE"), "FUTURE_TYPE");
+});
+
+void test("subscription invoice PDF keeps credentials out of the URL", () => {
+  assert.equal(
+    subscriptionInvoicePdfUrl(session, "invoice / #1"),
+    "https://api.mansa.test/v1/subscriptions/invoices/invoice%20%2F%20%231/pdf",
+  );
+  assert.equal(subscriptionInvoicePdfFileName("invoice / #1"), "mansa-facture-invoice-1.pdf");
 });

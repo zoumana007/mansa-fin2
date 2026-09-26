@@ -13,6 +13,9 @@ const documentSelection = {
   createdAt: true,
   issuedAt: true,
   voidedAt: true,
+  subscriptionInvoice: {
+    select: { publicReference: true },
+  },
   versions: {
     orderBy: { versionNumber: "desc" as const },
     take: 1,

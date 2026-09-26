@@ -20,6 +20,7 @@ export interface ClientFinancialDocument {
   createdAt: string;
   issuedAt: string | null;
   voidedAt: string | null;
+  subscriptionInvoice: { publicReference: string } | null;
   versions: ClientFinancialDocumentVersion[];
 }
 
@@ -57,6 +58,7 @@ export function getClientFinancialDocument(
 
 export function financialDocumentTypeLabel(type: string): string {
   const labels: Record<string, string> = {
+    SUBSCRIPTION_INVOICE: "Facture d’abonnement",
     ACCOUNT_OWNERSHIP_CERTIFICATE: "Attestation de compte",
     ACCOUNT_STATEMENT: "Relevé de compte",
     BALANCE_CERTIFICATE: "Attestation de solde",
