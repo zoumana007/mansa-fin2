@@ -1554,13 +1554,44 @@ export class TransferService {
       include: { participants: true },
     });
   }
-  listExpenseShares(userId: string) {
+  async listExpenseShares(userId: string) {
+    await this.expireDueExpenseShareRequests();
     return this.prisma.expenseShare.findMany({
       where: { creatorUserId: userId },
       include: { participants: true },
       orderBy: { createdAt: "desc" },
       take: 100,
     });
+  }
+
+  /**
+   * A payment request remains the sole collection attempt. This only keeps
+   * the non-financial expense-share projection in sync with expired requests.
+   */
+  async expireDueExpenseShareRequests(now = new Date()) {
+    const due = await this.prisma.clientPaymentRequest.findMany({
+      where: { status: "ACTIVE", expiresAt: { lte: now } },
+      select: { id: true, publicReference: true },
+      take: 500,
+    });
+    if (due.length === 0) return 0;
+    await this.prisma.$transaction(async (database) => {
+      for (const request of due) {
+        const updated = await database.clientPaymentRequest.updateMany({
+          where: { id: request.id, status: "ACTIVE", expiresAt: { lte: now } },
+          data: { status: "EXPIRED" },
+        });
+        if (updated.count === 0) continue;
+        await database.expenseShareParticipant.updateMany({
+          where: {
+            paymentRequestPublicReference: request.publicReference,
+            status: "PENDING",
+          },
+          data: { status: "EXPIRED" },
+        });
+      }
+    });
+    return due.length;
   }
   async transitionExpenseShare(
     publicReference: string,
@@ -1710,6 +1741,10 @@ export class TransferService {
               action: "client.payment_request.expire",
             },
           });
+          await database.expenseShareParticipant.updateMany({
+            where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
+            data: { status: "EXPIRED" },
+          });
           throw new ConflictException("Payment request has expired");
         }
         if (
@@ -1836,8 +1871,8 @@ export class TransferService {
       },
     });
     await this.prisma.expenseShareParticipant.updateMany({
-      where: { paymentRequestPublicReference: item.publicReference, userId },
-      data: { status: "DECLINED" },
+      where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
+      data: { status: "CANCELLED" },
     });
     return this.serializeClientPaymentRequest(updated);
   }
@@ -1883,6 +1918,10 @@ export class TransferService {
           action: "client.payment_request.expire",
         },
       });
+      await this.prisma.expenseShareParticipant.updateMany({
+        where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
+        data: { status: "EXPIRED" },
+      });
       throw new ConflictException("Payment request has expired");
     }
     const updated = await this.prisma.clientPaymentRequest.update({
@@ -1895,6 +1934,10 @@ export class TransferService {
         actorUserId: userId,
         action: "client.payment_request.decline",
       },
+    });
+    await this.prisma.expenseShareParticipant.updateMany({
+      where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
+      data: { status: "DECLINED" },
     });
     return this.serializeClientPaymentRequest(updated);
   }

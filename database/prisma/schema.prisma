@@ -553,6 +553,8 @@ enum ExpenseShareParticipantStatus {
   PENDING
   PAID
   DECLINED
+  CANCELLED
+  EXPIRED
 }
 
 enum NotificationCategory {
