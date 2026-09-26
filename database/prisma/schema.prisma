@@ -562,6 +562,71 @@ enum ExpenseGroupMemberRole {
   MEMBER
 }
 
+enum SubscriptionPlanStatus {
+  DRAFT
+  ACTIVE
+  ARCHIVED
+}
+
+enum SubscriptionPlanType {
+  FREE
+  FIXED_RECURRING
+  PER_SEAT
+  USAGE_BASED
+  TIERED_USAGE
+  FIXED_PLUS_USAGE
+  PREPAID_RECURRING
+  CONTRACTUAL
+  CUSTOM_ENTERPRISE
+}
+
+enum SubscriptionBillingInterval {
+  DAY
+  WEEK
+  MONTH
+  QUARTER
+  SEMESTER
+  YEAR
+  CUSTOM_DAYS
+  CUSTOM_CALENDAR
+}
+
+enum SubscriptionStatus {
+  DRAFT
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  GRACE_PERIOD
+  PAUSED
+  SUSPENDED
+  CANCEL_AT_PERIOD_END
+  CANCELLED
+  EXPIRED
+  TERMINATED
+  UNDER_REVIEW
+}
+
+enum SubscriptionInvoiceStatus {
+  DRAFT
+  ISSUED
+  PAID
+  VOID
+  OVERDUE
+  UNCOLLECTIBLE
+  CREDITED
+}
+
+enum SubscriptionPaymentMethodType {
+  WALLET
+  MOBILE_MONEY
+  CARD_TOKEN
+  BANK_DEBIT
+  SCHEDULED_TRANSFER
+  ORGANIZATION_ACCOUNT
+  PREPAID_CREDIT
+  PARTNER_MANDATE
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -1545,6 +1610,7 @@ model User {
   expenseShareParticipants             ExpenseShareParticipant[]             @relation("ExpenseShareParticipantUser")
   ownedExpenseGroups                   ExpenseGroup[]                        @relation("ExpenseGroupOwner")
   expenseGroupMemberships              ExpenseGroupMember[]                  @relation("ExpenseGroupMember")
+  subscriptions                        Subscription[]                        @relation("SubscriptionSubscriber")
   scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
   notifications                        Notification[]                        @relation("NotificationRecipient")
   notificationAudits                   NotificationAudit[]                   @relation("NotificationAuditActor")
@@ -1836,6 +1902,7 @@ model ConsentRecord {
   proofReference String?       @map("proof_reference") @db.VarChar(150)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   subject        User          @relation(fields: [subjectId], references: [id], onDelete: Restrict)
+  subscriptionRenewal Subscription? @relation("SubscriptionRenewalConsent")
 
   @@unique([subjectId, purpose, policyVersion])
   @@index([subjectId, purpose, status, capturedAt])
@@ -2409,6 +2476,7 @@ model LedgerTransaction {
   transactionTags             UserTransactionTag[]
   transactionAnnotationAudits UserTransactionAnnotationAudit[]
   categorySplits              ClientTransactionCategorySplit[]
+  subscriptionInvoices        SubscriptionInvoice[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])
@@ -4392,6 +4460,110 @@ model ExpenseGroupMember {
   @@unique([expenseGroupId, userId])
   @@index([userId, createdAt])
   @@map("expense_group_members")
+}
+
+// P1-SUB-01: canonical recurring-billing records. These records do not debit
+// a wallet; only a later issued invoice linked to a posted Ledger transaction
+// can represent a financial outcome.
+model SubscriptionPlan {
+  id             String                 @id @default(uuid()) @db.Uuid
+  publicReference String                 @unique @map("public_reference") @db.VarChar(50)
+  ownerType      String                 @map("owner_type") @db.VarChar(40)
+  ownerReference String                 @map("owner_reference") @db.VarChar(100)
+  internalCode   String                 @map("internal_code") @db.VarChar(100)
+  name           String                 @db.VarChar(200)
+  description    String?                @db.VarChar(2000)
+  type           SubscriptionPlanType
+  status         SubscriptionPlanStatus @default(DRAFT)
+  metadata       Json?
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  versions       SubscriptionPlanVersion[]
+
+  @@unique([ownerType, ownerReference, internalCode])
+  @@index([status, createdAt])
+  @@map("subscription_plans")
+}
+
+model SubscriptionPlanVersion {
+  id                    String                       @id @default(uuid()) @db.Uuid
+  planId                String                       @map("plan_id") @db.Uuid
+  versionNumber         Int                          @map("version_number")
+  effectiveAt           DateTime                     @map("effective_at") @db.Timestamptz(6)
+  currencyCode          String                       @map("currency_code") @db.Char(3)
+  baseAmount            BigInt                       @map("base_amount") @db.BigInt
+  billingInterval       SubscriptionBillingInterval  @map("billing_interval")
+  intervalCount         Int                          @default(1) @map("interval_count")
+  trialDays             Int                          @default(0) @map("trial_days")
+  cancellationPolicy    Json?                        @map("cancellation_policy")
+  prorationPolicy       Json?                        @map("proration_policy")
+  taxConfiguration      Json?                        @map("tax_configuration")
+  entitlements          Json?
+  limits                Json?
+  termsVersion          String                       @map("terms_version") @db.VarChar(100)
+  createdAt             DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  plan                  SubscriptionPlan             @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscriptions         Subscription[]
+
+  @@unique([planId, versionNumber])
+  @@index([planId, effectiveAt])
+  @@map("subscription_plan_versions")
+}
+
+model Subscription {
+  id                    String                        @id @default(uuid()) @db.Uuid
+  publicReference       String                        @unique @map("public_reference") @db.VarChar(50)
+  subscriberUserId      String                        @map("subscriber_user_id") @db.Uuid
+  planVersionId         String                        @map("plan_version_id") @db.Uuid
+  consentRecordId       String?                       @unique @map("consent_record_id") @db.Uuid
+  currencyCode          String                        @map("currency_code") @db.Char(3)
+  paymentMethodType     SubscriptionPaymentMethodType? @map("payment_method_type")
+  paymentMethodReference String?                      @map("payment_method_reference") @db.VarChar(150)
+  status                SubscriptionStatus            @default(DRAFT)
+  quantity              Int                           @default(1)
+  startedAt             DateTime                      @map("started_at") @db.Timestamptz(6)
+  currentPeriodStart    DateTime                      @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd      DateTime                      @map("current_period_end") @db.Timestamptz(6)
+  nextBillingAt         DateTime?                     @map("next_billing_at") @db.Timestamptz(6)
+  cancelAt              DateTime?                     @map("cancel_at") @db.Timestamptz(6)
+  countryCode           String                        @map("country_code") @db.Char(2)
+  environment           String                        @db.VarChar(30)
+  metadata              Json?
+  createdAt             DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subscriber            User                          @relation("SubscriptionSubscriber", fields: [subscriberUserId], references: [id], onDelete: Restrict)
+  planVersion           SubscriptionPlanVersion       @relation(fields: [planVersionId], references: [id], onDelete: Restrict)
+  consentRecord         ConsentRecord?                @relation("SubscriptionRenewalConsent", fields: [consentRecordId], references: [id], onDelete: Restrict)
+  invoices              SubscriptionInvoice[]
+
+  @@index([subscriberUserId, status, createdAt])
+  @@index([status, nextBillingAt])
+  @@map("subscriptions")
+}
+
+model SubscriptionInvoice {
+  id                  String                    @id @default(uuid()) @db.Uuid
+  publicReference     String                    @unique @map("public_reference") @db.VarChar(50)
+  subscriptionId      String                    @map("subscription_id") @db.Uuid
+  ledgerTransactionId String?                   @unique @map("ledger_transaction_id") @db.Uuid
+  status              SubscriptionInvoiceStatus @default(DRAFT)
+  currencyCode        String                    @map("currency_code") @db.Char(3)
+  subtotalAmount      BigInt                    @map("subtotal_amount") @db.BigInt
+  taxAmount           BigInt                    @default(0) @map("tax_amount") @db.BigInt
+  totalAmount         BigInt                    @map("total_amount") @db.BigInt
+  issuedAt            DateTime?                 @map("issued_at") @db.Timestamptz(6)
+  dueAt               DateTime?                 @map("due_at") @db.Timestamptz(6)
+  periodStart         DateTime                  @map("period_start") @db.Timestamptz(6)
+  periodEnd           DateTime                  @map("period_end") @db.Timestamptz(6)
+  createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subscription        Subscription              @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  ledgerTransaction   LedgerTransaction?        @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, periodStart, periodEnd])
+  @@index([subscriptionId, status, createdAt])
+  @@index([status, dueAt])
+  @@map("subscription_invoices")
 }
 
 model ExpenseShareParticipant {
