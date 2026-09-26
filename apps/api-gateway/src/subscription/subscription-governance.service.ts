@@ -112,4 +112,14 @@ export class SubscriptionGovernanceService {
     if (updated.count !== 1) throw new ConflictException("Only a draft subscription plan can be activated");
     return this.prisma.subscriptionPlan.findUniqueOrThrow({ where: { publicReference } });
   }
+
+  async issueInvoice(publicReference: string) {
+    const updated = await this.prisma.subscriptionInvoice.updateMany({
+      where: { publicReference, status: "DRAFT" },
+      data: { status: "ISSUED", issuedAt: new Date() },
+    });
+    if (updated.count !== 1)
+      throw new ConflictException("Only a draft subscription invoice can be issued");
+    return this.prisma.subscriptionInvoice.findUniqueOrThrow({ where: { publicReference } });
+  }
 }

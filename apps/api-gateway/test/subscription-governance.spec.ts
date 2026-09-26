@@ -28,3 +28,15 @@ void test("a draft plan cannot be published in a country", async () => {
     (error: unknown) => error instanceof ConflictException,
   );
 });
+
+void test("only a draft subscription invoice can be issued", async () => {
+  const service = new SubscriptionGovernanceService(
+    {
+      subscriptionInvoice: { updateMany: () => Promise.resolve({ count: 0 }) },
+    } as never,
+  );
+  await assert.rejects(
+    service.issueInvoice("inv_final"),
+    (error: unknown) => error instanceof ConflictException,
+  );
+});

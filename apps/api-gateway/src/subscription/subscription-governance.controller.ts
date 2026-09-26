@@ -38,4 +38,6 @@ export class SubscriptionGovernanceController {
   activate(@Param("publicReference") reference: string) { return this.governance.activate(reference); }
   @Post(":publicReference/countries") @RequirePermissions(SUBSCRIPTION_PERMISSIONS.planPublish)
   setCountry(@Param("publicReference") reference: string, @Body() body: CountryAvailabilityDto) { return this.governance.setCountryAvailability(reference, body.countryCode, body.enabled); }
+  @Post("/invoices/:publicReference/issue") @RequirePermissions(SUBSCRIPTION_PERMISSIONS.invoiceIssue)
+  issueInvoice(@Param("publicReference") reference: string) { return this.governance.issueInvoice(reference); }
 }
