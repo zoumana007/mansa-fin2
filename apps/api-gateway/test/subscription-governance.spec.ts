@@ -55,8 +55,8 @@ void test("issuance allocates a scoped number and shares its date with the docum
       subscriptionInvoice: {
         findFirst: () => {
           assert.equal(locked, true);
-          return Promise.resolve({ id: "invoice", legalNumber: null, financialDocumentId: null,
-            currencyCode: "XOF", periodStart: new Date(0), periodEnd: new Date(1),
+          return Promise.resolve({ id: "invoice", publicReference: "inv", legalNumber: null, financialDocumentId: null,
+            currencyCode: "XOF", subtotalAmount: 100n, discountAmount: 0n, taxAmount: 0n, totalAmount: 100n, periodStart: new Date(0), periodEnd: new Date(1),
             subscription: { subscriberUserId: "user", countryCode: "ML",
               planVersion: { plan: { ownerType: "MANSA", ownerReference: "issuer" } } } });
         },

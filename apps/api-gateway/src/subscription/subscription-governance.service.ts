@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { parseSubscriptionTaxConfiguration } from "./subscription-tax-policy.js";
+import { hashSubscriptionInvoiceDocument, type SubscriptionInvoiceDocumentSnapshot } from "./subscription-invoice-document.js";
 
 interface CreatePlanInput {
   ownerType: string;
@@ -148,6 +149,20 @@ export class SubscriptionGovernanceService {
       });
       // The full series identifier distinguishes issuers without lossy slugs.
       const legalNumber = `${scope.countryCode}-${scope.calendarYear}-${sequence.id}-${String(sequence.nextValue - 1).padStart(8, "0")}`;
+      const snapshot: SubscriptionInvoiceDocumentSnapshot = {
+        legalNumber,
+        invoiceReference: invoice.publicReference,
+        issuer: { type: scope.issuerType, reference: scope.issuerReference, countryCode: scope.countryCode },
+        subscriberUserId: invoice.subscription.subscriberUserId,
+        currencyCode: invoice.currencyCode,
+        periodStart: invoice.periodStart.toISOString(),
+        periodEnd: invoice.periodEnd.toISOString(),
+        subtotalAmount: invoice.subtotalAmount.toString(),
+        discountAmount: invoice.discountAmount.toString(),
+        taxAmount: invoice.taxAmount.toString(),
+        totalAmount: invoice.totalAmount.toString(),
+        issuedAt: issuedAt.toISOString(),
+      };
       const document = await database.financialDocument.create({
         data: {
           publicReference: `fdoc_${randomUUID().replaceAll("-", "")}`,
@@ -159,6 +174,7 @@ export class SubscriptionGovernanceService {
           periodStart: invoice.periodStart,
           periodEnd: invoice.periodEnd,
           issuedAt,
+          sourceSnapshotHash: hashSubscriptionInvoiceDocument(snapshot),
         },
       });
       return database.subscriptionInvoice.update({
