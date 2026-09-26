@@ -648,6 +648,24 @@ enum SubscriptionCouponDuration {
   FOREVER
 }
 
+enum SubscriptionPaymentAttemptStatus {
+  CREATED
+  DISPATCHED
+  SUCCEEDED
+  FAILED
+  ABANDONED
+}
+
+enum SubscriptionPaymentFailureCategory {
+  INSUFFICIENT_FUNDS
+  EXPIRED_OR_INVALID_MANDATE
+  PROVIDER_UNAVAILABLE
+  TIMEOUT
+  DECLINED
+  SUSPECTED_FRAUD
+  UNKNOWN
+}
+
 enum NotificationCategory {
   SECURITY
   TRANSACTION
@@ -4535,6 +4553,7 @@ model SubscriptionPlanVersion {
   cancellationPolicy    Json?                        @map("cancellation_policy")
   prorationPolicy       Json?                        @map("proration_policy")
   taxConfiguration      Json?                        @map("tax_configuration")
+  collectionPolicy      Json?                        @map("collection_policy")
   entitlements          Json?
   limits                Json?
   termsVersion          String                       @map("terms_version") @db.VarChar(100)
@@ -4565,6 +4584,10 @@ model Subscription {
   currentPeriodStart    DateTime                      @map("current_period_start") @db.Timestamptz(6)
   currentPeriodEnd      DateTime                      @map("current_period_end") @db.Timestamptz(6)
   nextBillingAt         DateTime?                     @map("next_billing_at") @db.Timestamptz(6)
+  nextCollectionAttemptAt DateTime?                   @map("next_collection_attempt_at") @db.Timestamptz(6)
+  paymentFailureCount   Int                           @default(0) @map("payment_failure_count")
+  lastPaymentFailureAt  DateTime?                     @map("last_payment_failure_at") @db.Timestamptz(6)
+  gracePeriodEndsAt     DateTime?                     @map("grace_period_ends_at") @db.Timestamptz(6)
   cancelAt              DateTime?                     @map("cancel_at") @db.Timestamptz(6)
   countryCode           String                        @map("country_code") @db.Char(2)
   environment           String                        @db.VarChar(30)
@@ -4577,9 +4600,11 @@ model Subscription {
   consentRecord         ConsentRecord?                @relation("SubscriptionRenewalConsent", fields: [consentRecordId], references: [id], onDelete: Restrict)
   invoices              SubscriptionInvoice[]
   couponRedemptions     SubscriptionCouponRedemption[]
+  paymentAttempts       SubscriptionPaymentAttempt[]
 
   @@index([subscriberUserId, status, createdAt])
   @@index([status, nextBillingAt])
+  @@index([status, nextCollectionAttemptAt])
   @@index([pendingPlanChangeAt])
   @@map("subscriptions")
 }
@@ -4664,11 +4689,38 @@ model SubscriptionInvoice {
   updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   subscription        Subscription              @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   ledgerTransaction   LedgerTransaction?        @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  paymentAttempts     SubscriptionPaymentAttempt[]
 
   @@unique([subscriptionId, periodStart, periodEnd])
   @@index([subscriptionId, status, createdAt])
   @@index([status, dueAt])
   @@map("subscription_invoices")
+}
+
+/// A payment provider may report the same result many times. The idempotency
+/// key makes every recurring collection attempt independently auditable while
+/// keeping it separate from the eventual Ledger posting.
+model SubscriptionPaymentAttempt {
+  id               String                             @id @default(uuid()) @db.Uuid
+  publicReference  String                             @unique @map("public_reference") @db.VarChar(50)
+  subscriptionId   String                             @map("subscription_id") @db.Uuid
+  invoiceId        String                             @map("invoice_id") @db.Uuid
+  idempotencyKey   String                             @unique @map("idempotency_key") @db.VarChar(150)
+  attemptNumber    Int                                @map("attempt_number")
+  status           SubscriptionPaymentAttemptStatus   @default(CREATED)
+  failureCategory  SubscriptionPaymentFailureCategory? @map("failure_category")
+  providerReference String?                           @map("provider_reference") @db.VarChar(150)
+  scheduledAt      DateTime                           @map("scheduled_at") @db.Timestamptz(6)
+  completedAt      DateTime?                          @map("completed_at") @db.Timestamptz(6)
+  createdAt        DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  subscription     Subscription                       @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  invoice          SubscriptionInvoice                @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([invoiceId, attemptNumber])
+  @@index([subscriptionId, status, scheduledAt])
+  @@index([invoiceId, status])
+  @@map("subscription_payment_attempts")
 }
 
 model ExpenseShareParticipant {

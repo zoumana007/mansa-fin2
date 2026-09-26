@@ -6,11 +6,12 @@ import { SubscriptionGovernanceController } from "./subscription-governance.cont
 import { SubscriptionGovernanceService } from "./subscription-governance.service.js";
 import { SubscriptionBillingProcessor } from "./subscription-billing.processor.js";
 import { SubscriptionBillingService } from "./subscription-billing.service.js";
+import { SubscriptionCollectionRecoveryService } from "./subscription-collection-recovery.service.js";
 import { SubscriptionService } from "./subscription.service.js";
 
 @Module({
   controllers: [SubscriptionController, SubscriptionGovernanceController],
-  providers: [SubscriptionBillingProcessor, SubscriptionBillingService, SubscriptionGovernanceService, SubscriptionService, PrismaService],
+  providers: [SubscriptionBillingProcessor, SubscriptionBillingService, SubscriptionCollectionRecoveryService, SubscriptionGovernanceService, SubscriptionService, PrismaService],
   exports: [SubscriptionService],
 })
 export class SubscriptionModule {}
