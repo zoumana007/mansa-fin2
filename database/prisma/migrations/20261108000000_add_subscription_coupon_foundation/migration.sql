@@ -4,6 +4,8 @@ CREATE TYPE "SubscriptionCouponStatus" AS ENUM ('DRAFT', 'ACTIVE', 'PAUSED', 'EX
 CREATE TYPE "SubscriptionCouponDiscountType" AS ENUM ('FIXED_AMOUNT', 'PERCENTAGE');
 CREATE TYPE "SubscriptionCouponDuration" AS ENUM ('ONCE', 'REPEATING', 'FOREVER');
 
+ALTER TABLE "subscription_invoices" ADD COLUMN "discount_amount" BIGINT NOT NULL DEFAULT 0;
+
 CREATE TABLE "subscription_coupons" (
   "id" UUID NOT NULL,
   "public_reference" VARCHAR(50) NOT NULL,

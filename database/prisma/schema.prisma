@@ -4653,6 +4653,7 @@ model SubscriptionInvoice {
   status              SubscriptionInvoiceStatus @default(DRAFT)
   currencyCode        String                    @map("currency_code") @db.Char(3)
   subtotalAmount      BigInt                    @map("subtotal_amount") @db.BigInt
+  discountAmount      BigInt                    @default(0) @map("discount_amount") @db.BigInt
   taxAmount           BigInt                    @default(0) @map("tax_amount") @db.BigInt
   totalAmount         BigInt                    @map("total_amount") @db.BigInt
   issuedAt            DateTime?                 @map("issued_at") @db.Timestamptz(6)
