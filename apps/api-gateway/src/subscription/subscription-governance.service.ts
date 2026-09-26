@@ -122,11 +122,32 @@ export class SubscriptionGovernanceService {
 
   async issueInvoice(publicReference: string) {
     return this.prisma.$transaction(async (database) => {
+      // Serialize emission of the same invoice before reading its draft state.
+      await database.$queryRaw`SELECT id FROM subscription_invoices WHERE public_reference = ${publicReference} FOR UPDATE`;
       const invoice = await database.subscriptionInvoice.findFirst({
         where: { publicReference, status: "DRAFT" },
-        include: { subscription: { select: { subscriberUserId: true, countryCode: true } } },
+        include: { subscription: { select: {
+          subscriberUserId: true, countryCode: true,
+          planVersion: { select: { plan: { select: { ownerType: true, ownerReference: true } } } },
+        } } },
       });
       if (invoice === null) throw new ConflictException("Only a draft subscription invoice can be issued");
+      if (invoice.legalNumber !== null || invoice.financialDocumentId !== null)
+        throw new ConflictException("Draft invoice already has issuance records");
+      const issuedAt = new Date();
+      const scope = {
+        issuerType: invoice.subscription.planVersion.plan.ownerType,
+        issuerReference: invoice.subscription.planVersion.plan.ownerReference,
+        countryCode: invoice.subscription.countryCode,
+        calendarYear: issuedAt.getUTCFullYear(),
+      };
+      const sequence = await database.subscriptionInvoiceNumberSequence.upsert({
+        where: { issuerType_issuerReference_countryCode_calendarYear: scope },
+        create: { ...scope, nextValue: 2 },
+        update: { nextValue: { increment: 1 } },
+      });
+      // The full series identifier distinguishes issuers without lossy slugs.
+      const legalNumber = `${scope.countryCode}-${scope.calendarYear}-${sequence.id}-${String(sequence.nextValue - 1).padStart(8, "0")}`;
       const document = await database.financialDocument.create({
         data: {
           publicReference: `fdoc_${randomUUID().replaceAll("-", "")}`,
@@ -137,12 +158,12 @@ export class SubscriptionGovernanceService {
           currencyCode: invoice.currencyCode,
           periodStart: invoice.periodStart,
           periodEnd: invoice.periodEnd,
-          issuedAt: new Date(),
+          issuedAt,
         },
       });
       return database.subscriptionInvoice.update({
         where: { id: invoice.id },
-        data: { status: "ISSUED", issuedAt: new Date(), financialDocumentId: document.id },
+        data: { status: "ISSUED", issuedAt, legalNumber, financialDocumentId: document.id },
         include: { financialDocument: true },
       });
     });

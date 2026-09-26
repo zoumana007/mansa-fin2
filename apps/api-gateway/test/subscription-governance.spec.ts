@@ -32,11 +32,50 @@ void test("a draft plan cannot be published in a country", async () => {
 void test("only a draft subscription invoice can be issued", async () => {
   const service = new SubscriptionGovernanceService(
     {
-      subscriptionInvoice: { updateMany: () => Promise.resolve({ count: 0 }) },
+      $transaction: (run: (database: unknown) => unknown) => run({
+        $queryRaw: () => Promise.resolve([]),
+        subscriptionInvoice: { findFirst: () => Promise.resolve(null) },
+      }),
     } as never,
   );
   await assert.rejects(
     service.issueInvoice("inv_final"),
     (error: unknown) => error instanceof ConflictException,
   );
+});
+
+void test("issuance allocates a scoped number and shares its date with the document", async () => {
+  let invoiceData: any;
+  let documentData: any;
+  let sequenceInput: any;
+  let locked = false;
+  const service = new SubscriptionGovernanceService({
+    $transaction: (run: (database: unknown) => unknown) => run({
+      $queryRaw: () => { locked = true; return Promise.resolve([]); },
+      subscriptionInvoice: {
+        findFirst: () => {
+          assert.equal(locked, true);
+          return Promise.resolve({ id: "invoice", legalNumber: null, financialDocumentId: null,
+            currencyCode: "XOF", periodStart: new Date(0), periodEnd: new Date(1),
+            subscription: { subscriberUserId: "user", countryCode: "ML",
+              planVersion: { plan: { ownerType: "MANSA", ownerReference: "issuer" } } } });
+        },
+        update: ({ data }: any) => { invoiceData = data; return Promise.resolve(data); },
+      },
+      subscriptionInvoiceNumberSequence: { upsert: (input: any) => {
+        sequenceInput = input;
+        return Promise.resolve({ id: "series", nextValue: 43 });
+      } },
+      financialDocument: { create: ({ data }: any) => {
+        documentData = data;
+        return Promise.resolve({ id: "document" });
+      } },
+    }),
+  } as never);
+  await service.issueInvoice("inv_test");
+  assert.equal(sequenceInput.create.issuerReference, "issuer");
+  assert.deepEqual(sequenceInput.update, { nextValue: { increment: 1 } });
+  assert.match(invoiceData.legalNumber, /^ML-\d{4}-series-00000042$/);
+  assert.equal(invoiceData.financialDocumentId, "document");
+  assert.equal(invoiceData.issuedAt, documentData.issuedAt);
 });
