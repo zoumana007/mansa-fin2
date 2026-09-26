@@ -25,6 +25,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Modes d’adresse et cartes", "address_mode.read"],
     ["Mansa+ Content Studio", "mansa_plus.snapshot.read"],
     ["Gouvernance fidélité", "loyalty.program.read"],
+    ["Émetteurs légaux", "subscription.legal_entity.read"],
   ] as const;
   return sections
     .filter(([, permission]) => context.permissions.has(permission))
