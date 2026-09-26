@@ -4,11 +4,13 @@ import { PrismaService } from "../database/prisma.service.js";
 import { SubscriptionController } from "./subscription.controller.js";
 import { SubscriptionGovernanceController } from "./subscription-governance.controller.js";
 import { SubscriptionGovernanceService } from "./subscription-governance.service.js";
+import { SubscriptionBillingProcessor } from "./subscription-billing.processor.js";
+import { SubscriptionBillingService } from "./subscription-billing.service.js";
 import { SubscriptionService } from "./subscription.service.js";
 
 @Module({
   controllers: [SubscriptionController, SubscriptionGovernanceController],
-  providers: [SubscriptionGovernanceService, SubscriptionService, PrismaService],
+  providers: [SubscriptionBillingProcessor, SubscriptionBillingService, SubscriptionGovernanceService, SubscriptionService, PrismaService],
   exports: [SubscriptionService],
 })
 export class SubscriptionModule {}

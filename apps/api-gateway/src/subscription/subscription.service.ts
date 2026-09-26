@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from "@nestjs/common
 import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
 
 /**
  * Read model for the client subscription surface.  Mutation and billing stay
@@ -108,7 +109,7 @@ export class SubscriptionService {
     });
     if (existing !== null) throw new ConflictException("An active subscription already exists for this plan");
     const now = new Date();
-    const periodEnd = this.periodEnd(now, version.billingInterval, version.intervalCount);
+    const periodEnd = nextSubscriptionPeriodEnd(now, version.billingInterval, version.intervalCount);
     const purpose = `subscription-renewal:${randomUUID()}`;
     return this.prisma.$transaction(async (database) => {
       const consent = await database.consentRecord.create({
@@ -144,19 +145,4 @@ export class SubscriptionService {
     });
   }
 
-  private periodEnd(
-    start: Date,
-    interval: "DAY" | "WEEK" | "MONTH" | "QUARTER" | "SEMESTER" | "YEAR" | "CUSTOM_DAYS" | "CUSTOM_CALENDAR",
-    count: number,
-  ) {
-    const end = new Date(start);
-    if (interval === "DAY" || interval === "CUSTOM_DAYS") end.setUTCDate(end.getUTCDate() + count);
-    else if (interval === "WEEK") end.setUTCDate(end.getUTCDate() + 7 * count);
-    else if (interval === "MONTH") end.setUTCMonth(end.getUTCMonth() + count);
-    else if (interval === "QUARTER") end.setUTCMonth(end.getUTCMonth() + 3 * count);
-    else if (interval === "SEMESTER") end.setUTCMonth(end.getUTCMonth() + 6 * count);
-    else if (interval === "YEAR") end.setUTCFullYear(end.getUTCFullYear() + count);
-    else throw new ConflictException("A custom calendar requires a published billing schedule");
-    return end;
-  }
 }
