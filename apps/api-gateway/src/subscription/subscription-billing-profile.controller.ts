@@ -7,7 +7,7 @@ import { SubscriptionBillingProfileService } from "./subscription-billing-profil
 class SaveBillingProfileDto {
   @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @IsString() @Length(1, 250) legalName!: string;
-  @IsOptional() @IsString() @Length(1, 100) taxIdentifier?: string;
+  @IsOptional() @IsString() @Length(1, 100) taxIdentifier?: string | null;
   @IsObject() address!: object;
 }
 

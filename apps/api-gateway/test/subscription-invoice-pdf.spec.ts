@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { SubscriptionInvoicePdfService } from "../src/subscription/subscription-invoice-pdf.service.js";
 import { hashSubscriptionInvoiceDocument } from "../src/subscription/subscription-invoice-document.js";
 
@@ -8,4 +9,14 @@ void test("subscription invoice PDF is rendered only from an intact snapshot", a
   const service = new SubscriptionInvoicePdfService({ subscriptionInvoice: { findFirst: () => Promise.resolve({ legalNumber: snapshot.legalNumber, financialDocument: { sourceSnapshot: snapshot, sourceSnapshotHash: hashSubscriptionInvoiceDocument(snapshot) } }) } } as never);
   const pdf = await service.renderForSubscriber("user", "inv");
   assert.deepEqual(pdf.subarray(0, 4), Buffer.from("%PDF"));
+});
+
+void test("legacy invoice snapshots remain downloadable and tampering is rejected", async () => {
+  const snapshot = { legalNumber: "ML-legacy-1", invoiceReference: "legacy", issuer: { type: "MANSA", reference: "issuer", countryCode: "ML" }, subscriberUserId: "user", currencyCode: "XOF", periodStart: "2026-01-01T00:00:00.000Z", periodEnd: "2026-02-01T00:00:00.000Z", subtotalAmount: "100", discountAmount: "0", taxAmount: "0", totalAmount: "100", issuedAt: "2026-01-01T00:00:00.000Z" };
+  const sourceSnapshotHash = createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");
+  const service = new SubscriptionInvoicePdfService({ subscriptionInvoice: { findFirst: () => Promise.resolve({ legalNumber: snapshot.legalNumber, financialDocument: { sourceSnapshot: snapshot, sourceSnapshotHash } }) } } as never);
+  assert.deepEqual((await service.renderForSubscriber("user", "legacy")).subarray(0, 4), Buffer.from("%PDF"));
+  assert.equal(createHash("sha256").update(JSON.stringify(snapshot)).digest("hex"), sourceSnapshotHash);
+  snapshot.totalAmount = "999";
+  await assert.rejects(service.renderForSubscriber("user", "legacy"), /integrity check failed/);
 });

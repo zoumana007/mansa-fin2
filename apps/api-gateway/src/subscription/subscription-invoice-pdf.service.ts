@@ -36,17 +36,19 @@ export class SubscriptionInvoicePdfService {
     const navy = rgb(0.05, 0.12, 0.2);
     const muted = rgb(0.3, 0.35, 0.4);
     page.drawRectangle({ x: 0, y: 765, width: 595.28, height: 76.89, color: navy });
-    page.drawText(snapshot.issuer.legalName, { x: 48, y: 796, size: 18, font: bold, color: rgb(1, 1, 1) });
+    // Legacy snapshots predate legal profiles; preserve their original content
+    // and hash instead of filling in today's legal identity retroactively.
+    page.drawText(snapshot.issuer.legalName ?? "MANSA", { x: 48, y: 796, size: 18, font: bold, color: rgb(1, 1, 1) });
     page.drawText("FACTURE D'ABONNEMENT", { x: 48, y: 775, size: 10, font: regular, color: rgb(0.85, 0.91, 0.96) });
     page.drawText(`N° ${snapshot.legalNumber}`, { x: 48, y: 725, size: 16, font: bold, color: navy });
     let partyY = 700;
-    for (const line of addressLines(snapshot.issuer.address)) {
+    for (const line of addressLines(snapshot.issuer.address ?? {})) {
       page.drawText(line, { x: 48, y: partyY, size: 8, font: regular, color: muted });
       partyY -= 11;
     }
-    if (snapshot.issuer.taxIdentifier !== null)
+    if (typeof snapshot.issuer.taxIdentifier === "string")
       page.drawText(`Identifiant fiscal : ${snapshot.issuer.taxIdentifier}`, { x: 48, y: partyY, size: 8, font: regular, color: muted });
-    if (snapshot.customer !== null) {
+    if (snapshot.customer != null) {
       page.drawText("Facturé à", { x: 350, y: 700, size: 9, font: bold, color: navy });
       page.drawText(snapshot.customer.legalName, { x: 350, y: 687, size: 8.5, font: regular, color: muted });
       let customerY = 676;
@@ -68,7 +70,7 @@ export class SubscriptionInvoicePdfService {
       y -= 36;
     }
     page.drawText(`Empreinte: ${financialDocument.sourceSnapshotHash}`, { x: 48, y: 85, size: 6.5, font: regular, color: muted });
-    if (snapshot.issuer.legalMentions !== null)
+    if (typeof snapshot.issuer.legalMentions === "string")
       page.drawText(snapshot.issuer.legalMentions.slice(0, 180), { x: 48, y: 52, size: 7, font: regular, color: muted, maxWidth: 499, lineHeight: 9 });
     page.drawText("Document généré depuis le snapshot immuable de la facture.", { x: 48, y: 35, size: 8, font: regular, color: muted });
     return Buffer.from(await document.save());

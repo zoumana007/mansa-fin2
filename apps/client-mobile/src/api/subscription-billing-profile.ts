@@ -27,7 +27,7 @@ export function getSubscriptionBillingProfile(session: ClientSession, countryCod
 }
 
 export function saveSubscriptionBillingProfile(session: ClientSession, input: {
-  countryCode: string; legalName: string; taxIdentifier?: string; address: Record<string, unknown>;
+  countryCode: string; legalName: string; taxIdentifier?: string | null; address: Record<string, unknown>;
 }) {
   return request<ClientSubscriptionBillingProfile>(session, "", { method: "POST", body: JSON.stringify(input) });
 }

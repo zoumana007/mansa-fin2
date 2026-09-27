@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 
@@ -20,24 +20,34 @@ export function SubscriptionBillingProfileScreen({ connectionState, onBack, sess
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [loadedCountry, setLoadedCountry] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    let cancelled = false;
+    setLoadedCountry(null);
+    setLegalName(""); setTaxIdentifier(""); setStreet(""); setCity(""); setPostalCode("");
     if (session === null || connectionState !== "online") return;
+    const country = countryCode.trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(country)) return;
     setLoading(true); setFeedback(null);
+    void (async () => {
     try {
-      const profile = await getSubscriptionBillingProfile(session, countryCode.trim().toUpperCase());
+      const profile = await getSubscriptionBillingProfile(session, country);
+      if (cancelled) return;
+      setLoadedCountry(country);
       if (profile === null) return;
       setLegalName(profile.legalName); setTaxIdentifier(profile.taxIdentifier ?? "");
       setStreet(typeof profile.address.street === "string" ? profile.address.street : "");
       setCity(typeof profile.address.city === "string" ? profile.address.city : "");
       setPostalCode(typeof profile.address.postalCode === "string" ? profile.address.postalCode : "");
-    } catch (error) { setFeedback(error instanceof Error ? error.message : "Profil de facturation indisponible."); }
-    finally { setLoading(false); }
+    } catch (error) { if (!cancelled) setFeedback(error instanceof Error ? error.message : "Profil de facturation indisponible."); }
+    finally { if (!cancelled) setLoading(false); }
+    })();
+    return () => { cancelled = true; };
   }, [connectionState, countryCode, session]);
-  useEffect(() => { void load(); }, [load]);
 
   const save = async () => {
-    if (session === null) return;
+    if (session === null || saving || loading || loadedCountry !== countryCode.trim().toUpperCase()) return;
     if (!/^[A-Za-z]{2}$/.test(countryCode.trim()) || legalName.trim().length === 0 || street.trim().length === 0 || city.trim().length === 0) {
       setFeedback("Le pays, le nom ou la raison sociale, l’adresse et la ville sont obligatoires."); return;
     }
@@ -45,7 +55,7 @@ export function SubscriptionBillingProfileScreen({ connectionState, onBack, sess
     try {
       await saveSubscriptionBillingProfile(session, {
         countryCode: countryCode.trim().toUpperCase(), legalName: legalName.trim(),
-        ...(taxIdentifier.trim() === "" ? {} : { taxIdentifier: taxIdentifier.trim() }),
+        taxIdentifier: taxIdentifier.trim() || null,
         address: { street: street.trim(), city: city.trim(), postalCode: postalCode.trim(), countryCode: countryCode.trim().toUpperCase() },
       });
       setFeedback("Vos informations seront utilisées uniquement pour vos prochaines factures.");
@@ -59,7 +69,7 @@ export function SubscriptionBillingProfileScreen({ connectionState, onBack, sess
     <Text style={styles.intro}>Elles figurent uniquement sur les prochaines factures d’abonnement. Les factures déjà émises restent inchangées.</Text>
     <ActionButton accessibilityHint="Retourne au profil Mansa" onPress={onBack} variant="secondary">Retour</ActionButton>
     <GlassPanel accentColor={theme.accent} style={styles.card}>
-      <Field label="Pays ISO" maxLength={2} value={countryCode} onChangeText={setCountryCode} />
+      <Field label="Pays ISO" editable={!saving} maxLength={2} value={countryCode} onChangeText={setCountryCode} />
       <Field label="Nom ou raison sociale" value={legalName} onChangeText={setLegalName} />
       <Field label="Identifiant fiscal (si applicable)" value={taxIdentifier} onChangeText={setTaxIdentifier} />
       <Field label="Adresse" value={street} onChangeText={setStreet} />
@@ -67,12 +77,12 @@ export function SubscriptionBillingProfileScreen({ connectionState, onBack, sess
       <Field label="Code postal" value={postalCode} onChangeText={setPostalCode} />
     </GlassPanel>
     {feedback === null ? null : <Text accessibilityLiveRegion="polite" style={styles.feedback}>{feedback}</Text>}
-    <ActionButton accessibilityHint="Enregistre les coordonnées pour les prochaines factures uniquement" disabled={loading || saving} onPress={() => void save()}>{saving ? "Enregistrement…" : "Enregistrer"}</ActionButton>
+    <ActionButton accessibilityHint="Enregistre les coordonnées pour les prochaines factures uniquement" disabled={loading || saving || loadedCountry !== countryCode.trim().toUpperCase()} onPress={() => void save()}>{saving ? "Enregistrement…" : "Enregistrer"}</ActionButton>
   </ScrollView>;
 }
 
-function Field({ label, ...input }: { label: string; maxLength?: number; value: string; onChangeText: (value: string) => void }) {
-  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} autoCapitalize="words" onChangeText={input.onChangeText} style={styles.input} value={input.value} {...(input.maxLength === undefined ? {} : { maxLength: input.maxLength })} /></View>;
+function Field({ label, ...input }: { label: string; editable?: boolean; maxLength?: number; value: string; onChangeText: (value: string) => void }) {
+  return <View style={styles.field}><Text style={styles.label}>{label}</Text><TextInput accessibilityLabel={label} autoCapitalize="words" style={styles.input} {...input} /></View>;
 }
 
 const styles = StyleSheet.create({
