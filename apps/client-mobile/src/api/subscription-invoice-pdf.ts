@@ -1,10 +1,28 @@
 import type { ClientSession } from "./client-session";
 
+export function isValidInvoicePdfDownload(
+  status: number,
+  headers: Record<string, string>,
+  prefixBase64: string,
+): boolean {
+  const contentType = Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === "content-type",
+  )?.[1];
+  return (
+    status === 200 &&
+    contentType?.split(";")[0]?.trim().toLowerCase() === "application/pdf" &&
+    prefixBase64 === "JVBERi0="
+  ); // The five bytes "%PDF-".
+}
+
 /**
  * Builds the protected invoice endpoint. The bearer token is deliberately sent
  * in the request header by the native downloader, never embedded in a link.
  */
-export function subscriptionInvoicePdfUrl(session: ClientSession, invoiceReference: string): string {
+export function subscriptionInvoicePdfUrl(
+  session: ClientSession,
+  invoiceReference: string,
+): string {
   return `${session.apiBaseUrl.replace(/\/$/, "")}/v1/subscriptions/invoices/${encodeURIComponent(invoiceReference)}/pdf`;
 }
 

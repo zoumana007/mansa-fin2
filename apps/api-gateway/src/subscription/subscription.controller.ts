@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Req, StreamableFile } from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
 
@@ -86,7 +86,9 @@ export class SubscriptionController {
   @Get("invoices/:publicReference/pdf")
   @Header("Content-Type", "application/pdf")
   @Header("Content-Disposition", "inline")
-  getInvoicePdf(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
-    return this.invoicePdf.renderForSubscriber(request.authentication.userId, publicReference);
+  @Header("Cache-Control", "private, no-store")
+  async getInvoicePdf(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    const pdf = await this.invoicePdf.renderForSubscriber(request.authentication.userId, publicReference);
+    return new StreamableFile(pdf, { type: "application/pdf", disposition: "inline", length: pdf.length });
   }
 }
