@@ -15,6 +15,7 @@ import { ProfileEditorScreen } from "../screens/ProfileEditorScreen";
 import { PrivacyRequestsScreen } from "../screens/PrivacyRequestsScreen";
 import { FinancialDocumentsScreen } from "../screens/FinancialDocumentsScreen";
 import { AddressesScreen } from "../screens/AddressesScreen";
+import { SubscriptionBillingProfileScreen } from "../screens/SubscriptionBillingProfileScreen";
 import { NotificationPreferencesScreen } from "../screens/NotificationPreferencesScreen";
 import { SupportScreen } from "../screens/SupportScreen";
 import { FinanceScreen } from "../screens/FinanceScreen";
@@ -74,6 +75,7 @@ type ViewName =
   | "Privacy"
   | "Documents"
   | "Addresses"
+  | "BillingProfile"
   | "Support"
   | "Activity"
   | "ContactVerification"
@@ -517,6 +519,9 @@ export function MainNavigation(
               onOpenAddresses={() => {
                 setActive("Addresses");
               }}
+              onOpenBillingProfile={() => {
+                setActive("BillingProfile");
+              }}
             />
           ) : active === "SecurityCenter" ? (
             <SecurityCenterScreen
@@ -545,6 +550,11 @@ export function MainNavigation(
               onBack={() => {
                 setActive("Profil");
               }}
+            />
+          ) : active === "BillingProfile" ? (
+            <SubscriptionBillingProfileScreen
+              {...runtime}
+              onBack={() => { setActive("Profil"); }}
             />
           ) : active === "EditProfile" ? (
             <ProfileEditorScreen

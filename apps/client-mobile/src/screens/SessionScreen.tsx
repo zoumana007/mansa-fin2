@@ -26,6 +26,7 @@ export function SessionScreen({
   onOpenPrivacy,
   onOpenDocuments,
   onOpenAddresses,
+  onOpenBillingProfile,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -37,6 +38,7 @@ export function SessionScreen({
   onOpenPrivacy: () => void;
   onOpenDocuments: () => void;
   onOpenAddresses: () => void;
+  onOpenBillingProfile: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -244,6 +246,12 @@ export function SessionScreen({
               label="Mes relevés et documents"
               detail="Relevés, reçus et documents financiers émis"
               onPress={onOpenDocuments}
+            />
+            <ProfileRow
+              icon="ticket"
+              label="Coordonnées de facturation"
+              detail="Nom, adresse et informations utilisées pour les prochaines factures"
+              onPress={onOpenBillingProfile}
             />
             <ProfileRow
               icon="services"
