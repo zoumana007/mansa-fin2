@@ -17,6 +17,10 @@ void test("invoice issuance is atomic on PostgreSQL", { skip: url === undefined 
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
   t.after(async () => { await prisma.$disconnect(); });
   const issuer = randomUUID();
+  await prisma.subscriptionLegalEntity.create({ data: {
+    ownerType: "MANSA", ownerReference: issuer, countryCode: "ML",
+    legalName: "Test invoice issuer", address: { city: "Bamako" }, active: true,
+  } });
   const user = await prisma.user.create({ data: { email: `${issuer}@example.test` } });
   const plan = await prisma.subscriptionPlan.create({ data: {
     publicReference: issuer, ownerType: "MANSA", ownerReference: issuer,

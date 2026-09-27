@@ -66,6 +66,12 @@ void test("issuance allocates a scoped number and shares its date with the docum
         sequenceInput = input;
         return Promise.resolve({ id: "series", nextValue: 43 });
       } },
+      subscriptionLegalEntity: { findFirst: () => Promise.resolve({
+        legalName: "Mansa test", taxIdentifier: "TEST-1", address: { city: "Bamako" }, legalMentions: null,
+      }) },
+      subscriptionBillingProfile: { findFirst: () => Promise.resolve({
+        legalName: "Client test", taxIdentifier: null, address: { city: "Bamako" },
+      }) },
       financialDocument: { create: ({ data }: any) => {
         documentData = data;
         return Promise.resolve({ id: "document" });
@@ -79,4 +85,27 @@ void test("issuance allocates a scoped number and shares its date with the docum
   assert.equal(invoiceData.financialDocumentId, "document");
   assert.equal(invoiceData.issuedAt, documentData.issuedAt);
   assert.equal(documentData.sourceSnapshot.legalNumber, invoiceData.legalNumber);
+  assert.equal(documentData.sourceSnapshot.issuer.legalName, "Mansa test");
+  assert.equal(documentData.sourceSnapshot.customer.legalName, "Client test");
+});
+
+void test("missing active issuer refuses issuance before allocating a number", async () => {
+  let allocated = false;
+  const service = new SubscriptionGovernanceService({
+    $transaction: (run: (database: unknown) => unknown) => run({
+      $queryRaw: () => Promise.resolve([]),
+      subscriptionInvoice: { findFirst: () => Promise.resolve({
+        legalNumber: null, financialDocumentId: null,
+        subscription: { subscriberUserId: "user", countryCode: "ML",
+          planVersion: { plan: { ownerType: "MANSA", ownerReference: "issuer" } } },
+      }) },
+      subscriptionLegalEntity: { findFirst: (input: unknown) => {
+        assert.deepEqual(input, { where: { ownerType: "MANSA", ownerReference: "issuer", countryCode: "ML", active: true } });
+        return Promise.resolve(null);
+      } },
+      subscriptionInvoiceNumberSequence: { upsert: () => { allocated = true; throw new Error("Must not allocate"); } },
+    }),
+  } as never);
+  await assert.rejects(service.issueInvoice("inv"), /active legal invoice issuer is required/);
+  assert.equal(allocated, false);
 });
