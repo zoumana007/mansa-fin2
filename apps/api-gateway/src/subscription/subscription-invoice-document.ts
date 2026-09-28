@@ -18,6 +18,15 @@ export type SubscriptionInvoiceDocumentSnapshot = {
     taxIdentifier: string | null;
     address: Record<string, unknown>;
   } | null;
+  /** Present on invoices issued after line-item support was introduced. */
+  lines?: Array<{
+    description: string;
+    quantity: string;
+    unitAmount: string;
+    discountAmount: string;
+    taxAmount: string;
+    totalAmount: string;
+  }>;
   currencyCode: string;
   periodStart: string;
   periodEnd: string;

@@ -129,7 +129,7 @@ export class SubscriptionGovernanceService {
         where: { publicReference, status: "DRAFT" },
         include: { subscription: { select: {
           subscriberUserId: true, countryCode: true,
-          planVersion: { select: { plan: { select: { ownerType: true, ownerReference: true } } } },
+          planVersion: { select: { plan: { select: { ownerType: true, ownerReference: true, name: true } } } },
         } } },
       });
       if (invoice === null) throw new ConflictException("Only a draft subscription invoice can be issued");
@@ -184,6 +184,14 @@ export class SubscriptionGovernanceService {
           taxIdentifier: billingProfile.taxIdentifier,
           address: billingProfile.address as Record<string, unknown>,
         },
+        lines: [{
+          description: invoice.subscription.planVersion.plan.name,
+          quantity: "1",
+          unitAmount: (invoice.subtotalAmount + invoice.discountAmount).toString(),
+          discountAmount: invoice.discountAmount.toString(),
+          taxAmount: invoice.taxAmount.toString(),
+          totalAmount: invoice.totalAmount.toString(),
+        }],
         currencyCode: invoice.currencyCode,
         periodStart: invoice.periodStart.toISOString(),
         periodEnd: invoice.periodEnd.toISOString(),

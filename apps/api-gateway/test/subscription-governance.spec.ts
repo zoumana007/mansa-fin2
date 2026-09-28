@@ -58,7 +58,7 @@ void test("issuance allocates a scoped number and shares its date with the docum
           return Promise.resolve({ id: "invoice", publicReference: "inv", legalNumber: null, financialDocumentId: null,
             currencyCode: "XOF", subtotalAmount: 100n, discountAmount: 0n, taxAmount: 0n, totalAmount: 100n, periodStart: new Date(0), periodEnd: new Date(1),
             subscription: { subscriberUserId: "user", countryCode: "ML",
-              planVersion: { plan: { ownerType: "MANSA", ownerReference: "issuer" } } } });
+              planVersion: { plan: { ownerType: "MANSA", ownerReference: "issuer", name: "Mansa+ Premium" } } } });
         },
         update: ({ data }: any) => { invoiceData = data; return Promise.resolve(data); },
       },
@@ -87,6 +87,7 @@ void test("issuance allocates a scoped number and shares its date with the docum
   assert.equal(documentData.sourceSnapshot.legalNumber, invoiceData.legalNumber);
   assert.equal(documentData.sourceSnapshot.issuer.legalName, "Mansa test");
   assert.equal(documentData.sourceSnapshot.customer.legalName, "Client test");
+  assert.deepEqual(documentData.sourceSnapshot.lines, [{ description: "Mansa+ Premium", quantity: "1", unitAmount: "100", discountAmount: "0", taxAmount: "0", totalAmount: "100" }]);
 });
 
 void test("missing active issuer refuses issuance before allocating a number", async () => {

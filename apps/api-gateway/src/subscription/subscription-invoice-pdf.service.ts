@@ -57,17 +57,37 @@ export class SubscriptionInvoicePdfService {
         customerY -= 11;
       }
     }
-    const lines: Array<[string, string]> = [
+    const facts: Array<[string, string]> = [
       ["Référence", snapshot.invoiceReference], ["Émise le", new Date(snapshot.issuedAt).toLocaleString("fr-FR", { timeZone: "UTC" })],
       ["Période", `${new Date(snapshot.periodStart).toLocaleDateString("fr-FR", { timeZone: "UTC" })} - ${new Date(snapshot.periodEnd).toLocaleDateString("fr-FR", { timeZone: "UTC" })}`],
-      ["Devise", snapshot.currencyCode], ["Sous-total", snapshot.subtotalAmount], ["Remise", snapshot.discountAmount], ["Taxes", snapshot.taxAmount], ["Total TTC", snapshot.totalAmount],
+      ["Devise", snapshot.currencyCode],
     ];
     let y = 630;
-    for (const [label, value] of lines) {
+    for (const [label, value] of facts) {
+      page.drawText(label, { x: 48, y, size: 10, font: regular, color: muted });
+      page.drawText(value, { x: 350, y, size: 10, font: regular, color: navy });
+      page.drawLine({ start: { x: 48, y: y - 10 }, end: { x: 547, y: y - 10 }, thickness: 0.5, color: rgb(0.85, 0.87, 0.9) });
+      y -= 36;
+    }
+    if (snapshot.lines !== undefined && snapshot.lines.length > 0) {
+      page.drawText("Désignation", { x: 48, y, size: 9, font: bold, color: navy });
+      page.drawText("Qté", { x: 314, y, size: 9, font: bold, color: navy });
+      page.drawText("Prix unitaire", { x: 350, y, size: 9, font: bold, color: navy });
+      page.drawText("Total", { x: 475, y, size: 9, font: bold, color: navy });
+      y -= 22;
+      for (const line of snapshot.lines.slice(0, 8)) {
+        page.drawText(line.description.slice(0, 45), { x: 48, y, size: 9, font: regular, color: muted });
+        page.drawText(line.quantity, { x: 314, y, size: 9, font: regular, color: navy });
+        page.drawText(line.unitAmount, { x: 350, y, size: 9, font: regular, color: navy });
+        page.drawText(line.totalAmount, { x: 475, y, size: 9, font: regular, color: navy });
+        y -= 22;
+      }
+    }
+    for (const [label, value] of [["Sous-total", snapshot.subtotalAmount], ["Remise", snapshot.discountAmount], ["Taxes", snapshot.taxAmount], ["Total TTC", snapshot.totalAmount]] as Array<[string, string]>) {
       page.drawText(label, { x: 48, y, size: 10, font: regular, color: muted });
       page.drawText(value, { x: 350, y, size: 10, font: label === "Total TTC" ? bold : regular, color: navy });
       page.drawLine({ start: { x: 48, y: y - 10 }, end: { x: 547, y: y - 10 }, thickness: 0.5, color: rgb(0.85, 0.87, 0.9) });
-      y -= 36;
+      y -= 30;
     }
     page.drawText(`Empreinte: ${financialDocument.sourceSnapshotHash}`, { x: 48, y: 85, size: 6.5, font: regular, color: muted });
     if (typeof snapshot.issuer.legalMentions === "string")
