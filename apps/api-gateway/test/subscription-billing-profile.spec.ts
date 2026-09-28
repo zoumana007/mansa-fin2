@@ -7,7 +7,7 @@ void test("billing profile updates distinguish clearing tax ID from leaving it u
   const service = new SubscriptionBillingProfileService({ subscriptionBillingProfile: {
     upsert: (input: { update: Record<string, unknown>; where: unknown }) => { calls.push(input); return Promise.resolve(input); },
   } } as never);
-  const input = { countryCode: "ML", legalName: " Client ", address: { city: "Bamako" } };
+  const input = { countryCode: "ML", legalName: " Client ", address: { street: "Rue test", city: "Bamako" } };
   await service.saveSelf("authenticated-user", input);
   await service.saveSelf("authenticated-user", { ...input, taxIdentifier: null });
   assert.equal(Object.hasOwn(calls[0]!.update, "taxIdentifier"), false);

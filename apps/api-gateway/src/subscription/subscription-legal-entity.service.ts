@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { normalizeBillingAddress } from "./billing-address.js";
 
 export interface SaveSubscriptionLegalEntityInput {
   ownerType: string;
@@ -36,13 +37,14 @@ export class SubscriptionLegalEntityService {
     const legalName = input.legalName.trim();
     const taxIdentifier = input.taxIdentifier?.trim() || null;
     const legalMentions = input.legalMentions?.trim() || null;
-    if (input.active && Object.keys(input.address).length === 0)
-      throw new ConflictException("An active legal entity requires a postal address");
+    if (!ownerType || !ownerReference || !legalName)
+      throw new ConflictException("Legal issuer identity is required");
+    const address = normalizeBillingAddress(input.address, countryCode);
 
     return this.prisma.subscriptionLegalEntity.upsert({
       where: { ownerType_ownerReference_countryCode: { ownerType, ownerReference, countryCode } },
-      create: { ownerType, ownerReference, countryCode, legalName, taxIdentifier, address: input.address as Prisma.InputJsonValue, legalMentions, active: input.active },
-      update: { legalName, taxIdentifier, address: input.address as Prisma.InputJsonValue, legalMentions, active: input.active },
+      create: { ownerType, ownerReference, countryCode, legalName, taxIdentifier, address: address as Prisma.InputJsonValue, legalMentions, active: input.active },
+      update: { legalName, taxIdentifier, address: address as Prisma.InputJsonValue, legalMentions, active: input.active },
     });
   }
 }
