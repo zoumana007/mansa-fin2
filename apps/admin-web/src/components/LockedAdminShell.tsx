@@ -23,6 +23,7 @@ import { MansaPlusWorkspace } from "./MansaPlusWorkspace";
 import { LoyaltyWorkspace } from "./LoyaltyWorkspace";
 import { AddressModeWorkspace } from "./AddressModeWorkspace";
 import { SubscriptionLegalEntityWorkspace } from "./SubscriptionLegalEntityWorkspace";
+import { SubscriptionCreditNoteWorkspace } from "./SubscriptionCreditNoteWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -234,6 +235,9 @@ export function LockedAdminShell() {
       ) : null}
       {isAuthorized && session.access.permissions.has("subscription.legal_entity.read") ? (
         <SubscriptionLegalEntityWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("subscription.credit_note.read") ? (
+        <SubscriptionCreditNoteWorkspace session={session} />
       ) : null}
       {isAuthorized && session.access.permissions.has("transfer.pricing.manage") ? (
         <InternalTransferPricingWorkspace session={session} />

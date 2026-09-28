@@ -26,6 +26,14 @@ function validateCorrectedLines(value: unknown): Prisma.InputJsonValue {
 export class SubscriptionCreditNoteService {
   constructor(private readonly prisma: PrismaService) {}
 
+  list() {
+    return this.prisma.subscriptionCreditNote.findMany({
+      include: { invoice: { select: { publicReference: true } } },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+    });
+  }
+
   async createDraft(
     createdByUserId: string,
     input: {

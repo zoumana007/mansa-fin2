@@ -1,4 +1,4 @@
-import { Body, Controller, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Post, Req } from "@nestjs/common";
 import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
 
 import { RequireMfa, RequirePermissions } from "../security/access.decorators.js";
@@ -21,6 +21,10 @@ class CreateCreditNoteDto {
 @RequireMfa()
 export class SubscriptionCreditNoteController {
   constructor(private readonly creditNotes: SubscriptionCreditNoteService) {}
+
+  @Get()
+  @RequirePermissions(SUBSCRIPTION_PERMISSIONS.creditNoteRead)
+  list() { return this.creditNotes.list(); }
 
   @Post()
   @RequirePermissions(SUBSCRIPTION_PERMISSIONS.creditNoteCreate)
