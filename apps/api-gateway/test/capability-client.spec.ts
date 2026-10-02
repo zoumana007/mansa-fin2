@@ -29,3 +29,23 @@ void test("client capability evaluation derives country from the authenticated u
     else process.env.NODE_ENV = previousNodeEnvironment;
   }
 });
+
+void test("local development capability defaults never apply outside development", async () => {
+  const previousNodeEnvironment = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production";
+  try {
+    const service = new CapabilityDecisionService({
+      capabilityDefinition: { findFirst: () => Promise.resolve(null) },
+    } as never);
+    const decision = await service.evaluate({
+      capabilityKey: "savingsVaults",
+      environment: "DEVELOPMENT",
+      surface: "CLIENT",
+    });
+    assert.equal(decision.allowed, false);
+    assert.equal(decision.reasonCode, "CONFIG_UNAVAILABLE");
+  } finally {
+    if (previousNodeEnvironment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnvironment;
+  }
+});
