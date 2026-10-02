@@ -56,6 +56,28 @@ export class AuthService {
           authentication: { create: { type: "PASSWORD", secretHash: passwordHash } },
         },
       });
+      if (localDevelopmentBootstrap) {
+        const localKyc = await tx.kycProfile.create({
+          data: {
+            userId: user.id,
+            countryCode: input.countryCode,
+            level: "LEVEL_1",
+            requestedLevel: "LEVEL_1",
+            status: "APPROVED",
+            providerReference: "local-development-bootstrap",
+            reviewedAt: new Date(),
+            decisionReason: "Local development bootstrap only",
+          },
+        });
+        await tx.kycAudit.create({
+          data: {
+            profileId: localKyc.id,
+            actorUserId: user.id,
+            action: "kyc.local_development.bootstrap",
+            reason: "Local development bootstrap only",
+          },
+        });
+      }
       const device = await tx.userDevice.create({ data: this.deviceData(user.id, input.device) });
       if (input.firstName && input.lastName && input.username) {
         const profile = await tx.userProfile.create({
