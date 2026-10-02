@@ -26,6 +26,13 @@ export class AuthService {
 
   async register(input: RegisterDto): Promise<AuthTokens & { userId: string }> {
     const email = input.email.trim().toLowerCase();
+    // A fresh local database is used to exercise the Client UI before KYC and
+    // provider integrations are connected. Keep the production wallet pending:
+    // only an explicitly local development registration receives a non-funded
+    // active wallet so planning features (budgets, vault setup, projects) can be
+    // validated end-to-end.
+    const localDevelopmentBootstrap =
+      process.env.NODE_ENV === "development" && input.environment === "development";
     this.assertRequiredLegalConsents(input.legalConsents);
     this.assertProfileInput(input);
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
@@ -126,6 +133,13 @@ export class AuthService {
           countryCode: input.countryCode,
           environment: input.environment,
           ledgerAccountId: ledgerAccount.id,
+          ...(localDevelopmentBootstrap
+            ? {
+                status: "ACTIVE",
+                verificationLevel: "BASIC",
+                statusReason: "Local development bootstrap only",
+              }
+            : {}),
         },
       });
       await tx.walletAudit.create({
@@ -255,7 +269,7 @@ export class AuthService {
       where: { id: challengeId },
       select: { purpose: true, userId: true },
     });
-    if (challenge === null || challenge.purpose !== "PASSWORD_RECOVERY_EMAIL") {
+    if (challenge?.purpose !== "PASSWORD_RECOVERY_EMAIL") {
       throw new UnauthorizedException("Invalid password recovery");
     }
     await this.challenges.verify({ challengeId, code, userId: challenge.userId, verificationRequestId });
