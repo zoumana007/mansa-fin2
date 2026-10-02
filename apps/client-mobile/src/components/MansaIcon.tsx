@@ -23,6 +23,7 @@ export type MansaIconName =
   | "profile"
   | "refresh"
   | "search"
+  | "share"
   | "services"
   | "shield"
   | "sparkle"
@@ -99,6 +100,13 @@ export function MansaIcon({
         <>
           <Circle {...props} cx="10.5" cy="10.5" r="5.5" />
           <Path {...props} d="m15 15 4.5 4.5" />
+        </>
+      ) : name === "share" ? (
+        <>
+          <Circle {...props} cx="18" cy="5.5" r="2.25" />
+          <Circle {...props} cx="6" cy="12" r="2.25" />
+          <Circle {...props} cx="18" cy="18.5" r="2.25" />
+          <Path {...props} d="m7.9 10.9 8.15-4.2M7.9 13.1l8.15 4.2" />
         </>
       ) : name === "profile" ? (
         <>

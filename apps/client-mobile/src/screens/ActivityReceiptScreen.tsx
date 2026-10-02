@@ -4,6 +4,7 @@ import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
 import QRCode from "react-native-qrcode-svg";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
+import { MansaIcon } from "../components/MansaIcon";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { buildActivityReceiptShareMessage } from "../utils/activity-receipt";
 import type { ActivityReceipt } from "../utils/activity-receipt";
@@ -58,7 +59,7 @@ export function ActivityReceiptScreen({
           onPress={onBack}
           shape="circle"
         >
-          ‹
+          <MansaIcon color={colors.text} name="chevronLeft" />
         </GlassActionButton>
         <Text accessibilityRole="header" style={styles.title}>
           Reçu
@@ -71,7 +72,7 @@ export function ActivityReceiptScreen({
           }}
           shape="circle"
         >
-          ↑
+          <MansaIcon color={colors.text} name="share" />
         </GlassActionButton>
       </View>
       {error === null ? null : <ContentState message={error} state="error" />}
