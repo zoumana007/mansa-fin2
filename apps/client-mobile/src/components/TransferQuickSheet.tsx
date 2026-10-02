@@ -22,10 +22,12 @@ const paymentModes = ["Mansa", "Mobile Money", "Banque", "Carte", "Groupe", "Lie
 export function TransferQuickSheet({
   onClose,
   onSelect,
+  onSendToRecipient,
   ...runtime
 }: ClientRuntime & {
   onClose: () => void;
   onSelect: (view: PaymentView) => void;
+  onSendToRecipient: (recipientHandle: string) => void;
 }) {
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
@@ -48,6 +50,8 @@ export function TransferQuickSheet({
   }, [runtime.connectionState, runtime.session]);
   const initials =
     profile === null ? null : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
+  const enteredRecipientHandle = query.trim().replace(/^@/, "").toLowerCase();
+  const canSendToEnteredHandle = /^[a-z0-9_.-]{3,30}$/.test(enteredRecipientHandle);
   useEffect(() => {
     if (reducedMotion) {
       progress.setValue(1);
@@ -130,17 +134,37 @@ export function TransferQuickSheet({
               <Text style={styles.introBody}>Commencez par un contact, un identifiant Mansa ou un numéro.</Text>
             </View>
             <MotionPressable
-              accessibilityHint="Ouvre la sélection d’un contact ou bénéficiaire"
-              accessibilityLabel="Envoyer à un contact"
-              onPress={() => { onSelect("Envoyer"); }}
+              accessibilityHint={
+                canSendToEnteredHandle
+                  ? "Prépare ce destinataire dans le transfert Mansa"
+                  : "Ouvre la sélection d’un contact ou bénéficiaire"
+              }
+              accessibilityLabel={
+                canSendToEnteredHandle
+                  ? `Envoyer à ${enteredRecipientHandle}`
+                  : "Envoyer à un contact"
+              }
+              onPress={() => {
+                if (canSendToEnteredHandle) {
+                  onSendToRecipient(enteredRecipientHandle);
+                  return;
+                }
+                onSelect("Envoyer");
+              }}
               style={styles.primaryAction}
             >
               <View style={styles.primaryActionIcon}>
                 <MansaIcon color={colors.primaryText} name="transfer" />
               </View>
               <View style={styles.actionCopy}>
-                <Text style={styles.primaryActionTitle}>Envoyer à un contact</Text>
-                <Text style={styles.primaryActionDetail}>Mansa, numéro, identifiant ou bénéficiaire</Text>
+                <Text style={styles.primaryActionTitle}>
+                  {canSendToEnteredHandle ? `Envoyer à @${enteredRecipientHandle}` : "Envoyer à un contact"}
+                </Text>
+                <Text style={styles.primaryActionDetail}>
+                  {canSendToEnteredHandle
+                    ? "Le montant et la confirmation restent à votre charge."
+                    : "Mansa, numéro, identifiant ou bénéficiaire"}
+                </Text>
               </View>
               <Text accessibilityElementsHidden style={styles.primaryActionChevron}>›</Text>
             </MotionPressable>

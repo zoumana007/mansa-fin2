@@ -240,6 +240,11 @@ export function PaymentsScreen({
             setQuickSheetOpen(false);
             setView(nextView);
           }}
+          onSendToRecipient={(recipientHandle) => {
+            setSelectedRecipientHandle(recipientHandle);
+            setQuickSheetOpen(false);
+            setView("Envoyer");
+          }}
         />
       )}
     </View>
