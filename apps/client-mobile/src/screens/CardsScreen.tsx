@@ -11,6 +11,7 @@ import {
 import type { ClientRuntime } from "../api/client-session";
 import { getWalletContext, type ClientWalletContext } from "../api/wallet";
 import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
+import { MansaIcon } from "../components/MansaIcon";
 
 const cardsTheme = clientSpaceThemes.home;
 
@@ -122,7 +123,7 @@ export function CardsScreen(runtime: ClientRuntime & { onBack: () => void }) {
           onPress={runtime.onBack}
           style={styles.backButton}
         >
-          <Text style={styles.backText}>‹</Text>
+          <MansaIcon color={colors.text} name="chevronLeft" size={22} />
         </MotionPressable>
         <View style={styles.headerTextWrap}>
           <Text accessibilityRole="header" style={styles.title}>
@@ -216,7 +217,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 44,
   },
-  backText: { color: colors.text, fontSize: 30, lineHeight: 32 },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: typography.caption, marginTop: 2 },
   sectionTitle: {

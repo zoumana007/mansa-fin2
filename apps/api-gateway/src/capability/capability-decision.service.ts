@@ -14,6 +14,7 @@ import {
  */
 const localClientDevelopmentCapabilities = new Set([
   "budgets",
+  "cards",
   "expenseSharing",
   "paymentRequests",
   "payments",

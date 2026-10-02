@@ -24,6 +24,14 @@ void test("client capability evaluation derives country from the authenticated u
       where: { key: "projects", status: "PUBLISHED" },
       include: { rules: { where: { status: "PUBLISHED" } } },
     });
+    const cards = await service.evaluate({
+      capabilityKey: "cards",
+      countryCode: "ML",
+      environment: "DEVELOPMENT",
+      surface: "CLIENT",
+    });
+    assert.equal(cards.allowed, true);
+    assert.equal(cards.reasonCode, "LOCAL_DEVELOPMENT_DEFAULT");
   } finally {
     if (previousNodeEnvironment === undefined) delete process.env.NODE_ENV;
     else process.env.NODE_ENV = previousNodeEnvironment;
