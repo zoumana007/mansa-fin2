@@ -16,6 +16,7 @@ const localClientDevelopmentCapabilities = new Set([
   "budgets",
   "cards",
   "expenseSharing",
+  "mansaPlus",
   "paymentRequests",
   "payments",
   "projects",
@@ -26,6 +27,7 @@ const localClientDevelopmentCapabilities = new Set([
   "qrPayments",
   "savingsVaults",
   "scheduledTransfers",
+  "services",
   "spendingAnalysis",
   "transfers",
 ]);
