@@ -16,6 +16,8 @@ class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsInt() @Min(2) @Max(10_000) minMemberCount!: number;
   @IsInt() @Min(2) @Max(10_000) maxMemberCount!: number;
   @IsDateString() startDate!: string;
+  @Matches(/^(?:[01]\d|2[0-3]):[0-5]\d$/) contributionDueTime!: string;
+  @IsInt() @Min(0) @Max(10_080) gracePeriodMinutes!: number;
   @IsString() rotationMethod!: string;
   @IsString() @Length(1, 100) termsVersion!: string;
   @IsString() @Length(2, 30) environment!: string;

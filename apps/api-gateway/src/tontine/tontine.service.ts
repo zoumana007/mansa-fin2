@@ -18,7 +18,7 @@ function quorumVoters(rule: unknown): string[] {
 export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
-  maxMemberCount: number; startDate: string; rotationMethod: string; termsVersion: string; environment: string;
+  maxMemberCount: number; startDate: string; contributionDueTime: string; gracePeriodMinutes: number; rotationMethod: string; termsVersion: string; environment: string;
 }
 export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
@@ -36,9 +36,10 @@ export class TontineService {
     if (!Number.isInteger(min) || min > target || target > max) throw new BadRequestException("Member counts are inconsistent");
     const startDate = new Date(input.startDate);
     if (Number.isNaN(startDate.getTime()) || startDate <= new Date()) throw new BadRequestException("Tontine start date must be in the future");
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.contributionDueTime) || !Number.isInteger(input.gracePeriodMinutes) || input.gracePeriodMinutes < 0) throw new BadRequestException("Tontine due-time rules are invalid");
     const { termsVersion } = input;
     return this.prisma.$transaction((database) => database.tontine.create({
-      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency }, termsHash: createHash("sha256").update(termsVersion).digest("hex"), createdByUserId: userId } } },
+      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency, contributionDueTime: input.contributionDueTime }, gracePeriodMinutes: input.gracePeriodMinutes, termsHash: createHash("sha256").update(termsVersion).digest("hex"), createdByUserId: userId } } },
       select: { publicReference: true, status: true, createdAt: true },
     }));
   }
@@ -293,9 +294,11 @@ export class TontineService {
         where: { id: member.id },
         data: { rotationPosition: index + 1 },
       })));
+      const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { gracePeriodMinutes: true } });
       await Promise.all(tontine.members.map(async (beneficiary, index) => {
         const opensAt = next(index);
         const dueAt = next(index + 1);
+        const graceEndsAt = activeRule?.gracePeriodMinutes === null || activeRule?.gracePeriodMinutes === undefined ? null : new Date(dueAt.getTime() + activeRule.gracePeriodMinutes * 60_000);
         await database.tontineRound.create({
           data: {
             tontineId: tontine.id,
@@ -303,6 +306,7 @@ export class TontineService {
             beneficiaryMemberId: beneficiary.id,
             opensAt,
             dueAt,
+            graceEndsAt,
             expectedGrossAmount: tontine.contributionAmount * BigInt(tontine.members.length),
             contributions: { create: tontine.members.map((member) => ({
               publicReference: `tcn_${randomUUID().replaceAll("-", "")}`,
