@@ -52,6 +52,9 @@ export class TontineController {
   @Get(":publicReference/contributions/me") contributions(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.contributionSchedule(request.authentication.userId, publicReference);
   }
+  @Get(":publicReference/dashboard") dashboard(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.dashboard(request.authentication.userId, publicReference);
+  }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);
   }

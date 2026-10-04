@@ -24,4 +24,5 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /contributions: \{ create: tontine\.members\.map/);
   assert.match(service, /amountDue: tontine\.contributionAmount/);
   assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
+  assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
 });

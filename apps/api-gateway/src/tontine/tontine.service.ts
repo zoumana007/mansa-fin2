@@ -60,6 +60,32 @@ export class TontineService {
       select: { publicReference: true, amountBase: true, feeAmount: true, taxAmount: true, amountDue: true, status: true, dueAt: true, confirmedAt: true, round: { select: { roundNumber: true, opensAt: true, payoutStatus: true } } },
     });
   }
+  async dashboard(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({
+      where: { publicReference: tontineReference, members: { some: { userId } } },
+      select: { id: true, publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, members: { select: { status: true } }, _count: { select: { rounds: true } } },
+    });
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    const now = new Date();
+    const [expected, confirmed, overdue, nextContribution] = await Promise.all([
+      this.prisma.tontineContribution.count({ where: { tontineId: tontine.id, status: "EXPECTED" } }),
+      this.prisma.tontineContribution.count({ where: { tontineId: tontine.id, status: "CONFIRMED" } }),
+      this.prisma.tontineContribution.count({ where: { tontineId: tontine.id, dueAt: { lt: now }, status: { in: ["EXPECTED", "INITIATED", "PENDING_PAYMENT", "AUTHORIZED", "GRACE_PERIOD"] } } }),
+      this.prisma.tontineContribution.findFirst({ where: { tontineId: tontine.id, member: { userId }, status: { in: ["EXPECTED", "INITIATED", "PENDING_PAYMENT", "AUTHORIZED", "GRACE_PERIOD"] } }, orderBy: { dueAt: "asc" }, select: { publicReference: true, amountDue: true, status: true, dueAt: true, round: { select: { roundNumber: true } } } }),
+    ]);
+    return {
+      publicReference: tontine.publicReference,
+      name: tontine.name,
+      status: tontine.status,
+      currencyCode: tontine.currencyCode,
+      contributionAmount: tontine.contributionAmount,
+      activeMemberCount: tontine.members.filter((member) => member.status === "ACTIVE").length,
+      totalMemberCount: tontine.members.length,
+      roundCount: tontine._count.rounds,
+      contributionSummary: { expected, confirmed, overdue },
+      nextContribution,
+    };
+  }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
     const [tontine, recipient] = await Promise.all([
       this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } }),
