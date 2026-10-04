@@ -20,6 +20,7 @@ export type MansaIconName =
   | "globe"
   | "home"
   | "more"
+  | "message"
   | "plus"
   | "profile"
   | "refresh"
@@ -108,6 +109,11 @@ export function MansaIcon({
           <Circle {...props} cx="6" cy="12" r="2.25" />
           <Circle {...props} cx="18" cy="18.5" r="2.25" />
           <Path {...props} d="m7.9 10.9 8.15-4.2M7.9 13.1l8.15 4.2" />
+        </>
+      ) : name === "message" ? (
+        <>
+          <Path {...props} d="M4 5.75A2.75 2.75 0 0 1 6.75 3h10.5A2.75 2.75 0 0 1 20 5.75v7.5A2.75 2.75 0 0 1 17.25 16H10l-4.5 4v-4.35A2.75 2.75 0 0 1 4 13.25v-7.5Z" />
+          <Path {...props} d="M8 9.5h8M8 12.5h5" />
         </>
       ) : name === "profile" ? (
         <>

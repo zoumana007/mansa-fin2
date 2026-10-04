@@ -18,6 +18,7 @@ import { TransferQuickSheet } from "../components/TransferQuickSheet";
 import type { ClientTransfer } from "../api/transfers";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
+import { ConversationsScreen } from "./ConversationsScreen";
 
 export type PaymentView =
   | "Payer"
@@ -27,7 +28,8 @@ export type PaymentView =
   | "Planifiés"
   | "Dépenses"
   | "Paiements"
-  | "Transferts";
+  | "Transferts"
+  | "Conversations";
 
 const transferTheme = clientSpaceThemes.transfers;
 const paymentViews = ["Payer", "Paiements"] as const satisfies readonly PaymentView[];
@@ -38,6 +40,7 @@ const transferViews = [
   "Bénéficiaires",
   "Planifiés",
   "Dépenses",
+  "Conversations",
   "Transferts",
 ] as const satisfies readonly PaymentView[];
 const paymentViewIcons: Record<PaymentView, MansaIconName> = {
@@ -47,6 +50,7 @@ const paymentViewIcons: Record<PaymentView, MansaIconName> = {
   Bénéficiaires: "profile",
   Planifiés: "calendar",
   Dépenses: "activity",
+  Conversations: "message",
   Paiements: "cards",
   Transferts: "transfer",
 };
@@ -218,6 +222,8 @@ export function PaymentsScreen({
               ? {}
               : { onSourceShared: onClearExpenseShareSource })}
           />
+        ) : view === "Conversations" ? (
+          <ConversationsScreen {...runtime} />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (
