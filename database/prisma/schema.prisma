@@ -563,6 +563,105 @@ enum ExpenseGroupMemberRole {
   MEMBER
 }
 
+enum TontineType {
+  ROTATING_STANDARD
+  ROTATING_FLEXIBLE
+  SAVINGS_POOL
+  GOAL_BASED_GROUP
+  ORGANIZATION_TONTINE
+  FAMILY_TONTINE
+  COMMUNITY_TONTINE
+  OTHER_ALLOWED
+}
+
+enum TontineStatus {
+  DRAFT
+  PENDING_CONFIGURATION
+  PENDING_VERIFICATION
+  PENDING_MEMBERS
+  READY_TO_START
+  ACTIVE
+  PAUSED
+  SUSPENDED_RISK
+  COMPLETING
+  COMPLETED
+  CANCEL_PENDING
+  CANCELLED
+  DISPUTED
+  ARCHIVED
+}
+
+enum TontineVisibility {
+  PRIVATE_INVITE_ONLY
+  ORGANIZATION_ONLY
+  APPROVAL_REQUIRED
+  DISCOVERABLE_RESTRICTED
+  PUBLIC_JOIN_REQUEST
+}
+
+enum TontineContributionFrequency {
+  DAILY
+  WEEKLY
+  BIWEEKLY
+  MONTHLY
+  CUSTOM_SCHEDULE
+}
+
+enum TontineRotationMethod {
+  FIXED_ORDER
+  RANDOMIZED_BEFORE_START
+  MEMBER_VOTE_BEFORE_START
+  ADMIN_PROPOSED_MEMBER_APPROVED
+  CUSTOM_ALLOWED_POLICY
+}
+
+enum TontineMemberStatus {
+  INVITED
+  PENDING_ACCEPTANCE
+  PENDING_KYC
+  PENDING_APPROVAL
+  ACTIVE
+  LATE_RESTRICTED
+  SUSPENDED
+  EXIT_REQUESTED
+  REPLACEMENT_PENDING
+  REPLACED
+  REMOVED
+  COMPLETED
+  REJECTED
+}
+
+enum TontineMemberRole {
+  CREATOR
+  ADMIN
+  CO_ADMIN
+  MEMBER
+}
+
+enum TontinePayoutStatus {
+  NOT_READY
+  READY
+  PENDING_REVIEW
+  APPROVED
+  PROCESSING
+  PARTIALLY_PAID
+  PAID
+  FAILED
+  BLOCKED
+  REVERSED
+  CANCELLED
+}
+
+enum TontineDecisionStatus {
+  PROPOSED
+  VOTING
+  APPROVED
+  REJECTED
+  EXPIRED
+  EXECUTED
+  CANCELLED
+}
+
 enum PaymentConversationKind {
   DIRECT
   GROUP
@@ -1721,6 +1820,10 @@ model User {
   paymentConversationMemberships       PaymentConversationParticipant[]      @relation("PaymentConversationParticipantUser")
   paymentConversationDeviceKeys        PaymentConversationDeviceKey[]        @relation("PaymentConversationDeviceKeyUser")
   sentPaymentConversationMessages      PaymentConversationMessage[]          @relation("PaymentConversationMessageSender")
+  createdTontines                      Tontine[]                             @relation("TontineCreator")
+  tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
+  createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
+  proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
   subscriptions                        Subscription[]                        @relation("SubscriptionSubscriber")
   scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
   notifications                        Notification[]                        @relation("NotificationRecipient")
@@ -4597,6 +4700,123 @@ model ExpenseGroup {
   @@index([ownerUserId, createdAt])
   @@index([countryCode, environment])
   @@map("expense_groups")
+}
+
+/// Collective-finance rules and membership are recorded independently from any
+/// future ledger execution. This foundation intentionally has no mutable money balance.
+model Tontine {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  name String @db.VarChar(120)
+  description String? @db.VarChar(1000)
+  type TontineType
+  status TontineStatus @default(DRAFT)
+  creatorUserId String @map("creator_user_id") @db.Uuid
+  countryCode String @map("country_code") @db.Char(2)
+  currencyCode String @map("currency_code") @db.Char(3)
+  contributionAmount BigInt @map("contribution_amount") @db.BigInt
+  frequency TontineContributionFrequency
+  customFrequencyRule Json? @map("custom_frequency_rule")
+  memberTargetCount Int @map("member_target_count")
+  minMemberCount Int @map("min_member_count")
+  maxMemberCount Int @map("max_member_count")
+  startDate DateTime? @map("start_date") @db.Timestamptz(6)
+  visibility TontineVisibility @default(PRIVATE_INVITE_ONLY)
+  rotationMethod TontineRotationMethod @default(FIXED_ORDER)
+  termsVersion String @map("terms_version") @db.VarChar(100)
+  environment String @db.VarChar(30)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  creator User @relation("TontineCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)
+  ruleVersions TontineRuleVersion[]
+  members TontineMember[]
+  rounds TontineRound[]
+  decisions TontineDecision[]
+  @@index([creatorUserId, createdAt])
+  @@index([countryCode, environment, status])
+  @@map("tontines")
+}
+
+model TontineRuleVersion {
+  id String @id @default(uuid()) @db.Uuid
+  tontineId String @map("tontine_id") @db.Uuid
+  version Int
+  effectiveAt DateTime @map("effective_at") @db.Timestamptz(6)
+  contributionAmount BigInt @map("contribution_amount") @db.BigInt
+  frequencyRule Json @map("frequency_rule")
+  gracePeriodMinutes Int? @map("grace_period_minutes")
+  latePolicyRef String? @map("late_policy_ref") @db.VarChar(100)
+  replacementPolicyRef String? @map("replacement_policy_ref") @db.VarChar(100)
+  payoutPolicyRef String? @map("payout_policy_ref") @db.VarChar(100)
+  pricingContextHash String? @map("pricing_context_hash") @db.Char(64)
+  termsHash String @map("terms_hash") @db.Char(64)
+  createdByUserId String @map("created_by_user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  createdBy User @relation("TontineRuleVersionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  @@unique([tontineId, version])
+  @@index([tontineId, effectiveAt])
+  @@map("tontine_rule_versions")
+}
+
+model TontineMember {
+  id String @id @default(uuid()) @db.Uuid
+  tontineId String @map("tontine_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+  status TontineMemberStatus @default(INVITED)
+  role TontineMemberRole @default(MEMBER)
+  rotationPosition Int? @map("rotation_position")
+  kycLevelSnapshot String? @map("kyc_level_snapshot") @db.VarChar(80)
+  joinedAt DateTime? @map("joined_at") @db.Timestamptz(6)
+  receivedTurnAt DateTime? @map("received_turn_at") @db.Timestamptz(6)
+  exitAt DateTime? @map("exit_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  user User @relation("TontineMemberUser", fields: [userId], references: [id], onDelete: Restrict)
+  beneficiaryRounds TontineRound[] @relation("TontineRoundBeneficiary")
+  @@unique([tontineId, userId])
+  @@unique([tontineId, rotationPosition])
+  @@index([userId, status])
+  @@map("tontine_members")
+}
+
+model TontineRound {
+  id String @id @default(uuid()) @db.Uuid
+  tontineId String @map("tontine_id") @db.Uuid
+  roundNumber Int @map("round_number")
+  beneficiaryMemberId String? @map("beneficiary_member_id") @db.Uuid
+  opensAt DateTime @map("opens_at") @db.Timestamptz(6)
+  dueAt DateTime @map("due_at") @db.Timestamptz(6)
+  graceEndsAt DateTime? @map("grace_ends_at") @db.Timestamptz(6)
+  expectedGrossAmount BigInt @default(0) @map("expected_gross_amount") @db.BigInt
+  confirmedGrossAmount BigInt @default(0) @map("confirmed_gross_amount") @db.BigInt
+  payoutStatus TontinePayoutStatus @default(NOT_READY) @map("payout_status")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  beneficiaryMember TontineMember? @relation("TontineRoundBeneficiary", fields: [beneficiaryMemberId], references: [id], onDelete: Restrict)
+  @@unique([tontineId, roundNumber])
+  @@index([tontineId, dueAt])
+  @@map("tontine_rounds")
+}
+
+model TontineDecision {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  type String @db.VarChar(100)
+  status TontineDecisionStatus @default(PROPOSED)
+  proposedByUserId String @map("proposed_by_user_id") @db.Uuid
+  payload Json
+  quorumRule Json @map("quorum_rule")
+  approvedAt DateTime? @map("approved_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  proposedBy User @relation("TontineDecisionProposer", fields: [proposedByUserId], references: [id], onDelete: Restrict)
+  @@index([tontineId, status, createdAt])
+  @@map("tontine_decisions")
 }
 
 /// Private payment conversations store only encrypted envelopes. Plaintext is
