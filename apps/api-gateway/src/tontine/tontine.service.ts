@@ -64,4 +64,25 @@ export class TontineService {
     if (profile?.countryCode !== member.tontine.countryCode || profile.status !== "APPROVED" || (profile.expiresAt !== null && profile.expiresAt <= new Date())) throw new ConflictException("KYC eligibility is not satisfied");
     return this.prisma.tontineMember.update({ where: { id: member.id }, data: { status: "ACTIVE", kycLevelSnapshot: profile.level }, select: { status: true, kycLevelSnapshot: true, updatedAt: true } });
   }
+  async start(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } } } });
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
+    if (tontine.rotationMethod !== "FIXED_ORDER") throw new ConflictException("This rotation method requires its dedicated governance workflow");
+    if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
+    const startAt = tontine.startDate ?? new Date();
+    const next = (index: number) => {
+      const date = new Date(startAt);
+      if (tontine.frequency === "DAILY") date.setUTCDate(date.getUTCDate() + index);
+      else if (tontine.frequency === "WEEKLY") date.setUTCDate(date.getUTCDate() + index * 7);
+      else if (tontine.frequency === "BIWEEKLY") date.setUTCDate(date.getUTCDate() + index * 14);
+      else if (tontine.frequency === "MONTHLY") date.setUTCMonth(date.getUTCMonth() + index);
+      else throw new ConflictException("Custom schedule requires a dedicated calendar workflow");
+      return date;
+    };
+    return this.prisma.$transaction(async (database) => {
+      await database.tontineRound.createMany({ data: tontine.members.map((member, index) => { const opensAt = next(index); const dueAt = next(index + 1); return { tontineId: tontine.id, roundNumber: index + 1, beneficiaryMemberId: member.id, opensAt, dueAt, expectedGrossAmount: tontine.contributionAmount * BigInt(tontine.members.length) }; }) });
+      return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt }, select: { publicReference: true, status: true, startDate: true } });
+    });
+  }
 }

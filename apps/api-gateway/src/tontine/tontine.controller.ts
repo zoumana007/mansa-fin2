@@ -43,4 +43,7 @@ export class TontineController {
   @Post(":publicReference/membership/refresh-kyc") refreshKyc(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.refreshMembershipKyc(request.authentication.userId, publicReference);
   }
+  @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.start(request.authentication.userId, publicReference);
+  }
 }
