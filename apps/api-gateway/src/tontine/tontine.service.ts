@@ -161,6 +161,28 @@ export class TontineService {
       return date;
     };
     return this.prisma.$transaction(async (database) => {
+      const collectionLedgerAccount = await database.ledgerAccount.create({
+        data: {
+          publicReference: `led_acc_tontine_${tontine.id.replaceAll("-", "")}`,
+          ownerType: "TECHNICAL",
+          ownerId: tontine.id,
+          type: "LIABILITY",
+          subtype: "TONTINE_COLLECTION",
+          currencyCode: tontine.currencyCode,
+          countryCode: tontine.countryCode,
+          environment: tontine.environment,
+          normalBalance: "CREDIT",
+        },
+        select: { id: true, publicReference: true },
+      });
+      await database.ledgerAudit.create({
+        data: {
+          actorUserId: userId,
+          action: "ledger.account.create",
+          reason: "Tontine activation collection account",
+          details: { tontineReference: tontine.publicReference, ledgerAccountReference: collectionLedgerAccount.publicReference },
+        },
+      });
       await Promise.all(tontine.members.map((member, index) => database.tontineMember.update({
         where: { id: member.id },
         data: { rotationPosition: index + 1 },
