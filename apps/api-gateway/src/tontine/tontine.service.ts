@@ -294,10 +294,15 @@ export class TontineService {
         where: { id: member.id },
         data: { rotationPosition: index + 1 },
       })));
-      const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { gracePeriodMinutes: true } });
+      const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { gracePeriodMinutes: true, frequencyRule: true } });
       await Promise.all(tontine.members.map(async (beneficiary, index) => {
         const opensAt = next(index);
         const dueAt = next(index + 1);
+        const dueTime = typeof activeRule?.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
+        if (typeof dueTime === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) {
+          const [hours, minutes] = dueTime.split(":").map(Number);
+          if (hours !== undefined && minutes !== undefined) dueAt.setUTCHours(hours, minutes, 0, 0);
+        }
         const graceEndsAt = activeRule?.gracePeriodMinutes === null || activeRule?.gracePeriodMinutes === undefined ? null : new Date(dueAt.getTime() + activeRule.gracePeriodMinutes * 60_000);
         await database.tontineRound.create({
           data: {
