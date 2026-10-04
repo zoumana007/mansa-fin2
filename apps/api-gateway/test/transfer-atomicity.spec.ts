@@ -43,6 +43,7 @@ function createHarness(
   let paymentCalls = 0;
   let createdReceipt: Record<string, unknown> | null = null;
   let reviewedTransferUpdate: { where: unknown; data: unknown } | null = null;
+  const conversationCalls: { client: object; input: unknown }[] = [];
   const notificationCalls: { input: { recipientUserId: string; type: string }; client: object }[] =
     [];
 
@@ -209,6 +210,12 @@ function createHarness(
       return Promise.resolve({ id: "payment-id" });
     },
   };
+  const conversations = {
+    ensureDirectWithClient: (client: object, conversationInput: unknown) => {
+      conversationCalls.push({ client, input: conversationInput });
+      return Promise.resolve({ id: "conversation-id", publicReference: "pcv_test" });
+    },
+  };
 
   return {
     service: new TransferService(
@@ -225,6 +232,7 @@ function createHarness(
             },
           } as never)
         : undefined,
+      conversations as never,
     ),
     state: () => ({
       committedPayment,
@@ -235,6 +243,7 @@ function createHarness(
       createdReceipt,
       reviewedTransferUpdate,
       notificationCalls,
+      conversationCalls,
     }),
   };
 }
@@ -250,6 +259,17 @@ void test("Transfer delegates Payment posting to the same serializable transacti
   assert.equal(harness.state().paymentClient, harness.state().transactionClient);
   assert.equal(harness.state().createdReceipt?.transferId, "transfer-id");
   assert.equal(harness.state().createdReceipt?.totalAmount, 1_000n);
+  assert.deepEqual(harness.state().conversationCalls, [
+    {
+      client: harness.state().transactionClient,
+      input: {
+        firstUserId: "sender-user-id",
+        secondUserId: "recipient-user-id",
+        countryCode: "ML",
+        environment: "test",
+      },
+    },
+  ]);
 });
 
 void test("a transfer audit failure rejects the enclosing transaction callback", async () => {
