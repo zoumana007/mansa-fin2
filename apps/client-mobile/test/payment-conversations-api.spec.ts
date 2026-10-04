@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { submitPaymentConversationEnvelopes } from "../src/api/payment-conversations";
+
+void test("conversation client transport submits opaque envelopes only", async () => {
+  let received: unknown;
+  await submitPaymentConversationEnvelopes(
+    { apiBaseUrl: "https://api.example.test", accessToken: "token", payerWalletId: "wallet" },
+    "pcv_test",
+    {
+      clientMessageId: "11111111-1111-4111-8111-111111111111",
+      envelopes: [
+        {
+          recipientKeyId: "22222222-2222-4222-8222-222222222222",
+          algorithm: "X25519_XCHACHA20_POLY1305_V1",
+          nonce: "a".repeat(16),
+          ciphertext: "b".repeat(40),
+        },
+      ],
+    },
+    async (_url, request) => {
+      await Promise.resolve();
+      const body = request?.body;
+      assert.equal(typeof body, "string");
+      received = JSON.parse(body);
+      return new Response(JSON.stringify({ publicReference: "pcm_test", createdAt: "2026-10-04T00:00:00.000Z" }), {
+        status: 201,
+        headers: { "content-type": "application/json" },
+      });
+    },
+  );
+  assert.deepEqual(received, {
+    clientMessageId: "11111111-1111-4111-8111-111111111111",
+    envelopes: [
+      {
+        recipientKeyId: "22222222-2222-4222-8222-222222222222",
+        algorithm: "X25519_XCHACHA20_POLY1305_V1",
+        nonce: "a".repeat(16),
+        ciphertext: "b".repeat(40),
+      },
+    ],
+  });
+});
