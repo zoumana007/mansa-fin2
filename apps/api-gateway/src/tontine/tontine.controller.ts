@@ -52,4 +52,10 @@ export class TontineController {
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);
   }
+  @Post(":publicReference/pause") pause(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.transitionLifecycle(request.authentication.userId, publicReference, "PAUSED");
+  }
+  @Post(":publicReference/resume") resume(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.transitionLifecycle(request.authentication.userId, publicReference, "ACTIVE");
+  }
 }

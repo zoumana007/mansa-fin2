@@ -95,4 +95,11 @@ export class TontineService {
       return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt }, select: { publicReference: true, status: true, startDate: true } });
     });
   }
+  async transitionLifecycle(userId: string, tontineReference: string, target: "PAUSED" | "ACTIVE") {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true, status: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    const expected = target === "PAUSED" ? "ACTIVE" : "PAUSED";
+    if (tontine.status !== expected) throw new ConflictException("Tontine lifecycle transition is not allowed");
+    return this.prisma.tontine.update({ where: { id: tontine.id }, data: { status: target }, select: { publicReference: true, status: true, updatedAt: true } });
+  }
 }
