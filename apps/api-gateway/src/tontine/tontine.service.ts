@@ -55,6 +55,32 @@ export class TontineService {
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return this.prisma.tontineRound.findMany({ where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" }, select: { roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
   }
+  async payoutReadiness(userId: string, tontineReference: string, roundNumber: number) {
+    if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
+    const round = await this.prisma.tontineRound.findFirst({
+      where: { roundNumber, tontine: { publicReference: tontineReference, members: { some: { userId } } } },
+      select: { dueAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, contributions: { select: { status: true } }, beneficiaryMember: { select: { user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } } },
+    });
+    if (round === null) throw new UnauthorizedException("Round is unavailable");
+    const now = new Date();
+    const confirmedContributionCount = round.contributions.filter((contribution) => contribution.status === "CONFIRMED").length;
+    const kyc = round.beneficiaryMember?.user.kycProfile;
+    const beneficiaryKycEligible = kyc?.status === "APPROVED" && (kyc.expiresAt === null || kyc.expiresAt > now);
+    return {
+      payoutStatus: round.payoutStatus,
+      requirements: {
+        dueDateReached: round.dueAt <= now,
+        allContributionsConfirmed: confirmedContributionCount === round.contributions.length && round.contributions.length > 0,
+        confirmedContributionCount,
+        expectedContributionCount: round.contributions.length,
+        expectedGrossAmount: round.expectedGrossAmount,
+        confirmedGrossAmount: round.confirmedGrossAmount,
+        beneficiaryKycEligible,
+        financialRailConfirmed: false,
+      },
+      executable: false,
+    };
+  }
   async contributionSchedule(userId: string, tontineReference: string) {
     const member = await this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true } });
     if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
