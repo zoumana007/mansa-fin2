@@ -16,6 +16,13 @@ export interface RegisterConversationDeviceKeyInput {
   publicKey: string;
 }
 
+export interface SubmitConversationEnvelopeInput {
+  recipientKeyId: string;
+  algorithm: string;
+  nonce: string;
+  ciphertext: string;
+}
+
 /**
  * This service registers public device material only. The private key, message
  * body and plaintext are deliberately outside of the API boundary.
@@ -93,6 +100,121 @@ export class PaymentConversationService {
         },
       });
       return key;
+    });
+  }
+
+  async listOwnConversations(authentication: AuthenticationContext) {
+    return this.prisma.paymentConversation.findMany({
+      where: { participants: { some: { userId: authentication.userId } } },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        publicReference: true,
+        kind: true,
+        createdAt: true,
+        updatedAt: true,
+        participants: {
+          where: { userId: { not: authentication.userId } },
+          select: {
+            role: true,
+            user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+          },
+        },
+      },
+    });
+  }
+
+  async listOwnDeviceEnvelopes(
+    authentication: AuthenticationContext,
+    conversationReference: string,
+  ) {
+    const device = await this.currentDevice(authentication);
+    const conversation = await this.memberConversation(authentication.userId, conversationReference);
+    return this.prisma.paymentConversationMessageEnvelope.findMany({
+      where: {
+        message: { conversationId: conversation.id, deletedAt: null },
+        recipientDeviceKey: { userId: authentication.userId, deviceId: device.id, revokedAt: null },
+      },
+      orderBy: { createdAt: "asc" },
+      select: {
+        algorithm: true,
+        nonce: true,
+        ciphertext: true,
+        createdAt: true,
+        message: { select: { publicReference: true, senderUserId: true, createdAt: true } },
+      },
+    });
+  }
+
+  async submitOpaqueMessage(
+    authentication: AuthenticationContext,
+    conversationReference: string,
+    input: { clientMessageId: string; envelopes: SubmitConversationEnvelopeInput[] },
+  ) {
+    const [device, conversation] = await Promise.all([
+      this.currentDevice(authentication),
+      this.memberConversation(authentication.userId, conversationReference),
+    ]);
+    return this.prisma.$transaction(async (database) => {
+      const senderKey = await database.paymentConversationDeviceKey.findFirst({
+        where: { userId: authentication.userId, deviceId: device.id, revokedAt: null },
+        select: { id: true },
+      });
+      if (senderKey === null)
+        throw new ConflictException("A current conversation device key is required");
+
+      const existing = await database.paymentConversationMessage.findUnique({
+        where: {
+          senderUserId_clientMessageId: {
+            senderUserId: authentication.userId,
+            clientMessageId: input.clientMessageId,
+          },
+        },
+        select: { publicReference: true, createdAt: true },
+      });
+      if (existing !== null) return existing;
+
+      const participants = await database.paymentConversationParticipant.findMany({
+        where: { conversationId: conversation.id },
+        select: { userId: true },
+      });
+      const activeKeys = await database.paymentConversationDeviceKey.findMany({
+        where: { userId: { in: participants.map((participant) => participant.userId) }, revokedAt: null },
+        select: { id: true, keyId: true },
+      });
+      const suppliedKeyIds = new Set(input.envelopes.map((envelope) => envelope.recipientKeyId));
+      if (
+        suppliedKeyIds.size !== input.envelopes.length ||
+        activeKeys.length === 0 ||
+        activeKeys.length !== suppliedKeyIds.size ||
+        activeKeys.some((key) => !suppliedKeyIds.has(key.keyId))
+      )
+        throw new ConflictException("An encrypted envelope is required for every active participant device");
+
+      const keyByExternalId = new Map(activeKeys.map((key) => [key.keyId, key.id]));
+      const envelopes = input.envelopes.map((envelope) => {
+        const recipientDeviceKeyId = keyByExternalId.get(envelope.recipientKeyId);
+        if (recipientDeviceKeyId === undefined)
+          throw new ConflictException("Conversation recipient key is unavailable");
+        return { ...envelope, recipientDeviceKeyId };
+      });
+      return database.paymentConversationMessage.create({
+        data: {
+          publicReference: `pcm_${randomUUID().replaceAll("-", "")}`,
+          conversationId: conversation.id,
+          senderUserId: authentication.userId,
+          senderDeviceKeyId: senderKey.id,
+          clientMessageId: input.clientMessageId,
+          envelopes: {
+            create: envelopes.map((envelope) => ({
+              recipientDeviceKeyId: envelope.recipientDeviceKeyId,
+              algorithm: envelope.algorithm,
+              nonce: envelope.nonce,
+              ciphertext: envelope.ciphertext,
+            })),
+          },
+        },
+        select: { publicReference: true, createdAt: true },
+      });
     });
   }
 
@@ -177,6 +299,15 @@ export class PaymentConversationService {
     });
     if (session === null) throw new UnauthorizedException("Session is no longer active");
     return session.device;
+  }
+
+  private async memberConversation(userId: string, publicReference: string) {
+    const conversation = await this.prisma.paymentConversation.findFirst({
+      where: { publicReference, participants: { some: { userId } } },
+      select: { id: true },
+    });
+    if (conversation === null) throw new UnauthorizedException("Conversation is unavailable");
+    return conversation;
   }
 
   private parseX25519PublicKey(value: string): Buffer {

@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Put, Req } from "@nestjs/common";
-import { IsUUID, Matches } from "class-validator";
+import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
+import { ArrayMinSize, IsArray, IsUUID, Matches, ValidateNested } from "class-validator";
+import { Type } from "class-transformer";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -12,6 +13,31 @@ class RegisterConversationDeviceKeyDto {
   // Base64url encoding of the 32-byte X25519 public key; never private key material.
   @Matches(/^[A-Za-z0-9_-]{43}$/)
   publicKey!: string;
+}
+
+class ConversationEnvelopeDto {
+  @IsUUID()
+  recipientKeyId!: string;
+
+  @Matches(/^X25519_XCHACHA20_POLY1305_V1$/)
+  algorithm!: "X25519_XCHACHA20_POLY1305_V1";
+
+  @Matches(/^[A-Za-z0-9_-]{16,300}$/)
+  nonce!: string;
+
+  @Matches(/^[A-Za-z0-9_-]{1,30000}$/)
+  ciphertext!: string;
+}
+
+class SubmitConversationMessageDto {
+  @IsUUID()
+  clientMessageId!: string;
+
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => ConversationEnvelopeDto)
+  envelopes!: ConversationEnvelopeDto[];
 }
 
 @Controller("v1/payment-conversations")
@@ -30,5 +56,27 @@ export class PaymentConversationController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.conversations.registerOwnDeviceKey(request.authentication, input);
+  }
+
+  @Get()
+  listOwnConversations(@Req() request: AuthenticatedRequest) {
+    return this.conversations.listOwnConversations(request.authentication);
+  }
+
+  @Get(":publicReference/messages")
+  listOwnDeviceEnvelopes(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.conversations.listOwnDeviceEnvelopes(request.authentication, publicReference);
+  }
+
+  @Post(":publicReference/messages")
+  submitOpaqueMessage(
+    @Param("publicReference") publicReference: string,
+    @Body() input: SubmitConversationMessageDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.conversations.submitOpaqueMessage(request.authentication, publicReference, input);
   }
 }
