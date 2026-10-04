@@ -1,10 +1,15 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import type { AuthenticationContext } from "../security/authenticated-request.js";
 
 const x25519PublicKeyLength = 32;
+
+export function directPaymentConversationKey(firstUserId: string, secondUserId: string) {
+  return [firstUserId, secondUserId].sort().join(":");
+}
 
 export interface RegisterConversationDeviceKeyInput {
   keyId: string;
@@ -88,6 +93,74 @@ export class PaymentConversationService {
         },
       });
       return key;
+    });
+  }
+
+  /**
+   * A successful Mansa-to-Mansa transfer gets one durable direct thread. This
+   * is conversation metadata only; the transfer remains the financial record.
+   */
+  ensureDirectWithClient(
+    database: PrismaService | Prisma.TransactionClient,
+    input: {
+      firstUserId: string;
+      secondUserId: string;
+      countryCode: string;
+      environment: string;
+    },
+  ) {
+    const directKey = directPaymentConversationKey(input.firstUserId, input.secondUserId);
+    return database.paymentConversation.upsert({
+      where: { directKey },
+      create: {
+        publicReference: `pcv_${randomUUID().replaceAll("-", "")}`,
+        kind: "DIRECT",
+        directKey,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        participants: {
+          create: [
+            { userId: input.firstUserId, role: "MEMBER" },
+            { userId: input.secondUserId, role: "MEMBER" },
+          ],
+        },
+      },
+      update: {},
+      select: { id: true, publicReference: true },
+    });
+  }
+
+  /**
+   * Expense-group membership owns the corresponding group thread. Payment
+   * shares stay independent financial requests and are not message bodies.
+   */
+  ensureExpenseGroupWithClient(
+    database: PrismaService | Prisma.TransactionClient,
+    input: {
+      expenseGroupId: string;
+      ownerUserId: string;
+      memberUserIds: string[];
+      countryCode: string;
+      environment: string;
+    },
+  ) {
+    return database.paymentConversation.upsert({
+      where: { expenseGroupId: input.expenseGroupId },
+      create: {
+        publicReference: `pcv_${randomUUID().replaceAll("-", "")}`,
+        kind: "GROUP",
+        expenseGroupId: input.expenseGroupId,
+        countryCode: input.countryCode,
+        environment: input.environment,
+        participants: {
+          create: [
+            { userId: input.ownerUserId, role: "OWNER" },
+            ...input.memberUserIds.map((userId) => ({ userId, role: "MEMBER" as const })),
+          ],
+        },
+      },
+      update: {},
+      select: { id: true, publicReference: true },
     });
   }
 

@@ -7,5 +7,6 @@ import { PaymentConversationService } from "./payment-conversation.service.js";
 @Module({
   controllers: [PaymentConversationController],
   providers: [PaymentConversationService, PrismaService],
+  exports: [PaymentConversationService],
 })
 export class PaymentConversationModule {}

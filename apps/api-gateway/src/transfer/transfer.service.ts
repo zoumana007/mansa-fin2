@@ -10,6 +10,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { PaymentService } from "../payment/payment.service.js";
+import { PaymentConversationService } from "../payment-conversation/payment-conversation.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { maskFamilyName } from "../profile/profile-policy.js";
 import type {
@@ -126,6 +127,7 @@ export class TransferService {
     private readonly prisma: PrismaService,
     private readonly payments: PaymentService,
     private readonly notifications?: NotificationService,
+    private readonly conversations?: PaymentConversationService,
   ) {}
 
   async bindInternalTransferPricingLedger(
@@ -745,6 +747,13 @@ export class TransferService {
               completedAt: new Date(),
             },
           });
+          if (this.conversations !== undefined)
+            await this.conversations.ensureDirectWithClient(database, {
+              firstUserId: userId,
+              secondUserId: recipient.userId,
+              countryCode: input.countryCode,
+              environment: input.environment,
+            });
           if (reviewedTransfer !== null) {
             const replaced = await database.transfer.updateMany({
               where: { id: reviewedTransfer.id, status: "PENDING_CONFIRMATION" },
@@ -1385,7 +1394,7 @@ export class TransferService {
   }
   async reportBeneficiary(id: string, input: CreateBeneficiaryReportDto, userId: string) {
     const beneficiary = await this.prisma.clientBeneficiary.findFirst({ where: { id } });
-    if (beneficiary === null || beneficiary.ownerUserId !== userId)
+    if (beneficiary?.ownerUserId !== userId)
       throw new NotFoundException("Beneficiary not found");
     return this.prisma.clientBeneficiaryReport.create({
       data: {
@@ -1588,22 +1597,33 @@ export class TransferService {
       throw new NotFoundException("Every expense-group member must be on Mansa");
     if (profiles.some((profile) => profile.userId === userId))
       throw new BadRequestException("The group owner is added automatically");
-    return this.prisma.expenseGroup.create({
-      data: {
-        publicReference: `exg_${randomUUID().replaceAll("-", "")}`,
-        ownerUserId: userId,
-        name: input.name.trim(),
-        description: input.description?.trim() ?? null,
-        countryCode: input.countryCode,
-        environment: input.environment,
-        memberships: {
-          create: [
-            { userId, role: "OWNER" },
-            ...profiles.map((profile) => ({ userId: profile.userId, role: "MEMBER" as const })),
-          ],
+    return this.prisma.$transaction(async (database) => {
+      const group = await database.expenseGroup.create({
+        data: {
+          publicReference: `exg_${randomUUID().replaceAll("-", "")}`,
+          ownerUserId: userId,
+          name: input.name.trim(),
+          description: input.description?.trim() ?? null,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          memberships: {
+            create: [
+              { userId, role: "OWNER" },
+              ...profiles.map((profile) => ({ userId: profile.userId, role: "MEMBER" as const })),
+            ],
+          },
         },
-      },
-      include: { memberships: true },
+        include: { memberships: true },
+      });
+      if (this.conversations !== undefined)
+        await this.conversations.ensureExpenseGroupWithClient(database, {
+          expenseGroupId: group.id,
+          ownerUserId: userId,
+          memberUserIds: profiles.map((profile) => profile.userId),
+          countryCode: input.countryCode,
+          environment: input.environment,
+        });
+      return group;
     });
   }
   async listExpenseGroups(userId: string) {
