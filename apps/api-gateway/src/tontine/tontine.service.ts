@@ -150,8 +150,16 @@ export class TontineService {
           ...(pricing.taxAmount > 0n && pricing.taxLedgerAccountId !== null ? [{ accountId: pricing.taxLedgerAccountId, direction: "CREDIT" as const, amount: pricing.taxAmount.toString(), label: "Taxe cotisation tontine" }] : []),
         ],
       }, userId);
+      if (ledgerTransaction === null) throw new ConflictException("Ledger transaction could not be reloaded");
       const confirmed = await database.tontineContribution.update({ where: { id: contribution.id }, data: { feeAmount: pricing.feeAmount, taxAmount: pricing.taxAmount, amountDue: totalDebit, status: "CONFIRMED", confirmedAt: new Date(), ledgerTransactionId: ledgerTransaction.id }, select: { publicReference: true, amountDue: true, status: true, confirmedAt: true } });
       await database.tontineRound.update({ where: { id: contribution.roundId }, data: { confirmedGrossAmount: { increment: contribution.amountBase } } });
+      const receiptSnapshot = { contributionReference: contribution.publicReference, tontineReference: contribution.tontine.publicReference, amountBase: contribution.amountBase.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), totalAmount: totalDebit.toString(), ledgerTransactionId: ledgerTransaction.id };
+      const document = await database.financialDocument.create({
+        data: { publicReference: `fnd_${randomUUID().replaceAll("-", "")}`, userId, walletId: contribution.sourceWallet.id, documentType: "PAYMENT_RECEIPT", status: "GENERATING", countryCode: contribution.tontine.countryCode, currencyCode: contribution.tontine.currencyCode, periodStart: new Date(), periodEnd: new Date(), sourceSnapshot: receiptSnapshot, sourceSnapshotHash: createHash("sha256").update(JSON.stringify(receiptSnapshot)).digest("hex") },
+        select: { id: true, publicReference: true },
+      });
+      await database.financialDocumentAudit.create({ data: { documentId: document.id, actorUserId: userId, action: "financial_document.tontine_receipt.requested", details: { contributionReference: contribution.publicReference, ledgerTransactionId: ledgerTransaction.id } } });
+      await this.notifications.createWithClient(database, { recipientUserId: userId, type: "tontine.contribution.confirmed", category: "TRANSACTION", priority: "HIGH", sensitivity: "PRIVATE", title: "Cotisation confirmée", body: `Votre cotisation à ${contribution.tontine.publicReference} a été confirmée.`, locale: "fr-FR", countryCode: contribution.tontine.countryCode, environment: contribution.tontine.environment, idempotencyKey: `tontine-confirmed-${contribution.publicReference}`, source: "tontine-service", businessReference: contribution.publicReference, correlationId: ledgerTransaction.id, metadata: { receiptReference: document.publicReference } }, userId);
       return confirmed;
     }, { isolationLevel: "Serializable" });
   }
