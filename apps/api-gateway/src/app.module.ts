@@ -36,6 +36,7 @@ import { TransferModule } from "./transfer/transfer.module.js";
 import { TransactionCategoryModule } from "./transaction-category/transaction-category.module.js";
 import { TransactionNoteModule } from "./transaction-note/transaction-note.module.js";
 import { TransactionTagModule } from "./transaction-tag/transaction-tag.module.js";
+import { TontineModule } from "./tontine/tontine.module.js";
 import { SupportModule } from "./support/support.module.js";
 import { SubscriptionModule } from "./subscription/subscription.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
@@ -76,6 +77,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     TransactionCategoryModule,
     TransactionNoteModule,
     TransactionTagModule,
+    TontineModule,
     WalletModule,
   ],
   controllers: [HealthController],
