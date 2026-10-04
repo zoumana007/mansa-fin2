@@ -158,7 +158,7 @@ export class PaymentConversationService {
     conversationReference: string,
   ) {
     const conversation = await this.memberConversation(authentication.userId, conversationReference);
-    return this.prisma.paymentConversationDeviceKey.findMany({
+    const keys = await this.prisma.paymentConversationDeviceKey.findMany({
       where: {
         revokedAt: null,
         device: { sessions: { some: this.activeSessionWhere() } },
@@ -166,6 +166,10 @@ export class PaymentConversationService {
       },
       select: { keyId: true, userId: true, algorithm: true, publicKey: true, fingerprint: true },
     });
+    return keys.map((key) => ({
+      ...key,
+      isCurrentUser: key.userId === authentication.userId,
+    }));
   }
 
   async submitOpaqueMessage(

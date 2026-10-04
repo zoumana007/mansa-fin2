@@ -38,6 +38,7 @@ export interface ConversationRecipientDeviceKey {
   algorithm: "X25519";
   publicKey: string;
   fingerprint: string;
+  isCurrentUser: boolean;
 }
 
 type Fetcher = typeof fetch;

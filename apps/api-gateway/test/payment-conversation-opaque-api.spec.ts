@@ -17,5 +17,6 @@ void test("payment conversation API accepts encrypted envelopes but never a mess
   assert.match(service, /every active participant device/);
   assert.match(service, /expenseGroup: \{ select: \{ publicReference: true, name: true \} \}/);
   assert.match(service, /device: \{ sessions: \{ some: this\.activeSessionWhere\(\) \} \}/);
+  assert.match(service, /isCurrentUser: key\.userId === authentication\.userId/);
   assert.doesNotMatch(controller, /\b(body|content|plaintext)\s*!?\s*:/i);
 });

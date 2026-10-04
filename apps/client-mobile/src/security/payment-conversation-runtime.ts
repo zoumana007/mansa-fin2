@@ -33,7 +33,7 @@ function remoteFingerprints(
   ownKeyId: string,
 ): ConversationDeviceFingerprint[] {
   return keys
-    .filter((key) => key.keyId !== ownKeyId)
+    .filter((key) => key.keyId !== ownKeyId && !key.isCurrentUser)
     .map(({ keyId, userId, fingerprint }) => ({ keyId, userId, fingerprint }));
 }
 

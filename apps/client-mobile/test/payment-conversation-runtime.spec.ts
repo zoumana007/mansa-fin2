@@ -10,5 +10,6 @@ void test("conversation runtime encrypts before submitting to the API", async ()
   assert.match(source, /encryptConversationEnvelope/);
   assert.match(source, /submitPaymentConversationEnvelopes/);
   assert.match(source, /ConversationKeyConfirmationRequired/);
+  assert.match(source, /!key\.isCurrentUser/);
   assert.doesNotMatch(source, /fetch\(|\/v1\/payment-conversations/);
 });
