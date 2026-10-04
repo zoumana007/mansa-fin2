@@ -46,6 +46,7 @@ export function ConversationsScreen({
   const [items, setItems] = useState<PaymentConversation[]>([]);
   const [selected, setSelected] = useState<PaymentConversation | null>(null);
   const [messages, setMessages] = useState<string[]>([]);
+  const [nextEnvelopeCursor, setNextEnvelopeCursor] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [needsKeyConfirmation, setNeedsKeyConfirmation] = useState(false);
@@ -72,18 +73,36 @@ export function ConversationsScreen({
     setSelected(conversation);
     setMessages([]);
     try {
-      const [envelopes, { material }] = await Promise.all([
+      const [page, { material }] = await Promise.all([
         getPaymentConversationEnvelopes(session, conversation.publicReference),
         ensureConversationCryptoReady(session),
       ]);
       setMessages(
-        envelopes.map((envelope) =>
+        page.items.map((envelope) =>
           decryptConversationEnvelope(material, envelope.message.senderDeviceKey.publicKey, envelope),
         ),
       );
+      setNextEnvelopeCursor(page.nextCursor);
       setError(null);
     } catch {
       setError("Le fil chiffré ne peut pas être ouvert sur cet appareil.");
+    }
+  };
+
+  const loadOlderMessages = async () => {
+    if (session === null || selected === null || nextEnvelopeCursor === null) return;
+    try {
+      const [page, { material }] = await Promise.all([
+        getPaymentConversationEnvelopes(session, selected.publicReference, nextEnvelopeCursor),
+        ensureConversationCryptoReady(session),
+      ]);
+      const older = page.items.map((envelope) =>
+        decryptConversationEnvelope(material, envelope.message.senderDeviceKey.publicKey, envelope),
+      );
+      setMessages((current) => [...older, ...current]);
+      setNextEnvelopeCursor(page.nextCursor);
+    } catch {
+      setError("Les messages plus anciens ne peuvent pas être chargés sur cet appareil.");
     }
   };
 
@@ -142,7 +161,7 @@ export function ConversationsScreen({
           </>
         )}
       </View>
-      <ScrollView contentContainerStyle={styles.messages}>{messages.length === 0 ? <ContentState state="empty" message="Aucun message dans ce fil." /> : messages.map((message, index) => <View key={`${message}-${String(index)}`} style={styles.message}><Text style={styles.messageCopy}>{message}</Text></View>)}</ScrollView>
+      <ScrollView contentContainerStyle={styles.messages}>{nextEnvelopeCursor === null ? null : <MotionPressable accessibilityLabel="Charger les messages plus anciens" onPress={() => { void loadOlderMessages(); }} style={styles.older}><Text style={styles.olderText}>Messages plus anciens</Text></MotionPressable>}{messages.length === 0 ? <ContentState state="empty" message="Aucun message dans ce fil." /> : messages.map((message, index) => <View key={`${message}-${String(index)}`} style={styles.message}><Text style={styles.messageCopy}>{message}</Text></View>)}</ScrollView>
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
       {!needsKeyConfirmation ? null : <View style={styles.keyConfirmation}><Text style={styles.keyTitle}>Vérifiez les clés</Text><Text style={styles.keyCopy}>Comparez ces empreintes avec votre contact avant de confirmer.</Text>{keyFingerprints.map((key) => <Text key={key.keyId} selectable style={styles.fingerprint}>{key.fingerprint}</Text>)}<MotionPressable onPress={() => { void confirmConversationKeys(session, selected.publicReference).then(() => { setNeedsKeyConfirmation(false); setKeyFingerprints([]); setError(null); }).catch(() => { setError("Confirmation des clés impossible."); }); }} style={styles.confirm}><Text style={styles.confirmText}>J’ai vérifié les clés</Text></MotionPressable></View>}
       <View style={styles.composer}><TextInput onChangeText={setDraft} placeholder="Écrire un message" placeholderTextColor={colors.textMuted} style={styles.input} value={draft} /><MotionPressable accessibilityLabel="Envoyer le message chiffré" onPress={() => { void send(); }} style={styles.send}><MansaIcon color={colors.background} name="transfer" size={18} /></MotionPressable></View>
@@ -151,5 +170,5 @@ export function ConversationsScreen({
 }
 
 const styles = StyleSheet.create({
-  list: { gap: spacing.sm, padding: spacing.md }, heading: { gap: 4, paddingBottom: spacing.sm }, title: { color: colors.text, fontSize: typography.title, fontWeight: "800" }, copy: { color: colors.textMuted, fontSize: typography.body }, error: { color: colors.danger, fontSize: typography.caption }, row: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.055)", borderColor: "rgba(255,255,255,0.10)", borderRadius: radius.lg, borderWidth: 1, flexDirection: "row", gap: spacing.sm, padding: spacing.md }, avatar: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.09)", borderRadius: radius.pill, height: 38, justifyContent: "center", width: 38 }, rowCopy: { flex: 1, gap: 2 }, rowTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, rowMeta: { color: colors.textMuted, fontSize: typography.caption }, detail: { flex: 1, gap: spacing.sm, padding: spacing.md }, detailHeader: { alignItems: "center", flexDirection: "row", gap: spacing.sm }, iconButton: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.08)", borderRadius: radius.pill, height: 38, justifyContent: "center", width: 38 }, actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }, action: { backgroundColor: "rgba(255,255,255,0.07)", borderColor: "rgba(255,255,255,0.13)", borderRadius: radius.pill, borderWidth: 1, minHeight: 34, justifyContent: "center", paddingHorizontal: spacing.sm }, actionText: { color: colors.text, fontSize: typography.caption, fontWeight: "800" }, messages: { flexGrow: 1, gap: spacing.sm, justifyContent: "flex-end" }, message: { alignSelf: "flex-end", backgroundColor: "rgba(255,255,255,0.11)", borderRadius: radius.lg, maxWidth: "82%", padding: spacing.sm }, messageCopy: { color: colors.text, fontSize: typography.body }, composer: { alignItems: "center", flexDirection: "row", gap: spacing.sm }, input: { backgroundColor: "rgba(255,255,255,0.06)", borderColor: "rgba(255,255,255,0.12)", borderRadius: radius.pill, borderWidth: 1, color: colors.text, flex: 1, minHeight: 46, paddingHorizontal: spacing.md }, send: { alignItems: "center", backgroundColor: colors.text, borderRadius: radius.pill, height: 46, justifyContent: "center", width: 46 }, keyConfirmation: { backgroundColor: "rgba(206,169,93,0.08)", borderColor: "rgba(206,169,93,0.24)", borderRadius: radius.md, borderWidth: 1, gap: spacing.xs, padding: spacing.sm }, keyTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, keyCopy: { color: colors.textMuted, fontSize: typography.caption }, fingerprint: { color: colors.text, fontFamily: "monospace", fontSize: typography.caption }, confirm: { alignItems: "center", backgroundColor: "rgba(206,169,93,0.17)", borderColor: "rgba(206,169,93,0.5)", borderRadius: radius.pill, borderWidth: 1, minHeight: 42, justifyContent: "center", paddingHorizontal: spacing.md }, confirmText: { color: colors.text, fontWeight: "800" },
+  list: { gap: spacing.sm, padding: spacing.md }, heading: { gap: 4, paddingBottom: spacing.sm }, title: { color: colors.text, fontSize: typography.title, fontWeight: "800" }, copy: { color: colors.textMuted, fontSize: typography.body }, error: { color: colors.danger, fontSize: typography.caption }, row: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.055)", borderColor: "rgba(255,255,255,0.10)", borderRadius: radius.lg, borderWidth: 1, flexDirection: "row", gap: spacing.sm, padding: spacing.md }, avatar: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.09)", borderRadius: radius.pill, height: 38, justifyContent: "center", width: 38 }, rowCopy: { flex: 1, gap: 2 }, rowTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, rowMeta: { color: colors.textMuted, fontSize: typography.caption }, detail: { flex: 1, gap: spacing.sm, padding: spacing.md }, detailHeader: { alignItems: "center", flexDirection: "row", gap: spacing.sm }, iconButton: { alignItems: "center", backgroundColor: "rgba(255,255,255,0.08)", borderRadius: radius.pill, height: 38, justifyContent: "center", width: 38 }, actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }, action: { backgroundColor: "rgba(255,255,255,0.07)", borderColor: "rgba(255,255,255,0.13)", borderRadius: radius.pill, borderWidth: 1, minHeight: 34, justifyContent: "center", paddingHorizontal: spacing.sm }, actionText: { color: colors.text, fontSize: typography.caption, fontWeight: "800" }, messages: { flexGrow: 1, gap: spacing.sm, justifyContent: "flex-end" }, older: { alignSelf: "center", paddingHorizontal: spacing.sm, paddingVertical: spacing.xs }, olderText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" }, message: { alignSelf: "flex-end", backgroundColor: "rgba(255,255,255,0.11)", borderRadius: radius.lg, maxWidth: "82%", padding: spacing.sm }, messageCopy: { color: colors.text, fontSize: typography.body }, composer: { alignItems: "center", flexDirection: "row", gap: spacing.sm }, input: { backgroundColor: "rgba(255,255,255,0.06)", borderColor: "rgba(255,255,255,0.12)", borderRadius: radius.pill, borderWidth: 1, color: colors.text, flex: 1, minHeight: 46, paddingHorizontal: spacing.md }, send: { alignItems: "center", backgroundColor: colors.text, borderRadius: radius.pill, height: 46, justifyContent: "center", width: 46 }, keyConfirmation: { backgroundColor: "rgba(206,169,93,0.08)", borderColor: "rgba(206,169,93,0.24)", borderRadius: radius.md, borderWidth: 1, gap: spacing.xs, padding: spacing.sm }, keyTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" }, keyCopy: { color: colors.textMuted, fontSize: typography.caption }, fingerprint: { color: colors.text, fontFamily: "monospace", fontSize: typography.caption }, confirm: { alignItems: "center", backgroundColor: "rgba(206,169,93,0.17)", borderColor: "rgba(206,169,93,0.5)", borderRadius: radius.pill, borderWidth: 1, minHeight: 42, justifyContent: "center", paddingHorizontal: spacing.md }, confirmText: { color: colors.text, fontWeight: "800" },
 });

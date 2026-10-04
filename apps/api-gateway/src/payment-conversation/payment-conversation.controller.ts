@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
-import { ArrayMinSize, IsArray, IsUUID, Matches, ValidateNested } from "class-validator";
+import { Body, Controller, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { ArrayMinSize, IsArray, IsOptional, IsUUID, Matches, ValidateNested } from "class-validator";
 import { Type } from "class-transformer";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
@@ -40,6 +40,12 @@ class SubmitConversationMessageDto {
   envelopes!: ConversationEnvelopeDto[];
 }
 
+class ConversationMessagePageQueryDto {
+  @IsOptional()
+  @IsUUID()
+  before?: string;
+}
+
 @Controller("v1/payment-conversations")
 @RequireAuthenticated()
 export class PaymentConversationController {
@@ -66,9 +72,14 @@ export class PaymentConversationController {
   @Get(":publicReference/messages")
   listOwnDeviceEnvelopes(
     @Param("publicReference") publicReference: string,
+    @Query() query: ConversationMessagePageQueryDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.conversations.listOwnDeviceEnvelopes(request.authentication, publicReference);
+    return this.conversations.listOwnDeviceEnvelopes(
+      request.authentication,
+      publicReference,
+      query.before,
+    );
   }
 
   @Get(":publicReference/device-keys")

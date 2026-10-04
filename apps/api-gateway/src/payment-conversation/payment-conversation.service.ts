@@ -6,6 +6,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import type { AuthenticationContext } from "../security/authenticated-request.js";
 
 const x25519PublicKeyLength = 32;
+const conversationEnvelopePageSize = 50;
 
 export function directPaymentConversationKey(firstUserId: string, secondUserId: string) {
   return [firstUserId, secondUserId].sort().join(":");
@@ -127,16 +128,20 @@ export class PaymentConversationService {
   async listOwnDeviceEnvelopes(
     authentication: AuthenticationContext,
     conversationReference: string,
+    before?: string,
   ) {
     const device = await this.currentDevice(authentication);
     const conversation = await this.memberConversation(authentication.userId, conversationReference);
-    return this.prisma.paymentConversationMessageEnvelope.findMany({
+    const envelopes = await this.prisma.paymentConversationMessageEnvelope.findMany({
       where: {
         message: { conversationId: conversation.id, deletedAt: null },
         recipientDeviceKey: { userId: authentication.userId, deviceId: device.id, revokedAt: null },
       },
-      orderBy: { createdAt: "asc" },
+      ...(before === undefined ? {} : { cursor: { id: before }, skip: 1 }),
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: conversationEnvelopePageSize + 1,
       select: {
+        id: true,
         algorithm: true,
         nonce: true,
         ciphertext: true,
@@ -151,6 +156,18 @@ export class PaymentConversationService {
         },
       },
     });
+    const hasMore = envelopes.length > conversationEnvelopePageSize;
+    const page = envelopes.slice(0, conversationEnvelopePageSize);
+    return {
+      items: page.reverse().map((envelope) => ({
+        algorithm: envelope.algorithm,
+        nonce: envelope.nonce,
+        ciphertext: envelope.ciphertext,
+        createdAt: envelope.createdAt,
+        message: envelope.message,
+      })),
+      nextCursor: hasMore ? page.at(-1)?.id ?? null : null,
+    };
   }
 
   async listConversationDeviceKeys(

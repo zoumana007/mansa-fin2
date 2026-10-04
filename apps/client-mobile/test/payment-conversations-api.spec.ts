@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { submitPaymentConversationEnvelopes } from "../src/api/payment-conversations";
+import {
+  getPaymentConversationEnvelopes,
+  submitPaymentConversationEnvelopes,
+} from "../src/api/payment-conversations";
 
 void test("conversation client transport submits opaque envelopes only", async () => {
   let received: unknown;
@@ -41,4 +44,20 @@ void test("conversation client transport submits opaque envelopes only", async (
       },
     ],
   });
+});
+
+void test("conversation envelope history requests an opaque cursor", async () => {
+  let requestedUrl = "";
+  await getPaymentConversationEnvelopes(
+    { apiBaseUrl: "https://api.example.test", accessToken: "token", payerWalletId: "wallet" },
+    "pcv_test",
+    "11111111-1111-4111-8111-111111111111",
+    async (url) => {
+      requestedUrl = String(url);
+      return new Response(JSON.stringify({ items: [], nextCursor: null }), {
+        headers: { "content-type": "application/json" },
+      });
+    },
+  );
+  assert.match(requestedUrl, /messages\?before=11111111-1111-4111-8111-111111111111$/);
 });

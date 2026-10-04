@@ -32,6 +32,11 @@ export interface PaymentConversationEnvelope {
   };
 }
 
+export interface PaymentConversationEnvelopePage {
+  items: PaymentConversationEnvelope[];
+  nextCursor: string | null;
+}
+
 export interface ConversationRecipientDeviceKey {
   keyId: string;
   userId: string;
@@ -97,11 +102,13 @@ export function registerConversationDeviceKey(
 export function getPaymentConversationEnvelopes(
   session: ClientSession,
   conversationReference: string,
+  before?: string,
   fetcher: Fetcher = fetch,
-): Promise<PaymentConversationEnvelope[]> {
+): Promise<PaymentConversationEnvelopePage> {
+  const query = before === undefined ? "" : `?before=${encodeURIComponent(before)}`;
   return request(
     session,
-    `/v1/payment-conversations/${encodeURIComponent(conversationReference)}/messages`,
+    `/v1/payment-conversations/${encodeURIComponent(conversationReference)}/messages${query}`,
     fetcher,
   );
 }
