@@ -27,6 +27,7 @@ export function SessionScreen({
   onOpenDocuments,
   onOpenAddresses,
   onOpenBillingProfile,
+  onOpenNotificationPreferences,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -39,6 +40,7 @@ export function SessionScreen({
   onOpenDocuments: () => void;
   onOpenAddresses: () => void;
   onOpenBillingProfile: () => void;
+  onOpenNotificationPreferences: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -265,6 +267,12 @@ export function SessionScreen({
               detail="Demandes, téléchargement et contrôle de vos données"
               onPress={onOpenPrivacy}
             />
+            <ProfileRow
+              icon="activity"
+              label="Notifications et communications"
+              detail="Choisir les alertes et canaux que vous souhaitez recevoir"
+              onPress={onOpenNotificationPreferences}
+            />
           </GlassPanel>
           <Text style={styles.sectionTitle}>Aide et accès</Text>
           <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
@@ -339,7 +347,7 @@ function ProfileRow({
         <Text style={styles.rowLabel}>{label}</Text>
         <Text style={styles.rowDetail}>{detail}</Text>
       </View>
-      <Text style={styles.rowChevron}>›</Text>
+      <MansaIcon color={colors.textMuted} name="chevronRight" size={18} />
     </MotionPressable>
   );
 }
@@ -407,7 +415,6 @@ const styles = StyleSheet.create({
   rowCopy: { flex: 1, gap: 2 },
   rowLabel: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   rowDetail: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 17 },
-  rowChevron: { color: colors.textMuted, fontSize: 26, fontWeight: "300" },
   card: {
     gap: spacing.sm,
   },

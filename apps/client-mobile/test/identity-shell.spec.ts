@@ -31,4 +31,7 @@ void test("profile session overview stays authenticated and server-backed", asyn
   assert.match(source, /listSecuritySessions/);
   assert.match(source, /revokeSecuritySession/);
   assert.match(source, /GlassPanel/);
+  assert.match(source, /onOpenNotificationPreferences/);
+  assert.match(source, /name="chevronRight"/);
+  assert.doesNotMatch(source, /rowChevron/);
 });

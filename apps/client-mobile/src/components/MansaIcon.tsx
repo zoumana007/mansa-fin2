@@ -10,6 +10,7 @@ export type MansaIconName =
   | "calendar"
   | "cards"
   | "chevronLeft"
+  | "chevronRight"
   | "chevronDown"
   | "close"
   | "eye"
@@ -143,6 +144,8 @@ export function MansaIcon({
         <Path {...props} d="m7 10 5 5 5-5" />
       ) : name === "chevronLeft" ? (
         <Path {...props} d="m14 7-5 5 5 5" />
+      ) : name === "chevronRight" ? (
+        <Path {...props} d="m10 7 5 5-5 5" />
       ) : name === "filter" ? (
         <>
           <Path {...props} d="M4 6h16M7 12h10M10 18h4" />
