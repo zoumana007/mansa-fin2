@@ -1,15 +1,41 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import mansaPrimaryMark from "../../assets/mansa-primary-mark.png";
 import type { ClientRuntime } from "../api/client-session";
-import { formatMinorAmount, getWalletSnapshot } from "../api/wallet";
+import { formatMinorAmount, getWalletSnapshot, type WalletSnapshot } from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
-import type { WalletSnapshot } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
-import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
-import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { MotionPressable } from "@mansa/mobile-ui";
+import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
+import { radius, spacing, typography } from "../theme/tokens";
 
-const homeTheme = clientSpaceThemes.home;
+const visual = canonicalMansaClientVisualDirection;
+const foundation = visual.foundations;
+const home = visual.spaces.home;
+
+function HomeIconAction({
+  accessibilityHint,
+  accessibilityLabel,
+  icon,
+  onPress,
+}: {
+  accessibilityHint: string;
+  accessibilityLabel: string;
+  icon: MansaIconName;
+  onPress: () => void;
+}) {
+  return (
+    <MotionPressable
+      accessibilityHint={accessibilityHint}
+      accessibilityLabel={accessibilityLabel}
+      onPress={onPress}
+      style={styles.iconAction}
+    >
+      <MansaIcon color={foundation.textPrimary} name={icon} size={19} />
+    </MotionPressable>
+  );
+}
 
 function HomeQuickAction({
   accessibilityHint,
@@ -30,7 +56,7 @@ function HomeQuickAction({
       style={styles.quickAction}
     >
       <View style={styles.quickActionGlyph}>
-        <MansaIcon color={homeTheme.accent} name={icon} size={22} />
+        <MansaIcon color={foundation.textPrimary} name={icon} size={20} />
       </View>
       <Text numberOfLines={1} style={styles.quickActionLabel}>
         {label}
@@ -39,23 +65,53 @@ function HomeQuickAction({
   );
 }
 
+function HomeJourneyTile({
+  caption,
+  icon,
+  label,
+  onPress,
+}: {
+  caption: string;
+  icon: MansaIconName;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <MotionPressable accessibilityLabel={`Ouvrir ${label}`} onPress={onPress} style={styles.journeyTile}>
+      <View style={styles.journeyIcon}>
+        <MansaIcon color={home.accent} name={icon} size={18} />
+      </View>
+      <Text numberOfLines={1} style={styles.journeyLabel}>{label}</Text>
+      <Text numberOfLines={2} style={styles.journeyCaption}>{caption}</Text>
+    </MotionPressable>
+  );
+}
+
 export function HomeScreen({
   connectionState,
   onOpenHistory,
+  onOpenCards,
+  onOpenDocuments,
+  onOpenFinance,
+  onOpenMansaPlus,
   onOpenActivity,
-  onOpenNotifications,
   onOpenPayment,
   onOpenProfile,
   onOpenRequest,
   onOpenTransfer,
+  onOpenServices,
   session,
 }: ClientRuntime & {
-  onOpenNotifications: () => void;
+  onOpenCards: () => void;
+  onOpenDocuments: () => void;
+  onOpenFinance: (view: "Budgets" | "Coffres" | "Crédit & Projets") => void;
+  onOpenMansaPlus: () => void;
   onOpenHistory: () => void;
   onOpenActivity: (entryId?: string) => void;
   onOpenPayment: () => void;
   onOpenRequest: () => void;
   onOpenTransfer: () => void;
+  onOpenServices: () => void;
   onOpenProfile: () => void;
 }) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
@@ -114,13 +170,22 @@ export function HomeScreen({
     return <ContentState message="Chargement du wallet confirmé par Mansa…" state="loading" />;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.welcomePanel}>
-        <Text accessibilityRole="header" style={styles.title}>
-          Bonjour
-        </Text>
-        <Text style={styles.subtitle}>Votre argent, vos projets et vos services en un regard.</Text>
+    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+      <View style={styles.brandRow}>
+        <Image
+          accessibilityLabel="Logo Mansa"
+          resizeMode="contain"
+          source={mansaPrimaryMark}
+          style={styles.brandMark}
+        />
+        <View style={styles.brandCopy}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Bonjour
+          </Text>
+          <Text style={styles.subtitle}>Votre vue d’ensemble</Text>
+        </View>
       </View>
+
       {snapshot === null ? null : (
         <View
           accessibilityLabel={
@@ -128,72 +193,62 @@ export function HomeScreen({
               ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`
               : "Solde disponible masqué"
           }
-          style={styles.balanceCard}
+          style={styles.balanceSurface}
         >
-          <View style={styles.balanceHeader}>
-            <View style={styles.balanceCopy}>
-              <Text style={styles.label}>Solde disponible</Text>
-              <Text adjustsFontSizeToFit numberOfLines={1} style={styles.balance}>
-                {amount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
-              </Text>
-            </View>
-            <GlassActionButton
-              accentColor={homeTheme.accent}
+          <View style={styles.balanceTopLine}>
+            <Text style={styles.eyebrow}>SOLDE DISPONIBLE</Text>
+            <HomeIconAction
               accessibilityHint="Masque ou affiche les montants du wallet sur cet appareil"
               accessibilityLabel={balanceVisible ? "Masquer les montants" : "Afficher les montants"}
+              icon={balanceVisible ? "eyeOff" : "eye"}
               onPress={() => {
                 setVisibility(!balanceVisible);
               }}
-            >
-              <MansaIcon color={homeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
-            </GlassActionButton>
+            />
           </View>
-          <View style={styles.balanceMeta}>
-            <View style={styles.balanceMetric}>
-              <Text style={styles.metricLabel}>Comptable</Text>
-              <Text style={styles.metricValue}>
+          <Text adjustsFontSizeToFit numberOfLines={1} style={styles.balance}>
+            {amount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}
+          </Text>
+          <View style={styles.balanceDivider} />
+          <View style={styles.balanceDetails}>
+            <View style={styles.balanceDetail}>
+              <Text style={styles.detailLabel}>Comptable</Text>
+              <Text style={styles.detailValue}>
                 {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
               </Text>
             </View>
             {snapshot.balance.reservedBalance === "0" ? null : (
-              <View style={styles.balanceMetric}>
-                <Text style={styles.metricLabel}>Réservé</Text>
-                <Text style={styles.metricValue}>
+              <View style={styles.balanceDetail}>
+                <Text style={styles.detailLabel}>Réservé</Text>
+                <Text style={styles.detailValue}>
                   {amount(snapshot.balance.reservedBalance, snapshot.balance.currencyCode)}
                 </Text>
               </View>
             )}
-          </View>
-          <View style={styles.balanceFooter}>
-            <Text style={styles.notice}>
-              {updatedAt === null
-                ? `Wallet ${snapshot.balance.currencyCode}`
-                : `Actualisé à ${new Date(updatedAt).toLocaleTimeString("fr-FR", {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                  })}`}
-            </Text>
-            <GlassActionButton
+            <MotionPressable
               accessibilityHint="Recharge le solde et l’activité depuis Mansa"
               accessibilityLabel="Actualiser le wallet"
-              accentColor={homeTheme.accent}
               disabled={loading}
               onPress={() => {
                 void load();
               }}
+              style={styles.refreshAction}
             >
-              <MansaIcon color={homeTheme.accent} name="refresh" />
-            </GlassActionButton>
+              <MansaIcon color={home.accent} name="refresh" size={18} />
+            </MotionPressable>
           </View>
+          <Text style={styles.updatedAt}>
+            {updatedAt === null
+              ? `Wallet ${snapshot.balance.currencyCode}`
+              : `Mis à jour à ${new Date(updatedAt).toLocaleTimeString("fr-FR", {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}`}
+          </Text>
         </View>
       )}
+
       <View style={styles.quickActions}>
-        <HomeQuickAction
-          accessibilityHint="Ouvre le paiement QR Mansa"
-          icon="cards"
-          label="Payer"
-          onPress={onOpenPayment}
-        />
         <HomeQuickAction
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
           icon="transfer"
@@ -207,144 +262,238 @@ export function HomeScreen({
           onPress={onOpenRequest}
         />
         <HomeQuickAction
+          accessibilityHint="Ouvre le paiement QR Mansa"
+          icon="cards"
+          label="Payer"
+          onPress={onOpenPayment}
+        />
+        <HomeQuickAction
           accessibilityHint="Ouvre les cartes et l’historique du wallet"
           icon="finance"
           label="Wallet"
           onPress={onOpenHistory}
         />
       </View>
+
       {error === null ? null : <ContentState message={error} state="error" />}
+
       <View style={styles.sectionHeader}>
-        <Text accessibilityRole="header" style={styles.heading}>
-          Activité récente
-        </Text>
-        <Pressable
+        <View>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Activité
+          </Text>
+          <Text style={styles.sectionCaption}>Vos dernières opérations confirmées</Text>
+        </View>
+        <MotionPressable
           accessibilityHint="Ouvre l’activité complète du wallet"
-          accessibilityRole="button"
+          accessibilityLabel="Tout afficher"
           onPress={() => {
             onOpenActivity();
           }}
+          style={styles.sectionLink}
         >
-          <Text style={styles.sectionLink}>Tout afficher</Text>
-        </Pressable>
+          <Text style={styles.sectionLinkText}>Tout afficher</Text>
+        </MotionPressable>
       </View>
+
       {snapshot === null && error !== null ? null : snapshot === null ||
         snapshot.history.length === 0 ? (
         <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />
       ) : (
-        snapshot.history.slice(0, 10).map((entry) => (
-          <GlassPanel key={entry.id}>
-            <Pressable
+        <View style={styles.activityList}>
+          {snapshot.history.slice(0, 6).map((entry, index) => (
+            <MotionPressable
               accessibilityHint="Ouvre l’activité complète pour consulter le détail"
-              accessibilityRole="button"
+              accessibilityLabel={`Ouvrir ${entry.transaction.description || entry.label}`}
+              key={entry.id}
               onPress={() => {
                 onOpenActivity(entry.id);
               }}
-              style={styles.activity}
+              style={[styles.activity, index === 0 ? null : styles.activityWithDivider]}
             >
+              <View
+                style={[
+                  styles.activityDirection,
+                  entry.direction === "CREDIT" ? styles.creditDot : styles.debitDot,
+                ]}
+              >
+                <MansaIcon
+                  color={entry.direction === "CREDIT" ? foundation.positive : foundation.textSecondary}
+                  name={entry.direction === "CREDIT" ? "activity" : "transfer"}
+                  size={16}
+                />
+              </View>
               <View style={styles.activityText}>
                 <Text numberOfLines={1} style={styles.activityTitle}>
                   {entry.transaction.description || entry.label}
                 </Text>
-                <Text style={styles.notice}>
-                  {new Date(entry.transaction.effectiveAt).toLocaleString()}
+                <Text style={styles.activityDate}>
+                  {new Date(entry.transaction.effectiveAt).toLocaleString("fr-FR", {
+                    day: "2-digit",
+                    month: "short",
+                  })}
                 </Text>
               </View>
               <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
                 {entry.direction === "CREDIT" ? "+" : "−"}
                 {amount(entry.amount, entry.currencyCode)}
               </Text>
-            </Pressable>
-          </GlassPanel>
-        ))
+            </MotionPressable>
+          ))}
+        </View>
       )}
-      <View style={styles.secondaryActions}>
-        <GlassActionButton
-          accessibilityHint="Ouvre le centre de notifications Mansa"
-          accessibilityLabel="Notifications"
-          onPress={onOpenNotifications}
-          shape="pill"
-        >
-          Notifications
-        </GlassActionButton>
-        <GlassActionButton
+
+      <View style={styles.sectionHeader}>
+        <View>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Votre écosystème
+          </Text>
+          <Text style={styles.sectionCaption}>Pilotez chaque partie de votre quotidien Mansa</Text>
+        </View>
+      </View>
+      <View style={styles.journeyGrid}>
+        <HomeJourneyTile caption="Enveloppes et suivi" icon="activity" label="Budgets" onPress={() => { onOpenFinance("Budgets"); }} />
+        <HomeJourneyTile caption="Objectifs et règles" icon="services" label="Coffres" onPress={() => { onOpenFinance("Coffres"); }} />
+        <HomeJourneyTile caption="Préparer vos projets" icon="plus" label="Crédit & Projets" onPress={() => { onOpenFinance("Crédit & Projets"); }} />
+        <HomeJourneyTile caption="Portefeuille et contrôles" icon="cards" label="Cartes" onPress={onOpenCards} />
+        <HomeJourneyTile caption="Reçus et relevés" icon="ticket" label="Documents" onPress={onOpenDocuments} />
+        <HomeJourneyTile caption="Points et avantages" icon="sparkle" label="Mansa+" onPress={onOpenMansaPlus} />
+        <HomeJourneyTile caption="Démarches et mobilité" icon="services" label="Services" onPress={onOpenServices} />
+      </View>
+
+      <View style={styles.utilityRow}>
+        <MotionPressable
           accessibilityHint="Ouvre le profil et les réglages de sécurité"
           accessibilityLabel="Profil et sécurité"
           onPress={onOpenProfile}
-          shape="pill"
+          style={styles.utilityAction}
         >
-          Profil
-        </GlassActionButton>
+          <MansaIcon color={foundation.textSecondary} name="profile" size={17} />
+          <Text style={styles.utilityActionLabel}>Profil et sécurité</Text>
+        </MotionPressable>
       </View>
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xxl },
-  welcomePanel: { gap: spacing.xs, paddingTop: spacing.xs },
-  title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
-  subtitle: { color: colors.textMuted, fontSize: typography.body, marginTop: spacing.xs },
-  balanceCard: {
-    backgroundColor: colors.surfaceRaised,
-    borderColor: "rgba(216, 180, 118, 0.42)",
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.md,
-    shadowColor: "#000000",
-    shadowOffset: { height: 12, width: 0 },
-    shadowOpacity: 0.14,
-    shadowRadius: 22,
-  },
-  balanceHeader: { alignItems: "flex-start", flexDirection: "row", gap: spacing.md },
-  balanceCopy: { flex: 1, gap: spacing.xs },
-  balanceMeta: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  balanceMetric: {
-    backgroundColor: colors.surfaceGlass,
-    borderRadius: radius.md,
+  container: {
+    backgroundColor: foundation.canvas,
     flexGrow: 1,
-    gap: spacing.xs,
-    minWidth: 130,
+    gap: spacing.lg,
     padding: spacing.md,
+    paddingBottom: spacing.xxl,
   },
-  balanceFooter: {
+  brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 56 },
+  brandMark: { height: 48, width: 48 },
+  brandCopy: { flex: 1, gap: 1 },
+  title: { color: foundation.textPrimary, fontSize: 23, fontWeight: "700", letterSpacing: -0.5 },
+  subtitle: { color: foundation.textSecondary, fontSize: 13, fontWeight: "500" },
+  iconAction: {
     alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  label: { color: colors.textMuted, fontSize: typography.caption },
-  balance: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
-  notice: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
-  heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
-  sectionHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  sectionLink: { color: homeTheme.accent, fontSize: typography.caption, fontWeight: "800" },
-  activity: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-    justifyContent: "space-between",
-  },
-  activityText: { flex: 1, gap: spacing.xs },
-  quickActions: { flexDirection: "row", gap: spacing.xs, justifyContent: "space-between" },
-  quickAction: { alignItems: "center", flex: 1, gap: spacing.xs },
-  quickActionGlyph: {
-    alignItems: "center",
-    aspectRatio: 1,
-    backgroundColor: homeTheme.glow,
-    borderColor: "rgba(216, 180, 118, 0.42)",
+    backgroundColor: foundation.raisedSurface,
+    borderColor: foundation.border,
     borderRadius: radius.pill,
     borderWidth: 1,
+    height: 40,
     justifyContent: "center",
-    maxWidth: 54,
-    minHeight: 44,
-    width: "100%",
+    width: 40,
   },
-  quickActionLabel: { color: colors.text, fontSize: 12, fontWeight: "700" },
-  secondaryActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  activityTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
-  metricLabel: { color: colors.textMuted, fontSize: typography.caption },
-  metricValue: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
-  credit: { color: colors.focus, fontSize: typography.body, fontWeight: "800" },
-  debit: { color: colors.danger, fontSize: typography.body, fontWeight: "800" },
+  balanceSurface: {
+    backgroundColor: foundation.surface,
+    borderColor: foundation.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: spacing.md,
+    padding: spacing.md,
+  },
+  balanceTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
+  eyebrow: { color: foundation.textTertiary, fontSize: 11, fontWeight: "800", letterSpacing: 1.15 },
+  balance: { color: foundation.textPrimary, fontSize: 32, fontWeight: "700", letterSpacing: -1.2 },
+  balanceDivider: { backgroundColor: foundation.border, height: StyleSheet.hairlineWidth },
+  balanceDetails: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  balanceDetail: { flex: 1, gap: 3 },
+  detailLabel: { color: foundation.textTertiary, fontSize: 12, fontWeight: "600" },
+  detailValue: { color: foundation.textSecondary, fontSize: 13, fontWeight: "700" },
+  refreshAction: {
+    alignItems: "center",
+    borderColor: "rgba(207, 164, 87, 0.28)",
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: 36,
+    justifyContent: "center",
+    width: 36,
+  },
+  updatedAt: { color: foundation.textTertiary, fontSize: 11, fontWeight: "500" },
+  quickActions: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
+  quickAction: { alignItems: "center", flex: 1, gap: spacing.sm },
+  quickActionGlyph: {
+    alignItems: "center",
+    backgroundColor: foundation.raisedSurface,
+    borderColor: foundation.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    height: 48,
+    justifyContent: "center",
+    width: 48,
+  },
+  quickActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
+  sectionHeader: { alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" },
+  heading: { color: foundation.textPrimary, fontSize: typography.heading, fontWeight: "700", letterSpacing: -0.4 },
+  sectionCaption: { color: foundation.textTertiary, fontSize: 12, marginTop: 2 },
+  sectionLink: { paddingBottom: 2, paddingLeft: spacing.sm, paddingTop: spacing.sm },
+  sectionLinkText: { color: home.accent, fontSize: 13, fontWeight: "800" },
+  activityList: {
+    backgroundColor: foundation.surface,
+    borderColor: foundation.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  activity: { alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 66, padding: spacing.md },
+  activityWithDivider: { borderColor: foundation.border, borderTopWidth: StyleSheet.hairlineWidth },
+  activityDirection: { alignItems: "center", borderRadius: radius.pill, height: 34, justifyContent: "center", width: 34 },
+  creditDot: { backgroundColor: "rgba(66, 197, 152, 0.10)" },
+  debitDot: { backgroundColor: "rgba(255, 255, 255, 0.06)" },
+  activityText: { flex: 1, gap: 3 },
+  activityTitle: { color: foundation.textPrimary, fontSize: 14, fontWeight: "700" },
+  activityDate: { color: foundation.textTertiary, fontSize: 12, fontWeight: "500" },
+  credit: { color: foundation.positive, fontSize: 13, fontWeight: "800" },
+  debit: { color: foundation.textPrimary, fontSize: 13, fontWeight: "800" },
+  utilityRow: { flexDirection: "row", gap: spacing.sm },
+  utilityAction: {
+    alignItems: "center",
+    borderColor: foundation.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    flex: 1,
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "center",
+    minHeight: 42,
+    paddingHorizontal: spacing.sm,
+  },
+  utilityActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
+  journeyGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  journeyTile: {
+    backgroundColor: foundation.surface,
+    borderColor: foundation.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    gap: 4,
+    minHeight: 112,
+    padding: spacing.sm,
+    width: "48.6%",
+  },
+  journeyIcon: {
+    alignItems: "center",
+    backgroundColor: "rgba(207, 164, 87, 0.10)",
+    borderRadius: radius.pill,
+    height: 32,
+    justifyContent: "center",
+    marginBottom: 2,
+    width: 32,
+  },
+  journeyLabel: { color: foundation.textPrimary, fontSize: 13, fontWeight: "700" },
+  journeyCaption: { color: foundation.textSecondary, fontSize: 11, lineHeight: 15 },
 });

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { HomeScreen } from "../screens/HomeScreen";
+import { HomeAnalysisScreen } from "../screens/HomeAnalysisScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
@@ -84,7 +85,8 @@ type ViewName =
   | "MansaPoints"
   | "LoyaltyPrograms"
   | "MesServices"
-  | "CashNetwork";
+  | "CashNetwork"
+  | "HomeAnalysis";
 
 type JiniDestination = "Activity" | "Support" | "Virements" | "Finances" | "Mansa+" | "Services";
 
@@ -288,10 +290,10 @@ export function MainNavigation(
         primaryAction={
           active === "Accueil"
             ? {
-                accessibilityLabel: "Ouvrir l’analyse financière",
+                accessibilityLabel: "Ouvrir mon analyse personnelle",
                 icon: "activity",
                 onPress: () => {
-                  openFinanceView("Analyse");
+                  setActive("HomeAnalysis");
                 },
               }
             : active === "Virements"
@@ -363,11 +365,20 @@ export function MainNavigation(
           {active === "Accueil" ? (
             <HomeScreen
               {...runtime}
-              onOpenNotifications={() => {
-                setActive("Notifications");
-              }}
               onOpenHistory={() => {
                 openFinanceView("Wallet");
+              }}
+              onOpenCards={() => {
+                openFeature("Cartes", "Accueil");
+              }}
+              onOpenDocuments={() => {
+                setActive("Documents");
+              }}
+              onOpenFinance={(view) => {
+                openFinanceView(view);
+              }}
+              onOpenMansaPlus={() => {
+                setActive("Mansa+");
               }}
               onOpenActivity={(entryId) => {
                 setActivityEntryId(entryId ?? null);
@@ -378,6 +389,9 @@ export function MainNavigation(
               }}
               onOpenTransfer={() => {
                 openTransferView("Envoyer");
+              }}
+              onOpenServices={() => {
+                setActive("Services");
               }}
               onOpenRequest={() => {
                 openTransferView("Demander");
@@ -420,6 +434,13 @@ export function MainNavigation(
               onSplitExpense={(entry) => {
                 setExpenseShareSource(entry);
                 openTransferView("Dépenses");
+              }}
+            />
+          ) : active === "HomeAnalysis" ? (
+            <HomeAnalysisScreen
+              {...runtime}
+              onBack={() => {
+                setActive("Accueil");
               }}
             />
           ) : mansaPlusJourney !== null ? (
@@ -522,6 +543,9 @@ export function MainNavigation(
               onOpenBillingProfile={() => {
                 setActive("BillingProfile");
               }}
+              onOpenNotificationPreferences={() => {
+                setActive("NotificationPreferences");
+              }}
             />
           ) : active === "SecurityCenter" ? (
             <SecurityCenterScreen
@@ -595,7 +619,7 @@ export function MainNavigation(
             <NotificationPreferencesScreen
               {...runtime}
               onBack={() => {
-                setActive("Notifications");
+                setActive("Profil");
               }}
             />
           ) : (

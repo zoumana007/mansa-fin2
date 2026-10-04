@@ -9,6 +9,8 @@ test("home dashboard keeps authoritative balance controls and connected shortcut
   assert.match(source, /snapshot\.balance\.availableBalance/);
   assert.match(source, /snapshot\.balance\.accountingBalance/);
   assert.match(source, /snapshot\.balance\.reservedBalance/);
+  assert.match(source, /mansaPrimaryMark/);
+  assert.match(source, /canonicalMansaClientVisualDirection/);
   assert.match(source, /setVisibility\(!balanceVisible\)/);
   assert.match(source, /void load\(\)/);
   for (const callback of ["onOpenPayment", "onOpenTransfer", "onOpenRequest", "onOpenHistory"])
