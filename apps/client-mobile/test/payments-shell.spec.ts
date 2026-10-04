@@ -13,6 +13,7 @@ test("transfer space exposes connected accessible routes and Control unavailabil
     "Bénéficiaires",
     "Planifiés",
     "Dépenses",
+    "Conversations",
     "Transferts",
   ])
     assert.match(source, new RegExp(`"${view}"`));
@@ -20,6 +21,9 @@ test("transfer space exposes connected accessible routes and Control unavailabil
   assert.match(source, /decision\.clientMessage/);
   assert.match(source, /<TransferQuickSheet/);
   assert.match(source, /clientSpaceThemes\.transfers/);
+  assert.match(source, /onSendToRecipient/);
+  assert.match(source, /onRequestFromRecipient/);
+  assert.match(source, /onSplitExpenseGroup/);
   const quickSheet = await readFile(
     new URL("../src/components/TransferQuickSheet.tsx", import.meta.url),
     "utf8",

@@ -15,5 +15,6 @@ void test("payment conversation API accepts encrypted envelopes but never a mess
   assert.match(controller, /X25519_XSALSA20_POLY1305_V1/);
   assert.match(controller, /submitOpaqueMessage/);
   assert.match(service, /every active participant device/);
+  assert.match(service, /expenseGroup: \{ select: \{ publicReference: true, name: true \} \}/);
   assert.doesNotMatch(controller, /\b(body|content|plaintext)\s*!?\s*:/i);
 });
