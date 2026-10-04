@@ -37,3 +37,10 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /contributionDueTime: input\.contributionDueTime/);
   assert.match(service, /graceEndsAt/);
 });
+
+void test("tontine due-state processing is server scheduled", async () => {
+  const processor = await readFile(new URL("tontine-contribution.processor.ts", root), "utf8");
+  assert.match(processor, /CronExpression\.EVERY_MINUTE/);
+  assert.match(processor, /status: "GRACE_PERIOD"/);
+  assert.match(processor, /status: "LATE"/);
+});
