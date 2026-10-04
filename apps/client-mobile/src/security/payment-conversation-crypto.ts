@@ -9,6 +9,11 @@ import {
   randombytes_buf,
   to_base64,
 } from "react-native-libsodium";
+import {
+  registerConversationDeviceKey,
+  type ConversationDeviceKey,
+} from "../api/payment-conversations";
+import type { ClientSession } from "../api/client-session";
 
 const DEVICE_KEY_STORAGE_KEY = "mansa.payment-conversations.x25519.v1";
 const NONCE_BYTES = 24;
@@ -79,6 +84,21 @@ export async function loadOrCreateConversationDeviceKey(): Promise<ConversationD
   };
   await SecureStore.setItemAsync(DEVICE_KEY_STORAGE_KEY, JSON.stringify(material));
   return material;
+}
+
+/**
+ * Called only when the conversation feature is opened in a native build. It
+ * publishes public material only; the private key never leaves SecureStore.
+ */
+export async function ensureConversationCryptoReady(
+  session: ClientSession,
+): Promise<{ material: ConversationDeviceKeyMaterial; registeredKey: ConversationDeviceKey }> {
+  const material = await loadOrCreateConversationDeviceKey();
+  const registeredKey = await registerConversationDeviceKey(session, {
+    keyId: material.keyId,
+    publicKey: material.publicKey,
+  });
+  return { material, registeredKey };
 }
 
 /**
