@@ -29,4 +29,5 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /status: "INITIATED"/);
   assert.match(service, /subtype: "TONTINE_COLLECTION"/);
   assert.match(service, /action: "ledger\.account\.create"/);
+  assert.match(service, /collectionLedgerAccountId: collectionLedgerAccount\.id/);
 });

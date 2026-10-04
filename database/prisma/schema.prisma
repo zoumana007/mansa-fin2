@@ -2329,6 +2329,7 @@ model LedgerAccount {
   closedAt                          DateTime?                           @map("closed_at") @db.Timestamptz(6)
   entries                           LedgerEntry[]
   wallet                            Wallet?
+  tontineCollection                 Tontine?                            @relation("TontineCollectionLedgerAccount")
   cashAgentFloat                    CashAgentFloatAccount?
   cashFeeRevenueRules               CashFeeRule[]                       @relation("CashFeeRevenueAccount")
   cashCommissionExpenseRules        CashFeeRule[]                       @relation("CashCommissionExpenseAccount")
@@ -4746,6 +4747,7 @@ model Tontine {
   type TontineType
   status TontineStatus @default(DRAFT)
   creatorUserId String @map("creator_user_id") @db.Uuid
+  collectionLedgerAccountId String? @unique @map("collection_ledger_account_id") @db.Uuid
   countryCode String @map("country_code") @db.Char(2)
   currencyCode String @map("currency_code") @db.Char(3)
   contributionAmount BigInt @map("contribution_amount") @db.BigInt
@@ -4762,6 +4764,7 @@ model Tontine {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   creator User @relation("TontineCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)
+  collectionLedgerAccount LedgerAccount? @relation("TontineCollectionLedgerAccount", fields: [collectionLedgerAccountId], references: [id], onDelete: Restrict)
   ruleVersions TontineRuleVersion[]
   members TontineMember[]
   rounds TontineRound[]

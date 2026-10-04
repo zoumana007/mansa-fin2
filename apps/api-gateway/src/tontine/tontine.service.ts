@@ -209,7 +209,7 @@ export class TontineService {
           },
         });
       }));
-      return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt }, select: { publicReference: true, status: true, startDate: true } });
+      return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt, collectionLedgerAccountId: collectionLedgerAccount.id }, select: { publicReference: true, status: true, startDate: true } });
     });
   }
   async listDecisions(userId: string, tontineReference: string) {
