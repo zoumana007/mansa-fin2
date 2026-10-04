@@ -29,6 +29,16 @@ export class TontineService {
   listMine(userId: string) {
     return this.prisma.tontine.findMany({ where: { members: { some: { userId } } }, orderBy: { updatedAt: "desc" }, select: { publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, frequency: true, members: { where: { userId }, select: { role: true, status: true } } } });
   }
+  async detail(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    return tontine;
+  }
+  async rounds(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { id: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    return this.prisma.tontineRound.findMany({ where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" }, select: { roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
+  }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
     const [tontine, recipient] = await Promise.all([
       this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } }),
