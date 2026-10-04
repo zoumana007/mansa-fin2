@@ -17,4 +17,6 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /tontineDecisionVote\.upsert/);
   assert.match(service, /this\.notifications\.createWithClient/);
   assert.match(service, /status: "EXECUTED"/);
+  assert.match(service, /Tontine start date must be in the future/);
+  assert.doesNotMatch(service, /startDate \?\? new Date\(\)/);
 });

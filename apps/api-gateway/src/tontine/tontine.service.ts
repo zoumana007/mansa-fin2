@@ -10,7 +10,7 @@ const rotations = new Set(["FIXED_ORDER", "RANDOMIZED_BEFORE_START", "MEMBER_VOT
 export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
-  maxMemberCount: number; rotationMethod: string; termsVersion: string; environment: string;
+  maxMemberCount: number; startDate: string; rotationMethod: string; termsVersion: string; environment: string;
 }
 export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
 
@@ -24,9 +24,11 @@ export class TontineService {
     if (!types.has(input.type) || !frequencies.has(input.frequency) || !rotations.has(input.rotationMethod)) throw new BadRequestException("Tontine rules are invalid");
     const { minMemberCount: min, memberTargetCount: target, maxMemberCount: max } = input;
     if (!Number.isInteger(min) || min > target || target > max) throw new BadRequestException("Member counts are inconsistent");
+    const startDate = new Date(input.startDate);
+    if (Number.isNaN(startDate.getTime()) || startDate <= new Date()) throw new BadRequestException("Tontine start date must be in the future");
     const { termsVersion } = input;
     return this.prisma.$transaction((database) => database.tontine.create({
-      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, rotationMethod: input.rotationMethod as never, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency }, termsHash: createHash("sha256").update(termsVersion).digest("hex"), createdByUserId: userId } } },
+      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency }, termsHash: createHash("sha256").update(termsVersion).digest("hex"), createdByUserId: userId } } },
       select: { publicReference: true, status: true, createdAt: true },
     }));
   }
@@ -84,7 +86,8 @@ export class TontineService {
     if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
     if (tontine.rotationMethod !== "FIXED_ORDER") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
-    const startAt = tontine.startDate ?? new Date();
+    if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
+    const startAt = tontine.startDate;
     const next = (index: number) => {
       const date = new Date(startAt);
       if (tontine.frequency === "DAILY") date.setUTCDate(date.getUTCDate() + index);
