@@ -14,6 +14,8 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.doesNotMatch(controller, /@Post\(":publicReference\/pause"\)/);
   assert.doesNotMatch(controller, /@Post\(":publicReference\/resume"\)/);
   assert.match(service, /UNANIMOUS_ACTIVE_MEMBERS/);
+  assert.match(service, /quorumVoters\(decision\.quorumRule\)/);
+  assert.match(service, /An equivalent lifecycle proposal is already open/);
   assert.match(service, /tontineDecisionVote\.upsert/);
   assert.match(service, /this\.notifications\.createWithClient/);
   assert.match(service, /status: "EXECUTED"/);

@@ -7,6 +7,12 @@ const types = new Set(["ROTATING_STANDARD", "ROTATING_FLEXIBLE", "SAVINGS_POOL",
 const frequencies = new Set(["DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM_SCHEDULE"]);
 const rotations = new Set(["FIXED_ORDER", "RANDOMIZED_BEFORE_START", "MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED", "CUSTOM_ALLOWED_POLICY"]);
 
+function quorumVoters(rule: unknown): string[] {
+  if (typeof rule !== "object" || rule === null || !("eligibleVoterUserIds" in rule)) return [];
+  const candidate = (rule as { eligibleVoterUserIds?: unknown }).eligibleVoterUserIds;
+  return Array.isArray(candidate) && candidate.every((value) => typeof value === "string") ? candidate : [];
+}
+
 export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
@@ -122,6 +128,8 @@ export class TontineService {
     if (tontine.status !== expected) throw new ConflictException("Tontine lifecycle proposal is not allowed from its current state");
     if (tontine.members.length === 0) throw new ConflictException("A lifecycle proposal requires active members");
     return this.prisma.$transaction(async (database) => {
+      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: `LIFECYCLE_${action}` }, select: { publicReference: true } });
+      if (openProposal !== null) throw new ConflictException("An equivalent lifecycle proposal is already open");
       const decision = await database.tontineDecision.create({
         data: {
           publicReference: `tnd_${randomUUID().replaceAll("-", "")}`,
@@ -162,8 +170,10 @@ export class TontineService {
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
       if (decision.status !== "VOTING") throw new ConflictException("Decision is no longer open for voting");
-      const eligibleVoters = decision.tontine.members.map((member) => member.userId);
+      const eligibleVoters = quorumVoters(decision.quorumRule);
+      if (eligibleVoters.length === 0) throw new ConflictException("Decision quorum is invalid");
       if (!eligibleVoters.includes(userId)) throw new UnauthorizedException("Only active members can vote");
+      if (!decision.tontine.members.some((member) => member.userId === userId)) throw new UnauthorizedException("Only currently active members can vote");
       await database.tontineDecisionVote.upsert({
         where: { decisionId_voterUserId: { decisionId: decision.id, voterUserId: userId } },
         create: { decisionId: decision.id, voterUserId: userId, choice },
