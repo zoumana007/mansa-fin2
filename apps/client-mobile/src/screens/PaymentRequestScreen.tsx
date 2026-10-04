@@ -27,7 +27,12 @@ function defaultExpiry() {
   return expiry.toISOString();
 }
 
-export function PaymentRequestScreen({ connectionState, session }: ClientRuntime) {
+export function PaymentRequestScreen({
+  connectionState,
+  session,
+  initialRecipientHandle,
+  recipientRequestKey,
+}: ClientRuntime & { initialRecipientHandle?: string | null; recipientRequestKey?: number }) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -64,6 +69,12 @@ export function PaymentRequestScreen({ connectionState, session }: ClientRuntime
       active = false;
     };
   }, [connectionState, session]);
+
+  useEffect(() => {
+    if (initialRecipientHandle !== undefined && initialRecipientHandle !== null) {
+      setRecipientHandle(initialRecipientHandle.replace(/^@/, ""));
+    }
+  }, [initialRecipientHandle, recipientRequestKey]);
 
   if (session === null)
     return <ContentState message="Connectez-vous pour demander de l’argent." state="empty" />;

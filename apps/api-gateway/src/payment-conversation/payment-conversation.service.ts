@@ -112,6 +112,7 @@ export class PaymentConversationService {
         kind: true,
         createdAt: true,
         updatedAt: true,
+        expenseGroup: { select: { publicReference: true, name: true } },
         participants: {
           where: { userId: { not: authentication.userId } },
           select: {

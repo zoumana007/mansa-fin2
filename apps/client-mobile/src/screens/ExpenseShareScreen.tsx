@@ -32,9 +32,13 @@ export function ExpenseShareScreen({
   connectionState,
   onSourceShared,
   sourceEntry,
+  initialGroupReference,
+  groupRequestKey,
 }: ClientRuntime & {
   onSourceShared?: () => void;
   sourceEntry: WalletHistoryEntry | null;
+  initialGroupReference?: string | null;
+  groupRequestKey?: number;
 }) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [groups, setGroups] = useState<ExpenseGroup[]>([]);
@@ -72,6 +76,17 @@ export function ExpenseShareScreen({
     setTotal(sourceEntry.amount);
     setCurrency(sourceEntry.currencyCode);
   }, [sourceEntry]);
+  useEffect(() => {
+    if (initialGroupReference === undefined || initialGroupReference === null) return;
+    const group = groups.find((item) => item.publicReference === initialGroupReference);
+    if (group === undefined) return;
+    const members = group.members
+      .flatMap((member) => (member.mansaIdentifier === null ? [] : [member.mansaIdentifier]))
+      .map((reference) => ({ reference, amount: "" }));
+    setSelectedGroupReference(group.publicReference);
+    setParticipants(members);
+    setError(members.length === 0 ? "Ce groupe ne contient pas encore de contact Mansa exploitable." : null);
+  }, [groups, initialGroupReference, groupRequestKey]);
   if (!session || connectionState !== "online")
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
   const submit = async () => {
@@ -258,7 +273,9 @@ export function ExpenseShareScreen({
               <ActionButton
                 key={group.publicReference}
                 accessibilityHint={`Utilise le groupe ${group.name}`}
-                onPress={() => selectGroup(group)}
+                onPress={() => {
+                  selectGroup(group);
+                }}
                 variant="secondary"
               >
                 {selectedGroupReference === group.publicReference ? `✓ ${group.name}` : group.name}
@@ -462,7 +479,9 @@ export function ExpenseShareScreen({
                         session,
                         item.publicReference,
                         participant.id,
-                      ).then(load)
+                      ).then(() => {
+                        void load();
+                      })
                     }
                     variant="secondary"
                   >

@@ -5,6 +5,7 @@ export interface PaymentConversation {
   kind: "DIRECT" | "GROUP";
   createdAt: string;
   updatedAt: string;
+  expenseGroup: { publicReference: string; name: string } | null;
   participants: {
     role: "OWNER" | "MEMBER";
     user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null };

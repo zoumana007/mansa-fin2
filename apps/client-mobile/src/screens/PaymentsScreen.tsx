@@ -80,6 +80,10 @@ export function PaymentsScreen({
   const [view, setView] = useState<PaymentView>(initialView);
   const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
+  const [requestedRecipientHandle, setRequestedRecipientHandle] = useState<string | null>(null);
+  const [recipientRequestKey, setRecipientRequestKey] = useState(0);
+  const [expenseGroupReference, setExpenseGroupReference] = useState<string | null>(null);
+  const [expenseGroupRequestKey, setExpenseGroupRequestKey] = useState(0);
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
@@ -203,7 +207,11 @@ export function PaymentsScreen({
             }}
           />
         ) : view === "Demander" ? (
-          <PaymentRequestScreen {...runtime} />
+          <PaymentRequestScreen
+            {...runtime}
+            initialRecipientHandle={requestedRecipientHandle}
+            recipientRequestKey={recipientRequestKey}
+          />
         ) : view === "Bénéficiaires" ? (
           <BeneficiariesScreen
             {...runtime}
@@ -221,9 +229,27 @@ export function PaymentsScreen({
             {...(onClearExpenseShareSource === undefined
               ? {}
               : { onSourceShared: onClearExpenseShareSource })}
+            initialGroupReference={expenseGroupReference}
+            groupRequestKey={expenseGroupRequestKey}
           />
         ) : view === "Conversations" ? (
-          <ConversationsScreen {...runtime} />
+          <ConversationsScreen
+            {...runtime}
+            onRequestFromRecipient={(recipientHandle) => {
+              setRequestedRecipientHandle(recipientHandle);
+              setRecipientRequestKey((current) => current + 1);
+              setView("Demander");
+            }}
+            onSendToRecipient={(recipientHandle) => {
+              setSelectedRecipientHandle(recipientHandle);
+              setView("Envoyer");
+            }}
+            onSplitExpenseGroup={(groupReference) => {
+              setExpenseGroupReference(groupReference);
+              setExpenseGroupRequestKey((current) => current + 1);
+              setView("Dépenses");
+            }}
+          />
         ) : view === "Paiements" ? (
           <PaymentHistoryScreen {...runtime} />
         ) : (
