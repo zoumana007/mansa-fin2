@@ -51,6 +51,15 @@ export class TontineService {
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return this.prisma.tontineRound.findMany({ where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" }, select: { roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
   }
+  async contributionSchedule(userId: string, tontineReference: string) {
+    const member = await this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true } });
+    if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
+    return this.prisma.tontineContribution.findMany({
+      where: { memberId: member.id },
+      orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }],
+      select: { publicReference: true, amountBase: true, feeAmount: true, taxAmount: true, amountDue: true, status: true, dueAt: true, confirmedAt: true, round: { select: { roundNumber: true, opensAt: true, payoutStatus: true } } },
+    });
+  }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
     const [tontine, recipient] = await Promise.all([
       this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } }),
@@ -104,7 +113,28 @@ export class TontineService {
       return date;
     };
     return this.prisma.$transaction(async (database) => {
-      await database.tontineRound.createMany({ data: tontine.members.map((member, index) => { const opensAt = next(index); const dueAt = next(index + 1); return { tontineId: tontine.id, roundNumber: index + 1, beneficiaryMemberId: member.id, opensAt, dueAt, expectedGrossAmount: tontine.contributionAmount * BigInt(tontine.members.length) }; }) });
+      await Promise.all(tontine.members.map(async (beneficiary, index) => {
+        const opensAt = next(index);
+        const dueAt = next(index + 1);
+        await database.tontineRound.create({
+          data: {
+            tontineId: tontine.id,
+            roundNumber: index + 1,
+            beneficiaryMemberId: beneficiary.id,
+            opensAt,
+            dueAt,
+            expectedGrossAmount: tontine.contributionAmount * BigInt(tontine.members.length),
+            contributions: { create: tontine.members.map((member) => ({
+              publicReference: `tcn_${randomUUID().replaceAll("-", "")}`,
+              tontineId: tontine.id,
+              memberId: member.id,
+              amountBase: tontine.contributionAmount,
+              amountDue: tontine.contributionAmount,
+              dueAt,
+            })) },
+          },
+        });
+      }));
       return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt }, select: { publicReference: true, status: true, startDate: true } });
     });
   }

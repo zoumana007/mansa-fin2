@@ -652,6 +652,23 @@ enum TontinePayoutStatus {
   CANCELLED
 }
 
+enum TontineContributionStatus {
+  EXPECTED
+  INITIATED
+  PENDING_PAYMENT
+  AUTHORIZED
+  CONFIRMED
+  FAILED
+  LATE
+  GRACE_PERIOD
+  WAIVED_BY_POLICY
+  REFUND_PENDING
+  REFUNDED
+  REVERSED
+  CHARGEBACK
+  UNDER_REVIEW
+}
+
 enum TontineDecisionStatus {
   PROPOSED
   VOTING
@@ -4747,6 +4764,7 @@ model Tontine {
   ruleVersions TontineRuleVersion[]
   members TontineMember[]
   rounds TontineRound[]
+  contributions TontineContribution[]
   decisions TontineDecision[]
   invitations TontineInvitation[]
   @@index([creatorUserId, createdAt])
@@ -4811,6 +4829,7 @@ model TontineMember {
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   user User @relation("TontineMemberUser", fields: [userId], references: [id], onDelete: Restrict)
   beneficiaryRounds TontineRound[] @relation("TontineRoundBeneficiary")
+  contributions TontineContribution[]
   @@unique([tontineId, userId])
   @@unique([tontineId, rotationPosition])
   @@index([userId, status])
@@ -4832,9 +4851,38 @@ model TontineRound {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   beneficiaryMember TontineMember? @relation("TontineRoundBeneficiary", fields: [beneficiaryMemberId], references: [id], onDelete: Restrict)
+  contributions TontineContribution[]
   @@unique([tontineId, roundNumber])
   @@index([tontineId, dueAt])
   @@map("tontine_rounds")
+}
+
+model TontineContribution {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  roundId String @map("round_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  amountBase BigInt @map("amount_base") @db.BigInt
+  feeAmount BigInt @default(0) @map("fee_amount") @db.BigInt
+  taxAmount BigInt @default(0) @map("tax_amount") @db.BigInt
+  amountDue BigInt @map("amount_due") @db.BigInt
+  status TontineContributionStatus @default(EXPECTED)
+  paymentIntentReference String? @map("payment_intent_reference") @db.VarChar(100)
+  ledgerTransactionId String? @map("ledger_transaction_id") @db.Uuid
+  idempotencyKey String? @map("idempotency_key") @db.VarChar(150)
+  dueAt DateTime @map("due_at") @db.Timestamptz(6)
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  round TontineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  @@unique([roundId, memberId])
+  @@unique([tontineId, memberId, idempotencyKey])
+  @@index([memberId, status, dueAt])
+  @@index([tontineId, status, dueAt])
+  @@map("tontine_contributions")
 }
 
 model TontineDecision {

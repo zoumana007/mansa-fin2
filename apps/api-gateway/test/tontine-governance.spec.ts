@@ -21,4 +21,6 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /status: "EXECUTED"/);
   assert.match(service, /Tontine start date must be in the future/);
   assert.doesNotMatch(service, /startDate \?\? new Date\(\)/);
+  assert.match(service, /contributions: \{ create: tontine\.members\.map/);
+  assert.match(service, /amountDue: tontine\.contributionAmount/);
 });
