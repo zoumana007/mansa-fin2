@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
-import { IsDateString, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
@@ -22,6 +22,14 @@ class CreateTontineDraftDto implements CreateTontineDraftInput {
 class InviteTontineMemberDto {
   @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) recipientHandle!: string;
   @IsDateString() expiresAt!: string;
+}
+class CreateLifecycleProposalDto {
+  @IsIn(["PAUSE", "RESUME"])
+  action!: "PAUSE" | "RESUME";
+}
+class VoteTontineDecisionDto {
+  @IsIn(["APPROVE", "REJECT", "ABSTAIN"])
+  choice!: "APPROVE" | "REJECT" | "ABSTAIN";
 }
 
 @Controller("v1/tontines")
@@ -52,10 +60,22 @@ export class TontineController {
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);
   }
-  @Post(":publicReference/pause") pause(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
-    return this.tontines.transitionLifecycle(request.authentication.userId, publicReference, "PAUSED");
+  @Get(":publicReference/decisions") decisions(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listDecisions(request.authentication.userId, publicReference);
   }
-  @Post(":publicReference/resume") resume(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
-    return this.tontines.transitionLifecycle(request.authentication.userId, publicReference, "ACTIVE");
+  @Post(":publicReference/lifecycle-proposals") proposeLifecycle(
+    @Param("publicReference") publicReference: string,
+    @Body() input: CreateLifecycleProposalDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.proposeLifecycle(request.authentication.userId, publicReference, input.action);
+  }
+  @Post(":publicReference/decisions/:decisionReference/vote") vote(
+    @Param("publicReference") publicReference: string,
+    @Param("decisionReference") decisionReference: string,
+    @Body() input: VoteTontineDecisionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.voteDecision(request.authentication.userId, publicReference, decisionReference, input.choice);
   }
 }

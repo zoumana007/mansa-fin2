@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationService } from "../notification/notification.service.js";
 
 const types = new Set(["ROTATING_STANDARD", "ROTATING_FLEXIBLE", "SAVINGS_POOL", "GOAL_BASED_GROUP", "ORGANIZATION_TONTINE", "FAMILY_TONTINE", "COMMUNITY_TONTINE", "OTHER_ALLOWED"]);
 const frequencies = new Set(["DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM_SCHEDULE"]);
@@ -15,7 +16,10 @@ export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: 
 
 @Injectable()
 export class TontineService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationService,
+  ) {}
   async createDraft(input: CreateTontineDraftInput, userId: string) {
     if (!types.has(input.type) || !frequencies.has(input.frequency) || !rotations.has(input.rotationMethod)) throw new BadRequestException("Tontine rules are invalid");
     const { minMemberCount: min, memberTargetCount: target, maxMemberCount: max } = input;
@@ -95,11 +99,88 @@ export class TontineService {
       return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt }, select: { publicReference: true, status: true, startDate: true } });
     });
   }
-  async transitionLifecycle(userId: string, tontineReference: string, target: "PAUSED" | "ACTIVE") {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true, status: true } });
+  async listDecisions(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
-    const expected = target === "PAUSED" ? "ACTIVE" : "PAUSED";
-    if (tontine.status !== expected) throw new ConflictException("Tontine lifecycle transition is not allowed");
-    return this.prisma.tontine.update({ where: { id: tontine.id }, data: { status: target }, select: { publicReference: true, status: true, updatedAt: true } });
+    return this.prisma.tontineDecision.findMany({
+      where: { tontineId: tontine.id },
+      orderBy: { createdAt: "desc" },
+      select: { publicReference: true, type: true, status: true, payload: true, quorumRule: true, approvedAt: true, createdAt: true, votes: { select: { voterUserId: true, choice: true, createdAt: true } } },
+    });
+  }
+  async proposeLifecycle(userId: string, tontineReference: string, action: "PAUSE" | "RESUME") {
+    const target = action === "PAUSE" ? "PAUSED" : "ACTIVE";
+    const expected = action === "PAUSE" ? "ACTIVE" : "PAUSED";
+    const tontine = await this.prisma.tontine.findFirst({
+      where: { publicReference: tontineReference, creatorUserId: userId },
+      select: { id: true, publicReference: true, status: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
+    });
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    if (tontine.status !== expected) throw new ConflictException("Tontine lifecycle proposal is not allowed from its current state");
+    if (tontine.members.length === 0) throw new ConflictException("A lifecycle proposal requires active members");
+    return this.prisma.$transaction(async (database) => {
+      const decision = await database.tontineDecision.create({
+        data: {
+          publicReference: `tnd_${randomUUID().replaceAll("-", "")}`,
+          tontineId: tontine.id,
+          type: `LIFECYCLE_${action}`,
+          status: "VOTING",
+          proposedByUserId: userId,
+          payload: { action, targetStatus: target },
+          quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length },
+        },
+        select: { id: true, publicReference: true, status: true, type: true, createdAt: true },
+      });
+      await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, {
+        recipientUserId: member.userId,
+        type: "tontine.decision.vote",
+        category: "INFORMATION",
+        priority: "HIGH",
+        sensitivity: "PRIVATE",
+        title: "Vote requis pour votre tontine",
+        body: `Une proposition de ${action === "PAUSE" ? "pause" : "reprise"} attend votre décision.`,
+        locale: "fr-FR",
+        countryCode: tontine.countryCode,
+        environment: tontine.environment,
+        idempotencyKey: `tontine-vote-${decision.publicReference}-${member.userId}`,
+        source: "tontine-governance",
+        businessReference: tontine.publicReference,
+        correlationId: decision.publicReference,
+        metadata: { decisionReference: decision.publicReference, action },
+      }, userId)));
+      return decision;
+    });
+  }
+  async voteDecision(userId: string, tontineReference: string, decisionReference: string, choice: "APPROVE" | "REJECT" | "ABSTAIN") {
+    return this.prisma.$transaction(async (database) => {
+      const decision = await database.tontineDecision.findFirst({
+        where: { publicReference: decisionReference, tontine: { publicReference: tontineReference } },
+        select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, tontine: { select: { id: true, status: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
+      });
+      if (decision === null) throw new UnauthorizedException("Decision is unavailable");
+      if (decision.status !== "VOTING") throw new ConflictException("Decision is no longer open for voting");
+      const eligibleVoters = decision.tontine.members.map((member) => member.userId);
+      if (!eligibleVoters.includes(userId)) throw new UnauthorizedException("Only active members can vote");
+      await database.tontineDecisionVote.upsert({
+        where: { decisionId_voterUserId: { decisionId: decision.id, voterUserId: userId } },
+        create: { decisionId: decision.id, voterUserId: userId, choice },
+        update: { choice },
+      });
+      const votes = await database.tontineDecisionVote.findMany({ where: { decisionId: decision.id }, select: { voterUserId: true, choice: true } });
+      const allVoted = eligibleVoters.every((voterUserId) => votes.some((vote) => vote.voterUserId === voterUserId));
+      const unanimouslyApproved = allVoted && eligibleVoters.every((voterUserId) => votes.some((vote) => vote.voterUserId === voterUserId && vote.choice === "APPROVE"));
+      if (!allVoted) return { publicReference: decision.publicReference, status: "VOTING", votesReceived: votes.length, votesRequired: eligibleVoters.length };
+      if (!unanimouslyApproved) {
+        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "REJECTED" } });
+        return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
+      }
+      const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : null;
+      if (target === null) throw new ConflictException("Decision action is not executable");
+      const expected = target === "PAUSED" ? "ACTIVE" : "PAUSED";
+      const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: expected }, data: { status: target } });
+      if (updated.count !== 1) throw new ConflictException("Tontine lifecycle changed before the vote completed");
+      await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXECUTED", approvedAt: new Date() } });
+      return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
+    });
   }
 }

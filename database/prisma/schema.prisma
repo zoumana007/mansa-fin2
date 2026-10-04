@@ -662,6 +662,12 @@ enum TontineDecisionStatus {
   CANCELLED
 }
 
+enum TontineDecisionVoteChoice {
+  APPROVE
+  REJECT
+  ABSTAIN
+}
+
 enum TontineInvitationStatus {
   PENDING
   ACCEPTED
@@ -1831,6 +1837,7 @@ model User {
   tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
+  tontineDecisionVotes                 TontineDecisionVote[]                 @relation("TontineDecisionVoter")
   sentTontineInvitations               TontineInvitation[]                   @relation("TontineInvitationSender")
   receivedTontineInvitations           TontineInvitation[]                   @relation("TontineInvitationRecipient")
   subscriptions                        Subscription[]                        @relation("SubscriptionSubscriber")
@@ -4844,8 +4851,23 @@ model TontineDecision {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   proposedBy User @relation("TontineDecisionProposer", fields: [proposedByUserId], references: [id], onDelete: Restrict)
+  votes TontineDecisionVote[]
   @@index([tontineId, status, createdAt])
   @@map("tontine_decisions")
+}
+
+model TontineDecisionVote {
+  id String @id @default(uuid()) @db.Uuid
+  decisionId String @map("decision_id") @db.Uuid
+  voterUserId String @map("voter_user_id") @db.Uuid
+  choice TontineDecisionVoteChoice
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  decision TontineDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  voter User @relation("TontineDecisionVoter", fields: [voterUserId], references: [id], onDelete: Restrict)
+  @@unique([decisionId, voterUserId])
+  @@index([voterUserId, createdAt])
+  @@map("tontine_decision_votes")
 }
 
 /// Private payment conversations store only encrypted envelopes. Plaintext is

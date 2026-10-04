@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+
+const root = new URL("../src/tontine/", import.meta.url);
+
+void test("tontine lifecycle is governed by member decisions, not direct creator routes", async () => {
+  const [controller, service] = await Promise.all([
+    readFile(new URL("tontine.controller.ts", root), "utf8"),
+    readFile(new URL("tontine.service.ts", root), "utf8"),
+  ]);
+  assert.match(controller, /lifecycle-proposals/);
+  assert.match(controller, /decisions\/:decisionReference\/vote/);
+  assert.doesNotMatch(controller, /@Post\(":publicReference\/pause"\)/);
+  assert.doesNotMatch(controller, /@Post\(":publicReference\/resume"\)/);
+  assert.match(service, /UNANIMOUS_ACTIVE_MEMBERS/);
+  assert.match(service, /tontineDecisionVote\.upsert/);
+  assert.match(service, /this\.notifications\.createWithClient/);
+  assert.match(service, /status: "EXECUTED"/);
+});
