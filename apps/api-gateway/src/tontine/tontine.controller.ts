@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Post, Req } from "@nestjs/common";
-import { IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
+import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { IsDateString, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
@@ -19,6 +19,10 @@ class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsString() @Length(1, 100) termsVersion!: string;
   @IsString() @Length(2, 30) environment!: string;
 }
+class InviteTontineMemberDto {
+  @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) recipientHandle!: string;
+  @IsDateString() expiresAt!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -29,5 +33,11 @@ export class TontineController {
   }
   @Get("me") listMine(@Req() request: AuthenticatedRequest) {
     return this.tontines.listMine(request.authentication.userId);
+  }
+  @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.acceptInvitation(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/invitations") invite(@Param("publicReference") publicReference: string, @Body() input: InviteTontineMemberDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.invite(request.authentication.userId, publicReference, input);
   }
 }

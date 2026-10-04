@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 
@@ -11,6 +11,7 @@ export interface CreateTontineDraftInput {
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
   maxMemberCount: number; rotationMethod: string; termsVersion: string; environment: string;
 }
+export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
 
 @Injectable()
 export class TontineService {
@@ -27,5 +28,31 @@ export class TontineService {
   }
   listMine(userId: string) {
     return this.prisma.tontine.findMany({ where: { members: { some: { userId } } }, orderBy: { updatedAt: "desc" }, select: { publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, frequency: true, members: { where: { userId }, select: { role: true, status: true } } } });
+  }
+  async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
+    const [tontine, recipient] = await Promise.all([
+      this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } }),
+      this.prisma.user.findFirst({ where: { profile: { mansaIdentifier: input.recipientHandle } }, select: { id: true } }),
+    ]);
+    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    if (recipient === null || recipient.id === userId) throw new BadRequestException("Recipient is invalid");
+    const expiresAt = new Date(input.expiresAt);
+    if (expiresAt <= new Date()) throw new BadRequestException("Invitation must expire in the future");
+    return this.prisma.$transaction(async (database) => {
+      const existing = await database.tontineInvitation.findUnique({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, select: { status: true } });
+      if (existing?.status === "ACCEPTED") throw new ConflictException("Member has already accepted this tontine");
+      await database.tontineMember.upsert({ where: { tontineId_userId: { tontineId: tontine.id, userId: recipient.id } }, create: { tontineId: tontine.id, userId: recipient.id, status: "INVITED" }, update: { status: "INVITED" } });
+      return database.tontineInvitation.upsert({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, create: { publicReference: `tni_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, invitedByUserId: userId, recipientUserId: recipient.id, expiresAt }, update: { status: "PENDING", expiresAt, revokedAt: null, acceptedAt: null, invitedByUserId: userId }, select: { publicReference: true, status: true, expiresAt: true } });
+    });
+  }
+  async acceptInvitation(userId: string, invitationReference: string) {
+    const invitation = await this.prisma.tontineInvitation.findFirst({ where: { publicReference: invitationReference, recipientUserId: userId }, select: { id: true, tontineId: true, status: true, expiresAt: true } });
+    if (invitation === null) throw new UnauthorizedException("Invitation is unavailable");
+    if (invitation.status !== "PENDING") throw new ConflictException("Invitation is no longer pending");
+    if (invitation.expiresAt <= new Date()) { await this.prisma.tontineInvitation.update({ where: { id: invitation.id }, data: { status: "EXPIRED" } }); throw new ConflictException("Invitation has expired"); }
+    return this.prisma.$transaction(async (database) => {
+      await database.tontineMember.update({ where: { tontineId_userId: { tontineId: invitation.tontineId, userId } }, data: { status: "PENDING_KYC", joinedAt: new Date() } });
+      return database.tontineInvitation.update({ where: { id: invitation.id }, data: { status: "ACCEPTED", acceptedAt: new Date() }, select: { publicReference: true, status: true, acceptedAt: true } });
+    });
   }
 }
