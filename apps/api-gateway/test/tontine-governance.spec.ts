@@ -30,4 +30,6 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /subtype: "TONTINE_COLLECTION"/);
   assert.match(service, /action: "ledger\.account\.create"/);
   assert.match(service, /collectionLedgerAccountId: collectionLedgerAccount\.id/);
+  assert.match(service, /Tontine pricing is not transactionally available/);
+  assert.match(service, /allowedPaymentMethods: \{ has: "MANSA_INTERNAL_TRANSFER" \}/);
 });

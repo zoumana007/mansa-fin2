@@ -102,11 +102,44 @@ export class TontineService {
       select: { id: true },
     });
     if (wallet === null) throw new ConflictException("Source wallet is unavailable for this contribution");
+    const pricing = await this.resolveContributionPricing(
+      contribution.amountDue,
+      contribution.tontine.currencyCode,
+      contribution.tontine.countryCode,
+      contribution.tontine.environment,
+    );
     return this.prisma.tontineContribution.update({
       where: { id: contribution.id },
-      data: { sourceWalletId: wallet.id, idempotencyKey: input.idempotencyKey, status: "INITIATED" },
+      data: {
+        sourceWalletId: wallet.id,
+        idempotencyKey: input.idempotencyKey,
+        feeAmount: pricing.feeAmount,
+        taxAmount: pricing.taxAmount,
+        amountDue: contribution.amountDue + pricing.feeAmount + pricing.taxAmount,
+        status: "INITIATED",
+      },
       select: { publicReference: true, amountDue: true, status: true, dueAt: true, sourceWalletId: true, idempotencyKey: true },
     });
+  }
+  private async resolveContributionPricing(amount: bigint, currencyCode: string, countryCode: string, environment: string) {
+    const now = new Date();
+    const contexts = await this.prisma.payOperatingContext.findMany({
+      where: { countryCode, currencyCode, environment, status: "ACTIVE", allowedPaymentMethods: { has: "MANSA_INTERNAL_TRANSFER" } },
+      include: {
+        methodCapabilities: { where: { method: "MANSA_INTERNAL_TRANSFER" } },
+        pricingRules: { where: { method: "MANSA_INTERNAL_TRANSFER", status: "ACTIVE", effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] } },
+      },
+      take: 2,
+    });
+    if (contexts.length !== 1 || contexts[0] === undefined) throw new ConflictException("Tontine pricing is not transactionally available");
+    const context = contexts[0];
+    const capability = context.methodCapabilities[0];
+    const rule = context.pricingRules[0];
+    if (context.methodCapabilities.length !== 1 || capability === undefined || !capability.enabled || !capability.countryReady || !capability.legalReady || !capability.complianceReady || !capability.riskReady || !capability.pricingReady || !capability.providerReady || context.pricingRules.length !== 1 || rule === undefined) throw new ConflictException("Tontine pricing is not transactionally available");
+    let feeAmount = rule.fixedFeeAmount + (amount * BigInt(rule.variableFeeBps)) / 10_000n;
+    if (rule.minimumFeeAmount !== null && feeAmount < rule.minimumFeeAmount) feeAmount = rule.minimumFeeAmount;
+    if (rule.maximumFeeAmount !== null && feeAmount > rule.maximumFeeAmount) feeAmount = rule.maximumFeeAmount;
+    return { feeAmount, taxAmount: (feeAmount * BigInt(rule.taxBps)) / 10_000n };
   }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
     const [tontine, recipient] = await Promise.all([
