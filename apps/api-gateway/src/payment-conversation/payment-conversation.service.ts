@@ -140,8 +140,29 @@ export class PaymentConversationService {
         nonce: true,
         ciphertext: true,
         createdAt: true,
-        message: { select: { publicReference: true, senderUserId: true, createdAt: true } },
+        message: {
+          select: {
+            publicReference: true,
+            senderUserId: true,
+            createdAt: true,
+            senderDeviceKey: { select: { keyId: true, publicKey: true } },
+          },
+        },
       },
+    });
+  }
+
+  async listConversationDeviceKeys(
+    authentication: AuthenticationContext,
+    conversationReference: string,
+  ) {
+    const conversation = await this.memberConversation(authentication.userId, conversationReference);
+    return this.prisma.paymentConversationDeviceKey.findMany({
+      where: {
+        revokedAt: null,
+        user: { paymentConversationMemberships: { some: { conversationId: conversation.id } } },
+      },
+      select: { keyId: true, userId: true, algorithm: true, publicKey: true, fingerprint: true },
     });
   }
 

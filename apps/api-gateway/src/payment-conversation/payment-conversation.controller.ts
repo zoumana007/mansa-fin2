@@ -19,8 +19,8 @@ class ConversationEnvelopeDto {
   @IsUUID()
   recipientKeyId!: string;
 
-  @Matches(/^X25519_XCHACHA20_POLY1305_V1$/)
-  algorithm!: "X25519_XCHACHA20_POLY1305_V1";
+  @Matches(/^X25519_XSALSA20_POLY1305_V1$/)
+  algorithm!: "X25519_XSALSA20_POLY1305_V1";
 
   @Matches(/^[A-Za-z0-9_-]{16,300}$/)
   nonce!: string;
@@ -69,6 +69,14 @@ export class PaymentConversationController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.conversations.listOwnDeviceEnvelopes(request.authentication, publicReference);
+  }
+
+  @Get(":publicReference/device-keys")
+  listConversationDeviceKeys(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.conversations.listConversationDeviceKeys(request.authentication, publicReference);
   }
 
   @Post(":publicReference/messages")

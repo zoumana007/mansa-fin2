@@ -10,6 +10,7 @@ allowBuilds:
   argon2: true
   esbuild: true
   prisma: true
+  react-native-libsodium: true
   sharp: true
 
 blockExoticSubdeps: true
@@ -74,6 +75,7 @@ catalog:
   pdf-lib: ^1.17.1
   expo-file-system: ~57.0.7
   expo-sharing: ~57.0.1
+  react-native-libsodium: 1.7.0
 
 catalogMode: strict
 

@@ -19,11 +19,24 @@ export interface ConversationDeviceKey {
 }
 
 export interface PaymentConversationEnvelope {
-  algorithm: "X25519_XCHACHA20_POLY1305_V1";
+  algorithm: "X25519_XSALSA20_POLY1305_V1";
   nonce: string;
   ciphertext: string;
   createdAt: string;
-  message: { publicReference: string; senderUserId: string; createdAt: string };
+  message: {
+    publicReference: string;
+    senderUserId: string;
+    createdAt: string;
+    senderDeviceKey: { keyId: string; publicKey: string };
+  };
+}
+
+export interface ConversationRecipientDeviceKey {
+  keyId: string;
+  userId: string;
+  algorithm: "X25519";
+  publicKey: string;
+  fingerprint: string;
 }
 
 type Fetcher = typeof fetch;
@@ -91,6 +104,18 @@ export function getPaymentConversationEnvelopes(
   );
 }
 
+export function getPaymentConversationDeviceKeys(
+  session: ClientSession,
+  conversationReference: string,
+  fetcher: Fetcher = fetch,
+): Promise<ConversationRecipientDeviceKey[]> {
+  return request(
+    session,
+    `/v1/payment-conversations/${encodeURIComponent(conversationReference)}/device-keys`,
+    fetcher,
+  );
+}
+
 /**
  * The caller must encrypt before this request. There is intentionally no
  * plaintext `message`, `body` or `content` argument in the mobile API.
@@ -102,7 +127,7 @@ export function submitPaymentConversationEnvelopes(
     clientMessageId: string;
     envelopes: {
       recipientKeyId: string;
-      algorithm: "X25519_XCHACHA20_POLY1305_V1";
+      algorithm: "X25519_XSALSA20_POLY1305_V1";
       nonce: string;
       ciphertext: string;
     }[];

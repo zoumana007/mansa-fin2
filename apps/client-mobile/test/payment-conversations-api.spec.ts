@@ -13,7 +13,7 @@ void test("conversation client transport submits opaque envelopes only", async (
       envelopes: [
         {
           recipientKeyId: "22222222-2222-4222-8222-222222222222",
-          algorithm: "X25519_XCHACHA20_POLY1305_V1",
+          algorithm: "X25519_XSALSA20_POLY1305_V1",
           nonce: "a".repeat(16),
           ciphertext: "b".repeat(40),
         },
@@ -22,7 +22,7 @@ void test("conversation client transport submits opaque envelopes only", async (
     async (_url, request) => {
       await Promise.resolve();
       const body = request?.body;
-      assert.equal(typeof body, "string");
+      if (typeof body !== "string") throw new Error("Conversation request body must be JSON");
       received = JSON.parse(body);
       return new Response(JSON.stringify({ publicReference: "pcm_test", createdAt: "2026-10-04T00:00:00.000Z" }), {
         status: 201,
@@ -35,7 +35,7 @@ void test("conversation client transport submits opaque envelopes only", async (
     envelopes: [
       {
         recipientKeyId: "22222222-2222-4222-8222-222222222222",
-        algorithm: "X25519_XCHACHA20_POLY1305_V1",
+        algorithm: "X25519_XSALSA20_POLY1305_V1",
         nonce: "a".repeat(16),
         ciphertext: "b".repeat(40),
       },
