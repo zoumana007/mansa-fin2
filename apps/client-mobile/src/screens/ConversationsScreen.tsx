@@ -15,6 +15,10 @@ import {
   ConversationKeyConfirmationRequired,
   sendEncryptedConversationMessage,
 } from "../security/payment-conversation-runtime";
+import {
+  decryptConversationEnvelope,
+  ensureConversationCryptoReady,
+} from "../security/payment-conversation-crypto";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 function conversationTitle(conversation: PaymentConversation) {
@@ -52,8 +56,15 @@ export function ConversationsScreen({ session, connectionState }: ClientRuntime)
     setSelected(conversation);
     setMessages([]);
     try {
-      const envelopes = await getPaymentConversationEnvelopes(session, conversation.publicReference);
-      setMessages(envelopes.map(() => "Message chiffré disponible sur cet appareil."));
+      const [envelopes, { material }] = await Promise.all([
+        getPaymentConversationEnvelopes(session, conversation.publicReference),
+        ensureConversationCryptoReady(session),
+      ]);
+      setMessages(
+        envelopes.map((envelope) =>
+          decryptConversationEnvelope(material, envelope.message.senderDeviceKey.publicKey, envelope),
+        ),
+      );
       setError(null);
     } catch {
       setError("Le fil chiffré ne peut pas être ouvert sur cet appareil.");
