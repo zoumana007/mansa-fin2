@@ -161,6 +161,7 @@ export class PaymentConversationService {
     return this.prisma.paymentConversationDeviceKey.findMany({
       where: {
         revokedAt: null,
+        device: { sessions: { some: this.activeSessionWhere() } },
         user: { paymentConversationMemberships: { some: { conversationId: conversation.id } } },
       },
       select: { keyId: true, userId: true, algorithm: true, publicKey: true, fingerprint: true },
@@ -200,7 +201,11 @@ export class PaymentConversationService {
         select: { userId: true },
       });
       const activeKeys = await database.paymentConversationDeviceKey.findMany({
-        where: { userId: { in: participants.map((participant) => participant.userId) }, revokedAt: null },
+        where: {
+          userId: { in: participants.map((participant) => participant.userId) },
+          revokedAt: null,
+          device: { sessions: { some: this.activeSessionWhere() } },
+        },
         select: { id: true, keyId: true },
       });
       const suppliedKeyIds = new Set(input.envelopes.map((envelope) => envelope.recipientKeyId));
@@ -321,6 +326,15 @@ export class PaymentConversationService {
     });
     if (session === null) throw new UnauthorizedException("Session is no longer active");
     return session.device;
+  }
+
+  /** A revoked or expired device session must stop receiving new E2E envelopes. */
+  private activeSessionWhere() {
+    return {
+      status: "ACTIVE" as const,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+    };
   }
 
   private async memberConversation(userId: string, publicReference: string) {
