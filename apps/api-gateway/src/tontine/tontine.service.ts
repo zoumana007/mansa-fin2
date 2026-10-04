@@ -113,6 +113,10 @@ export class TontineService {
       return date;
     };
     return this.prisma.$transaction(async (database) => {
+      await Promise.all(tontine.members.map((member, index) => database.tontineMember.update({
+        where: { id: member.id },
+        data: { rotationPosition: index + 1 },
+      })));
       await Promise.all(tontine.members.map(async (beneficiary, index) => {
         const opensAt = next(index);
         const dueAt = next(index + 1);
