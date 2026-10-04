@@ -21,6 +21,7 @@ import { KycModule } from "./kyc/kyc.module.js";
 import { MansaPlusModule } from "./mansa-plus/mansa-plus.module.js";
 import { MerchantModule } from "./merchant/merchant.module.js";
 import { PaymentModule } from "./payment/payment.module.js";
+import { PaymentConversationModule } from "./payment-conversation/payment-conversation.module.js";
 import { PayModule } from "./pay/pay.module.js";
 import { NotificationModule } from "./notification/notification.module.js";
 import { ProfileModule } from "./profile/profile.module.js";
@@ -61,6 +62,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     MerchantModule,
     NotificationModule,
     PaymentModule,
+    PaymentConversationModule,
     PayModule,
     ProfileModule,
     PrivacyModule,
