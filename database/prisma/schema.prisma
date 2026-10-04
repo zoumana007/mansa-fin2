@@ -2806,6 +2806,7 @@ model Wallet {
   sentTransfers            Transfer[]
   scheduledTransfers       ScheduledTransfer[]
   financialDocuments       FinancialDocument[]
+  tontineContributionSources TontineContribution[] @relation("TontineContributionSourceWallet")
 
   @@unique([ownerType, ownerId, type, currencyCode, environment])
   @@index([ownerUserId, status])
@@ -4863,6 +4864,7 @@ model TontineContribution {
   tontineId String @map("tontine_id") @db.Uuid
   roundId String @map("round_id") @db.Uuid
   memberId String @map("member_id") @db.Uuid
+  sourceWalletId String? @map("source_wallet_id") @db.Uuid
   amountBase BigInt @map("amount_base") @db.BigInt
   feeAmount BigInt @default(0) @map("fee_amount") @db.BigInt
   taxAmount BigInt @default(0) @map("tax_amount") @db.BigInt
@@ -4878,10 +4880,12 @@ model TontineContribution {
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   round TontineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
   member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  sourceWallet Wallet? @relation("TontineContributionSourceWallet", fields: [sourceWalletId], references: [id], onDelete: Restrict)
   @@unique([roundId, memberId])
   @@unique([tontineId, memberId, idempotencyKey])
   @@index([memberId, status, dueAt])
   @@index([tontineId, status, dueAt])
+  @@index([sourceWalletId])
   @@map("tontine_contributions")
 }
 

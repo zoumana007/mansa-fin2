@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from "class-validator";
+import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
@@ -32,6 +32,10 @@ class VoteTontineDecisionDto {
   @IsIn(["APPROVE", "REJECT", "ABSTAIN"])
   choice!: "APPROVE" | "REJECT" | "ABSTAIN";
 }
+class InitiateTontineContributionDto {
+  @IsUUID() sourceWalletId!: string;
+  @IsString() @Length(8, 150) idempotencyKey!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -54,6 +58,13 @@ export class TontineController {
   }
   @Get(":publicReference/dashboard") dashboard(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.dashboard(request.authentication.userId, publicReference);
+  }
+  @Post("contributions/:contributionReference/initiate") initiateContribution(
+    @Param("contributionReference") contributionReference: string,
+    @Body() input: InitiateTontineContributionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.initiateContribution(request.authentication.userId, contributionReference, input);
   }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);

@@ -25,4 +25,6 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /amountDue: tontine\.contributionAmount/);
   assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
   assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
+  assert.match(service, /Source wallet is unavailable for this contribution/);
+  assert.match(service, /status: "INITIATED"/);
 });
