@@ -662,6 +662,13 @@ enum TontineDecisionStatus {
   CANCELLED
 }
 
+enum TontineInvitationStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
 enum PaymentConversationKind {
   DIRECT
   GROUP
@@ -1824,6 +1831,8 @@ model User {
   tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
+  sentTontineInvitations               TontineInvitation[]                   @relation("TontineInvitationSender")
+  receivedTontineInvitations           TontineInvitation[]                   @relation("TontineInvitationRecipient")
   subscriptions                        Subscription[]                        @relation("SubscriptionSubscriber")
   scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
   notifications                        Notification[]                        @relation("NotificationRecipient")
@@ -4732,9 +4741,29 @@ model Tontine {
   members TontineMember[]
   rounds TontineRound[]
   decisions TontineDecision[]
+  invitations TontineInvitation[]
   @@index([creatorUserId, createdAt])
   @@index([countryCode, environment, status])
   @@map("tontines")
+}
+
+model TontineInvitation {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  invitedByUserId String @map("invited_by_user_id") @db.Uuid
+  recipientUserId String @map("recipient_user_id") @db.Uuid
+  status TontineInvitationStatus @default(PENDING)
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  invitedBy User @relation("TontineInvitationSender", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  recipient User @relation("TontineInvitationRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+  @@unique([tontineId, recipientUserId])
+  @@index([recipientUserId, status, expiresAt])
+  @@map("tontine_invitations")
 }
 
 model TontineRuleVersion {
