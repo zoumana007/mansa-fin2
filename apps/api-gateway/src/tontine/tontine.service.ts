@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, Injectable, UnauthorizedExcepti
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { NotificationService } from "../notification/notification.service.js";
+import { LedgerService } from "../ledger/ledger.service.js";
+import { hasSufficientBalance } from "../payment/payment-policy.js";
 
 const types = new Set(["ROTATING_STANDARD", "ROTATING_FLEXIBLE", "SAVINGS_POOL", "GOAL_BASED_GROUP", "ORGANIZATION_TONTINE", "FAMILY_TONTINE", "COMMUNITY_TONTINE", "OTHER_ALLOWED"]);
 const frequencies = new Set(["DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM_SCHEDULE"]);
@@ -26,6 +28,7 @@ export class TontineService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
+    private readonly ledger: LedgerService,
   ) {}
   async createDraft(input: CreateTontineDraftInput, userId: string) {
     if (!types.has(input.type) || !frequencies.has(input.frequency) || !rotations.has(input.rotationMethod)) throw new BadRequestException("Tontine rules are invalid");
@@ -121,12 +124,44 @@ export class TontineService {
       select: { publicReference: true, amountDue: true, status: true, dueAt: true, sourceWalletId: true, idempotencyKey: true },
     });
   }
+  async settleContribution(userId: string, contributionReference: string) {
+    return this.prisma.$transaction(async (database) => {
+      const contribution = await database.tontineContribution.findFirst({
+        where: { publicReference: contributionReference, member: { userId } },
+        select: { id: true, publicReference: true, amountBase: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
+      });
+      if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
+      if (contribution.status === "CONFIRMED") return contribution;
+      if (contribution.status !== "INITIATED" || contribution.idempotencyKey === null || contribution.sourceWallet === null || contribution.tontine.collectionLedgerAccountId === null) throw new ConflictException("Contribution is not ready for settlement");
+      const pricing = await this.resolveContributionPricing(contribution.amountBase, contribution.tontine.currencyCode, contribution.tontine.countryCode, contribution.tontine.environment);
+      const totalDebit = contribution.amountBase + pricing.feeAmount + pricing.taxAmount;
+      const totals = await database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: contribution.sourceWallet.ledgerAccountId, status: "POSTED" }, _sum: { amount: true } });
+      const total = (direction: "CREDIT" | "DEBIT") => totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+      if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit)) throw new ConflictException("Insufficient available balance");
+      const ledgerTransaction = await this.ledger.postTransactionWithClient(database, {
+        journalCode: "GENERAL", type: "TONTINE_CONTRIBUTION", businessReference: contribution.publicReference,
+        idempotencyKey: `tontine:${contribution.publicReference}`, currencyCode: contribution.tontine.currencyCode, countryCode: contribution.tontine.countryCode, environment: contribution.tontine.environment,
+        description: `Cotisation tontine ${contribution.tontine.publicReference}`, correlationId: contribution.id, source: "tontine-service", effectiveAt: new Date().toISOString(),
+        entries: [
+          { accountId: contribution.sourceWallet.ledgerAccountId, direction: "DEBIT", amount: totalDebit.toString(), label: "Cotisation tontine" },
+          { accountId: contribution.tontine.collectionLedgerAccountId, direction: "CREDIT", amount: contribution.amountBase.toString(), label: "Collecte tontine" },
+          ...(pricing.feeAmount > pricing.commissionAmount ? [{ accountId: pricing.feeRevenueLedgerAccountId, direction: "CREDIT" as const, amount: (pricing.feeAmount - pricing.commissionAmount).toString(), label: "Frais cotisation tontine" }] : []),
+          ...(pricing.commissionAmount > 0n && pricing.commissionLedgerAccountId !== null ? [{ accountId: pricing.commissionLedgerAccountId, direction: "CREDIT" as const, amount: pricing.commissionAmount.toString(), label: "Commission cotisation tontine" }] : []),
+          ...(pricing.taxAmount > 0n && pricing.taxLedgerAccountId !== null ? [{ accountId: pricing.taxLedgerAccountId, direction: "CREDIT" as const, amount: pricing.taxAmount.toString(), label: "Taxe cotisation tontine" }] : []),
+        ],
+      }, userId);
+      const confirmed = await database.tontineContribution.update({ where: { id: contribution.id }, data: { feeAmount: pricing.feeAmount, taxAmount: pricing.taxAmount, amountDue: totalDebit, status: "CONFIRMED", confirmedAt: new Date(), ledgerTransactionId: ledgerTransaction.id }, select: { publicReference: true, amountDue: true, status: true, confirmedAt: true } });
+      await database.tontineRound.update({ where: { id: contribution.roundId }, data: { confirmedGrossAmount: { increment: contribution.amountBase } } });
+      return confirmed;
+    }, { isolationLevel: "Serializable" });
+  }
   private async resolveContributionPricing(amount: bigint, currencyCode: string, countryCode: string, environment: string) {
     const now = new Date();
     const contexts = await this.prisma.payOperatingContext.findMany({
       where: { countryCode, currencyCode, environment, status: "ACTIVE", allowedPaymentMethods: { has: "MANSA_INTERNAL_TRANSFER" } },
       include: {
         methodCapabilities: { where: { method: "MANSA_INTERNAL_TRANSFER" } },
+        transferPricingLedgerBinding: true,
         pricingRules: { where: { method: "MANSA_INTERNAL_TRANSFER", status: "ACTIVE", effectiveFrom: { lte: now }, OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] } },
       },
       take: 2,
@@ -135,11 +170,15 @@ export class TontineService {
     const context = contexts[0];
     const capability = context.methodCapabilities[0];
     const rule = context.pricingRules[0];
-    if (context.methodCapabilities.length !== 1 || capability === undefined || !capability.enabled || !capability.countryReady || !capability.legalReady || !capability.complianceReady || !capability.riskReady || !capability.pricingReady || !capability.providerReady || context.pricingRules.length !== 1 || rule === undefined) throw new ConflictException("Tontine pricing is not transactionally available");
+    const binding = context.transferPricingLedgerBinding;
+    if (context.methodCapabilities.length !== 1 || capability === undefined || !capability.enabled || !capability.countryReady || !capability.legalReady || !capability.complianceReady || !capability.riskReady || !capability.pricingReady || !capability.providerReady || context.pricingRules.length !== 1 || rule === undefined || binding === null) throw new ConflictException("Tontine pricing is not transactionally available");
     let feeAmount = rule.fixedFeeAmount + (amount * BigInt(rule.variableFeeBps)) / 10_000n;
     if (rule.minimumFeeAmount !== null && feeAmount < rule.minimumFeeAmount) feeAmount = rule.minimumFeeAmount;
     if (rule.maximumFeeAmount !== null && feeAmount > rule.maximumFeeAmount) feeAmount = rule.maximumFeeAmount;
-    return { feeAmount, taxAmount: (feeAmount * BigInt(rule.taxBps)) / 10_000n };
+    const taxAmount = (feeAmount * BigInt(rule.taxBps)) / 10_000n;
+    const commissionAmount = (feeAmount * BigInt(rule.mansaCommissionBps + rule.merchantCommissionBps + rule.partnerCommissionBps)) / 10_000n;
+    if (commissionAmount > feeAmount || (taxAmount > 0n && binding.taxLedgerAccountId === null) || (commissionAmount > 0n && binding.commissionLedgerAccountId === null)) throw new ConflictException("Tontine pricing ledger configuration is incomplete");
+    return { feeAmount, taxAmount, commissionAmount, feeRevenueLedgerAccountId: binding.feeRevenueLedgerAccountId, taxLedgerAccountId: binding.taxLedgerAccountId, commissionLedgerAccountId: binding.commissionLedgerAccountId };
   }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
     const [tontine, recipient] = await Promise.all([

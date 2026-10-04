@@ -66,6 +66,9 @@ export class TontineController {
   ) {
     return this.tontines.initiateContribution(request.authentication.userId, contributionReference, input);
   }
+  @Post("contributions/:contributionReference/settle") settleContribution(@Param("contributionReference") contributionReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.settleContribution(request.authentication.userId, contributionReference);
+  }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);
   }
