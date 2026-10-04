@@ -563,6 +563,16 @@ enum ExpenseGroupMemberRole {
   MEMBER
 }
 
+enum PaymentConversationKind {
+  DIRECT
+  GROUP
+}
+
+enum PaymentConversationParticipantRole {
+  OWNER
+  MEMBER
+}
+
 enum SubscriptionPlanStatus {
   DRAFT
   ACTIVE
@@ -1708,6 +1718,9 @@ model User {
   expenseShareParticipants             ExpenseShareParticipant[]             @relation("ExpenseShareParticipantUser")
   ownedExpenseGroups                   ExpenseGroup[]                        @relation("ExpenseGroupOwner")
   expenseGroupMemberships              ExpenseGroupMember[]                  @relation("ExpenseGroupMember")
+  paymentConversationMemberships       PaymentConversationParticipant[]      @relation("PaymentConversationParticipantUser")
+  paymentConversationDeviceKeys        PaymentConversationDeviceKey[]        @relation("PaymentConversationDeviceKeyUser")
+  sentPaymentConversationMessages      PaymentConversationMessage[]          @relation("PaymentConversationMessageSender")
   subscriptions                        Subscription[]                        @relation("SubscriptionSubscriber")
   scheduledTransfers                   ScheduledTransfer[]                   @relation("ScheduledTransferOwner")
   notifications                        Notification[]                        @relation("NotificationRecipient")
@@ -4579,10 +4592,100 @@ model ExpenseGroup {
   owner           User                   @relation("ExpenseGroupOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   memberships     ExpenseGroupMember[]
   expenseShares   ExpenseShare[]
+  paymentConversation PaymentConversation?
 
   @@index([ownerUserId, createdAt])
   @@index([countryCode, environment])
   @@map("expense_groups")
+}
+
+/// Private payment conversations store only encrypted envelopes. Plaintext is
+/// never accepted by the API or persisted by MANSA.
+model PaymentConversation {
+  id             String                         @id @default(uuid()) @db.Uuid
+  publicReference String                         @unique @map("public_reference") @db.VarChar(50)
+  kind           PaymentConversationKind
+  directKey      String?                        @unique @map("direct_key") @db.VarChar(128)
+  expenseGroupId String?                        @unique @map("expense_group_id") @db.Uuid
+  countryCode    String                         @map("country_code") @db.Char(2)
+  environment    String                         @db.VarChar(30)
+  createdAt      DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  expenseGroup   ExpenseGroup?                  @relation(fields: [expenseGroupId], references: [id], onDelete: Restrict)
+  participants   PaymentConversationParticipant[]
+  messages       PaymentConversationMessage[]
+
+  @@index([countryCode, environment, createdAt])
+  @@map("payment_conversations")
+}
+
+model PaymentConversationParticipant {
+  id             String                             @id @default(uuid()) @db.Uuid
+  conversationId String                             @map("conversation_id") @db.Uuid
+  userId         String                             @map("user_id") @db.Uuid
+  role           PaymentConversationParticipantRole @default(MEMBER)
+  createdAt      DateTime                           @default(now()) @map("created_at") @db.Timestamptz(6)
+  conversation   PaymentConversation                @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  user           User                               @relation("PaymentConversationParticipantUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@unique([conversationId, userId])
+  @@index([userId, createdAt])
+  @@map("payment_conversation_participants")
+}
+
+model PaymentConversationDeviceKey {
+  id            String                       @id @default(uuid()) @db.Uuid
+  userId        String                       @map("user_id") @db.Uuid
+  deviceId      String                       @map("device_id") @db.Uuid
+  keyId         String                       @unique @map("key_id") @db.VarChar(100)
+  algorithm     String                       @db.VarChar(80)
+  publicKey     String                       @map("public_key") @db.Text
+  fingerprint   String                       @unique @db.Char(64)
+  revokedAt     DateTime?                    @map("revoked_at") @db.Timestamptz(6)
+  createdAt     DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  user          User                         @relation("PaymentConversationDeviceKeyUser", fields: [userId], references: [id], onDelete: Restrict)
+  device        UserDevice                   @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  sentMessages  PaymentConversationMessage[] @relation("PaymentConversationMessageSenderKey")
+  envelopes     PaymentConversationMessageEnvelope[]
+
+  @@unique([userId, deviceId, keyId])
+  @@index([userId, revokedAt])
+  @@map("payment_conversation_device_keys")
+}
+
+model PaymentConversationMessage {
+  id                String                              @id @default(uuid()) @db.Uuid
+  publicReference   String                              @unique @map("public_reference") @db.VarChar(50)
+  conversationId    String                              @map("conversation_id") @db.Uuid
+  senderUserId      String                              @map("sender_user_id") @db.Uuid
+  senderDeviceKeyId String                              @map("sender_device_key_id") @db.Uuid
+  clientMessageId   String                              @map("client_message_id") @db.Uuid
+  createdAt         DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  deletedAt         DateTime?                           @map("deleted_at") @db.Timestamptz(6)
+  conversation      PaymentConversation                 @relation(fields: [conversationId], references: [id], onDelete: Restrict)
+  sender            User                                @relation("PaymentConversationMessageSender", fields: [senderUserId], references: [id], onDelete: Restrict)
+  senderDeviceKey   PaymentConversationDeviceKey        @relation("PaymentConversationMessageSenderKey", fields: [senderDeviceKeyId], references: [id], onDelete: Restrict)
+  envelopes         PaymentConversationMessageEnvelope[]
+
+  @@unique([senderUserId, clientMessageId])
+  @@index([conversationId, createdAt])
+  @@map("payment_conversation_messages")
+}
+
+model PaymentConversationMessageEnvelope {
+  id                   String                       @id @default(uuid()) @db.Uuid
+  messageId            String                       @map("message_id") @db.Uuid
+  recipientDeviceKeyId String                       @map("recipient_device_key_id") @db.Uuid
+  algorithm            String                       @db.VarChar(80)
+  nonce                String                       @db.VarChar(300)
+  ciphertext           String                       @db.Text
+  createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  message              PaymentConversationMessage   @relation(fields: [messageId], references: [id], onDelete: Restrict)
+  recipientDeviceKey   PaymentConversationDeviceKey @relation(fields: [recipientDeviceKeyId], references: [id], onDelete: Restrict)
+
+  @@unique([messageId, recipientDeviceKeyId])
+  @@index([recipientDeviceKeyId, createdAt])
+  @@map("payment_conversation_message_envelopes")
 }
 
 model ExpenseGroupMember {
@@ -5292,6 +5395,7 @@ model UserDevice {
   updatedAt            DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                 User             @relation(fields: [userId], references: [id], onDelete: Restrict)
   sessions             UserSession[]
+  paymentConversationDeviceKeys PaymentConversationDeviceKey[]
 
   @@unique([userId, deviceIdentifierHash])
   @@index([userId, trustLevel])
