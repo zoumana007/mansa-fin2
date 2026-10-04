@@ -55,4 +55,13 @@ export class TontineService {
       return database.tontineInvitation.update({ where: { id: invitation.id }, data: { status: "ACCEPTED", acceptedAt: new Date() }, select: { publicReference: true, status: true, acceptedAt: true } });
     });
   }
+  async refreshMembershipKyc(userId: string, tontineReference: string) {
+    const [member, profile] = await Promise.all([
+      this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, tontine: { select: { countryCode: true } } } }),
+      this.prisma.kycProfile.findUnique({ where: { userId }, select: { countryCode: true, level: true, status: true, expiresAt: true } }),
+    ]);
+    if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
+    if (profile?.countryCode !== member.tontine.countryCode || profile.status !== "APPROVED" || (profile.expiresAt !== null && profile.expiresAt <= new Date())) throw new ConflictException("KYC eligibility is not satisfied");
+    return this.prisma.tontineMember.update({ where: { id: member.id }, data: { status: "ACTIVE", kycLevelSnapshot: profile.level }, select: { status: true, kycLevelSnapshot: true, updatedAt: true } });
+  }
 }
