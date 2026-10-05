@@ -128,15 +128,55 @@ export class TontineService {
     });
   }
   async requestExit(userId: string, tontineReference: string, reason: string) {
-    const member = await this.prisma.tontineMember.findFirst({ where: { userId, status: "ACTIVE", tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } } }, select: { id: true, tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } } } });
+    const member = await this.prisma.tontineMember.findFirst({
+      where: { userId, status: "ACTIVE", tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } } },
+      select: {
+        id: true,
+        receivedTurnAt: true,
+        contributions: { select: { amountDue: true, status: true, dueAt: true } },
+        tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } },
+      },
+    });
     if (member === null) throw new ConflictException("Active tontine membership is required");
     const existing = await this.prisma.tontineExitRequest.findFirst({ where: { memberId: member.id, status: "PENDING" }, select: { publicReference: true } });
     if (existing !== null) return existing;
+    const now = new Date();
+    const unsettled = member.contributions.filter((contribution) => contribution.status !== "CONFIRMED");
+    const assessmentSnapshot = {
+      classification: member.receivedTurnAt === null ? "BEFORE_FIRST_BENEFIT" : "AFTER_RECEIVED_TURN",
+      receivedTurnAt: member.receivedTurnAt?.toISOString() ?? null,
+      confirmedContributionCount: member.contributions.filter((contribution) => contribution.status === "CONFIRMED").length,
+      unsettledContributionCount: unsettled.length,
+      unsettledContributionAmount: unsettled.reduce((total, contribution) => total + contribution.amountDue, 0n).toString(),
+      futureContributionCount: unsettled.filter((contribution) => contribution.dueAt > now).length,
+      requiresReplacementReview: unsettled.some((contribution) => contribution.dueAt > now),
+      capturedAt: now.toISOString(),
+    };
     return this.prisma.$transaction(async (database) => {
-      const request = await database.tontineExitRequest.create({ data: { publicReference: `tnx_${randomUUID().replaceAll("-", "")}`, tontineId: member.tontine.id, memberId: member.id, reason: reason.trim() }, select: { publicReference: true, status: true, requestedAt: true } });
-      await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.exit_requested", details: { exitRequestReference: request.publicReference } } });
+      const request = await database.tontineExitRequest.create({ data: { publicReference: `tnx_${randomUUID().replaceAll("-", "")}`, tontineId: member.tontine.id, memberId: member.id, reason: reason.trim(), assessmentSnapshot }, select: { publicReference: true, status: true, assessmentSnapshot: true, requestedAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.exit_requested", details: { exitRequestReference: request.publicReference, assessmentSnapshot } } });
       await this.notifications.createWithClient(database, { recipientUserId: member.tontine.creatorUserId, type: "tontine.member.exit-requested", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Demande de sortie Tontine", body: "Un membre a demandé une sortie ; les obligations restent en vigueur jusqu’à décision conforme.", locale: "fr-FR", countryCode: member.tontine.countryCode, environment: member.tontine.environment, idempotencyKey: `tontine-exit-${request.publicReference}`, source: "tontine-service", businessReference: request.publicReference }, userId);
       return request;
+    });
+  }
+  async listExitRequests(userId: string, tontineReference: string) {
+    const membership = await this.prisma.tontineMember.findFirst({
+      where: { userId, tontine: { publicReference: tontineReference } },
+      select: { id: true, tontine: { select: { id: true, creatorUserId: true } } },
+    });
+    if (membership === null) throw new UnauthorizedException("Tontine membership is unavailable");
+    return this.prisma.tontineExitRequest.findMany({
+      where: { tontineId: membership.tontine.id, ...(membership.tontine.creatorUserId === userId ? {} : { memberId: membership.id }) },
+      orderBy: { requestedAt: "desc" },
+      select: {
+        publicReference: true,
+        status: true,
+        reason: true,
+        assessmentSnapshot: true,
+        requestedAt: true,
+        resolvedAt: true,
+        member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } },
+      },
     });
   }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {

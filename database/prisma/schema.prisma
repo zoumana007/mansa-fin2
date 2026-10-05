@@ -4923,6 +4923,7 @@ model TontineExitRequest {
   memberId String @map("member_id") @db.Uuid
   status TontineExitRequestStatus @default(PENDING)
   reason String @db.VarChar(500)
+  assessmentSnapshot Json? @map("assessment_snapshot")
   requestedAt DateTime @default(now()) @map("requested_at") @db.Timestamptz(6)
   resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)

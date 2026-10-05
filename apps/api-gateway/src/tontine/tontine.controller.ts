@@ -84,6 +84,9 @@ export class TontineController {
   @Post(":publicReference/membership/exit-requests") requestExit(@Param("publicReference") publicReference: string, @Body() input: CreateTontineExitRequestDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.requestExit(request.authentication.userId, publicReference, input.reason);
   }
+  @Get(":publicReference/membership/exit-requests") exitRequests(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listExitRequests(request.authentication.userId, publicReference);
+  }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);
   }
