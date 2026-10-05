@@ -1,0 +1,201 @@
+import type { ClientSession } from "./client-session";
+
+export interface ClientTontineSummary {
+  publicReference: string;
+  name: string;
+  status: string;
+  countryCode: string;
+  currencyCode: string;
+  contributionAmount: string;
+  frequency: string;
+  startDate: string;
+  rotationMethod: string;
+  membershipStatus: string;
+}
+
+export interface ClientTontineContributionQuote {
+  contributionReference: string;
+  sourceWalletId: string;
+  currencyCode: string;
+  dueAt: string;
+  amountBase: string;
+  feeAmount: string;
+  taxAmount: string;
+  totalAmount: string;
+  paymentMethod: "MANSA_INTERNAL_TRANSFER";
+  feeBreakdownAvailable: true;
+  requiresExplicitConfirmation: true;
+}
+
+export interface ClientTontineContribution {
+  publicReference: string;
+  amountDue: string;
+  status: string;
+  dueAt: string;
+  sourceWalletId: string | null;
+  idempotencyKey: string | null;
+}
+
+export interface ClientTontineDecision {
+  publicReference: string;
+  type: string;
+  status: string;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface ClientTontineTerms {
+  currentVersion: string;
+  acceptedVersion: string | null;
+  acceptedAt: string | null;
+  replacementPolicyRef: string;
+}
+
+export interface ClientTontineDispute {
+  publicReference: string;
+  type: string;
+  status: string;
+  subjectReference: string | null;
+  reason: string;
+  createdAt: string;
+}
+
+type Fetcher = typeof fetch;
+type Method = "GET" | "POST";
+
+async function request<T>(
+  session: ClientSession,
+  path: string,
+  method: Method = "GET",
+  body?: unknown,
+  fetcher: Fetcher = fetch,
+): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    throw new Error(
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "La tontine est indisponible.",
+    );
+  }
+  return payload as T;
+}
+
+const tontinePath = (publicReference: string) => `/v1/tontines/${encodeURIComponent(publicReference)}`;
+
+export function listClientTontines(session: ClientSession, fetcher?: Fetcher) {
+  return request<ClientTontineSummary[]>(session, "/v1/tontines/me", "GET", undefined, fetcher);
+}
+
+export function getClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineSummary>(session, tontinePath(publicReference), "GET", undefined, fetcher);
+}
+
+export function getClientTontineRounds(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<unknown[]>(session, `${tontinePath(publicReference)}/rounds`, "GET", undefined, fetcher);
+}
+
+export function getClientTontineDashboard(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/dashboard`, "GET", undefined, fetcher);
+}
+
+export function getClientTontineContributionSchedule(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineContribution[]>(session, `${tontinePath(publicReference)}/contributions/me`, "GET", undefined, fetcher);
+}
+
+export function quoteClientTontineContribution(
+  session: ClientSession,
+  contributionReference: string,
+  sourceWalletId: string,
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineContributionQuote>(
+    session,
+    `/v1/tontines/contributions/${encodeURIComponent(contributionReference)}/quote`,
+    "POST",
+    { sourceWalletId },
+    fetcher,
+  );
+}
+
+export function initiateClientTontineContribution(
+  session: ClientSession,
+  contributionReference: string,
+  input: { sourceWalletId: string; idempotencyKey: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineContribution>(
+    session,
+    `/v1/tontines/contributions/${encodeURIComponent(contributionReference)}/initiate`,
+    "POST",
+    input,
+    fetcher,
+  );
+}
+
+export function settleClientTontineContribution(session: ClientSession, contributionReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineContribution>(
+    session,
+    `/v1/tontines/contributions/${encodeURIComponent(contributionReference)}/settle`,
+    "POST",
+    {},
+    fetcher,
+  );
+}
+
+export function getClientTontineTerms(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineTerms>(session, `${tontinePath(publicReference)}/membership/terms`, "GET", undefined, fetcher);
+}
+
+export function acceptClientTontineTerms(session: ClientSession, publicReference: string, termsVersion: string, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/membership/accept-terms`, "POST", { termsVersion }, fetcher);
+}
+
+export function refreshClientTontineKyc(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/membership/refresh-kyc`, "POST", {}, fetcher);
+}
+
+export function listClientTontineDecisions(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineDecision[]>(session, `${tontinePath(publicReference)}/decisions`, "GET", undefined, fetcher);
+}
+
+export function voteClientTontineDecision(
+  session: ClientSession,
+  publicReference: string,
+  decisionReference: string,
+  choice: "APPROVE" | "REJECT" | "ABSTAIN",
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineDecision>(
+    session,
+    `${tontinePath(publicReference)}/decisions/${encodeURIComponent(decisionReference)}/vote`,
+    "POST",
+    { choice },
+    fetcher,
+  );
+}
+
+export function listClientTontineDisputes(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineDispute[]>(session, `${tontinePath(publicReference)}/disputes`, "GET", undefined, fetcher);
+}
+
+export function openClientTontineDispute(
+  session: ClientSession,
+  publicReference: string,
+  input: { type: string; reason: string; subjectReference?: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineDispute>(session, `${tontinePath(publicReference)}/disputes`, "POST", input, fetcher);
+}
+
+export function acceptClientTontineInvitation(session: ClientSession, invitationReference: string, fetcher?: Fetcher) {
+  return request<unknown>(session, `/v1/tontines/invitations/${encodeURIComponent(invitationReference)}/accept`, "POST", {}, fetcher);
+}

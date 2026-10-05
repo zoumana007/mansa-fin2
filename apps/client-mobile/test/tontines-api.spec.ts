@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { quoteClientTontineContribution } from "../src/api/tontines.js";
+
+void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
+  let requestedUrl = "";
+  let requestedMethod = "";
+  let requestedBody = "";
+  const quote = await quoteClientTontineContribution(
+    { apiBaseUrl: "https://api.example.test/", accessToken: "access-token", payerWalletId: "wallet" },
+    "contribution/reference",
+    "wallet-id",
+    (input: URL | RequestInfo, init?: RequestInit) => {
+      requestedUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedMethod = String(init?.method);
+      requestedBody = typeof init?.body === "string" ? init.body : "";
+      return Promise.resolve(new Response(JSON.stringify({ contributionReference: "reference", sourceWalletId: "wallet-id", currencyCode: "XOF", dueAt: "2026-01-01T00:00:00.000Z", amountBase: "100", feeAmount: "2", taxAmount: "0", totalAmount: "102", paymentMethod: "MANSA_INTERNAL_TRANSFER", feeBreakdownAvailable: true, requiresExplicitConfirmation: true }), { status: 200 }));
+    },
+  );
+  assert.equal(requestedUrl, "https://api.example.test/v1/tontines/contributions/contribution%2Freference/quote");
+  assert.equal(requestedMethod, "POST");
+  assert.equal(requestedBody, JSON.stringify({ sourceWalletId: "wallet-id" }));
+  assert.equal(quote.requiresExplicitConfirmation, true);
+  assert.equal(quote.totalAmount, "102");
+});
