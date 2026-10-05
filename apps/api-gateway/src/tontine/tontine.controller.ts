@@ -27,8 +27,8 @@ class InviteTontineMemberDto {
   @IsDateString() expiresAt!: string;
 }
 class CreateLifecycleProposalDto {
-  @IsIn(["PAUSE", "RESUME"])
-  action!: "PAUSE" | "RESUME";
+  @IsIn(["PAUSE", "RESUME", "CANCEL"])
+  action!: "PAUSE" | "RESUME" | "CANCEL";
 }
 class VoteTontineDecisionDto {
   @IsIn(["APPROVE", "REJECT", "ABSTAIN"])

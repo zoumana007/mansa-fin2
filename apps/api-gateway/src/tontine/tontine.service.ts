@@ -338,15 +338,15 @@ export class TontineService {
       select: { publicReference: true, type: true, status: true, payload: true, quorumRule: true, approvedAt: true, createdAt: true, votes: { select: { voterUserId: true, choice: true, createdAt: true } } },
     });
   }
-  async proposeLifecycle(userId: string, tontineReference: string, action: "PAUSE" | "RESUME") {
-    const target = action === "PAUSE" ? "PAUSED" : "ACTIVE";
+  async proposeLifecycle(userId: string, tontineReference: string, action: "PAUSE" | "RESUME" | "CANCEL") {
+    const target = action === "PAUSE" ? "PAUSED" : action === "RESUME" ? "ACTIVE" : "CANCEL_PENDING";
     const expected = action === "PAUSE" ? "ACTIVE" : "PAUSED";
     const tontine = await this.prisma.tontine.findFirst({
       where: { publicReference: tontineReference, creatorUserId: userId },
       select: { id: true, publicReference: true, status: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
-    if (tontine.status !== expected) throw new ConflictException("Tontine lifecycle proposal is not allowed from its current state");
+    if ((action !== "CANCEL" && tontine.status !== expected) || (action === "CANCEL" && tontine.status !== "ACTIVE" && tontine.status !== "PAUSED")) throw new ConflictException("Tontine lifecycle proposal is not allowed from its current state");
     if (tontine.members.length === 0) throw new ConflictException("A lifecycle proposal requires active members");
     return this.prisma.$transaction(async (database) => {
       const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: `LIFECYCLE_${action}` }, select: { publicReference: true } });
@@ -370,7 +370,7 @@ export class TontineService {
         priority: "HIGH",
         sensitivity: "PRIVATE",
         title: "Vote requis pour votre tontine",
-        body: `Une proposition de ${action === "PAUSE" ? "pause" : "reprise"} attend votre décision.`,
+        body: `Une proposition de ${action === "PAUSE" ? "pause" : action === "RESUME" ? "reprise" : "mise en annulation"} attend votre décision.`,
         locale: "fr-FR",
         countryCode: tontine.countryCode,
         environment: tontine.environment,
@@ -409,10 +409,10 @@ export class TontineService {
         await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "REJECTED" } });
         return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
       }
-      const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : null;
+      const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : decision.type === "LIFECYCLE_CANCEL" ? "CANCEL_PENDING" : null;
       if (target === null) throw new ConflictException("Decision action is not executable");
       const expected = target === "PAUSED" ? "ACTIVE" : "PAUSED";
-      const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: expected }, data: { status: target } });
+      const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: target === "CANCEL_PENDING" ? { in: ["ACTIVE", "PAUSED"] } : expected }, data: { status: target } });
       if (updated.count !== 1) throw new ConflictException("Tontine lifecycle changed before the vote completed");
       await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXECUTED", approvedAt: new Date() } });
       return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
