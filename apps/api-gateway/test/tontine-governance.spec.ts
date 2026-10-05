@@ -103,6 +103,11 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /Only two future undistributed turns can be swapped/);
   assert.match(service, /tontine\.rotation\.swap_executed/);
   assert.match(service, /Rotation swap decision was already finalized/);
+  assert.match(controller, /round-due-date-proposals/);
+  assert.match(service, /proposeRoundDueDate/);
+  assert.match(service, /ROUND_DUE_DATE_CHANGE/);
+  assert.match(service, /New due date must preserve round chronology/);
+  assert.match(service, /tontine\.round\.due_date_change_executed/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);
