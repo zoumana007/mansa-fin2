@@ -117,6 +117,16 @@ export class TontineService {
       nextContribution,
     };
   }
+  async audit(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine audit is unavailable");
+    return this.prisma.tontineAudit.findMany({
+      where: { tontineId: tontine.id },
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: { action: true, reason: true, details: true, createdAt: true, actorUserId: true },
+    });
+  }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
       where: { publicReference: contributionReference, member: { userId } },

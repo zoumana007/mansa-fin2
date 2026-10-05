@@ -65,6 +65,9 @@ export class TontineController {
   @Get(":publicReference/dashboard") dashboard(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.dashboard(request.authentication.userId, publicReference);
   }
+  @Get(":publicReference/audit") audit(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.audit(request.authentication.userId, publicReference);
+  }
   @Post("contributions/:contributionReference/initiate") initiateContribution(
     @Param("contributionReference") contributionReference: string,
     @Body() input: InitiateTontineContributionDto,
