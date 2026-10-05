@@ -91,6 +91,8 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /Les écritures historiques restent inchangées/);
   assert.match(service, /member: \{ userId, status: "ACTIVE" \}/);
   assert.match(service, /beneficiaryMember\?\.status === "ACTIVE"/);
+  assert.match(service, /ledgerEvidenceComplete/);
+  assert.match(service, /ledgerTransactionId !== null/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);

@@ -70,11 +70,12 @@ export class TontineService {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
     const round = await this.prisma.tontineRound.findFirst({
       where: { roundNumber, tontine: { publicReference: tontineReference, members: { some: { userId } } } },
-      select: { dueAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, contributions: { select: { status: true } }, beneficiaryMember: { select: { status: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } } },
+      select: { dueAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, contributions: { select: { status: true, ledgerTransactionId: true } }, beneficiaryMember: { select: { status: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } } },
     });
     if (round === null) throw new UnauthorizedException("Round is unavailable");
     const now = new Date();
     const confirmedContributionCount = round.contributions.filter((contribution) => contribution.status === "CONFIRMED").length;
+    const ledgerEvidenceComplete = round.contributions.filter((contribution) => contribution.status === "CONFIRMED").every((contribution) => contribution.ledgerTransactionId !== null);
     const kyc = round.beneficiaryMember?.user.kycProfile;
     const beneficiaryKycEligible = round.beneficiaryMember?.status === "ACTIVE" && kyc?.status === "APPROVED" && (kyc.expiresAt === null || kyc.expiresAt > now);
     return {
@@ -84,6 +85,7 @@ export class TontineService {
         allContributionsConfirmed: confirmedContributionCount === round.contributions.length && round.contributions.length > 0,
         confirmedContributionCount,
         expectedContributionCount: round.contributions.length,
+        ledgerEvidenceComplete,
         expectedGrossAmount: round.expectedGrossAmount,
         confirmedGrossAmount: round.confirmedGrossAmount,
         beneficiaryKycEligible,
@@ -105,7 +107,7 @@ export class TontineService {
           dueAt: true,
           expectedGrossAmount: true,
           confirmedGrossAmount: true,
-          contributions: { select: { status: true } },
+          contributions: { select: { status: true, ledgerTransactionId: true } },
           beneficiaryMember: { select: { userId: true, status: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } },
           tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true } },
         },
@@ -116,8 +118,9 @@ export class TontineService {
       const now = new Date();
       const beneficiaryKyc = round.beneficiaryMember?.user.kycProfile;
       const allContributionsConfirmed = round.contributions.length > 0 && round.contributions.every((contribution) => contribution.status === "CONFIRMED");
+      const ledgerEvidenceComplete = allContributionsConfirmed && round.contributions.every((contribution) => contribution.ledgerTransactionId !== null);
       const beneficiaryKycEligible = round.beneficiaryMember?.status === "ACTIVE" && beneficiaryKyc?.status === "APPROVED" && (beneficiaryKyc.expiresAt === null || beneficiaryKyc.expiresAt > now);
-      if (round.dueAt > now || !allContributionsConfirmed || !beneficiaryKycEligible || round.confirmedGrossAmount !== round.expectedGrossAmount) throw new ConflictException("Payout preconditions are not satisfied");
+      if (round.dueAt > now || !allContributionsConfirmed || !ledgerEvidenceComplete || !beneficiaryKycEligible || round.confirmedGrossAmount !== round.expectedGrossAmount) throw new ConflictException("Payout preconditions are not satisfied");
       await database.tontineRound.update({ where: { id: round.id }, data: { payoutStatus: "PENDING_REVIEW" } });
       await database.tontineAudit.create({ data: { tontineId: round.tontine.id, actorUserId: userId, action: "tontine.payout.review_requested", details: { tontineReference: round.tontine.publicReference, roundNumber } } });
       await Promise.all([userId, round.beneficiaryMember?.userId].filter((recipientUserId): recipientUserId is string => recipientUserId !== undefined).map((recipientUserId) => this.notifications.createWithClient(database, { recipientUserId, type: "tontine.payout.review-requested", category: "COMPLIANCE", priority: "HIGH", sensitivity: "PRIVATE", title: "Distribution en revue", body: "Les préconditions de collecte sont satisfaites. La distribution reste bloquée jusqu’aux contrôles conformité, fraude et rail financier.", locale: "fr-FR", countryCode: round.tontine.countryCode, environment: round.tontine.environment, idempotencyKey: `tontine-payout-review-${round.tontine.publicReference}-${String(roundNumber)}-${recipientUserId}`, source: "tontine-service", businessReference: round.tontine.publicReference }, userId)));
