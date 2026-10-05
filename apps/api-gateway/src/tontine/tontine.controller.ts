@@ -90,6 +90,9 @@ export class TontineController {
   @Get(":publicReference/dashboard") dashboard(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.dashboard(request.authentication.userId, publicReference);
   }
+  @Get(":publicReference/metrics") metrics(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.metrics(request.authentication.userId, publicReference);
+  }
   @Get(":publicReference/late-members") lateMembers(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.lateMembers(request.authentication.userId, publicReference);
   }

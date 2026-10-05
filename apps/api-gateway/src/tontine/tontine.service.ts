@@ -195,6 +195,32 @@ export class TontineService {
       nextContribution,
     };
   }
+  async metrics(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true, currencyCode: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine metrics are unavailable");
+    const [members, contributions, rounds, disputes] = await Promise.all([
+      this.prisma.tontineMember.groupBy({ by: ["status"], where: { tontineId: tontine.id }, _count: { _all: true } }),
+      this.prisma.tontineContribution.groupBy({ by: ["status"], where: { tontineId: tontine.id }, _count: { _all: true }, _sum: { amountBase: true, feeAmount: true, taxAmount: true } }),
+      this.prisma.tontineRound.groupBy({ by: ["payoutStatus"], where: { tontineId: tontine.id }, _count: { _all: true } }),
+      this.prisma.tontineDispute.groupBy({ by: ["status"], where: { tontineId: tontine.id }, _count: { _all: true } }),
+    ]);
+    const contributionStatus = Object.fromEntries(contributions.map((item) => [item.status, { count: item._count._all, amountBase: item._sum.amountBase ?? 0n, feeAmount: item._sum.feeAmount ?? 0n, taxAmount: item._sum.taxAmount ?? 0n }]));
+    const membershipStatus = Object.fromEntries(members.map((item) => [item.status, item._count._all]));
+    const payoutStatus = Object.fromEntries(rounds.map((item) => [item.payoutStatus, item._count._all]));
+    const disputeStatus = Object.fromEntries(disputes.map((item) => [item.status, item._count._all]));
+    return {
+      currencyCode: tontine.currencyCode,
+      membership: membershipStatus,
+      contributions: contributionStatus,
+      payouts: payoutStatus,
+      disputes: disputeStatus,
+      confirmedVolume: contributionStatus.CONFIRMED?.amountBase ?? 0n,
+      feeVolume: contributionStatus.CONFIRMED?.feeAmount ?? 0n,
+      taxVolume: contributionStatus.CONFIRMED?.taxAmount ?? 0n,
+      lateContributionCount: contributionStatus.LATE?.count ?? 0,
+      paymentFailureCount: contributionStatus.FAILED?.count ?? 0,
+    };
+  }
   async lateMembers(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine late-member controls are unavailable");
