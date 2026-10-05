@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quoteClientTontineContribution } from "../src/api/tontines.js";
+import { listClientTontineInvitations, quoteClientTontineContribution } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -22,4 +22,17 @@ void test("tontine contribution quote is authenticated and cannot initiate a deb
   assert.equal(requestedBody, JSON.stringify({ sourceWalletId: "wallet-id" }));
   assert.equal(quote.requiresExplicitConfirmation, true);
   assert.equal(quote.totalAmount, "102");
+});
+
+void test("tontine invitations use the authenticated self-service route", async () => {
+  let requestUrl = "";
+  const invitations = await listClientTontineInvitations(
+    { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" },
+    (input: URL | RequestInfo) => {
+      requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    },
+  );
+  assert.deepEqual(invitations, []);
+  assert.equal(requestUrl, "https://api.example.test/v1/tontines/invitations/me");
 });

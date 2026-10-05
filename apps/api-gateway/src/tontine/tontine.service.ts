@@ -83,6 +83,19 @@ export class TontineService {
   listMine(userId: string) {
     return this.prisma.tontine.findMany({ where: { members: { some: { userId } } }, orderBy: { updatedAt: "desc" }, select: { publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, frequency: true, members: { where: { userId }, select: { role: true, status: true } } } });
   }
+  pendingInvitations(userId: string) {
+    return this.prisma.tontineInvitation.findMany({
+      where: { recipientUserId: userId, status: "PENDING", expiresAt: { gt: new Date() } },
+      orderBy: { createdAt: "desc" },
+      select: {
+        publicReference: true,
+        expiresAt: true,
+        createdAt: true,
+        tontine: { select: { publicReference: true, name: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, startDate: true, rotationMethod: true } },
+        invitedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+      },
+    });
+  }
   async detail(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");

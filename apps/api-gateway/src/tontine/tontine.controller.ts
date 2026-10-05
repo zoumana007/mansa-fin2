@@ -82,6 +82,9 @@ export class TontineController {
   @Get("me") listMine(@Req() request: AuthenticatedRequest) {
     return this.tontines.listMine(request.authentication.userId);
   }
+  @Get("invitations/me") pendingInvitations(@Req() request: AuthenticatedRequest) {
+    return this.tontines.pendingInvitations(request.authentication.userId);
+  }
   @Get(":publicReference") detail(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.detail(request.authentication.userId, publicReference);
   }

@@ -60,6 +60,23 @@ export interface ClientTontineDispute {
   createdAt: string;
 }
 
+export interface ClientTontineInvitation {
+  publicReference: string;
+  expiresAt: string;
+  createdAt: string;
+  tontine: {
+    publicReference: string;
+    name: string;
+    countryCode: string;
+    currencyCode: string;
+    contributionAmount: string;
+    frequency: string;
+    startDate: string;
+    rotationMethod: string;
+  };
+  invitedBy: { profile: { firstName: string | null; mansaIdentifier: string | null } | null };
+}
+
 type Fetcher = typeof fetch;
 type Method = "GET" | "POST";
 
@@ -93,6 +110,10 @@ const tontinePath = (publicReference: string) => `/v1/tontines/${encodeURICompon
 
 export function listClientTontines(session: ClientSession, fetcher?: Fetcher) {
   return request<ClientTontineSummary[]>(session, "/v1/tontines/me", "GET", undefined, fetcher);
+}
+
+export function listClientTontineInvitations(session: ClientSession, fetcher?: Fetcher) {
+  return request<ClientTontineInvitation[]>(session, "/v1/tontines/invitations/me", "GET", undefined, fetcher);
 }
 
 export function getClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
