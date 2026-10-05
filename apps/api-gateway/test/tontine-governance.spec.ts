@@ -36,6 +36,8 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /beneficiaryKycEligible/);
   assert.match(service, /contributionDueTime: input\.contributionDueTime/);
   assert.match(service, /graceEndsAt/);
+  assert.match(service, /tontine\.contribution\.confirm/);
+  assert.match(service, /tontine\.decision\.vote/);
 });
 
 void test("tontine due-state processing is server scheduled", async () => {

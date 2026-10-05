@@ -155,7 +155,7 @@ export class TontineService {
     return this.prisma.$transaction(async (database) => {
       const contribution = await database.tontineContribution.findFirst({
         where: { publicReference: contributionReference, member: { userId } },
-        select: { id: true, publicReference: true, amountBase: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
+        select: { id: true, publicReference: true, amountBase: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { id: true, publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
       });
       if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
       if (contribution.status === "CONFIRMED") return contribution;
@@ -180,6 +180,7 @@ export class TontineService {
       if (ledgerTransaction === null) throw new ConflictException("Ledger transaction could not be reloaded");
       const confirmed = await database.tontineContribution.update({ where: { id: contribution.id }, data: { feeAmount: pricing.feeAmount, taxAmount: pricing.taxAmount, amountDue: totalDebit, status: "CONFIRMED", confirmedAt: new Date(), ledgerTransactionId: ledgerTransaction.id }, select: { publicReference: true, amountDue: true, status: true, confirmedAt: true } });
       await database.tontineRound.update({ where: { id: contribution.roundId }, data: { confirmedGrossAmount: { increment: contribution.amountBase } } });
+      await database.tontineAudit.create({ data: { tontineId: contribution.tontine.id, actorUserId: userId, action: "tontine.contribution.confirm", details: { contributionReference: contribution.publicReference, ledgerTransactionId: ledgerTransaction.id, amountBase: contribution.amountBase.toString() } } });
       const receiptSnapshot = { contributionReference: contribution.publicReference, tontineReference: contribution.tontine.publicReference, amountBase: contribution.amountBase.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), totalAmount: totalDebit.toString(), ledgerTransactionId: ledgerTransaction.id };
       const document = await database.financialDocument.create({
         data: { publicReference: `fnd_${randomUUID().replaceAll("-", "")}`, userId, walletId: contribution.sourceWallet.id, documentType: "PAYMENT_RECEIPT", status: "GENERATING", countryCode: contribution.tontine.countryCode, currencyCode: contribution.tontine.currencyCode, periodStart: new Date(), periodEnd: new Date(), sourceSnapshot: receiptSnapshot, sourceSnapshotHash: createHash("sha256").update(JSON.stringify(receiptSnapshot)).digest("hex") },
@@ -290,6 +291,7 @@ export class TontineService {
           details: { tontineReference: tontine.publicReference, ledgerAccountReference: collectionLedgerAccount.publicReference },
         },
       });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.activate", details: { memberCount: tontine.members.length, rotationMethod: tontine.rotationMethod } } });
       await Promise.all(tontine.members.map((member, index) => database.tontineMember.update({
         where: { id: member.id },
         data: { rotationPosition: index + 1 },
@@ -398,6 +400,7 @@ export class TontineService {
         create: { decisionId: decision.id, voterUserId: userId, choice },
         update: { choice },
       });
+      await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.decision.vote", details: { decisionReference: decision.publicReference, choice } } });
       const votes = await database.tontineDecisionVote.findMany({ where: { decisionId: decision.id }, select: { voterUserId: true, choice: true } });
       const allVoted = eligibleVoters.every((voterUserId) => votes.some((vote) => vote.voterUserId === voterUserId));
       const unanimouslyApproved = allVoted && eligibleVoters.every((voterUserId) => votes.some((vote) => vote.voterUserId === voterUserId && vote.choice === "APPROVE"));
