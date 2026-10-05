@@ -122,6 +122,39 @@ export class TontineService {
       return { roundNumber, payoutStatus: "PENDING_REVIEW", executable: false };
     });
   }
+  async reconcileRound(userId: string, tontineReference: string, roundNumber: number) {
+    if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
+    const round = await this.prisma.tontineRound.findFirst({
+      where: { roundNumber, tontine: { publicReference: tontineReference, creatorUserId: userId } },
+      select: {
+        expectedGrossAmount: true,
+        confirmedGrossAmount: true,
+        payoutStatus: true,
+        contributions: { select: { amountBase: true, status: true, ledgerTransactionId: true } },
+      },
+    });
+    if (round === null) throw new UnauthorizedException("Round reconciliation is unavailable");
+    const confirmed = round.contributions.filter((contribution) => contribution.status === "CONFIRMED");
+    const confirmedContributionAmount = confirmed.reduce((total, contribution) => total + contribution.amountBase, 0n);
+    const ledgerPostingCount = confirmed.filter((contribution) => contribution.ledgerTransactionId !== null).length;
+    const aggregateMatchesConfirmedContributions = round.confirmedGrossAmount === confirmedContributionAmount;
+    const expectedAmountCollected = confirmedContributionAmount === round.expectedGrossAmount;
+    const ledgerEvidenceComplete = ledgerPostingCount === confirmed.length;
+    return {
+      roundNumber,
+      payoutStatus: round.payoutStatus,
+      expectedGrossAmount: round.expectedGrossAmount,
+      confirmedGrossAmount: round.confirmedGrossAmount,
+      confirmedContributionAmount,
+      confirmedContributionCount: confirmed.length,
+      ledgerPostingCount,
+      aggregateMatchesConfirmedContributions,
+      expectedAmountCollected,
+      ledgerEvidenceComplete,
+      reconciled: aggregateMatchesConfirmedContributions && ledgerEvidenceComplete,
+      distributionExecuted: false,
+    };
+  }
   async contributionSchedule(userId: string, tontineReference: string) {
     const member = await this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true } });
     if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
