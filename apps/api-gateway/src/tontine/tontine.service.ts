@@ -568,6 +568,40 @@ export class TontineService {
       return accepted;
     });
   }
+  async membershipTerms(userId: string, tontineReference: string) {
+    const membership = await this.prisma.tontineMember.findFirst({
+      where: { userId, tontine: { publicReference: tontineReference } },
+      select: {
+        termsVersionAccepted: true,
+        termsAcceptedAt: true,
+        tontine: {
+          select: {
+            publicReference: true,
+            name: true,
+            termsVersion: true,
+            contributionAmount: true,
+            currencyCode: true,
+            frequency: true,
+            startDate: true,
+            rotationMethod: true,
+            ruleVersions: { orderBy: { version: "desc" }, take: 1, select: { version: true, effectiveAt: true, frequencyRule: true, gracePeriodMinutes: true, latePolicyRef: true, replacementPolicyRef: true, payoutPolicyRef: true } },
+          },
+        },
+      },
+    });
+    if (membership === null) throw new UnauthorizedException("Tontine terms are unavailable");
+    const rule = membership.tontine.ruleVersions[0] ?? null;
+    return {
+      tontineReference: membership.tontine.publicReference,
+      name: membership.tontine.name,
+      termsVersion: membership.tontine.termsVersion,
+      contribution: { amount: membership.tontine.contributionAmount, currencyCode: membership.tontine.currencyCode, frequency: membership.tontine.frequency },
+      startDate: membership.tontine.startDate,
+      rotationMethod: membership.tontine.rotationMethod,
+      activeRule: rule === null ? null : { version: rule.version, effectiveAt: rule.effectiveAt, frequencyRule: rule.frequencyRule, gracePeriodMinutes: rule.gracePeriodMinutes, latePolicyRef: rule.latePolicyRef, replacementPolicyRef: rule.replacementPolicyRef, payoutPolicyRef: rule.payoutPolicyRef },
+      acceptance: { acceptedVersion: membership.termsVersionAccepted, acceptedAt: membership.termsAcceptedAt, current: membership.termsVersionAccepted === membership.tontine.termsVersion },
+    };
+  }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
     const [member, profile] = await Promise.all([
       this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true, termsVersion: true } } } }),

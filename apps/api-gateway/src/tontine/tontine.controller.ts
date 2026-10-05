@@ -148,6 +148,9 @@ export class TontineController {
   @Post(":publicReference/membership/accept-terms") acceptTerms(@Param("publicReference") publicReference: string, @Body() input: AcceptTontineTermsDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptMembershipTerms(request.authentication.userId, publicReference, input.termsVersion);
   }
+  @Get(":publicReference/membership/terms") membershipTerms(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.membershipTerms(request.authentication.userId, publicReference);
+  }
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);
   }
