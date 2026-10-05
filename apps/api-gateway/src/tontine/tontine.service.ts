@@ -268,12 +268,19 @@ export class TontineService {
   }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
     const [member, profile] = await Promise.all([
-      this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, tontine: { select: { countryCode: true } } } }),
+      this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, status: true, tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true } } } }),
       this.prisma.kycProfile.findUnique({ where: { userId }, select: { countryCode: true, level: true, status: true, expiresAt: true } }),
     ]);
     if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
     if (profile?.countryCode !== member.tontine.countryCode || profile.status !== "APPROVED" || (profile.expiresAt !== null && profile.expiresAt <= new Date())) throw new ConflictException("KYC eligibility is not satisfied");
-    return this.prisma.tontineMember.update({ where: { id: member.id }, data: { status: "ACTIVE", kycLevelSnapshot: profile.level }, select: { status: true, kycLevelSnapshot: true, updatedAt: true } });
+    return this.prisma.$transaction(async (database) => {
+      const activated = await database.tontineMember.update({ where: { id: member.id }, data: { status: "ACTIVE", kycLevelSnapshot: profile.level }, select: { status: true, kycLevelSnapshot: true, updatedAt: true } });
+      if (member.status !== "ACTIVE") {
+        await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.kyc_activated", details: { kycLevel: profile.level } } });
+        await this.notifications.createWithClient(database, { recipientUserId: userId, type: "tontine.membership.activated", category: "COMPLIANCE", priority: "HIGH", sensitivity: "PRIVATE", title: "Adhésion Tontine activée", body: "Votre vérification est validée : vous êtes maintenant membre actif de la tontine.", locale: "fr-FR", countryCode: member.tontine.countryCode, environment: member.tontine.environment, idempotencyKey: `tontine-membership-${member.id}`, source: "tontine-service", businessReference: member.tontine.publicReference }, userId);
+      }
+      return activated;
+    });
   }
   async start(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } } } });
