@@ -29,6 +29,7 @@ class InviteTontineMemberDto {
 class CreateLifecycleProposalDto {
   @IsIn(["PAUSE", "RESUME", "CANCEL"])
   action!: "PAUSE" | "RESUME" | "CANCEL";
+  @IsDateString() expiresAt!: string;
 }
 class VoteTontineDecisionDto {
   @IsIn(["APPROVE", "REJECT", "ABSTAIN"])
@@ -94,7 +95,7 @@ export class TontineController {
     @Body() input: CreateLifecycleProposalDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.tontines.proposeLifecycle(request.authentication.userId, publicReference, input.action);
+    return this.tontines.proposeLifecycle(request.authentication.userId, publicReference, input.action, input.expiresAt);
   }
   @Post(":publicReference/decisions/:decisionReference/vote") vote(
     @Param("publicReference") publicReference: string,

@@ -39,6 +39,13 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /tontine\.contribution\.confirm/);
   assert.match(service, /tontine\.decision\.vote/);
   assert.match(service, /"CANCEL_PENDING"/);
+  assert.match(service, /Decision expiry must be in the future/);
+});
+
+void test("tontine decisions expire server-side", async () => {
+  const processor = await readFile(new URL("tontine-decision.processor.ts", root), "utf8");
+  assert.match(processor, /CronExpression\.EVERY_MINUTE/);
+  assert.match(processor, /status: "EXPIRED"/);
 });
 
 void test("tontine due-state processing is server scheduled", async () => {

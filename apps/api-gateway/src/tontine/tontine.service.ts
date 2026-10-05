@@ -335,10 +335,10 @@ export class TontineService {
     return this.prisma.tontineDecision.findMany({
       where: { tontineId: tontine.id },
       orderBy: { createdAt: "desc" },
-      select: { publicReference: true, type: true, status: true, payload: true, quorumRule: true, approvedAt: true, createdAt: true, votes: { select: { voterUserId: true, choice: true, createdAt: true } } },
+      select: { publicReference: true, type: true, status: true, payload: true, quorumRule: true, expiresAt: true, approvedAt: true, createdAt: true, votes: { select: { voterUserId: true, choice: true, createdAt: true } } },
     });
   }
-  async proposeLifecycle(userId: string, tontineReference: string, action: "PAUSE" | "RESUME" | "CANCEL") {
+  async proposeLifecycle(userId: string, tontineReference: string, action: "PAUSE" | "RESUME" | "CANCEL", expiresAtInput: string) {
     const target = action === "PAUSE" ? "PAUSED" : action === "RESUME" ? "ACTIVE" : "CANCEL_PENDING";
     const expected = action === "PAUSE" ? "ACTIVE" : "PAUSED";
     const tontine = await this.prisma.tontine.findFirst({
@@ -346,6 +346,8 @@ export class TontineService {
       select: { id: true, publicReference: true, status: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+    const expiresAt = new Date(expiresAtInput);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
     if ((action !== "CANCEL" && tontine.status !== expected) || (action === "CANCEL" && tontine.status !== "ACTIVE" && tontine.status !== "PAUSED")) throw new ConflictException("Tontine lifecycle proposal is not allowed from its current state");
     if (tontine.members.length === 0) throw new ConflictException("A lifecycle proposal requires active members");
     return this.prisma.$transaction(async (database) => {
@@ -360,6 +362,7 @@ export class TontineService {
           proposedByUserId: userId,
           payload: { action, targetStatus: target },
           quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length },
+          expiresAt,
         },
         select: { id: true, publicReference: true, status: true, type: true, createdAt: true },
       });
@@ -387,9 +390,13 @@ export class TontineService {
     return this.prisma.$transaction(async (database) => {
       const decision = await database.tontineDecision.findFirst({
         where: { publicReference: decisionReference, tontine: { publicReference: tontineReference } },
-        select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, tontine: { select: { id: true, status: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
+        select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
+      if (decision.expiresAt <= new Date()) {
+        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXPIRED" } });
+        throw new ConflictException("Decision has expired");
+      }
       if (decision.status !== "VOTING") throw new ConflictException("Decision is no longer open for voting");
       const eligibleVoters = quorumVoters(decision.quorumRule);
       if (eligibleVoters.length === 0) throw new ConflictException("Decision quorum is invalid");
