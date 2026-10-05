@@ -58,6 +58,11 @@ class CreateTontineDisputeDto {
   @IsOptional() @IsString() @Length(1, 150) subjectReference?: string;
   @IsString() @Length(3, 1000) reason!: string;
 }
+class CreateRotationSwapProposalDto {
+  @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) firstMemberHandle!: string;
+  @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) secondMemberHandle!: string;
+  @IsDateString() expiresAt!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -181,6 +186,9 @@ export class TontineController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.tontines.proposeLifecycle(request.authentication.userId, publicReference, input.action, input.expiresAt);
+  }
+  @Post(":publicReference/rotation-swap-proposals") proposeRotationSwap(@Param("publicReference") publicReference: string, @Body() input: CreateRotationSwapProposalDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.proposeRotationSwap(request.authentication.userId, publicReference, input);
   }
   @Post(":publicReference/decisions/:decisionReference/vote") vote(
     @Param("publicReference") publicReference: string,

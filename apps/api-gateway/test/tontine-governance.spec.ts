@@ -97,6 +97,12 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /async metrics/);
   assert.match(service, /confirmedVolume/);
   assert.match(service, /lateContributionCount/);
+  assert.match(controller, /rotation-swap-proposals/);
+  assert.match(service, /proposeRotationSwap/);
+  assert.match(service, /ROTATION_SWAP/);
+  assert.match(service, /Only two future undistributed turns can be swapped/);
+  assert.match(service, /tontine\.rotation\.swap_executed/);
+  assert.match(service, /Rotation swap decision was already finalized/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);

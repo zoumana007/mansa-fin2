@@ -23,6 +23,13 @@ function replacementPayload(payload: unknown): { candidateUserId: string; exitRe
   return typeof candidateUserId === "string" && typeof exitRequestReference === "string" ? { candidateUserId, exitRequestReference } : null;
 }
 
+function rotationSwapPayload(payload: unknown): { firstMemberId: string; secondMemberId: string } | null {
+  if (typeof payload !== "object" || payload === null || !("firstMemberId" in payload) || !("secondMemberId" in payload)) return null;
+  const firstMemberId = payload.firstMemberId;
+  const secondMemberId = payload.secondMemberId;
+  return typeof firstMemberId === "string" && typeof secondMemberId === "string" ? { firstMemberId, secondMemberId } : null;
+}
+
 export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
@@ -32,6 +39,7 @@ export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: 
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
+export interface CreateRotationSwapProposalInput { firstMemberHandle: string; secondMemberHandle: string; expiresAt: string }
 
 @Injectable()
 export class TontineService {
@@ -798,6 +806,31 @@ export class TontineService {
       select: { publicReference: true, type: true, status: true, payload: true, quorumRule: true, expiresAt: true, approvedAt: true, createdAt: true, votes: { select: { voterUserId: true, choice: true, createdAt: true } } },
     });
   }
+  async proposeRotationSwap(userId: string, tontineReference: string, input: CreateRotationSwapProposalInput) {
+    const tontine = await this.prisma.tontine.findFirst({
+      where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["ACTIVE", "PAUSED"] } },
+      select: { id: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { id: true, userId: true, rotationPosition: true, user: { select: { profile: { select: { mansaIdentifier: true } } } } } } },
+    });
+    if (tontine === null) throw new UnauthorizedException("Rotation swap proposal is unavailable");
+    const expiresAt = new Date(input.expiresAt);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
+    const first = tontine.members.find((member) => member.user.profile?.mansaIdentifier === input.firstMemberHandle);
+    const second = tontine.members.find((member) => member.user.profile?.mansaIdentifier === input.secondMemberHandle);
+    if (first === undefined || second === undefined || first.id === second.id || first.rotationPosition === null || second.rotationPosition === null) throw new ConflictException("Rotation swap members are invalid");
+    const futureRounds = await this.prisma.tontineRound.findMany({ where: { tontineId: tontine.id, beneficiaryMemberId: { in: [first.id, second.id] }, opensAt: { gt: new Date() }, payoutStatus: "NOT_READY" }, select: { id: true } });
+    if (futureRounds.length !== 2) throw new ConflictException("Only two future undistributed turns can be swapped");
+    return this.prisma.$transaction(async (database) => {
+      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: "ROTATION_SWAP" }, select: { publicReference: true } });
+      if (openProposal !== null) throw new ConflictException("A rotation swap proposal is already open");
+      const decision = await database.tontineDecision.create({
+        data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "ROTATION_SWAP", status: "VOTING", proposedByUserId: userId, payload: { firstMemberId: first.id, secondMemberId: second.id, firstMemberHandle: input.firstMemberHandle, secondMemberHandle: input.secondMemberHandle, before: { firstRotationPosition: first.rotationPosition, secondRotationPosition: second.rotationPosition } }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt },
+        select: { publicReference: true, status: true, type: true, createdAt: true },
+      });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.rotation.swap_proposed", details: { decisionReference: decision.publicReference, firstMemberId: first.id, secondMemberId: second.id } } });
+      await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.rotation.swap-vote", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Vote requis pour une permutation", body: "Une permutation de deux tours futurs est proposée. Les tours déjà ouverts ou distribués ne sont pas concernés.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-rotation-swap-${decision.publicReference}-${member.userId}`, source: "tontine-governance", businessReference: tontineReference, correlationId: decision.publicReference }, userId)));
+      return decision;
+    });
+  }
   async proposeLifecycle(userId: string, tontineReference: string, action: "PAUSE" | "RESUME" | "CANCEL", expiresAtInput: string) {
     const target = action === "PAUSE" ? "PAUSED" : action === "RESUME" ? "ACTIVE" : "CANCEL_PENDING";
     const expected = action === "PAUSE" ? "ACTIVE" : "PAUSED";
@@ -881,6 +914,25 @@ export class TontineService {
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_approved", details: { decisionReference: decision.publicReference, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" } } });
         await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-approved", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplacement approuvé par le groupe", body: "L’accord collectif est enregistré. Le remplaçant doit encore accepter les règles et les obligations financières doivent être réglées avant tout transfert de position.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-approved-${decision.publicReference}`, source: "tontine-governance", businessReference: decision.publicReference }, userId);
         return { publicReference: decision.publicReference, status: "APPROVED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: false };
+      }
+      if (decision.type === "ROTATION_SWAP") {
+        const swap = rotationSwapPayload(decision.payload);
+        if (swap === null || swap.firstMemberId === swap.secondMemberId) throw new ConflictException("Rotation swap decision payload is invalid");
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        if (claimed.count !== 1) throw new ConflictException("Rotation swap decision was already finalized");
+        const members = await database.tontineMember.findMany({ where: { tontineId: decision.tontine.id, id: { in: [swap.firstMemberId, swap.secondMemberId] }, status: "ACTIVE" }, select: { id: true, rotationPosition: true } });
+        if (members.length !== 2) throw new ConflictException("Rotation swap members are no longer eligible");
+        const first = members.find((member) => member.id === swap.firstMemberId);
+        const second = members.find((member) => member.id === swap.secondMemberId);
+        if (first?.rotationPosition === null || first?.rotationPosition === undefined || second?.rotationPosition === null || second?.rotationPosition === undefined) throw new ConflictException("Rotation swap positions are invalid");
+        const futureRounds = await database.tontineRound.findMany({ where: { tontineId: decision.tontine.id, beneficiaryMemberId: { in: [first.id, second.id] }, opensAt: { gt: new Date() }, payoutStatus: "NOT_READY" }, select: { id: true, beneficiaryMemberId: true } });
+        if (futureRounds.length !== 2) throw new ConflictException("Rotation swap can no longer be applied to future turns");
+        await database.tontineMember.update({ where: { id: first.id }, data: { rotationPosition: 0 } });
+        await database.tontineMember.update({ where: { id: second.id }, data: { rotationPosition: first.rotationPosition } });
+        await database.tontineMember.update({ where: { id: first.id }, data: { rotationPosition: second.rotationPosition } });
+        await Promise.all(futureRounds.map((round) => database.tontineRound.update({ where: { id: round.id }, data: { beneficiaryMemberId: round.beneficiaryMemberId === first.id ? second.id : first.id } })));
+        await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.rotation.swap_executed", details: { decisionReference: decision.publicReference, firstMemberId: first.id, secondMemberId: second.id, before: { firstRotationPosition: first.rotationPosition, secondRotationPosition: second.rotationPosition }, after: { firstRotationPosition: second.rotationPosition, secondRotationPosition: first.rotationPosition } } } });
+        return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
       }
       const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : decision.type === "LIFECYCLE_CANCEL" ? "CANCEL_PENDING" : null;
       if (target === null) throw new ConflictException("Decision action is not executable");
