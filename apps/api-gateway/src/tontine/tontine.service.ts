@@ -300,6 +300,37 @@ export class TontineService {
       return { decisionReference, membershipStatus: membership.status, joinedAt: membership.joinedAt, executable: false };
     });
   }
+  async replacementReadiness(userId: string, tontineReference: string, decisionReference: string) {
+    const decision = await this.prisma.tontineDecision.findFirst({
+      where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", tontine: { publicReference: tontineReference, members: { some: { userId } } } },
+      select: { status: true, payload: true, tontine: { select: { id: true, countryCode: true } } },
+    });
+    if (decision === null) throw new UnauthorizedException("Replacement decision is unavailable");
+    const payload = replacementPayload(decision.payload);
+    if (payload === null) throw new ConflictException("Replacement decision payload is invalid");
+    const now = new Date();
+    const [exitRequest, candidateMembership, candidateKyc] = await Promise.all([
+      this.prisma.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id }, select: { status: true, memberId: true, assessmentSnapshot: true } }),
+      this.prisma.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId: payload.candidateUserId } }, select: { status: true } }),
+      this.prisma.kycProfile.findUnique({ where: { userId: payload.candidateUserId }, select: { status: true, countryCode: true, expiresAt: true } }),
+    ]);
+    if (exitRequest === null) throw new ConflictException("Replacement exit request is unavailable");
+    const unresolvedContributionCount = await this.prisma.tontineContribution.count({ where: { tontineId: decision.tontine.id, memberId: exitRequest.memberId, status: { not: "CONFIRMED" } } });
+    const candidateKycEligible = candidateKyc?.status === "APPROVED" && candidateKyc.countryCode === decision.tontine.countryCode && (candidateKyc.expiresAt === null || candidateKyc.expiresAt > now);
+    return {
+      decisionStatus: decision.status,
+      requirements: {
+        collectiveApprovalRecorded: decision.status === "APPROVED",
+        exitRequestPending: exitRequest.status === "PENDING",
+        candidateTermsAccepted: candidateMembership?.status === "REPLACEMENT_PENDING",
+        candidateKycEligible,
+        unresolvedContributionCount,
+        financialSettlementConfirmed: false,
+      },
+      exitAssessment: exitRequest.assessmentSnapshot,
+      executable: false,
+    };
+  }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
       where: { publicReference: contributionReference, member: { userId } },

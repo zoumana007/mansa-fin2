@@ -117,6 +117,13 @@ export class TontineController {
   ) {
     return this.tontines.acceptReplacement(request.authentication.userId, publicReference, decisionReference, input.termsVersion);
   }
+  @Get(":publicReference/replacement-decisions/:decisionReference/readiness") replacementReadiness(
+    @Param("publicReference") publicReference: string,
+    @Param("decisionReference") decisionReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.replacementReadiness(request.authentication.userId, publicReference, decisionReference);
+  }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);
   }
