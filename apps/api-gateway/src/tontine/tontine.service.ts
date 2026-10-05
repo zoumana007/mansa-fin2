@@ -357,7 +357,9 @@ export class TontineService {
           },
         });
       }));
-      return database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt, collectionLedgerAccountId: collectionLedgerAccount.id }, select: { publicReference: true, status: true, startDate: true } });
+      const activated = await database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt, collectionLedgerAccountId: collectionLedgerAccount.id }, select: { publicReference: true, status: true, startDate: true } });
+      await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.calendar.activated", category: "REMINDER", priority: "HIGH", sensitivity: "PRIVATE", title: "Tontine démarrée", body: "Votre calendrier de cotisations et de tours est maintenant disponible.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-calendar-${tontine.publicReference}-${member.userId}`, source: "tontine-service", businessReference: tontine.publicReference }, userId)));
+      return activated;
     });
   }
   async listDecisions(userId: string, tontineReference: string) {
