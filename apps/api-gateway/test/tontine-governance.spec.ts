@@ -52,6 +52,12 @@ void test("tontine decisions expire server-side", async () => {
   assert.match(processor, /status: "EXPIRED"/);
 });
 
+void test("tontine invitations expire server-side", async () => {
+  const processor = await readFile(new URL("tontine-invitation.processor.ts", root), "utf8");
+  assert.match(processor, /CronExpression\.EVERY_MINUTE/);
+  assert.match(processor, /status: "EXPIRED"/);
+});
+
 void test("tontine due-state processing is server scheduled", async () => {
   const processor = await readFile(new URL("tontine-contribution.processor.ts", root), "utf8");
   assert.match(processor, /CronExpression\.EVERY_MINUTE/);
