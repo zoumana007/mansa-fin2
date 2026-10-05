@@ -42,6 +42,10 @@ class InitiateTontineContributionDto {
 class CreateTontineExitRequestDto {
   @IsString() @Length(3, 500) reason!: string;
 }
+class CreateReplacementProposalDto {
+  @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) candidateHandle!: string;
+  @IsDateString() expiresAt!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -93,6 +97,14 @@ export class TontineController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.tontines.cancelExitRequest(request.authentication.userId, publicReference, exitRequestReference);
+  }
+  @Post(":publicReference/membership/exit-requests/:exitRequestReference/replacement-proposals") proposeReplacement(
+    @Param("publicReference") publicReference: string,
+    @Param("exitRequestReference") exitRequestReference: string,
+    @Body() input: CreateReplacementProposalDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.proposeReplacement(request.authentication.userId, publicReference, exitRequestReference, input);
   }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);

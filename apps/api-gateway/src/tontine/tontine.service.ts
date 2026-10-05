@@ -22,6 +22,7 @@ export interface CreateTontineDraftInput {
 }
 export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
+export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 
 @Injectable()
 export class TontineService {
@@ -213,6 +214,55 @@ export class TontineService {
         }, userId);
       }
       return cancelled;
+    });
+  }
+  async proposeReplacement(userId: string, tontineReference: string, exitRequestReference: string, input: CreateReplacementProposalInput) {
+    const now = new Date();
+    const [tontine, exitRequest, candidate] = await Promise.all([
+      this.prisma.tontine.findFirst({
+        where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["ACTIVE", "PAUSED"] } },
+        select: { id: true, publicReference: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
+      }),
+      this.prisma.tontineExitRequest.findFirst({
+        where: { publicReference: exitRequestReference, tontine: { publicReference: tontineReference }, status: "PENDING" },
+        select: { id: true, memberId: true, assessmentSnapshot: true },
+      }),
+      this.prisma.user.findFirst({
+        where: { profile: { mansaIdentifier: input.candidateHandle }, kycProfile: { status: "APPROVED" } },
+        select: { id: true, profile: { select: { mansaIdentifier: true } }, kycProfile: { select: { countryCode: true, expiresAt: true, level: true } } },
+      }),
+    ]);
+    if (tontine === null || exitRequest === null) throw new UnauthorizedException("Replacement proposal is unavailable");
+    const expiresAt = new Date(input.expiresAt);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now) throw new BadRequestException("Decision expiry must be in the future");
+    if (candidate === null) throw new ConflictException("Replacement candidate is not KYC eligible");
+    const candidateKyc = candidate.kycProfile;
+    const candidateProfile = candidate.profile;
+    if (candidateKyc === null || candidateProfile === null) throw new ConflictException("Replacement candidate is not KYC eligible");
+    if (candidateKyc.countryCode !== tontine.countryCode || (candidateKyc.expiresAt !== null && candidateKyc.expiresAt <= now)) throw new ConflictException("Replacement candidate is not KYC eligible");
+    if (candidate.id === userId || tontine.members.some((member) => member.userId === candidate.id)) throw new ConflictException("Replacement candidate must not already be an active member");
+    if (tontine.members.length === 0) throw new ConflictException("A replacement proposal requires active members");
+    return this.prisma.$transaction(async (database) => {
+      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: "MEMBER_REPLACEMENT" }, select: { publicReference: true } });
+      if (openProposal !== null) throw new ConflictException("A replacement proposal is already open");
+      const decision = await database.tontineDecision.create({
+        data: {
+          publicReference: `tnd_${randomUUID().replaceAll("-", "")}`,
+          tontineId: tontine.id,
+          type: "MEMBER_REPLACEMENT",
+          status: "VOTING",
+          proposedByUserId: userId,
+          payload: { exitRequestReference, exitingMemberId: exitRequest.memberId, candidateUserId: candidate.id, candidateHandle: candidateProfile.mansaIdentifier, candidateKycLevel: candidateKyc.level, exitAssessment: exitRequest.assessmentSnapshot, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" },
+          quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length },
+          expiresAt,
+        },
+        select: { publicReference: true, status: true, type: true, createdAt: true },
+      });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.member.replacement_proposed", details: { decisionReference: decision.publicReference, exitRequestReference, candidateUserId: candidate.id } } });
+      await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, {
+        recipientUserId: member.userId, type: "tontine.member.replacement-vote", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Vote requis pour un remplacement", body: "Un remplaçant éligible est proposé. Aucune position ni obligation ne sera transférée sans votre décision et les contrôles requis.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-replacement-vote-${decision.publicReference}-${member.userId}`, source: "tontine-governance", businessReference: tontine.publicReference, correlationId: decision.publicReference, metadata: { decisionReference: decision.publicReference, exitRequestReference },
+      }, userId)));
+      return decision;
     });
   }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
@@ -499,7 +549,7 @@ export class TontineService {
     return this.prisma.$transaction(async (database) => {
       const decision = await database.tontineDecision.findFirst({
         where: { publicReference: decisionReference, tontine: { publicReference: tontineReference } },
-        select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
+        select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, creatorUserId: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
       if (decision.expiresAt <= new Date()) {
@@ -524,6 +574,12 @@ export class TontineService {
       if (!unanimouslyApproved) {
         await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "REJECTED" } });
         return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
+      }
+      if (decision.type === "MEMBER_REPLACEMENT") {
+        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "APPROVED", approvedAt: new Date() } });
+        await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_approved", details: { decisionReference: decision.publicReference, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" } } });
+        await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-approved", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplacement approuvé par le groupe", body: "L’accord collectif est enregistré. Le remplaçant doit encore accepter les règles et les obligations financières doivent être réglées avant tout transfert de position.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-approved-${decision.publicReference}`, source: "tontine-governance", businessReference: decision.publicReference }, userId);
+        return { publicReference: decision.publicReference, status: "APPROVED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: false };
       }
       const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : decision.type === "LIFECYCLE_CANCEL" ? "CANCEL_PENDING" : null;
       if (target === null) throw new ConflictException("Decision action is not executable");
