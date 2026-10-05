@@ -21,7 +21,7 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /status: "EXECUTED"/);
   assert.match(service, /Tontine start date must be in the future/);
   assert.doesNotMatch(service, /startDate \?\? new Date\(\)/);
-  assert.match(service, /contributions: \{ create: tontine\.members\.map/);
+  assert.match(service, /contributions: \{ create: rotationMembers\.map/);
   assert.match(service, /amountDue: tontine\.contributionAmount/);
   assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
   assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
@@ -108,6 +108,10 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /ROUND_DUE_DATE_CHANGE/);
   assert.match(service, /New due date must preserve round chronology/);
   assert.match(service, /tontine\.round\.due_date_change_executed/);
+  assert.match(service, /randomizeBeforeStart/);
+  assert.match(service, /randomInt/);
+  assert.match(service, /RANDOMIZED_BEFORE_START/);
+  assert.match(service, /rotationUserIds/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
@@ -9,6 +9,17 @@ const types = new Set(["ROTATING_STANDARD", "ROTATING_FLEXIBLE", "SAVINGS_POOL",
 const frequencies = new Set(["DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM_SCHEDULE"]);
 const rotations = new Set(["FIXED_ORDER", "RANDOMIZED_BEFORE_START", "MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED", "CUSTOM_ALLOWED_POLICY"]);
 const disputeTypes = new Set(["CONTRIBUTION_CONTESTED", "LATE_STATUS_CONTESTED", "ROTATION_ORDER_CONTESTED", "REPLACEMENT_CONTESTED", "PAYOUT_NOT_RECEIVED", "AMOUNT_ERROR", "SUSPECTED_FRAUD", "EARLY_CLOSURE", "OTHER_ALLOWED"]);
+
+function randomizeBeforeStart<T>(items: readonly T[]): T[] {
+  const shuffled = [...items];
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const otherIndex = randomInt(index + 1);
+    const current = shuffled[index];
+    shuffled[index] = shuffled[otherIndex] as T;
+    shuffled[otherIndex] = current as T;
+  }
+  return shuffled;
+}
 
 function quorumVoters(rule: unknown): string[] {
   if (typeof rule !== "object" || rule === null || !("eligibleVoterUserIds" in rule)) return [];
@@ -728,10 +739,11 @@ export class TontineService {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
-    if (tontine.rotationMethod !== "FIXED_ORDER") throw new ConflictException("This rotation method requires its dedicated governance workflow");
+    if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
     if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
     const startAt = tontine.startDate;
+    const rotationMembers = tontine.rotationMethod === "RANDOMIZED_BEFORE_START" ? randomizeBeforeStart(tontine.members) : tontine.members;
     const next = (index: number) => {
       const date = new Date(startAt);
       if (tontine.frequency === "DAILY") date.setUTCDate(date.getUTCDate() + index);
@@ -764,13 +776,13 @@ export class TontineService {
           details: { tontineReference: tontine.publicReference, ledgerAccountReference: collectionLedgerAccount.publicReference },
         },
       });
-      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.activate", details: { memberCount: tontine.members.length, rotationMethod: tontine.rotationMethod } } });
-      await Promise.all(tontine.members.map((member, index) => database.tontineMember.update({
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.activate", details: { memberCount: rotationMembers.length, rotationMethod: tontine.rotationMethod, rotationUserIds: rotationMembers.map((member) => member.userId) } } });
+      await Promise.all(rotationMembers.map((member, index) => database.tontineMember.update({
         where: { id: member.id },
         data: { rotationPosition: index + 1 },
       })));
       const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { gracePeriodMinutes: true, frequencyRule: true } });
-      await Promise.all(tontine.members.map(async (beneficiary, index) => {
+      await Promise.all(rotationMembers.map(async (beneficiary, index) => {
         const opensAt = next(index);
         const dueAt = next(index + 1);
         const dueTime = typeof activeRule?.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
@@ -787,8 +799,8 @@ export class TontineService {
             opensAt,
             dueAt,
             graceEndsAt,
-            expectedGrossAmount: tontine.contributionAmount * BigInt(tontine.members.length),
-            contributions: { create: tontine.members.map((member) => ({
+            expectedGrossAmount: tontine.contributionAmount * BigInt(rotationMembers.length),
+            contributions: { create: rotationMembers.map((member) => ({
               publicReference: `tcn_${randomUUID().replaceAll("-", "")}`,
               tontineId: tontine.id,
               memberId: member.id,
@@ -800,7 +812,7 @@ export class TontineService {
         });
       }));
       const activated = await database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt, collectionLedgerAccountId: collectionLedgerAccount.id }, select: { publicReference: true, status: true, startDate: true } });
-      await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.calendar.activated", category: "REMINDER", priority: "HIGH", sensitivity: "PRIVATE", title: "Tontine démarrée", body: "Votre calendrier de cotisations et de tours est maintenant disponible.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-calendar-${tontine.publicReference}-${member.userId}`, source: "tontine-service", businessReference: tontine.publicReference }, userId)));
+      await Promise.all(rotationMembers.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.calendar.activated", category: "REMINDER", priority: "HIGH", sensitivity: "PRIVATE", title: "Tontine démarrée", body: "Votre calendrier de cotisations et de tours est maintenant disponible.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-calendar-${tontine.publicReference}-${member.userId}`, source: "tontine-service", businessReference: tontine.publicReference }, userId)));
       return activated;
     });
   }
