@@ -49,6 +49,9 @@ class CreateReplacementProposalDto {
 class AcceptReplacementDto {
   @IsString() @Length(1, 100) termsVersion!: string;
 }
+class AcceptTontineTermsDto {
+  @IsString() @Length(1, 100) termsVersion!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -141,6 +144,9 @@ export class TontineController {
   }
   @Post(":publicReference/membership/refresh-kyc") refreshKyc(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.refreshMembershipKyc(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/membership/accept-terms") acceptTerms(@Param("publicReference") publicReference: string, @Body() input: AcceptTontineTermsDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.acceptMembershipTerms(request.authentication.userId, publicReference, input.termsVersion);
   }
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);

@@ -4834,6 +4834,8 @@ model TontineMember {
   role TontineMemberRole @default(MEMBER)
   rotationPosition Int? @map("rotation_position")
   kycLevelSnapshot String? @map("kyc_level_snapshot") @db.VarChar(80)
+  termsVersionAccepted String? @map("terms_version_accepted") @db.VarChar(100)
+  termsAcceptedAt DateTime? @map("terms_accepted_at") @db.Timestamptz(6)
   joinedAt DateTime? @map("joined_at") @db.Timestamptz(6)
   receivedTurnAt DateTime? @map("received_turn_at") @db.Timestamptz(6)
   exitAt DateTime? @map("exit_at") @db.Timestamptz(6)
