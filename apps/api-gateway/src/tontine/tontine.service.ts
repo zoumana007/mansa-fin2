@@ -179,6 +179,42 @@ export class TontineService {
       },
     });
   }
+  async cancelExitRequest(userId: string, tontineReference: string, exitRequestReference: string) {
+    return this.prisma.$transaction(async (database) => {
+      const exitRequest = await database.tontineExitRequest.findFirst({
+        where: { publicReference: exitRequestReference, member: { userId, tontine: { publicReference: tontineReference } } },
+        select: { id: true, status: true, tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } } },
+      });
+      if (exitRequest === null) throw new UnauthorizedException("Exit request is unavailable");
+      if (exitRequest.status !== "PENDING") throw new ConflictException("Only a pending exit request can be cancelled");
+      const cancelled = await database.tontineExitRequest.update({
+        where: { id: exitRequest.id },
+        data: { status: "CANCELLED", resolvedAt: new Date() },
+        select: { publicReference: true, status: true, resolvedAt: true },
+      });
+      await database.tontineAudit.create({
+        data: { tontineId: exitRequest.tontine.id, actorUserId: userId, action: "tontine.member.exit_request_cancelled", details: { exitRequestReference } },
+      });
+      if (exitRequest.tontine.creatorUserId !== userId) {
+        await this.notifications.createWithClient(database, {
+          recipientUserId: exitRequest.tontine.creatorUserId,
+          type: "tontine.member.exit-request-cancelled",
+          category: "INFORMATION",
+          priority: "NORMAL",
+          sensitivity: "PRIVATE",
+          title: "Demande de sortie retirée",
+          body: "Un membre a retiré sa demande de sortie. Son adhésion et ses obligations restent inchangées.",
+          locale: "fr-FR",
+          countryCode: exitRequest.tontine.countryCode,
+          environment: exitRequest.tontine.environment,
+          idempotencyKey: `tontine-exit-cancelled-${exitRequestReference}`,
+          source: "tontine-service",
+          businessReference: exitRequestReference,
+        }, userId);
+      }
+      return cancelled;
+    });
+  }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
       where: { publicReference: contributionReference, member: { userId } },
