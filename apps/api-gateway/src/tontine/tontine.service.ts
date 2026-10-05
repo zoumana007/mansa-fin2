@@ -127,6 +127,18 @@ export class TontineService {
       select: { action: true, reason: true, details: true, createdAt: true, actorUserId: true },
     });
   }
+  async requestExit(userId: string, tontineReference: string, reason: string) {
+    const member = await this.prisma.tontineMember.findFirst({ where: { userId, status: "ACTIVE", tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } } }, select: { id: true, tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } } } });
+    if (member === null) throw new ConflictException("Active tontine membership is required");
+    const existing = await this.prisma.tontineExitRequest.findFirst({ where: { memberId: member.id, status: "PENDING" }, select: { publicReference: true } });
+    if (existing !== null) return existing;
+    return this.prisma.$transaction(async (database) => {
+      const request = await database.tontineExitRequest.create({ data: { publicReference: `tnx_${randomUUID().replaceAll("-", "")}`, tontineId: member.tontine.id, memberId: member.id, reason: reason.trim() }, select: { publicReference: true, status: true, requestedAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.exit_requested", details: { exitRequestReference: request.publicReference } } });
+      await this.notifications.createWithClient(database, { recipientUserId: member.tontine.creatorUserId, type: "tontine.member.exit-requested", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Demande de sortie Tontine", body: "Un membre a demandé une sortie ; les obligations restent en vigueur jusqu’à décision conforme.", locale: "fr-FR", countryCode: member.tontine.countryCode, environment: member.tontine.environment, idempotencyKey: `tontine-exit-${request.publicReference}`, source: "tontine-service", businessReference: request.publicReference }, userId);
+      return request;
+    });
+  }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
       where: { publicReference: contributionReference, member: { userId } },

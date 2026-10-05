@@ -39,6 +39,9 @@ class InitiateTontineContributionDto {
   @IsUUID() sourceWalletId!: string;
   @IsString() @Length(8, 150) idempotencyKey!: string;
 }
+class CreateTontineExitRequestDto {
+  @IsString() @Length(3, 500) reason!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -77,6 +80,9 @@ export class TontineController {
   }
   @Post("contributions/:contributionReference/settle") settleContribution(@Param("contributionReference") contributionReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.settleContribution(request.authentication.userId, contributionReference);
+  }
+  @Post(":publicReference/membership/exit-requests") requestExit(@Param("publicReference") publicReference: string, @Body() input: CreateTontineExitRequestDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.requestExit(request.authentication.userId, publicReference, input.reason);
   }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);

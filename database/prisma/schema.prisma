@@ -638,6 +638,13 @@ enum TontineMemberRole {
   MEMBER
 }
 
+enum TontineExitRequestStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+}
+
 enum TontinePayoutStatus {
   NOT_READY
   READY
@@ -4770,6 +4777,7 @@ model Tontine {
   rounds TontineRound[]
   contributions TontineContribution[]
   auditEntries TontineAudit[]
+  exitRequests TontineExitRequest[]
   decisions TontineDecision[]
   invitations TontineInvitation[]
   @@index([creatorUserId, createdAt])
@@ -4835,6 +4843,7 @@ model TontineMember {
   user User @relation("TontineMemberUser", fields: [userId], references: [id], onDelete: Restrict)
   beneficiaryRounds TontineRound[] @relation("TontineRoundBeneficiary")
   contributions TontineContribution[]
+  exitRequests TontineExitRequest[]
   @@unique([tontineId, userId])
   @@unique([tontineId, rotationPosition])
   @@index([userId, status])
@@ -4905,6 +4914,22 @@ model TontineAudit {
   @@index([tontineId, createdAt])
   @@index([actorUserId, createdAt])
   @@map("tontine_audit")
+}
+
+model TontineExitRequest {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  status TontineExitRequestStatus @default(PENDING)
+  reason String @db.VarChar(500)
+  requestedAt DateTime @default(now()) @map("requested_at") @db.Timestamptz(6)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  @@index([tontineId, status, requestedAt])
+  @@index([memberId, status])
+  @@map("tontine_exit_requests")
 }
 
 model TontineDecision {
