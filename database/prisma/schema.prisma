@@ -699,6 +699,28 @@ enum TontineInvitationStatus {
   EXPIRED
 }
 
+enum TontineDisputeType {
+  CONTRIBUTION_CONTESTED
+  LATE_STATUS_CONTESTED
+  ROTATION_ORDER_CONTESTED
+  REPLACEMENT_CONTESTED
+  PAYOUT_NOT_RECEIVED
+  AMOUNT_ERROR
+  SUSPECTED_FRAUD
+  EARLY_CLOSURE
+  OTHER_ALLOWED
+}
+
+enum TontineDisputeStatus {
+  OPEN
+  TRIAGED
+  EVIDENCE_REQUESTED
+  UNDER_REVIEW
+  RESOLVED
+  APPEAL_ALLOWED
+  FINAL
+}
+
 enum PaymentConversationKind {
   DIRECT
   GROUP
@@ -1859,6 +1881,7 @@ model User {
   sentPaymentConversationMessages      PaymentConversationMessage[]          @relation("PaymentConversationMessageSender")
   createdTontines                      Tontine[]                             @relation("TontineCreator")
   tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
+  openedTontineDisputes                TontineDispute[]                      @relation("TontineDisputeOpener")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
   tontineDecisionVotes                 TontineDecisionVote[]                 @relation("TontineDecisionVoter")
@@ -4780,6 +4803,7 @@ model Tontine {
   exitRequests TontineExitRequest[]
   decisions TontineDecision[]
   invitations TontineInvitation[]
+  disputes TontineDispute[]
   @@index([creatorUserId, createdAt])
   @@index([countryCode, environment, status])
   @@map("tontines")
@@ -4933,6 +4957,24 @@ model TontineExitRequest {
   @@index([tontineId, status, requestedAt])
   @@index([memberId, status])
   @@map("tontine_exit_requests")
+}
+
+model TontineDispute {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  openedByUserId String @map("opened_by_user_id") @db.Uuid
+  type TontineDisputeType
+  status TontineDisputeStatus @default(OPEN)
+  subjectReference String? @map("subject_reference") @db.VarChar(150)
+  reason String @db.VarChar(1000)
+  openedAt DateTime @default(now()) @map("opened_at") @db.Timestamptz(6)
+  resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  openedBy User @relation("TontineDisputeOpener", fields: [openedByUserId], references: [id], onDelete: Restrict)
+  @@index([tontineId, status, openedAt])
+  @@index([openedByUserId, openedAt])
+  @@map("tontine_disputes")
 }
 
 model TontineDecision {

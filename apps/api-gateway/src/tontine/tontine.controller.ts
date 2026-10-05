@@ -52,6 +52,12 @@ class AcceptReplacementDto {
 class AcceptTontineTermsDto {
   @IsString() @Length(1, 100) termsVersion!: string;
 }
+class CreateTontineDisputeDto {
+  @IsIn(["CONTRIBUTION_CONTESTED", "LATE_STATUS_CONTESTED", "ROTATION_ORDER_CONTESTED", "REPLACEMENT_CONTESTED", "PAYOUT_NOT_RECEIVED", "AMOUNT_ERROR", "SUSPECTED_FRAUD", "EARLY_CLOSURE", "OTHER_ALLOWED"])
+  type!: string;
+  @IsOptional() @IsString() @Length(1, 150) subjectReference?: string;
+  @IsString() @Length(3, 1000) reason!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -153,6 +159,12 @@ export class TontineController {
   }
   @Get(":publicReference/membership/terms") membershipTerms(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.membershipTerms(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/disputes") openDispute(@Param("publicReference") publicReference: string, @Body() input: CreateTontineDisputeDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.openDispute(request.authentication.userId, publicReference, input);
+  }
+  @Get(":publicReference/disputes") disputes(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listDisputes(request.authentication.userId, publicReference);
   }
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);

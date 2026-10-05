@@ -8,6 +8,7 @@ import { hasSufficientBalance } from "../payment/payment-policy.js";
 const types = new Set(["ROTATING_STANDARD", "ROTATING_FLEXIBLE", "SAVINGS_POOL", "GOAL_BASED_GROUP", "ORGANIZATION_TONTINE", "FAMILY_TONTINE", "COMMUNITY_TONTINE", "OTHER_ALLOWED"]);
 const frequencies = new Set(["DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM_SCHEDULE"]);
 const rotations = new Set(["FIXED_ORDER", "RANDOMIZED_BEFORE_START", "MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED", "CUSTOM_ALLOWED_POLICY"]);
+const disputeTypes = new Set(["CONTRIBUTION_CONTESTED", "LATE_STATUS_CONTESTED", "ROTATION_ORDER_CONTESTED", "REPLACEMENT_CONTESTED", "PAYOUT_NOT_RECEIVED", "AMOUNT_ERROR", "SUSPECTED_FRAUD", "EARLY_CLOSURE", "OTHER_ALLOWED"]);
 
 function quorumVoters(rule: unknown): string[] {
   if (typeof rule !== "object" || rule === null || !("eligibleVoterUserIds" in rule)) return [];
@@ -30,6 +31,7 @@ export interface CreateTontineDraftInput {
 export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
+export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
 
 @Injectable()
 export class TontineService {
@@ -634,6 +636,32 @@ export class TontineService {
       activeRule: rule === null ? null : { version: rule.version, effectiveAt: rule.effectiveAt, frequencyRule: rule.frequencyRule, gracePeriodMinutes: rule.gracePeriodMinutes, latePolicyRef: rule.latePolicyRef, replacementPolicyRef: rule.replacementPolicyRef, payoutPolicyRef: rule.payoutPolicyRef },
       acceptance: { acceptedVersion: membership.termsVersionAccepted, acceptedAt: membership.termsAcceptedAt, current: membership.termsVersionAccepted === membership.tontine.termsVersion },
     };
+  }
+  async openDispute(userId: string, tontineReference: string, input: CreateTontineDisputeInput) {
+    if (!disputeTypes.has(input.type)) throw new BadRequestException("Tontine dispute type is invalid");
+    const membership = await this.prisma.tontineMember.findFirst({
+      where: { userId, status: { not: "INVITED" }, tontine: { publicReference: tontineReference } },
+      select: { tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } } },
+    });
+    if (membership === null) throw new UnauthorizedException("Tontine dispute is unavailable");
+    return this.prisma.$transaction(async (database) => {
+      const dispute = await database.tontineDispute.create({
+        data: { publicReference: `tndsp_${randomUUID().replaceAll("-", "")}`, tontineId: membership.tontine.id, openedByUserId: userId, type: input.type as never, ...(input.subjectReference === undefined ? {} : { subjectReference: input.subjectReference.trim() }), reason: input.reason.trim() },
+        select: { publicReference: true, type: true, status: true, subjectReference: true, openedAt: true },
+      });
+      await database.tontineAudit.create({ data: { tontineId: membership.tontine.id, actorUserId: userId, action: "tontine.dispute.opened", details: { disputeReference: dispute.publicReference, type: dispute.type, subjectReference: dispute.subjectReference } } });
+      if (membership.tontine.creatorUserId !== userId) await this.notifications.createWithClient(database, { recipientUserId: membership.tontine.creatorUserId, type: "tontine.dispute.opened", category: "COMPLIANCE", priority: "HIGH", sensitivity: "PRIVATE", title: "Litige Tontine ouvert", body: "Un litige a été ouvert. Les écritures historiques restent inchangées pendant son traitement.", locale: "fr-FR", countryCode: membership.tontine.countryCode, environment: membership.tontine.environment, idempotencyKey: `tontine-dispute-opened-${dispute.publicReference}`, source: "tontine-service", businessReference: dispute.publicReference }, userId);
+      return dispute;
+    });
+  }
+  async listDisputes(userId: string, tontineReference: string) {
+    const membership = await this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { tontine: { select: { id: true, creatorUserId: true } } } });
+    if (membership === null) throw new UnauthorizedException("Tontine dispute list is unavailable");
+    return this.prisma.tontineDispute.findMany({
+      where: { tontineId: membership.tontine.id, ...(membership.tontine.creatorUserId === userId ? {} : { openedByUserId: userId }) },
+      orderBy: { openedAt: "desc" },
+      select: { publicReference: true, type: true, status: true, subjectReference: true, reason: true, openedAt: true, resolvedAt: true, openedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
+    });
   }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
     const [member, profile] = await Promise.all([
