@@ -26,6 +26,11 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
   assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
   assert.match(service, /Source wallet is unavailable for this contribution/);
+  assert.match(controller, /contributions\/:contributionReference\/quote/);
+  assert.match(service, /async quoteContribution/);
+  assert.match(service, /feeBreakdownAvailable: true/);
+  assert.match(service, /requiresExplicitConfirmation: true/);
+  assert.match(service, /Contribution cannot be quoted from its current state/);
   assert.match(service, /status: "INITIATED"/);
   assert.match(service, /subtype: "TONTINE_COLLECTION"/);
   assert.match(service, /action: "ledger\.account\.create"/);

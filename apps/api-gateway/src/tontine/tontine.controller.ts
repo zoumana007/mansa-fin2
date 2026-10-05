@@ -39,6 +39,9 @@ class InitiateTontineContributionDto {
   @IsUUID() sourceWalletId!: string;
   @IsString() @Length(8, 150) idempotencyKey!: string;
 }
+class QuoteTontineContributionDto {
+  @IsUUID() sourceWalletId!: string;
+}
 class CreateTontineExitRequestDto {
   @IsString() @Length(3, 500) reason!: string;
 }
@@ -111,6 +114,13 @@ export class TontineController {
   }
   @Get(":publicReference/audit") audit(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.audit(request.authentication.userId, publicReference);
+  }
+  @Post("contributions/:contributionReference/quote") quoteContribution(
+    @Param("contributionReference") contributionReference: string,
+    @Body() input: QuoteTontineContributionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.quoteContribution(request.authentication.userId, contributionReference, input);
   }
   @Post("contributions/:contributionReference/initiate") initiateContribution(
     @Param("contributionReference") contributionReference: string,

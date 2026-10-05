@@ -54,6 +54,7 @@ export interface CreateTontineDraftInput {
   maxMemberCount: number; startDate: string; contributionDueTime: string; gracePeriodMinutes: number; rotationMethod: string; termsVersion: string; environment: string;
 }
 export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
+export interface QuoteTontineContributionInput { sourceWalletId: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
@@ -516,10 +517,43 @@ export class TontineService {
       executable: false,
     };
   }
+  async quoteContribution(userId: string, contributionReference: string, input: QuoteTontineContributionInput) {
+    const contribution = await this.prisma.tontineContribution.findFirst({
+      where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
+      select: { publicReference: true, status: true, amountBase: true, dueAt: true, tontine: { select: { status: true, currencyCode: true, countryCode: true, environment: true } } },
+    });
+    if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
+    if (contribution.tontine.status !== "ACTIVE") throw new ConflictException("Tontine is not active");
+    if (contribution.status !== "EXPECTED" && contribution.status !== "LATE" && contribution.status !== "GRACE_PERIOD") throw new ConflictException("Contribution cannot be quoted from its current state");
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { id: input.sourceWalletId, ownerUserId: userId, status: "ACTIVE", type: { in: ["MAIN", "SECONDARY"] }, currencyCode: contribution.tontine.currencyCode, countryCode: contribution.tontine.countryCode, environment: contribution.tontine.environment },
+      select: { id: true },
+    });
+    if (wallet === null) throw new ConflictException("Source wallet is unavailable for this contribution");
+    const pricing = await this.resolveContributionPricing(
+      contribution.amountBase,
+      contribution.tontine.currencyCode,
+      contribution.tontine.countryCode,
+      contribution.tontine.environment,
+    );
+    return {
+      contributionReference: contribution.publicReference,
+      sourceWalletId: wallet.id,
+      currencyCode: contribution.tontine.currencyCode,
+      dueAt: contribution.dueAt,
+      amountBase: contribution.amountBase,
+      feeAmount: pricing.feeAmount,
+      taxAmount: pricing.taxAmount,
+      totalAmount: contribution.amountBase + pricing.feeAmount + pricing.taxAmount,
+      paymentMethod: "MANSA_INTERNAL_TRANSFER",
+      feeBreakdownAvailable: true,
+      requiresExplicitConfirmation: true,
+    };
+  }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
       where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
-      select: { id: true, status: true, idempotencyKey: true, sourceWalletId: true, amountDue: true, dueAt: true, tontine: { select: { status: true, currencyCode: true, countryCode: true, environment: true } } },
+      select: { id: true, status: true, idempotencyKey: true, sourceWalletId: true, amountBase: true, dueAt: true, tontine: { select: { status: true, currencyCode: true, countryCode: true, environment: true } } },
     });
     if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
     if (contribution.idempotencyKey === input.idempotencyKey) return contribution;
@@ -532,7 +566,7 @@ export class TontineService {
     });
     if (wallet === null) throw new ConflictException("Source wallet is unavailable for this contribution");
     const pricing = await this.resolveContributionPricing(
-      contribution.amountDue,
+      contribution.amountBase,
       contribution.tontine.currencyCode,
       contribution.tontine.countryCode,
       contribution.tontine.environment,
@@ -544,7 +578,7 @@ export class TontineService {
         idempotencyKey: input.idempotencyKey,
         feeAmount: pricing.feeAmount,
         taxAmount: pricing.taxAmount,
-        amountDue: contribution.amountDue + pricing.feeAmount + pricing.taxAmount,
+        amountDue: contribution.amountBase + pricing.feeAmount + pricing.taxAmount,
         status: "INITIATED",
       },
       select: { publicReference: true, amountDue: true, status: true, dueAt: true, sourceWalletId: true, idempotencyKey: true },
