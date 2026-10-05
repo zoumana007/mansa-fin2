@@ -240,7 +240,7 @@ export class TontineService {
   }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
     const [tontine, recipient] = await Promise.all([
-      this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } }),
+      this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true, publicReference: true, countryCode: true, environment: true } }),
       this.prisma.user.findFirst({ where: { profile: { mansaIdentifier: input.recipientHandle } }, select: { id: true } }),
     ]);
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
@@ -251,7 +251,9 @@ export class TontineService {
       const existing = await database.tontineInvitation.findUnique({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, select: { status: true } });
       if (existing?.status === "ACCEPTED") throw new ConflictException("Member has already accepted this tontine");
       await database.tontineMember.upsert({ where: { tontineId_userId: { tontineId: tontine.id, userId: recipient.id } }, create: { tontineId: tontine.id, userId: recipient.id, status: "INVITED" }, update: { status: "INVITED" } });
-      return database.tontineInvitation.upsert({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, create: { publicReference: `tni_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, invitedByUserId: userId, recipientUserId: recipient.id, expiresAt }, update: { status: "PENDING", expiresAt, revokedAt: null, acceptedAt: null, invitedByUserId: userId }, select: { publicReference: true, status: true, expiresAt: true } });
+      const invitation = await database.tontineInvitation.upsert({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, create: { publicReference: `tni_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, invitedByUserId: userId, recipientUserId: recipient.id, expiresAt }, update: { status: "PENDING", expiresAt, revokedAt: null, acceptedAt: null, invitedByUserId: userId }, select: { publicReference: true, status: true, expiresAt: true } });
+      await this.notifications.createWithClient(database, { recipientUserId: recipient.id, type: "tontine.invitation.received", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Invitation à une tontine", body: "Vous avez reçu une invitation à rejoindre une tontine Mansa.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-invitation-${invitation.publicReference}`, source: "tontine-service", businessReference: tontine.publicReference, correlationId: invitation.publicReference }, userId);
+      return invitation;
     });
   }
   async acceptInvitation(userId: string, invitationReference: string) {
