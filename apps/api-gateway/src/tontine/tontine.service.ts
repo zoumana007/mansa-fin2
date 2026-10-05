@@ -153,6 +153,41 @@ export class TontineService {
       automaticPenaltyApplied: false,
     }));
   }
+  async memberRoster(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({
+      where: { publicReference: tontineReference, members: { some: { userId } } },
+      select: { id: true, creatorUserId: true },
+    });
+    if (tontine === null) throw new UnauthorizedException("Tontine member roster is unavailable");
+    const members = await this.prisma.tontineMember.findMany({
+      where: { tontineId: tontine.id },
+      orderBy: [{ rotationPosition: "asc" }, { createdAt: "asc" }],
+      select: {
+        id: true,
+        status: true,
+        role: true,
+        rotationPosition: true,
+        joinedAt: true,
+        receivedTurnAt: true,
+        exitAt: true,
+        user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+        contributions: { where: { status: { in: ["EXPECTED", "INITIATED", "PENDING_PAYMENT", "AUTHORIZED", "GRACE_PERIOD", "LATE"] } }, orderBy: { dueAt: "asc" }, take: 1, select: { publicReference: true, dueAt: true, status: true, round: { select: { roundNumber: true } } } },
+        exitRequests: { where: { status: "PENDING" }, select: { publicReference: true } },
+      },
+    });
+    const canSeePendingExit = tontine.creatorUserId === userId;
+    return members.map((member) => ({
+      profile: member.user.profile,
+      membershipStatus: member.status,
+      role: member.role,
+      rotationPosition: member.rotationPosition,
+      joinedAt: member.joinedAt,
+      receivedTurnAt: member.receivedTurnAt,
+      exitAt: member.exitAt,
+      nextContribution: member.contributions[0] ?? null,
+      ...(canSeePendingExit ? { pendingExitRequestReference: member.exitRequests[0]?.publicReference ?? null } : {}),
+    }));
+  }
   async audit(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine audit is unavailable");
