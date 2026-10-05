@@ -15,6 +15,13 @@ function quorumVoters(rule: unknown): string[] {
   return Array.isArray(candidate) && candidate.every((value) => typeof value === "string") ? candidate : [];
 }
 
+function replacementPayload(payload: unknown): { candidateUserId: string; exitRequestReference: string } | null {
+  if (typeof payload !== "object" || payload === null || !("candidateUserId" in payload) || !("exitRequestReference" in payload)) return null;
+  const candidateUserId = payload.candidateUserId;
+  const exitRequestReference = payload.exitRequestReference;
+  return typeof candidateUserId === "string" && typeof exitRequestReference === "string" ? { candidateUserId, exitRequestReference } : null;
+}
+
 export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
@@ -263,6 +270,34 @@ export class TontineService {
         recipientUserId: member.userId, type: "tontine.member.replacement-vote", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Vote requis pour un remplacement", body: "Un remplaçant éligible est proposé. Aucune position ni obligation ne sera transférée sans votre décision et les contrôles requis.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-replacement-vote-${decision.publicReference}-${member.userId}`, source: "tontine-governance", businessReference: tontine.publicReference, correlationId: decision.publicReference, metadata: { decisionReference: decision.publicReference, exitRequestReference },
       }, userId)));
       return decision;
+    });
+  }
+  async acceptReplacement(userId: string, tontineReference: string, decisionReference: string, termsVersion: string) {
+    return this.prisma.$transaction(async (database) => {
+      const decision = await database.tontineDecision.findFirst({
+        where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", status: "APPROVED", tontine: { publicReference: tontineReference } },
+        select: { id: true, payload: true, tontine: { select: { id: true, termsVersion: true, creatorUserId: true, countryCode: true, environment: true } } },
+      });
+      if (decision === null) throw new UnauthorizedException("Replacement approval is unavailable");
+      const payload = replacementPayload(decision.payload);
+      if (payload?.candidateUserId !== userId) throw new UnauthorizedException("Replacement acceptance is unavailable");
+      if (termsVersion !== decision.tontine.termsVersion) throw new ConflictException("Replacement terms version does not match the tontine");
+      const [candidate, exitRequest, existingMembership] = await Promise.all([
+        database.kycProfile.findUnique({ where: { userId }, select: { status: true, countryCode: true, expiresAt: true, level: true } }),
+        database.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id, status: "PENDING" }, select: { id: true } }),
+        database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId } }, select: { id: true, status: true } }),
+      ]);
+      const now = new Date();
+      if (candidate?.status !== "APPROVED" || candidate.countryCode !== decision.tontine.countryCode || (candidate.expiresAt !== null && candidate.expiresAt <= now)) throw new ConflictException("Replacement candidate is no longer KYC eligible");
+      if (exitRequest === null) throw new ConflictException("Exit request is no longer pending");
+      if (existingMembership !== null) throw new ConflictException("Replacement candidate already has a tontine membership");
+      const membership = await database.tontineMember.create({
+        data: { tontineId: decision.tontine.id, userId, status: "REPLACEMENT_PENDING", role: "MEMBER", kycLevelSnapshot: candidate.level, joinedAt: now },
+        select: { id: true, status: true, joinedAt: true },
+      });
+      await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { decisionReference, exitRequestReference: payload.exitRequestReference, termsVersion } } });
+      await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-accepted", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplaçant en attente de règlement", body: "Le remplaçant a accepté les règles. Le transfert de position reste bloqué jusqu’au règlement des obligations et aux contrôles requis.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-accepted-${decisionReference}`, source: "tontine-governance", businessReference: decisionReference }, userId);
+      return { decisionReference, membershipStatus: membership.status, joinedAt: membership.joinedAt, executable: false };
     });
   }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {

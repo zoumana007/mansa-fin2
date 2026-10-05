@@ -46,6 +46,9 @@ class CreateReplacementProposalDto {
   @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) candidateHandle!: string;
   @IsDateString() expiresAt!: string;
 }
+class AcceptReplacementDto {
+  @IsString() @Length(1, 100) termsVersion!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -105,6 +108,14 @@ export class TontineController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.tontines.proposeReplacement(request.authentication.userId, publicReference, exitRequestReference, input);
+  }
+  @Post(":publicReference/replacement-decisions/:decisionReference/accept") acceptReplacement(
+    @Param("publicReference") publicReference: string,
+    @Param("decisionReference") decisionReference: string,
+    @Body() input: AcceptReplacementDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.acceptReplacement(request.authentication.userId, publicReference, decisionReference, input.termsVersion);
   }
   @Post("invitations/:publicReference/accept") accept(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.acceptInvitation(request.authentication.userId, publicReference);
