@@ -70,13 +70,13 @@ export class TontineService {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
     const round = await this.prisma.tontineRound.findFirst({
       where: { roundNumber, tontine: { publicReference: tontineReference, members: { some: { userId } } } },
-      select: { dueAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, contributions: { select: { status: true } }, beneficiaryMember: { select: { user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } } },
+      select: { dueAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, contributions: { select: { status: true } }, beneficiaryMember: { select: { status: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } } },
     });
     if (round === null) throw new UnauthorizedException("Round is unavailable");
     const now = new Date();
     const confirmedContributionCount = round.contributions.filter((contribution) => contribution.status === "CONFIRMED").length;
     const kyc = round.beneficiaryMember?.user.kycProfile;
-    const beneficiaryKycEligible = kyc?.status === "APPROVED" && (kyc.expiresAt === null || kyc.expiresAt > now);
+    const beneficiaryKycEligible = round.beneficiaryMember?.status === "ACTIVE" && kyc?.status === "APPROVED" && (kyc.expiresAt === null || kyc.expiresAt > now);
     return {
       payoutStatus: round.payoutStatus,
       requirements: {
@@ -106,7 +106,7 @@ export class TontineService {
           expectedGrossAmount: true,
           confirmedGrossAmount: true,
           contributions: { select: { status: true } },
-          beneficiaryMember: { select: { userId: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } },
+          beneficiaryMember: { select: { userId: true, status: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } },
           tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true } },
         },
       });
@@ -116,7 +116,7 @@ export class TontineService {
       const now = new Date();
       const beneficiaryKyc = round.beneficiaryMember?.user.kycProfile;
       const allContributionsConfirmed = round.contributions.length > 0 && round.contributions.every((contribution) => contribution.status === "CONFIRMED");
-      const beneficiaryKycEligible = beneficiaryKyc?.status === "APPROVED" && (beneficiaryKyc.expiresAt === null || beneficiaryKyc.expiresAt > now);
+      const beneficiaryKycEligible = round.beneficiaryMember?.status === "ACTIVE" && beneficiaryKyc?.status === "APPROVED" && (beneficiaryKyc.expiresAt === null || beneficiaryKyc.expiresAt > now);
       if (round.dueAt > now || !allContributionsConfirmed || !beneficiaryKycEligible || round.confirmedGrossAmount !== round.expectedGrossAmount) throw new ConflictException("Payout preconditions are not satisfied");
       await database.tontineRound.update({ where: { id: round.id }, data: { payoutStatus: "PENDING_REVIEW" } });
       await database.tontineAudit.create({ data: { tontineId: round.tontine.id, actorUserId: userId, action: "tontine.payout.review_requested", details: { tontineReference: round.tontine.publicReference, roundNumber } } });
@@ -463,7 +463,7 @@ export class TontineService {
   }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
-      where: { publicReference: contributionReference, member: { userId } },
+      where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
       select: { id: true, status: true, idempotencyKey: true, sourceWalletId: true, amountDue: true, dueAt: true, tontine: { select: { status: true, currencyCode: true, countryCode: true, environment: true } } },
     });
     if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
@@ -498,7 +498,7 @@ export class TontineService {
   async settleContribution(userId: string, contributionReference: string) {
     return this.prisma.$transaction(async (database) => {
       const contribution = await database.tontineContribution.findFirst({
-        where: { publicReference: contributionReference, member: { userId } },
+        where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
         select: { id: true, publicReference: true, amountBase: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { id: true, publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
       });
       if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
