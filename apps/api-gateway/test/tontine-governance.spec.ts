@@ -140,4 +140,7 @@ void test("tontine due-state processing is server scheduled", async () => {
   assert.match(processor, /"LATE"/);
   assert.match(processor, /tontine-due-\$\{target\}/);
   assert.match(processor, /this\.notifications\.create/);
+  assert.match(processor, /sendUpcomingContributionReminders/);
+  assert.match(processor, /tontine-upcoming-\$\{contribution\.publicReference\}/);
+  assert.match(processor, /reminderWindowEndsAt/);
 });
