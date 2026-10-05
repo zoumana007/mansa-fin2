@@ -85,10 +85,42 @@ export class TontineService {
         expectedGrossAmount: round.expectedGrossAmount,
         confirmedGrossAmount: round.confirmedGrossAmount,
         beneficiaryKycEligible,
+        complianceFraudApproved: false,
+        complianceReviewQueued: round.payoutStatus === "PENDING_REVIEW",
         financialRailConfirmed: false,
       },
       executable: false,
     };
+  }
+  async requestPayoutReview(userId: string, tontineReference: string, roundNumber: number) {
+    if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
+    return this.prisma.$transaction(async (database) => {
+      const round = await database.tontineRound.findFirst({
+        where: { roundNumber, tontine: { publicReference: tontineReference, creatorUserId: userId } },
+        select: {
+          id: true,
+          payoutStatus: true,
+          dueAt: true,
+          expectedGrossAmount: true,
+          confirmedGrossAmount: true,
+          contributions: { select: { status: true } },
+          beneficiaryMember: { select: { userId: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } },
+          tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true } },
+        },
+      });
+      if (round === null) throw new UnauthorizedException("Payout review is unavailable");
+      if (round.payoutStatus === "PENDING_REVIEW") return { roundNumber, payoutStatus: "PENDING_REVIEW", executable: false };
+      if (round.payoutStatus !== "NOT_READY") throw new ConflictException("Payout review is not available from its current state");
+      const now = new Date();
+      const beneficiaryKyc = round.beneficiaryMember?.user.kycProfile;
+      const allContributionsConfirmed = round.contributions.length > 0 && round.contributions.every((contribution) => contribution.status === "CONFIRMED");
+      const beneficiaryKycEligible = beneficiaryKyc?.status === "APPROVED" && (beneficiaryKyc.expiresAt === null || beneficiaryKyc.expiresAt > now);
+      if (round.dueAt > now || !allContributionsConfirmed || !beneficiaryKycEligible || round.confirmedGrossAmount !== round.expectedGrossAmount) throw new ConflictException("Payout preconditions are not satisfied");
+      await database.tontineRound.update({ where: { id: round.id }, data: { payoutStatus: "PENDING_REVIEW" } });
+      await database.tontineAudit.create({ data: { tontineId: round.tontine.id, actorUserId: userId, action: "tontine.payout.review_requested", details: { tontineReference: round.tontine.publicReference, roundNumber } } });
+      await Promise.all([userId, round.beneficiaryMember?.userId].filter((recipientUserId): recipientUserId is string => recipientUserId !== undefined).map((recipientUserId) => this.notifications.createWithClient(database, { recipientUserId, type: "tontine.payout.review-requested", category: "COMPLIANCE", priority: "HIGH", sensitivity: "PRIVATE", title: "Distribution en revue", body: "Les préconditions de collecte sont satisfaites. La distribution reste bloquée jusqu’aux contrôles conformité, fraude et rail financier.", locale: "fr-FR", countryCode: round.tontine.countryCode, environment: round.tontine.environment, idempotencyKey: `tontine-payout-review-${round.tontine.publicReference}-${String(roundNumber)}-${recipientUserId}`, source: "tontine-service", businessReference: round.tontine.publicReference }, userId)));
+      return { roundNumber, payoutStatus: "PENDING_REVIEW", executable: false };
+    });
   }
   async contributionSchedule(userId: string, tontineReference: string) {
     const member = await this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true } });

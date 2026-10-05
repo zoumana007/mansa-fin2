@@ -66,6 +66,11 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /lateMembers/);
   assert.match(service, /requiresManualPolicyReview: true/);
   assert.match(service, /automaticPenaltyApplied: false/);
+  assert.match(controller, /payout-review/);
+  assert.match(service, /requestPayoutReview/);
+  assert.match(service, /tontine\.payout\.review_requested/);
+  assert.match(service, /complianceFraudApproved: false/);
+  assert.match(service, /Payout preconditions are not satisfied/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);
