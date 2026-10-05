@@ -125,6 +125,34 @@ export class TontineService {
       nextContribution,
     };
   }
+  async lateMembers(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine late-member controls are unavailable");
+    const members = await this.prisma.tontineMember.findMany({
+      where: { tontineId: tontine.id, contributions: { some: { status: "LATE" } } },
+      orderBy: [{ rotationPosition: "asc" }, { createdAt: "asc" }],
+      select: {
+        status: true,
+        rotationPosition: true,
+        user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+        contributions: {
+          where: { status: "LATE" },
+          orderBy: { dueAt: "asc" },
+          select: { publicReference: true, amountDue: true, dueAt: true, status: true, round: { select: { roundNumber: true } } },
+        },
+      },
+    });
+    return members.map((member) => ({
+      member: member.user.profile,
+      membershipStatus: member.status,
+      rotationPosition: member.rotationPosition,
+      lateContributionCount: member.contributions.length,
+      oldestLateContribution: member.contributions[0] ?? null,
+      lateContributions: member.contributions,
+      requiresManualPolicyReview: true,
+      automaticPenaltyApplied: false,
+    }));
+  }
   async audit(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine audit is unavailable");
