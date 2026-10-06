@@ -228,6 +228,16 @@ export class TontineController {
   attachDisputeEvidence(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: AttachTontineDisputeEvidenceDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.attachDisputeEvidence(request.authentication.userId, publicReference, disputeReference, input);
   }
+  @Get(":publicReference/disputes/:disputeReference/evidence")
+  disputeEvidence(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listDisputeEvidence(request.authentication.userId, publicReference, disputeReference);
+  }
+  @Get(":publicReference/disputes/:disputeReference/evidence/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.disputeResolve)
+  reviewDisputeEvidence(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string) {
+    return this.tontines.listDisputeEvidenceForReview(publicReference, disputeReference);
+  }
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);
   }

@@ -927,6 +927,27 @@ export class TontineService {
       return evidence;
     });
   }
+  async listDisputeEvidence(userId: string, tontineReference: string, disputeReference: string) {
+    const dispute = await this.prisma.tontineDispute.findFirst({
+      where: { publicReference: disputeReference, openedByUserId: userId, tontine: { publicReference: tontineReference } },
+      select: { id: true },
+    });
+    if (dispute === null) throw new UnauthorizedException("Tontine dispute evidence is unavailable");
+    return this.prisma.tontineDisputeEvidence.findMany({
+      where: { disputeId: dispute.id },
+      orderBy: { submittedAt: "asc" },
+      select: { publicReference: true, description: true, submittedAt: true, financialDocument: { select: { publicReference: true, documentType: true, status: true, issuedAt: true } } },
+    });
+  }
+  async listDisputeEvidenceForReview(tontineReference: string, disputeReference: string) {
+    const dispute = await this.prisma.tontineDispute.findFirst({ where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } }, select: { id: true } });
+    if (dispute === null) throw new UnauthorizedException("Tontine dispute evidence is unavailable");
+    return this.prisma.tontineDisputeEvidence.findMany({
+      where: { disputeId: dispute.id },
+      orderBy: { submittedAt: "asc" },
+      select: { publicReference: true, description: true, submittedAt: true, submittedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } }, financialDocument: { select: { publicReference: true, documentType: true, status: true, issuedAt: true } } },
+    });
+  }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
     const [member, profile] = await Promise.all([
       this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true, termsVersion: true } } } }),
