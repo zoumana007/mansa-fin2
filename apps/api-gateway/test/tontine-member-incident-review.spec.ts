@@ -8,6 +8,7 @@ void test("an approved death incident requires a documented compliance decision 
       findFirst: () => Promise.resolve({ id: "incident-id", tontineId: "tontine-id", status: "UNDER_REVIEW", policySnapshot: { policy: "FAMILY_PROTECTION", contributionAfterDeath: "WAIVE" }, member: { userId: "member-id" } }),
       updateMany: () => Promise.resolve({ count: 1 }),
     },
+    tontineMemberIncidentEvidence: { count: () => Promise.resolve(1) },
     tontineAudit: { create: () => Promise.resolve({}) },
   };
   const prisma = { $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) };

@@ -984,6 +984,21 @@ export class TontineService {
       select: { publicReference: true, type: true, status: true, reason: true, policySnapshot: true, reportedAt: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } },
     });
   }
+  async attachMemberIncidentEvidence(userId: string, tontineReference: string, incidentReference: string, secureDocumentReference: string, description?: string) {
+    return this.prisma.$transaction(async (database) => {
+      const incident = await database.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, tontineId: true, status: true, reportedByUserId: true, tontine: { select: { creatorUserId: true } }, member: { select: { userId: true } } } });
+      if (incident === null || !["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW"].includes(incident.status)) throw new ConflictException("Tontine member incident cannot accept evidence");
+      if (userId !== incident.reportedByUserId && userId !== incident.member.userId && userId !== incident.tontine.creatorUserId) throw new UnauthorizedException("Tontine member incident evidence is unavailable");
+      const evidence = await database.tontineMemberIncidentEvidence.create({ data: { publicReference: `tnie_${randomUUID().replaceAll("-", "")}`, incidentId: incident.id, submittedByUserId: userId, secureDocumentReference, ...(description === undefined ? {} : { description: description.trim() }) }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: incident.tontineId, actorUserId: userId, action: "tontine.member_incident.evidence_attached", details: { incidentReference, evidenceReference: evidence.publicReference, secureDocumentReference } } });
+      return evidence;
+    });
+  }
+  async listMemberIncidentEvidence(userId: string, tontineReference: string, incidentReference: string) {
+    const incident = await this.prisma.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, reportedByUserId: true, tontine: { select: { creatorUserId: true } }, member: { select: { userId: true } } } });
+    if (incident === null || (userId !== incident.reportedByUserId && userId !== incident.member.userId && userId !== incident.tontine.creatorUserId)) throw new UnauthorizedException("Tontine member incident evidence is unavailable");
+    return this.prisma.tontineMemberIncidentEvidence.findMany({ where: { incidentId: incident.id }, orderBy: { submittedAt: "asc" }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true } });
+  }
   async transitionMemberIncident(userId: string, tontineReference: string, incidentReference: string, action: TontineMemberIncidentTransition, note?: string) {
     const transitions: Record<TontineMemberIncidentTransition, { from: string[]; to: string }> = {
       REQUEST_EVIDENCE: { from: ["REPORTED"], to: "EVIDENCE_REQUIRED" },
@@ -998,6 +1013,7 @@ export class TontineService {
     return this.prisma.$transaction(async (database) => {
       const incident = await database.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, tontineId: true, status: true, policySnapshot: true, member: { select: { userId: true } } } });
       if (incident === null || !transition.from.includes(incident.status)) throw new ConflictException("Tontine member incident cannot transition from its current status");
+      if (action === "APPROVE" && await database.tontineMemberIncidentEvidence.count({ where: { incidentId: incident.id } }) === 0) throw new ConflictException("Tontine member incident requires evidence before approval");
       const updated = await database.tontineMemberIncident.updateMany({ where: { id: incident.id, status: incident.status as never }, data: { status: transition.to as never } });
       if (updated.count !== 1) throw new ConflictException("Tontine member incident changed concurrently");
       const policy = incident.policySnapshot as TontineDeathPolicy;

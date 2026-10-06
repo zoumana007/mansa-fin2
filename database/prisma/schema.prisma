@@ -1909,6 +1909,7 @@ model User {
   createdTontineParticipationShares    TontineParticipationShare[]           @relation("TontineParticipationShareCreator")
   openedTontineDisputes                TontineDispute[]                      @relation("TontineDisputeOpener")
   reportedTontineMemberIncidents       TontineMemberIncident[]               @relation("TontineMemberIncidentReporter")
+  submittedTontineMemberIncidentEvidence TontineMemberIncidentEvidence[]      @relation("TontineMemberIncidentEvidenceSubmitter")
   submittedTontineDisputeEvidence      TontineDisputeEvidence[]              @relation("TontineDisputeEvidenceSubmitter")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
@@ -4960,9 +4961,26 @@ model TontineMemberIncident {
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
   reportedBy User @relation("TontineMemberIncidentReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  evidence TontineMemberIncidentEvidence[]
   @@index([tontineId, status, reportedAt])
   @@index([memberId, status])
   @@map("tontine_member_incidents")
+}
+
+/// Only a scoped external document reference is retained here; raw succession or death records stay in approved storage.
+model TontineMemberIncidentEvidence {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  incidentId String @map("incident_id") @db.Uuid
+  submittedByUserId String @map("submitted_by_user_id") @db.Uuid
+  secureDocumentReference String @map("secure_document_reference") @db.VarChar(150)
+  description String? @db.VarChar(1000)
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  incident TontineMemberIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  submittedBy User @relation("TontineMemberIncidentEvidenceSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  @@unique([incidentId, secureDocumentReference])
+  @@index([incidentId, submittedAt])
+  @@map("tontine_member_incident_evidence")
 }
 
 model TontineRound {

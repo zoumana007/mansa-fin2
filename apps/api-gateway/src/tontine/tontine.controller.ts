@@ -74,6 +74,10 @@ class ReviewTontineMemberIncidentDto {
   action!: "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "APPROVE" | "REJECT" | "CLOSE";
   @IsOptional() @IsString() @Length(3, 1000) note?: string;
 }
+class AttachTontineMemberIncidentEvidenceDto {
+  @IsString() @Length(8, 150) @Matches(/^[A-Za-z0-9_-]+$/) secureDocumentReference!: string;
+  @IsOptional() @IsString() @Length(1, 1000) description?: string;
+}
 class CreateTontineParticipationShareDto {
   @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsString({ each: true }) @Length(3, 30, { each: true }) @Matches(/^[a-z0-9_.-]+$/, { each: true }) holderHandles!: string[];
@@ -250,6 +254,14 @@ export class TontineController {
   }
   @Get(":publicReference/member-incidents") memberIncidents(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listMemberIncidents(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/member-incidents/:incidentReference/evidence")
+  attachMemberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Body() input: AttachTontineMemberIncidentEvidenceDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.attachMemberIncidentEvidence(request.authentication.userId, publicReference, incidentReference, input.secureDocumentReference, input.description);
+  }
+  @Get(":publicReference/member-incidents/:incidentReference/evidence")
+  memberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listMemberIncidentEvidence(request.authentication.userId, publicReference, incidentReference);
   }
   @Post(":publicReference/member-incidents/:incidentReference/review")
   @RequireMfa()
