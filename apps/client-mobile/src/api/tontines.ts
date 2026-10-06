@@ -236,6 +236,21 @@ export function voteClientTontineDecision(
   );
 }
 
+export function proposeClientTontineInitialRotation(
+  session: ClientSession,
+  publicReference: string,
+  input: { memberHandles: string[]; expiresAt: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineDecision>(
+    session,
+    `${tontinePath(publicReference)}/initial-rotation-proposals`,
+    "POST",
+    input,
+    fetcher,
+  );
+}
+
 export function listClientTontineDisputes(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
   return request<ClientTontineDispute[]>(session, `${tontinePath(publicReference)}/disputes`, "GET", undefined, fetcher);
 }

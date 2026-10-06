@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, quoteClientTontineContribution, revokeClientTontineInvitation } from "../src/api/tontines.js";
+import { getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, quoteClientTontineContribution, revokeClientTontineInvitation } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -80,4 +80,21 @@ void test("tontine start readiness remains a read-only creator preflight", async
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/start-readiness");
   assert.equal(requestMethod, "GET");
   assert.equal(readiness.executable, false);
+});
+
+void test("initial tontine rotation proposal sends every member in the selected order", async () => {
+  let requestUrl = "";
+  let requestBody = "";
+  await proposeClientTontineInitialRotation(
+    { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" },
+    "tontine/reference",
+    { memberHandles: ["mariama", "souleymane"], expiresAt: "2027-01-01T00:00:00.000Z" },
+    (input: URL | RequestInfo, init?: RequestInit) => {
+      requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestBody = typeof init?.body === "string" ? init.body : "";
+      return Promise.resolve(new Response(JSON.stringify({ publicReference: "decision", type: "INITIAL_ROTATION", status: "VOTING", expiresAt: "2027-01-01T00:00:00.000Z", createdAt: "2026-01-01T00:00:00.000Z" }), { status: 200 }));
+    },
+  );
+  assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/initial-rotation-proposals");
+  assert.equal(requestBody, JSON.stringify({ memberHandles: ["mariama", "souleymane"], expiresAt: "2027-01-01T00:00:00.000Z" }));
 });
