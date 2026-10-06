@@ -752,7 +752,7 @@ export class TontineService {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine invitations are unavailable");
     return this.prisma.tontineInvitation.findMany({
-      where: { tontineId: tontine.id, status: "PENDING" },
+      where: { tontineId: tontine.id, status: "PENDING", expiresAt: { gt: new Date() } },
       orderBy: { createdAt: "desc" },
       select: { publicReference: true, expiresAt: true, createdAt: true, recipient: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
     });
