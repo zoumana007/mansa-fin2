@@ -1119,15 +1119,15 @@ export class TontineService {
     });
   }
   async voteDecision(userId: string, tontineReference: string, decisionReference: string, choice: "APPROVE" | "REJECT" | "ABSTAIN") {
-    return this.prisma.$transaction(async (database) => {
+    const result = await this.prisma.$transaction(async (database) => {
       const decision = await database.tontineDecision.findFirst({
         where: { publicReference: decisionReference, tontine: { publicReference: tontineReference } },
         select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, creatorUserId: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
       if (decision.expiresAt <= new Date()) {
-        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXPIRED" } });
-        throw new ConflictException("Decision has expired");
+        await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { lte: new Date() } }, data: { status: "EXPIRED" } });
+        return { publicReference: decision.publicReference, status: "EXPIRED" as const };
       }
       if (decision.status !== "VOTING") throw new ConflictException("Decision is no longer open for voting");
       const eligibleVoters = quorumVoters(decision.quorumRule);
@@ -1208,5 +1208,7 @@ export class TontineService {
       await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXECUTED", approvedAt: new Date() } });
       return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
     });
+    if (result.status === "EXPIRED") throw new ConflictException("Decision has expired");
+    return result;
   }
 }
