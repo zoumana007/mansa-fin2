@@ -149,7 +149,8 @@ export interface ClientTontineStartReadiness {
   startDate: string | null;
   rotationMethod: string;
   pricing: { available: boolean; feeAmount: string | null; taxAmount: string | null; totalPerContribution: string | null; paymentMethod: "MANSA_INTERNAL_TRANSFER" };
-  requirements: { permittedStatus: boolean; minimumActiveMembersReached: boolean; startDateConfigured: boolean; rotationWorkflowReady: boolean; pricingAvailable: boolean };
+  participationShares: { configuredCount: number; activeCount: number };
+  requirements: { permittedStatus: boolean; minimumActiveMembersReached: boolean; startDateConfigured: boolean; rotationWorkflowReady: boolean; participationShareSchedulingReady: boolean; pricingAvailable: boolean };
   executable: false;
 }
 

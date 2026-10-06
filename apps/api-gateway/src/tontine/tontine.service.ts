@@ -210,7 +210,7 @@ export class TontineService {
   async startReadiness(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({
       where: { publicReference: tontineReference, creatorUserId: userId },
-      select: { publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, members: { select: { status: true } } },
+      select: { publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, members: { select: { status: true } }, participationShares: { select: { status: true } } },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine activation readiness is unavailable");
     const activeMemberCount = tontine.members.filter((member) => member.status === "ACTIVE").length;
@@ -234,12 +234,14 @@ export class TontineService {
       expectedGrossAmountPerRound: tontine.contributionAmount * BigInt(activeMemberCount),
       startDate: tontine.startDate,
       rotationMethod: tontine.rotationMethod,
+      participationShares: { configuredCount: tontine.participationShares.length, activeCount: tontine.participationShares.filter((share) => share.status === "ACTIVE").length },
       pricing,
       requirements: {
         permittedStatus: tontine.status === "DRAFT" || tontine.status === "READY_TO_START",
         minimumActiveMembersReached: activeMemberCount >= tontine.minMemberCount,
         startDateConfigured: tontine.startDate !== null,
         rotationWorkflowReady,
+        participationShareSchedulingReady: tontine.participationShares.length === 0,
         pricingAvailable: pricing.available,
       },
       executable: false,
@@ -1144,12 +1146,13 @@ export class TontineService {
     });
   }
   async start(userId: string, tontineReference: string) {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } } } });
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } }, participationShares: { select: { publicReference: true, status: true } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
     if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START" && tontine.rotationMethod !== "MEMBER_VOTE_BEFORE_START" && tontine.rotationMethod !== "ADMIN_PROPOSED_MEMBER_APPROVED") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
     if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
+    if (tontine.participationShares.length > 0) throw new ConflictException("Tontine participation shares require the dedicated share-aware calendar before activation");
     const pricing = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
     const pricingContextHash = createHash("sha256").update(JSON.stringify({ countryCode: tontine.countryCode, currencyCode: tontine.currencyCode, environment: tontine.environment, contributionAmount: tontine.contributionAmount.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString() })).digest("hex");
     const initialDecision = tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED" ? await this.prisma.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_ROTATION", status: "EXECUTED" }, orderBy: { approvedAt: "desc" }, select: { payload: true } }) : null;
