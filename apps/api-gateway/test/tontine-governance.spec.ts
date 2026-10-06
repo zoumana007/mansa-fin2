@@ -152,6 +152,8 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);
   assert.match(service, /tontine\.invitation\.received/);
+  assert.match(service, /Invitation is no longer pending or has expired/);
+  assert.match(service, /expiresAt: \{ gt: acceptedAt \}/);
   assert.match(service, /status: \{ not: "REMOVED" \}/);
   assert.match(service, /tontine\.calendar\.activated/);
   assert.match(service, /"CANCEL_PENDING"/);

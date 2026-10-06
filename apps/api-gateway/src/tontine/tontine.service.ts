@@ -763,8 +763,14 @@ export class TontineService {
     if (invitation.status !== "PENDING") throw new ConflictException("Invitation is no longer pending");
     if (invitation.expiresAt <= new Date()) { await this.prisma.tontineInvitation.update({ where: { id: invitation.id }, data: { status: "EXPIRED" } }); throw new ConflictException("Invitation has expired"); }
     return this.prisma.$transaction(async (database) => {
+      const acceptedAt = new Date();
+      const accepted = await database.tontineInvitation.updateMany({
+        where: { id: invitation.id, status: "PENDING", expiresAt: { gt: acceptedAt } },
+        data: { status: "ACCEPTED", acceptedAt },
+      });
+      if (accepted.count !== 1) throw new ConflictException("Invitation is no longer pending or has expired");
       await database.tontineMember.update({ where: { tontineId_userId: { tontineId: invitation.tontineId, userId } }, data: { status: "PENDING_KYC", joinedAt: new Date() } });
-      return database.tontineInvitation.update({ where: { id: invitation.id }, data: { status: "ACCEPTED", acceptedAt: new Date() }, select: { publicReference: true, status: true, acceptedAt: true } });
+      return { publicReference: invitationReference, status: "ACCEPTED" as const, acceptedAt };
     });
   }
   async revokeInvitation(userId: string, tontineReference: string, invitationReference: string) {
