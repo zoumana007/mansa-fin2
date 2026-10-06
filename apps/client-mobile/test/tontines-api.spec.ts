@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachClientTontineDisputeEvidence, createClientTontineDraft, getClientTontine, getClientTontineAudit, getClientTontineContributionSchedule, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
+import { attachClientTontineDisputeEvidence, createClientTontineDraft, getClientTontine, getClientTontineAudit, getClientTontineContributionSchedule, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineDisputeEvidence, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -40,6 +40,20 @@ void test("tontine dispute evidence uses the scoped member endpoint", async () =
   );
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/disputes/dispute%2Freference/evidence");
   assert.equal(requestBody, JSON.stringify({ financialDocumentReference: "document/reference", description: "Reçu" }));
+});
+
+void test("tontine dispute evidence history remains scoped to its dispute", async () => {
+  let requestUrl = "";
+  await listClientTontineDisputeEvidence(
+    { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" },
+    "tontine/reference",
+    "dispute/reference",
+    (input: URL | RequestInfo) => {
+      requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return Promise.resolve(new Response("[]", { status: 200 }));
+    },
+  );
+  assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/disputes/dispute%2Freference/evidence");
 });
 
 void test("tontine invitations use the authenticated self-service route", async () => {
