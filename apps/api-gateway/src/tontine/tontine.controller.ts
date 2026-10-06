@@ -180,6 +180,9 @@ export class TontineController {
   @Post(":publicReference/invitations") invite(@Param("publicReference") publicReference: string, @Body() input: InviteTontineMemberDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.invite(request.authentication.userId, publicReference, input);
   }
+  @Get(":publicReference/invitations") sentInvitations(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.sentInvitations(request.authentication.userId, publicReference);
+  }
   @Post(":publicReference/invitations/:invitationReference/revoke") revokeInvitation(
     @Param("publicReference") publicReference: string,
     @Param("invitationReference") invitationReference: string,

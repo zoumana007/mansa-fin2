@@ -94,6 +94,13 @@ export interface ClientTontineInvitation {
   invitedBy: { profile: { firstName: string | null; mansaIdentifier: string | null } | null };
 }
 
+export interface ClientSentTontineInvitation {
+  publicReference: string;
+  expiresAt: string;
+  createdAt: string;
+  recipient: { profile: { firstName: string | null; mansaIdentifier: string | null } | null };
+}
+
 type Fetcher = typeof fetch;
 type Method = "GET" | "POST";
 
@@ -131,6 +138,10 @@ export function listClientTontines(session: ClientSession, fetcher?: Fetcher) {
 
 export function listClientTontineInvitations(session: ClientSession, fetcher?: Fetcher) {
   return request<ClientTontineInvitation[]>(session, "/v1/tontines/invitations/me", "GET", undefined, fetcher);
+}
+
+export function listClientSentTontineInvitations(session: ClientSession, tontineReference: string, fetcher?: Fetcher) {
+  return request<ClientSentTontineInvitation[]>(session, `${tontinePath(tontineReference)}/invitations`, "GET", undefined, fetcher);
 }
 
 export function getClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {

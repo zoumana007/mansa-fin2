@@ -718,6 +718,15 @@ export class TontineService {
       return invitation;
     });
   }
+  async sentInvitations(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine invitations are unavailable");
+    return this.prisma.tontineInvitation.findMany({
+      where: { tontineId: tontine.id, status: "PENDING" },
+      orderBy: { createdAt: "desc" },
+      select: { publicReference: true, expiresAt: true, createdAt: true, recipient: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
+    });
+  }
   async acceptInvitation(userId: string, invitationReference: string) {
     const invitation = await this.prisma.tontineInvitation.findFirst({ where: { publicReference: invitationReference, recipientUserId: userId }, select: { id: true, tontineId: true, status: true, expiresAt: true } });
     if (invitation === null) throw new UnauthorizedException("Invitation is unavailable");

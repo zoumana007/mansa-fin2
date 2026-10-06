@@ -53,6 +53,9 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /pendingInvitations/);
   assert.match(service, /recipientUserId: userId, status: "PENDING", expiresAt: \{ gt: new Date\(\) \}/);
   assert.match(controller, /invitations\/:invitationReference\/revoke/);
+  assert.match(controller, /:publicReference\/invitations/);
+  assert.match(service, /async sentInvitations/);
+  assert.match(service, /Tontine invitations are unavailable/);
   assert.match(service, /async revokeInvitation/);
   assert.match(service, /tontine\.invitation\.revoked/);
   assert.match(service, /status: "REMOVED"/);
