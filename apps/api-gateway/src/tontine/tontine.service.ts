@@ -690,6 +690,22 @@ export class TontineService {
       return database.tontineInvitation.update({ where: { id: invitation.id }, data: { status: "ACCEPTED", acceptedAt: new Date() }, select: { publicReference: true, status: true, acceptedAt: true } });
     });
   }
+  async revokeInvitation(userId: string, tontineReference: string, invitationReference: string) {
+    return this.prisma.$transaction(async (database) => {
+      const invitation = await database.tontineInvitation.findFirst({
+        where: { publicReference: invitationReference, status: "PENDING", tontine: { publicReference: tontineReference, creatorUserId: userId } },
+        select: { id: true, recipientUserId: true, tontineId: true, tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true } } },
+      });
+      if (invitation === null) throw new UnauthorizedException("Invitation revocation is unavailable");
+      const revokedAt = new Date();
+      const result = await database.tontineInvitation.updateMany({ where: { id: invitation.id, status: "PENDING" }, data: { status: "REVOKED", revokedAt } });
+      if (result.count !== 1) throw new ConflictException("Invitation is no longer pending");
+      await database.tontineMember.updateMany({ where: { tontineId: invitation.tontineId, userId: invitation.recipientUserId, status: "INVITED" }, data: { status: "REMOVED" } });
+      await database.tontineAudit.create({ data: { tontineId: invitation.tontine.id, actorUserId: userId, action: "tontine.invitation.revoked", details: { invitationReference } } });
+      await this.notifications.createWithClient(database, { recipientUserId: invitation.recipientUserId, type: "tontine.invitation.revoked", category: "INFORMATION", priority: "NORMAL", sensitivity: "PRIVATE", title: "Invitation retirée", body: "Une invitation à rejoindre une tontine Mansa a été retirée avant acceptation.", locale: "fr-FR", countryCode: invitation.tontine.countryCode, environment: invitation.tontine.environment, idempotencyKey: `tontine-invitation-revoked-${invitationReference}`, source: "tontine-service", businessReference: invitation.tontine.publicReference }, userId);
+      return { publicReference: invitationReference, status: "REVOKED", revokedAt };
+    });
+  }
   async acceptMembershipTerms(userId: string, tontineReference: string, termsVersion: string) {
     const member = await this.prisma.tontineMember.findFirst({
       where: { userId, tontine: { publicReference: tontineReference } },

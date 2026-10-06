@@ -220,3 +220,18 @@ export function openClientTontineDispute(
 export function acceptClientTontineInvitation(session: ClientSession, invitationReference: string, fetcher?: Fetcher) {
   return request<unknown>(session, `/v1/tontines/invitations/${encodeURIComponent(invitationReference)}/accept`, "POST", {}, fetcher);
 }
+
+export function revokeClientTontineInvitation(
+  session: ClientSession,
+  tontineReference: string,
+  invitationReference: string,
+  fetcher?: Fetcher,
+) {
+  return request<{ publicReference: string; status: "REVOKED"; revokedAt: string }>(
+    session,
+    `${tontinePath(tontineReference)}/invitations/${encodeURIComponent(invitationReference)}/revoke`,
+    "POST",
+    {},
+    fetcher,
+  );
+}

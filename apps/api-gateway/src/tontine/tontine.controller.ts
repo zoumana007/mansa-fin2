@@ -177,6 +177,13 @@ export class TontineController {
   @Post(":publicReference/invitations") invite(@Param("publicReference") publicReference: string, @Body() input: InviteTontineMemberDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.invite(request.authentication.userId, publicReference, input);
   }
+  @Post(":publicReference/invitations/:invitationReference/revoke") revokeInvitation(
+    @Param("publicReference") publicReference: string,
+    @Param("invitationReference") invitationReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.revokeInvitation(request.authentication.userId, publicReference, invitationReference);
+  }
   @Post(":publicReference/membership/refresh-kyc") refreshKyc(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.refreshMembershipKyc(request.authentication.userId, publicReference);
   }

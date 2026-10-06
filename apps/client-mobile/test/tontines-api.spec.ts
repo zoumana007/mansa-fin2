@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listClientTontineInvitations, quoteClientTontineContribution } from "../src/api/tontines.js";
+import { listClientTontineInvitations, quoteClientTontineContribution, revokeClientTontineInvitation } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -35,4 +35,19 @@ void test("tontine invitations use the authenticated self-service route", async 
   );
   assert.deepEqual(invitations, []);
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/invitations/me");
+});
+
+void test("only the invitation issuer route can revoke a pending tontine invitation", async () => {
+  let requestUrl = "";
+  const response = await revokeClientTontineInvitation(
+    { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" },
+    "tontine/reference",
+    "invitation/reference",
+    (input: URL | RequestInfo) => {
+      requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return Promise.resolve(new Response(JSON.stringify({ publicReference: "invitation/reference", status: "REVOKED", revokedAt: "2026-01-01T00:00:00.000Z" }), { status: 200 }));
+    },
+  );
+  assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/invitations/invitation%2Freference/revoke");
+  assert.equal(response.status, "REVOKED");
 });
