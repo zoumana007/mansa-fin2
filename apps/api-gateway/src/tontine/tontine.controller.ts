@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
-import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
+import { IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
@@ -22,6 +22,9 @@ class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsString() rotationMethod!: string;
   @IsString() @Length(1, 100) termsVersion!: string;
   @IsString() @Length(2, 30) environment!: string;
+  @IsOptional() @IsObject() sharePolicy?: CreateTontineDraftInput["sharePolicy"];
+  @IsOptional() @IsObject() deathPolicy?: CreateTontineDraftInput["deathPolicy"];
+  @IsOptional() @IsObject() governancePolicy?: CreateTontineDraftInput["governancePolicy"];
 }
 class InviteTontineMemberDto {
   @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) recipientHandle!: string;

@@ -76,7 +76,13 @@ export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
   maxMemberCount: number; startDate: string; contributionDueTime: string; gracePeriodMinutes: number; rotationMethod: string; termsVersion: string; environment: string;
+  sharePolicy?: TontineSharePolicy | undefined;
+  deathPolicy?: TontineDeathPolicy | undefined;
+  governancePolicy?: TontineGovernancePolicy | undefined;
 }
+export interface TontineSharePolicy { multipleIndividualPartsAllowed?: boolean; coOwnedPartsAllowed?: boolean; maxPartsPerMember?: number }
+export interface TontineDeathPolicy { policy?: "FAMILY_PROTECTION" | "SUCCESSION_RESPONSIBILITY" | "GROUP_CONTINUITY"; contributionAfterDeath?: "WAIVE" | "GROUP_SOLIDARITY" | "SUCCESSION_CONTINUES" | "REPLACEMENT"; requireBeneficiary?: boolean }
+export interface TontineGovernancePolicy { requireUnanimousAcceptance?: boolean; creatorMayProposeChanges?: boolean }
 export interface InviteTontineMemberInput { recipientHandle: string; expiresAt: string }
 export interface QuoteTontineContributionInput { sourceWalletId: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
@@ -85,6 +91,28 @@ export interface CreateTontineDisputeInput { type: string; subjectReference?: st
 export interface AttachTontineDisputeEvidenceInput { financialDocumentReference: string; description?: string }
 export type TontineDisputeTransition = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 export interface CreateRotationSwapProposalInput { firstMemberHandle: string; secondMemberHandle: string; expiresAt: string }
+
+function creationPolicies(input: CreateTontineDraftInput) {
+  const share = input.sharePolicy ?? {};
+  const death = input.deathPolicy ?? {};
+  const governance = input.governancePolicy ?? {};
+  const maxPartsPerMember = share.maxPartsPerMember ?? (share.multipleIndividualPartsAllowed === true ? 3 : 1);
+  if (!Number.isInteger(maxPartsPerMember) || maxPartsPerMember < 1 || maxPartsPerMember > 10) throw new BadRequestException("Tontine share rules are invalid");
+  if (share.multipleIndividualPartsAllowed !== undefined && typeof share.multipleIndividualPartsAllowed !== "boolean") throw new BadRequestException("Tontine share rules are invalid");
+  if (share.coOwnedPartsAllowed !== undefined && typeof share.coOwnedPartsAllowed !== "boolean") throw new BadRequestException("Tontine share rules are invalid");
+  if (governance.requireUnanimousAcceptance !== undefined && typeof governance.requireUnanimousAcceptance !== "boolean") throw new BadRequestException("Tontine governance rules are invalid");
+  if (governance.creatorMayProposeChanges !== undefined && typeof governance.creatorMayProposeChanges !== "boolean") throw new BadRequestException("Tontine governance rules are invalid");
+  const policy = death.policy ?? "FAMILY_PROTECTION";
+  const contributionAfterDeath = death.contributionAfterDeath ?? "WAIVE";
+  if (!new Set(["FAMILY_PROTECTION", "SUCCESSION_RESPONSIBILITY", "GROUP_CONTINUITY"]).has(policy)) throw new BadRequestException("Tontine death policy is invalid");
+  if (!new Set(["WAIVE", "GROUP_SOLIDARITY", "SUCCESSION_CONTINUES", "REPLACEMENT"]).has(contributionAfterDeath)) throw new BadRequestException("Tontine death policy is invalid");
+  if (death.requireBeneficiary !== undefined && typeof death.requireBeneficiary !== "boolean") throw new BadRequestException("Tontine death policy is invalid");
+  return {
+    sharePolicy: { multipleIndividualPartsAllowed: share.multipleIndividualPartsAllowed === true, coOwnedPartsAllowed: share.coOwnedPartsAllowed === true, maxPartsPerMember },
+    deathPolicy: { policy, contributionAfterDeath, requireBeneficiary: death.requireBeneficiary !== false, settlement: "REQUIRES_REPORTED_INCIDENT_EVIDENCE_AND_COMPLIANCE_REVIEW" },
+    governancePolicy: { requireUnanimousAcceptance: governance.requireUnanimousAcceptance !== false, creatorMayProposeChanges: governance.creatorMayProposeChanges !== false, memberApprovalRequiredForMaterialChanges: true },
+  };
+}
 
 @Injectable()
 export class TontineService {
@@ -101,8 +129,10 @@ export class TontineService {
     if (Number.isNaN(startDate.getTime()) || startDate <= new Date()) throw new BadRequestException("Tontine start date must be in the future");
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.contributionDueTime) || !Number.isInteger(input.gracePeriodMinutes) || input.gracePeriodMinutes < 0) throw new BadRequestException("Tontine due-time rules are invalid");
     const { termsVersion } = input;
+    const policies = creationPolicies(input);
+    const termsHash = createHash("sha256").update(JSON.stringify({ termsVersion, policies })).digest("hex");
     return this.prisma.$transaction((database) => database.tontine.create({
-      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency, contributionDueTime: input.contributionDueTime }, gracePeriodMinutes: input.gracePeriodMinutes, termsHash: createHash("sha256").update(termsVersion).digest("hex"), createdByUserId: userId } } },
+      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, sharePolicy: policies.sharePolicy, deathPolicy: policies.deathPolicy, governancePolicy: policies.governancePolicy, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency, contributionDueTime: input.contributionDueTime }, gracePeriodMinutes: input.gracePeriodMinutes, policySnapshot: policies, termsHash, createdByUserId: userId } }, auditEntries: { create: { actorUserId: userId, action: "tontine.draft.created", details: { termsVersion, policies } } } },
       select: { publicReference: true, status: true, createdAt: true },
     }));
   }
@@ -127,7 +157,7 @@ export class TontineService {
     });
   }
   async detail(userId: string, tontineReference: string) {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, sharePolicy: true, deathPolicy: true, governancePolicy: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return tontine;
   }

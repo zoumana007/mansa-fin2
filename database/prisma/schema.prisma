@@ -4791,6 +4791,9 @@ model Tontine {
   startDate DateTime? @map("start_date") @db.Timestamptz(6)
   visibility TontineVisibility @default(PRIVATE_INVITE_ONLY)
   rotationMethod TontineRotationMethod @default(FIXED_ORDER)
+  sharePolicy Json? @map("share_policy")
+  deathPolicy Json? @map("death_policy")
+  governancePolicy Json? @map("governance_policy")
   termsVersion String @map("terms_version") @db.VarChar(100)
   environment String @db.VarChar(30)
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -4841,6 +4844,7 @@ model TontineRuleVersion {
   latePolicyRef String? @map("late_policy_ref") @db.VarChar(100)
   replacementPolicyRef String? @map("replacement_policy_ref") @db.VarChar(100)
   payoutPolicyRef String? @map("payout_policy_ref") @db.VarChar(100)
+  policySnapshot Json? @map("policy_snapshot")
   pricingContextHash String? @map("pricing_context_hash") @db.Char(64)
   termsHash String @map("terms_hash") @db.Char(64)
   createdByUserId String @map("created_by_user_id") @db.Uuid
