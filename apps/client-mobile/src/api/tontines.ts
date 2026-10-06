@@ -4,13 +4,28 @@ export interface ClientTontineSummary {
   publicReference: string;
   name: string;
   status: string;
+  currencyCode: string;
+  contributionAmount: string;
+  frequency: string;
+  members: { role: string; status: string }[];
+}
+
+export interface ClientTontineDetail {
+  publicReference: string;
+  name: string;
+  description: string | null;
+  type: string;
+  status: string;
   countryCode: string;
   currencyCode: string;
   contributionAmount: string;
   frequency: string;
-  startDate: string;
+  memberTargetCount: number;
+  minMemberCount: number;
+  startDate: string | null;
+  visibility: string;
   rotationMethod: string;
-  membershipStatus: string;
+  members: { status: string; role: string; rotationPosition: number | null; user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } }[];
 }
 
 export interface CreateClientTontineDraftInput {
@@ -72,10 +87,14 @@ export interface ClientTontineExitRequest {
 }
 
 export interface ClientTontineTerms {
-  currentVersion: string;
-  acceptedVersion: string | null;
-  acceptedAt: string | null;
-  replacementPolicyRef: string;
+  tontineReference: string;
+  name: string;
+  termsVersion: string;
+  contribution: { amount: string; currencyCode: string; frequency: string };
+  startDate: string | null;
+  rotationMethod: string;
+  activeRule: { version: number; effectiveAt: string; frequencyRule: unknown; gracePeriodMinutes: number | null; latePolicyRef: string | null; replacementPolicyRef: string | null; payoutPolicyRef: string | null } | null;
+  acceptance: { acceptedVersion: string | null; acceptedAt: string | null; current: boolean };
 }
 
 export interface ClientTontineStartReadiness {
@@ -176,7 +195,7 @@ export function listClientSentTontineInvitations(session: ClientSession, tontine
 }
 
 export function getClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
-  return request<ClientTontineSummary>(session, tontinePath(publicReference), "GET", undefined, fetcher);
+  return request<ClientTontineDetail>(session, tontinePath(publicReference), "GET", undefined, fetcher);
 }
 
 export function getClientTontineStartReadiness(session: ClientSession, publicReference: string, fetcher?: Fetcher) {

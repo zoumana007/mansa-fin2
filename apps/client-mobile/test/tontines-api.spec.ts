@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createClientTontineDraft, getClientTontineAudit, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
+import { createClientTontineDraft, getClientTontine, getClientTontineAudit, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -138,4 +138,17 @@ void test("tontine administration contracts remain scoped to the group", async (
   await inviteClientTontineMember(session, "tontine/reference", { recipientHandle: "mariama", expiresAt: "2027-01-01T00:00:00.000Z" }, fetcher);
   await proposeClientTontineLifecycle(session, "tontine/reference", { action: "PAUSE", expiresAt: "2027-01-01T00:00:00.000Z" }, fetcher);
   assert.deepEqual(urls, ["https://api.example.test/v1/tontines/tontine%2Freference/metrics", "https://api.example.test/v1/tontines/tontine%2Freference/audit", "https://api.example.test/v1/tontines/tontine%2Freference/invitations", "https://api.example.test/v1/tontines/tontine%2Freference/lifecycle-proposals"]);
+});
+
+void test("tontine detail uses its dedicated route rather than the compact list shape", async () => {
+  let requestUrl = "";
+  await getClientTontine(
+    { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" },
+    "tontine/reference",
+    (input: URL | RequestInfo) => {
+      requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    },
+  );
+  assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference");
 });
