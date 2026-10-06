@@ -151,7 +151,7 @@ export class TontineService {
         publicReference: true,
         expiresAt: true,
         createdAt: true,
-        tontine: { select: { publicReference: true, name: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, startDate: true, rotationMethod: true } },
+        tontine: { select: { publicReference: true, name: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, startDate: true, rotationMethod: true, sharePolicy: true, deathPolicy: true, governancePolicy: true } },
         invitedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
       },
     });
@@ -868,7 +868,10 @@ export class TontineService {
             frequency: true,
             startDate: true,
             rotationMethod: true,
-            ruleVersions: { orderBy: { version: "desc" }, take: 1, select: { version: true, effectiveAt: true, frequencyRule: true, gracePeriodMinutes: true, latePolicyRef: true, replacementPolicyRef: true, payoutPolicyRef: true } },
+            sharePolicy: true,
+            deathPolicy: true,
+            governancePolicy: true,
+            ruleVersions: { orderBy: { version: "desc" }, take: 1, select: { version: true, effectiveAt: true, frequencyRule: true, gracePeriodMinutes: true, latePolicyRef: true, replacementPolicyRef: true, payoutPolicyRef: true, policySnapshot: true } },
           },
         },
       },
@@ -882,7 +885,8 @@ export class TontineService {
       contribution: { amount: membership.tontine.contributionAmount, currencyCode: membership.tontine.currencyCode, frequency: membership.tontine.frequency },
       startDate: membership.tontine.startDate,
       rotationMethod: membership.tontine.rotationMethod,
-      activeRule: rule === null ? null : { version: rule.version, effectiveAt: rule.effectiveAt, frequencyRule: rule.frequencyRule, gracePeriodMinutes: rule.gracePeriodMinutes, latePolicyRef: rule.latePolicyRef, replacementPolicyRef: rule.replacementPolicyRef, payoutPolicyRef: rule.payoutPolicyRef },
+      policies: { share: membership.tontine.sharePolicy, death: membership.tontine.deathPolicy, governance: membership.tontine.governancePolicy },
+      activeRule: rule === null ? null : { version: rule.version, effectiveAt: rule.effectiveAt, frequencyRule: rule.frequencyRule, gracePeriodMinutes: rule.gracePeriodMinutes, latePolicyRef: rule.latePolicyRef, replacementPolicyRef: rule.replacementPolicyRef, payoutPolicyRef: rule.payoutPolicyRef, policySnapshot: rule.policySnapshot },
       acceptance: { acceptedVersion: membership.termsVersionAccepted, acceptedAt: membership.termsAcceptedAt, current: membership.termsVersionAccepted === membership.tontine.termsVersion },
     };
   }
