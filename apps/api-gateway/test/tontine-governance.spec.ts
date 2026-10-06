@@ -27,6 +27,9 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /pricingContextHash/);
   assert.match(service, /Tontine rule version is unavailable for activation/);
   assert.match(service, /tontineRuleVersion\.update/);
+  assert.match(service, /const activationClaim = await database\.tontine\.updateMany/);
+  assert.match(service, /status: "PENDING_CONFIGURATION"/);
+  assert.match(service, /Tontine activation was already claimed/);
   assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
   assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
   assert.match(service, /Source wallet is unavailable for this contribution/);

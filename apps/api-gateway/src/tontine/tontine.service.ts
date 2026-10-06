@@ -898,6 +898,11 @@ export class TontineService {
       return date;
     };
     return this.prisma.$transaction(async (database) => {
+      const activationClaim = await database.tontine.updateMany({
+        where: { id: tontine.id, status: { in: ["DRAFT", "READY_TO_START"] }, collectionLedgerAccountId: null },
+        data: { status: "PENDING_CONFIGURATION" },
+      });
+      if (activationClaim.count !== 1) throw new ConflictException("Tontine activation was already claimed");
       const collectionLedgerAccount = await database.ledgerAccount.create({
         data: {
           publicReference: `led_acc_tontine_${tontine.id.replaceAll("-", "")}`,
