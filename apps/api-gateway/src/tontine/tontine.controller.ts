@@ -69,6 +69,11 @@ class ReportTontineMemberIncidentDto {
   @IsIn(["DEATH", "INCAPACITY"]) type!: "DEATH" | "INCAPACITY";
   @IsString() @Length(3, 1000) reason!: string;
 }
+class ReviewTontineMemberIncidentDto {
+  @IsIn(["REQUEST_EVIDENCE", "BEGIN_REVIEW", "APPROVE", "REJECT", "CLOSE"])
+  action!: "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "APPROVE" | "REJECT" | "CLOSE";
+  @IsOptional() @IsString() @Length(3, 1000) note?: string;
+}
 class CreateTontineParticipationShareDto {
   @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsString({ each: true }) @Length(3, 30, { each: true }) @Matches(/^[a-z0-9_.-]+$/, { each: true }) holderHandles!: string[];
@@ -245,6 +250,12 @@ export class TontineController {
   }
   @Get(":publicReference/member-incidents") memberIncidents(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listMemberIncidents(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/member-incidents/:incidentReference/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  reviewMemberIncident(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Body() input: ReviewTontineMemberIncidentDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.transitionMemberIncident(request.authentication.userId, publicReference, incidentReference, input.action, input.note);
   }
   @Post(":publicReference/disputes/:disputeReference/review")
   @RequireMfa()

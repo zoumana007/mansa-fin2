@@ -89,6 +89,7 @@ export interface InitiateTontineContributionInput { sourceWalletId: string; idem
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
 export interface CreateTontineParticipationShareInput { payoutMode: "INDIVIDUAL" | "SHARED"; holderHandles: string[]; allocationBps: number[] }
+export type TontineMemberIncidentTransition = "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "APPROVE" | "REJECT" | "CLOSE";
 export interface AttachTontineDisputeEvidenceInput { financialDocumentReference: string; description?: string }
 export type TontineDisputeTransition = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 export interface CreateRotationSwapProposalInput { firstMemberHandle: string; secondMemberHandle: string; expiresAt: string }
@@ -981,6 +982,33 @@ export class TontineService {
       where: { tontineId: tontine.id, OR: [{ reportedByUserId: userId }, { member: { userId } }, ...(tontine.creatorUserId === userId ? [{}] : [])] },
       orderBy: { reportedAt: "desc" },
       select: { publicReference: true, type: true, status: true, reason: true, policySnapshot: true, reportedAt: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } },
+    });
+  }
+  async transitionMemberIncident(userId: string, tontineReference: string, incidentReference: string, action: TontineMemberIncidentTransition, note?: string) {
+    const transitions: Record<TontineMemberIncidentTransition, { from: string[]; to: string }> = {
+      REQUEST_EVIDENCE: { from: ["REPORTED"], to: "EVIDENCE_REQUIRED" },
+      BEGIN_REVIEW: { from: ["REPORTED", "EVIDENCE_REQUIRED"], to: "UNDER_REVIEW" },
+      APPROVE: { from: ["UNDER_REVIEW"], to: "APPROVED" },
+      REJECT: { from: ["UNDER_REVIEW"], to: "REJECTED" },
+      CLOSE: { from: ["APPROVED", "REJECTED"], to: "CLOSED" },
+    };
+    const transition = transitions[action];
+    const normalizedNote = note?.trim();
+    if ((action === "APPROVE" || action === "REJECT") && (normalizedNote === undefined || normalizedNote.length < 3)) throw new BadRequestException("An incident decision note is required");
+    return this.prisma.$transaction(async (database) => {
+      const incident = await database.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, tontineId: true, status: true, policySnapshot: true, member: { select: { userId: true } } } });
+      if (incident === null || !transition.from.includes(incident.status)) throw new ConflictException("Tontine member incident cannot transition from its current status");
+      const updated = await database.tontineMemberIncident.updateMany({ where: { id: incident.id, status: incident.status as never }, data: { status: transition.to as never } });
+      if (updated.count !== 1) throw new ConflictException("Tontine member incident changed concurrently");
+      const policy = incident.policySnapshot as TontineDeathPolicy;
+      const nextAction = action === "APPROVE" ? {
+        policy: policy.policy ?? "FAMILY_PROTECTION",
+        contributionAfterDeath: policy.contributionAfterDeath ?? "WAIVE",
+        execution: "REQUIRES_SEPARATE_SUCCESSION_OR_REPLACEMENT_WORKFLOW",
+        automaticPayment: false,
+      } : null;
+      await database.tontineAudit.create({ data: { tontineId: incident.tontineId, actorUserId: userId, action: "tontine.member_incident.transition", details: { incidentReference, action, from: incident.status, to: transition.to, ...(normalizedNote === undefined ? {} : { note: normalizedNote }), nextAction } } });
+      return { publicReference: incidentReference, status: transition.to, nextAction };
     });
   }
   async listDisputes(userId: string, tontineReference: string) {
