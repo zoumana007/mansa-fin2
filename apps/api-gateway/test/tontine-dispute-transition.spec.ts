@@ -6,7 +6,7 @@ void test("an internal triage advances an open dispute and writes its audit trai
   const calls: { target: string; value: unknown }[] = [];
   const database = {
     tontineDispute: {
-      findFirst: () => Promise.resolve({ id: "dispute-id", tontineId: "tontine-id", publicReference: "tndsp_reference" }),
+      findFirst: () => Promise.resolve({ id: "dispute-id", tontineId: "tontine-id", publicReference: "tndsp_reference", openedByUserId: "member-id", tontine: { countryCode: "ML", environment: "SANDBOX" } }),
       updateMany: (value: unknown) => {
         calls.push({ target: "dispute", value });
         return Promise.resolve({ count: 1 });
@@ -22,7 +22,8 @@ void test("an internal triage advances an open dispute and writes its audit trai
   const prisma = {
     $transaction: async (callback: (client: typeof database) => Promise<unknown>) => callback(database),
   };
-  const service = new TontineService(prisma as never, {} as never, {} as never);
+  const notifications = { createWithClient: () => Promise.resolve({}) };
+  const service = new TontineService(prisma as never, notifications as never, {} as never);
 
   const result = await service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "TRIAGE");
 

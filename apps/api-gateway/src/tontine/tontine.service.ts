@@ -895,7 +895,7 @@ export class TontineService {
     return this.prisma.$transaction(async (database) => {
       const dispute = await database.tontineDispute.findFirst({
         where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } },
-        select: { id: true, tontineId: true, publicReference: true },
+        select: { id: true, tontineId: true, publicReference: true, openedByUserId: true, tontine: { select: { countryCode: true, environment: true } } },
       });
       if (dispute === null) throw new UnauthorizedException("Tontine dispute is unavailable");
       const resolvedAt = action === "RESOLVE" ? new Date() : undefined;
@@ -907,6 +907,21 @@ export class TontineService {
       await database.tontineAudit.create({
         data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: transition.from, to: transition.to } },
       });
+      await this.notifications.createWithClient(database, {
+        recipientUserId: dispute.openedByUserId,
+        type: `tontine.dispute.${action.toLowerCase()}`,
+        category: "COMPLIANCE",
+        priority: action === "RESOLVE" || action === "ALLOW_APPEAL" ? "HIGH" : "NORMAL",
+        sensitivity: "PRIVATE",
+        title: action === "REQUEST_EVIDENCE" ? "Preuve requise pour votre litige" : action === "RESOLVE" ? "Litige Tontine résolu" : action === "ALLOW_APPEAL" ? "Appel autorisé pour votre litige" : "Mise à jour de votre litige Tontine",
+        body: action === "REQUEST_EVIDENCE" ? "Des éléments de preuve sont requis pour poursuivre le traitement de votre litige." : "Le statut de votre litige Tontine a été mis à jour.",
+        locale: "fr-FR",
+        countryCode: dispute.tontine.countryCode,
+        environment: dispute.tontine.environment,
+        idempotencyKey: `tontine-dispute-${action.toLowerCase()}-${dispute.publicReference}`,
+        source: "tontine-dispute-review",
+        businessReference: dispute.publicReference,
+      }, actorUserId);
       return { publicReference: dispute.publicReference, status: transition.to, ...(resolvedAt === undefined ? {} : { resolvedAt }) };
     });
   }
