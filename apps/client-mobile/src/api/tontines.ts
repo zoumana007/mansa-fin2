@@ -25,8 +25,24 @@ export interface ClientTontineDetail {
   startDate: string | null;
   visibility: string;
   rotationMethod: string;
+  sharePolicy: ClientTontineSharePolicy | null;
+  deathPolicy: ClientTontineDeathPolicy | null;
+  governancePolicy: ClientTontineGovernancePolicy | null;
   members: { status: string; role: string; rotationPosition: number | null; user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } }[];
 }
+
+export interface ClientTontineSharePolicy { multipleIndividualPartsAllowed: boolean; coOwnedPartsAllowed: boolean; maxPartsPerMember: number }
+export interface ClientTontineDeathPolicy { policy: "FAMILY_PROTECTION" | "SUCCESSION_RESPONSIBILITY" | "GROUP_CONTINUITY"; contributionAfterDeath: "WAIVE" | "GROUP_SOLIDARITY" | "SUCCESSION_CONTINUES" | "REPLACEMENT"; requireBeneficiary: boolean }
+export interface ClientTontineGovernancePolicy { requireUnanimousAcceptance: boolean; creatorMayProposeChanges: boolean; memberApprovalRequiredForMaterialChanges: boolean }
+export interface ClientTontineParticipationShare {
+  publicReference: string;
+  shareNumber: number;
+  payoutMode: "INDIVIDUAL" | "SHARED";
+  status: string;
+  holders: { allocationBps: number; acceptedAt: string | null; member: { user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } } }[];
+}
+export interface ClientTontineMemberIncident { publicReference: string; type: "DEATH" | "INCAPACITY"; status: string; reason: string; policySnapshot: unknown; reportedAt: string }
+export interface ClientTontineMemberIncidentEvidence { publicReference: string; secureDocumentReference: string; description: string | null; submittedAt: string }
 
 export interface CreateClientTontineDraftInput {
   name: string;
@@ -45,6 +61,9 @@ export interface CreateClientTontineDraftInput {
   rotationMethod: string;
   termsVersion: string;
   environment: string;
+  sharePolicy?: Partial<ClientTontineSharePolicy>;
+  deathPolicy?: Partial<ClientTontineDeathPolicy>;
+  governancePolicy?: Partial<ClientTontineGovernancePolicy>;
 }
 
 export interface ClientTontineContributionQuote {
@@ -112,7 +131,8 @@ export interface ClientTontineTerms {
   contribution: { amount: string; currencyCode: string; frequency: string };
   startDate: string | null;
   rotationMethod: string;
-  activeRule: { version: number; effectiveAt: string; frequencyRule: unknown; gracePeriodMinutes: number | null; latePolicyRef: string | null; replacementPolicyRef: string | null; payoutPolicyRef: string | null } | null;
+  policies: { share: ClientTontineSharePolicy | null; death: ClientTontineDeathPolicy | null; governance: ClientTontineGovernancePolicy | null };
+  activeRule: { version: number; effectiveAt: string; frequencyRule: unknown; gracePeriodMinutes: number | null; latePolicyRef: string | null; replacementPolicyRef: string | null; payoutPolicyRef: string | null; policySnapshot: unknown } | null;
   acceptance: { acceptedVersion: string | null; acceptedAt: string | null; current: boolean };
 }
 
@@ -221,6 +241,51 @@ export function listClientSentTontineInvitations(session: ClientSession, tontine
 
 export function getClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
   return request<ClientTontineDetail>(session, tontinePath(publicReference), "GET", undefined, fetcher);
+}
+
+export function listClientTontineParticipationShares(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineParticipationShare[]>(session, `${tontinePath(publicReference)}/participation-shares`, "GET", undefined, fetcher);
+}
+
+export function createClientTontineParticipationShare(
+  session: ClientSession,
+  publicReference: string,
+  input: { payoutMode: "INDIVIDUAL" | "SHARED"; holderHandles: string[]; allocationBps: number[] },
+  fetcher?: Fetcher,
+) {
+  return request<{ publicReference: string; shareNumber: number; payoutMode: string; status: string }>(session, `${tontinePath(publicReference)}/participation-shares`, "POST", input, fetcher);
+}
+
+export function acceptClientTontineParticipationShare(session: ClientSession, publicReference: string, shareReference: string, fetcher?: Fetcher) {
+  return request<{ publicReference: string; status: string; accepted: true }>(session, `${tontinePath(publicReference)}/participation-shares/${encodeURIComponent(shareReference)}/accept`, "POST", {}, fetcher);
+}
+
+export function listClientTontineMemberIncidents(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineMemberIncident[]>(session, `${tontinePath(publicReference)}/member-incidents`, "GET", undefined, fetcher);
+}
+
+export function reportClientTontineMemberIncident(
+  session: ClientSession,
+  publicReference: string,
+  memberHandle: string,
+  input: { type: "DEATH" | "INCAPACITY"; reason: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineMemberIncident>(session, `${tontinePath(publicReference)}/members/${encodeURIComponent(memberHandle)}/incidents`, "POST", input, fetcher);
+}
+
+export function listClientTontineMemberIncidentEvidence(session: ClientSession, publicReference: string, incidentReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineMemberIncidentEvidence[]>(session, `${tontinePath(publicReference)}/member-incidents/${encodeURIComponent(incidentReference)}/evidence`, "GET", undefined, fetcher);
+}
+
+export function attachClientTontineMemberIncidentEvidence(
+  session: ClientSession,
+  publicReference: string,
+  incidentReference: string,
+  input: { secureDocumentReference: string; description?: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineMemberIncidentEvidence>(session, `${tontinePath(publicReference)}/member-incidents/${encodeURIComponent(incidentReference)}/evidence`, "POST", input, fetcher);
 }
 
 export function getClientTontineStartReadiness(session: ClientSession, publicReference: string, fetcher?: Fetcher) {

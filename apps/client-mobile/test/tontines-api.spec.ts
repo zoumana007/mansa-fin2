@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachClientTontineDisputeEvidence, createClientTontineDraft, getClientTontine, getClientTontineAudit, getClientTontineContributionSchedule, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineDisputeEvidence, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
+import { attachClientTontineDisputeEvidence, attachClientTontineMemberIncidentEvidence, createClientTontineDraft, createClientTontineParticipationShare, getClientTontine, getClientTontineAudit, getClientTontineContributionSchedule, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineDisputeEvidence, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -54,6 +54,22 @@ void test("tontine dispute evidence history remains scoped to its dispute", asyn
     },
   );
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/disputes/dispute%2Freference/evidence");
+});
+
+void test("tontine shared parts and incident evidence retain their scoped API routes", async () => {
+  const requests: { url: string; body: string }[] = [];
+  const session = { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" };
+  const fetcher = (input: URL | RequestInfo, init?: RequestInit) => {
+    requests.push({ url: typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url, body: typeof init?.body === "string" ? init.body : "" });
+    return Promise.resolve(new Response(JSON.stringify({ publicReference: "reference" }), { status: 200 }));
+  };
+  await createClientTontineParticipationShare(session, "tontine/reference", { payoutMode: "SHARED", holderHandles: ["amina", "fatou"], allocationBps: [5_000, 5_000] }, fetcher);
+  await attachClientTontineMemberIncidentEvidence(session, "tontine/reference", "incident/reference", { secureDocumentReference: "secure_doc_123456" }, fetcher);
+  const [partRequest, evidenceRequest] = requests;
+  if (partRequest === undefined || evidenceRequest === undefined) assert.fail("Les requêtes Tontine sont incomplètes");
+  assert.equal(partRequest.url, "https://api.example.test/v1/tontines/tontine%2Freference/participation-shares");
+  assert.equal(partRequest.body, JSON.stringify({ payoutMode: "SHARED", holderHandles: ["amina", "fatou"], allocationBps: [5_000, 5_000] }));
+  assert.equal(evidenceRequest.url, "https://api.example.test/v1/tontines/tontine%2Freference/member-incidents/incident%2Freference/evidence");
 });
 
 void test("tontine invitations use the authenticated self-service route", async () => {
