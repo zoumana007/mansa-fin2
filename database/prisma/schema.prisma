@@ -4927,6 +4927,7 @@ model TontineParticipationShare {
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   createdBy User @relation("TontineParticipationShareCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
   holders TontineParticipationShareHolder[]
+  beneficiaryRounds TontineRound[] @relation("TontineRoundBeneficiaryShare")
   @@unique([tontineId, shareNumber])
   @@index([tontineId, status])
   @@map("tontine_participation_shares")
@@ -4988,6 +4989,7 @@ model TontineRound {
   tontineId String @map("tontine_id") @db.Uuid
   roundNumber Int @map("round_number")
   beneficiaryMemberId String? @map("beneficiary_member_id") @db.Uuid
+  beneficiaryParticipationShareId String? @map("beneficiary_participation_share_id") @db.Uuid
   opensAt DateTime @map("opens_at") @db.Timestamptz(6)
   dueAt DateTime @map("due_at") @db.Timestamptz(6)
   graceEndsAt DateTime? @map("grace_ends_at") @db.Timestamptz(6)
@@ -4998,6 +5000,7 @@ model TontineRound {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   beneficiaryMember TontineMember? @relation("TontineRoundBeneficiary", fields: [beneficiaryMemberId], references: [id], onDelete: Restrict)
+  beneficiaryParticipationShare TontineParticipationShare? @relation("TontineRoundBeneficiaryShare", fields: [beneficiaryParticipationShareId], references: [id], onDelete: Restrict)
   contributions TontineContribution[]
   @@unique([tontineId, roundNumber])
   @@index([tontineId, dueAt])
