@@ -88,6 +88,7 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /acceptReplacement/);
   assert.match(service, /REPLACEMENT_PENDING/);
   assert.match(service, /Replacement terms version does not match the tontine/);
+  assert.match(service, /Replacement decision was already finalized/);
   assert.match(service, /tontine\.member\.replacement_terms_accepted/);
   assert.match(controller, /replacement-decisions\/:decisionReference\/readiness/);
   assert.match(service, /replacementReadiness/);
@@ -148,6 +149,7 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /INITIAL_ROTATION/);
   assert.match(service, /Initial rotation must include every active member exactly once/);
   assert.match(service, /An approved complete initial rotation is required before activation/);
+  assert.match(service, /Initial rotation decision was already finalized/);
   assert.match(service, /tontine\.initial_rotation\.approved/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);

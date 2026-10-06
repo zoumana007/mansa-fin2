@@ -1149,7 +1149,8 @@ export class TontineService {
         return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
       }
       if (decision.type === "MEMBER_REPLACEMENT") {
-        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "APPROVED", approvedAt: new Date() } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "APPROVED", approvedAt: new Date() } });
+        if (claimed.count !== 1) throw new ConflictException("Replacement decision was already finalized");
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_approved", details: { decisionReference: decision.publicReference, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" } } });
         await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-approved", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplacement approuvé par le groupe", body: "L’accord collectif est enregistré. Le remplaçant doit encore accepter les règles et les obligations financières doivent être réglées avant tout transfert de position.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-approved-${decision.publicReference}`, source: "tontine-governance", businessReference: decision.publicReference }, userId);
         return { publicReference: decision.publicReference, status: "APPROVED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: false };
@@ -1196,7 +1197,8 @@ export class TontineService {
         const rotation = initialRotationPayload(decision.payload);
         if (rotation === null) throw new ConflictException("Initial rotation decision payload is invalid");
         if (rotation.memberIds.length !== eligibleVoters.length || new Set(rotation.memberIds).size !== eligibleVoters.length) throw new ConflictException("Initial rotation decision payload is invalid");
-        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        if (claimed.count !== 1) throw new ConflictException("Initial rotation decision was already finalized");
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.initial_rotation.approved", details: { decisionReference: decision.publicReference, memberIds: rotation.memberIds } } });
         return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
       }
