@@ -66,6 +66,10 @@ class ReviewTontineDisputeDto {
   @IsIn(["TRIAGE", "REQUEST_EVIDENCE", "BEGIN_REVIEW", "RESOLVE", "ALLOW_APPEAL", "FINALIZE"])
   action!: "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 }
+class AttachTontineDisputeEvidenceDto {
+  @IsString() @Length(3, 50) financialDocumentReference!: string;
+  @IsOptional() @IsString() @Length(1, 1000) description?: string;
+}
 class CreateRotationSwapProposalDto {
   @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) firstMemberHandle!: string;
   @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) secondMemberHandle!: string;
@@ -219,6 +223,10 @@ export class TontineController {
   @RequirePermissions(TONTINE_PERMISSIONS.disputeResolve)
   reviewDispute(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: ReviewTontineDisputeDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.transitionDispute(request.authentication.userId, publicReference, disputeReference, input.action);
+  }
+  @Post(":publicReference/disputes/:disputeReference/evidence")
+  attachDisputeEvidence(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: AttachTontineDisputeEvidenceDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.attachDisputeEvidence(request.authentication.userId, publicReference, disputeReference, input);
   }
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);

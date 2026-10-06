@@ -1882,6 +1882,7 @@ model User {
   createdTontines                      Tontine[]                             @relation("TontineCreator")
   tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
   openedTontineDisputes                TontineDispute[]                      @relation("TontineDisputeOpener")
+  submittedTontineDisputeEvidence      TontineDisputeEvidence[]              @relation("TontineDisputeEvidenceSubmitter")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
   tontineDecisionVotes                 TontineDecisionVote[]                 @relation("TontineDecisionVoter")
@@ -4430,6 +4431,7 @@ model FinancialDocument {
   versions           FinancialDocumentVersion[]
   auditEntries       FinancialDocumentAudit[]
   subscriptionInvoice SubscriptionInvoice?
+  tontineDisputeEvidence TontineDisputeEvidence[]
 
   @@index([userId, createdAt])
   @@index([walletId, createdAt])
@@ -4973,9 +4975,28 @@ model TontineDispute {
   resolvedAt DateTime? @map("resolved_at") @db.Timestamptz(6)
   tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
   openedBy User @relation("TontineDisputeOpener", fields: [openedByUserId], references: [id], onDelete: Restrict)
+  evidence TontineDisputeEvidence[]
   @@index([tontineId, status, openedAt])
   @@index([openedByUserId, openedAt])
   @@map("tontine_disputes")
+}
+
+model TontineDisputeEvidence {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  disputeId String @map("dispute_id") @db.Uuid
+  submittedByUserId String @map("submitted_by_user_id") @db.Uuid
+  financialDocumentId String @map("financial_document_id") @db.Uuid
+  description String? @db.VarChar(1000)
+  submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
+  dispute TontineDispute @relation(fields: [disputeId], references: [id], onDelete: Restrict)
+  submittedBy User @relation("TontineDisputeEvidenceSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  financialDocument FinancialDocument @relation(fields: [financialDocumentId], references: [id], onDelete: Restrict)
+
+  @@unique([disputeId, financialDocumentId])
+  @@index([disputeId, submittedAt])
+  @@index([submittedByUserId, submittedAt])
+  @@map("tontine_dispute_evidence")
 }
 
 model TontineDecision {

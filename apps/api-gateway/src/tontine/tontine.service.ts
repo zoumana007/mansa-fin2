@@ -82,6 +82,7 @@ export interface QuoteTontineContributionInput { sourceWalletId: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
+export interface AttachTontineDisputeEvidenceInput { financialDocumentReference: string; description?: string }
 export type TontineDisputeTransition = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 export interface CreateRotationSwapProposalInput { firstMemberHandle: string; secondMemberHandle: string; expiresAt: string }
 
@@ -907,6 +908,23 @@ export class TontineService {
         data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: transition.from, to: transition.to } },
       });
       return { publicReference: dispute.publicReference, status: transition.to, ...(resolvedAt === undefined ? {} : { resolvedAt }) };
+    });
+  }
+  async attachDisputeEvidence(userId: string, tontineReference: string, disputeReference: string, input: AttachTontineDisputeEvidenceInput) {
+    return this.prisma.$transaction(async (database) => {
+      const dispute = await database.tontineDispute.findFirst({
+        where: { publicReference: disputeReference, openedByUserId: userId, status: { in: ["EVIDENCE_REQUESTED", "UNDER_REVIEW"] }, tontine: { publicReference: tontineReference } },
+        select: { id: true, tontineId: true, publicReference: true },
+      });
+      if (dispute === null) throw new UnauthorizedException("Tontine dispute evidence is unavailable");
+      const document = await database.financialDocument.findFirst({ where: { publicReference: input.financialDocumentReference, userId }, select: { id: true, publicReference: true } });
+      if (document === null) throw new UnauthorizedException("Financial document is unavailable for this evidence");
+      const evidence = await database.tontineDisputeEvidence.create({
+        data: { publicReference: `tndse_${randomUUID().replaceAll("-", "")}`, disputeId: dispute.id, submittedByUserId: userId, financialDocumentId: document.id, ...(input.description === undefined ? {} : { description: input.description.trim() }) },
+        select: { publicReference: true, submittedAt: true, financialDocument: { select: { publicReference: true } } },
+      });
+      await database.tontineAudit.create({ data: { tontineId: dispute.tontineId, actorUserId: userId, action: "tontine.dispute.evidence_attached", details: { disputeReference: dispute.publicReference, evidenceReference: evidence.publicReference, financialDocumentReference: document.publicReference } } });
+      return evidence;
     });
   }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
