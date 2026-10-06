@@ -10,6 +10,21 @@ const frequencies = new Set(["DAILY", "WEEKLY", "BIWEEKLY", "MONTHLY", "CUSTOM_S
 const rotations = new Set(["FIXED_ORDER", "RANDOMIZED_BEFORE_START", "MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED", "CUSTOM_ALLOWED_POLICY"]);
 const disputeTypes = new Set(["CONTRIBUTION_CONTESTED", "LATE_STATUS_CONTESTED", "ROTATION_ORDER_CONTESTED", "REPLACEMENT_CONTESTED", "PAYOUT_NOT_RECEIVED", "AMOUNT_ERROR", "SUSPECTED_FRAUD", "EARLY_CLOSURE", "OTHER_ALLOWED"]);
 
+export interface TontineShareCalendarInput { publicReference: string; holders: { memberId: string; allocationBps: number }[] }
+export function calculateTontineShareCalendar(contributionAmount: bigint, shares: readonly TontineShareCalendarInput[]) {
+  if (contributionAmount <= 0n || shares.length === 0) throw new BadRequestException("Tontine share calendar is invalid");
+  const contributionByMember = new Map<string, bigint>();
+  for (const share of shares) {
+    if (share.holders.length === 0 || share.holders.reduce((sum, holder) => sum + holder.allocationBps, 0) !== 10_000) throw new BadRequestException("Tontine share allocation must equal 100 percent");
+    for (const holder of share.holders) {
+      const numerator = contributionAmount * BigInt(holder.allocationBps);
+      if (numerator % 10_000n !== 0n) throw new ConflictException("Tontine share allocation cannot be represented exactly in the configured currency");
+      contributionByMember.set(holder.memberId, (contributionByMember.get(holder.memberId) ?? 0n) + numerator / 10_000n);
+    }
+  }
+  return { grossAmountPerRound: contributionAmount * BigInt(shares.length), contributionByMember: [...contributionByMember.entries()].map(([memberId, amountBase]) => ({ memberId, amountBase })) };
+}
+
 function randomizeBeforeStart<T>(items: readonly T[]): T[] {
   const shuffled = [...items];
   for (let index = shuffled.length - 1; index > 0; index -= 1) {
