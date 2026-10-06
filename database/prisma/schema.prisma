@@ -638,6 +638,17 @@ enum TontineMemberRole {
   MEMBER
 }
 
+enum TontineParticipationShareStatus {
+  PENDING_ACCEPTANCE
+  ACTIVE
+  CANCELLED
+}
+
+enum TontineParticipationSharePayoutMode {
+  INDIVIDUAL
+  SHARED
+}
+
 enum TontineExitRequestStatus {
   PENDING
   APPROVED
@@ -1881,6 +1892,7 @@ model User {
   sentPaymentConversationMessages      PaymentConversationMessage[]          @relation("PaymentConversationMessageSender")
   createdTontines                      Tontine[]                             @relation("TontineCreator")
   tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
+  createdTontineParticipationShares    TontineParticipationShare[]           @relation("TontineParticipationShareCreator")
   openedTontineDisputes                TontineDispute[]                      @relation("TontineDisputeOpener")
   submittedTontineDisputeEvidence      TontineDisputeEvidence[]              @relation("TontineDisputeEvidenceSubmitter")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
@@ -4809,6 +4821,7 @@ model Tontine {
   decisions TontineDecision[]
   invitations TontineInvitation[]
   disputes TontineDispute[]
+  participationShares TontineParticipationShare[]
   @@index([creatorUserId, createdAt])
   @@index([countryCode, environment, status])
   @@map("tontines")
@@ -4876,10 +4889,43 @@ model TontineMember {
   beneficiaryRounds TontineRound[] @relation("TontineRoundBeneficiary")
   contributions TontineContribution[]
   exitRequests TontineExitRequest[]
+  participationShareHoldings TontineParticipationShareHolder[]
   @@unique([tontineId, userId])
   @@unique([tontineId, rotationPosition])
   @@index([userId, status])
   @@map("tontine_members")
+}
+
+model TontineParticipationShare {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  shareNumber Int @map("share_number")
+  payoutMode TontineParticipationSharePayoutMode @map("payout_mode")
+  status TontineParticipationShareStatus @default(PENDING_ACCEPTANCE)
+  createdByUserId String @map("created_by_user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  createdBy User @relation("TontineParticipationShareCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  holders TontineParticipationShareHolder[]
+  @@unique([tontineId, shareNumber])
+  @@index([tontineId, status])
+  @@map("tontine_participation_shares")
+}
+
+model TontineParticipationShareHolder {
+  id String @id @default(uuid()) @db.Uuid
+  shareId String @map("share_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  allocationBps Int @map("allocation_bps")
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  share TontineParticipationShare @relation(fields: [shareId], references: [id], onDelete: Restrict)
+  member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  @@unique([shareId, memberId])
+  @@index([memberId, acceptedAt])
+  @@map("tontine_participation_share_holders")
 }
 
 model TontineRound {

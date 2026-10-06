@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
-import { IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
@@ -64,6 +64,11 @@ class CreateTontineDisputeDto {
   type!: string;
   @IsOptional() @IsString() @Length(1, 150) subjectReference?: string;
   @IsString() @Length(3, 1000) reason!: string;
+}
+class CreateTontineParticipationShareDto {
+  @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsString({ each: true }) @Length(3, 30, { each: true }) @Matches(/^[a-z0-9_.-]+$/, { each: true }) holderHandles!: string[];
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsInt({ each: true }) @Min(1, { each: true }) @Max(10_000, { each: true }) allocationBps!: number[];
 }
 class ReviewTontineDisputeDto {
   @IsIn(["TRIAGE", "REQUEST_EVIDENCE", "BEGIN_REVIEW", "RESOLVE", "ALLOW_APPEAL", "FINALIZE"])
@@ -134,6 +139,15 @@ export class TontineController {
   }
   @Get(":publicReference/members") members(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.memberRoster(request.authentication.userId, publicReference);
+  }
+  @Get(":publicReference/participation-shares") participationShares(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listParticipationShares(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/participation-shares") createParticipationShare(@Param("publicReference") publicReference: string, @Body() input: CreateTontineParticipationShareDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.createParticipationShare(request.authentication.userId, publicReference, input);
+  }
+  @Post(":publicReference/participation-shares/:shareReference/accept") acceptParticipationShare(@Param("publicReference") publicReference: string, @Param("shareReference") shareReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.acceptParticipationShare(request.authentication.userId, publicReference, shareReference);
   }
   @Get(":publicReference/audit") audit(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.audit(request.authentication.userId, publicReference);

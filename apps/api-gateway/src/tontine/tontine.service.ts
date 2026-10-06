@@ -88,6 +88,7 @@ export interface QuoteTontineContributionInput { sourceWalletId: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
+export interface CreateTontineParticipationShareInput { payoutMode: "INDIVIDUAL" | "SHARED"; holderHandles: string[]; allocationBps: number[] }
 export interface AttachTontineDisputeEvidenceInput { financialDocumentReference: string; description?: string }
 export type TontineDisputeTransition = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 export interface CreateRotationSwapProposalInput { firstMemberHandle: string; secondMemberHandle: string; expiresAt: string }
@@ -160,6 +161,50 @@ export class TontineService {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, sharePolicy: true, deathPolicy: true, governancePolicy: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return tontine;
+  }
+  async listParticipationShares(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine shares are unavailable");
+    return this.prisma.tontineParticipationShare.findMany({
+      where: { tontineId: tontine.id }, orderBy: { shareNumber: "asc" },
+      select: { publicReference: true, shareNumber: true, payoutMode: true, status: true, holders: { orderBy: { createdAt: "asc" }, select: { allocationBps: true, acceptedAt: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } } },
+    });
+  }
+  async createParticipationShare(userId: string, tontineReference: string, input: CreateTontineParticipationShareInput) {
+    if (input.holderHandles.length !== input.allocationBps.length || new Set(input.holderHandles).size !== input.holderHandles.length) throw new BadRequestException("Tontine share holders are invalid");
+    if (input.allocationBps.reduce((total, allocation) => total + allocation, 0) !== 10_000) throw new BadRequestException("Tontine share allocation must equal 100 percent");
+    if ((input.payoutMode === "INDIVIDUAL" && (input.holderHandles.length !== 1 || input.allocationBps[0] !== 10_000)) || (input.payoutMode === "SHARED" && (input.holderHandles.length < 2 || input.holderHandles.length > 3))) throw new BadRequestException("Tontine share mode is invalid");
+    return this.prisma.$transaction(async (database) => {
+      const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["DRAFT", "PENDING_CONFIGURATION", "PENDING_MEMBERS"] } }, select: { id: true, sharePolicy: true } });
+      if (tontine === null) throw new UnauthorizedException("Tontine share configuration is unavailable");
+      const policy = tontine.sharePolicy as TontineSharePolicy | null;
+      if (input.payoutMode === "SHARED" && policy?.coOwnedPartsAllowed !== true) throw new ConflictException("Shared tontine parts are not enabled");
+      if (input.payoutMode === "INDIVIDUAL" && policy?.multipleIndividualPartsAllowed !== true) throw new ConflictException("Multiple tontine parts are not enabled");
+      const members = await database.tontineMember.findMany({ where: { tontineId: tontine.id, status: { not: "REMOVED" }, user: { profile: { mansaIdentifier: { in: input.holderHandles } } } }, select: { id: true, user: { select: { profile: { select: { mansaIdentifier: true } } } } } });
+      if (members.length !== input.holderHandles.length) throw new BadRequestException("Every share holder must be an invited tontine member");
+      const maxParts = policy?.maxPartsPerMember ?? 1;
+      const holderMemberIds = members.map((member) => member.id);
+      const existing = await database.tontineParticipationShareHolder.groupBy({ by: ["memberId"], where: { memberId: { in: holderMemberIds }, share: { tontineId: tontine.id, status: { not: "CANCELLED" } } }, _count: { memberId: true } });
+      if (existing.some((entry) => entry._count.memberId >= maxParts)) throw new ConflictException("A share holder has reached the permitted number of parts");
+      const shareNumber = (await database.tontineParticipationShare.aggregate({ where: { tontineId: tontine.id }, _max: { shareNumber: true } }))._max.shareNumber ?? 0;
+      const byHandle = new Map(members.map((member) => [member.user.profile?.mansaIdentifier, member]));
+      const share = await database.tontineParticipationShare.create({ data: { publicReference: `tns_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, shareNumber: shareNumber + 1, payoutMode: input.payoutMode, createdByUserId: userId, holders: { create: input.holderHandles.map((handle, index) => ({ memberId: byHandle.get(handle)?.id ?? "", allocationBps: input.allocationBps[index] ?? 0 })) } }, select: { publicReference: true, shareNumber: true, payoutMode: true, status: true } });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.participation_share.proposed", details: { shareReference: share.publicReference, payoutMode: share.payoutMode, holders: input.holderHandles, allocationBps: input.allocationBps } } });
+      return share;
+    });
+  }
+  async acceptParticipationShare(userId: string, tontineReference: string, shareReference: string) {
+    return this.prisma.$transaction(async (database) => {
+      const holder = await database.tontineParticipationShareHolder.findFirst({ where: { share: { publicReference: shareReference, tontine: { publicReference: tontineReference } }, member: { userId, status: { in: ["PENDING_KYC", "PENDING_APPROVAL", "ACTIVE"] }, termsVersionAccepted: { not: null } } }, select: { id: true, shareId: true, share: { select: { id: true, tontineId: true, status: true } } } });
+      if (holder === null) throw new UnauthorizedException("Tontine share acceptance is unavailable");
+      if (holder.share.status !== "PENDING_ACCEPTANCE") throw new ConflictException("Tontine share is no longer awaiting acceptance");
+      await database.tontineParticipationShareHolder.update({ where: { id: holder.id }, data: { acceptedAt: new Date() } });
+      const pending = await database.tontineParticipationShareHolder.count({ where: { shareId: holder.shareId, acceptedAt: null } });
+      const status = pending === 0 ? "ACTIVE" : "PENDING_ACCEPTANCE";
+      if (pending === 0) await database.tontineParticipationShare.update({ where: { id: holder.share.id }, data: { status: "ACTIVE" } });
+      await database.tontineAudit.create({ data: { tontineId: holder.share.tontineId, actorUserId: userId, action: "tontine.participation_share.accepted", details: { shareReference, activated: pending === 0 } } });
+      return { publicReference: shareReference, status, accepted: true };
+    });
   }
   async startReadiness(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({
