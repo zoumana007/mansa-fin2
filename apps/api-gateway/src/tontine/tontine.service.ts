@@ -191,7 +191,7 @@ export class TontineService {
     if (input.allocationBps.reduce((total, allocation) => total + allocation, 0) !== 10_000) throw new BadRequestException("Tontine share allocation must equal 100 percent");
     if ((input.payoutMode === "INDIVIDUAL" && (input.holderHandles.length !== 1 || input.allocationBps[0] !== 10_000)) || (input.payoutMode === "SHARED" && (input.holderHandles.length < 2 || input.holderHandles.length > 3))) throw new BadRequestException("Tontine share mode is invalid");
     return this.prisma.$transaction(async (database) => {
-      const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["DRAFT", "PENDING_CONFIGURATION", "PENDING_MEMBERS"] } }, select: { id: true, sharePolicy: true } });
+      const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["DRAFT", "PENDING_CONFIGURATION", "PENDING_MEMBERS"] } }, select: { id: true, sharePolicy: true, contributionAmount: true } });
       if (tontine === null) throw new UnauthorizedException("Tontine share configuration is unavailable");
       const policy = tontine.sharePolicy as TontineSharePolicy | null;
       if (input.payoutMode === "SHARED" && policy?.coOwnedPartsAllowed !== true) throw new ConflictException("Shared tontine parts are not enabled");
@@ -204,6 +204,7 @@ export class TontineService {
       if (existing.some((entry) => entry._count.memberId >= maxParts)) throw new ConflictException("A share holder has reached the permitted number of parts");
       const shareNumber = (await database.tontineParticipationShare.aggregate({ where: { tontineId: tontine.id }, _max: { shareNumber: true } }))._max.shareNumber ?? 0;
       const byHandle = new Map(members.map((member) => [member.user.profile?.mansaIdentifier, member]));
+      calculateTontineShareCalendar(tontine.contributionAmount, [{ publicReference: "pending", holders: input.holderHandles.map((handle, index) => ({ memberId: byHandle.get(handle)?.id ?? "", allocationBps: input.allocationBps[index] ?? 0 })) }]);
       const share = await database.tontineParticipationShare.create({ data: { publicReference: `tns_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, shareNumber: shareNumber + 1, payoutMode: input.payoutMode, createdByUserId: userId, holders: { create: input.holderHandles.map((handle, index) => ({ memberId: byHandle.get(handle)?.id ?? "", allocationBps: input.allocationBps[index] ?? 0 })) } }, select: { publicReference: true, shareNumber: true, payoutMode: true, status: true } });
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.participation_share.proposed", details: { shareReference: share.publicReference, payoutMode: share.payoutMode, holders: input.holderHandles, allocationBps: input.allocationBps } } });
       return share;
