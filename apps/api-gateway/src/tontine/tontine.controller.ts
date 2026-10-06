@@ -1,8 +1,9 @@
 import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
 import { IsDateString, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
-import { RequireAuthenticated } from "../security/access.decorators.js";
+import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
+import { TONTINE_PERMISSIONS } from "./permissions.js";
 
 class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsString() @Length(2, 120) name!: string;
@@ -60,6 +61,10 @@ class CreateTontineDisputeDto {
   type!: string;
   @IsOptional() @IsString() @Length(1, 150) subjectReference?: string;
   @IsString() @Length(3, 1000) reason!: string;
+}
+class ReviewTontineDisputeDto {
+  @IsIn(["TRIAGE", "REQUEST_EVIDENCE", "BEGIN_REVIEW", "RESOLVE", "ALLOW_APPEAL", "FINALIZE"])
+  action!: "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 }
 class CreateRotationSwapProposalDto {
   @IsString() @Length(3, 30) @Matches(/^[a-z0-9_.-]+$/) firstMemberHandle!: string;
@@ -208,6 +213,12 @@ export class TontineController {
   }
   @Get(":publicReference/disputes") disputes(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listDisputes(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/disputes/:disputeReference/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.disputeResolve)
+  reviewDispute(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: ReviewTontineDisputeDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.transitionDispute(request.authentication.userId, publicReference, disputeReference, input.action);
   }
   @Post(":publicReference/start") start(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.start(request.authentication.userId, publicReference);

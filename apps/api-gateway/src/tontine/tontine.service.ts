@@ -82,6 +82,7 @@ export interface QuoteTontineContributionInput { sourceWalletId: string }
 export interface InitiateTontineContributionInput { sourceWalletId: string; idempotencyKey: string }
 export interface CreateReplacementProposalInput { candidateHandle: string; expiresAt: string }
 export interface CreateTontineDisputeInput { type: string; subjectReference?: string; reason: string }
+export type TontineDisputeTransition = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 export interface CreateRotationSwapProposalInput { firstMemberHandle: string; secondMemberHandle: string; expiresAt: string }
 
 @Injectable()
@@ -878,6 +879,34 @@ export class TontineService {
       where: { tontineId: membership.tontine.id, ...(membership.tontine.creatorUserId === userId ? {} : { openedByUserId: userId }) },
       orderBy: { openedAt: "desc" },
       select: { publicReference: true, type: true, status: true, subjectReference: true, reason: true, openedAt: true, resolvedAt: true, openedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
+    });
+  }
+  async transitionDispute(actorUserId: string, tontineReference: string, disputeReference: string, action: TontineDisputeTransition) {
+    const transitions = {
+      TRIAGE: { from: ["OPEN"], to: "TRIAGED" },
+      REQUEST_EVIDENCE: { from: ["TRIAGED"], to: "EVIDENCE_REQUESTED" },
+      BEGIN_REVIEW: { from: ["TRIAGED", "EVIDENCE_REQUESTED"], to: "UNDER_REVIEW" },
+      RESOLVE: { from: ["UNDER_REVIEW"], to: "RESOLVED" },
+      ALLOW_APPEAL: { from: ["RESOLVED"], to: "APPEAL_ALLOWED" },
+      FINALIZE: { from: ["APPEAL_ALLOWED"], to: "FINAL" },
+    } as const;
+    const transition = transitions[action];
+    return this.prisma.$transaction(async (database) => {
+      const dispute = await database.tontineDispute.findFirst({
+        where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } },
+        select: { id: true, tontineId: true, publicReference: true },
+      });
+      if (dispute === null) throw new UnauthorizedException("Tontine dispute is unavailable");
+      const resolvedAt = action === "RESOLVE" ? new Date() : undefined;
+      const updated = await database.tontineDispute.updateMany({
+        where: { id: dispute.id, status: { in: [...transition.from] as never } },
+        data: { status: transition.to, ...(resolvedAt === undefined ? {} : { resolvedAt }) },
+      });
+      if (updated.count !== 1) throw new ConflictException("Tontine dispute transition is no longer available");
+      await database.tontineAudit.create({
+        data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: transition.from, to: transition.to } },
+      });
+      return { publicReference: dispute.publicReference, status: transition.to, ...(resolvedAt === undefined ? {} : { resolvedAt }) };
     });
   }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
