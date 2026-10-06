@@ -47,6 +47,11 @@ function roundDueDatePayload(payload: unknown): { roundNumber: number; newDueAt:
   const newDueAt = payload.newDueAt;
   return typeof roundNumber === "number" && Number.isInteger(roundNumber) && typeof newDueAt === "string" ? { roundNumber, newDueAt } : null;
 }
+function initialRotationPayload(payload: unknown): { memberIds: string[] } | null {
+  if (typeof payload !== "object" || payload === null || !("memberIds" in payload)) return null;
+  const memberIds = (payload as { memberIds?: unknown }).memberIds;
+  return Array.isArray(memberIds) && memberIds.length > 0 && memberIds.every((value) => typeof value === "string") ? { memberIds } : null;
+}
 
 interface ContributionPricing {
   feeAmount: bigint; taxAmount: bigint; commissionAmount: bigint;
@@ -870,13 +875,19 @@ export class TontineService {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
-    if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START") throw new ConflictException("This rotation method requires its dedicated governance workflow");
+    if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START" && tontine.rotationMethod !== "MEMBER_VOTE_BEFORE_START" && tontine.rotationMethod !== "ADMIN_PROPOSED_MEMBER_APPROVED") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
     if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
     const pricing = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
     const pricingContextHash = createHash("sha256").update(JSON.stringify({ countryCode: tontine.countryCode, currencyCode: tontine.currencyCode, environment: tontine.environment, contributionAmount: tontine.contributionAmount.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString() })).digest("hex");
+    const initialDecision = tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED" ? await this.prisma.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_ROTATION", status: "EXECUTED" }, orderBy: { approvedAt: "desc" }, select: { payload: true } }) : null;
+    const initialOrder = initialDecision === null ? null : initialRotationPayload(initialDecision.payload);
+    if (tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED") {
+      if (initialOrder === null) throw new ConflictException("An approved complete initial rotation is required before activation");
+      if (initialOrder.memberIds.length !== tontine.members.length || new Set(initialOrder.memberIds).size !== tontine.members.length || !tontine.members.every((member) => initialOrder.memberIds.includes(member.id))) throw new ConflictException("An approved complete initial rotation is required before activation");
+    }
     const startAt = tontine.startDate;
-    const rotationMembers = tontine.rotationMethod === "RANDOMIZED_BEFORE_START" ? randomizeBeforeStart(tontine.members) : tontine.members;
+    const rotationMembers = tontine.rotationMethod === "RANDOMIZED_BEFORE_START" ? randomizeBeforeStart(tontine.members) : initialOrder === null ? tontine.members : initialOrder.memberIds.map((memberId) => tontine.members.find((member) => member.id === memberId)).filter((member): member is (typeof tontine.members)[number] => member !== undefined);
     const next = (index: number) => {
       const date = new Date(startAt);
       if (tontine.frequency === "DAILY") date.setUTCDate(date.getUTCDate() + index);
@@ -983,6 +994,22 @@ export class TontineService {
       });
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.rotation.swap_proposed", details: { decisionReference: decision.publicReference, firstMemberId: first.id, secondMemberId: second.id } } });
       await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.rotation.swap-vote", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Vote requis pour une permutation", body: "Une permutation de deux tours futurs est proposée. Les tours déjà ouverts ou distribués ne sont pas concernés.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-rotation-swap-${decision.publicReference}-${member.userId}`, source: "tontine-governance", businessReference: tontineReference, correlationId: decision.publicReference }, userId)));
+      return decision;
+    });
+  }
+  async proposeInitialRotation(userId: string, tontineReference: string, memberHandles: string[], expiresAtInput: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["DRAFT", "READY_TO_START"] }, rotationMethod: { in: ["MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED"] } }, select: { id: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { id: true, userId: true, user: { select: { profile: { select: { mansaIdentifier: true } } } } } } } });
+    if (tontine === null) throw new UnauthorizedException("Initial rotation proposal is unavailable");
+    const expiresAt = new Date(expiresAtInput);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
+    const memberIds = memberHandles.map((handle) => tontine.members.find((member) => member.user.profile?.mansaIdentifier === handle)?.id);
+    const orderedMemberIds = memberIds.filter((memberId): memberId is string => memberId !== undefined);
+    if (orderedMemberIds.length !== tontine.members.length || new Set(orderedMemberIds).size !== tontine.members.length) throw new ConflictException("Initial rotation must include every active member exactly once");
+    return this.prisma.$transaction(async (database) => {
+      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_ROTATION", status: "VOTING" }, select: { id: true } });
+      if (open !== null) throw new ConflictException("An initial rotation proposal is already open");
+      const decision = await database.tontineDecision.create({ data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "INITIAL_ROTATION", status: "VOTING", proposedByUserId: userId, payload: { memberIds: orderedMemberIds, memberHandles }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt }, select: { publicReference: true, status: true, type: true, createdAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.initial_rotation.proposed", details: { decisionReference: decision.publicReference, memberIds: orderedMemberIds } } });
       return decision;
     });
   }
@@ -1132,6 +1159,14 @@ export class TontineService {
         await database.tontineRound.update({ where: { id: round.id }, data: { dueAt: newDueAt, graceEndsAt } });
         await database.tontineContribution.updateMany({ where: { roundId: round.id, status: "EXPECTED" }, data: { dueAt: newDueAt } });
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.round.due_date_change_executed", details: { decisionReference: decision.publicReference, roundNumber: change.roundNumber, previousDueAt: round.dueAt.toISOString(), newDueAt: newDueAt.toISOString() } } });
+        return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
+      }
+      if (decision.type === "INITIAL_ROTATION") {
+        const rotation = initialRotationPayload(decision.payload);
+        if (rotation === null) throw new ConflictException("Initial rotation decision payload is invalid");
+        if (rotation.memberIds.length !== eligibleVoters.length || new Set(rotation.memberIds).size !== eligibleVoters.length) throw new ConflictException("Initial rotation decision payload is invalid");
+        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.initial_rotation.approved", details: { decisionReference: decision.publicReference, memberIds: rotation.memberIds } } });
         return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
       }
       const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : decision.type === "LIFECYCLE_CANCEL" ? "CANCEL_PENDING" : null;

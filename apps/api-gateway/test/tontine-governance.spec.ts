@@ -139,6 +139,12 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /randomInt/);
   assert.match(service, /RANDOMIZED_BEFORE_START/);
   assert.match(service, /rotationUserIds/);
+  assert.match(controller, /initial-rotation-proposals/);
+  assert.match(service, /proposeInitialRotation/);
+  assert.match(service, /INITIAL_ROTATION/);
+  assert.match(service, /Initial rotation must include every active member exactly once/);
+  assert.match(service, /An approved complete initial rotation is required before activation/);
+  assert.match(service, /tontine\.initial_rotation\.approved/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);

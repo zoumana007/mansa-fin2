@@ -71,6 +71,10 @@ class CreateRoundDueDateProposalDto {
   @IsDateString() newDueAt!: string;
   @IsDateString() expiresAt!: string;
 }
+class CreateInitialRotationProposalDto {
+  @IsString({ each: true }) @Length(3, 30, { each: true }) @Matches(/^[a-z0-9_.-]+$/, { each: true }) memberHandles!: string[];
+  @IsDateString() expiresAt!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -220,6 +224,9 @@ export class TontineController {
   }
   @Post(":publicReference/rotation-swap-proposals") proposeRotationSwap(@Param("publicReference") publicReference: string, @Body() input: CreateRotationSwapProposalDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.proposeRotationSwap(request.authentication.userId, publicReference, input);
+  }
+  @Post(":publicReference/initial-rotation-proposals") proposeInitialRotation(@Param("publicReference") publicReference: string, @Body() input: CreateInitialRotationProposalDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.proposeInitialRotation(request.authentication.userId, publicReference, input.memberHandles, input.expiresAt);
   }
   @Post(":publicReference/round-due-date-proposals") proposeRoundDueDate(@Param("publicReference") publicReference: string, @Body() input: CreateRoundDueDateProposalDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.proposeRoundDueDate(request.authentication.userId, publicReference, input.roundNumber, input.newDueAt, input.expiresAt);
