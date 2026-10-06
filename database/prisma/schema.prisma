@@ -4908,6 +4908,7 @@ model TontineContribution {
   feeAmount BigInt @default(0) @map("fee_amount") @db.BigInt
   taxAmount BigInt @default(0) @map("tax_amount") @db.BigInt
   amountDue BigInt @map("amount_due") @db.BigInt
+  pricingSnapshot Json? @map("pricing_snapshot") @db.JsonB
   status TontineContributionStatus @default(EXPECTED)
   paymentIntentReference String? @map("payment_intent_reference") @db.VarChar(100)
   ledgerTransactionId String? @map("ledger_transaction_id") @db.Uuid

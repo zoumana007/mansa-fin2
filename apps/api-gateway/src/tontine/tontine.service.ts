@@ -48,6 +48,25 @@ function roundDueDatePayload(payload: unknown): { roundNumber: number; newDueAt:
   return typeof roundNumber === "number" && Number.isInteger(roundNumber) && typeof newDueAt === "string" ? { roundNumber, newDueAt } : null;
 }
 
+interface ContributionPricing {
+  feeAmount: bigint; taxAmount: bigint; commissionAmount: bigint;
+  feeRevenueLedgerAccountId: string; taxLedgerAccountId: string | null; commissionLedgerAccountId: string | null;
+}
+
+function contributionPricingSnapshot(value: unknown): ContributionPricing | null {
+  if (typeof value !== "object" || value === null) return null;
+  const snapshot = value as Record<string, unknown>;
+  const bigint = (key: string) => typeof snapshot[key] === "string" && /^\d+$/.test(snapshot[key]) ? BigInt(snapshot[key]) : null;
+  const feeAmount = bigint("feeAmount");
+  const taxAmount = bigint("taxAmount");
+  const commissionAmount = bigint("commissionAmount");
+  const feeRevenueLedgerAccountId = snapshot.feeRevenueLedgerAccountId;
+  const taxLedgerAccountId = snapshot.taxLedgerAccountId;
+  const commissionLedgerAccountId = snapshot.commissionLedgerAccountId;
+  if (feeAmount === null || taxAmount === null || commissionAmount === null || typeof feeRevenueLedgerAccountId !== "string" || (typeof taxLedgerAccountId !== "string" && taxLedgerAccountId !== null) || (typeof commissionLedgerAccountId !== "string" && commissionLedgerAccountId !== null)) return null;
+  return { feeAmount, taxAmount, commissionAmount, feeRevenueLedgerAccountId, taxLedgerAccountId, commissionLedgerAccountId };
+}
+
 export interface CreateTontineDraftInput {
   name: string; description?: string; type: string; countryCode: string; currencyCode: string;
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
@@ -630,6 +649,7 @@ export class TontineService {
         feeAmount: pricing.feeAmount,
         taxAmount: pricing.taxAmount,
         amountDue: contribution.amountBase + pricing.feeAmount + pricing.taxAmount,
+        pricingSnapshot: { feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString(), feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId, taxLedgerAccountId: pricing.taxLedgerAccountId, commissionLedgerAccountId: pricing.commissionLedgerAccountId },
         status: "INITIATED",
       },
       select: { publicReference: true, amountDue: true, status: true, dueAt: true, sourceWalletId: true, idempotencyKey: true },
@@ -639,12 +659,13 @@ export class TontineService {
     return this.prisma.$transaction(async (database) => {
       const contribution = await database.tontineContribution.findFirst({
         where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
-        select: { id: true, publicReference: true, amountBase: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { id: true, publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
+        select: { id: true, publicReference: true, amountBase: true, feeAmount: true, taxAmount: true, pricingSnapshot: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { id: true, publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
       });
       if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
       if (contribution.status === "CONFIRMED") return contribution;
       if (contribution.status !== "INITIATED" || contribution.idempotencyKey === null || contribution.sourceWallet === null || contribution.tontine.collectionLedgerAccountId === null) throw new ConflictException("Contribution is not ready for settlement");
-      const pricing = await this.resolveContributionPricing(contribution.amountBase, contribution.tontine.currencyCode, contribution.tontine.countryCode, contribution.tontine.environment);
+      const pricing = contributionPricingSnapshot(contribution.pricingSnapshot) ?? await this.resolveContributionPricing(contribution.amountBase, contribution.tontine.currencyCode, contribution.tontine.countryCode, contribution.tontine.environment);
+      if (pricing.feeAmount !== contribution.feeAmount || pricing.taxAmount !== contribution.taxAmount) throw new ConflictException("Contribution pricing evidence is inconsistent");
       const totalDebit = contribution.amountBase + pricing.feeAmount + pricing.taxAmount;
       const totals = await database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: contribution.sourceWallet.ledgerAccountId, status: "POSTED" }, _sum: { amount: true } });
       const total = (direction: "CREDIT" | "DEBIT") => totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;

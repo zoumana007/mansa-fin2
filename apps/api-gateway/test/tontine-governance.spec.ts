@@ -33,6 +33,9 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(controller, /contributions\/:contributionReference\/quote/);
   assert.match(service, /async quoteContribution/);
   assert.match(service, /feeBreakdownAvailable: true/);
+  assert.match(service, /pricingSnapshot:/);
+  assert.match(service, /contributionPricingSnapshot\(contribution\.pricingSnapshot\)/);
+  assert.match(service, /Contribution pricing evidence is inconsistent/);
   assert.match(service, /requiresExplicitConfirmation: true/);
   assert.match(service, /Contribution cannot be quoted from its current state/);
   assert.match(service, /status: "INITIATED"/);
