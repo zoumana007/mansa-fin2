@@ -940,7 +940,7 @@ export class TontineService {
       if (document === null) throw new UnauthorizedException("Financial document is unavailable for this evidence");
       const evidence = await database.tontineDisputeEvidence.create({
         data: { publicReference: `tndse_${randomUUID().replaceAll("-", "")}`, disputeId: dispute.id, submittedByUserId: userId, financialDocumentId: document.id, ...(input.description === undefined ? {} : { description: input.description.trim() }) },
-        select: { publicReference: true, submittedAt: true, financialDocument: { select: { publicReference: true } } },
+        select: { publicReference: true, description: true, submittedAt: true, financialDocument: { select: { publicReference: true, documentType: true, status: true, issuedAt: true } } },
       });
       await database.tontineAudit.create({ data: { tontineId: dispute.tontineId, actorUserId: userId, action: "tontine.dispute.evidence_attached", details: { disputeReference: dispute.publicReference, evidenceReference: evidence.publicReference, financialDocumentReference: document.publicReference } } });
       return evidence;
