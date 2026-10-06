@@ -173,6 +173,19 @@ void test("tontine decisions expire server-side", async () => {
   assert.match(processor, /status: "EXPIRED"/);
 });
 
+void test("tontine dispute transitions require a dedicated internal permission", async () => {
+  const [controller, permissions] = await Promise.all([
+    readFile(new URL("tontine.controller.ts", root), "utf8"),
+    readFile(new URL("permissions.ts", root), "utf8"),
+  ]);
+  assert.match(controller, /disputes\/:disputeReference\/review/);
+  assert.match(controller, /RequireMfa\(\)/);
+  assert.match(controller, /TONTINE_PERMISSIONS\.disputeResolve/);
+  assert.match(permissions, /tontine\.admin\.resolve_dispute/);
+  assert.match(permissions, /tontine\.compliance\.review/);
+  assert.match(permissions, /tontine\.fraud\.review/);
+});
+
 void test("tontine invitations expire server-side", async () => {
   const processor = await readFile(new URL("tontine-invitation.processor.ts", root), "utf8");
   assert.match(processor, /CronExpression\.EVERY_MINUTE/);
