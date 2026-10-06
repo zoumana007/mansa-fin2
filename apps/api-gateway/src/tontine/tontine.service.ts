@@ -125,7 +125,7 @@ export class TontineService {
     });
   }
   async detail(userId: string, tontineReference: string) {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { publicReference: true, name: true, description: true, type: true, status: true, countryCode: true, currencyCode: true, contributionAmount: true, frequency: true, memberTargetCount: true, minMemberCount: true, startDate: true, visibility: true, rotationMethod: true, members: { orderBy: { createdAt: "asc" }, select: { status: true, role: true, rotationPosition: true, user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return tontine;
   }
@@ -168,14 +168,14 @@ export class TontineService {
     };
   }
   async rounds(userId: string, tontineReference: string) {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { id: true } });
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return this.prisma.tontineRound.findMany({ where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" }, select: { roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } });
   }
   async payoutReadiness(userId: string, tontineReference: string, roundNumber: number) {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
     const round = await this.prisma.tontineRound.findFirst({
-      where: { roundNumber, tontine: { publicReference: tontineReference, members: { some: { userId } } } },
+      where: { roundNumber, tontine: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } } },
       select: { dueAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, contributions: { select: { status: true, ledgerTransactionId: true } }, beneficiaryMember: { select: { status: true, user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } } } } },
     });
     if (round === null) throw new UnauthorizedException("Round is unavailable");
@@ -277,7 +277,7 @@ export class TontineService {
   }
   async dashboard(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({
-      where: { publicReference: tontineReference, members: { some: { userId } } },
+      where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } },
       select: { id: true, publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, members: { select: { status: true } }, _count: { select: { rounds: true } } },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
@@ -357,7 +357,7 @@ export class TontineService {
   }
   async memberRoster(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({
-      where: { publicReference: tontineReference, members: { some: { userId } } },
+      where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } },
       select: { id: true, creatorUserId: true },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine member roster is unavailable");
@@ -567,7 +567,7 @@ export class TontineService {
   }
   async replacementReadiness(userId: string, tontineReference: string, decisionReference: string) {
     const decision = await this.prisma.tontineDecision.findFirst({
-      where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", tontine: { publicReference: tontineReference, members: { some: { userId } } } },
+      where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", tontine: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } } },
       select: { status: true, payload: true, tontine: { select: { id: true, countryCode: true } } },
     });
     if (decision === null) throw new UnauthorizedException("Replacement decision is unavailable");
@@ -979,7 +979,7 @@ export class TontineService {
     });
   }
   async listDecisions(userId: string, tontineReference: string) {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { id: true } });
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return this.prisma.tontineDecision.findMany({
       where: { tontineId: tontine.id },
