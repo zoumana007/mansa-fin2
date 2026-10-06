@@ -1,0 +1,40 @@
+import type { ControlSession } from "../auth/control-session";
+import { canResolveTontineDisputes } from "./tontine-dispute-access";
+
+export type TontineDisputeAction = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
+export interface TontineDisputeTransitionResult {
+  publicReference: string;
+  status: string;
+  resolvedAt?: string;
+}
+
+export class TontineDisputeControlAccessError extends Error {}
+
+export async function transitionTontineDispute(
+  session: ControlSession,
+  tontineReference: string,
+  disputeReference: string,
+  action: TontineDisputeAction,
+  fetcher: typeof fetch = fetch,
+): Promise<TontineDisputeTransitionResult> {
+  if (!canResolveTontineDisputes(session.access)) {
+    throw new TontineDisputeControlAccessError("Traitement des litiges Tontine non autorisé");
+  }
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${encodeURIComponent(tontineReference)}/disputes/${encodeURIComponent(disputeReference)}/review`,
+    {
+      method: "POST",
+      cache: "no-store",
+      headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ action }),
+    },
+  );
+  const payload: unknown = await response.json();
+  if (!response.ok) {
+    const message = typeof payload === "object" && payload !== null && "message" in payload
+      ? String(payload.message)
+      : "Le litige Tontine ne peut pas être traité.";
+    throw new Error(message);
+  }
+  return payload as TontineDisputeTransitionResult;
+}
