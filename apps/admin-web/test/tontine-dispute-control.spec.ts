@@ -22,7 +22,7 @@ void test("Control sends an audited dispute transition only when locally authori
     return Promise.resolve(new Response(JSON.stringify({ publicReference: "tndsp_reference", status: "TRIAGED" }), { status: 200, headers: { "content-type": "application/json" } }));
   }) as typeof fetch;
 
-  const result = await transitionTontineDispute(session, "tnt_reference", "tndsp_reference", "TRIAGE", fetcher);
+  const result = await transitionTontineDispute(session, "tnt_reference", "tndsp_reference", "TRIAGE", undefined, fetcher);
 
   assert.deepEqual(result, { publicReference: "tndsp_reference", status: "TRIAGED" });
   const request = calls[0];
@@ -33,7 +33,7 @@ void test("Control sends an audited dispute transition only when locally authori
   assert.equal(init.method, "POST");
   if (typeof init.body !== "string") assert.fail("Dispute transition body must be JSON");
   assert.deepEqual(JSON.parse(init.body), { action: "TRIAGE" });
-  await assert.rejects(transitionTontineDispute({ ...session, access: access([]) }, "tnt_reference", "tndsp_reference", "TRIAGE", fetcher), TontineDisputeControlAccessError);
+  await assert.rejects(transitionTontineDispute({ ...session, access: access([]) }, "tnt_reference", "tndsp_reference", "TRIAGE", undefined, fetcher), TontineDisputeControlAccessError);
 });
 
 void test("Control reads evidence metadata from the protected review endpoint", async () => {

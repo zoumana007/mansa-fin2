@@ -22,6 +22,7 @@ export async function transitionTontineDispute(
   tontineReference: string,
   disputeReference: string,
   action: TontineDisputeAction,
+  note?: string,
   fetcher: typeof fetch = fetch,
 ): Promise<TontineDisputeTransitionResult> {
   if (!canResolveTontineDisputes(session.access)) {
@@ -33,7 +34,7 @@ export async function transitionTontineDispute(
       method: "POST",
       cache: "no-store",
       headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" },
-      body: JSON.stringify({ action }),
+      body: JSON.stringify({ action, ...(note === undefined ? {} : { note }) }),
     },
   );
   const payload: unknown = await response.json();
