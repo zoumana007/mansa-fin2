@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AdminAccessContext } from "../src/auth/access-policy";
-import { canResolveTontineDisputes } from "../src/tontine/tontine-dispute-access";
-import { listTontineDisputeEvidenceForReview, TontineDisputeControlAccessError, transitionTontineDispute } from "../src/tontine/tontine-dispute-control-client";
+import { canResolveTontineDisputes, canReviewTontineMemberIncidents } from "../src/tontine/tontine-dispute-access";
+import { listTontineDisputeEvidenceForReview, listTontineMemberIncidentEvidenceForReview, TontineDisputeControlAccessError, transitionTontineDispute, transitionTontineMemberIncident } from "../src/tontine/tontine-dispute-control-client";
 
 function access(permissions: string[], mfaVerified = true): AdminAccessContext {
   return { authenticated: true, mfaVerified, permissions: new Set(permissions) };
@@ -12,6 +12,12 @@ void test("Tontine dispute treatment requires MFA and its dedicated permission",
   assert.equal(canResolveTontineDisputes(access(["tontine.admin.resolve_dispute"], false)), false);
   assert.equal(canResolveTontineDisputes(access([])), false);
   assert.equal(canResolveTontineDisputes(access(["tontine.admin.resolve_dispute"])), true);
+});
+
+void test("Tontine death and incapacity review requires its dedicated compliance permission", () => {
+  assert.equal(canReviewTontineMemberIncidents(access(["tontine.compliance.review"], false)), false);
+  assert.equal(canReviewTontineMemberIncidents(access(["tontine.admin.resolve_dispute"])), false);
+  assert.equal(canReviewTontineMemberIncidents(access(["tontine.compliance.review"])), true);
 });
 
 void test("Control sends an audited dispute transition only when locally authorized", async () => {
@@ -60,4 +66,21 @@ void test("Control forwards an operator note for a dispute resolution", async ()
   await transitionTontineDispute(session, "tnt_reference", "tndsp_reference", "RESOLVE", "Décision documentée", fetcher);
 
   assert.equal(requestBody, JSON.stringify({ action: "RESOLVE", note: "Décision documentée" }));
+});
+
+void test("Control routes a compliance-reviewed member incident to its protected endpoint", async () => {
+  const session = { accessToken: "admin-token", apiBaseUrl: "https://api.mansa.test", access: access(["tontine.compliance.review"]) };
+  let requestedUrl = "";
+  let requestBody = "";
+  const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    requestedUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requestBody = typeof init?.body === "string" ? init.body : "";
+    return Promise.resolve(new Response(JSON.stringify({ publicReference: "tni_reference", status: "APPROVED", nextAction: null }), { status: 200, headers: { "content-type": "application/json" } }));
+  }) as typeof fetch;
+
+  await transitionTontineMemberIncident(session, "tnt_reference", "tni_reference", "APPROVE", "Preuves validées.", fetcher);
+  await listTontineMemberIncidentEvidenceForReview(session, "tnt_reference", "tni_reference", fetcher);
+
+  assert.equal(requestedUrl, "https://api.mansa.test/v1/tontines/tnt_reference/member-incidents/tni_reference/evidence/review");
+  assert.equal(requestBody, "");
 });

@@ -999,6 +999,11 @@ export class TontineService {
     if (incident === null || (userId !== incident.reportedByUserId && userId !== incident.member.userId && userId !== incident.tontine.creatorUserId)) throw new UnauthorizedException("Tontine member incident evidence is unavailable");
     return this.prisma.tontineMemberIncidentEvidence.findMany({ where: { incidentId: incident.id }, orderBy: { submittedAt: "asc" }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true } });
   }
+  async listMemberIncidentEvidenceForReview(tontineReference: string, incidentReference: string) {
+    const incident = await this.prisma.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true } });
+    if (incident === null) throw new UnauthorizedException("Tontine member incident evidence is unavailable");
+    return this.prisma.tontineMemberIncidentEvidence.findMany({ where: { incidentId: incident.id }, orderBy: { submittedAt: "asc" }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true, submittedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } });
+  }
   async transitionMemberIncident(userId: string, tontineReference: string, incidentReference: string, action: TontineMemberIncidentTransition, note?: string) {
     const transitions: Record<TontineMemberIncidentTransition, { from: string[]; to: string }> = {
       REQUEST_EVIDENCE: { from: ["REPORTED"], to: "EVIDENCE_REQUIRED" },

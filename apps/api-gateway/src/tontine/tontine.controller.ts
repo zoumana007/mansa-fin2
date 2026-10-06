@@ -263,6 +263,12 @@ export class TontineController {
   memberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listMemberIncidentEvidence(request.authentication.userId, publicReference, incidentReference);
   }
+  @Get(":publicReference/member-incidents/:incidentReference/evidence/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  reviewMemberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string) {
+    return this.tontines.listMemberIncidentEvidenceForReview(publicReference, incidentReference);
+  }
   @Post(":publicReference/member-incidents/:incidentReference/review")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
