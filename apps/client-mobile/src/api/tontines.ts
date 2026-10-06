@@ -61,13 +61,32 @@ export interface ClientTontineContributionQuote {
   requiresExplicitConfirmation: true;
 }
 
-export interface ClientTontineContribution {
+export interface ClientTontineContributionScheduleItem {
   publicReference: string;
+  amountBase: string;
+  feeAmount: string;
+  taxAmount: string;
   amountDue: string;
   status: string;
   dueAt: string;
+  confirmedAt: string | null;
+  round: { roundNumber: number; opensAt: string; payoutStatus: string };
+}
+
+export interface ClientTontineContributionInitiation {
+  publicReference: string;
+  amountDue: string;
+  status: "INITIATED";
+  dueAt: string;
   sourceWalletId: string | null;
   idempotencyKey: string | null;
+}
+
+export interface ClientTontineContributionSettlement {
+  publicReference: string;
+  amountDue: string;
+  status: "CONFIRMED";
+  confirmedAt: string;
 }
 
 export interface ClientTontineDecision {
@@ -231,7 +250,7 @@ export function getClientTontineAudit(session: ClientSession, publicReference: s
 }
 
 export function getClientTontineContributionSchedule(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
-  return request<ClientTontineContribution[]>(session, `${tontinePath(publicReference)}/contributions/me`, "GET", undefined, fetcher);
+  return request<ClientTontineContributionScheduleItem[]>(session, `${tontinePath(publicReference)}/contributions/me`, "GET", undefined, fetcher);
 }
 
 export function quoteClientTontineContribution(
@@ -255,7 +274,7 @@ export function initiateClientTontineContribution(
   input: { sourceWalletId: string; idempotencyKey: string },
   fetcher?: Fetcher,
 ) {
-  return request<ClientTontineContribution>(
+  return request<ClientTontineContributionInitiation>(
     session,
     `/v1/tontines/contributions/${encodeURIComponent(contributionReference)}/initiate`,
     "POST",
@@ -265,7 +284,7 @@ export function initiateClientTontineContribution(
 }
 
 export function settleClientTontineContribution(session: ClientSession, contributionReference: string, fetcher?: Fetcher) {
-  return request<ClientTontineContribution>(
+  return request<ClientTontineContributionSettlement>(
     session,
     `/v1/tontines/contributions/${encodeURIComponent(contributionReference)}/settle`,
     "POST",
