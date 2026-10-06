@@ -152,6 +152,7 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /memberRoster/);
   assert.match(service, /pendingExitRequestReference/);
   assert.match(service, /tontine\.invitation\.received/);
+  assert.match(service, /status: \{ not: "REMOVED" \}/);
   assert.match(service, /tontine\.calendar\.activated/);
   assert.match(service, /"CANCEL_PENDING"/);
   assert.match(service, /Decision expiry must be in the future/);
@@ -167,6 +168,8 @@ void test("tontine invitations expire server-side", async () => {
   const processor = await readFile(new URL("tontine-invitation.processor.ts", root), "utf8");
   assert.match(processor, /CronExpression\.EVERY_MINUTE/);
   assert.match(processor, /status: "EXPIRED"/);
+  assert.match(processor, /tontineMember\.updateMany/);
+  assert.match(processor, /tontine\.invitation\.expired/);
 });
 
 void test("tontine due-state processing is server scheduled", async () => {

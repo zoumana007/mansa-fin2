@@ -105,7 +105,11 @@ export class TontineService {
     }));
   }
   listMine(userId: string) {
-    return this.prisma.tontine.findMany({ where: { members: { some: { userId } } }, orderBy: { updatedAt: "desc" }, select: { publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, frequency: true, members: { where: { userId }, select: { role: true, status: true } } } });
+    return this.prisma.tontine.findMany({
+      where: { members: { some: { userId, status: { not: "REMOVED" } } } },
+      orderBy: { updatedAt: "desc" },
+      select: { publicReference: true, name: true, status: true, currencyCode: true, contributionAmount: true, frequency: true, members: { where: { userId }, select: { role: true, status: true } } },
+    });
   }
   pendingInvitations(userId: string) {
     return this.prisma.tontineInvitation.findMany({
