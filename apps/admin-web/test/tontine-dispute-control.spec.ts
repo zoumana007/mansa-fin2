@@ -48,3 +48,16 @@ void test("Control reads evidence metadata from the protected review endpoint", 
 
   assert.equal(requestedUrl, "https://api.mansa.test/v1/tontines/tnt_reference/disputes/tndsp_reference/evidence/review");
 });
+
+void test("Control forwards an operator note for a dispute resolution", async () => {
+  const session = { accessToken: "admin-token", apiBaseUrl: "https://api.mansa.test", access: access(["tontine.admin.resolve_dispute"]) };
+  let requestBody = "";
+  const fetcher = ((_input: URL | RequestInfo, init?: RequestInit) => {
+    requestBody = typeof init?.body === "string" ? init.body : "";
+    return Promise.resolve(new Response(JSON.stringify({ publicReference: "tndsp_reference", status: "RESOLVED" }), { status: 200, headers: { "content-type": "application/json" } }));
+  }) as typeof fetch;
+
+  await transitionTontineDispute(session, "tnt_reference", "tndsp_reference", "RESOLVE", "Décision documentée", fetcher);
+
+  assert.equal(requestBody, JSON.stringify({ action: "RESOLVE", note: "Décision documentée" }));
+});
