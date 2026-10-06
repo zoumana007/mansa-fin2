@@ -952,6 +952,37 @@ export class TontineService {
       return dispute;
     });
   }
+  async reportMemberIncident(userId: string, tontineReference: string, memberHandle: string, type: "DEATH" | "INCAPACITY", reason: string) {
+    return this.prisma.$transaction(async (database) => {
+      const tontine = await database.tontine.findFirst({
+        where: { publicReference: tontineReference, members: { some: { userId, status: { notIn: ["INVITED", "REMOVED"] } } } },
+        select: {
+          id: true,
+          creatorUserId: true,
+          deathPolicy: true,
+          members: {
+            where: { status: { not: "REMOVED" }, user: { profile: { mansaIdentifier: memberHandle } } },
+            select: { id: true, userId: true },
+          },
+        },
+      });
+      if (tontine?.members.length !== 1) throw new UnauthorizedException("Tontine member incident is unavailable");
+      const member = tontine.members.at(0);
+      if (member === undefined) throw new UnauthorizedException("Tontine member incident is unavailable");
+      const incident = await database.tontineMemberIncident.create({ data: { publicReference: `tni_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, memberId: member.id, reportedByUserId: userId, type, reason: reason.trim(), policySnapshot: tontine.deathPolicy ?? {} }, select: { publicReference: true, type: true, status: true, reportedAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.member_incident.reported", details: { incidentReference: incident.publicReference, memberUserId: member.userId, type, outcome: "NO_AUTOMATIC_PAYOUT_OR_MEMBERSHIP_CHANGE" } } });
+      return incident;
+    });
+  }
+  async listMemberIncidents(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true, creatorUserId: true } });
+    if (tontine === null) throw new UnauthorizedException("Tontine member incidents are unavailable");
+    return this.prisma.tontineMemberIncident.findMany({
+      where: { tontineId: tontine.id, OR: [{ reportedByUserId: userId }, { member: { userId } }, ...(tontine.creatorUserId === userId ? [{}] : [])] },
+      orderBy: { reportedAt: "desc" },
+      select: { publicReference: true, type: true, status: true, reason: true, policySnapshot: true, reportedAt: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } },
+    });
+  }
   async listDisputes(userId: string, tontineReference: string) {
     const membership = await this.prisma.tontineMember.findFirst({ where: { userId, status: { notIn: ["INVITED", "REMOVED"] }, tontine: { publicReference: tontineReference } }, select: { tontine: { select: { id: true, creatorUserId: true } } } });
     if (membership === null) throw new UnauthorizedException("Tontine dispute list is unavailable");

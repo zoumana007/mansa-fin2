@@ -649,6 +649,20 @@ enum TontineParticipationSharePayoutMode {
   SHARED
 }
 
+enum TontineMemberIncidentType {
+  DEATH
+  INCAPACITY
+}
+
+enum TontineMemberIncidentStatus {
+  REPORTED
+  EVIDENCE_REQUIRED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  CLOSED
+}
+
 enum TontineExitRequestStatus {
   PENDING
   APPROVED
@@ -1894,6 +1908,7 @@ model User {
   tontineMemberships                   TontineMember[]                       @relation("TontineMemberUser")
   createdTontineParticipationShares    TontineParticipationShare[]           @relation("TontineParticipationShareCreator")
   openedTontineDisputes                TontineDispute[]                      @relation("TontineDisputeOpener")
+  reportedTontineMemberIncidents       TontineMemberIncident[]               @relation("TontineMemberIncidentReporter")
   submittedTontineDisputeEvidence      TontineDisputeEvidence[]              @relation("TontineDisputeEvidenceSubmitter")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
@@ -4822,6 +4837,7 @@ model Tontine {
   invitations TontineInvitation[]
   disputes TontineDispute[]
   participationShares TontineParticipationShare[]
+  memberIncidents TontineMemberIncident[]
   @@index([creatorUserId, createdAt])
   @@index([countryCode, environment, status])
   @@map("tontines")
@@ -4890,6 +4906,7 @@ model TontineMember {
   contributions TontineContribution[]
   exitRequests TontineExitRequest[]
   participationShareHoldings TontineParticipationShareHolder[]
+  incidents TontineMemberIncident[]
   @@unique([tontineId, userId])
   @@unique([tontineId, rotationPosition])
   @@index([userId, status])
@@ -4926,6 +4943,26 @@ model TontineParticipationShareHolder {
   @@unique([shareId, memberId])
   @@index([memberId, acceptedAt])
   @@map("tontine_participation_share_holders")
+}
+
+model TontineMemberIncident {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  memberId String @map("member_id") @db.Uuid
+  reportedByUserId String @map("reported_by_user_id") @db.Uuid
+  type TontineMemberIncidentType
+  status TontineMemberIncidentStatus @default(REPORTED)
+  reason String @db.VarChar(1000)
+  policySnapshot Json @map("policy_snapshot")
+  reportedAt DateTime @default(now()) @map("reported_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
+  reportedBy User @relation("TontineMemberIncidentReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
+  @@index([tontineId, status, reportedAt])
+  @@index([memberId, status])
+  @@map("tontine_member_incidents")
 }
 
 model TontineRound {

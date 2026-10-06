@@ -65,6 +65,10 @@ class CreateTontineDisputeDto {
   @IsOptional() @IsString() @Length(1, 150) subjectReference?: string;
   @IsString() @Length(3, 1000) reason!: string;
 }
+class ReportTontineMemberIncidentDto {
+  @IsIn(["DEATH", "INCAPACITY"]) type!: "DEATH" | "INCAPACITY";
+  @IsString() @Length(3, 1000) reason!: string;
+}
 class CreateTontineParticipationShareDto {
   @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsString({ each: true }) @Length(3, 30, { each: true }) @Matches(/^[a-z0-9_.-]+$/, { each: true }) holderHandles!: string[];
@@ -235,6 +239,12 @@ export class TontineController {
   }
   @Get(":publicReference/disputes") disputes(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listDisputes(request.authentication.userId, publicReference);
+  }
+  @Post(":publicReference/members/:memberHandle/incidents") reportMemberIncident(@Param("publicReference") publicReference: string, @Param("memberHandle") memberHandle: string, @Body() input: ReportTontineMemberIncidentDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.reportMemberIncident(request.authentication.userId, publicReference, memberHandle, input.type, input.reason);
+  }
+  @Get(":publicReference/member-incidents") memberIncidents(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.listMemberIncidents(request.authentication.userId, publicReference);
   }
   @Post(":publicReference/disputes/:disputeReference/review")
   @RequireMfa()
