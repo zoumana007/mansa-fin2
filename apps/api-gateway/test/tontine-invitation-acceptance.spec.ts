@@ -36,3 +36,23 @@ void test("an expired invitation is immediately retired with its invitation-only
 
   assert.deepEqual(calls, ["invitation", "member", "audit"]);
 });
+
+void test("removed and merely invited members cannot access tontine disputes", async () => {
+  let membershipQuery: unknown;
+  const prisma = {
+    tontineMember: {
+      findFirst: (value: unknown) => {
+        membershipQuery = value;
+        return Promise.resolve(null);
+      },
+    },
+  };
+  const service = new TontineService(prisma as never, {} as never, {} as never);
+
+  await assert.rejects(service.listDisputes("member-id", "tnt_reference"), /Tontine dispute list is unavailable/);
+
+  assert.deepEqual(membershipQuery, {
+    where: { userId: "member-id", status: { notIn: ["INVITED", "REMOVED"] }, tontine: { publicReference: "tnt_reference" } },
+    select: { tontine: { select: { id: true, creatorUserId: true } } },
+  });
+});

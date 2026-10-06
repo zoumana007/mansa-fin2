@@ -857,7 +857,7 @@ export class TontineService {
   async openDispute(userId: string, tontineReference: string, input: CreateTontineDisputeInput) {
     if (!disputeTypes.has(input.type)) throw new BadRequestException("Tontine dispute type is invalid");
     const membership = await this.prisma.tontineMember.findFirst({
-      where: { userId, status: { not: "INVITED" }, tontine: { publicReference: tontineReference } },
+      where: { userId, status: { notIn: ["INVITED", "REMOVED"] }, tontine: { publicReference: tontineReference } },
       select: { tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } } },
     });
     if (membership === null) throw new UnauthorizedException("Tontine dispute is unavailable");
@@ -872,7 +872,7 @@ export class TontineService {
     });
   }
   async listDisputes(userId: string, tontineReference: string) {
-    const membership = await this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { tontine: { select: { id: true, creatorUserId: true } } } });
+    const membership = await this.prisma.tontineMember.findFirst({ where: { userId, status: { notIn: ["INVITED", "REMOVED"] }, tontine: { publicReference: tontineReference } }, select: { tontine: { select: { id: true, creatorUserId: true } } } });
     if (membership === null) throw new UnauthorizedException("Tontine dispute list is unavailable");
     return this.prisma.tontineDispute.findMany({
       where: { tontineId: membership.tontine.id, ...(membership.tontine.creatorUserId === userId ? {} : { openedByUserId: userId }) },
