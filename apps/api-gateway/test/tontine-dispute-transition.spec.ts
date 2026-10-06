@@ -76,3 +76,9 @@ void test("a stale dispute cannot be transitioned twice", async () => {
 
   await assert.rejects(service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "TRIAGE"), /transition is no longer available/);
 });
+
+void test("a resolution cannot be recorded without an operator note", async () => {
+  const service = new TontineService({} as never, {} as never, {} as never);
+
+  await assert.rejects(service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "RESOLVE"), /resolution note is required/);
+});

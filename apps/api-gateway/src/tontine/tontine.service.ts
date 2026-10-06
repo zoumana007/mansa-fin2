@@ -882,7 +882,7 @@ export class TontineService {
       select: { publicReference: true, type: true, status: true, subjectReference: true, reason: true, openedAt: true, resolvedAt: true, openedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
     });
   }
-  async transitionDispute(actorUserId: string, tontineReference: string, disputeReference: string, action: TontineDisputeTransition) {
+  async transitionDispute(actorUserId: string, tontineReference: string, disputeReference: string, action: TontineDisputeTransition, note?: string) {
     const transitions = {
       TRIAGE: { from: ["OPEN"], to: "TRIAGED" },
       REQUEST_EVIDENCE: { from: ["TRIAGED"], to: "EVIDENCE_REQUESTED" },
@@ -892,6 +892,10 @@ export class TontineService {
       FINALIZE: { from: ["APPEAL_ALLOWED"], to: "FINAL" },
     } as const;
     const transition = transitions[action];
+    const normalizedNote = note?.trim();
+    if ((action === "RESOLVE" || action === "FINALIZE") && (normalizedNote === undefined || normalizedNote.length < 3)) {
+      throw new BadRequestException("A resolution note is required");
+    }
     return this.prisma.$transaction(async (database) => {
       const dispute = await database.tontineDispute.findFirst({
         where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } },
@@ -905,7 +909,7 @@ export class TontineService {
       });
       if (updated.count !== 1) throw new ConflictException("Tontine dispute transition is no longer available");
       await database.tontineAudit.create({
-        data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: transition.from, to: transition.to } },
+        data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: transition.from, to: transition.to, ...(normalizedNote === undefined ? {} : { note: normalizedNote }) } },
       });
       await this.notifications.createWithClient(database, {
         recipientUserId: dispute.openedByUserId,

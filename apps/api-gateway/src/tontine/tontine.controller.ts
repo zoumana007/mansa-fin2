@@ -65,6 +65,7 @@ class CreateTontineDisputeDto {
 class ReviewTontineDisputeDto {
   @IsIn(["TRIAGE", "REQUEST_EVIDENCE", "BEGIN_REVIEW", "RESOLVE", "ALLOW_APPEAL", "FINALIZE"])
   action!: "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
+  @IsOptional() @IsString() @Length(3, 1000) note?: string;
 }
 class AttachTontineDisputeEvidenceDto {
   @IsString() @Length(3, 50) financialDocumentReference!: string;
@@ -222,7 +223,7 @@ export class TontineController {
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.disputeResolve)
   reviewDispute(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: ReviewTontineDisputeDto, @Req() request: AuthenticatedRequest) {
-    return this.tontines.transitionDispute(request.authentication.userId, publicReference, disputeReference, input.action);
+    return this.tontines.transitionDispute(request.authentication.userId, publicReference, disputeReference, input.action, input.note);
   }
   @Post(":publicReference/disputes/:disputeReference/evidence")
   attachDisputeEvidence(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: AttachTontineDisputeEvidenceDto, @Req() request: AuthenticatedRequest) {
