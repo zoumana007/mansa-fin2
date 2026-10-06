@@ -1149,7 +1149,7 @@ export class TontineService {
         return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
       }
       if (decision.type === "MEMBER_REPLACEMENT") {
-        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "APPROVED", approvedAt: new Date() } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "APPROVED", approvedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException("Replacement decision was already finalized");
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_approved", details: { decisionReference: decision.publicReference, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" } } });
         await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-approved", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplacement approuvé par le groupe", body: "L’accord collectif est enregistré. Le remplaçant doit encore accepter les règles et les obligations financières doivent être réglées avant tout transfert de position.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-approved-${decision.publicReference}`, source: "tontine-governance", businessReference: decision.publicReference }, userId);
@@ -1158,7 +1158,7 @@ export class TontineService {
       if (decision.type === "ROTATION_SWAP") {
         const swap = rotationSwapPayload(decision.payload);
         if (swap === null || swap.firstMemberId === swap.secondMemberId) throw new ConflictException("Rotation swap decision payload is invalid");
-        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException("Rotation swap decision was already finalized");
         const members = await database.tontineMember.findMany({ where: { tontineId: decision.tontine.id, id: { in: [swap.firstMemberId, swap.secondMemberId] }, status: "ACTIVE" }, select: { id: true, rotationPosition: true } });
         if (members.length !== 2) throw new ConflictException("Rotation swap members are no longer eligible");
@@ -1179,7 +1179,7 @@ export class TontineService {
         if (change === null) throw new ConflictException("Round due date decision payload is invalid");
         const newDueAt = new Date(change.newDueAt);
         if (Number.isNaN(newDueAt.getTime()) || newDueAt <= new Date()) throw new ConflictException("Round due date is no longer valid");
-        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException("Round due date decision was already finalized");
         const round = await database.tontineRound.findFirst({ where: { tontineId: decision.tontine.id, roundNumber: change.roundNumber }, select: { id: true, opensAt: true, dueAt: true, graceEndsAt: true, payoutStatus: true, contributions: { select: { status: true } } } });
         if (round === null || round.opensAt <= new Date() || round.payoutStatus !== "NOT_READY" || round.contributions.some((contribution) => contribution.status !== "EXPECTED") || newDueAt <= round.opensAt) throw new ConflictException("Round due date can no longer be changed");
@@ -1197,7 +1197,7 @@ export class TontineService {
         const rotation = initialRotationPayload(decision.payload);
         if (rotation === null) throw new ConflictException("Initial rotation decision payload is invalid");
         if (rotation.memberIds.length !== eligibleVoters.length || new Set(rotation.memberIds).size !== eligibleVoters.length) throw new ConflictException("Initial rotation decision payload is invalid");
-        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING" }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException("Initial rotation decision was already finalized");
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.initial_rotation.approved", details: { decisionReference: decision.publicReference, memberIds: rotation.memberIds } } });
         return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
@@ -1205,9 +1205,10 @@ export class TontineService {
       const target = decision.type === "LIFECYCLE_PAUSE" ? "PAUSED" : decision.type === "LIFECYCLE_RESUME" ? "ACTIVE" : decision.type === "LIFECYCLE_CANCEL" ? "CANCEL_PENDING" : null;
       if (target === null) throw new ConflictException("Decision action is not executable");
       const expected = target === "PAUSED" ? "ACTIVE" : "PAUSED";
+      const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
+      if (claimed.count !== 1) throw new ConflictException("Lifecycle decision was already finalized or expired");
       const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: target === "CANCEL_PENDING" ? { in: ["ACTIVE", "PAUSED"] } : expected }, data: { status: target } });
       if (updated.count !== 1) throw new ConflictException("Tontine lifecycle changed before the vote completed");
-      await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "EXECUTED", approvedAt: new Date() } });
       return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
     });
     if (result.status === "EXPIRED") throw new ConflictException("Decision has expired");

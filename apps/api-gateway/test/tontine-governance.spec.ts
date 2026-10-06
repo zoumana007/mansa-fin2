@@ -150,6 +150,8 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /Initial rotation must include every active member exactly once/);
   assert.match(service, /An approved complete initial rotation is required before activation/);
   assert.match(service, /Initial rotation decision was already finalized/);
+  assert.match(service, /Lifecycle decision was already finalized or expired/);
+  assert.match(service, /expiresAt: \{ gt: new Date\(\) \}/);
   assert.match(service, /tontine\.initial_rotation\.approved/);
   assert.match(controller, /:publicReference\/members/);
   assert.match(service, /memberRoster/);
