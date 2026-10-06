@@ -141,6 +141,12 @@ export interface ClientTontineDispute {
   reason: string;
   createdAt: string;
 }
+export interface ClientTontineDisputeEvidence {
+  publicReference: string;
+  description: string | null;
+  submittedAt: string;
+  financialDocument: { publicReference: string; documentType: string; status: string; issuedAt: string | null };
+}
 
 export interface ClientTontineInvitation {
   publicReference: string;
@@ -378,6 +384,20 @@ export function openClientTontineDispute(
   fetcher?: Fetcher,
 ) {
   return request<ClientTontineDispute>(session, `${tontinePath(publicReference)}/disputes`, "POST", input, fetcher);
+}
+
+export function listClientTontineDisputeEvidence(session: ClientSession, publicReference: string, disputeReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineDisputeEvidence[]>(session, `${tontinePath(publicReference)}/disputes/${encodeURIComponent(disputeReference)}/evidence`, "GET", undefined, fetcher);
+}
+
+export function attachClientTontineDisputeEvidence(
+  session: ClientSession,
+  publicReference: string,
+  disputeReference: string,
+  input: { financialDocumentReference: string; description?: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineDisputeEvidence>(session, `${tontinePath(publicReference)}/disputes/${encodeURIComponent(disputeReference)}/evidence`, "POST", input, fetcher);
 }
 
 export function listClientTontineExitRequests(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
