@@ -186,6 +186,12 @@ export class TontineService {
       select: { publicReference: true, shareNumber: true, payoutMode: true, status: true, holders: { orderBy: { createdAt: "asc" }, select: { allocationBps: true, acceptedAt: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } } },
     });
   }
+  async participationShareCalendarPreview(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { contributionAmount: true, currencyCode: true, participationShares: { where: { status: "ACTIVE" }, orderBy: { shareNumber: "asc" }, select: { publicReference: true, holders: { select: { allocationBps: true, memberId: true } } } } } });
+    if (tontine === null) throw new UnauthorizedException("Tontine share calendar is unavailable");
+    const plan = calculateTontineShareCalendar(tontine.contributionAmount, tontine.participationShares);
+    return { currencyCode: tontine.currencyCode, shareCount: tontine.participationShares.length, grossAmountPerRound: plan.grossAmountPerRound, contributionByMember: plan.contributionByMember };
+  }
   async createParticipationShare(userId: string, tontineReference: string, input: CreateTontineParticipationShareInput) {
     if (input.holderHandles.length !== input.allocationBps.length || new Set(input.holderHandles).size !== input.holderHandles.length) throw new BadRequestException("Tontine share holders are invalid");
     if (input.allocationBps.reduce((total, allocation) => total + allocation, 0) !== 10_000) throw new BadRequestException("Tontine share allocation must equal 100 percent");

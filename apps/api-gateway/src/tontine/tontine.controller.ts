@@ -156,6 +156,9 @@ export class TontineController {
   @Get(":publicReference/participation-shares") participationShares(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listParticipationShares(request.authentication.userId, publicReference);
   }
+  @Get(":publicReference/participation-shares/calendar-preview") participationShareCalendarPreview(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.participationShareCalendarPreview(request.authentication.userId, publicReference);
+  }
   @Post(":publicReference/participation-shares") createParticipationShare(@Param("publicReference") publicReference: string, @Body() input: CreateTontineParticipationShareDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.createParticipationShare(request.authentication.userId, publicReference, input);
   }

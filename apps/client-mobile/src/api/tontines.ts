@@ -248,6 +248,10 @@ export function listClientTontineParticipationShares(session: ClientSession, pub
   return request<ClientTontineParticipationShare[]>(session, `${tontinePath(publicReference)}/participation-shares`, "GET", undefined, fetcher);
 }
 
+export function getClientTontineParticipationShareCalendarPreview(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<{ currencyCode: string; shareCount: number; grossAmountPerRound: string; contributionByMember: { memberId: string; amountBase: string }[] }>(session, `${tontinePath(publicReference)}/participation-shares/calendar-preview`, "GET", undefined, fetcher);
+}
+
 export function createClientTontineParticipationShare(
   session: ClientSession,
   publicReference: string,
