@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createClientTontineDraft, getClientTontinePayoutReadiness, getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
+import { createClientTontineDraft, getClientTontineAudit, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -124,4 +124,18 @@ void test("tontine exit and payout readiness retain the scoped group reference",
   assert.equal(requests[0]?.url, "https://api.example.test/v1/tontines/tontine%2Freference/membership/exit-requests");
   assert.equal(requests[0].body, JSON.stringify({ reason: "Je dois quitter." }));
   assert.equal(requests[1]?.url, "https://api.example.test/v1/tontines/tontine%2Freference/rounds/2/payout-readiness");
+});
+
+void test("tontine administration contracts remain scoped to the group", async () => {
+  const urls: string[] = [];
+  const fetcher = (input: URL | RequestInfo) => {
+    urls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+    return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+  };
+  const session = { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" };
+  await getClientTontineMetrics(session, "tontine/reference", fetcher);
+  await getClientTontineAudit(session, "tontine/reference", fetcher);
+  await inviteClientTontineMember(session, "tontine/reference", { recipientHandle: "mariama", expiresAt: "2027-01-01T00:00:00.000Z" }, fetcher);
+  await proposeClientTontineLifecycle(session, "tontine/reference", { action: "PAUSE", expiresAt: "2027-01-01T00:00:00.000Z" }, fetcher);
+  assert.deepEqual(urls, ["https://api.example.test/v1/tontines/tontine%2Freference/metrics", "https://api.example.test/v1/tontines/tontine%2Freference/audit", "https://api.example.test/v1/tontines/tontine%2Freference/invitations", "https://api.example.test/v1/tontines/tontine%2Freference/lifecycle-proposals"]);
 });
