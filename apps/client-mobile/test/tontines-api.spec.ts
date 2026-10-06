@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createClientTontineDraft, getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, quoteClientTontineContribution, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
+import { createClientTontineDraft, getClientTontinePayoutReadiness, getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -109,4 +109,19 @@ void test("tontine draft creation and activation use separate authenticated oper
   await createClientTontineDraft(session, { name: "Solidarité", type: "ROTATING_STANDARD", countryCode: "ML", currencyCode: "XOF", contributionAmount: "1000", frequency: "MONTHLY", memberTargetCount: 3, minMemberCount: 2, maxMemberCount: 5, startDate: "2027-01-01T00:00:00.000Z", contributionDueTime: "09:00", gracePeriodMinutes: 60, rotationMethod: "FIXED_ORDER", termsVersion: "v1", environment: "SANDBOX" }, fetcher);
   await startClientTontine(session, "tontine/reference", fetcher);
   assert.deepEqual(urls, ["https://api.example.test/v1/tontines", "https://api.example.test/v1/tontines/tontine%2Freference/start"]);
+});
+
+void test("tontine exit and payout readiness retain the scoped group reference", async () => {
+  const requests: { url: string; body: string }[] = [];
+  const fetcher = (input: URL | RequestInfo, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    requests.push({ url, body: typeof init?.body === "string" ? init.body : "" });
+    return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+  };
+  const session = { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" };
+  await requestClientTontineExit(session, "tontine/reference", "Je dois quitter.", fetcher);
+  await getClientTontinePayoutReadiness(session, "tontine/reference", 2, fetcher);
+  assert.equal(requests[0]?.url, "https://api.example.test/v1/tontines/tontine%2Freference/membership/exit-requests");
+  assert.equal(requests[0].body, JSON.stringify({ reason: "Je dois quitter." }));
+  assert.equal(requests[1]?.url, "https://api.example.test/v1/tontines/tontine%2Freference/rounds/2/payout-readiness");
 });

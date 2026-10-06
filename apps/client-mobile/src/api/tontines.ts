@@ -63,6 +63,14 @@ export interface ClientTontineDecision {
   createdAt: string;
 }
 
+export interface ClientTontineExitRequest {
+  publicReference: string;
+  status: string;
+  reason: string;
+  createdAt: string;
+  assessmentSnapshot: unknown;
+}
+
 export interface ClientTontineTerms {
   currentVersion: string;
   acceptedVersion: string | null;
@@ -289,6 +297,40 @@ export function openClientTontineDispute(
   fetcher?: Fetcher,
 ) {
   return request<ClientTontineDispute>(session, `${tontinePath(publicReference)}/disputes`, "POST", input, fetcher);
+}
+
+export function listClientTontineExitRequests(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineExitRequest[]>(session, `${tontinePath(publicReference)}/membership/exit-requests`, "GET", undefined, fetcher);
+}
+
+export function requestClientTontineExit(session: ClientSession, publicReference: string, reason: string, fetcher?: Fetcher) {
+  return request<ClientTontineExitRequest>(session, `${tontinePath(publicReference)}/membership/exit-requests`, "POST", { reason }, fetcher);
+}
+
+export function cancelClientTontineExitRequest(session: ClientSession, publicReference: string, exitRequestReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineExitRequest>(session, `${tontinePath(publicReference)}/membership/exit-requests/${encodeURIComponent(exitRequestReference)}/cancel`, "POST", {}, fetcher);
+}
+
+export function proposeClientTontineReplacement(
+  session: ClientSession,
+  publicReference: string,
+  exitRequestReference: string,
+  input: { candidateHandle: string; expiresAt: string },
+  fetcher?: Fetcher,
+) {
+  return request<ClientTontineDecision>(session, `${tontinePath(publicReference)}/membership/exit-requests/${encodeURIComponent(exitRequestReference)}/replacement-proposals`, "POST", input, fetcher);
+}
+
+export function getClientTontinePayoutReadiness(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${encodeURIComponent(String(roundNumber))}/payout-readiness`, "GET", undefined, fetcher);
+}
+
+export function requestClientTontinePayoutReview(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${encodeURIComponent(String(roundNumber))}/payout-review`, "POST", {}, fetcher);
+}
+
+export function getClientTontineRoundReconciliation(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${encodeURIComponent(String(roundNumber))}/reconciliation`, "GET", undefined, fetcher);
 }
 
 export function acceptClientTontineInvitation(session: ClientSession, invitationReference: string, fetcher?: Fetcher) {
