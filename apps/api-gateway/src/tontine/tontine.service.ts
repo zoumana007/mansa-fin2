@@ -852,6 +852,8 @@ export class TontineService {
     if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
     if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
+    const pricing = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
+    const pricingContextHash = createHash("sha256").update(JSON.stringify({ countryCode: tontine.countryCode, currencyCode: tontine.currencyCode, environment: tontine.environment, contributionAmount: tontine.contributionAmount.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString() })).digest("hex");
     const startAt = tontine.startDate;
     const rotationMembers = tontine.rotationMethod === "RANDOMIZED_BEFORE_START" ? randomizeBeforeStart(tontine.members) : tontine.members;
     const next = (index: number) => {
@@ -886,21 +888,24 @@ export class TontineService {
           details: { tontineReference: tontine.publicReference, ledgerAccountReference: collectionLedgerAccount.publicReference },
         },
       });
-      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.activate", details: { memberCount: rotationMembers.length, rotationMethod: tontine.rotationMethod, rotationUserIds: rotationMembers.map((member) => member.userId) } } });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.activate", details: { memberCount: rotationMembers.length, rotationMethod: tontine.rotationMethod, rotationUserIds: rotationMembers.map((member) => member.userId), pricingContextHash } } });
       await Promise.all(rotationMembers.map((member, index) => database.tontineMember.update({
         where: { id: member.id },
         data: { rotationPosition: index + 1 },
       })));
-      const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { gracePeriodMinutes: true, frequencyRule: true } });
+      const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { id: true, gracePeriodMinutes: true, frequencyRule: true } });
+      if (activeRule === null) throw new ConflictException("Tontine rule version is unavailable for activation");
+      await database.tontineRuleVersion.update({ where: { id: activeRule.id }, data: { pricingContextHash } });
       await Promise.all(rotationMembers.map(async (beneficiary, index) => {
         const opensAt = next(index);
         const dueAt = next(index + 1);
-        const dueTime = typeof activeRule?.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
+        const dueTime = typeof activeRule.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
         if (typeof dueTime === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) {
           const [hours, minutes] = dueTime.split(":").map(Number);
           if (hours !== undefined && minutes !== undefined) dueAt.setUTCHours(hours, minutes, 0, 0);
         }
-        const graceEndsAt = activeRule?.gracePeriodMinutes === null || activeRule?.gracePeriodMinutes === undefined ? null : new Date(dueAt.getTime() + activeRule.gracePeriodMinutes * 60_000);
+        const gracePeriodMinutes = activeRule.gracePeriodMinutes;
+        const graceEndsAt = gracePeriodMinutes === null ? null : new Date(dueAt.getTime() + gracePeriodMinutes * 60_000);
         await database.tontineRound.create({
           data: {
             tontineId: tontine.id,

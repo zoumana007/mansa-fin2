@@ -23,6 +23,10 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.doesNotMatch(service, /startDate \?\? new Date\(\)/);
   assert.match(service, /contributions: \{ create: rotationMembers\.map/);
   assert.match(service, /amountDue: tontine\.contributionAmount/);
+  assert.match(service, /const pricing = await this\.resolveContributionPricing\(tontine\.contributionAmount/);
+  assert.match(service, /pricingContextHash/);
+  assert.match(service, /Tontine rule version is unavailable for activation/);
+  assert.match(service, /tontineRuleVersion\.update/);
   assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
   assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
   assert.match(service, /Source wallet is unavailable for this contribution/);
