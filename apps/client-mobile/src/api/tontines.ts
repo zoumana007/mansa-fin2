@@ -13,6 +13,25 @@ export interface ClientTontineSummary {
   membershipStatus: string;
 }
 
+export interface CreateClientTontineDraftInput {
+  name: string;
+  description?: string;
+  type: string;
+  countryCode: string;
+  currencyCode: string;
+  contributionAmount: string;
+  frequency: string;
+  memberTargetCount: number;
+  minMemberCount: number;
+  maxMemberCount: number;
+  startDate: string;
+  contributionDueTime: string;
+  gracePeriodMinutes: number;
+  rotationMethod: string;
+  termsVersion: string;
+  environment: string;
+}
+
 export interface ClientTontineContributionQuote {
   contributionReference: string;
   sourceWalletId: string;
@@ -136,6 +155,10 @@ export function listClientTontines(session: ClientSession, fetcher?: Fetcher) {
   return request<ClientTontineSummary[]>(session, "/v1/tontines/me", "GET", undefined, fetcher);
 }
 
+export function createClientTontineDraft(session: ClientSession, input: CreateClientTontineDraftInput, fetcher?: Fetcher) {
+  return request<{ publicReference: string; status: string; createdAt: string }>(session, "/v1/tontines", "POST", input, fetcher);
+}
+
 export function listClientTontineInvitations(session: ClientSession, fetcher?: Fetcher) {
   return request<ClientTontineInvitation[]>(session, "/v1/tontines/invitations/me", "GET", undefined, fetcher);
 }
@@ -150,6 +173,10 @@ export function getClientTontine(session: ClientSession, publicReference: string
 
 export function getClientTontineStartReadiness(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
   return request<ClientTontineStartReadiness>(session, `${tontinePath(publicReference)}/start-readiness`, "GET", undefined, fetcher);
+}
+
+export function startClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<{ publicReference: string; status: "ACTIVE"; startDate: string }>(session, `${tontinePath(publicReference)}/start`, "POST", {}, fetcher);
 }
 
 export function getClientTontineRounds(session: ClientSession, publicReference: string, fetcher?: Fetcher) {

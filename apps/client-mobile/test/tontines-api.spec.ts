@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, quoteClientTontineContribution, revokeClientTontineInvitation } from "../src/api/tontines.js";
+import { createClientTontineDraft, getClientTontineStartReadiness, listClientSentTontineInvitations, listClientTontineInvitations, proposeClientTontineInitialRotation, quoteClientTontineContribution, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -97,4 +97,16 @@ void test("initial tontine rotation proposal sends every member in the selected 
   );
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/initial-rotation-proposals");
   assert.equal(requestBody, JSON.stringify({ memberHandles: ["mariama", "souleymane"], expiresAt: "2027-01-01T00:00:00.000Z" }));
+});
+
+void test("tontine draft creation and activation use separate authenticated operations", async () => {
+  const urls: string[] = [];
+  const fetcher = (input: URL | RequestInfo) => {
+    urls.push(typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url);
+    return Promise.resolve(new Response(JSON.stringify({ publicReference: "tontine", status: "ACTIVE", startDate: "2027-01-01T00:00:00.000Z" }), { status: 200 }));
+  };
+  const session = { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" };
+  await createClientTontineDraft(session, { name: "Solidarité", type: "ROTATING_STANDARD", countryCode: "ML", currencyCode: "XOF", contributionAmount: "1000", frequency: "MONTHLY", memberTargetCount: 3, minMemberCount: 2, maxMemberCount: 5, startDate: "2027-01-01T00:00:00.000Z", contributionDueTime: "09:00", gracePeriodMinutes: 60, rotationMethod: "FIXED_ORDER", termsVersion: "v1", environment: "SANDBOX" }, fetcher);
+  await startClientTontine(session, "tontine/reference", fetcher);
+  assert.deepEqual(urls, ["https://api.example.test/v1/tontines", "https://api.example.test/v1/tontines/tontine%2Freference/start"]);
 });
