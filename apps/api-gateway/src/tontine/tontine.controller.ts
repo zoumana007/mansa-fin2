@@ -88,6 +88,9 @@ export class TontineController {
   @Get(":publicReference") detail(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.detail(request.authentication.userId, publicReference);
   }
+  @Get(":publicReference/start-readiness") startReadiness(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.startReadiness(request.authentication.userId, publicReference);
+  }
   @Get(":publicReference/rounds") rounds(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.rounds(request.authentication.userId, publicReference);
   }

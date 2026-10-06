@@ -51,6 +51,23 @@ export interface ClientTontineTerms {
   replacementPolicyRef: string;
 }
 
+export interface ClientTontineStartReadiness {
+  tontineReference: string;
+  status: string;
+  currencyCode: string;
+  contributionAmount: string;
+  activeMemberCount: number;
+  minMemberCount: number;
+  memberTargetCount: number;
+  estimatedRoundCount: number;
+  expectedGrossAmountPerRound: string;
+  startDate: string | null;
+  rotationMethod: string;
+  pricing: { available: boolean; feeAmount: string | null; taxAmount: string | null; totalPerContribution: string | null; paymentMethod: "MANSA_INTERNAL_TRANSFER" };
+  requirements: { permittedStatus: boolean; minimumActiveMembersReached: boolean; startDateConfigured: boolean; rotationWorkflowReady: boolean; pricingAvailable: boolean };
+  executable: false;
+}
+
 export interface ClientTontineDispute {
   publicReference: string;
   type: string;
@@ -118,6 +135,10 @@ export function listClientTontineInvitations(session: ClientSession, fetcher?: F
 
 export function getClientTontine(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
   return request<ClientTontineSummary>(session, tontinePath(publicReference), "GET", undefined, fetcher);
+}
+
+export function getClientTontineStartReadiness(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineStartReadiness>(session, `${tontinePath(publicReference)}/start-readiness`, "GET", undefined, fetcher);
 }
 
 export function getClientTontineRounds(session: ClientSession, publicReference: string, fetcher?: Fetcher) {

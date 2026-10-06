@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listClientTontineInvitations, quoteClientTontineContribution, revokeClientTontineInvitation } from "../src/api/tontines.js";
+import { getClientTontineStartReadiness, listClientTontineInvitations, quoteClientTontineContribution, revokeClientTontineInvitation } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
   let requestedUrl = "";
@@ -50,4 +50,21 @@ void test("only the invitation issuer route can revoke a pending tontine invitat
   );
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/invitations/invitation%2Freference/revoke");
   assert.equal(response.status, "REVOKED");
+});
+
+void test("tontine start readiness remains a read-only creator preflight", async () => {
+  let requestUrl = "";
+  let requestMethod = "";
+  const readiness = await getClientTontineStartReadiness(
+    { apiBaseUrl: "https://api.example.test", accessToken: "access-token", payerWalletId: "wallet" },
+    "tontine/reference",
+    (input: URL | RequestInfo, init?: RequestInit) => {
+      requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestMethod = String(init?.method);
+      return Promise.resolve(new Response(JSON.stringify({ executable: false }), { status: 200 }));
+    },
+  );
+  assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/start-readiness");
+  assert.equal(requestMethod, "GET");
+  assert.equal(readiness.executable, false);
 });

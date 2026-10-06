@@ -101,6 +101,44 @@ export class TontineService {
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     return tontine;
   }
+  async startReadiness(userId: string, tontineReference: string) {
+    const tontine = await this.prisma.tontine.findFirst({
+      where: { publicReference: tontineReference, creatorUserId: userId },
+      select: { publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, members: { select: { status: true } } },
+    });
+    if (tontine === null) throw new UnauthorizedException("Tontine activation readiness is unavailable");
+    const activeMemberCount = tontine.members.filter((member) => member.status === "ACTIVE").length;
+    let pricing: { available: boolean; feeAmount: bigint | null; taxAmount: bigint | null; totalPerContribution: bigint | null; paymentMethod: "MANSA_INTERNAL_TRANSFER" };
+    try {
+      const resolved = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
+      pricing = { available: true, feeAmount: resolved.feeAmount, taxAmount: resolved.taxAmount, totalPerContribution: tontine.contributionAmount + resolved.feeAmount + resolved.taxAmount, paymentMethod: "MANSA_INTERNAL_TRANSFER" };
+    } catch {
+      pricing = { available: false, feeAmount: null, taxAmount: null, totalPerContribution: null, paymentMethod: "MANSA_INTERNAL_TRANSFER" };
+    }
+    const rotationWorkflowReady = tontine.rotationMethod === "FIXED_ORDER" || tontine.rotationMethod === "RANDOMIZED_BEFORE_START";
+    return {
+      tontineReference: tontine.publicReference,
+      status: tontine.status,
+      currencyCode: tontine.currencyCode,
+      contributionAmount: tontine.contributionAmount,
+      activeMemberCount,
+      minMemberCount: tontine.minMemberCount,
+      memberTargetCount: tontine.memberTargetCount,
+      estimatedRoundCount: activeMemberCount,
+      expectedGrossAmountPerRound: tontine.contributionAmount * BigInt(activeMemberCount),
+      startDate: tontine.startDate,
+      rotationMethod: tontine.rotationMethod,
+      pricing,
+      requirements: {
+        permittedStatus: tontine.status === "DRAFT" || tontine.status === "READY_TO_START",
+        minimumActiveMembersReached: activeMemberCount >= tontine.minMemberCount,
+        startDateConfigured: tontine.startDate !== null,
+        rotationWorkflowReady,
+        pricingAvailable: pricing.available,
+      },
+      executable: false,
+    };
+  }
   async rounds(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");

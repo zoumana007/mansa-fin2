@@ -56,6 +56,11 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /async revokeInvitation/);
   assert.match(service, /tontine\.invitation\.revoked/);
   assert.match(service, /status: "REMOVED"/);
+  assert.match(controller, /start-readiness/);
+  assert.match(service, /async startReadiness/);
+  assert.match(service, /expectedGrossAmountPerRound/);
+  assert.match(service, /pricingAvailable: pricing\.available/);
+  assert.match(service, /rotationWorkflowReady/);
   assert.match(service, /listExitRequests/);
   assert.match(service, /cancelExitRequest/);
   assert.match(service, /exit_request_cancelled/);
