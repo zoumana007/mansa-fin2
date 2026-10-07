@@ -775,32 +775,34 @@ export class TontineService {
     });
   }
   async proposeReplacement(userId: string, tontineReference: string, exitRequestReference: string, input: CreateReplacementProposalInput) {
-    const now = new Date();
-    const [tontine, exitRequest, candidate] = await Promise.all([
-      this.prisma.tontine.findFirst({
-        where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["ACTIVE", "PAUSED"] } },
-        select: { id: true, publicReference: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
-      }),
-      this.prisma.tontineExitRequest.findFirst({
-        where: { publicReference: exitRequestReference, tontine: { publicReference: tontineReference }, status: "PENDING" },
-        select: { id: true, memberId: true, assessmentSnapshot: true },
-      }),
-      this.prisma.user.findFirst({
-        where: { profile: { mansaIdentifier: input.candidateHandle }, kycProfile: { status: "APPROVED" } },
-        select: { id: true, profile: { select: { mansaIdentifier: true } }, kycProfile: { select: { countryCode: true, expiresAt: true, level: true } } },
-      }),
-    ]);
-    if (tontine === null || exitRequest === null) throw new UnauthorizedException("Replacement proposal is unavailable");
-    const expiresAt = new Date(input.expiresAt);
-    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now) throw new BadRequestException("Decision expiry must be in the future");
-    if (candidate === null) throw new ConflictException("Replacement candidate is not KYC eligible");
-    const candidateKyc = candidate.kycProfile;
-    const candidateProfile = candidate.profile;
-    if (candidateKyc === null || candidateProfile === null) throw new ConflictException("Replacement candidate is not KYC eligible");
-    if (candidateKyc.countryCode !== tontine.countryCode || (candidateKyc.expiresAt !== null && candidateKyc.expiresAt <= now)) throw new ConflictException("Replacement candidate is not KYC eligible");
-    if (candidate.id === userId || tontine.members.some((member) => member.userId === candidate.id)) throw new ConflictException("Replacement candidate must not already be an active member");
-    if (tontine.members.length === 0) throw new ConflictException("A replacement proposal requires active members");
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
+      const now = new Date();
+      const [tontine, exitRequest, candidate] = await Promise.all([
+        database.tontine.findFirst({
+          where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["ACTIVE", "PAUSED"] } },
+          select: { id: true, publicReference: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
+        }),
+        database.tontineExitRequest.findFirst({
+          where: { publicReference: exitRequestReference, tontine: { publicReference: tontineReference }, status: "PENDING", member: { status: "ACTIVE" } },
+          select: { id: true, memberId: true, assessmentSnapshot: true },
+        }),
+        database.user.findFirst({
+          where: { profile: { mansaIdentifier: input.candidateHandle }, kycProfile: { status: "APPROVED" } },
+          select: { id: true, profile: { select: { mansaIdentifier: true } }, kycProfile: { select: { countryCode: true, expiresAt: true, level: true } } },
+        }),
+      ]);
+      if (tontine === null || exitRequest === null) throw new UnauthorizedException("Replacement proposal is unavailable");
+      const expiresAt = new Date(input.expiresAt);
+      if (Number.isNaN(expiresAt.getTime()) || expiresAt <= now) throw new BadRequestException("Decision expiry must be in the future");
+      if (candidate === null) throw new ConflictException("Replacement candidate is not KYC eligible");
+      const candidateKyc = candidate.kycProfile;
+      const candidateProfile = candidate.profile;
+      if (candidateKyc === null || candidateProfile === null) throw new ConflictException("Replacement candidate is not KYC eligible");
+      if (candidateKyc.countryCode !== tontine.countryCode || (candidateKyc.expiresAt !== null && candidateKyc.expiresAt <= now)) throw new ConflictException("Replacement candidate is not KYC eligible");
+      if (candidate.id === userId || tontine.members.some((member) => member.userId === candidate.id)) throw new ConflictException("Replacement candidate must not already be an active member");
+      const candidateMembership = await database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: tontine.id, userId: candidate.id } }, select: { id: true } });
+      if (candidateMembership !== null) throw new ConflictException("Replacement candidate already has a tontine membership");
+      if (tontine.members.length === 0) throw new ConflictException("A replacement proposal requires active members");
       const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: "MEMBER_REPLACEMENT" }, select: { publicReference: true } });
       if (openProposal !== null) throw new ConflictException("A replacement proposal is already open");
       const decision = await database.tontineDecision.create({
@@ -824,9 +826,9 @@ export class TontineService {
     });
   }
   async acceptReplacement(userId: string, tontineReference: string, decisionReference: string, termsVersion: string) {
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const decision = await database.tontineDecision.findFirst({
-        where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", status: "APPROVED", tontine: { publicReference: tontineReference } },
+        where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", status: "APPROVED", tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } } },
         select: { id: true, payload: true, tontine: { select: { id: true, termsVersion: true, creatorUserId: true, countryCode: true, environment: true } } },
       });
       if (decision === null) throw new UnauthorizedException("Replacement approval is unavailable");
@@ -835,15 +837,19 @@ export class TontineService {
       if (termsVersion !== decision.tontine.termsVersion) throw new ConflictException("Replacement terms version does not match the tontine");
       const [candidate, exitRequest, existingMembership] = await Promise.all([
         database.kycProfile.findUnique({ where: { userId }, select: { status: true, countryCode: true, expiresAt: true, level: true } }),
-        database.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id, status: "PENDING" }, select: { id: true } }),
-        database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId } }, select: { id: true, status: true } }),
+        database.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id, status: "PENDING", member: { status: "ACTIVE" } }, select: { id: true } }),
+        database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId } }, select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, joinedAt: true } }),
       ]);
       const now = new Date();
       if (candidate?.status !== "APPROVED" || candidate.countryCode !== decision.tontine.countryCode || (candidate.expiresAt !== null && candidate.expiresAt <= now)) throw new ConflictException("Replacement candidate is no longer KYC eligible");
       if (exitRequest === null) throw new ConflictException("Exit request is no longer pending");
-      if (existingMembership !== null) throw new ConflictException("Replacement candidate already has a tontine membership");
+      if (existingMembership !== null) {
+        const acceptance = await database.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true } });
+        if (existingMembership.status === "REPLACEMENT_PENDING" && existingMembership.termsVersionAccepted === termsVersion && existingMembership.termsAcceptedAt !== null && acceptance !== null) return { decisionReference, membershipStatus: existingMembership.status, joinedAt: existingMembership.joinedAt, executable: false };
+        throw new ConflictException("Replacement candidate already has a tontine membership");
+      }
       const membership = await database.tontineMember.create({
-        data: { tontineId: decision.tontine.id, userId, status: "REPLACEMENT_PENDING", role: "MEMBER", kycLevelSnapshot: candidate.level, joinedAt: now },
+        data: { tontineId: decision.tontine.id, userId, status: "REPLACEMENT_PENDING", role: "MEMBER", kycLevelSnapshot: candidate.level, joinedAt: now, termsVersionAccepted: termsVersion, termsAcceptedAt: now },
         select: { id: true, status: true, joinedAt: true },
       });
       await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { decisionReference, exitRequestReference: payload.exitRequestReference, termsVersion } } });
@@ -854,7 +860,7 @@ export class TontineService {
   async replacementReadiness(userId: string, tontineReference: string, decisionReference: string) {
     const decision = await this.prisma.tontineDecision.findFirst({
       where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", tontine: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } } },
-      select: { status: true, payload: true, tontine: { select: { id: true, countryCode: true } } },
+      select: { status: true, payload: true, tontine: { select: { id: true, countryCode: true, termsVersion: true } } },
     });
     if (decision === null) throw new UnauthorizedException("Replacement decision is unavailable");
     const payload = replacementPayload(decision.payload);
@@ -862,18 +868,19 @@ export class TontineService {
     const now = new Date();
     const [exitRequest, candidateMembership, candidateKyc] = await Promise.all([
       this.prisma.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id }, select: { status: true, memberId: true, assessmentSnapshot: true } }),
-      this.prisma.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId: payload.candidateUserId } }, select: { status: true } }),
+      this.prisma.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId: payload.candidateUserId } }, select: { status: true, termsVersionAccepted: true, termsAcceptedAt: true } }),
       this.prisma.kycProfile.findUnique({ where: { userId: payload.candidateUserId }, select: { status: true, countryCode: true, expiresAt: true } }),
     ]);
     if (exitRequest === null) throw new ConflictException("Replacement exit request is unavailable");
     const unresolvedContributionCount = await this.prisma.tontineContribution.count({ where: { tontineId: decision.tontine.id, memberId: exitRequest.memberId, status: { not: "CONFIRMED" } } });
     const candidateKycEligible = candidateKyc?.status === "APPROVED" && candidateKyc.countryCode === decision.tontine.countryCode && (candidateKyc.expiresAt === null || candidateKyc.expiresAt > now);
+    const acceptance = await this.prisma.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: payload.candidateUserId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true } });
     return {
       decisionStatus: decision.status,
       requirements: {
         collectiveApprovalRecorded: decision.status === "APPROVED",
         exitRequestPending: exitRequest.status === "PENDING",
-        candidateTermsAccepted: candidateMembership?.status === "REPLACEMENT_PENDING",
+        candidateTermsAccepted: candidateMembership?.status === "REPLACEMENT_PENDING" && candidateMembership.termsVersionAccepted === decision.tontine.termsVersion && candidateMembership.termsAcceptedAt !== null && acceptance !== null,
         candidateKycEligible,
         unresolvedContributionCount,
         financialSettlementConfirmed: false,
