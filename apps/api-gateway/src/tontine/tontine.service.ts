@@ -7,6 +7,7 @@ import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { buildTontineCalendar } from "./tontine-calendar.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
+import { replacementParticipationHash } from "./tontine-replacement-participation.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 const beneficiaryMemberSelect = {
@@ -62,11 +63,14 @@ function quorumVoters(rule: unknown): string[] {
   return Array.isArray(candidate) && candidate.every((value) => typeof value === "string") ? candidate : [];
 }
 
-function replacementPayload(payload: unknown): { candidateUserId: string; exitRequestReference: string } | null {
+function replacementPayload(payload: unknown): { candidateUserId: string; exitRequestReference: string; exitingMemberId: string; participationSnapshotHash: string | null } | null {
   if (typeof payload !== "object" || payload === null || !("candidateUserId" in payload) || !("exitRequestReference" in payload)) return null;
   const candidateUserId = payload.candidateUserId;
   const exitRequestReference = payload.exitRequestReference;
-  return typeof candidateUserId === "string" && typeof exitRequestReference === "string" ? { candidateUserId, exitRequestReference } : null;
+  const exitingMemberId = "exitingMemberId" in payload ? payload.exitingMemberId : null;
+  const participationSnapshotHash = "participationSnapshotHash" in payload ? payload.participationSnapshotHash : null;
+  if (participationSnapshotHash !== null && (typeof participationSnapshotHash !== "string" || !/^[a-f0-9]{64}$/.test(participationSnapshotHash))) return null;
+  return typeof candidateUserId === "string" && candidateUserId.trim().length > 0 && typeof exitRequestReference === "string" && exitRequestReference.trim().length > 0 && typeof exitingMemberId === "string" && exitingMemberId.trim().length > 0 ? { candidateUserId, exitRequestReference, exitingMemberId, participationSnapshotHash } : null;
 }
 
 function rotationSwapPayload(payload: unknown): { firstMemberId: string; secondMemberId: string } | null {
@@ -775,6 +779,10 @@ export class TontineService {
       return cancelled;
     });
   }
+  private async replacementParticipationWithClient(database: Prisma.TransactionClient, tontineId: string, memberId: string) {
+    const holdings = await database.tontineParticipationShareHolder.findMany({ where: { memberId, share: { tontineId, status: "ACTIVE" } }, select: { share: { select: { publicReference: true, payoutMode: true, holders: { select: { memberId: true, allocationBps: true, acceptedAt: true } } } } } });
+    return replacementParticipationHash(holdings);
+  }
   async proposeReplacement(userId: string, tontineReference: string, exitRequestReference: string, input: CreateReplacementProposalInput) {
     return this.withSerializableRetry(async (database) => {
       const now = new Date();
@@ -804,6 +812,8 @@ export class TontineService {
       const candidateMembership = await database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: tontine.id, userId: candidate.id } }, select: { id: true } });
       if (candidateMembership !== null) throw new ConflictException("Replacement candidate already has a tontine membership");
       if (tontine.members.length === 0) throw new ConflictException("A replacement proposal requires active members");
+      const participationSnapshotHash = await this.replacementParticipationWithClient(database, tontine.id, exitRequest.memberId);
+      if (participationSnapshotHash === null) throw new ConflictException("Replacement participation allocations are invalid");
       const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: "MEMBER_REPLACEMENT" }, select: { publicReference: true } });
       if (openProposal !== null) throw new ConflictException("A replacement proposal is already open");
       const decision = await database.tontineDecision.create({
@@ -813,7 +823,7 @@ export class TontineService {
           type: "MEMBER_REPLACEMENT",
           status: "VOTING",
           proposedByUserId: userId,
-          payload: { exitRequestReference, exitingMemberId: exitRequest.memberId, candidateUserId: candidate.id, candidateHandle: candidateProfile.mansaIdentifier, candidateKycLevel: candidateKyc.level, exitAssessment: exitRequest.assessmentSnapshot, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" },
+          payload: { exitRequestReference, exitingMemberId: exitRequest.memberId, participationSnapshotHash, candidateUserId: candidate.id, candidateHandle: candidateProfile.mansaIdentifier, candidateKycLevel: candidateKyc.level, exitAssessment: exitRequest.assessmentSnapshot, execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT" },
           quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length },
           expiresAt,
         },
@@ -838,12 +848,14 @@ export class TontineService {
       if (termsVersion !== decision.tontine.termsVersion) throw new ConflictException("Replacement terms version does not match the tontine");
       const [candidate, exitRequest, existingMembership] = await Promise.all([
         database.kycProfile.findUnique({ where: { userId }, select: { status: true, countryCode: true, expiresAt: true, level: true } }),
-        database.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id, status: "PENDING", member: { status: "ACTIVE" } }, select: { id: true } }),
+        database.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id, status: "PENDING", member: { status: "ACTIVE" } }, select: { id: true, memberId: true } }),
         database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId } }, select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, joinedAt: true } }),
       ]);
       const now = new Date();
       if (candidate?.status !== "APPROVED" || candidate.countryCode !== decision.tontine.countryCode || (candidate.expiresAt !== null && candidate.expiresAt <= now)) throw new ConflictException("Replacement candidate is no longer KYC eligible");
       if (exitRequest === null) throw new ConflictException("Exit request is no longer pending");
+      if (exitRequest.memberId !== payload.exitingMemberId) throw new ConflictException("Replacement exit request does not match the approved member");
+      if (payload.participationSnapshotHash !== null && await this.replacementParticipationWithClient(database, decision.tontine.id, exitRequest.memberId) !== payload.participationSnapshotHash) throw new ConflictException("Replacement participation changed since approval");
       if (existingMembership !== null) {
         const acceptance = await database.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true } });
         if (existingMembership.status === "REPLACEMENT_PENDING" && existingMembership.termsVersionAccepted === termsVersion && existingMembership.termsAcceptedAt !== null && acceptance !== null) return { decisionReference, membershipStatus: existingMembership.status, joinedAt: existingMembership.joinedAt, executable: false };
@@ -874,6 +886,8 @@ export class TontineService {
         database.kycProfile.findUnique({ where: { userId: payload.candidateUserId }, select: { status: true, countryCode: true, expiresAt: true } }),
       ]);
       if (exitRequest === null) throw new ConflictException("Replacement exit request is unavailable");
+      if (exitRequest.memberId !== payload.exitingMemberId) throw new ConflictException("Replacement exit request does not match the approved member");
+      const currentParticipationHash = await this.replacementParticipationWithClient(database, decision.tontine.id, exitRequest.memberId);
       const contributions = await database.tontineContribution.findMany({ where: { tontineId: decision.tontine.id, memberId: exitRequest.memberId }, select: { publicReference: true, status: true, amountBase: true, amountDue: true, dueAt: true, confirmedAt: true, ledgerTransactionId: true, sourceWallet: { select: { ledgerAccountId: true } } } });
       const ledgerIds = contributions.flatMap((item) => item.status === "CONFIRMED" && item.ledgerTransactionId !== null ? [item.ledgerTransactionId] : []);
       const postings = ledgerIds.length === 0 ? [] : await database.ledgerTransaction.findMany({ where: { id: { in: ledgerIds } }, select: { id: true, status: true, type: true, businessReference: true, currencyCode: true, countryCode: true, environment: true, entries: { select: { accountId: true, direction: true, amount: true, status: true, currencyCode: true } } } });
@@ -885,6 +899,7 @@ export class TontineService {
         requirements: {
           collectiveApprovalRecorded: decision.status === "APPROVED",
           exitRequestPending: exitRequest.status === "PENDING",
+          participationUnchanged: payload.participationSnapshotHash !== null && currentParticipationHash === payload.participationSnapshotHash,
           candidateTermsAccepted: candidateMembership?.status === "REPLACEMENT_PENDING" && candidateMembership.termsVersionAccepted === decision.tontine.termsVersion && candidateMembership.termsAcceptedAt !== null && acceptance !== null,
           candidateKycEligible,
           unresolvedContributionCount: financialAssessment.unresolvedContributionCount,

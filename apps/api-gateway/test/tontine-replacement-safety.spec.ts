@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TontineService } from "../src/tontine/tontine.service.js";
+import { replacementParticipationHash } from "../src/tontine/tontine-replacement-participation.js";
 
 function fixture() {
   const group = {
@@ -22,6 +23,9 @@ function fixture() {
     failures: 0,
     attempts: 0,
     acceptanceRecorded: false,
+    exitingMemberId: "exiting",
+    participationSnapshotHash: replacementParticipationHash([]),
+    holdings: [] as Parameters<typeof replacementParticipationHash>[0],
     membership: null as {
       id: string;
       status: string;
@@ -32,6 +36,17 @@ function fixture() {
   };
   const calls = { decisions: 0, memberships: 0, audits: 0, notices: 0 };
   const database = {
+    tontineParticipationShareHolder: {
+      findMany: (input: {
+        where: { memberId: string; share: { tontineId: string; status: string } };
+      }) => {
+        assert.deepEqual(input.where, {
+          memberId: "exiting",
+          share: { tontineId: "group", status: "ACTIVE" },
+        });
+        return Promise.resolve(state.holdings);
+      },
+    },
     tontineContribution: {
       findMany: () =>
         Promise.resolve([
@@ -112,7 +127,12 @@ function fixture() {
             ? {
                 id: "decision",
                 status: "APPROVED",
-                payload: { candidateUserId: "candidate", exitRequestReference: "tnx" },
+                payload: {
+                  candidateUserId: "candidate",
+                  exitRequestReference: "tnx",
+                  exitingMemberId: state.exitingMemberId,
+                  participationSnapshotHash: state.participationSnapshotHash,
+                },
                 tontine: group,
               }
             : null,
@@ -121,12 +141,16 @@ function fixture() {
       create: (input: {
         data: {
           quorumRule: { eligibleVoterUserIds: string[]; requiredApprovals: number };
-          payload: { exitAssessment: unknown };
+          payload: { exitAssessment: unknown; participationSnapshotHash: string };
         };
       }) => {
         calls.decisions++;
         assert.deepEqual(input.data.quorumRule.eligibleVoterUserIds, ["creator", "exiting"]);
         assert.equal(input.data.quorumRule.requiredApprovals, 2);
+        assert.equal(
+          input.data.payload.participationSnapshotHash,
+          replacementParticipationHash(state.holdings),
+        );
         assert.deepEqual(input.data.payload.exitAssessment, {
           unsettledContributionAmount: "20000",
         });
@@ -288,6 +312,7 @@ void test("readiness requires current persisted consent and evidence for the sam
   const result = await readiness();
   assert.equal(result.requirements.candidateTermsAccepted, true);
   assert.equal(result.requirements.unresolvedContributionCount, 2);
+  assert.equal(result.requirements.participationUnchanged, true);
   assert.equal(result.financialAssessment.unresolvedContributionAmount, "20000");
   assert.equal(result.financialAssessment.overdueContributionAmount, "10000");
   assert.equal(result.financialAssessment.futureContributionAmount, "10000");
@@ -303,4 +328,62 @@ void test("readiness requires current persisted consent and evidence for the sam
   membership.termsAcceptedAt = new Date();
   f.state.acceptanceRecorded = false;
   assert.equal((await readiness()).requirements.candidateTermsAccepted, false);
+});
+void test("wrong exiting member cannot accept or inspect another member's financial assessment", async () => {
+  const f = fixture();
+  f.state.exitingMemberId = "different";
+  await assert.rejects(f.accept());
+  await assert.rejects(f.service.replacementReadiness("creator", "tnt", "tnd"));
+  assert.equal(f.calls.memberships, 0);
+});
+void test("changed participation blocks acceptance and is exposed by readiness without writes", async () => {
+  const f = fixture();
+  f.state.holdings = [
+    {
+      share: {
+        publicReference: "share",
+        payoutMode: "INDIVIDUAL",
+        holders: [
+          { memberId: "exiting", allocationBps: 10000, acceptedAt: new Date("2026-01-01") },
+        ],
+      },
+    },
+  ];
+  await assert.rejects(f.accept());
+  const result = await f.service.replacementReadiness("creator", "tnt", "tnd");
+  assert.equal(result.requirements.participationUnchanged, false);
+  assert.equal(result.executable, false);
+  assert.equal(f.calls.memberships, 0);
+});
+void test("legacy decision without allocation fingerprint cannot certify unchanged participation", async () => {
+  const f = fixture();
+  f.state.participationSnapshotHash = null;
+  const result = await f.service.replacementReadiness("creator", "tnt", "tnd");
+  assert.equal(result.requirements.participationUnchanged, false);
+  assert.equal(result.executable, false);
+});
+void test("malformed decision identity or fingerprint cannot create a replacement membership", async () => {
+  const f = fixture();
+  f.state.exitingMemberId = "";
+  await assert.rejects(f.accept());
+  f.state.exitingMemberId = "exiting";
+  f.state.participationSnapshotHash = "bad";
+  await assert.rejects(f.accept());
+  assert.equal(f.calls.memberships, 0);
+});
+void test("invalid active part allocations cannot open a replacement vote", async () => {
+  const f = fixture();
+  f.state.holdings = [
+    {
+      share: {
+        publicReference: "share",
+        payoutMode: "INDIVIDUAL",
+        holders: [{ memberId: "exiting", allocationBps: 9999, acceptedAt: new Date() }],
+      },
+    },
+  ];
+  await assert.rejects(f.propose());
+  assert.equal(f.calls.decisions, 0);
+  assert.equal(f.calls.audits, 0);
+  assert.equal(f.calls.notices, 0);
 });
