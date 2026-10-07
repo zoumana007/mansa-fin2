@@ -589,34 +589,98 @@ export class TontineService {
     });
   }
   async requestExit(userId: string, tontineReference: string, reason: string) {
-    const member = await this.prisma.tontineMember.findFirst({
-      where: { userId, status: "ACTIVE", tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } } },
-      select: {
-        id: true,
-        receivedTurnAt: true,
-        contributions: { select: { amountDue: true, status: true, dueAt: true } },
-        tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } },
-      },
-    });
-    if (member === null) throw new ConflictException("Active tontine membership is required");
-    const existing = await this.prisma.tontineExitRequest.findFirst({ where: { memberId: member.id, status: "PENDING" }, select: { publicReference: true } });
-    if (existing !== null) return existing;
-    const now = new Date();
-    const unsettled = member.contributions.filter((contribution) => contribution.status !== "CONFIRMED");
-    const assessmentSnapshot = {
-      classification: member.receivedTurnAt === null ? "BEFORE_FIRST_BENEFIT" : "AFTER_RECEIVED_TURN",
-      receivedTurnAt: member.receivedTurnAt?.toISOString() ?? null,
-      confirmedContributionCount: member.contributions.filter((contribution) => contribution.status === "CONFIRMED").length,
-      unsettledContributionCount: unsettled.length,
-      unsettledContributionAmount: unsettled.reduce((total, contribution) => total + contribution.amountDue, 0n).toString(),
-      futureContributionCount: unsettled.filter((contribution) => contribution.dueAt > now).length,
-      requiresReplacementReview: unsettled.some((contribution) => contribution.dueAt > now),
-      capturedAt: now.toISOString(),
-    };
-    return this.prisma.$transaction(async (database) => {
-      const request = await database.tontineExitRequest.create({ data: { publicReference: `tnx_${randomUUID().replaceAll("-", "")}`, tontineId: member.tontine.id, memberId: member.id, reason: reason.trim(), assessmentSnapshot }, select: { publicReference: true, status: true, assessmentSnapshot: true, requestedAt: true } });
-      await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.exit_requested", details: { exitRequestReference: request.publicReference, assessmentSnapshot } } });
-      await this.notifications.createWithClient(database, { recipientUserId: member.tontine.creatorUserId, type: "tontine.member.exit-requested", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Demande de sortie Tontine", body: "Un membre a demandé une sortie ; les obligations restent en vigueur jusqu’à décision conforme.", locale: "fr-FR", countryCode: member.tontine.countryCode, environment: member.tontine.environment, idempotencyKey: `tontine-exit-${request.publicReference}`, source: "tontine-service", businessReference: request.publicReference }, userId);
+    const normalizedReason = reason.trim();
+    if (normalizedReason.length < 3 || normalizedReason.length > 500)
+      throw new BadRequestException("Exit reason must contain between 3 and 500 characters");
+    return this.withSerializableRetry(async (database) => {
+      const member = await database.tontineMember.findFirst({
+        where: {
+          userId,
+          status: "ACTIVE",
+          tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } },
+        },
+        select: {
+          id: true,
+          receivedTurnAt: true,
+          contributions: { select: { amountDue: true, status: true, dueAt: true } },
+          tontine: {
+            select: { id: true, creatorUserId: true, countryCode: true, environment: true },
+          },
+        },
+      });
+      if (member === null) throw new ConflictException("Active tontine membership is required");
+      const existing = await database.tontineExitRequest.findFirst({
+        where: { memberId: member.id, status: "PENDING" },
+        select: {
+          publicReference: true,
+          status: true,
+          assessmentSnapshot: true,
+          requestedAt: true,
+        },
+      });
+      if (existing !== null) return existing;
+      const now = new Date();
+      const unsettled = member.contributions.filter(
+        (contribution) => contribution.status !== "CONFIRMED",
+      );
+      const assessmentSnapshot = {
+        classification:
+          member.receivedTurnAt === null ? "BEFORE_FIRST_BENEFIT" : "AFTER_RECEIVED_TURN",
+        receivedTurnAt: member.receivedTurnAt?.toISOString() ?? null,
+        confirmedContributionCount: member.contributions.filter(
+          (contribution) => contribution.status === "CONFIRMED",
+        ).length,
+        unsettledContributionCount: unsettled.length,
+        unsettledContributionAmount: unsettled
+          .reduce((total, contribution) => total + contribution.amountDue, 0n)
+          .toString(),
+        futureContributionCount: unsettled.filter((contribution) => contribution.dueAt > now)
+          .length,
+        requiresReplacementReview: unsettled.some((contribution) => contribution.dueAt > now),
+        capturedAt: now.toISOString(),
+      };
+      const request = await database.tontineExitRequest.create({
+        data: {
+          publicReference: `tnx_${randomUUID().replaceAll("-", "")}`,
+          tontineId: member.tontine.id,
+          memberId: member.id,
+          reason: normalizedReason,
+          assessmentSnapshot,
+        },
+        select: {
+          publicReference: true,
+          status: true,
+          assessmentSnapshot: true,
+          requestedAt: true,
+        },
+      });
+      await database.tontineAudit.create({
+        data: {
+          tontineId: member.tontine.id,
+          actorUserId: userId,
+          action: "tontine.member.exit_requested",
+          details: { exitRequestReference: request.publicReference, assessmentSnapshot },
+        },
+      });
+      await this.notifications.createWithClient(
+        database,
+        {
+          recipientUserId: member.tontine.creatorUserId,
+          type: "tontine.member.exit-requested",
+          category: "INFORMATION",
+          priority: "HIGH",
+          sensitivity: "PRIVATE",
+          title: "Demande de sortie Tontine",
+          body: "Un membre a demandé une sortie ; les obligations restent en vigueur jusqu’à décision conforme.",
+          locale: "fr-FR",
+          countryCode: member.tontine.countryCode,
+          environment: member.tontine.environment,
+          idempotencyKey: `tontine-exit-${request.publicReference}`,
+          source: "tontine-service",
+          businessReference: request.publicReference,
+        },
+        userId,
+      );
       return request;
     });
   }
@@ -641,37 +705,71 @@ export class TontineService {
     });
   }
   async cancelExitRequest(userId: string, tontineReference: string, exitRequestReference: string) {
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const exitRequest = await database.tontineExitRequest.findFirst({
-        where: { publicReference: exitRequestReference, member: { userId, tontine: { publicReference: tontineReference } } },
-        select: { id: true, status: true, tontine: { select: { id: true, creatorUserId: true, countryCode: true, environment: true } } },
+        where: {
+          publicReference: exitRequestReference,
+          member: { userId, tontine: { publicReference: tontineReference } },
+        },
+        select: {
+          id: true,
+          publicReference: true,
+          status: true,
+          resolvedAt: true,
+          tontine: {
+            select: { id: true, creatorUserId: true, countryCode: true, environment: true },
+          },
+        },
       });
       if (exitRequest === null) throw new UnauthorizedException("Exit request is unavailable");
-      if (exitRequest.status !== "PENDING") throw new ConflictException("Only a pending exit request can be cancelled");
-      const cancelled = await database.tontineExitRequest.update({
-        where: { id: exitRequest.id },
-        data: { status: "CANCELLED", resolvedAt: new Date() },
-        select: { publicReference: true, status: true, resolvedAt: true },
+      if (exitRequest.status === "CANCELLED")
+        return {
+          publicReference: exitRequest.publicReference,
+          status: exitRequest.status,
+          resolvedAt: exitRequest.resolvedAt,
+        };
+      if (exitRequest.status !== "PENDING")
+        throw new ConflictException("Only a pending exit request can be cancelled");
+      const resolvedAt = new Date();
+      const claimed = await database.tontineExitRequest.updateMany({
+        where: { id: exitRequest.id, status: "PENDING" },
+        data: { status: "CANCELLED", resolvedAt },
       });
+      if (claimed.count !== 1)
+        throw new ConflictException("Exit request changed; reload before cancelling");
+      const cancelled = {
+        publicReference: exitRequest.publicReference,
+        status: "CANCELLED" as const,
+        resolvedAt,
+      };
       await database.tontineAudit.create({
-        data: { tontineId: exitRequest.tontine.id, actorUserId: userId, action: "tontine.member.exit_request_cancelled", details: { exitRequestReference } },
+        data: {
+          tontineId: exitRequest.tontine.id,
+          actorUserId: userId,
+          action: "tontine.member.exit_request_cancelled",
+          details: { exitRequestReference },
+        },
       });
       if (exitRequest.tontine.creatorUserId !== userId) {
-        await this.notifications.createWithClient(database, {
-          recipientUserId: exitRequest.tontine.creatorUserId,
-          type: "tontine.member.exit-request-cancelled",
-          category: "INFORMATION",
-          priority: "NORMAL",
-          sensitivity: "PRIVATE",
-          title: "Demande de sortie retirée",
-          body: "Un membre a retiré sa demande de sortie. Son adhésion et ses obligations restent inchangées.",
-          locale: "fr-FR",
-          countryCode: exitRequest.tontine.countryCode,
-          environment: exitRequest.tontine.environment,
-          idempotencyKey: `tontine-exit-cancelled-${exitRequestReference}`,
-          source: "tontine-service",
-          businessReference: exitRequestReference,
-        }, userId);
+        await this.notifications.createWithClient(
+          database,
+          {
+            recipientUserId: exitRequest.tontine.creatorUserId,
+            type: "tontine.member.exit-request-cancelled",
+            category: "INFORMATION",
+            priority: "NORMAL",
+            sensitivity: "PRIVATE",
+            title: "Demande de sortie retirée",
+            body: "Un membre a retiré sa demande de sortie. Son adhésion et ses obligations restent inchangées.",
+            locale: "fr-FR",
+            countryCode: exitRequest.tontine.countryCode,
+            environment: exitRequest.tontine.environment,
+            idempotencyKey: `tontine-exit-cancelled-${exitRequestReference}`,
+            source: "tontine-service",
+            businessReference: exitRequestReference,
+          },
+          userId,
+        );
       }
       return cancelled;
     });
