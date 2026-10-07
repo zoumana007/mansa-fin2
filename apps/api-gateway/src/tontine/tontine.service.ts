@@ -5,6 +5,7 @@ import { NotificationService } from "../notification/notification.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
+import type { Prisma } from "../generated/prisma/client.js";
 
 const beneficiaryMemberSelect = {
   id: true, userId: true, status: true,
@@ -155,6 +156,16 @@ export class TontineService {
     private readonly notifications: NotificationService,
     private readonly ledger: LedgerService,
   ) {}
+  private async withSerializableRetry<T>(operation: (database: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(operation, { isolationLevel: "Serializable" });
+      } catch (error) {
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034" && attempt < 2) continue;
+        throw error;
+      }
+    }
+  }
   async createDraft(input: CreateTontineDraftInput, userId: string) {
     if (!types.has(input.type) || !frequencies.has(input.frequency) || !rotations.has(input.rotationMethod)) throw new BadRequestException("Tontine rules are invalid");
     const { minMemberCount: min, memberTargetCount: target, maxMemberCount: max } = input;
@@ -234,15 +245,24 @@ export class TontineService {
     }, { isolationLevel: "Serializable" });
   }
   async acceptParticipationShare(userId: string, tontineReference: string, shareReference: string) {
-    return this.prisma.$transaction(async (database) => {
-      const holder = await database.tontineParticipationShareHolder.findFirst({ where: { share: { publicReference: shareReference, tontine: { publicReference: tontineReference } }, member: { userId, status: { in: ["PENDING_KYC", "PENDING_APPROVAL", "ACTIVE"] }, termsVersionAccepted: { not: null } } }, select: { id: true, shareId: true, share: { select: { id: true, tontineId: true, status: true } } } });
+    return this.withSerializableRetry(async (database) => {
+      const holder = await database.tontineParticipationShareHolder.findFirst({ where: { share: { publicReference: shareReference, tontine: { publicReference: tontineReference } }, member: { userId, status: { in: ["PENDING_KYC", "PENDING_APPROVAL", "ACTIVE"] } } }, select: { id: true, shareId: true, acceptedAt: true, member: { select: { termsVersionAccepted: true, termsAcceptedAt: true } }, share: { select: { id: true, tontineId: true, status: true, tontine: { select: { status: true, termsVersion: true } } } } } });
       if (holder === null) throw new UnauthorizedException("Tontine share acceptance is unavailable");
+      if (holder.member.termsAcceptedAt === null || holder.member.termsVersionAccepted !== holder.share.tontine.termsVersion) throw new ConflictException("Current tontine terms must be accepted before accepting a share");
+      if (holder.share.status === "ACTIVE" && holder.acceptedAt !== null) return { publicReference: shareReference, status: "ACTIVE", accepted: true };
       if (holder.share.status !== "PENDING_ACCEPTANCE") throw new ConflictException("Tontine share is no longer awaiting acceptance");
-      await database.tontineParticipationShareHolder.update({ where: { id: holder.id }, data: { acceptedAt: new Date() } });
+      if (!["DRAFT", "PENDING_CONFIGURATION", "PENDING_MEMBERS", "READY_TO_START"].includes(holder.share.tontine.status)) throw new ConflictException("Tontine share consent is frozen after activation");
+      if (holder.acceptedAt === null) {
+        const accepted = await database.tontineParticipationShareHolder.updateMany({ where: { id: holder.id, acceptedAt: null }, data: { acceptedAt: new Date() } });
+        if (accepted.count !== 1) throw new ConflictException("Tontine share consent was already recorded");
+      }
       const pending = await database.tontineParticipationShareHolder.count({ where: { shareId: holder.shareId, acceptedAt: null } });
       const status = pending === 0 ? "ACTIVE" : "PENDING_ACCEPTANCE";
-      if (pending === 0) await database.tontineParticipationShare.update({ where: { id: holder.share.id }, data: { status: "ACTIVE" } });
-      await database.tontineAudit.create({ data: { tontineId: holder.share.tontineId, actorUserId: userId, action: "tontine.participation_share.accepted", details: { shareReference, activated: pending === 0 } } });
+      if (pending === 0) {
+        const activated = await database.tontineParticipationShare.updateMany({ where: { id: holder.share.id, status: "PENDING_ACCEPTANCE" }, data: { status: "ACTIVE" } });
+        if (activated.count !== 1) throw new ConflictException("Tontine share activation was already claimed");
+      }
+      if (holder.acceptedAt === null || pending === 0) await database.tontineAudit.create({ data: { tontineId: holder.share.tontineId, actorUserId: userId, action: holder.acceptedAt === null ? "tontine.participation_share.accepted" : "tontine.participation_share.activated", details: { shareReference, activated: pending === 0 } } });
       return { publicReference: shareReference, status, accepted: true };
     });
   }
@@ -967,18 +987,21 @@ export class TontineService {
     });
   }
   async acceptMembershipTerms(userId: string, tontineReference: string, termsVersion: string) {
-    const member = await this.prisma.tontineMember.findFirst({
+    return this.withSerializableRetry(async (database) => {
+    const member = await database.tontineMember.findFirst({
       where: { userId, tontine: { publicReference: tontineReference } },
-      select: { id: true, status: true, termsVersionAccepted: true, tontine: { select: { id: true, termsVersion: true } } },
+      select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, tontine: { select: { id: true, status: true, termsVersion: true } } },
     });
     if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
-    if (member.status !== "PENDING_ACCEPTANCE" && member.status !== "PENDING_KYC") throw new ConflictException("Tontine terms cannot be accepted from the current membership state");
     if (termsVersion !== member.tontine.termsVersion) throw new ConflictException("Tontine terms version does not match");
+    if (member.termsVersionAccepted === termsVersion && member.termsAcceptedAt !== null && (member.status === "PENDING_KYC" || member.status === "PENDING_APPROVAL" || member.status === "ACTIVE")) return { status: member.status, termsVersionAccepted: member.termsVersionAccepted, termsAcceptedAt: member.termsAcceptedAt };
+    if (member.status !== "PENDING_ACCEPTANCE" && member.status !== "PENDING_KYC") throw new ConflictException("Tontine terms cannot be accepted from the current membership state");
+    if (!["DRAFT", "PENDING_CONFIGURATION", "PENDING_VERIFICATION", "PENDING_MEMBERS", "READY_TO_START"].includes(member.tontine.status)) throw new ConflictException("Tontine membership terms are frozen after activation");
     const now = new Date();
-    return this.prisma.$transaction(async (database) => {
-      const accepted = await database.tontineMember.update({ where: { id: member.id }, data: { status: "PENDING_KYC", termsVersionAccepted: termsVersion, termsAcceptedAt: now }, select: { status: true, termsVersionAccepted: true, termsAcceptedAt: true } });
-      if (member.termsVersionAccepted !== termsVersion) await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.terms_accepted", details: { termsVersion } } });
-      return accepted;
+      const claimed = await database.tontineMember.updateMany({ where: { id: member.id, status: { in: ["PENDING_ACCEPTANCE", "PENDING_KYC"] }, tontine: { termsVersion, status: { in: ["DRAFT", "PENDING_CONFIGURATION", "PENDING_VERIFICATION", "PENDING_MEMBERS", "READY_TO_START"] } } }, data: { status: "PENDING_KYC", termsVersionAccepted: termsVersion, termsAcceptedAt: now } });
+      if (claimed.count !== 1) throw new ConflictException("Tontine membership changed before terms acceptance");
+      await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.terms_accepted", details: { termsVersion } } });
+      return { status: "PENDING_KYC", termsVersionAccepted: termsVersion, termsAcceptedAt: now };
     });
   }
   async membershipTerms(userId: string, tontineReference: string) {
@@ -1210,20 +1233,22 @@ export class TontineService {
     });
   }
   async refreshMembershipKyc(userId: string, tontineReference: string) {
+    return this.withSerializableRetry(async (database) => {
     const [member, profile] = await Promise.all([
-      this.prisma.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, tontine: { select: { id: true, publicReference: true, countryCode: true, environment: true, termsVersion: true } } } }),
-      this.prisma.kycProfile.findUnique({ where: { userId }, select: { countryCode: true, level: true, status: true, expiresAt: true } }),
+      database.tontineMember.findFirst({ where: { userId, tontine: { publicReference: tontineReference } }, select: { id: true, status: true, kycLevelSnapshot: true, updatedAt: true, termsVersionAccepted: true, termsAcceptedAt: true, tontine: { select: { id: true, status: true, publicReference: true, countryCode: true, environment: true, termsVersion: true } } } }),
+      database.kycProfile.findUnique({ where: { userId }, select: { countryCode: true, level: true, status: true, expiresAt: true } }),
     ]);
     if (member === null) throw new UnauthorizedException("Tontine membership is unavailable");
+    if (member.status !== "PENDING_KYC" && member.status !== "ACTIVE") throw new ConflictException("Membership cannot be activated from its current state");
     if (member.termsAcceptedAt === null || member.termsVersionAccepted !== member.tontine.termsVersion) throw new ConflictException("Tontine terms must be accepted before KYC activation");
     if (profile?.countryCode !== member.tontine.countryCode || profile.status !== "APPROVED" || (profile.expiresAt !== null && profile.expiresAt <= new Date())) throw new ConflictException("KYC eligibility is not satisfied");
-    return this.prisma.$transaction(async (database) => {
-      const activated = await database.tontineMember.update({ where: { id: member.id }, data: { status: "ACTIVE", kycLevelSnapshot: profile.level }, select: { status: true, kycLevelSnapshot: true, updatedAt: true } });
-      if (member.status !== "ACTIVE") {
+      if (member.status === "ACTIVE") return { status: member.status, kycLevelSnapshot: member.kycLevelSnapshot, updatedAt: member.updatedAt };
+      if (!["DRAFT", "PENDING_CONFIGURATION", "PENDING_VERIFICATION", "PENDING_MEMBERS", "READY_TO_START"].includes(member.tontine.status)) throw new ConflictException("New membership requires the replacement workflow after activation");
+      const claimed = await database.tontineMember.updateMany({ where: { id: member.id, status: "PENDING_KYC", termsVersionAccepted: member.tontine.termsVersion, tontine: { termsVersion: member.tontine.termsVersion, status: { in: ["DRAFT", "PENDING_CONFIGURATION", "PENDING_VERIFICATION", "PENDING_MEMBERS", "READY_TO_START"] } } }, data: { status: "ACTIVE", kycLevelSnapshot: profile.level } });
+      if (claimed.count !== 1) throw new ConflictException("Membership activation was already claimed or is no longer permitted");
         await database.tontineAudit.create({ data: { tontineId: member.tontine.id, actorUserId: userId, action: "tontine.member.kyc_activated", details: { kycLevel: profile.level } } });
         await this.notifications.createWithClient(database, { recipientUserId: userId, type: "tontine.membership.activated", category: "COMPLIANCE", priority: "HIGH", sensitivity: "PRIVATE", title: "Adhésion Tontine activée", body: "Votre vérification est validée : vous êtes maintenant membre actif de la tontine.", locale: "fr-FR", countryCode: member.tontine.countryCode, environment: member.tontine.environment, idempotencyKey: `tontine-membership-${member.id}`, source: "tontine-service", businessReference: member.tontine.publicReference }, userId);
-      }
-      return activated;
+      return database.tontineMember.findUniqueOrThrow({ where: { id: member.id }, select: { status: true, kycLevelSnapshot: true, updatedAt: true } });
     });
   }
   async start(userId: string, tontineReference: string) {
