@@ -912,20 +912,31 @@ export class TontineService {
     return { feeAmount, taxAmount, commissionAmount, feeRevenueLedgerAccountId: binding.feeRevenueLedgerAccountId, taxLedgerAccountId: binding.taxLedgerAccountId, commissionLedgerAccountId: binding.commissionLedgerAccountId };
   }
   async invite(userId: string, tontineReference: string, input: InviteTontineMemberInput) {
-    const [tontine, recipient] = await Promise.all([
-      this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true, publicReference: true, countryCode: true, environment: true } }),
-      this.prisma.user.findFirst({ where: { profile: { mansaIdentifier: input.recipientHandle } }, select: { id: true } }),
-    ]);
-    if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
-    if (recipient === null || recipient.id === userId) throw new BadRequestException("Recipient is invalid");
     const expiresAt = new Date(input.expiresAt);
-    if (expiresAt <= new Date()) throw new BadRequestException("Invitation must expire in the future");
-    return this.prisma.$transaction(async (database) => {
-      const existing = await database.tontineInvitation.findUnique({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, select: { status: true } });
+    if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Invitation must expire in the future");
+    return this.withSerializableRetry(async (database) => {
+      const [tontine, recipient] = await Promise.all([
+        database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, select: { id: true, status: true, publicReference: true, countryCode: true, environment: true } }),
+        database.user.findFirst({ where: { profile: { mansaIdentifier: input.recipientHandle } }, select: { id: true } }),
+      ]);
+      if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
+      if (recipient === null || recipient.id === userId) throw new BadRequestException("Recipient is invalid");
+      if (!["DRAFT", "PENDING_CONFIGURATION", "PENDING_VERIFICATION", "PENDING_MEMBERS", "READY_TO_START"].includes(tontine.status)) throw new ConflictException("New invitations require the replacement workflow after activation");
+      const member = await database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: tontine.id, userId: recipient.id } }, select: { id: true, status: true, termsAcceptedAt: true, joinedAt: true } });
+      const existing = await database.tontineInvitation.findUnique({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, select: { publicReference: true, status: true, expiresAt: true } });
+      const expiredInviteOnly = member?.status === "REMOVED" && member.termsAcceptedAt === null && member.joinedAt === null && (existing?.status === "EXPIRED" || existing?.status === "REVOKED");
+      if (member !== null && member.status !== "INVITED" && !expiredInviteOnly) throw new ConflictException("Existing membership cannot be reset by an invitation");
       if (existing?.status === "ACCEPTED") throw new ConflictException("Member has already accepted this tontine");
-      await database.tontineMember.upsert({ where: { tontineId_userId: { tontineId: tontine.id, userId: recipient.id } }, create: { tontineId: tontine.id, userId: recipient.id, status: "INVITED" }, update: { status: "INVITED" } });
+      if (existing?.status === "PENDING" && existing.expiresAt > new Date()) return existing;
+      if (expiresAt <= new Date()) throw new BadRequestException("Invitation must expire in the future");
+      if (expiredInviteOnly) {
+        const reopened = await database.tontineMember.updateMany({ where: { id: member.id, status: "REMOVED", termsAcceptedAt: null, joinedAt: null, receivedTurnAt: null, exitAt: null, contributions: { none: {} }, beneficiaryRounds: { none: {} }, participationShareHoldings: { none: {} }, exitRequests: { none: {} }, incidents: { none: {} } }, data: { status: "INVITED" } });
+        if (reopened.count !== 1) throw new ConflictException("Existing membership cannot be reset by an invitation");
+      }
+      if (member === null) await database.tontineMember.create({ data: { tontineId: tontine.id, userId: recipient.id, status: "INVITED" } });
       const invitation = await database.tontineInvitation.upsert({ where: { tontineId_recipientUserId: { tontineId: tontine.id, recipientUserId: recipient.id } }, create: { publicReference: `tni_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, invitedByUserId: userId, recipientUserId: recipient.id, expiresAt }, update: { publicReference: `tni_${randomUUID().replaceAll("-", "")}`, status: "PENDING", expiresAt, revokedAt: null, acceptedAt: null, invitedByUserId: userId }, select: { publicReference: true, status: true, expiresAt: true } });
       await this.notifications.createWithClient(database, { recipientUserId: recipient.id, type: "tontine.invitation.received", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Invitation à une tontine", body: "Vous avez reçu une invitation à rejoindre une tontine Mansa.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-invitation-${invitation.publicReference}`, source: "tontine-service", businessReference: tontine.publicReference, correlationId: invitation.publicReference }, userId);
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.member.invited", details: { invitationReference: invitation.publicReference } } });
       return invitation;
     });
   }
@@ -939,8 +950,9 @@ export class TontineService {
     });
   }
   async acceptInvitation(userId: string, invitationReference: string) {
-    const invitation = await this.prisma.tontineInvitation.findFirst({ where: { publicReference: invitationReference, recipientUserId: userId }, select: { id: true, tontineId: true, status: true, expiresAt: true } });
+    const invitation = await this.prisma.tontineInvitation.findFirst({ where: { publicReference: invitationReference, recipientUserId: userId }, select: { id: true, tontineId: true, status: true, expiresAt: true, acceptedAt: true } });
     if (invitation === null) throw new UnauthorizedException("Invitation is unavailable");
+    if (invitation.status === "ACCEPTED" && invitation.acceptedAt !== null) return { publicReference: invitationReference, status: "ACCEPTED" as const, acceptedAt: invitation.acceptedAt };
     if (invitation.status !== "PENDING") throw new ConflictException("Invitation is no longer pending");
     if (invitation.expiresAt <= new Date()) {
       await this.prisma.$transaction(async (database) => {
@@ -959,14 +971,16 @@ export class TontineService {
       });
       throw new ConflictException("Invitation has expired");
     }
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const acceptedAt = new Date();
       const accepted = await database.tontineInvitation.updateMany({
         where: { id: invitation.id, status: "PENDING", expiresAt: { gt: acceptedAt } },
         data: { status: "ACCEPTED", acceptedAt },
       });
       if (accepted.count !== 1) throw new ConflictException("Invitation is no longer pending or has expired");
-      await database.tontineMember.update({ where: { tontineId_userId: { tontineId: invitation.tontineId, userId } }, data: { status: "PENDING_KYC", joinedAt: new Date() } });
+      const member = await database.tontineMember.updateMany({ where: { tontineId: invitation.tontineId, userId, status: "INVITED", tontine: { status: { in: ["DRAFT", "PENDING_CONFIGURATION", "PENDING_VERIFICATION", "PENDING_MEMBERS", "READY_TO_START"] } } }, data: { status: "PENDING_KYC", joinedAt: acceptedAt } });
+      if (member.count !== 1) throw new ConflictException("Membership cannot be changed by this invitation");
+      await database.tontineAudit.create({ data: { tontineId: invitation.tontineId, actorUserId: userId, action: "tontine.invitation.accepted", details: { invitationReference } } });
       return { publicReference: invitationReference, status: "ACCEPTED" as const, acceptedAt };
     });
   }
