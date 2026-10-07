@@ -12,46 +12,73 @@ export class TontineContributionProcessor {
     private readonly notifications: NotificationService,
   ) {}
 
+  private async *batches<T extends { id: string }>(
+    read: (after: string | undefined) => Promise<T[]>,
+  ) {
+    let after: string | undefined;
+    for (;;) {
+      const rows = await read(after);
+      yield rows;
+      if (rows.length < 500) return;
+      const next = rows.at(-1)?.id;
+      if (next === undefined || next === after) return;
+      after = next;
+    }
+  }
+
   @Cron(CronExpression.EVERY_MINUTE)
   async sendUpcomingContributionReminders() {
     const now = new Date();
     const reminderWindowEndsAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     try {
-      const contributions = await this.prisma.tontineContribution.findMany({
-        where: {
-          status: "EXPECTED",
-          dueAt: { gt: now, lte: reminderWindowEndsAt },
-          member: { status: "ACTIVE" },
-          tontine: { status: "ACTIVE" },
-        },
-        select: {
-          publicReference: true,
-          amountDue: true,
-          dueAt: true,
-          member: { select: { userId: true } },
-          tontine: { select: { countryCode: true, currencyCode: true, environment: true } },
-        },
-        take: 500,
-      });
-      for (const contribution of contributions) {
-        await this.notifications.create(
-          {
-            recipientUserId: contribution.member.userId,
-            type: "tontine.contribution.upcoming",
-            category: "REMINDER",
-            priority: "NORMAL",
-            sensitivity: "PRIVATE",
-            title: "Cotisation Tontine à venir",
-            body: `Votre cotisation de ${contribution.amountDue.toString()} ${contribution.tontine.currencyCode} arrive à échéance dans les prochaines 24 heures.`,
-            locale: "fr-FR",
-            countryCode: contribution.tontine.countryCode,
-            environment: contribution.tontine.environment,
-            idempotencyKey: `tontine-upcoming-${contribution.publicReference}`,
-            source: "tontine-scheduler",
-            businessReference: contribution.publicReference,
+      for await (const contributions of this.batches((after) =>
+        this.prisma.tontineContribution.findMany({
+          where: {
+            ...(after === undefined ? {} : { id: { gt: after } }),
+            status: "EXPECTED",
+            dueAt: { gt: now, lte: reminderWindowEndsAt },
+            member: { status: "ACTIVE" },
+            tontine: { status: "ACTIVE" },
           },
-          contribution.member.userId,
-        );
+          select: {
+            id: true,
+            publicReference: true,
+            amountDue: true,
+            dueAt: true,
+            member: { select: { userId: true } },
+            tontine: { select: { countryCode: true, currencyCode: true, environment: true } },
+          },
+          orderBy: { id: "asc" },
+          take: 500,
+        }),
+      )) {
+        for (const contribution of contributions) {
+          await this.notifications
+            .create(
+              {
+                recipientUserId: contribution.member.userId,
+                type: "tontine.contribution.upcoming",
+                category: "REMINDER",
+                priority: "NORMAL",
+                sensitivity: "PRIVATE",
+                title: "Cotisation Tontine à venir",
+                body: `Votre cotisation de ${contribution.amountDue.toString()} ${contribution.tontine.currencyCode} arrive à échéance dans les prochaines 24 heures.`,
+                locale: "fr-FR",
+                countryCode: contribution.tontine.countryCode,
+                environment: contribution.tontine.environment,
+                idempotencyKey: `tontine-upcoming-${contribution.publicReference}`,
+                source: "tontine-scheduler",
+                businessReference: contribution.publicReference,
+              },
+              contribution.member.userId,
+            )
+            .catch((error: unknown) => {
+              this.logger.error(
+                "Unable to send a tontine contribution reminder",
+                error instanceof Error ? error.stack : undefined,
+              );
+            });
+        }
       }
     } catch (error) {
       this.logger.error(
@@ -65,84 +92,95 @@ export class TontineContributionProcessor {
   async refreshDueContributionStates() {
     const now = new Date();
     try {
-      const candidates = await this.prisma.tontineContribution.findMany({
-        where: {
-          status: { in: ["EXPECTED", "GRACE_PERIOD"] },
-          round: { dueAt: { lte: now } },
-          OR: [
-            { status: "EXPECTED" },
-            { round: { OR: [{ graceEndsAt: null }, { graceEndsAt: { lte: now } }] } },
-          ],
-        },
-        select: {
-          id: true,
-          tontineId: true,
-          publicReference: true,
-          status: true,
-          round: { select: { graceEndsAt: true } },
-          member: { select: { userId: true } },
-          tontine: { select: { countryCode: true, environment: true } },
-        },
-        orderBy: [{ dueAt: "asc" }, { id: "asc" }],
-        take: 500,
-      });
-      for (const contribution of candidates) {
-        const target =
-          contribution.round.graceEndsAt !== null && contribution.round.graceEndsAt > now
-            ? "GRACE_PERIOD"
-            : "LATE";
-        await this.prisma.$transaction(
-          async (database) => {
-            const updated = await database.tontineContribution.updateMany({
-              where: {
-                id: contribution.id,
-                status: contribution.status,
-                round: {
-                  dueAt: { lte: now },
-                  ...(target === "LATE"
-                    ? { OR: [{ graceEndsAt: null }, { graceEndsAt: { lte: now } }] }
-                    : { graceEndsAt: { gt: now } }),
-                },
-              },
-              data: { status: target },
-            });
-            if (updated.count !== 1) return;
-            await database.tontineAudit.create({
-              data: {
-                tontineId: contribution.tontineId,
-                action: `tontine.contribution.${target.toLowerCase()}`,
-                details: {
-                  contributionReference: contribution.publicReference,
-                  from: contribution.status,
-                  to: target,
-                },
-              },
-            });
-            await this.notifications.createWithClient(
-              database,
-              {
-                recipientUserId: contribution.member.userId,
-                type: `tontine.contribution.${target.toLowerCase()}`,
-                category: "REMINDER",
-                priority: target === "LATE" ? "HIGH" : "NORMAL",
-                sensitivity: "PRIVATE",
-                title: target === "LATE" ? "Cotisation en retard" : "Période de grâce",
-                body:
-                  target === "LATE"
-                    ? "Votre cotisation Tontine nécessite une régularisation."
-                    : "Votre cotisation Tontine est en période de grâce.",
-                locale: "fr-FR",
-                countryCode: contribution.tontine.countryCode,
-                environment: contribution.tontine.environment,
-                idempotencyKey: `tontine-due-${target}-${contribution.publicReference}`,
-                source: "tontine-scheduler",
-                businessReference: contribution.publicReference,
-              },
-              contribution.member.userId,
-            );
+      for await (const candidates of this.batches((after) =>
+        this.prisma.tontineContribution.findMany({
+          where: {
+            ...(after === undefined ? {} : { id: { gt: after } }),
+            status: { in: ["EXPECTED", "GRACE_PERIOD"] },
+            round: { dueAt: { lte: now } },
+            OR: [
+              { status: "EXPECTED" },
+              { round: { OR: [{ graceEndsAt: null }, { graceEndsAt: { lte: now } }] } },
+            ],
           },
-          { isolationLevel: "Serializable" },
-        );
+          select: {
+            id: true,
+            tontineId: true,
+            publicReference: true,
+            status: true,
+            round: { select: { graceEndsAt: true } },
+            member: { select: { userId: true } },
+            tontine: { select: { countryCode: true, environment: true } },
+          },
+          orderBy: { id: "asc" },
+          take: 500,
+        }),
+      )) {
+        for (const contribution of candidates) {
+          const target =
+            contribution.round.graceEndsAt !== null && contribution.round.graceEndsAt > now
+              ? "GRACE_PERIOD"
+              : "LATE";
+          await this.prisma
+            .$transaction(
+              async (database) => {
+                const updated = await database.tontineContribution.updateMany({
+                  where: {
+                    id: contribution.id,
+                    status: contribution.status,
+                    round: {
+                      dueAt: { lte: now },
+                      ...(target === "LATE"
+                        ? { OR: [{ graceEndsAt: null }, { graceEndsAt: { lte: now } }] }
+                        : { graceEndsAt: { gt: now } }),
+                    },
+                  },
+                  data: { status: target },
+                });
+                if (updated.count !== 1) return;
+                await database.tontineAudit.create({
+                  data: {
+                    tontineId: contribution.tontineId,
+                    action: `tontine.contribution.${target.toLowerCase()}`,
+                    details: {
+                      contributionReference: contribution.publicReference,
+                      from: contribution.status,
+                      to: target,
+                    },
+                  },
+                });
+                await this.notifications.createWithClient(
+                  database,
+                  {
+                    recipientUserId: contribution.member.userId,
+                    type: `tontine.contribution.${target.toLowerCase()}`,
+                    category: "REMINDER",
+                    priority: target === "LATE" ? "HIGH" : "NORMAL",
+                    sensitivity: "PRIVATE",
+                    title: target === "LATE" ? "Cotisation en retard" : "Période de grâce",
+                    body:
+                      target === "LATE"
+                        ? "Votre cotisation Tontine nécessite une régularisation."
+                        : "Votre cotisation Tontine est en période de grâce.",
+                    locale: "fr-FR",
+                    countryCode: contribution.tontine.countryCode,
+                    environment: contribution.tontine.environment,
+                    idempotencyKey: `tontine-due-${target}-${contribution.publicReference}`,
+                    source: "tontine-scheduler",
+                    businessReference: contribution.publicReference,
+                  },
+                  contribution.member.userId,
+                );
+              },
+              { isolationLevel: "Serializable" },
+            )
+            .catch((error: unknown) => {
+              this.logger.error(
+                "Unable to refresh a tontine contribution due state",
+                error instanceof Error ? error.stack : undefined,
+              );
+            });
+        }
       }
     } catch (error) {
       this.logger.error(
