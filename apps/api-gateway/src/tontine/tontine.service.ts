@@ -776,16 +776,20 @@ export class TontineService {
     };
   }
   async initiateContribution(userId: string, contributionReference: string, input: InitiateTontineContributionInput) {
-    const contribution = await this.prisma.tontineContribution.findFirst({
+    return this.prisma.$transaction(async (database) => {
+    const contribution = await database.tontineContribution.findFirst({
       where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
-      select: { id: true, status: true, idempotencyKey: true, sourceWalletId: true, amountBase: true, dueAt: true, tontine: { select: { status: true, currencyCode: true, countryCode: true, environment: true } } },
+      select: { id: true, publicReference: true, amountDue: true, status: true, idempotencyKey: true, sourceWalletId: true, amountBase: true, dueAt: true, tontine: { select: { id: true, status: true, currencyCode: true, countryCode: true, environment: true } } },
     });
     if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
-    if (contribution.idempotencyKey === input.idempotencyKey) return contribution;
+    if (contribution.idempotencyKey === input.idempotencyKey) {
+      if (contribution.sourceWalletId !== input.sourceWalletId) throw new ConflictException("Contribution idempotency key was reused with another source wallet");
+      return { publicReference: contribution.publicReference, amountDue: contribution.amountDue, status: contribution.status, dueAt: contribution.dueAt, sourceWalletId: contribution.sourceWalletId, idempotencyKey: contribution.idempotencyKey };
+    }
     if (contribution.idempotencyKey !== null) throw new ConflictException("Contribution has already been initiated with another idempotency key");
     if (contribution.tontine.status !== "ACTIVE") throw new ConflictException("Tontine is not active");
     if (contribution.status !== "EXPECTED" && contribution.status !== "LATE" && contribution.status !== "GRACE_PERIOD") throw new ConflictException("Contribution cannot be initiated from its current state");
-    const wallet = await this.prisma.wallet.findFirst({
+    const wallet = await database.wallet.findFirst({
       where: { id: input.sourceWalletId, ownerUserId: userId, status: "ACTIVE", type: { in: ["MAIN", "SECONDARY"] }, currencyCode: contribution.tontine.currencyCode, countryCode: contribution.tontine.countryCode, environment: contribution.tontine.environment },
       select: { id: true },
     });
@@ -796,8 +800,8 @@ export class TontineService {
       contribution.tontine.countryCode,
       contribution.tontine.environment,
     );
-    return this.prisma.tontineContribution.update({
-      where: { id: contribution.id },
+    const claimed = await database.tontineContribution.updateMany({
+      where: { id: contribution.id, idempotencyKey: null, status: { in: ["EXPECTED", "LATE", "GRACE_PERIOD"] }, member: { userId, status: "ACTIVE" }, tontine: { status: "ACTIVE" } },
       data: {
         sourceWalletId: wallet.id,
         idempotencyKey: input.idempotencyKey,
@@ -807,21 +811,29 @@ export class TontineService {
         pricingSnapshot: { feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString(), feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId, taxLedgerAccountId: pricing.taxLedgerAccountId, commissionLedgerAccountId: pricing.commissionLedgerAccountId },
         status: "INITIATED",
       },
-      select: { publicReference: true, amountDue: true, status: true, dueAt: true, sourceWalletId: true, idempotencyKey: true },
     });
+    if (claimed.count !== 1) throw new ConflictException("Contribution initiation was already claimed or is no longer permitted");
+    await database.tontineAudit.create({ data: { tontineId: contribution.tontine.id, actorUserId: userId, action: "tontine.contribution.initiate", details: { contributionReference: contribution.publicReference, sourceWalletId: wallet.id, amountBase: contribution.amountBase.toString(), amountDue: (contribution.amountBase + pricing.feeAmount + pricing.taxAmount).toString() } } });
+    return database.tontineContribution.findUniqueOrThrow({ where: { id: contribution.id }, select: { publicReference: true, amountDue: true, status: true, dueAt: true, sourceWalletId: true, idempotencyKey: true } });
+    }, { isolationLevel: "Serializable" });
   }
   async settleContribution(userId: string, contributionReference: string) {
     return this.prisma.$transaction(async (database) => {
       const contribution = await database.tontineContribution.findFirst({
         where: { publicReference: contributionReference, member: { userId, status: "ACTIVE" } },
-        select: { id: true, publicReference: true, amountBase: true, feeAmount: true, taxAmount: true, pricingSnapshot: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true } }, roundId: true, tontine: { select: { id: true, publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
+        select: { id: true, publicReference: true, amountBase: true, amountDue: true, confirmedAt: true, feeAmount: true, taxAmount: true, pricingSnapshot: true, status: true, idempotencyKey: true, sourceWallet: { select: { id: true, ledgerAccountId: true, ownerUserId: true, status: true, type: true, currencyCode: true, countryCode: true, environment: true } }, roundId: true, tontine: { select: { id: true, status: true, publicReference: true, collectionLedgerAccountId: true, currencyCode: true, countryCode: true, environment: true } } },
       });
       if (contribution === null) throw new UnauthorizedException("Contribution is unavailable");
-      if (contribution.status === "CONFIRMED") return contribution;
+      if (contribution.status === "CONFIRMED") return { publicReference: contribution.publicReference, amountDue: contribution.amountDue, status: contribution.status, confirmedAt: contribution.confirmedAt };
+      if (contribution.tontine.status !== "ACTIVE") throw new ConflictException("Tontine is not active");
       if (contribution.status !== "INITIATED" || contribution.idempotencyKey === null || contribution.sourceWallet === null || contribution.tontine.collectionLedgerAccountId === null) throw new ConflictException("Contribution is not ready for settlement");
-      const pricing = contributionPricingSnapshot(contribution.pricingSnapshot) ?? await this.resolveContributionPricing(contribution.amountBase, contribution.tontine.currencyCode, contribution.tontine.countryCode, contribution.tontine.environment);
+      const wallet = contribution.sourceWallet;
+      if (wallet.ownerUserId !== userId || wallet.status !== "ACTIVE" || (wallet.type !== "MAIN" && wallet.type !== "SECONDARY") || wallet.currencyCode !== contribution.tontine.currencyCode || wallet.countryCode !== contribution.tontine.countryCode || wallet.environment !== contribution.tontine.environment) throw new ConflictException("Source wallet is unavailable for this contribution");
+      const pricing = contributionPricingSnapshot(contribution.pricingSnapshot);
+      if (pricing === null) throw new ConflictException("Contribution pricing snapshot is unavailable");
       if (pricing.feeAmount !== contribution.feeAmount || pricing.taxAmount !== contribution.taxAmount) throw new ConflictException("Contribution pricing evidence is inconsistent");
       const totalDebit = contribution.amountBase + pricing.feeAmount + pricing.taxAmount;
+      if (contribution.amountBase <= 0n || contribution.amountDue !== totalDebit || pricing.commissionAmount > pricing.feeAmount || (pricing.taxAmount > 0n && pricing.taxLedgerAccountId === null) || (pricing.commissionAmount > 0n && pricing.commissionLedgerAccountId === null)) throw new ConflictException("Contribution pricing evidence is inconsistent");
       const totals = await database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: contribution.sourceWallet.ledgerAccountId, status: "POSTED" }, _sum: { amount: true } });
       const total = (direction: "CREDIT" | "DEBIT") => totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
       if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit)) throw new ConflictException("Insufficient available balance");
@@ -838,7 +850,10 @@ export class TontineService {
         ],
       }, userId);
       if (ledgerTransaction === null) throw new ConflictException("Ledger transaction could not be reloaded");
-      const confirmed = await database.tontineContribution.update({ where: { id: contribution.id }, data: { feeAmount: pricing.feeAmount, taxAmount: pricing.taxAmount, amountDue: totalDebit, status: "CONFIRMED", confirmedAt: new Date(), ledgerTransactionId: ledgerTransaction.id }, select: { publicReference: true, amountDue: true, status: true, confirmedAt: true } });
+      const confirmedAt = new Date();
+      const claimed = await database.tontineContribution.updateMany({ where: { id: contribution.id, status: "INITIATED", idempotencyKey: contribution.idempotencyKey, member: { userId, status: "ACTIVE" }, tontine: { status: "ACTIVE" } }, data: { status: "CONFIRMED", confirmedAt, ledgerTransactionId: ledgerTransaction.id } });
+      if (claimed.count !== 1) throw new ConflictException("Contribution confirmation was already claimed or is no longer permitted");
+      const confirmed = { publicReference: contribution.publicReference, amountDue: totalDebit, status: "CONFIRMED" as const, confirmedAt };
       await database.tontineRound.update({ where: { id: contribution.roundId }, data: { confirmedGrossAmount: { increment: contribution.amountBase } } });
       await database.tontineAudit.create({ data: { tontineId: contribution.tontine.id, actorUserId: userId, action: "tontine.contribution.confirm", details: { contributionReference: contribution.publicReference, ledgerTransactionId: ledgerTransaction.id, amountBase: contribution.amountBase.toString() } } });
       const receiptSnapshot = { contributionReference: contribution.publicReference, tontineReference: contribution.tontine.publicReference, amountBase: contribution.amountBase.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), totalAmount: totalDebit.toString(), ledgerTransactionId: ledgerTransaction.id };
