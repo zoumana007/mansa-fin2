@@ -506,6 +506,9 @@ export function acceptClientTontineReplacement(session: ClientSession, publicRef
 export function getClientTontineReplacementReadiness(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
   return request<unknown>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/readiness`, "GET", undefined, fetcher);
 }
+export function executeClientTontineReplacement(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
+  return request<{ decisionReference: string; status: "EXECUTED"; executedAt: string } | { decisionReference: string; status: "REQUIRES_MANUAL_REVIEW"; reviewReference: string }>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/execute`, "POST", {}, fetcher);
+}
 
 export function getClientTontinePayoutReadiness(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
   return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${encodeURIComponent(String(roundNumber))}/payout-readiness`, "GET", undefined, fetcher);

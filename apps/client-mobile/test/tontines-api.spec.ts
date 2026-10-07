@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { executeClientTontineReplacement } from "../src/api/tontines.js";
 import { proposeClientTontineInitialShareRotation, proposeClientTontineShareRotationSwap } from "../src/api/tontines.js";
 import { attachClientTontineDisputeEvidence, attachClientTontineMemberIncidentEvidence, createClientTontineDraft, createClientTontineParticipationShare, getClientTontine, getClientTontineAudit, getClientTontineContributionSchedule, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineDisputeEvidence, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
@@ -23,6 +24,15 @@ void test("tontine contribution quote is authenticated and cannot initiate a deb
   assert.equal(requestedBody, JSON.stringify({ sourceWalletId: "wallet-id" }));
   assert.equal(quote.requiresExplicitConfirmation, true);
   assert.equal(quote.totalAmount, "102");
+});
+void test("replacement execution is authenticated, scoped and sends no client-selected settlement amounts", async () => {
+  const result = await executeClientTontineReplacement({ apiBaseUrl: "https://api.example.test", accessToken: "test-token", payerWalletId: "wallet" }, "tontine/reference", "decision/reference", (url, init) => {
+    assert.equal(url, "https://api.example.test/v1/tontines/tontine%2Freference/replacement-decisions/decision%2Freference/execute");
+    assert.equal(init?.method, "POST"); assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-token");
+    assert.equal(init?.body, "{}");
+    return Promise.resolve(new Response(JSON.stringify({ decisionReference: "decision/reference", status: "REQUIRES_MANUAL_REVIEW", reviewReference: "review" }), { status: 200 }));
+  });
+  assert.equal(result.status, "REQUIRES_MANUAL_REVIEW");
 });
 
 void test("part rotation endpoints send share references through authenticated scoped requests", async () => {

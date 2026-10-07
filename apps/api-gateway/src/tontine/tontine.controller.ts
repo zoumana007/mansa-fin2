@@ -218,6 +218,11 @@ export class TontineController {
   ) {
     return this.tontines.acceptReplacement(request.authentication.userId, publicReference, decisionReference, input.termsVersion);
   }
+  @Post(":publicReference/replacement-decisions/:decisionReference/execute")
+  @RequireMfa()
+  executeReplacement(@Param("publicReference") publicReference: string, @Param("decisionReference") decisionReference: string, @Req() request: AuthenticatedRequest) {
+    return this.tontines.executeReplacement(request.authentication.userId, publicReference, decisionReference);
+  }
   @Get(":publicReference/replacement-decisions/:decisionReference/readiness") replacementReadiness(
     @Param("publicReference") publicReference: string,
     @Param("decisionReference") decisionReference: string,
