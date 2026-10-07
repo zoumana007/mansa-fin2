@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { proposeClientTontineInitialShareRotation, proposeClientTontineShareRotationSwap } from "../src/api/tontines.js";
 import { attachClientTontineDisputeEvidence, attachClientTontineMemberIncidentEvidence, createClientTontineDraft, createClientTontineParticipationShare, getClientTontine, getClientTontineAudit, getClientTontineContributionSchedule, getClientTontineMetrics, getClientTontinePayoutReadiness, getClientTontineStartReadiness, inviteClientTontineMember, listClientSentTontineInvitations, listClientTontineDisputeEvidence, listClientTontineInvitations, proposeClientTontineInitialRotation, proposeClientTontineLifecycle, quoteClientTontineContribution, requestClientTontineExit, revokeClientTontineInvitation, startClientTontine } from "../src/api/tontines.js";
 
 void test("tontine contribution quote is authenticated and cannot initiate a debit", async () => {
@@ -22,6 +23,20 @@ void test("tontine contribution quote is authenticated and cannot initiate a deb
   assert.equal(requestedBody, JSON.stringify({ sourceWalletId: "wallet-id" }));
   assert.equal(quote.requiresExplicitConfirmation, true);
   assert.equal(quote.totalAmount, "102");
+});
+
+void test("part rotation endpoints send share references through authenticated scoped requests", async () => {
+  for (const [send, suffix] of [[proposeClientTontineInitialShareRotation, "initial-share-rotation-proposals"], [proposeClientTontineShareRotationSwap, "share-rotation-swap-proposals"]] as const) {
+    const body = { shareReferences: ["tns_one", "tns_two"], expiresAt: "2030-01-01T00:00:00.000Z" };
+    await send({ apiBaseUrl: "https://api.example.test", accessToken: "test-token", payerWalletId: "wallet" }, "tontine/reference", body, (url, init) => {
+      assert.equal(url, `https://api.example.test/v1/tontines/tontine%2Freference/${suffix}`);
+      assert.equal(init?.method, "POST");
+      assert.equal(new Headers(init.headers).get("authorization"), "Bearer test-token");
+      assert.equal(typeof init.body, "string");
+      assert.deepEqual(JSON.parse(typeof init.body === "string" ? init.body : ""), body);
+      return Promise.resolve(new Response(JSON.stringify({ publicReference: "decision", status: "VOTING" }), { status: 200 }));
+    });
+  }
 });
 
 void test("tontine dispute evidence uses the scoped member endpoint", async () => {

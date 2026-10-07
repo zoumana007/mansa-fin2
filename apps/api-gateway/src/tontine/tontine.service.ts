@@ -12,9 +12,10 @@ const disputeTypes = new Set(["CONTRIBUTION_CONTESTED", "LATE_STATUS_CONTESTED",
 
 export interface TontineShareCalendarInput { publicReference: string; holders: { memberId: string; allocationBps: number }[] }
 export function calculateTontineShareCalendar(contributionAmount: bigint, shares: readonly TontineShareCalendarInput[]) {
-  if (contributionAmount <= 0n || shares.length === 0) throw new BadRequestException("Tontine share calendar is invalid");
+  if (contributionAmount <= 0n || shares.length === 0 || new Set(shares.map((share) => share.publicReference)).size !== shares.length) throw new BadRequestException("Tontine share calendar is invalid");
   const contributionByMember = new Map<string, bigint>();
   for (const share of shares) {
+    if (new Set(share.holders.map((holder) => holder.memberId)).size !== share.holders.length || share.holders.some((holder) => !Number.isInteger(holder.allocationBps) || holder.allocationBps <= 0 || holder.allocationBps > 10_000)) throw new BadRequestException("Tontine share holders are invalid");
     if (share.holders.length === 0 || share.holders.reduce((sum, holder) => sum + holder.allocationBps, 0) !== 10_000) throw new BadRequestException("Tontine share allocation must equal 100 percent");
     for (const holder of share.holders) {
       const numerator = contributionAmount * BigInt(holder.allocationBps);
@@ -214,7 +215,7 @@ export class TontineService {
       const share = await database.tontineParticipationShare.create({ data: { publicReference: `tns_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, shareNumber: shareNumber + 1, payoutMode: input.payoutMode, createdByUserId: userId, holders: { create: input.holderHandles.map((handle, index) => ({ memberId: byHandle.get(handle)?.id ?? "", allocationBps: input.allocationBps[index] ?? 0 })) } }, select: { publicReference: true, shareNumber: true, payoutMode: true, status: true } });
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.participation_share.proposed", details: { shareReference: share.publicReference, payoutMode: share.payoutMode, holders: input.holderHandles, allocationBps: input.allocationBps } } });
       return share;
-    });
+    }, { isolationLevel: "Serializable" });
   }
   async acceptParticipationShare(userId: string, tontineReference: string, shareReference: string) {
     return this.prisma.$transaction(async (database) => {
@@ -232,7 +233,7 @@ export class TontineService {
   async startReadiness(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({
       where: { publicReference: tontineReference, creatorUserId: userId },
-      select: { publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, members: { select: { status: true } }, participationShares: { select: { status: true } } },
+      select: { id: true, publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, members: { select: { id: true, status: true } }, participationShares: { where: { status: { not: "CANCELLED" } }, select: { publicReference: true, status: true, holders: { select: { memberId: true, allocationBps: true, acceptedAt: true } } } } },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine activation readiness is unavailable");
     const activeMemberCount = tontine.members.filter((member) => member.status === "ACTIVE").length;
@@ -243,7 +244,23 @@ export class TontineService {
     } catch {
       pricing = { available: false, feeAmount: null, taxAmount: null, totalPerContribution: null, paymentMethod: "MANSA_INTERNAL_TRANSFER" };
     }
-    const rotationWorkflowReady = tontine.rotationMethod === "FIXED_ORDER" || tontine.rotationMethod === "RANDOMIZED_BEFORE_START";
+    let participationShareSchedulingReady = tontine.participationShares.length === 0;
+    if (!participationShareSchedulingReady) {
+      try {
+        const plan = calculateTontineShareCalendar(tontine.contributionAmount, tontine.participationShares);
+        const activeMembers = tontine.members.filter((member) => member.status === "ACTIVE");
+        participationShareSchedulingReady = tontine.participationShares.every((share) => share.status === "ACTIVE" && share.holders.every((holder) => holder.acceptedAt !== null && activeMembers.some((member) => member.id === holder.memberId))) && activeMembers.every((member) => plan.contributionByMember.some((contribution) => contribution.memberId === member.id));
+      } catch { participationShareSchedulingReady = false; }
+    }
+    let rotationWorkflowReady = tontine.rotationMethod === "FIXED_ORDER" || tontine.rotationMethod === "RANDOMIZED_BEFORE_START";
+    if (tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED") {
+      const decision = await this.prisma.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: tontine.participationShares.length === 0 ? "INITIAL_ROTATION" : "INITIAL_SHARE_ROTATION", status: "EXECUTED" }, orderBy: { approvedAt: "desc" }, select: { payload: true } });
+      const payload = decision?.payload;
+      const references = typeof payload === "object" && payload !== null && "shareReferences" in payload ? payload.shareReferences : null;
+      const memberOrder = decision === null ? null : initialRotationPayload(decision.payload);
+      const activeMembers = tontine.members.filter((member) => member.status === "ACTIVE");
+      rotationWorkflowReady = tontine.participationShares.length > 0 ? Array.isArray(references) && references.length === tontine.participationShares.length && new Set(references).size === references.length && tontine.participationShares.every((share) => references.includes(share.publicReference)) : memberOrder !== null && memberOrder.memberIds.length === activeMembers.length && new Set(memberOrder.memberIds).size === activeMembers.length && activeMembers.every((member) => memberOrder.memberIds.includes(member.id));
+    }
     return {
       tontineReference: tontine.publicReference,
       status: tontine.status,
@@ -252,8 +269,8 @@ export class TontineService {
       activeMemberCount,
       minMemberCount: tontine.minMemberCount,
       memberTargetCount: tontine.memberTargetCount,
-      estimatedRoundCount: activeMemberCount,
-      expectedGrossAmountPerRound: tontine.contributionAmount * BigInt(activeMemberCount),
+      estimatedRoundCount: tontine.participationShares.length || activeMemberCount,
+      expectedGrossAmountPerRound: tontine.contributionAmount * BigInt(tontine.participationShares.length || activeMemberCount),
       startDate: tontine.startDate,
       rotationMethod: tontine.rotationMethod,
       participationShares: { configuredCount: tontine.participationShares.length, activeCount: tontine.participationShares.filter((share) => share.status === "ACTIVE").length },
@@ -263,7 +280,7 @@ export class TontineService {
         minimumActiveMembersReached: activeMemberCount >= tontine.minMemberCount,
         startDateConfigured: tontine.startDate !== null,
         rotationWorkflowReady,
-        participationShareSchedulingReady: tontine.participationShares.length === 0,
+        participationShareSchedulingReady,
         pricingAvailable: pricing.available,
       },
       executable: false,
@@ -272,7 +289,16 @@ export class TontineService {
   async rounds(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
-    return this.prisma.tontineRound.findMany({ where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" }, select: { roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true, expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true, beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } }, beneficiaryParticipationShare: { select: { publicReference: true, payoutMode: true, holders: { orderBy: { createdAt: "asc" }, select: { allocationBps: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } } } } } });
+    return this.prisma.tontineRound.findMany({
+      where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" },
+      select: {
+        roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true,
+        expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true,
+        beneficiaryAllocationSnapshot: true,
+        beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } },
+        beneficiaryParticipationShare: { select: { publicReference: true, payoutMode: true, holders: { orderBy: { createdAt: "asc" }, select: { allocationBps: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } } } },
+      },
+    });
   }
   async payoutReadiness(userId: string, tontineReference: string, roundNumber: number) {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
@@ -1168,23 +1194,36 @@ export class TontineService {
     });
   }
   async start(userId: string, tontineReference: string) {
-    const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: { createdAt: "asc" } }, participationShares: { select: { publicReference: true, status: true } } } });
+    return this.prisma.$transaction(async (database) => {
+    const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, participationShares: { where: { status: { not: "CANCELLED" } }, orderBy: { shareNumber: "asc" }, include: { holders: true } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
     if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START" && tontine.rotationMethod !== "MEMBER_VOTE_BEFORE_START" && tontine.rotationMethod !== "ADMIN_PROPOSED_MEMBER_APPROVED") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
     if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
-    if (tontine.participationShares.length > 0) throw new ConflictException("Tontine participation shares require the dedicated share-aware calendar before activation");
+    const shares = tontine.participationShares;
+    const sharePlan = shares.length === 0 ? null : calculateTontineShareCalendar(tontine.contributionAmount, shares);
+    if (shares.some((share) => share.status !== "ACTIVE" || share.holders.some((holder) => holder.acceptedAt === null || !tontine.members.some((member) => member.id === holder.memberId)))) throw new ConflictException("Every participation share requires consent and active eligible holders");
+    if (sharePlan !== null && !tontine.members.every((member) => sharePlan.contributionByMember.some((contribution) => contribution.memberId === member.id))) throw new ConflictException("Every active member must hold a participation share");
     const pricing = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
     const pricingContextHash = createHash("sha256").update(JSON.stringify({ countryCode: tontine.countryCode, currencyCode: tontine.currencyCode, environment: tontine.environment, contributionAmount: tontine.contributionAmount.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString() })).digest("hex");
-    const initialDecision = tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED" ? await this.prisma.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_ROTATION", status: "EXECUTED" }, orderBy: { approvedAt: "desc" }, select: { payload: true } }) : null;
+    const initialDecision = tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED" ? await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: sharePlan === null ? "INITIAL_ROTATION" : "INITIAL_SHARE_ROTATION", status: "EXECUTED" }, orderBy: { approvedAt: "desc" }, select: { payload: true } }) : null;
     const initialOrder = initialDecision === null ? null : initialRotationPayload(initialDecision.payload);
-    if (tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED") {
+    if (sharePlan === null && (tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED")) {
       if (initialOrder === null) throw new ConflictException("An approved complete initial rotation is required before activation");
       if (initialOrder.memberIds.length !== tontine.members.length || new Set(initialOrder.memberIds).size !== tontine.members.length || !tontine.members.every((member) => initialOrder.memberIds.includes(member.id))) throw new ConflictException("An approved complete initial rotation is required before activation");
     }
     const startAt = tontine.startDate;
     const rotationMembers = tontine.rotationMethod === "RANDOMIZED_BEFORE_START" ? randomizeBeforeStart(tontine.members) : initialOrder === null ? tontine.members : initialOrder.memberIds.map((memberId) => tontine.members.find((member) => member.id === memberId)).filter((member): member is (typeof tontine.members)[number] => member !== undefined);
+    let rotationShares = tontine.rotationMethod === "RANDOMIZED_BEFORE_START" ? randomizeBeforeStart(shares) : shares;
+    if (sharePlan !== null && (tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED")) {
+      const payload = initialDecision?.payload;
+      const references = typeof payload === "object" && payload !== null && "shareReferences" in payload ? payload.shareReferences : null;
+      if (!Array.isArray(references) || references.length !== shares.length || new Set(references).size !== shares.length || !shares.every((share) => references.includes(share.publicReference))) throw new ConflictException("An approved complete share rotation is required before activation");
+      rotationShares = references.map((reference) => shares.find((share) => share.publicReference === reference)).filter((share): share is (typeof shares)[number] => share !== undefined);
+    }
+    const turns = sharePlan === null ? rotationMembers.map((member) => ({ memberId: member.id, shareId: null as string | null, holders: [] as { memberId: string; allocationBps: number }[] })) : rotationShares.map((share) => ({ memberId: null as string | null, shareId: share.id, holders: share.holders.map((holder) => ({ memberId: holder.memberId, allocationBps: holder.allocationBps })) }));
+    const obligations = sharePlan?.contributionByMember ?? rotationMembers.map((member) => ({ memberId: member.id, amountBase: tontine.contributionAmount }));
     const next = (index: number) => {
       const date = new Date(startAt);
       if (tontine.frequency === "DAILY") date.setUTCDate(date.getUTCDate() + index);
@@ -1194,7 +1233,6 @@ export class TontineService {
       else throw new ConflictException("Custom schedule requires a dedicated calendar workflow");
       return date;
     };
-    return this.prisma.$transaction(async (database) => {
       const activationClaim = await database.tontine.updateMany({
         where: { id: tontine.id, status: { in: ["DRAFT", "READY_TO_START"] }, collectionLedgerAccountId: null },
         data: { status: "PENDING_CONFIGURATION" },
@@ -1225,12 +1263,12 @@ export class TontineService {
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.activate", details: { memberCount: rotationMembers.length, rotationMethod: tontine.rotationMethod, rotationUserIds: rotationMembers.map((member) => member.userId), pricingContextHash } } });
       await Promise.all(rotationMembers.map((member, index) => database.tontineMember.update({
         where: { id: member.id },
-        data: { rotationPosition: index + 1 },
+        data: { rotationPosition: sharePlan === null ? index + 1 : null },
       })));
       const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { id: true, gracePeriodMinutes: true, frequencyRule: true } });
       if (activeRule === null) throw new ConflictException("Tontine rule version is unavailable for activation");
       await database.tontineRuleVersion.update({ where: { id: activeRule.id }, data: { pricingContextHash } });
-      await Promise.all(rotationMembers.map(async (beneficiary, index) => {
+      await Promise.all(turns.map(async (beneficiary, index) => {
         const opensAt = next(index);
         const dueAt = next(index + 1);
         const dueTime = typeof activeRule.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
@@ -1244,17 +1282,19 @@ export class TontineService {
           data: {
             tontineId: tontine.id,
             roundNumber: index + 1,
-            beneficiaryMemberId: beneficiary.id,
+            beneficiaryMemberId: beneficiary.memberId,
+            beneficiaryParticipationShareId: beneficiary.shareId,
+            ...(beneficiary.shareId === null ? {} : { beneficiaryAllocationSnapshot: beneficiary.holders }),
             opensAt,
             dueAt,
             graceEndsAt,
-            expectedGrossAmount: tontine.contributionAmount * BigInt(rotationMembers.length),
-            contributions: { create: rotationMembers.map((member) => ({
+            expectedGrossAmount: sharePlan?.grossAmountPerRound ?? tontine.contributionAmount * BigInt(rotationMembers.length),
+            contributions: { create: obligations.map((member) => ({
               publicReference: `tcn_${randomUUID().replaceAll("-", "")}`,
               tontineId: tontine.id,
-              memberId: member.id,
-              amountBase: tontine.contributionAmount,
-              amountDue: tontine.contributionAmount,
+              memberId: member.memberId,
+              amountBase: member.amountBase,
+              amountDue: member.amountBase,
               dueAt,
             })) },
           },
@@ -1263,7 +1303,7 @@ export class TontineService {
       const activated = await database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt, collectionLedgerAccountId: collectionLedgerAccount.id }, select: { publicReference: true, status: true, startDate: true } });
       await Promise.all(rotationMembers.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.calendar.activated", category: "REMINDER", priority: "HIGH", sensitivity: "PRIVATE", title: "Tontine démarrée", body: "Votre calendrier de cotisations et de tours est maintenant disponible.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-calendar-${tontine.publicReference}-${member.userId}`, source: "tontine-service", businessReference: tontine.publicReference }, userId)));
       return activated;
-    });
+    }, { isolationLevel: "Serializable" });
   }
   async listDecisions(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
@@ -1314,6 +1354,36 @@ export class TontineService {
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.initial_rotation.proposed", details: { decisionReference: decision.publicReference, memberIds: orderedMemberIds } } });
       return decision;
     });
+  }
+  async proposeInitialShareRotation(userId: string, tontineReference: string, shareReferences: string[], expiresAtInput: string) {
+    const expiresAt = new Date(expiresAtInput);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
+    return this.prisma.$transaction(async (database) => {
+      const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["DRAFT", "READY_TO_START"] }, rotationMethod: { in: ["MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED"] } }, select: { id: true, members: { where: { status: "ACTIVE" }, select: { userId: true } }, participationShares: { where: { status: { not: "CANCELLED" } }, select: { publicReference: true, status: true } } } });
+      if (tontine === null) throw new UnauthorizedException("Initial share rotation is unavailable");
+      if (tontine.members.length === 0 || shareReferences.length === 0 || shareReferences.length !== tontine.participationShares.length || new Set(shareReferences).size !== shareReferences.length || !tontine.participationShares.every((share) => share.status === "ACTIVE" && shareReferences.includes(share.publicReference))) throw new ConflictException("Initial rotation must include every accepted share exactly once");
+      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_SHARE_ROTATION", status: "VOTING" }, select: { id: true } });
+      if (open !== null) throw new ConflictException("An initial share rotation proposal is already open");
+      const decision = await database.tontineDecision.create({ data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "INITIAL_SHARE_ROTATION", status: "VOTING", proposedByUserId: userId, payload: { shareReferences }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt }, select: { publicReference: true, status: true, type: true, createdAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.initial_share_rotation.proposed", details: { decisionReference: decision.publicReference, shareReferences } } });
+      return decision;
+    }, { isolationLevel: "Serializable" });
+  }
+  async proposeShareRotationSwap(userId: string, tontineReference: string, shareReferences: string[], expiresAtInput: string) {
+    const expiresAt = new Date(expiresAtInput);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
+    if (shareReferences.length !== 2 || new Set(shareReferences).size !== 2) throw new BadRequestException("Exactly two distinct participation shares are required");
+    return this.prisma.$transaction(async (database) => {
+      const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["ACTIVE", "PAUSED"] } }, select: { id: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } });
+      if (tontine === null || tontine.members.length === 0) throw new UnauthorizedException("Share rotation swap is unavailable");
+      const rounds = await database.tontineRound.findMany({ where: { tontineId: tontine.id, beneficiaryParticipationShare: { publicReference: { in: shareReferences }, status: "ACTIVE" }, opensAt: { gt: new Date() }, payoutStatus: "NOT_READY" }, select: { id: true, beneficiaryParticipationShareId: true, beneficiaryAllocationSnapshot: true, contributions: { select: { status: true } } } });
+      if (rounds.length !== 2 || new Set(rounds.map((round) => round.beneficiaryParticipationShareId)).size !== 2 || rounds.some((round) => round.beneficiaryAllocationSnapshot === null || round.contributions.some((contribution) => contribution.status !== "EXPECTED"))) throw new ConflictException("Only two untouched future share turns can be swapped");
+      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "SHARE_ROTATION_SWAP", status: "VOTING" }, select: { id: true } });
+      if (open !== null) throw new ConflictException("A share rotation swap proposal is already open");
+      const decision = await database.tontineDecision.create({ data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "SHARE_ROTATION_SWAP", status: "VOTING", proposedByUserId: userId, payload: { shareReferences, roundIds: rounds.map((round) => round.id), shareIds: rounds.map((round) => round.beneficiaryParticipationShareId) }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt }, select: { publicReference: true, status: true, type: true, createdAt: true } });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.share_rotation.swap_proposed", details: { decisionReference: decision.publicReference, shareReferences } } });
+      return decision;
+    }, { isolationLevel: "Serializable" });
   }
   async proposeRoundDueDate(userId: string, tontineReference: string, roundNumber: number, newDueAtInput: string, expiresAtInput: string) {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
@@ -1464,6 +1534,36 @@ export class TontineService {
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.round.due_date_change_executed", details: { decisionReference: decision.publicReference, roundNumber: change.roundNumber, previousDueAt: round.dueAt.toISOString(), newDueAt: newDueAt.toISOString() } } });
         return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
       }
+      if (decision.type === "INITIAL_SHARE_ROTATION") {
+        if (decision.tontine.status !== "DRAFT" && decision.tontine.status !== "READY_TO_START") throw new ConflictException("Initial share rotation requires an unstarted tontine");
+        if (eligibleVoters.length !== decision.tontine.members.length || !decision.tontine.members.every((member) => eligibleVoters.includes(member.userId))) throw new ConflictException("Share rotation electorate changed before approval");
+        const payload = decision.payload;
+        const references = typeof payload === "object" && payload !== null && "shareReferences" in payload ? payload.shareReferences : null;
+        const shares = await database.tontineParticipationShare.findMany({ where: { tontineId: decision.tontine.id, status: { not: "CANCELLED" } }, select: { publicReference: true, status: true } });
+        if (!Array.isArray(references) || references.length === 0 || references.length !== shares.length || new Set(references).size !== shares.length || !shares.every((share) => share.status === "ACTIVE" && references.includes(share.publicReference))) throw new ConflictException("Initial share rotation changed before approval");
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        if (claimed.count !== 1) throw new ConflictException("Initial share rotation was already finalized or expired");
+        await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.initial_share_rotation.approved", details: { decisionReference: decision.publicReference, shareReferences: references } } });
+        return { publicReference: decision.publicReference, status: "EXECUTED", executable: true };
+      }
+      if (decision.type === "SHARE_ROTATION_SWAP") {
+        if (decision.tontine.status !== "ACTIVE" && decision.tontine.status !== "PAUSED") throw new ConflictException("Share rotation swap requires an ongoing tontine");
+        if (eligibleVoters.length !== decision.tontine.members.length || !decision.tontine.members.every((member) => eligibleVoters.includes(member.userId))) throw new ConflictException("Share rotation electorate changed before approval");
+        const payload = decision.payload;
+        const roundIds = typeof payload === "object" && payload !== null && "roundIds" in payload ? payload.roundIds : null;
+        const shareIds = typeof payload === "object" && payload !== null && "shareIds" in payload ? payload.shareIds : null;
+        if (!Array.isArray(roundIds) || roundIds.length !== 2 || !roundIds.every((id): id is string => typeof id === "string") || new Set(roundIds).size !== 2 || !Array.isArray(shareIds) || shareIds.length !== 2 || !shareIds.every((id): id is string => typeof id === "string") || new Set(shareIds).size !== 2) throw new ConflictException("Share rotation swap payload is invalid");
+        const rounds = await database.tontineRound.findMany({ where: { id: { in: roundIds }, tontineId: decision.tontine.id, opensAt: { gt: new Date() }, payoutStatus: "NOT_READY", beneficiaryParticipationShare: { status: "ACTIVE" } }, select: { id: true, beneficiaryParticipationShareId: true, beneficiaryAllocationSnapshot: true, contributions: { select: { status: true } } } });
+        const first = rounds.find((round) => round.id === roundIds[0]);
+        const second = rounds.find((round) => round.id === roundIds[1]);
+        if (first === undefined || second === undefined || first.beneficiaryParticipationShareId !== shareIds[0] || second.beneficiaryParticipationShareId !== shareIds[1] || first.beneficiaryAllocationSnapshot === null || second.beneficiaryAllocationSnapshot === null || rounds.some((round) => round.contributions.some((contribution) => contribution.status !== "EXPECTED"))) throw new ConflictException("Share rotation swap can no longer be applied");
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
+        if (claimed.count !== 1) throw new ConflictException("Share rotation swap was already finalized or expired");
+        await database.tontineRound.update({ where: { id: first.id }, data: { beneficiaryParticipationShareId: second.beneficiaryParticipationShareId, beneficiaryAllocationSnapshot: second.beneficiaryAllocationSnapshot } });
+        await database.tontineRound.update({ where: { id: second.id }, data: { beneficiaryParticipationShareId: first.beneficiaryParticipationShareId, beneficiaryAllocationSnapshot: first.beneficiaryAllocationSnapshot } });
+        await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.share_rotation.swap_executed", details: { decisionReference: decision.publicReference, roundIds, shareIds } } });
+        return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
+      }
       if (decision.type === "INITIAL_ROTATION") {
         const rotation = initialRotationPayload(decision.payload);
         if (rotation === null) throw new ConflictException("Initial rotation decision payload is invalid");
@@ -1481,7 +1581,7 @@ export class TontineService {
       const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: target === "CANCEL_PENDING" ? { in: ["ACTIVE", "PAUSED"] } : expected }, data: { status: target } });
       if (updated.count !== 1) throw new ConflictException("Tontine lifecycle changed before the vote completed");
       return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
-    });
+    }, { isolationLevel: "Serializable" });
     if (result.status === "EXPIRED") throw new ConflictException("Decision has expired");
     return result;
   }

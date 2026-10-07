@@ -4990,6 +4990,7 @@ model TontineRound {
   roundNumber Int @map("round_number")
   beneficiaryMemberId String? @map("beneficiary_member_id") @db.Uuid
   beneficiaryParticipationShareId String? @map("beneficiary_participation_share_id") @db.Uuid
+  beneficiaryAllocationSnapshot Json? @map("beneficiary_allocation_snapshot")
   opensAt DateTime @map("opens_at") @db.Timestamptz(6)
   dueAt DateTime @map("due_at") @db.Timestamptz(6)
   graceEndsAt DateTime? @map("grace_ends_at") @db.Timestamptz(6)

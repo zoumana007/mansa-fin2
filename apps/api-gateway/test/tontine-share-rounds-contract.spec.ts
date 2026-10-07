@@ -12,4 +12,5 @@ void test("round history requests the share beneficiary and its allocation metad
   await service.rounds("member-id", "tnt_reference");
   assert.equal(JSON.stringify(roundQuery).includes("beneficiaryParticipationShare"), true);
   assert.equal(JSON.stringify(roundQuery).includes("allocationBps"), true);
+  assert.equal(JSON.stringify(roundQuery).includes("beneficiaryAllocationSnapshot"), true);
 });

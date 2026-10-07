@@ -21,8 +21,8 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /status: "EXECUTED"/);
   assert.match(service, /Tontine start date must be in the future/);
   assert.doesNotMatch(service, /startDate \?\? new Date\(\)/);
-  assert.match(service, /contributions: \{ create: rotationMembers\.map/);
-  assert.match(service, /amountDue: tontine\.contributionAmount/);
+  assert.match(service, /contributions: \{ create: obligations\.map/);
+  assert.match(service, /amountDue: member\.amountBase/);
   assert.match(service, /const pricing = await this\.resolveContributionPricing\(tontine\.contributionAmount/);
   assert.match(service, /pricingContextHash/);
   assert.match(service, /Tontine rule version is unavailable for activation/);
@@ -30,7 +30,7 @@ void test("tontine lifecycle is governed by member decisions, not direct creator
   assert.match(service, /const activationClaim = await database\.tontine\.updateMany/);
   assert.match(service, /status: "PENDING_CONFIGURATION"/);
   assert.match(service, /Tontine activation was already claimed/);
-  assert.match(service, /data: \{ rotationPosition: index \+ 1 \}/);
+  assert.match(service, /data: \{ rotationPosition: sharePlan === null \? index \+ 1 : null \}/);
   assert.match(service, /contributionSummary: \{ expected, confirmed, overdue \}/);
   assert.match(service, /Source wallet is unavailable for this contribution/);
   assert.match(controller, /contributions\/:contributionReference\/quote/);
