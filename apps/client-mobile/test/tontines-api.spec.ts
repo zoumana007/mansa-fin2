@@ -137,12 +137,14 @@ void test("tontine start readiness remains a read-only creator preflight", async
     (input: URL | RequestInfo, init?: RequestInit) => {
       requestUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
       requestMethod = String(init?.method);
-      return Promise.resolve(new Response(JSON.stringify({ executable: false }), { status: 200 }));
+      return Promise.resolve(new Response(JSON.stringify({ executable: false, requirements: { currentMemberConsentReady: true, currentMemberKycReady: false } }), { status: 200 }));
     },
   );
   assert.equal(requestUrl, "https://api.example.test/v1/tontines/tontine%2Freference/start-readiness");
   assert.equal(requestMethod, "GET");
   assert.equal(readiness.executable, false);
+  assert.equal(readiness.requirements.currentMemberConsentReady, true);
+  assert.equal(readiness.requirements.currentMemberKycReady, false);
 });
 
 void test("initial tontine rotation proposal sends every member in the selected order", async () => {

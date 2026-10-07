@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TontineService } from "../src/tontine/tontine.service.js";
+import type { CreateTontineParticipationShareInput } from "../src/tontine/tontine.service.js";
 
 function fixture() {
   const state = {
@@ -109,8 +110,12 @@ function fixture() {
   };
 }
 
-const individual = { payoutMode: "INDIVIDUAL", holderHandles: ["amina"], allocationBps: [10_000] };
-const shared = {
+const individual: CreateTontineParticipationShareInput = {
+  payoutMode: "INDIVIDUAL",
+  holderHandles: ["amina"],
+  allocationBps: [10_000],
+};
+const shared: CreateTontineParticipationShareInput = {
   payoutMode: "SHARED",
   holderHandles: ["fatou", "amina"],
   allocationBps: [2_500, 7_500],
@@ -180,7 +185,7 @@ void test("negative, zero, fractional and non-finite allocations never enter a t
 
 void test("invalid modes, duplicate or empty handles and incomplete allocations cannot create a part", async () => {
   for (const input of [
-    { ...individual, payoutMode: "OTHER" },
+    { ...individual, payoutMode: "OTHER" as never },
     { ...shared, holderHandles: ["amina", "amina"] },
     { ...shared, holderHandles: ["amina", " "] },
     { ...shared, allocationBps: [5_000] },

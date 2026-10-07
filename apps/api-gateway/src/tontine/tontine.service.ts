@@ -91,6 +91,22 @@ interface ContributionPricing {
   feeRevenueLedgerAccountId: string; taxLedgerAccountId: string | null; commissionLedgerAccountId: string | null;
 }
 
+const activationKycSelect = { countryCode: true, status: true, expiresAt: true } as const;
+
+function activationEligibility(members: readonly {
+  termsVersionAccepted: string | null;
+  termsAcceptedAt: Date | null;
+  user: { kycProfile: { countryCode: string; status: string; expiresAt: Date | null } | null };
+}[], termsVersion: string, countryCode: string, now: Date) {
+  return {
+    currentMemberConsentReady: members.length > 0 && members.every((member) => member.termsAcceptedAt !== null && member.termsVersionAccepted === termsVersion),
+    currentMemberKycReady: members.length > 0 && members.every((member) => {
+      const profile = member.user.kycProfile;
+      return profile !== null && profile.countryCode === countryCode && profile.status === "APPROVED" && (profile.expiresAt === null || profile.expiresAt > now);
+    }),
+  };
+}
+
 function contributionPricingSnapshot(value: unknown): ContributionPricing | null {
   if (typeof value !== "object" || value === null) return null;
   const snapshot = value as Record<string, unknown>;
@@ -272,10 +288,11 @@ export class TontineService {
   async startReadiness(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({
       where: { publicReference: tontineReference, creatorUserId: userId },
-      select: { id: true, publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, members: { select: { id: true, status: true } }, participationShares: { where: { status: { not: "CANCELLED" } }, select: { publicReference: true, status: true, holders: { select: { memberId: true, allocationBps: true, acceptedAt: true } } } } },
+      select: { id: true, publicReference: true, status: true, countryCode: true, currencyCode: true, environment: true, contributionAmount: true, minMemberCount: true, memberTargetCount: true, startDate: true, rotationMethod: true, termsVersion: true, members: { select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, user: { select: { kycProfile: { select: activationKycSelect } } } } }, participationShares: { where: { status: { not: "CANCELLED" } }, select: { publicReference: true, status: true, holders: { select: { memberId: true, allocationBps: true, acceptedAt: true } } } } },
     });
     if (tontine === null) throw new UnauthorizedException("Tontine activation readiness is unavailable");
     const activeMemberCount = tontine.members.filter((member) => member.status === "ACTIVE").length;
+    const eligibility = activationEligibility(tontine.members.filter((member) => member.status === "ACTIVE"), tontine.termsVersion, tontine.countryCode, new Date());
     let pricing: { available: boolean; feeAmount: bigint | null; taxAmount: bigint | null; totalPerContribution: bigint | null; paymentMethod: "MANSA_INTERNAL_TRANSFER" };
     try {
       const resolved = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
@@ -315,6 +332,7 @@ export class TontineService {
       participationShares: { configuredCount: tontine.participationShares.length, activeCount: tontine.participationShares.filter((share) => share.status === "ACTIVE").length },
       pricing,
       requirements: {
+        ...eligibility,
         permittedStatus: tontine.status === "DRAFT" || tontine.status === "READY_TO_START",
         minimumActiveMembersReached: activeMemberCount >= tontine.minMemberCount,
         startDateConfigured: tontine.startDate !== null,
@@ -889,9 +907,9 @@ export class TontineService {
       return confirmed;
     }, { isolationLevel: "Serializable" });
   }
-  private async resolveContributionPricing(amount: bigint, currencyCode: string, countryCode: string, environment: string) {
+  private async resolveContributionPricing(amount: bigint, currencyCode: string, countryCode: string, environment: string, database: Pick<Prisma.TransactionClient, "payOperatingContext"> = this.prisma) {
     const now = new Date();
-    const contexts = await this.prisma.payOperatingContext.findMany({
+    const contexts = await database.payOperatingContext.findMany({
       where: { countryCode, currencyCode, environment, status: "ACTIVE", allowedPaymentMethods: { has: "MANSA_INTERNAL_TRANSFER" } },
       include: {
         methodCapabilities: { where: { method: "MANSA_INTERNAL_TRANSFER" } },
@@ -1269,18 +1287,21 @@ export class TontineService {
     });
   }
   async start(userId: string, tontineReference: string) {
-    return this.prisma.$transaction(async (database) => {
-    const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, participationShares: { where: { status: { not: "CANCELLED" } }, orderBy: { shareNumber: "asc" }, include: { holders: true } } } });
+    return this.withSerializableRetry(async (database) => {
+    const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId }, include: { members: { where: { status: "ACTIVE" }, orderBy: [{ createdAt: "asc" }, { id: "asc" }], include: { user: { select: { kycProfile: { select: activationKycSelect } } } } }, participationShares: { where: { status: { not: "CANCELLED" } }, orderBy: { shareNumber: "asc" }, include: { holders: true } } } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
     if (tontine.status !== "DRAFT" && tontine.status !== "READY_TO_START") throw new ConflictException("Tontine cannot start from its current state");
     if (tontine.rotationMethod !== "FIXED_ORDER" && tontine.rotationMethod !== "RANDOMIZED_BEFORE_START" && tontine.rotationMethod !== "MEMBER_VOTE_BEFORE_START" && tontine.rotationMethod !== "ADMIN_PROPOSED_MEMBER_APPROVED") throw new ConflictException("This rotation method requires its dedicated governance workflow");
     if (tontine.members.length < tontine.minMemberCount) throw new ConflictException("Minimum active members is not reached");
+    const eligibility = activationEligibility(tontine.members, tontine.termsVersion, tontine.countryCode, new Date());
+    if (!eligibility.currentMemberConsentReady) throw new ConflictException("Every active member must accept current tontine terms before activation");
+    if (!eligibility.currentMemberKycReady) throw new ConflictException("Every active member requires current KYC eligibility before activation");
     if (tontine.startDate === null) throw new ConflictException("Tontine start date must be configured before activation");
     const shares = tontine.participationShares;
     const sharePlan = shares.length === 0 ? null : calculateTontineShareCalendar(tontine.contributionAmount, shares);
     if (shares.some((share) => share.status !== "ACTIVE" || share.holders.some((holder) => holder.acceptedAt === null || !tontine.members.some((member) => member.id === holder.memberId)))) throw new ConflictException("Every participation share requires consent and active eligible holders");
     if (sharePlan !== null && !tontine.members.every((member) => sharePlan.contributionByMember.some((contribution) => contribution.memberId === member.id))) throw new ConflictException("Every active member must hold a participation share");
-    const pricing = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment);
+    const pricing = await this.resolveContributionPricing(tontine.contributionAmount, tontine.currencyCode, tontine.countryCode, tontine.environment, database);
     const pricingContextHash = createHash("sha256").update(JSON.stringify({ countryCode: tontine.countryCode, currencyCode: tontine.currencyCode, environment: tontine.environment, contributionAmount: tontine.contributionAmount.toString(), feeAmount: pricing.feeAmount.toString(), taxAmount: pricing.taxAmount.toString(), commissionAmount: pricing.commissionAmount.toString() })).digest("hex");
     const initialDecision = tontine.rotationMethod === "MEMBER_VOTE_BEFORE_START" || tontine.rotationMethod === "ADMIN_PROPOSED_MEMBER_APPROVED" ? await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: sharePlan === null ? "INITIAL_ROTATION" : "INITIAL_SHARE_ROTATION", status: "EXECUTED" }, orderBy: { approvedAt: "desc" }, select: { payload: true } }) : null;
     const initialOrder = initialDecision === null ? null : initialRotationPayload(initialDecision.payload);
@@ -1378,7 +1399,7 @@ export class TontineService {
       const activated = await database.tontine.update({ where: { id: tontine.id }, data: { status: "ACTIVE", startDate: startAt, collectionLedgerAccountId: collectionLedgerAccount.id }, select: { publicReference: true, status: true, startDate: true } });
       await Promise.all(rotationMembers.map((member) => this.notifications.createWithClient(database, { recipientUserId: member.userId, type: "tontine.calendar.activated", category: "REMINDER", priority: "HIGH", sensitivity: "PRIVATE", title: "Tontine démarrée", body: "Votre calendrier de cotisations et de tours est maintenant disponible.", locale: "fr-FR", countryCode: tontine.countryCode, environment: tontine.environment, idempotencyKey: `tontine-calendar-${tontine.publicReference}-${member.userId}`, source: "tontine-service", businessReference: tontine.publicReference }, userId)));
       return activated;
-    }, { isolationLevel: "Serializable" });
+    });
   }
   async listDecisions(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
