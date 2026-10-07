@@ -5,6 +5,7 @@ import { NotificationService } from "../notification/notification.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
+import { buildTontineCalendar } from "./tontine-calendar.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 const beneficiaryMemberSelect = {
@@ -1320,15 +1321,10 @@ export class TontineService {
     }
     const turns = sharePlan === null ? rotationMembers.map((member) => ({ memberId: member.id, shareId: null as string | null, holders: [] as { memberId: string; allocationBps: number }[] })) : rotationShares.map((share) => ({ memberId: null as string | null, shareId: share.id, holders: share.holders.map((holder) => ({ memberId: holder.memberId, allocationBps: holder.allocationBps })) }));
     const obligations = sharePlan?.contributionByMember ?? rotationMembers.map((member) => ({ memberId: member.id, amountBase: tontine.contributionAmount }));
-    const next = (index: number) => {
-      const date = new Date(startAt);
-      if (tontine.frequency === "DAILY") date.setUTCDate(date.getUTCDate() + index);
-      else if (tontine.frequency === "WEEKLY") date.setUTCDate(date.getUTCDate() + index * 7);
-      else if (tontine.frequency === "BIWEEKLY") date.setUTCDate(date.getUTCDate() + index * 14);
-      else if (tontine.frequency === "MONTHLY") date.setUTCMonth(date.getUTCMonth() + index);
-      else throw new ConflictException("Custom schedule requires a dedicated calendar workflow");
-      return date;
-    };
+    const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { id: true, gracePeriodMinutes: true, frequencyRule: true } });
+    if (activeRule === null) throw new ConflictException("Tontine rule version is unavailable for activation");
+    const dueTime = typeof activeRule.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
+    const calendar = buildTontineCalendar(startAt, tontine.frequency, turns.length, dueTime, activeRule.gracePeriodMinutes);
       const activationClaim = await database.tontine.updateMany({
         where: { id: tontine.id, status: { in: ["DRAFT", "READY_TO_START"] }, collectionLedgerAccountId: null },
         data: { status: "PENDING_CONFIGURATION" },
@@ -1361,19 +1357,11 @@ export class TontineService {
         where: { id: member.id },
         data: { rotationPosition: sharePlan === null ? index + 1 : null },
       })));
-      const activeRule = await database.tontineRuleVersion.findFirst({ where: { tontineId: tontine.id }, orderBy: { version: "desc" }, select: { id: true, gracePeriodMinutes: true, frequencyRule: true } });
-      if (activeRule === null) throw new ConflictException("Tontine rule version is unavailable for activation");
       await database.tontineRuleVersion.update({ where: { id: activeRule.id }, data: { pricingContextHash } });
       await Promise.all(turns.map(async (beneficiary, index) => {
-        const opensAt = next(index);
-        const dueAt = next(index + 1);
-        const dueTime = typeof activeRule.frequencyRule === "object" && activeRule.frequencyRule !== null && "contributionDueTime" in activeRule.frequencyRule ? activeRule.frequencyRule.contributionDueTime : null;
-        if (typeof dueTime === "string" && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(dueTime)) {
-          const [hours, minutes] = dueTime.split(":").map(Number);
-          if (hours !== undefined && minutes !== undefined) dueAt.setUTCHours(hours, minutes, 0, 0);
-        }
-        const gracePeriodMinutes = activeRule.gracePeriodMinutes;
-        const graceEndsAt = gracePeriodMinutes === null ? null : new Date(dueAt.getTime() + gracePeriodMinutes * 60_000);
+        const scheduled = calendar[index];
+        if (scheduled === undefined) throw new ConflictException("Tontine calendar is incomplete");
+        const { opensAt, dueAt, graceEndsAt } = scheduled;
         await database.tontineRound.create({
           data: {
             tontineId: tontine.id,

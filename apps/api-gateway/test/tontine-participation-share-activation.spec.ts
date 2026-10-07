@@ -6,6 +6,9 @@ function setup(rotationMethod = "FIXED_ORDER", accepted = true) {
   const rounds: {
     data: {
       beneficiaryParticipationShareId: string;
+      opensAt: Date;
+      dueAt: Date;
+      graceEndsAt: Date | null;
       beneficiaryAllocationSnapshot: unknown;
       expectedGrossAmount: bigint;
       contributions: { create: { memberId: string; amountBase: bigint }[] };
@@ -341,4 +344,55 @@ void test("persistent activation conflicts stop without creating a calendar", as
   );
   assert.equal(transactionState.attempts, 3);
   assert.equal(rounds.length, 0);
+});
+
+void test("activation persists clamped monthly dates on rounds and every member contribution", async () => {
+  const { service, tontine, rounds } = setup();
+  tontine.startDate = new Date("2030-01-31T00:00:00Z");
+  await service.start("creator-id", "tnt_reference");
+  assert.deepEqual(
+    rounds.map((round) => round.data.dueAt.toISOString()),
+    ["2030-02-28T09:00:00.000Z", "2030-03-31T09:00:00.000Z"],
+  );
+  assert.equal(rounds[0]?.data.graceEndsAt?.toISOString(), "2030-02-28T10:00:00.000Z");
+  for (const round of rounds) {
+    for (const contribution of round.data.contributions.create) {
+      assert.deepEqual(
+        (contribution as typeof contribution & { dueAt: Date }).dueAt,
+        round.data.dueAt,
+      );
+    }
+  }
+});
+
+void test("invalid stored calendar rules fail before claiming activation or creating a ledger account", async () => {
+  for (const kind of ["time", "grace", "custom"]) {
+    const { service, tontine, database, rounds } = setup();
+    if (kind === "time")
+      database.tontineRuleVersion.findFirst = () =>
+        Promise.resolve({
+          id: "rule-id",
+          gracePeriodMinutes: 60,
+          frequencyRule: { contributionDueTime: "29:00" },
+        });
+    if (kind === "grace")
+      database.tontineRuleVersion.findFirst = () =>
+        Promise.resolve({
+          id: "rule-id",
+          gracePeriodMinutes: -1,
+          frequencyRule: { contributionDueTime: "09:00" },
+        });
+    if (kind === "custom") tontine.frequency = "CUSTOM_SCHEDULE";
+    database.tontine.updateMany = () => {
+      throw new Error("Activation claim must not be attempted");
+    };
+    database.ledgerAccount.create = () => {
+      throw new Error("Ledger account must not be created");
+    };
+    await assert.rejects(
+      service.start("creator-id", "tnt_reference"),
+      /due time is invalid|grace period is invalid|dedicated calendar workflow/,
+    );
+    assert.equal(rounds.length, 0);
+  }
 });
