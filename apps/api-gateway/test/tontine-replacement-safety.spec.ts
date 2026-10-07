@@ -32,6 +32,31 @@ function fixture() {
   };
   const calls = { decisions: 0, memberships: 0, audits: 0, notices: 0 };
   const database = {
+    tontineContribution: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            publicReference: "tnc1",
+            amountBase: 10000n,
+            amountDue: 10000n,
+            status: "EXPECTED",
+            dueAt: new Date("2020-01-01"),
+            confirmedAt: null,
+            ledgerTransactionId: null,
+            sourceWallet: null,
+          },
+          {
+            publicReference: "tnc2",
+            amountBase: 10000n,
+            amountDue: 10000n,
+            status: "EXPECTED",
+            dueAt: new Date("2099-01-01"),
+            confirmedAt: null,
+            ledgerTransactionId: null,
+            sourceWallet: null,
+          },
+        ]),
+    },
     tontine: {
       findFirst: (input: { where: { creatorUserId: string; status: { in: string[] } } }) => {
         assert.equal(input.where.creatorUserId, "creator");
@@ -149,7 +174,6 @@ function fixture() {
   };
   const prisma = {
     ...database,
-    tontineContribution: { count: () => Promise.resolve(2) },
     $transaction: async (
       operation: (client: typeof database) => Promise<unknown>,
       options: { isolationLevel: string },
@@ -264,6 +288,10 @@ void test("readiness requires current persisted consent and evidence for the sam
   const result = await readiness();
   assert.equal(result.requirements.candidateTermsAccepted, true);
   assert.equal(result.requirements.unresolvedContributionCount, 2);
+  assert.equal(result.financialAssessment.unresolvedContributionAmount, "20000");
+  assert.equal(result.financialAssessment.overdueContributionAmount, "10000");
+  assert.equal(result.financialAssessment.futureContributionAmount, "10000");
+  assert.equal(result.requirements.financialSettlementConfirmed, false);
   assert.equal(result.executable, false);
   const membership = f.state.membership;
   assert.ok(membership);

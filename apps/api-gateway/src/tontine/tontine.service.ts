@@ -6,6 +6,7 @@ import { LedgerService } from "../ledger/ledger.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { buildTontineCalendar } from "./tontine-calendar.js";
+import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
 import type { Prisma } from "../generated/prisma/client.js";
 
 const beneficiaryMemberSelect = {
@@ -858,36 +859,42 @@ export class TontineService {
     });
   }
   async replacementReadiness(userId: string, tontineReference: string, decisionReference: string) {
-    const decision = await this.prisma.tontineDecision.findFirst({
-      where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", tontine: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } } },
-      select: { status: true, payload: true, tontine: { select: { id: true, countryCode: true, termsVersion: true } } },
+    return this.withSerializableRetry(async (database) => {
+      const decision = await database.tontineDecision.findFirst({
+        where: { publicReference: decisionReference, type: "MEMBER_REPLACEMENT", tontine: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } } },
+        select: { status: true, payload: true, tontine: { select: { id: true, countryCode: true, termsVersion: true, currencyCode: true, environment: true, collectionLedgerAccountId: true } } },
+      });
+      if (decision === null) throw new UnauthorizedException("Replacement decision is unavailable");
+      const payload = replacementPayload(decision.payload);
+      if (payload === null) throw new ConflictException("Replacement decision payload is invalid");
+      const now = new Date();
+      const [exitRequest, candidateMembership, candidateKyc] = await Promise.all([
+        database.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id }, select: { status: true, memberId: true, assessmentSnapshot: true } }),
+        database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId: payload.candidateUserId } }, select: { status: true, termsVersionAccepted: true, termsAcceptedAt: true } }),
+        database.kycProfile.findUnique({ where: { userId: payload.candidateUserId }, select: { status: true, countryCode: true, expiresAt: true } }),
+      ]);
+      if (exitRequest === null) throw new ConflictException("Replacement exit request is unavailable");
+      const contributions = await database.tontineContribution.findMany({ where: { tontineId: decision.tontine.id, memberId: exitRequest.memberId }, select: { publicReference: true, status: true, amountBase: true, amountDue: true, dueAt: true, confirmedAt: true, ledgerTransactionId: true, sourceWallet: { select: { ledgerAccountId: true } } } });
+      const ledgerIds = contributions.flatMap((item) => item.status === "CONFIRMED" && item.ledgerTransactionId !== null ? [item.ledgerTransactionId] : []);
+      const postings = ledgerIds.length === 0 ? [] : await database.ledgerTransaction.findMany({ where: { id: { in: ledgerIds } }, select: { id: true, status: true, type: true, businessReference: true, currencyCode: true, countryCode: true, environment: true, entries: { select: { accountId: true, direction: true, amount: true, status: true, currencyCode: true } } } });
+      const financialAssessment = assessReplacementContributions(contributions, postings, decision.tontine, now);
+      const candidateKycEligible = candidateKyc?.status === "APPROVED" && candidateKyc.countryCode === decision.tontine.countryCode && (candidateKyc.expiresAt === null || candidateKyc.expiresAt > now);
+      const acceptance = await database.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: payload.candidateUserId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true } });
+      return {
+        decisionStatus: decision.status,
+        requirements: {
+          collectiveApprovalRecorded: decision.status === "APPROVED",
+          exitRequestPending: exitRequest.status === "PENDING",
+          candidateTermsAccepted: candidateMembership?.status === "REPLACEMENT_PENDING" && candidateMembership.termsVersionAccepted === decision.tontine.termsVersion && candidateMembership.termsAcceptedAt !== null && acceptance !== null,
+          candidateKycEligible,
+          unresolvedContributionCount: financialAssessment.unresolvedContributionCount,
+          financialSettlementConfirmed: false,
+        },
+        exitAssessment: exitRequest.assessmentSnapshot,
+        financialAssessment,
+        executable: false,
+      };
     });
-    if (decision === null) throw new UnauthorizedException("Replacement decision is unavailable");
-    const payload = replacementPayload(decision.payload);
-    if (payload === null) throw new ConflictException("Replacement decision payload is invalid");
-    const now = new Date();
-    const [exitRequest, candidateMembership, candidateKyc] = await Promise.all([
-      this.prisma.tontineExitRequest.findFirst({ where: { publicReference: payload.exitRequestReference, tontineId: decision.tontine.id }, select: { status: true, memberId: true, assessmentSnapshot: true } }),
-      this.prisma.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId: payload.candidateUserId } }, select: { status: true, termsVersionAccepted: true, termsAcceptedAt: true } }),
-      this.prisma.kycProfile.findUnique({ where: { userId: payload.candidateUserId }, select: { status: true, countryCode: true, expiresAt: true } }),
-    ]);
-    if (exitRequest === null) throw new ConflictException("Replacement exit request is unavailable");
-    const unresolvedContributionCount = await this.prisma.tontineContribution.count({ where: { tontineId: decision.tontine.id, memberId: exitRequest.memberId, status: { not: "CONFIRMED" } } });
-    const candidateKycEligible = candidateKyc?.status === "APPROVED" && candidateKyc.countryCode === decision.tontine.countryCode && (candidateKyc.expiresAt === null || candidateKyc.expiresAt > now);
-    const acceptance = await this.prisma.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: payload.candidateUserId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true } });
-    return {
-      decisionStatus: decision.status,
-      requirements: {
-        collectiveApprovalRecorded: decision.status === "APPROVED",
-        exitRequestPending: exitRequest.status === "PENDING",
-        candidateTermsAccepted: candidateMembership?.status === "REPLACEMENT_PENDING" && candidateMembership.termsVersionAccepted === decision.tontine.termsVersion && candidateMembership.termsAcceptedAt !== null && acceptance !== null,
-        candidateKycEligible,
-        unresolvedContributionCount,
-        financialSettlementConfirmed: false,
-      },
-      exitAssessment: exitRequest.assessmentSnapshot,
-      executable: false,
-    };
   }
   async quoteContribution(userId: string, contributionReference: string, input: QuoteTontineContributionInput) {
     const contribution = await this.prisma.tontineContribution.findFirst({
