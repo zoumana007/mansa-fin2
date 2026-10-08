@@ -1,0 +1,26 @@
+import * as FileSystem from "expo-file-system/legacy";
+import * as Sharing from "expo-sharing";
+import type { ClientSession } from "../api/client-session";
+import { downloadPrivatePdf } from "./private-pdf-download";
+
+export function downloadAndSharePrivatePdf(
+  session: ClientSession,
+  input: { url: string; fileName: string; dialogTitle: string },
+): Promise<string> {
+  return downloadPrivatePdf(session, input, {
+    documentDirectory: FileSystem.documentDirectory,
+    isSharingAvailable: () => Sharing.isAvailableAsync(),
+    makeDirectory: (directory) => FileSystem.makeDirectoryAsync(directory, { intermediates: true }),
+    download: (url, destination, authorization) =>
+      FileSystem.downloadAsync(url, destination, { headers: { authorization } }),
+    readPrefix: (uri) =>
+      FileSystem.readAsStringAsync(uri, {
+        encoding: FileSystem.EncodingType.Base64,
+        position: 0,
+        length: 5,
+      }),
+    share: (uri, dialogTitle) =>
+      Sharing.shareAsync(uri, { UTI: "com.adobe.pdf", mimeType: "application/pdf", dialogTitle }),
+    removeDirectory: (directory) => FileSystem.deleteAsync(directory, { idempotent: true }),
+  });
+}

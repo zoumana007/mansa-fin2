@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Req, StreamableFile } from "@nestjs/common";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -160,6 +160,13 @@ export class TontineController {
   @Get(":publicReference/rounds/:roundNumber/payout-receipt")
   payoutReceipt(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
     return this.payouts.receipt(request.authentication.userId, reference, Number(number));
+  }
+  @Get(":publicReference/rounds/:roundNumber/payout-receipt/pdf")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async payoutReceiptPdf(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
+    const pdf = await this.payouts.receiptPdf(request.authentication.userId, reference, Number(number));
+    return new StreamableFile(pdf, { type: "application/pdf", disposition: 'attachment; filename="mansa-recu-tontine.pdf"', length: pdf.length });
   }
   @Post() createDraft(@Body() input: CreateTontineDraftDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.createDraft(input, request.authentication.userId);

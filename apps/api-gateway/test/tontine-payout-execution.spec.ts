@@ -208,7 +208,15 @@ function setup(shared = true) {
       },
     },
     tontinePayout: {
-      findFirst: () => Promise.resolve(state.payout?.status === "PAID" ? state.payout : null),
+      findFirst: () =>
+        Promise.resolve(
+          state.payout?.status === "PAID"
+            ? {
+                ...state.payout,
+                round: { roundNumber: state.round.roundNumber, tontine: state.round.tontine },
+              }
+            : null,
+        ),
       findUnique: () => Promise.resolve(state.payout),
       create: (input: {
         data: Omit<
@@ -572,11 +580,27 @@ void test("receipts expose only the beneficiary's verified financial proof", asy
   await service.execute("creator", "tnt_test", 1);
   const receipt = await service.receipt("user-a", "tnt_test", 1);
   assert.equal((receipt.sourceSnapshot as { amountReceived: string }).amountReceived, "14670");
+  assert.equal(
+    (await service.receiptPdf("user-a", "tnt_test", 1)).subarray(0, 5).toString(),
+    "%PDF-",
+  );
   await assert.rejects(service.receipt("outsider", "tnt_test", 1));
   await assert.rejects(service.receipt("creator", "tnt_test", 1));
   await assert.rejects(service.receipt("user-a", "tnt_test", 0));
   const document = state.documents[0];
   assert.ok(document);
+  const original = structuredClone(document);
+  document.sourceSnapshot = {
+    ...(document.sourceSnapshot as Record<string, unknown>),
+    amountReceived: "19560",
+    allocationBps: 10000,
+  };
+  document.sourceSnapshotHash = payoutSnapshotHash(document.sourceSnapshot);
+  await assert.rejects(service.receipt("user-a", "tnt_test", 1));
+  Object.assign(document, original);
+  document.status = "VOIDED";
+  await assert.rejects(service.receiptPdf("user-a", "tnt_test", 1));
+  Object.assign(document, original);
   document.sourceSnapshotHash = "invalid";
   await assert.rejects(service.receipt("user-a", "tnt_test", 1));
 });

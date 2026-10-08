@@ -13,6 +13,7 @@ import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.se
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
 import { calculateTontinePayout, payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 
 const roundSelect = {
   id: true,
@@ -898,7 +899,19 @@ export class TontinePayoutService {
         status: "PAID",
         round: { roundNumber: number, tontine: { publicReference: reference } },
       },
-      select: { publicReference: true, ledgerTransactionId: true },
+      select: {
+        publicReference: true,
+        ledgerTransactionId: true,
+        snapshot: true,
+        paidAt: true,
+        snapshotHash: true,
+        round: {
+          select: {
+            roundNumber: true,
+            tontine: { select: { publicReference: true, currencyCode: true, countryCode: true } },
+          },
+        },
+      },
     });
     if (payout === null) throw new ConflictException("Distribution receipt is unavailable");
     const document = await this.prisma.financialDocument.findFirst({
@@ -918,6 +931,7 @@ export class TontinePayoutService {
     });
     if (document === null) throw new ConflictException("Distribution receipt is unavailable");
     if (
+      !["GENERATING", "ISSUED", "AVAILABLE"].includes(document.status) ||
       document.sourceSnapshotHash !== payoutSnapshotHash(document.sourceSnapshot) ||
       typeof document.sourceSnapshot !== "object" ||
       document.sourceSnapshot === null ||
@@ -925,6 +939,45 @@ export class TontinePayoutService {
       document.sourceSnapshot.ledgerTransactionId !== payout.ledgerTransactionId
     )
       throw new ConflictException("Distribution receipt is unavailable");
+    try {
+      const receipt = parseTontineReceipt(document.sourceSnapshot);
+      const preparation = this.snapshot(payout);
+      const allocation = preparation.amounts.allocations.find((item) => item.userId === actor);
+      if (
+        allocation === undefined ||
+        receipt.payoutReference !== payout.publicReference ||
+        receipt.tontineReference !== reference ||
+        receipt.roundNumber !== number ||
+        receipt.paidAt !== payout.paidAt?.toISOString() ||
+        payout.round.roundNumber !== number ||
+        payout.round.tontine.publicReference !== reference ||
+        document.currencyCode !== payout.round.tontine.currencyCode ||
+        document.countryCode !== payout.round.tontine.countryCode ||
+        receipt.grossAmount !== preparation.amounts.gross ||
+        receipt.feeAmount !== preparation.amounts.fee ||
+        receipt.taxAmount !== preparation.amounts.tax ||
+        receipt.netAmount !== preparation.amounts.net ||
+        receipt.amountReceived !== allocation.amount ||
+        receipt.allocationBps !== allocation.allocationBps
+      )
+        throw new Error("Receipt differs from paid allocation");
+    } catch {
+      throw new ConflictException("Distribution receipt is unavailable");
+    }
     return document;
+  }
+  async receiptPdf(actor: string, reference: string, number: number) {
+    const document = await this.receipt(actor, reference, number);
+    if (document.currencyCode === null || document.sourceSnapshotHash === null)
+      throw new ConflictException("Distribution receipt PDF is unavailable");
+    try {
+      return await renderTontineReceiptPdf({
+        ...document,
+        currencyCode: document.currencyCode,
+        sourceSnapshotHash: document.sourceSnapshotHash,
+      });
+    } catch {
+      throw new ConflictException("Distribution receipt PDF is unavailable");
+    }
   }
 }

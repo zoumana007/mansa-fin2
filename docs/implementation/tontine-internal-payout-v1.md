@@ -43,6 +43,8 @@ Sous `/v1/tontines/:publicReference` :
 - `POST rounds/:number/payout-execute` : exécution par le créateur + MFA.
 - `GET payouts` : historique compact réservé aux membres autorisés, maximum 100.
 - `GET rounds/:number/payout-receipt` : preuve propre au bénéficiaire authentifié.
+- `GET rounds/:number/payout-receipt/pdf` : reçu PDF privé, vérifié contre la
+  distribution payée, servi en pièce jointe avec cache désactivé.
 
 Les réponses publiques ne divulguent pas les comptes Ledger des autres personnes.
 Le client ne soumet aucun montant ni destination pour cette distribution.
@@ -59,9 +61,19 @@ valider les migrations, triggers, contraintes et courses concurrentes réelles.
 Les tests de ce lot utilisent des doubles transactionnels : ils ne remplacent pas
 ces essais PostgreSQL. Aucun déploiement ni mouvement de fonds réel n'est effectué.
 
-Les reçus persistés sont des preuves JSON consultables, avec statut documentaire
-`GENERATING`. Le rendu PDF et le téléchargement de ces nouveaux reçus restent à
-raccorder au pipeline documentaire ; ils ne sont pas déclarés prêts ici.
+Les reçus persistés sont des preuves JSON consultables. Un rendu PDF à la demande
+est disponible pour leur bénéficiaire, sans réécrire le snapshot ni inventer une
+facture fiscale. Le contrôle vérifie empreintes, Ledger, date de paiement, contexte,
+brut/frais/taxes/net et part reçue contre la préparation payée. Les documents retirés,
+remplacés, expirés ou invalides ne peuvent pas être téléchargés.
+
+Le service mobile de téléchargement/partage est prêt et mutualisé avec celui des
+factures d'abonnement : stockage privé, Bearer en en-tête, contrôle HTTP/type/signature
+PDF et nettoyage du seul essai échoué. Son raccordement au bouton dans l'écran
+Tontine reste à valider lors du lot UI : aucun écran n'est modifié ici.
+La persistance d'un artefact dans le stockage documentaire/versionné n'est pas
+implémentée par ce rendu à la demande ; le statut historique `GENERATING` n'est pas
+abusivement transformé en `AVAILABLE`. Aucun test natif iOS/Android réel n'est revendiqué.
 Cette version couvre uniquement les wallets Mansa internes, pas les rails externes,
 les versements successoraux ni la résolution/réouverture d'une distribution bloquée.
 Les groupes déjà actifs sans politique tarifaire configurée restent bloqués jusqu'à
