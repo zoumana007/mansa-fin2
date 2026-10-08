@@ -1771,9 +1771,9 @@ export class TontineService {
     });
   }
   async voteDecision(userId: string, tontineReference: string, decisionReference: string, choice: "APPROVE" | "REJECT" | "ABSTAIN") {
-    const result = await this.prisma.$transaction(async (database) => {
+    const result = await this.withSerializableRetry(async (database) => {
       const decision = await database.tontineDecision.findFirst({
-        where: { publicReference: decisionReference, tontine: { publicReference: tontineReference } },
+        where: { publicReference: decisionReference, tontine: { publicReference: tontineReference, members: { some: { userId, status: "ACTIVE" } } } },
         select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, creatorUserId: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
@@ -1783,9 +1783,10 @@ export class TontineService {
       }
       if (decision.status !== "VOTING") throw new ConflictException("Decision is no longer open for voting");
       const eligibleVoters = quorumVoters(decision.quorumRule);
-      if (eligibleVoters.length === 0) throw new ConflictException("Decision quorum is invalid");
+      if (eligibleVoters.length === 0 || new Set(eligibleVoters).size !== eligibleVoters.length) throw new ConflictException("Decision quorum is invalid");
       if (!eligibleVoters.includes(userId)) throw new UnauthorizedException("Only active members can vote");
       if (!decision.tontine.members.some((member) => member.userId === userId)) throw new UnauthorizedException("Only currently active members can vote");
+      if (eligibleVoters.length !== decision.tontine.members.length || !decision.tontine.members.every((member) => eligibleVoters.includes(member.userId))) throw new ConflictException("Decision electorate changed before approval");
       await database.tontineDecisionVote.upsert({
         where: { decisionId_voterUserId: { decisionId: decision.id, voterUserId: userId } },
         create: { decisionId: decision.id, voterUserId: userId, choice },
@@ -1797,7 +1798,8 @@ export class TontineService {
       const unanimouslyApproved = allVoted && eligibleVoters.every((voterUserId) => votes.some((vote) => vote.voterUserId === voterUserId && vote.choice === "APPROVE"));
       if (!allVoted) return { publicReference: decision.publicReference, status: "VOTING", votesReceived: votes.length, votesRequired: eligibleVoters.length };
       if (!unanimouslyApproved) {
-        await database.tontineDecision.update({ where: { id: decision.id }, data: { status: "REJECTED" } });
+        const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "REJECTED" } });
+        if (claimed.count !== 1) throw new ConflictException("Decision was already finalized or expired");
         return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
       }
       if (decision.type === "MEMBER_REPLACEMENT") {
@@ -1892,7 +1894,7 @@ export class TontineService {
       const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: target === "CANCEL_PENDING" ? { in: ["ACTIVE", "PAUSED"] } : expected }, data: { status: target } });
       if (updated.count !== 1) throw new ConflictException("Tontine lifecycle changed before the vote completed");
       return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
-    }, { isolationLevel: "Serializable" });
+    });
     if (result.status === "EXPIRED") throw new ConflictException("Decision has expired");
     return result;
   }
