@@ -4,6 +4,16 @@ import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../securit
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
+import { TontinePayoutService } from "./tontine-payout.service.js";
+
+class ConfigurePayoutPricingDto {
+  @IsUUID() pricingRuleId!: string;
+  @IsString() @Length(3, 500) note!: string;
+}
+class ReviewPayoutDto {
+  @IsIn(["APPROVE", "REJECT"]) choice!: "APPROVE" | "REJECT";
+  @IsString() @Length(3, 500) note!: string;
+}
 
 class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsString() @Length(2, 120) name!: string;
@@ -114,7 +124,43 @@ class CreateInitialShareRotationProposalDto {
 @Controller("v1/tontines")
 @RequireAuthenticated()
 export class TontineController {
-  constructor(private readonly tontines: TontineService) {}
+  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService) {}
+  @Post(":publicReference/payout-pricing")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  configurePayoutPricing(@Param("publicReference") reference: string, @Body() input: ConfigurePayoutPricingDto, @Req() request: AuthenticatedRequest) {
+    return this.payouts.configurePricing(request.authentication.userId, reference, input.pricingRuleId, input.note);
+  }
+  @Post(":publicReference/rounds/:roundNumber/payout-prepare")
+  @RequireMfa()
+  preparePayout(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
+    return this.payouts.prepare(request.authentication.userId, reference, Number(number));
+  }
+  @Post(":publicReference/rounds/:roundNumber/payout-compliance-review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  reviewPayoutCompliance(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Body() input: ReviewPayoutDto, @Req() request: AuthenticatedRequest) {
+    return this.payouts.review(request.authentication.userId, reference, Number(number), "COMPLIANCE", input.choice === "APPROVE", input.note);
+  }
+  @Post(":publicReference/rounds/:roundNumber/payout-fraud-review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.fraudReview)
+  reviewPayoutFraud(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Body() input: ReviewPayoutDto, @Req() request: AuthenticatedRequest) {
+    return this.payouts.review(request.authentication.userId, reference, Number(number), "FRAUD", input.choice === "APPROVE", input.note);
+  }
+  @Post(":publicReference/rounds/:roundNumber/payout-execute")
+  @RequireMfa()
+  executePayout(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
+    return this.payouts.execute(request.authentication.userId, reference, Number(number));
+  }
+  @Get(":publicReference/payouts")
+  payoutsHistory(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
+    return this.payouts.history(request.authentication.userId, reference);
+  }
+  @Get(":publicReference/rounds/:roundNumber/payout-receipt")
+  payoutReceipt(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
+    return this.payouts.receipt(request.authentication.userId, reference, Number(number));
+  }
   @Post() createDraft(@Body() input: CreateTontineDraftDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.createDraft(input, request.authentication.userId);
   }

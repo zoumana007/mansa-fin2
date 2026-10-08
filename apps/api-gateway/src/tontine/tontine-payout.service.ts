@@ -1,0 +1,930 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
+import { LedgerService } from "../ledger/ledger.service.js";
+import { NotificationService } from "../notification/notification.service.js";
+import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.service.js";
+import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
+import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
+import { calculateTontinePayout, payoutSnapshotHash } from "./tontine-payout-policy.js";
+
+const roundSelect = {
+  id: true,
+  roundNumber: true,
+  dueAt: true,
+  payoutStatus: true,
+  expectedGrossAmount: true,
+  confirmedGrossAmount: true,
+  ...beneficiaryRoundSelect,
+  contributions: {
+    orderBy: { publicReference: "asc" as const },
+    select: contributionEvidenceSelect,
+  },
+  tontine: {
+    select: {
+      id: true,
+      publicReference: true,
+      creatorUserId: true,
+      status: true,
+      countryCode: true,
+      currencyCode: true,
+      environment: true,
+      collectionLedgerAccountId: true,
+      termsVersion: true,
+      ruleVersions: {
+        orderBy: { version: "desc" as const },
+        take: 1,
+        select: { id: true, version: true, payoutPolicyRef: true },
+      },
+    },
+  },
+} as const;
+type Round = Prisma.TontineRoundGetPayload<{ select: typeof roundSelect }>;
+interface Snapshot {
+  version: 1;
+  evidenceHash: string;
+  pricingRuleId: string;
+  pricingVersion: number;
+  amounts: ReturnType<typeof calculateTontinePayout>;
+  feeAccountId: string;
+  commissionAccountId: string | null;
+  taxAccountId: string | null;
+}
+
+@Injectable()
+export class TontinePayoutService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly ledger: LedgerService,
+    private readonly notifications: NotificationService,
+  ) {}
+
+  private async transaction<T>(
+    operation: (database: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.prisma.$transaction(operation, { isolationLevel: "Serializable" });
+      } catch (error) {
+        if (
+          typeof error === "object" &&
+          error !== null &&
+          "code" in error &&
+          error.code === "P2034" &&
+          attempt < 2
+        )
+          continue;
+        throw error;
+      }
+    }
+  }
+  private round(
+    database: Prisma.TransactionClient,
+    reference: string,
+    number: number,
+    creator?: string,
+  ) {
+    if (!Number.isInteger(number) || number < 1)
+      throw new BadRequestException("Invalid round number");
+    return database.tontineRound.findFirst({
+      where: {
+        roundNumber: number,
+        tontine: {
+          publicReference: reference,
+          ...(creator === undefined ? {} : { creatorUserId: creator }),
+        },
+      },
+      select: roundSelect,
+    });
+  }
+  private async audit(
+    database: Prisma.TransactionClient,
+    round: Round,
+    actor: string,
+    action: string,
+    details: Prisma.InputJsonObject,
+  ) {
+    await database.tontineAudit.create({
+      data: { tontineId: round.tontine.id, actorUserId: actor, action, details },
+    });
+  }
+  private async eligiblePosition(database: Prisma.TransactionClient, round: Round, now: Date) {
+    const context = round.tontine;
+    if (
+      context.status !== "ACTIVE" ||
+      round.dueAt > now ||
+      context.collectionLedgerAccountId === null ||
+      round.expectedGrossAmount <= 0n ||
+      round.confirmedGrossAmount !== round.expectedGrossAmount
+    )
+      throw new ConflictException("Distribution context is not eligible");
+    const beneficiaries = assessTontineBeneficiaries(round, now);
+    if (!beneficiaries.allocationValid || !beneficiaries.kycEligible)
+      throw new ConflictException("Distribution beneficiaries are not eligible");
+    const members =
+      round.beneficiaryParticipationShare === null
+        ? round.beneficiaryMember === null
+          ? []
+          : [round.beneficiaryMember]
+        : round.beneficiaryParticipationShare.holders.map((item) => item.member);
+    const userIds = members.map((item) => item.userId);
+    const users = await database.user.findMany({
+      where: {
+        id: { in: userIds },
+        status: "ACTIVE",
+        kycProfile: {
+          status: "APPROVED",
+          countryCode: context.countryCode,
+          OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+        },
+      },
+      select: { id: true },
+    });
+    if (users.length !== userIds.length)
+      throw new ConflictException("Distribution beneficiary account or KYC is unavailable");
+    const [disputes, incidents] = await Promise.all([
+      database.tontineDispute.count({
+        where: { tontineId: context.id, status: { not: "RESOLVED" } },
+      }),
+      database.tontineMemberIncident.count({
+        where: {
+          tontineId: context.id,
+          memberId: { in: members.map((item) => item.id) },
+          status: { not: "REJECTED" },
+        },
+      }),
+    ]);
+    if (disputes > 0 || incidents > 0)
+      throw new ConflictException("Distribution requires dispute or incident resolution");
+    const ledgerIds = round.contributions.flatMap((item) =>
+      item.ledgerTransactionId === null ? [] : [item.ledgerTransactionId],
+    );
+    const postings = await database.ledgerTransaction.findMany({
+      where: { id: { in: ledgerIds } },
+      select: {
+        id: true,
+        status: true,
+        type: true,
+        businessReference: true,
+        currencyCode: true,
+        countryCode: true,
+        environment: true,
+        entries: {
+          select: {
+            accountId: true,
+            direction: true,
+            amount: true,
+            status: true,
+            currencyCode: true,
+          },
+        },
+      },
+    });
+    const evidence = assessReplacementContributions(round.contributions, postings, context, now);
+    if (
+      !evidence.allContributionsConfirmed ||
+      !evidence.contributionsLedgerVerified ||
+      round.contributions.reduce((sum, item) => sum + item.amountBase, 0n) !==
+        round.expectedGrossAmount
+    )
+      throw new ConflictException("Distribution collection evidence is invalid");
+    const recipients = [];
+    for (const member of [...members].sort((left, right) => left.id.localeCompare(right.id))) {
+      const wallets = await database.wallet.findMany({
+        where: {
+          ownerUserId: member.userId,
+          type: "MAIN",
+          status: "ACTIVE",
+          currencyCode: context.currencyCode,
+          countryCode: context.countryCode,
+          environment: context.environment,
+          ledgerAccount: {
+            status: "ACTIVE",
+            normalBalance: "CREDIT",
+            currencyCode: context.currencyCode,
+            countryCode: context.countryCode,
+            environment: context.environment,
+          },
+        },
+        select: { id: true, ledgerAccountId: true },
+        take: 2,
+      });
+      if (
+        wallets.length !== 1 ||
+        wallets[0] === undefined ||
+        wallets[0].ledgerAccountId === context.collectionLedgerAccountId
+      )
+        throw new ConflictException("Distribution requires a unique active recipient wallet");
+      const allocation =
+        round.beneficiaryParticipationShare?.holders.find((item) => item.member.id === member.id)
+          ?.allocationBps ?? 10_000;
+      recipients.push({
+        memberId: member.id,
+        userId: member.userId,
+        walletId: wallets[0].id,
+        accountId: wallets[0].ledgerAccountId,
+        allocationBps: allocation,
+      });
+    }
+    const rule = context.ruleVersions[0];
+    if (rule?.payoutPolicyRef === null || rule?.payoutPolicyRef === undefined)
+      throw new ConflictException("Distribution pricing must be configured in Control");
+    const evidenceHash = payoutSnapshotHash({
+      roundId: round.id,
+      dueAt: round.dueAt.toISOString(),
+      gross: round.expectedGrossAmount.toString(),
+      collection: context.collectionLedgerAccountId,
+      termsVersion: context.termsVersion,
+      ruleId: rule.id,
+      ruleVersion: rule.version,
+      pricingRuleId: rule.payoutPolicyRef,
+      beneficiaries: recipients,
+      contributions: round.contributions.map((item) => ({
+        reference: item.publicReference,
+        ledger: item.ledgerTransactionId,
+        amount: item.amountBase.toString(),
+        charged: item.amountDue.toString(),
+      })),
+    });
+    return { recipients, evidenceHash, pricingRuleId: rule.payoutPolicyRef };
+  }
+  private async pricing(
+    database: Prisma.TransactionClient,
+    round: { tontine: Pick<Round["tontine"], "countryCode" | "currencyCode" | "environment"> },
+    id: string,
+    now: Date,
+  ) {
+    const rule = await database.payPricingRule.findUnique({
+      where: { id },
+      include: {
+        operatingContext: {
+          include: {
+            methodCapabilities: { where: { method: "MANSA_INTERNAL_TRANSFER" } },
+            transferPricingLedgerBinding: true,
+          },
+        },
+      },
+    });
+    if (rule === null) throw new ConflictException("Distribution pricing rule is unavailable");
+    const context = rule.operatingContext;
+    const capability = context.methodCapabilities[0];
+    if (
+      rule.status !== "ACTIVE" ||
+      rule.method !== "MANSA_INTERNAL_TRANSFER" ||
+      rule.environment !== round.tontine.environment ||
+      rule.effectiveFrom > now ||
+      (rule.effectiveTo !== null && rule.effectiveTo <= now) ||
+      context.status !== "ACTIVE" ||
+      context.effectiveFrom > now ||
+      (context.effectiveTo !== null && context.effectiveTo <= now) ||
+      context.currencyCode !== round.tontine.currencyCode ||
+      context.countryCode !== round.tontine.countryCode ||
+      context.environment !== round.tontine.environment ||
+      !context.allowedPaymentMethods.includes("MANSA_INTERNAL_TRANSFER") ||
+      capability === undefined ||
+      !capability.enabled ||
+      !capability.countryReady ||
+      !capability.legalReady ||
+      !capability.complianceReady ||
+      !capability.riskReady ||
+      !capability.pricingReady ||
+      !capability.providerReady ||
+      context.transferPricingLedgerBinding === null
+    )
+      throw new ConflictException("Distribution pricing context is not ready");
+    return { rule, binding: context.transferPricingLedgerBinding };
+  }
+  async configurePricing(actor: string, reference: string, pricingRuleId: string, note: string) {
+    if (note.trim().length < 3)
+      throw new BadRequestException("A pricing configuration reason is required");
+    return this.transaction(async (database) => {
+      const group = await database.tontine.findFirst({
+        where: { publicReference: reference },
+        select: {
+          id: true,
+          currencyCode: true,
+          countryCode: true,
+          environment: true,
+          status: true,
+          ruleVersions: {
+            orderBy: { version: "desc" },
+            take: 1,
+            select: { id: true, payoutPolicyRef: true },
+          },
+        },
+      });
+      if (group?.ruleVersions[0] === undefined)
+        throw new ConflictException("Tontine rules are unavailable");
+      await this.pricing(database, { tontine: group }, pricingRuleId, new Date());
+      if (group.ruleVersions[0].payoutPolicyRef !== null) {
+        if (group.ruleVersions[0].payoutPolicyRef === pricingRuleId) return { pricingRuleId };
+        throw new ConflictException("Configured payout pricing requires a new rule version");
+      }
+      if (!["DRAFT", "READY_TO_START"].includes(group.status))
+        throw new ConflictException(
+          "Initial distribution pricing must be configured before activation",
+        );
+      const claimed = await database.tontineRuleVersion.updateMany({
+        where: { id: group.ruleVersions[0].id, payoutPolicyRef: null },
+        data: { payoutPolicyRef: pricingRuleId },
+      });
+      if (claimed.count !== 1)
+        throw new ConflictException("Payout pricing configuration changed concurrently");
+      await database.tontineAudit.create({
+        data: {
+          tontineId: group.id,
+          actorUserId: actor,
+          action: "tontine.payout.pricing_configured",
+          details: { pricingRuleId, reason: note.trim() },
+        },
+      });
+      return { pricingRuleId };
+    });
+  }
+  async prepare(actor: string, reference: string, number: number) {
+    return this.transaction(async (database) => {
+      const round = await this.round(database, reference, number, actor);
+      if (round === null)
+        throw new UnauthorizedException("Distribution preparation is unavailable");
+      const existing = await database.tontinePayout.findUnique({ where: { roundId: round.id } });
+      if (existing !== null) return this.present(existing);
+      if (round.payoutStatus !== "PENDING_REVIEW")
+        throw new ConflictException("Distribution review must be requested first");
+      const now = new Date();
+      const position = await this.eligiblePosition(database, round, now);
+      const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
+      let amounts: ReturnType<typeof calculateTontinePayout>;
+      try {
+        amounts = calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients);
+      } catch (error) {
+        throw new ConflictException(
+          error instanceof Error ? error.message : "Invalid distribution calculation",
+        );
+      }
+      if (
+        (BigInt(amounts.tax) > 0n && binding.taxLedgerAccountId === null) ||
+        (BigInt(amounts.commission) > 0n && binding.commissionLedgerAccountId === null)
+      )
+        throw new ConflictException("Distribution fee accounts are missing");
+      const snapshot: Snapshot = {
+        version: 1,
+        evidenceHash: position.evidenceHash,
+        pricingRuleId: rule.id,
+        pricingVersion: rule.version,
+        amounts,
+        feeAccountId: binding.feeRevenueLedgerAccountId,
+        commissionAccountId: binding.commissionLedgerAccountId,
+        taxAccountId: binding.taxLedgerAccountId,
+      };
+      this.assertAmounts(snapshot, position, round);
+      const payout = await database.tontinePayout.create({
+        data: {
+          publicReference: `tnpay_${randomUUID().replaceAll("-", "")}`,
+          roundId: round.id,
+          preparedByUserId: actor,
+          snapshot: { ...snapshot },
+          snapshotHash: payoutSnapshotHash(snapshot),
+        },
+      });
+      await this.audit(database, round, actor, "tontine.payout.prepared", {
+        payoutReference: payout.publicReference,
+        snapshotHash: payout.snapshotHash,
+      });
+      return this.present(payout);
+    });
+  }
+  private snapshot(payout: { snapshot: unknown; snapshotHash: string }): Snapshot {
+    if (
+      payoutSnapshotHash(payout.snapshot) !== payout.snapshotHash ||
+      typeof payout.snapshot !== "object" ||
+      payout.snapshot === null ||
+      !("version" in payout.snapshot) ||
+      payout.snapshot.version !== 1
+    )
+      throw new ConflictException("Distribution snapshot evidence is invalid");
+    // Created only by prepare(), inaccessible to client input; hash is checked before every use.
+    return payout.snapshot as Snapshot;
+  }
+  private present(payout: {
+    publicReference: string;
+    status: string;
+    snapshot: unknown;
+    snapshotHash: string;
+    paidAt: Date | null;
+    ledgerTransactionId: string | null;
+  }) {
+    const snapshot = this.snapshot(payout);
+    return {
+      publicReference: payout.publicReference,
+      status: payout.status,
+      paidAt: payout.paidAt,
+      ledgerTransactionId: payout.ledgerTransactionId,
+      amounts: {
+        gross: snapshot.amounts.gross,
+        fee: snapshot.amounts.fee,
+        tax: snapshot.amounts.tax,
+        net: snapshot.amounts.net,
+        allocations: snapshot.amounts.allocations.map((item) => ({
+          memberId: item.memberId,
+          allocationBps: item.allocationBps,
+          amount: item.amount,
+        })),
+      },
+    };
+  }
+  private assertAmounts(
+    snapshot: Snapshot,
+    position: Awaited<ReturnType<TontinePayoutService["eligiblePosition"]>>,
+    round: Round,
+  ) {
+    try {
+      const amounts = snapshot.amounts;
+      if (
+        ![amounts.gross, amounts.fee, amounts.tax, amounts.commission, amounts.net].every(
+          (value) => typeof value === "string" && /^(0|[1-9]\d*)$/.test(value),
+        )
+      )
+        throw new Error("Invalid amount encoding");
+      const gross = BigInt(amounts.gross),
+        fee = BigInt(amounts.fee),
+        tax = BigInt(amounts.tax),
+        commission = BigInt(amounts.commission),
+        net = BigInt(amounts.net);
+      if (
+        gross !== round.expectedGrossAmount ||
+        net <= 0n ||
+        gross !== net + fee + tax ||
+        commission > fee ||
+        amounts.allocations.length !== position.recipients.length
+      )
+        throw new Error("Unbalanced payout snapshot");
+      for (const recipient of position.recipients) {
+        const matches = amounts.allocations.filter((item) => item.memberId === recipient.memberId);
+        const item = matches[0];
+        if (item === undefined) throw new Error("Missing payout allocation");
+        if (
+          matches.length !== 1 ||
+          item.userId !== recipient.userId ||
+          item.walletId !== recipient.walletId ||
+          item.accountId !== recipient.accountId ||
+          item.allocationBps !== recipient.allocationBps ||
+          !/^[1-9]\d*$/.test(item.amount) ||
+          net * BigInt(item.allocationBps) !== BigInt(item.amount) * 10_000n
+        )
+          throw new Error("Changed payout allocation");
+      }
+      const feeAccounts = [
+        fee > commission ? snapshot.feeAccountId : null,
+        commission > 0n ? snapshot.commissionAccountId : null,
+        tax > 0n ? snapshot.taxAccountId : null,
+      ];
+      if (
+        (fee > commission && !snapshot.feeAccountId) ||
+        (commission > 0n && !snapshot.commissionAccountId) ||
+        (tax > 0n && !snapshot.taxAccountId) ||
+        feeAccounts.some(
+          (id) =>
+            id !== null &&
+            (id === round.tontine.collectionLedgerAccountId ||
+              position.recipients.some((item) => item.accountId === id)),
+        )
+      )
+        throw new Error("Invalid payout fee accounts");
+    } catch (error) {
+      throw new ConflictException(
+        error instanceof Error ? error.message : "Invalid payout snapshot amounts",
+      );
+    }
+  }
+  async review(
+    actor: string,
+    reference: string,
+    number: number,
+    phase: "COMPLIANCE" | "FRAUD",
+    approve: boolean,
+    note: string,
+  ) {
+    if (note.trim().length < 3)
+      throw new BadRequestException("A distribution review reason is required");
+    return this.transaction(async (database) => {
+      const round = await this.round(database, reference, number);
+      if (round === null) throw new ConflictException("Distribution round is unavailable");
+      const payout = await database.tontinePayout.findUnique({ where: { roundId: round.id } });
+      if (payout === null) throw new ConflictException("Distribution is not prepared");
+      const snapshot = this.snapshot(payout);
+      if (
+        actor === round.tontine.creatorUserId ||
+        actor === payout.preparedByUserId ||
+        snapshot.amounts.allocations.some((item) => item.userId === actor) ||
+        actor === (phase === "COMPLIANCE" ? payout.fraudReviewerId : payout.complianceReviewerId)
+      )
+        throw new UnauthorizedException("Distribution requires independent reviewers");
+      const reviewer = await database.user.findFirst({
+        where: { id: actor, status: "ACTIVE" },
+        select: { id: true },
+      });
+      if (reviewer === null)
+        throw new UnauthorizedException("Distribution reviewer account is unavailable");
+      const own = phase === "COMPLIANCE" ? payout.complianceReviewerId : payout.fraudReviewerId;
+      if (
+        own === actor &&
+        approve &&
+        ["PENDING_REVIEW", "APPROVED", "PAID"].includes(payout.status)
+      )
+        return { publicReference: payout.publicReference, status: payout.status };
+      if (
+        payout.status !== "PENDING_REVIEW" ||
+        round.payoutStatus !== "PENDING_REVIEW" ||
+        own !== null ||
+        (phase === "FRAUD" && payout.complianceReviewerId === null)
+      )
+        throw new ConflictException("Distribution review is no longer available");
+      const position = await this.eligiblePosition(database, round, new Date());
+      if (position.evidenceHash !== snapshot.evidenceHash)
+        throw new ConflictException("Distribution position changed since preparation");
+      this.assertAmounts(snapshot, position, round);
+      await this.pricing(database, round, snapshot.pricingRuleId, new Date());
+      const status = !approve ? "BLOCKED" : phase === "FRAUD" ? "APPROVED" : "PENDING_REVIEW";
+      const claimed = await database.tontinePayout.updateMany({
+        where: {
+          id: payout.id,
+          status: "PENDING_REVIEW",
+          snapshotHash: payout.snapshotHash,
+          complianceReviewerId: payout.complianceReviewerId,
+          fraudReviewerId: payout.fraudReviewerId,
+        },
+        data: {
+          status,
+          ...(phase === "COMPLIANCE"
+            ? { complianceReviewerId: actor }
+            : { fraudReviewerId: actor }),
+        },
+      });
+      if (claimed.count !== 1)
+        throw new ConflictException("Distribution review changed concurrently");
+      if (status !== "PENDING_REVIEW") {
+        const changed = await database.tontineRound.updateMany({
+          where: { id: round.id, payoutStatus: "PENDING_REVIEW" },
+          data: { payoutStatus: status },
+        });
+        if (changed.count !== 1)
+          throw new ConflictException("Distribution round changed concurrently");
+      }
+      await this.audit(database, round, actor, "tontine.payout.reviewed", {
+        payoutReference: payout.publicReference,
+        snapshotHash: payout.snapshotHash,
+        phase,
+        approve,
+        note: note.trim(),
+      });
+      return { publicReference: payout.publicReference, status };
+    });
+  }
+  async execute(actor: string, reference: string, number: number) {
+    return this.transaction(async (database) => {
+      const round = await this.round(database, reference, number, actor);
+      if (round === null) throw new UnauthorizedException("Distribution execution is unavailable");
+      const payout = await database.tontinePayout.findUnique({ where: { roundId: round.id } });
+      if (payout === null) throw new ConflictException("Distribution is not prepared");
+      if (payout.status === "PAID") {
+        if (
+          payout.ledgerTransactionId === null ||
+          payout.paidAt === null ||
+          round.payoutStatus !== "PAID"
+        )
+          throw new ConflictException("Paid distribution evidence is incomplete");
+        return {
+          publicReference: payout.publicReference,
+          status: "PAID",
+          paidAt: payout.paidAt,
+          ledgerTransactionId: payout.ledgerTransactionId,
+        };
+      }
+      if (
+        payout.status !== "APPROVED" ||
+        round.payoutStatus !== "APPROVED" ||
+        payout.complianceReviewerId === null ||
+        payout.fraudReviewerId === null ||
+        payout.complianceReviewerId === payout.fraudReviewerId
+      )
+        throw new ConflictException("Distribution requires two independent approvals");
+      const snapshot = this.snapshot(payout);
+      const now = new Date();
+      const position = await this.eligiblePosition(database, round, now);
+      if (position.evidenceHash !== snapshot.evidenceHash)
+        throw new ConflictException("Distribution position changed since approval");
+      this.assertAmounts(snapshot, position, round);
+      const reviewers = await database.user.count({
+        where: {
+          id: { in: [payout.complianceReviewerId, payout.fraudReviewerId] },
+          status: "ACTIVE",
+        },
+      });
+      if (
+        reviewers !== 2 ||
+        snapshot.amounts.allocations.some(
+          (item) =>
+            item.userId === payout.complianceReviewerId || item.userId === payout.fraudReviewerId,
+        ) ||
+        [payout.complianceReviewerId, payout.fraudReviewerId].includes(actor)
+      )
+        throw new ConflictException("Distribution reviewers are no longer independent or active");
+      for (const [phase, reviewerId] of [
+        ["COMPLIANCE", payout.complianceReviewerId],
+        ["FRAUD", payout.fraudReviewerId],
+      ] as const) {
+        const evidence = await database.tontineAudit.findFirst({
+          where: {
+            tontineId: round.tontine.id,
+            actorUserId: reviewerId,
+            action: "tontine.payout.reviewed",
+            AND: [
+              { details: { path: ["payoutReference"], equals: payout.publicReference } },
+              { details: { path: ["snapshotHash"], equals: payout.snapshotHash } },
+              { details: { path: ["phase"], equals: phase } },
+              { details: { path: ["approve"], equals: true } },
+            ],
+          },
+          select: { id: true },
+        });
+        if (evidence === null)
+          throw new ConflictException("Distribution approval evidence is missing");
+      }
+      await this.pricing(database, round, snapshot.pricingRuleId, now);
+      const collectionId = round.tontine.collectionLedgerAccountId;
+      if (collectionId === null)
+        throw new ConflictException("Distribution collection account is unavailable");
+      const collectionAccount = await database.ledgerAccount.findFirst({
+        where: {
+          id: collectionId,
+          ownerType: "TECHNICAL",
+          ownerId: round.tontine.id,
+          subtype: "TONTINE_COLLECTION",
+          status: "ACTIVE",
+          normalBalance: "CREDIT",
+          currencyCode: round.tontine.currencyCode,
+          countryCode: round.tontine.countryCode,
+          environment: round.tontine.environment,
+        },
+        select: { id: true },
+      });
+      if (collectionAccount === null)
+        throw new ConflictException("Distribution collection account context is invalid");
+      const totals = await database.ledgerEntry.groupBy({
+        by: ["direction"],
+        where: { accountId: collectionId, status: "POSTED" },
+        _sum: { amount: true },
+      });
+      const total = (direction: string) =>
+        totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+      if (total("CREDIT") - total("DEBIT") < BigInt(snapshot.amounts.gross))
+        throw new ConflictException("Insufficient collected funds for distribution");
+      const claim = await database.tontinePayout.updateMany({
+        where: { id: payout.id, status: "APPROVED", snapshotHash: payout.snapshotHash },
+        data: { status: "PROCESSING" },
+      });
+      if (claim.count !== 1) throw new ConflictException("Distribution was already claimed");
+      const amounts = snapshot.amounts;
+      const transaction = await this.ledger.postTransactionWithClient(
+        database,
+        {
+          journalCode: "GENERAL",
+          type: "TONTINE_PAYOUT",
+          businessReference: payout.publicReference,
+          idempotencyKey: `tontine-payout:${payout.publicReference}`,
+          currencyCode: round.tontine.currencyCode,
+          countryCode: round.tontine.countryCode,
+          environment: round.tontine.environment,
+          description: `Distribution tontine ${reference}, tour ${String(number)}`,
+          correlationId: payout.id,
+          source: "tontine-payout",
+          effectiveAt: now.toISOString(),
+          entries: [
+            {
+              accountId: collectionId,
+              direction: "DEBIT",
+              amount: amounts.gross,
+              label: "Distribution tontine",
+            },
+            ...amounts.allocations.map((item) => ({
+              accountId: item.accountId,
+              direction: "CREDIT" as const,
+              amount: item.amount,
+              label: "Bénéfice du tour tontine",
+            })),
+            ...(BigInt(amounts.fee) > BigInt(amounts.commission)
+              ? [
+                  {
+                    accountId: snapshot.feeAccountId,
+                    direction: "CREDIT" as const,
+                    amount: (BigInt(amounts.fee) - BigInt(amounts.commission)).toString(),
+                    label: "Frais distribution tontine",
+                  },
+                ]
+              : []),
+            ...(BigInt(amounts.commission) > 0n && snapshot.commissionAccountId !== null
+              ? [
+                  {
+                    accountId: snapshot.commissionAccountId,
+                    direction: "CREDIT" as const,
+                    amount: amounts.commission,
+                    label: "Commission distribution tontine",
+                  },
+                ]
+              : []),
+            ...(BigInt(amounts.tax) > 0n && snapshot.taxAccountId !== null
+              ? [
+                  {
+                    accountId: snapshot.taxAccountId,
+                    direction: "CREDIT" as const,
+                    amount: amounts.tax,
+                    label: "Taxe distribution tontine",
+                  },
+                ]
+              : []),
+          ],
+        },
+        actor,
+      );
+      if (transaction?.status !== "POSTED")
+        throw new ConflictException("Distribution ledger posting is unconfirmed");
+      const paid = await database.tontinePayout.updateMany({
+        where: { id: payout.id, status: "PROCESSING" },
+        data: { status: "PAID", ledgerTransactionId: transaction.id, paidAt: now },
+      });
+      const roundPaid = await database.tontineRound.updateMany({
+        where: { id: round.id, payoutStatus: "APPROVED" },
+        data: { payoutStatus: "PAID" },
+      });
+      if (paid.count !== 1 || roundPaid.count !== 1)
+        throw new ConflictException("Distribution confirmation changed concurrently");
+      for (const recipient of amounts.allocations) {
+        const member = await database.tontineMember.findFirst({
+          where: { id: recipient.memberId, tontineId: round.tontine.id, status: "ACTIVE" },
+          select: { receivedTurnAt: true },
+        });
+        if (member === null)
+          throw new ConflictException("Distribution beneficiary changed concurrently");
+        if (member.receivedTurnAt === null) {
+          const updated = await database.tontineMember.updateMany({
+            where: {
+              id: recipient.memberId,
+              tontineId: round.tontine.id,
+              status: "ACTIVE",
+              receivedTurnAt: null,
+            },
+            data: { receivedTurnAt: now },
+          });
+          if (updated.count !== 1)
+            throw new ConflictException("Distribution beneficiary changed concurrently");
+        }
+        const receipt = {
+          payoutReference: payout.publicReference,
+          tontineReference: reference,
+          roundNumber: number,
+          grossAmount: amounts.gross,
+          feeAmount: amounts.fee,
+          taxAmount: amounts.tax,
+          netAmount: amounts.net,
+          allocationBps: recipient.allocationBps,
+          amountReceived: recipient.amount,
+          ledgerTransactionId: transaction.id,
+          paidAt: now.toISOString(),
+        };
+        const document = await database.financialDocument.create({
+          data: {
+            publicReference: `fnd_${randomUUID().replaceAll("-", "")}`,
+            userId: recipient.userId,
+            walletId: recipient.walletId,
+            documentType: "PAYMENT_RECEIPT",
+            status: "GENERATING",
+            countryCode: round.tontine.countryCode,
+            currencyCode: round.tontine.currencyCode,
+            periodStart: now,
+            periodEnd: now,
+            sourceSnapshot: receipt,
+            sourceSnapshotHash: payoutSnapshotHash(receipt),
+          },
+          select: { id: true, publicReference: true },
+        });
+        await database.financialDocumentAudit.create({
+          data: {
+            documentId: document.id,
+            actorUserId: actor,
+            action: "financial_document.tontine_payout_receipt.requested",
+            details: {
+              payoutReference: payout.publicReference,
+              ledgerTransactionId: transaction.id,
+            },
+          },
+        });
+        await this.notifications.createWithClient(
+          database,
+          {
+            recipientUserId: recipient.userId,
+            type: "tontine.payout.paid",
+            category: "TRANSACTION",
+            priority: "HIGH",
+            sensitivity: "PRIVATE",
+            title: "Tour reçu",
+            body: "Votre part du tour de tontine a été créditée sur votre wallet Mansa.",
+            locale: "fr-FR",
+            countryCode: round.tontine.countryCode,
+            environment: round.tontine.environment,
+            idempotencyKey: `tontine-paid-${payout.publicReference}-${recipient.userId}`,
+            source: "tontine-payout",
+            businessReference: payout.publicReference,
+            correlationId: transaction.id,
+            metadata: { receiptReference: document.publicReference },
+          },
+          actor,
+        );
+      }
+      await this.audit(database, round, actor, "tontine.payout.paid", {
+        payoutReference: payout.publicReference,
+        snapshotHash: payout.snapshotHash,
+        ledgerTransactionId: transaction.id,
+      });
+      return {
+        publicReference: payout.publicReference,
+        status: "PAID",
+        paidAt: now,
+        ledgerTransactionId: transaction.id,
+      };
+    });
+  }
+  async history(actor: string, reference: string) {
+    const payouts = await this.prisma.tontinePayout.findMany({
+      where: {
+        round: {
+          tontine: {
+            publicReference: reference,
+            members: {
+              some: { userId: actor, status: { notIn: ["INVITED", "REMOVED", "REJECTED"] } },
+            },
+          },
+        },
+      },
+      orderBy: { createdAt: "desc" },
+      select: {
+        publicReference: true,
+        status: true,
+        snapshot: true,
+        snapshotHash: true,
+        paidAt: true,
+        ledgerTransactionId: true,
+        createdAt: true,
+        round: { select: { roundNumber: true } },
+      },
+      take: 100,
+    });
+    return payouts.map((item) => ({
+      ...this.present(item),
+      createdAt: item.createdAt,
+      roundNumber: item.round.roundNumber,
+    }));
+  }
+  async receipt(actor: string, reference: string, number: number) {
+    if (!Number.isInteger(number) || number < 1)
+      throw new BadRequestException("Invalid round number");
+    const payout = await this.prisma.tontinePayout.findFirst({
+      where: {
+        status: "PAID",
+        round: { roundNumber: number, tontine: { publicReference: reference } },
+      },
+      select: { publicReference: true, ledgerTransactionId: true },
+    });
+    if (payout === null) throw new ConflictException("Distribution receipt is unavailable");
+    const document = await this.prisma.financialDocument.findFirst({
+      where: {
+        userId: actor,
+        documentType: "PAYMENT_RECEIPT",
+        sourceSnapshot: { path: ["payoutReference"], equals: payout.publicReference },
+      },
+      select: {
+        publicReference: true,
+        status: true,
+        sourceSnapshot: true,
+        sourceSnapshotHash: true,
+        countryCode: true,
+        currencyCode: true,
+      },
+    });
+    if (document === null) throw new ConflictException("Distribution receipt is unavailable");
+    if (
+      document.sourceSnapshotHash !== payoutSnapshotHash(document.sourceSnapshot) ||
+      typeof document.sourceSnapshot !== "object" ||
+      document.sourceSnapshot === null ||
+      Array.isArray(document.sourceSnapshot) ||
+      document.sourceSnapshot.ledgerTransactionId !== payout.ledgerTransactionId
+    )
+      throw new ConflictException("Distribution receipt is unavailable");
+    return document;
+  }
+}

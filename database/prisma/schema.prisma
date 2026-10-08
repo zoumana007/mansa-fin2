@@ -1829,6 +1829,9 @@ model ClientProjectAudit {
 }
 
 model User {
+  tontinePayoutPreparations TontinePayout[] @relation("TontinePayoutPreparer")
+  tontinePayoutComplianceReviews TontinePayout[] @relation("TontinePayoutComplianceReviewer")
+  tontinePayoutFraudReviews TontinePayout[] @relation("TontinePayoutFraudReviewer")
   id                                   String                                @id @default(uuid()) @db.Uuid
   email                                String                                @unique @db.VarChar(320)
   status                               UserStatus                            @default(PENDING_VERIFICATION)
@@ -2748,6 +2751,7 @@ model CashReceipt {
 }
 
 model LedgerTransaction {
+  tontinePayout TontinePayout?
   id                          String                           @id @default(uuid()) @db.Uuid
   journalId                   String                           @map("journal_id") @db.Uuid
   type                        String                           @db.VarChar(100)
@@ -5003,9 +5007,33 @@ model TontineRound {
   beneficiaryMember TontineMember? @relation("TontineRoundBeneficiary", fields: [beneficiaryMemberId], references: [id], onDelete: Restrict)
   beneficiaryParticipationShare TontineParticipationShare? @relation("TontineRoundBeneficiaryShare", fields: [beneficiaryParticipationShareId], references: [id], onDelete: Restrict)
   contributions TontineContribution[]
+  payout TontinePayout?
   @@unique([tontineId, roundNumber])
   @@index([tontineId, dueAt])
   @@map("tontine_rounds")
+}
+
+model TontinePayout {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  roundId String @unique @map("round_id") @db.Uuid
+  status TontinePayoutStatus @default(PENDING_REVIEW)
+  snapshot Json
+  snapshotHash String @map("snapshot_hash") @db.Char(64)
+  preparedByUserId String @map("prepared_by_user_id") @db.Uuid
+  complianceReviewerId String? @map("compliance_reviewer_id") @db.Uuid
+  fraudReviewerId String? @map("fraud_reviewer_id") @db.Uuid
+  ledgerTransactionId String? @unique @map("ledger_transaction_id") @db.Uuid
+  paidAt DateTime? @map("paid_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  round TontineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
+  preparer User @relation("TontinePayoutPreparer", fields: [preparedByUserId], references: [id], onDelete: Restrict, map: "tontine_payouts_preparer_fkey")
+  complianceReviewer User? @relation("TontinePayoutComplianceReviewer", fields: [complianceReviewerId], references: [id], onDelete: Restrict, map: "tontine_payouts_compliance_reviewer_fkey")
+  fraudReviewer User? @relation("TontinePayoutFraudReviewer", fields: [fraudReviewerId], references: [id], onDelete: Restrict, map: "tontine_payouts_fraud_reviewer_fkey")
+  ledgerTransaction LedgerTransaction? @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict, map: "tontine_payouts_ledger_transaction_fkey")
+  @@index([status, createdAt])
+  @@map("tontine_payouts")
 }
 
 model TontineContribution {

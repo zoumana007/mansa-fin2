@@ -15,7 +15,7 @@ const beneficiaryMemberSelect = {
   id: true, userId: true, status: true,
   user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } },
 } as const;
-const beneficiaryRoundSelect = {
+export const beneficiaryRoundSelect = {
   beneficiaryAllocationSnapshot: true,
   beneficiaryMember: { select: beneficiaryMemberSelect },
   beneficiaryParticipationShare: {
@@ -25,7 +25,7 @@ const beneficiaryRoundSelect = {
     },
   },
 } as const;
-const contributionEvidenceSelect = {
+export const contributionEvidenceSelect = {
   publicReference: true, status: true, amountBase: true, amountDue: true, dueAt: true,
   confirmedAt: true, ledgerTransactionId: true,
   sourceWallet: { select: { ledgerAccountId: true } },

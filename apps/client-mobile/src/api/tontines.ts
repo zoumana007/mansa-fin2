@@ -509,6 +509,18 @@ export function getClientTontineReplacementReadiness(session: ClientSession, pub
 export function executeClientTontineReplacement(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
   return request<{ decisionReference: string; status: "EXECUTED"; executedAt: string } | { decisionReference: string; status: "REQUIRES_MANUAL_REVIEW"; reviewReference: string }>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/execute`, "POST", {}, fetcher);
 }
+export function prepareClientTontinePayout(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${String(roundNumber)}/payout-prepare`, "POST", {}, fetcher);
+}
+export function executeClientTontinePayout(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${String(roundNumber)}/payout-execute`, "POST", {}, fetcher);
+}
+export function getClientTontinePayoutHistory(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/payouts`, "GET", undefined, fetcher);
+}
+export function getClientTontinePayoutReceipt(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${String(roundNumber)}/payout-receipt`, "GET", undefined, fetcher);
+}
 
 export function getClientTontinePayoutReadiness(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
   return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${encodeURIComponent(String(roundNumber))}/payout-readiness`, "GET", undefined, fetcher);

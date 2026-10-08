@@ -7,10 +7,11 @@ import { TontineContributionProcessor } from "./tontine-contribution.processor.j
 import { TontineDecisionProcessor } from "./tontine-decision.processor.js";
 import { TontineInvitationProcessor } from "./tontine-invitation.processor.js";
 import { TontineService } from "./tontine.service.js";
+import { TontinePayoutService } from "./tontine-payout.service.js";
 
 @Module({
   imports: [NotificationModule, LedgerModule],
   controllers: [TontineController],
-  providers: [PrismaService, TontineService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
+  providers: [PrismaService, TontineService, TontinePayoutService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
 })
 export class TontineModule {}
