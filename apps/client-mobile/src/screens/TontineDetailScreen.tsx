@@ -22,6 +22,8 @@ import {
   tontineStyles as styles,
 } from "../components/TontinePrimitives";
 import { useTontineAction } from "../hooks/useTontineAction";
+import { TontineStartScreen } from "./TontineStartScreen";
+import { TontineInvitationsScreen } from "./TontineInvitationsScreen";
 import {
   contributionAction,
   loadTontineJourney,
@@ -39,6 +41,8 @@ import {
 const tabs = ["Calendrier", "Parts", "Versements", "Règles"] as const;
 type Tab = (typeof tabs)[number];
 type Page =
+  | { kind: "start" }
+  | { kind: "invitations" }
   | { kind: "contribution"; record: ClientTontineContributionScheduleItem }
   | { kind: "receipt"; roundNumber: number }
   | { kind: "distribution"; payout: ClientTontinePayout };
@@ -105,6 +109,8 @@ export function TontineDetailScreen({
   };
   if (page?.kind === "receipt")
     return <TontineReceiptScreen {...runtime} roundNumber={page.roundNumber} />;
+  if (page?.kind === "start") return <TontineStartScreen {...runtime} />;
+  if (page?.kind === "invitations") return <TontineInvitationsScreen {...runtime} />;
   if (data !== null && page?.kind === "contribution")
     return (
       <TontineContributionScreen
@@ -191,6 +197,35 @@ export function TontineDetailScreen({
         ) : null}
         {data === null ? null : (
           <>
+            {creator &&
+            [
+              "DRAFT",
+              "PENDING_CONFIGURATION",
+              "PENDING_VERIFICATION",
+              "PENDING_MEMBERS",
+              "READY_TO_START",
+            ].includes(data.detail.status) ? (
+              <TontineButton
+                secondary
+                disabled={!safe}
+                onPress={() => {
+                  setPage({ kind: "invitations" });
+                }}
+              >
+                Gérer les invitations
+              </TontineButton>
+            ) : null}
+            {creator && ["DRAFT", "READY_TO_START"].includes(data.detail.status) ? (
+              <TontineButton
+                secondary
+                disabled={!safe}
+                onPress={() => {
+                  setPage({ kind: "start" });
+                }}
+              >
+                Vérifier le démarrage
+              </TontineButton>
+            ) : null}
             <View style={styles.section}>
               <Text style={styles.title}>{tontineLabel(data.detail.status)}</Text>
               <Text style={styles.subtitle}>
