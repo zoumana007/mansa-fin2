@@ -134,6 +134,13 @@ export interface ClientTontineDecision {
   createdAt: string;
 }
 
+export interface ClientTontineDecisionRecord extends ClientTontineDecision {
+  payload: unknown;
+  quorumRule: unknown;
+  votes: { voterUserId: string; choice: string; createdAt: string }[];
+  myVote: "APPROVE" | "REJECT" | "ABSTAIN" | null;
+}
+
 export interface ClientTontineExitRequest {
   publicReference: string;
   status: string;
@@ -408,7 +415,7 @@ export function refreshClientTontineKyc(session: ClientSession, publicReference:
 }
 
 export function listClientTontineDecisions(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
-  return request<ClientTontineDecision[]>(session, `${tontinePath(publicReference)}/decisions`, "GET", undefined, fetcher);
+  return request<ClientTontineDecisionRecord[]>(session, `${tontinePath(publicReference)}/decisions`, "GET", undefined, fetcher);
 }
 
 export function voteClientTontineDecision(

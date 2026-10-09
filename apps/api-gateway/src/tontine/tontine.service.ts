@@ -1690,11 +1690,12 @@ export class TontineService {
   async listDecisions(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
-    return this.prisma.tontineDecision.findMany({
+    const decisions = await this.prisma.tontineDecision.findMany({
       where: { tontineId: tontine.id },
       orderBy: { createdAt: "desc" },
       select: { publicReference: true, type: true, status: true, payload: true, quorumRule: true, expiresAt: true, approvedAt: true, createdAt: true, votes: { select: { voterUserId: true, choice: true, createdAt: true } } },
     });
+    return decisions.map((decision) => ({ ...decision, myVote: decision.votes.find((vote) => vote.voterUserId === userId)?.choice ?? null }));
   }
   async proposeRotationSwap(userId: string, tontineReference: string, input: CreateRotationSwapProposalInput) {
     const tontine = await this.prisma.tontine.findFirst({
@@ -1740,16 +1741,16 @@ export class TontineService {
   async proposeInitialShareRotation(userId: string, tontineReference: string, shareReferences: string[], expiresAtInput: string) {
     const expiresAt = new Date(expiresAtInput);
     if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["DRAFT", "READY_TO_START"] }, rotationMethod: { in: ["MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED"] } }, select: { id: true, members: { where: { status: "ACTIVE" }, select: { userId: true } }, participationShares: { where: { status: { not: "CANCELLED" } }, select: { publicReference: true, status: true } } } });
       if (tontine === null) throw new UnauthorizedException("Initial share rotation is unavailable");
       if (tontine.members.length === 0 || shareReferences.length === 0 || shareReferences.length !== tontine.participationShares.length || new Set(shareReferences).size !== shareReferences.length || !tontine.participationShares.every((share) => share.status === "ACTIVE" && shareReferences.includes(share.publicReference))) throw new ConflictException("Initial rotation must include every accepted share exactly once");
-      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_SHARE_ROTATION", status: "VOTING" }, select: { id: true } });
+      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "INITIAL_SHARE_ROTATION", status: "VOTING", expiresAt: { gt: new Date() } }, select: { id: true } });
       if (open !== null) throw new ConflictException("An initial share rotation proposal is already open");
       const decision = await database.tontineDecision.create({ data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "INITIAL_SHARE_ROTATION", status: "VOTING", proposedByUserId: userId, payload: { shareReferences }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt }, select: { publicReference: true, status: true, type: true, createdAt: true } });
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.initial_share_rotation.proposed", details: { decisionReference: decision.publicReference, shareReferences } } });
       return decision;
-    }, { isolationLevel: "Serializable" });
+    });
   }
   async proposeShareRotationSwap(userId: string, tontineReference: string, shareReferences: string[], expiresAtInput: string) {
     const expiresAt = new Date(expiresAtInput);

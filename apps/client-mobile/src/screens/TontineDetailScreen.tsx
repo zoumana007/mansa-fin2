@@ -25,6 +25,7 @@ import { useTontineAction } from "../hooks/useTontineAction";
 import { TontineStartScreen } from "./TontineStartScreen";
 import { TontineInvitationsScreen } from "./TontineInvitationsScreen";
 import { TontineShareCreationScreen } from "./TontineShareCreationScreen";
+import { TontineRotationScreen } from "./TontineRotationScreen";
 import {
   contributionAction,
   loadTontineJourney,
@@ -45,6 +46,7 @@ type Page =
   | { kind: "start" }
   | { kind: "invitations" }
   | { kind: "share-creation" }
+  | { kind: "rotation" }
   | { kind: "contribution"; record: ClientTontineContributionScheduleItem }
   | { kind: "receipt"; roundNumber: number }
   | { kind: "distribution"; payout: ClientTontinePayout };
@@ -114,6 +116,21 @@ export function TontineDetailScreen({
   if (page?.kind === "start") return <TontineStartScreen {...runtime} />;
   if (page?.kind === "invitations") return <TontineInvitationsScreen {...runtime} />;
   if (page?.kind === "share-creation") return <TontineShareCreationScreen {...runtime} />;
+  if (page?.kind === "rotation")
+    return (
+      <TontineRotationScreen
+        {...runtime}
+        creator={group.members.some((member) => member.role === "CREATOR")}
+        activeMember={
+          ownHandle !== null &&
+          (data?.detail.members.some(
+            (member) =>
+              member.status === "ACTIVE" && member.user.profile?.mansaIdentifier === ownHandle,
+          ) ??
+            false)
+        }
+      />
+    );
   if (data !== null && page?.kind === "contribution")
     return (
       <TontineContributionScreen
@@ -200,6 +217,17 @@ export function TontineDetailScreen({
         ) : null}
         {data === null ? null : (
           <>
+            {tab === "Parts" ? (
+              <TontineButton
+                secondary
+                disabled={!safe}
+                onPress={() => {
+                  setPage({ kind: "rotation" });
+                }}
+              >
+                Ordre des tours et votes
+              </TontineButton>
+            ) : null}
             {creator &&
             tab === "Parts" &&
             ["DRAFT", "PENDING_CONFIGURATION", "PENDING_MEMBERS"].includes(data.detail.status) ? (
