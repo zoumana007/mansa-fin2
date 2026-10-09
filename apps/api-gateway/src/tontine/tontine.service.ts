@@ -142,6 +142,7 @@ export interface CreateTontineDraftInput {
   contributionAmount: string; frequency: string; memberTargetCount: number; minMemberCount: number;
   maxMemberCount: number; startDate: string; contributionDueTime: string; gracePeriodMinutes: number; rotationMethod: string; termsVersion: string; environment: string;
   sharePolicy?: TontineSharePolicy | undefined;
+  idempotencyKey?: string | undefined;
   deathPolicy?: TontineDeathPolicy | undefined;
   governancePolicy?: TontineGovernancePolicy | undefined;
 }
@@ -199,19 +200,44 @@ export class TontineService {
     }
   }
   async createDraft(input: CreateTontineDraftInput, userId: string) {
+    if (input.name.trim().length < 2 || input.name.trim().length > 120 || !/^[1-9]\d*$/.test(input.contributionAmount) || BigInt(input.contributionAmount) > 9_223_372_036_854_775_807n) throw new BadRequestException("Tontine name or contribution amount is invalid");
     if (!types.has(input.type) || !frequencies.has(input.frequency) || !rotations.has(input.rotationMethod)) throw new BadRequestException("Tontine rules are invalid");
     const { minMemberCount: min, memberTargetCount: target, maxMemberCount: max } = input;
-    if (!Number.isInteger(min) || min > target || target > max) throw new BadRequestException("Member counts are inconsistent");
+    if (![min, target, max].every((value) => Number.isInteger(value) && value >= 2 && value <= 10_000) || min > target || target > max) throw new BadRequestException("Member counts are inconsistent");
     const startDate = new Date(input.startDate);
-    if (Number.isNaN(startDate.getTime()) || startDate <= new Date()) throw new BadRequestException("Tontine start date must be in the future");
+    if (Number.isNaN(startDate.getTime())) throw new BadRequestException("Tontine start date must be in the future");
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(input.contributionDueTime) || !Number.isInteger(input.gracePeriodMinutes) || input.gracePeriodMinutes < 0) throw new BadRequestException("Tontine due-time rules are invalid");
     const { termsVersion } = input;
     const policies = creationPolicies(input);
     const termsHash = createHash("sha256").update(JSON.stringify({ termsVersion, policies })).digest("hex");
-    return this.prisma.$transaction((database) => database.tontine.create({
-      data: { publicReference: `tnt_${randomUUID().replaceAll("-", "")}`, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, sharePolicy: policies.sharePolicy, deathPolicy: policies.deathPolicy, governancePolicy: policies.governancePolicy, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency, contributionDueTime: input.contributionDueTime }, gracePeriodMinutes: input.gracePeriodMinutes, policySnapshot: policies, termsHash, createdByUserId: userId } }, auditEntries: { create: { actorUserId: userId, action: "tontine.draft.created", details: { termsVersion, policies } } } },
+    const key = input.idempotencyKey;
+    if (key !== undefined && !/^[A-Za-z0-9_-]{8,150}$/.test(key)) throw new BadRequestException("Tontine creation key is invalid");
+    const publicReference = key === undefined ? `tnt_${randomUUID().replaceAll("-", "")}` : `tnt_${createHash("sha256").update(JSON.stringify([userId, key])).digest("hex").slice(0, 40)}`;
+    const creationFingerprint = createHash("sha256").update(JSON.stringify({ name: input.name.trim(), description: input.description?.trim() ?? null, type: input.type, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: input.contributionAmount, frequency: input.frequency, min, target, max, startDate: startDate.toISOString(), contributionDueTime: input.contributionDueTime, gracePeriodMinutes: input.gracePeriodMinutes, rotationMethod: input.rotationMethod, termsVersion, environment: input.environment, policies })).digest("hex");
+    const operation = async (database: Prisma.TransactionClient) => {
+      if (key !== undefined) {
+        const existing = await database.tontine.findFirst({ where: { publicReference, creatorUserId: userId }, select: { publicReference: true, status: true, createdAt: true, auditEntries: { where: { action: "tontine.draft.created" }, select: { details: true }, take: 1 } } });
+        if (existing !== null) {
+          const details = existing.auditEntries[0]?.details;
+          if (typeof details !== "object" || details === null || Array.isArray(details) || details.creationFingerprint !== creationFingerprint) throw new ConflictException("Tontine creation key was already used with different rules");
+          return { publicReference: existing.publicReference, status: existing.status, createdAt: existing.createdAt };
+        }
+      }
+      if (startDate <= new Date()) throw new BadRequestException("Tontine start date must be in the future");
+      return database.tontine.create({
+      data: { publicReference, name: input.name.trim(), ...(input.description === undefined ? {} : { description: input.description.trim() }), type: input.type as never, creatorUserId: userId, countryCode: input.countryCode, currencyCode: input.currencyCode, contributionAmount: BigInt(input.contributionAmount), frequency: input.frequency as never, memberTargetCount: target, minMemberCount: min, maxMemberCount: max, startDate, rotationMethod: input.rotationMethod as never, sharePolicy: policies.sharePolicy, deathPolicy: policies.deathPolicy, governancePolicy: policies.governancePolicy, termsVersion, environment: input.environment, members: { create: { userId, role: "CREATOR", status: "PENDING_ACCEPTANCE" } }, ruleVersions: { create: { version: 1, effectiveAt: new Date(), contributionAmount: BigInt(input.contributionAmount), frequencyRule: { frequency: input.frequency, contributionDueTime: input.contributionDueTime }, gracePeriodMinutes: input.gracePeriodMinutes, policySnapshot: policies, termsHash, createdByUserId: userId } }, auditEntries: { create: { actorUserId: userId, action: "tontine.draft.created", details: { termsVersion, policies, ...(key === undefined ? {} : { creationFingerprint }) } } } },
       select: { publicReference: true, status: true, createdAt: true },
-    }));
+      });
+    };
+    if (key === undefined) return this.prisma.$transaction(operation);
+    try {
+      return await this.withSerializableRetry(operation);
+    } catch (error) {
+      // A concurrent request may have claimed the same unique public reference.
+      // Re-read its fingerprint instead of blindly inserting another draft.
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "P2002") return this.withSerializableRetry(operation);
+      throw error;
+    }
   }
   listMine(userId: string) {
     return this.prisma.tontine.findMany({

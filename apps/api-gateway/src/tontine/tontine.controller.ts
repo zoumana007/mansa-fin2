@@ -16,6 +16,7 @@ class ReviewPayoutDto {
 }
 
 class CreateTontineDraftDto implements CreateTontineDraftInput {
+  @IsOptional() @IsString() @Length(8, 150) @Matches(/^[A-Za-z0-9_-]+$/) idempotencyKey?: string;
   @IsString() @Length(2, 120) name!: string;
   @IsOptional() @IsString() @Length(1, 1000) description?: string;
   @IsString() type!: string;

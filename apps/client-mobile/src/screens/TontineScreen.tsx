@@ -22,6 +22,7 @@ import { MansaIcon } from "../components/MansaIcon";
 import { useTontineAction } from "../hooks/useTontineAction";
 import { tontineDate, tontineLabel } from "../services/tontine-journey";
 import { TontineDetailScreen } from "./TontineDetailScreen";
+import { TontineCreationScreen } from "./TontineCreationScreen";
 
 export function TontineScreen({
   session,
@@ -29,6 +30,7 @@ export function TontineScreen({
   onBack,
 }: ClientRuntime & { onBack: () => void }) {
   const [revision, setRevision] = useState(0);
+  const [creationScope, setCreationScope] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<{
     scope: string;
     groups: ClientTontineSummary[];
@@ -79,6 +81,23 @@ export function TontineScreen({
     };
   }, [session, connectionState, scope, revision]);
   const data = snapshot?.scope === scope ? snapshot : null;
+  if (creationScope === scope && session !== null)
+    return (
+      <TontineCreationScreen
+        key={`creation:${scope}:${session.payerWalletId}`}
+        session={session}
+        connectionState={connectionState}
+        onBack={() => {
+          setCreationScope(null);
+          refresh();
+        }}
+        onCreated={(group) => {
+          setCreationScope(null);
+          setSelected({ scope, group });
+          refresh();
+        }}
+      />
+    );
   if (selected?.scope === scope && session !== null)
     return (
       <TontineDetailScreen
@@ -106,6 +125,14 @@ export function TontineScreen({
         <Text style={styles.subtitle}>
           Vos parts, vos échéances et vos versements, au même endroit.
         </Text>
+        <TontineButton
+          disabled={!online || loading || action.busy}
+          onPress={() => {
+            setCreationScope(scope);
+          }}
+        >
+          Créer une tontine
+        </TontineButton>
         {!online ? (
           <Text accessibilityLiveRegion="polite" style={styles.subtitle}>
             {session === null

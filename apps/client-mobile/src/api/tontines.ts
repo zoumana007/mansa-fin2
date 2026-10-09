@@ -45,6 +45,7 @@ export interface ClientTontineMemberIncident { publicReference: string; type: "D
 export interface ClientTontineMemberIncidentEvidence { publicReference: string; secureDocumentReference: string; description: string | null; submittedAt: string }
 
 export interface CreateClientTontineDraftInput {
+  idempotencyKey?: string;
   name: string;
   description?: string;
   type: string;
@@ -213,6 +214,13 @@ export interface ClientSentTontineInvitation {
 type Fetcher = typeof fetch;
 type Method = "GET" | "POST";
 
+export class TontineRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = "TontineRequestError";
+  }
+}
+
 async function request<T>(
   session: ClientSession,
   path: string,
@@ -230,10 +238,11 @@ async function request<T>(
   });
   const payload: unknown = await response.json();
   if (!response.ok) {
-    throw new Error(
+    throw new TontineRequestError(
       typeof payload === "object" && payload !== null && "message" in payload
         ? String(payload.message)
         : "La tontine est indisponible.",
+      response.status,
     );
   }
   return payload as T;
