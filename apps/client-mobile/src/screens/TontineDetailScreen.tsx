@@ -47,6 +47,7 @@ type Page =
   | { kind: "invitations" }
   | { kind: "share-creation" }
   | { kind: "rotation" }
+  | { kind: "share-swap" }
   | { kind: "contribution"; record: ClientTontineContributionScheduleItem }
   | { kind: "receipt"; roundNumber: number }
   | { kind: "distribution"; payout: ClientTontinePayout };
@@ -116,9 +117,11 @@ export function TontineDetailScreen({
   if (page?.kind === "start") return <TontineStartScreen {...runtime} />;
   if (page?.kind === "invitations") return <TontineInvitationsScreen {...runtime} />;
   if (page?.kind === "share-creation") return <TontineShareCreationScreen {...runtime} />;
-  if (page?.kind === "rotation")
+  if (page?.kind === "rotation" || page?.kind === "share-swap")
     return (
       <TontineRotationScreen
+        key={page.kind}
+        kind={page.kind === "share-swap" ? "SHARE_ROTATION_SWAP" : "INITIAL_SHARE_ROTATION"}
         {...runtime}
         creator={group.members.some((member) => member.role === "CREATOR")}
         activeMember={
@@ -217,6 +220,17 @@ export function TontineDetailScreen({
         ) : null}
         {data === null ? null : (
           <>
+            {tab === "Parts" && ["ACTIVE", "PAUSED"].includes(data.detail.status) ? (
+              <TontineButton
+                secondary
+                disabled={!safe}
+                onPress={() => {
+                  setPage({ kind: "share-swap" });
+                }}
+              >
+                Permutations et votes
+              </TontineButton>
+            ) : null}
             {tab === "Parts" ? (
               <TontineButton
                 secondary

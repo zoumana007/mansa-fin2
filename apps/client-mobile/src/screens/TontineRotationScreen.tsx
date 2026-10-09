@@ -4,6 +4,7 @@ import DateTimePicker from "@react-native-community/datetimepicker";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
   proposeClientTontineInitialShareRotation,
+  proposeClientTontineShareRotationSwap,
   voteClientTontineDecision,
 } from "../api/tontines";
 import {
@@ -20,11 +21,15 @@ import {
   loadTontineRotation,
   moveTontineShare,
   prepareTontineRotation,
+  prepareTontineShareSwap,
+  tontineSwapCandidates,
+  tontineSwapPartsEligible,
   tontineDecisionShareOrder,
   tontineRotationStageAllowsVote,
   tontineRotationVotingOpen,
   tontineVoteProgress,
   type TontineRotationContext,
+  type TontineRotationKind,
 } from "../services/tontine-rotation";
 
 type VoteChoice = "APPROVE" | "REJECT" | "ABSTAIN";
@@ -34,6 +39,38 @@ const choices: { choice: VoteChoice; label: string }[] = [
   { choice: "ABSTAIN", label: "M’abstenir" },
 ];
 
+function TontineSwapPreview({
+  context,
+  references,
+}: {
+  context: TontineRotationContext;
+  references: string[];
+}) {
+  return (
+    <View style={styles.row}>
+      <Text style={styles.heading}>Après accord unanime</Text>
+      {references.map((reference, index) => {
+        const part = context.shares.find((item) => item.publicReference === reference);
+        const before = context.rounds?.find(
+          (item) => item.beneficiaryParticipationShare?.publicReference === reference,
+        );
+        const after = context.rounds?.find(
+          (item) =>
+            item.beneficiaryParticipationShare?.publicReference === references[index === 0 ? 1 : 0],
+        );
+        if (part === undefined || before === undefined || after === undefined) return null;
+        return (
+          <TontineFact
+            key={reference}
+            label={`Part ${String(part.shareNumber)} : tour ${String(before.roundNumber)} → ${String(after.roundNumber)}`}
+            value={tontineDate(after.dueAt)}
+          />
+        );
+      })}
+    </View>
+  );
+}
+
 export function TontineRotationScreen({
   session,
   connectionState,
@@ -41,15 +78,18 @@ export function TontineRotationScreen({
   creator,
   activeMember,
   onBack,
+  kind = "INITIAL_SHARE_ROTATION",
 }: ClientRuntime & {
   session: ClientSession;
   reference: string;
   creator: boolean;
   activeMember: boolean;
   onBack: () => void;
+  kind?: TontineRotationKind;
 }) {
+  const swap = kind === "SHARE_ROTATION_SWAP";
   const online = connectionState === "online";
-  const action = useTontineAction(`${session.accessToken}:${reference}`, online);
+  const action = useTontineAction(`${session.accessToken}:${reference}:${kind}`, online);
   const [context, setContext] = useState<TontineRotationContext | null>(null);
   const [order, setOrder] = useState<string[]>([]);
   const [expiration, setExpiration] = useState<Date | null>(null);
@@ -72,15 +112,17 @@ export function TontineRotationScreen({
     setContext(null);
     setError("");
     if (online)
-      void loadTontineRotation(session, reference)
+      void loadTontineRotation(session, reference, undefined, kind)
         .then((value) => {
           if (!cancelled) {
             setContext(value);
             setOrder(
-              value.shares
-                .filter((share) => share.status !== "CANCELLED")
-                .sort((a, b) => a.shareNumber - b.shareNumber)
-                .map((share) => share.publicReference),
+              swap
+                ? []
+                : value.shares
+                    .filter((share) => share.status !== "CANCELLED")
+                    .sort((a, b) => a.shareNumber - b.shareNumber)
+                    .map((share) => share.publicReference),
             );
             setBlocked(false);
           }
@@ -94,7 +136,7 @@ export function TontineRotationScreen({
     return () => {
       cancelled = true;
     };
-  }, [session, reference, online, revision]);
+  }, [session, reference, online, revision, kind, swap]);
   const safe = online && !loading && error === "" && context !== null && !action.busy && !blocked;
   const label = (shareReference: string) => {
     const share = context?.shares.find((item) => item.publicReference === shareReference);
@@ -130,15 +172,16 @@ export function TontineRotationScreen({
   return (
     <View style={styles.screen}>
       <TontineHeader
-        title="Ordre des tours"
+        title={swap ? "Permuter deux tours" : "Ordre des tours"}
         onBack={onBack}
         onRefresh={refresh}
         disabled={!online || loading || action.busy}
       />
       <ScrollView contentContainerStyle={styles.content}>
         <Text style={styles.subtitle}>
-          Une part active correspond à un tour. Chaque membre actif vote une fois, même s’il détient
-          plusieurs parts. L’ordre est validé uniquement avec l’accord de tous.
+          {swap
+            ? "Deux parts échangent leurs tours futurs, avec leurs bénéficiaires et répartitions. Les dates, cotisations et montants restent inchangés. Aucun tour commencé ou payé ne peut être déplacé."
+            : "Une part active correspond à un tour. Chaque membre actif vote une fois, même s’il détient plusieurs parts. L’ordre est validé uniquement avec l’accord de tous."}
         </Text>
         {loading ? (
           <ActivityIndicator
@@ -167,16 +210,53 @@ export function TontineRotationScreen({
         ) : null}
         {creator &&
         context !== null &&
-        tontineRotationStageAllowsVote(context.detail) &&
-        ["MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED"].includes(
-          context.detail.rotationMethod,
-        ) ? (
-          <TontineSection title="Proposer un ordre">
+        tontineRotationStageAllowsVote(context.detail, kind) &&
+        (swap ||
+          ["MEMBER_VOTE_BEFORE_START", "ADMIN_PROPOSED_MEMBER_APPROVED"].includes(
+            context.detail.rotationMethod,
+          )) ? (
+          <TontineSection title={swap ? "Choisir deux tours" : "Proposer un ordre"}>
+            {swap && proposal === null
+              ? tontineSwapCandidates(context).map((round) => {
+                  const reference = round.beneficiaryParticipationShare?.publicReference;
+                  if (reference === undefined) return null;
+                  return (
+                    <View key={String(round.roundNumber)} style={styles.row}>
+                      <Text style={styles.heading}>
+                        Tour {String(round.roundNumber)} · {tontineDate(round.dueAt)}
+                      </Text>
+                      <TontineButton
+                        secondary
+                        disabled={!safe || (order.length >= 2 && !order.includes(reference))}
+                        onPress={() => {
+                          setOrder((current) =>
+                            current.includes(reference)
+                              ? current.filter((value) => value !== reference)
+                              : [...current, reference],
+                          );
+                        }}
+                      >{`${order.includes(reference) ? "✓ " : ""}${label(reference)}`}</TontineButton>
+                    </View>
+                  );
+                })
+              : null}
             {(proposal?.shareReferences ?? order).map((item, index) => (
               <View key={item} style={styles.row}>
-                <Text style={styles.heading}>Tour {String(index + 1)}</Text>
+                <Text style={styles.heading}>
+                  {swap ? "Part sélectionnée" : "Tour"} {String(index + 1)}
+                </Text>
                 <Text style={styles.subtitle}>{label(item)}</Text>
-                {proposal === null ? (
+                {swap ? (
+                  <Text style={styles.subtitle}>
+                    Échéance actuelle :{" "}
+                    {tontineDate(
+                      context.rounds?.find(
+                        (round) => round.beneficiaryParticipationShare?.publicReference === item,
+                      )?.dueAt ?? "",
+                    )}
+                  </Text>
+                ) : null}
+                {proposal === null && !swap ? (
                   <View style={styles.actions}>
                     <TontineButton
                       secondary
@@ -202,7 +282,9 @@ export function TontineRotationScreen({
             ))}
             {order.length === 0 ? (
               <Text style={styles.subtitle}>
-                Configurez et faites accepter les parts avant de proposer l’ordre.
+                {swap
+                  ? "Sélectionnez deux tours futurs éligibles. Si aucun n’apparaît, aucun échange n’est actuellement possible."
+                  : "Configurez et faites accepter les parts avant de proposer l’ordre."}
               </Text>
             ) : null}
             <TontineButton
@@ -222,7 +304,11 @@ export function TontineRotationScreen({
                 onPress={() => {
                   try {
                     if (expiration === null) throw new Error("Choisissez la fin du vote.");
-                    setProposal(prepareTontineRotation(context, order, expiration));
+                    setProposal(
+                      swap
+                        ? prepareTontineShareSwap(context, order, expiration)
+                        : prepareTontineRotation(context, order, expiration),
+                    );
                     setValidation("");
                   } catch (cause) {
                     setValidation(
@@ -236,32 +322,47 @@ export function TontineRotationScreen({
             ) : (
               <>
                 <Text style={styles.subtitle}>
-                  Fin du vote : {tontineDate(proposal.expiresAt)}. Cette proposition ne démarre pas
-                  la tontine.
+                  Fin du vote : {tontineDate(proposal.expiresAt)}.{" "}
+                  {swap
+                    ? "Les deux parts échangeront leurs tours uniquement après l’accord unanime des membres actifs."
+                    : "Cette proposition ne démarre pas la tontine."}
                 </Text>
+                {swap ? (
+                  <TontineSwapPreview context={context} references={proposal.shareReferences} />
+                ) : null}
                 <TontineButton
                   disabled={!safe}
                   onPress={() => {
                     setBlocked(true);
                     void action.run(
                       async () => {
-                        const current = await loadTontineRotation(session, reference);
-                        prepareTontineRotation(
+                        const current = await loadTontineRotation(
+                          session,
+                          reference,
+                          undefined,
+                          kind,
+                        );
+                        (swap ? prepareTontineShareSwap : prepareTontineRotation)(
                           current,
                           proposal.shareReferences,
                           new Date(proposal.expiresAt),
                         );
-                        const result = await proposeClientTontineInitialShareRotation(
+                        const result = await (
+                          swap
+                            ? proposeClientTontineShareRotationSwap
+                            : proposeClientTontineInitialShareRotation
+                        )(session, reference, proposal);
+                        const updated = await loadTontineRotation(
                           session,
                           reference,
-                          proposal,
+                          undefined,
+                          kind,
                         );
-                        const updated = await loadTontineRotation(session, reference);
                         if (
                           !updated.decisions.some(
                             (decision) =>
                               decision.publicReference === result.publicReference &&
-                              decision.type === "INITIAL_SHARE_ROTATION",
+                              decision.type === kind,
                           )
                         )
                           throw new Error("Proposal confirmation is unavailable");
@@ -281,7 +382,7 @@ export function TontineRotationScreen({
                     setProposal(null);
                   }}
                 >
-                  Modifier l’ordre
+                  {swap ? "Modifier la sélection" : "Modifier l’ordre"}
                 </TontineButton>
               </>
             )}
@@ -289,12 +390,16 @@ export function TontineRotationScreen({
         ) : null}
         <TontineSection title="Propositions et votes">
           {context !== null && context.decisions.length === 0 ? (
-            <Text style={styles.subtitle}>Aucune proposition d’ordre par parts.</Text>
+            <Text style={styles.subtitle}>
+              {swap
+                ? "Aucune permutation soumise au vote."
+                : "Aucune proposition d’ordre par parts."}
+            </Text>
           ) : null}
           {context?.decisions.map((decision) => {
             const ordered = tontineDecisionShareOrder(decision, context.shares);
             const progress = tontineVoteProgress(decision);
-            const open = tontineRotationVotingOpen(decision);
+            const open = tontineRotationVotingOpen(decision, Date.now(), kind);
             return (
               <View style={styles.row} key={decision.publicReference}>
                 <Text style={styles.heading}>
@@ -303,6 +408,9 @@ export function TontineRotationScreen({
                     : tontineLabel(decision.status)}
                 </Text>
                 <Text style={styles.subtitle}>Fin : {tontineDate(decision.expiresAt)}</Text>
+                {swap && open && ordered !== null ? (
+                  <TontineSwapPreview context={context} references={ordered} />
+                ) : null}
                 {ordered === null ? (
                   <Text style={styles.error}>
                     L’ordre ne correspond plus aux parts actives. Aucun vote n’est possible depuis
@@ -331,7 +439,8 @@ export function TontineRotationScreen({
                 {open &&
                 ordered !== null &&
                 progress !== null &&
-                tontineRotationStageAllowsVote(context.detail) ? (
+                tontineRotationStageAllowsVote(context.detail, kind) &&
+                (!swap || tontineSwapPartsEligible(context, ordered)) ? (
                   <View style={styles.actions}>
                     {choices.map((item) => (
                       <TontineButton
@@ -349,7 +458,9 @@ export function TontineRotationScreen({
                 ) : null}
                 {decision.status === "EXECUTED" ? (
                   <Text style={styles.notice}>
-                    Ordre validé par le serveur. Le démarrage reste une action distincte.
+                    {swap
+                      ? "Permutation appliquée par le serveur. Revenez au calendrier pour consulter les nouveaux bénéficiaires."
+                      : "Ordre validé par le serveur. Le démarrage reste une action distincte."}
                   </Text>
                 ) : null}
               </View>
@@ -368,16 +479,21 @@ export function TontineRotationScreen({
                 setBlocked(true);
                 void action.run(
                   async () => {
-                    const current = await loadTontineRotation(session, reference);
+                    const current = await loadTontineRotation(session, reference, undefined, kind);
                     const decision = current.decisions.find(
                       (item) => item.publicReference === vote.reference,
                     );
                     if (
                       decision === undefined ||
-                      !tontineRotationVotingOpen(decision) ||
+                      !tontineRotationVotingOpen(decision, Date.now(), kind) ||
                       tontineDecisionShareOrder(decision, current.shares) === null ||
                       tontineVoteProgress(decision) === null ||
-                      !tontineRotationStageAllowsVote(current.detail)
+                      !tontineRotationStageAllowsVote(current.detail, kind) ||
+                      (swap &&
+                        !tontineSwapPartsEligible(
+                          current,
+                          tontineDecisionShareOrder(decision, current.shares) ?? [],
+                        ))
                     )
                       throw new Error("Vote prerequisites changed");
                     if (decision.myVote !== vote.choice) {
@@ -390,7 +506,7 @@ export function TontineRotationScreen({
                       if (result.publicReference !== vote.reference)
                         throw new Error("Invalid vote confirmation");
                     }
-                    const updated = await loadTontineRotation(session, reference);
+                    const updated = await loadTontineRotation(session, reference, undefined, kind);
                     if (
                       updated.decisions.find((item) => item.publicReference === vote.reference)
                         ?.myVote !== vote.choice

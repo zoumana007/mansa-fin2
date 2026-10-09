@@ -13,6 +13,10 @@ import {
   tontineRotationVotingOpen,
   tontineVoteProgress,
   validateTontineShareOrder,
+  prepareTontineShareSwap,
+  tontineSwapCandidates,
+  tontineSwapPartsEligible,
+  type TontineRotationContext,
 } from "../src/services/tontine-rotation";
 
 const now = Date.parse("2026-11-01T00:00:00Z");
@@ -199,4 +203,117 @@ void test("rotation loads its three authenticated resources without fabricating 
     ),
   );
   await assert.rejects(loadTontineRotation(session, "other", fetcher), /reference mismatch/);
+});
+
+function swapContext(): TontineRotationContext {
+  return {
+    detail: { ...detail, status: "ACTIVE" },
+    shares,
+    decisions: [],
+    rounds: shares.map((share) => ({
+      roundNumber: share.shareNumber,
+      opensAt: "2027-01-01T00:00:00Z",
+      dueAt: "2027-01-02T00:00:00Z",
+      graceEndsAt: null,
+      expectedGrossAmount: "30000",
+      confirmedGrossAmount: "0",
+      payoutStatus: "NOT_READY",
+      swapEligible: true,
+      beneficiaryMember: null,
+      beneficiaryParticipationShare: {
+        publicReference: share.publicReference,
+        payoutMode: share.payoutMode,
+        holders: [],
+      },
+    })),
+  };
+}
+void test("a swap selects exactly two future intact parts, not the entire calendar", () => {
+  const context = swapContext();
+  const result = prepareTontineShareSwap(
+    context,
+    ["tns_3", "tns_1"],
+    new Date(decision.expiresAt),
+    now,
+  );
+  assert.deepEqual(result.shareReferences, ["tns_3", "tns_1"]);
+  for (const refs of [[], ["tns_1"], ["tns_1", "tns_1"], ["tns_1", "tns_unknown"], order])
+    assert.equal(tontineSwapPartsEligible(context, refs, now), false);
+});
+void test("missing server eligibility, opened or paid rounds cannot be selected", () => {
+  for (const kind of ["missing", "started", "paid", "inactive"]) {
+    const context = swapContext();
+    const round = context.rounds?.[0];
+    assert.ok(round);
+    if (kind === "missing") delete round.swapEligible;
+    if (kind === "started") round.opensAt = new Date(now).toISOString();
+    if (kind === "paid") round.payoutStatus = "PAID";
+    if (kind === "inactive")
+      context.shares = context.shares.map((share) =>
+        share.publicReference === "tns_1" ? { ...share, status: "CANCELLED" } : share,
+      );
+    assert.equal(tontineSwapPartsEligible(context, ["tns_1", "tns_2"], now), false);
+    assert.equal(tontineSwapCandidates(context, now).length, 2);
+  }
+});
+void test("a swap requires ongoing state, active voters and no other live swap", () => {
+  const context = swapContext();
+  const swapDecision = { ...decision, type: "SHARE_ROTATION_SWAP" };
+  for (const changed of [
+    { ...context, detail: { ...context.detail, status: "DRAFT" } },
+    { ...context, detail: { ...context.detail, members: [] } },
+    { ...context, decisions: [swapDecision] },
+  ])
+    assert.throws(() =>
+      prepareTontineShareSwap(changed, ["tns_1", "tns_2"], new Date(decision.expiresAt), now),
+    );
+  assert.doesNotThrow(() =>
+    prepareTontineShareSwap(
+      { ...context, detail: { ...context.detail, status: "PAUSED" } },
+      ["tns_1", "tns_2"],
+      new Date(decision.expiresAt),
+      now,
+    ),
+  );
+});
+void test("swap decision parses only two distinct current parts", () => {
+  const swapDecision = {
+    ...decision,
+    type: "SHARE_ROTATION_SWAP",
+    payload: { shareReferences: ["tns_1", "tns_2"] },
+  };
+  assert.deepEqual(tontineDecisionShareOrder(swapDecision, shares), ["tns_1", "tns_2"]);
+  assert.equal(tontineRotationVotingOpen(swapDecision, now, "SHARE_ROTATION_SWAP"), true);
+  assert.equal(tontineRotationVotingOpen(swapDecision, now), false);
+  assert.equal(
+    tontineDecisionShareOrder({ ...swapDecision, payload: { shareReferences: order } }, shares),
+    null,
+  );
+});
+void test("swap loads authenticated round eligibility in parallel with group data", async () => {
+  const context = swapContext();
+  const paths: string[] = [];
+  const session = {
+    apiBaseUrl: "https://api.example.test",
+    accessToken: "test-token",
+    payerWalletId: "wallet",
+  };
+  const fetcher: typeof fetch = (url, init) => {
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-token");
+    const path = typeof url === "string" ? url : "";
+    paths.push(path);
+    const body = path.endsWith("/rounds")
+      ? context.rounds
+      : path.endsWith("/decisions")
+        ? [{ ...decision, type: "SHARE_ROTATION_SWAP" }, decision]
+        : path.endsWith("/participation-shares")
+          ? shares
+          : context.detail;
+    return Promise.resolve(new Response(JSON.stringify(body)));
+  };
+  const result = await loadTontineRotation(session, "tnt_test", fetcher, "SHARE_ROTATION_SWAP");
+  assert.equal(paths.length, 4);
+  assert.equal(result.decisions.length, 1);
+  assert.equal(result.decisions[0]?.type, "SHARE_ROTATION_SWAP");
+  assert.equal(tontineSwapCandidates(result, now).length, 3);
 });

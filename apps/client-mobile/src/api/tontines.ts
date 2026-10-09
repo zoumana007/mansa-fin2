@@ -95,6 +95,7 @@ export interface ClientTontineContributionScheduleItem {
 }
 
 export interface ClientTontineRound {
+  swapEligible?: boolean;
   roundNumber: number; opensAt: string; dueAt: string; graceEndsAt: string | null;
   expectedGrossAmount: string; confirmedGrossAmount: string; payoutStatus: string;
   beneficiaryMember: { user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } } | null;

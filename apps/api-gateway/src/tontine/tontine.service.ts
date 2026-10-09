@@ -406,16 +406,19 @@ export class TontineService {
   async rounds(userId: string, tontineReference: string) {
     const tontine = await this.prisma.tontine.findFirst({ where: { publicReference: tontineReference, members: { some: { userId, status: { not: "REMOVED" } } } }, select: { id: true } });
     if (tontine === null) throw new UnauthorizedException("Tontine is unavailable");
-    return this.prisma.tontineRound.findMany({
+    const rounds = await this.prisma.tontineRound.findMany({
       where: { tontineId: tontine.id }, orderBy: { roundNumber: "asc" },
       select: {
         roundNumber: true, opensAt: true, dueAt: true, graceEndsAt: true,
         expectedGrossAmount: true, confirmedGrossAmount: true, payoutStatus: true,
         beneficiaryAllocationSnapshot: true,
+        contributions: { select: { status: true } },
         beneficiaryMember: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } },
         beneficiaryParticipationShare: { select: { publicReference: true, payoutMode: true, holders: { orderBy: { createdAt: "asc" }, select: { allocationBps: true, member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } } } } },
       },
     });
+    const now = new Date();
+    return rounds.map(({ contributions, ...round }) => ({ ...round, swapEligible: round.opensAt > now && round.payoutStatus === "NOT_READY" && round.beneficiaryParticipationShare !== null && round.beneficiaryAllocationSnapshot !== null && contributions.every((contribution) => contribution.status === "EXPECTED") }));
   }
   async payoutReadiness(userId: string, tontineReference: string, roundNumber: number) {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
@@ -1756,17 +1759,17 @@ export class TontineService {
     const expiresAt = new Date(expiresAtInput);
     if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
     if (shareReferences.length !== 2 || new Set(shareReferences).size !== 2) throw new BadRequestException("Exactly two distinct participation shares are required");
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const tontine = await database.tontine.findFirst({ where: { publicReference: tontineReference, creatorUserId: userId, status: { in: ["ACTIVE", "PAUSED"] } }, select: { id: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } });
       if (tontine === null || tontine.members.length === 0) throw new UnauthorizedException("Share rotation swap is unavailable");
       const rounds = await database.tontineRound.findMany({ where: { tontineId: tontine.id, beneficiaryParticipationShare: { publicReference: { in: shareReferences }, status: "ACTIVE" }, opensAt: { gt: new Date() }, payoutStatus: "NOT_READY" }, select: { id: true, beneficiaryParticipationShareId: true, beneficiaryAllocationSnapshot: true, contributions: { select: { status: true } } } });
       if (rounds.length !== 2 || new Set(rounds.map((round) => round.beneficiaryParticipationShareId)).size !== 2 || rounds.some((round) => round.beneficiaryAllocationSnapshot === null || round.contributions.some((contribution) => contribution.status !== "EXPECTED"))) throw new ConflictException("Only two untouched future share turns can be swapped");
-      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "SHARE_ROTATION_SWAP", status: "VOTING" }, select: { id: true } });
+      const open = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, type: "SHARE_ROTATION_SWAP", status: "VOTING", expiresAt: { gt: new Date() } }, select: { id: true } });
       if (open !== null) throw new ConflictException("A share rotation swap proposal is already open");
       const decision = await database.tontineDecision.create({ data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "SHARE_ROTATION_SWAP", status: "VOTING", proposedByUserId: userId, payload: { shareReferences, roundIds: rounds.map((round) => round.id), shareIds: rounds.map((round) => round.beneficiaryParticipationShareId) }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt }, select: { publicReference: true, status: true, type: true, createdAt: true } });
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.share_rotation.swap_proposed", details: { decisionReference: decision.publicReference, shareReferences } } });
       return decision;
-    }, { isolationLevel: "Serializable" });
+    });
   }
   async proposeRoundDueDate(userId: string, tontineReference: string, roundNumber: number, newDueAtInput: string, expiresAtInput: string) {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");

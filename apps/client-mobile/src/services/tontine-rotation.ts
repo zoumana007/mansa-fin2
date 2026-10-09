@@ -1,32 +1,46 @@
 import type { ClientSession } from "../api/client-session";
 import {
   getClientTontine,
+  getClientTontineRounds,
   listClientTontineDecisions,
   listClientTontineParticipationShares,
   type ClientTontineDecisionRecord,
   type ClientTontineDetail,
   type ClientTontineParticipationShare,
+  type ClientTontineRound,
 } from "../api/tontines";
+
+export type TontineRotationKind = "INITIAL_SHARE_ROTATION" | "SHARE_ROTATION_SWAP";
+export interface TontineRotationContext {
+  detail: ClientTontineDetail;
+  shares: ClientTontineParticipationShare[];
+  decisions: ClientTontineDecisionRecord[];
+  rounds?: ClientTontineRound[];
+}
 
 export function loadTontineRotation(
   session: ClientSession,
   reference: string,
   fetcher?: typeof fetch,
-) {
+  kind: TontineRotationKind = "INITIAL_SHARE_ROTATION",
+): Promise<TontineRotationContext> {
   return Promise.all([
     getClientTontine(session, reference, fetcher),
     listClientTontineParticipationShares(session, reference, fetcher),
     listClientTontineDecisions(session, reference, fetcher),
-  ]).then(([detail, shares, decisions]) => {
+    kind === "SHARE_ROTATION_SWAP"
+      ? getClientTontineRounds(session, reference, fetcher)
+      : Promise.resolve(undefined),
+  ]).then(([detail, shares, decisions, rounds]) => {
     if (detail.publicReference !== reference) throw new Error("Tontine reference mismatch");
     return {
       detail,
       shares,
-      decisions: decisions.filter((decision) => decision.type === "INITIAL_SHARE_ROTATION"),
+      decisions: decisions.filter((decision) => decision.type === kind),
+      ...(rounds === undefined ? {} : { rounds }),
     };
   });
 }
-export type TontineRotationContext = Awaited<ReturnType<typeof loadTontineRotation>>;
 
 export function validateTontineShareOrder(
   shares: ClientTontineParticipationShare[],
@@ -49,6 +63,17 @@ export function tontineDecisionShareOrder(
   if (typeof payload !== "object" || payload === null || !("shareReferences" in payload))
     return null;
   const references: unknown = payload.shareReferences;
+  if (decision.type === "SHARE_ROTATION_SWAP") {
+    return Array.isArray(references) &&
+      references.length === 2 &&
+      references.every((value): value is string => typeof value === "string") &&
+      new Set(references).size === 2 &&
+      references.every((reference) =>
+        shares.some((share) => share.publicReference === reference && share.status === "ACTIVE"),
+      )
+      ? references
+      : null;
+  }
   return Array.isArray(references) &&
     references.every((value): value is string => typeof value === "string") &&
     validateTontineShareOrder(shares, references)
@@ -59,9 +84,10 @@ export function tontineDecisionShareOrder(
 export function tontineRotationVotingOpen(
   decision: ClientTontineDecisionRecord,
   now = Date.now(),
+  kind: TontineRotationKind = "INITIAL_SHARE_ROTATION",
 ): boolean {
   return (
-    decision.type === "INITIAL_SHARE_ROTATION" &&
+    decision.type === kind &&
     decision.status === "VOTING" &&
     Number.isFinite(Date.parse(decision.expiresAt)) &&
     Date.parse(decision.expiresAt) > now
@@ -131,6 +157,70 @@ export function tontineVoteProgress(
   };
 }
 
-export function tontineRotationStageAllowsVote(detail: ClientTontineDetail): boolean {
-  return ["DRAFT", "READY_TO_START"].includes(detail.status);
+export function tontineRotationStageAllowsVote(
+  detail: ClientTontineDetail,
+  kind: TontineRotationKind = "INITIAL_SHARE_ROTATION",
+): boolean {
+  return (
+    kind === "SHARE_ROTATION_SWAP" ? ["ACTIVE", "PAUSED"] : ["DRAFT", "READY_TO_START"]
+  ).includes(detail.status);
+}
+
+export function tontineSwapCandidates(
+  context: TontineRotationContext,
+  now = Date.now(),
+): ClientTontineRound[] {
+  return (context.rounds ?? []).filter(
+    (round) =>
+      round.swapEligible === true &&
+      Date.parse(round.opensAt) > now &&
+      round.payoutStatus === "NOT_READY" &&
+      round.beneficiaryParticipationShare !== null &&
+      context.shares.some(
+        (share) =>
+          share.publicReference === round.beneficiaryParticipationShare?.publicReference &&
+          share.status === "ACTIVE",
+      ),
+  );
+}
+
+export function tontineSwapPartsEligible(
+  context: TontineRotationContext,
+  references: string[],
+  now = Date.now(),
+): boolean {
+  if (references.length !== 2 || new Set(references).size !== 2) return false;
+  const rounds = tontineSwapCandidates(context, now).filter((round) =>
+    references.includes(round.beneficiaryParticipationShare?.publicReference ?? ""),
+  );
+  return (
+    rounds.length === 2 &&
+    references.every((reference) =>
+      rounds.some((round) => round.beneficiaryParticipationShare?.publicReference === reference),
+    )
+  );
+}
+
+export function prepareTontineShareSwap(
+  context: TontineRotationContext,
+  references: string[],
+  expiration: Date,
+  now = Date.now(),
+) {
+  if (
+    !tontineRotationStageAllowsVote(context.detail, "SHARE_ROTATION_SWAP") ||
+    !context.detail.members.some((member) => member.status === "ACTIVE")
+  )
+    throw new Error("La permutation nécessite une tontine en cours et des membres actifs.");
+  if (!tontineSwapPartsEligible(context, references, now))
+    throw new Error("Choisissez deux parts distinctes dont les tours futurs sont encore intacts.");
+  if (
+    context.decisions.some((decision) =>
+      tontineRotationVotingOpen(decision, now, "SHARE_ROTATION_SWAP"),
+    )
+  )
+    throw new Error("Une permutation est déjà soumise au vote.");
+  if (!Number.isFinite(expiration.getTime()) || expiration.getTime() <= now)
+    throw new Error("Choisissez une expiration future.");
+  return { shareReferences: [...references], expiresAt: expiration.toISOString() };
 }
