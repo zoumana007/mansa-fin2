@@ -206,7 +206,10 @@ export function prepareTontineShareSwap(
   references: string[],
   expiration: Date,
   now = Date.now(),
+  reason?: string,
 ) {
+  if (reason !== undefined && (reason.trim().length < 3 || reason.trim().length > 1000))
+    throw new Error("Indiquez un motif de 3 à 1 000 caractères.");
   if (
     !tontineRotationStageAllowsVote(context.detail, "SHARE_ROTATION_SWAP") ||
     !context.detail.members.some((member) => member.status === "ACTIVE")
@@ -222,5 +225,9 @@ export function prepareTontineShareSwap(
     throw new Error("Une permutation est déjà soumise au vote.");
   if (!Number.isFinite(expiration.getTime()) || expiration.getTime() <= now)
     throw new Error("Choisissez une expiration future.");
-  return { shareReferences: [...references], expiresAt: expiration.toISOString() };
+  return {
+    shareReferences: [...references],
+    expiresAt: expiration.toISOString(),
+    ...(reason === undefined ? {} : { reason: reason.trim() }),
+  };
 }

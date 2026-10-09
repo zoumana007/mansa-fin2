@@ -9,6 +9,7 @@ function fixture() {
     conflicts: 0,
     rounds: [1, 2].map((number) => ({
       id: `round${String(number)}`,
+      roundNumber: number,
       beneficiaryParticipationShareId: `share${String(number)}`,
       beneficiaryAllocationSnapshot: [{ memberId: "member", allocationBps: 10000 }],
       contributions: [{ status: "EXPECTED" }],
@@ -23,7 +24,11 @@ function fixture() {
         assert.deepEqual(input.where.status.in, ["ACTIVE", "PAUSED"]);
         return Promise.resolve(
           state.authorized
-            ? { id: "group", members: [{ userId: "amina" }, { userId: "fatou" }] }
+            ? {
+                id: "group",
+                ruleVersions: [{ version: 1, termsHash: "accepted-rules-hash" }],
+                members: [{ userId: "amina" }, { userId: "fatou" }],
+              }
             : null,
         );
       },
@@ -79,6 +84,30 @@ function fixture() {
   };
 }
 const expiration = "2030-01-01T00:00:00Z";
+void test("swap reason is persisted trimmed and invalid reasons never start a transaction", async () => {
+  const valid = fixture();
+  await valid.service.proposeShareRotationSwap(
+    "creator",
+    "tnt_test",
+    ["tns_1", "tns_2"],
+    expiration,
+    "  Accord des membres  ",
+  );
+  assert.equal((valid.payload() as { reason: string }).reason, "Accord des membres");
+  for (const reason of ["", "  ", "ab", "x".repeat(1001)]) {
+    const invalid = fixture();
+    await assert.rejects(
+      invalid.service.proposeShareRotationSwap(
+        "creator",
+        "tnt_test",
+        ["tns_1", "tns_2"],
+        expiration,
+        reason,
+      ),
+    );
+    assert.equal(invalid.calls.attempts, 0);
+  }
+});
 void test("swap proposal preserves the two round and share identities", async () => {
   const { service, payload, calls } = fixture();
   await service.proposeShareRotationSwap("creator", "tnt_test", ["tns_1", "tns_2"], expiration);
@@ -86,6 +115,13 @@ void test("swap proposal preserves the two round and share identities", async ()
     shareReferences: ["tns_1", "tns_2"],
     roundIds: ["round1", "round2"],
     shareIds: ["share1", "share2"],
+    initiatorUserId: "creator",
+    ruleVersion: 1,
+    termsHash: "accepted-rules-hash",
+    positions: [
+      { roundId: "round1", roundNumber: 1, shareId: "share1" },
+      { roundId: "round2", roundNumber: 2, shareId: "share2" },
+    ],
   });
   assert.equal(calls.creates, 1);
   assert.equal(calls.audits, 1);

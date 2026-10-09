@@ -1,5 +1,13 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Platform, ScrollView, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
@@ -98,7 +106,10 @@ export function TontineRotationScreen({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [validation, setValidation] = useState("");
-  const [proposal, setProposal] = useState<ReturnType<typeof prepareTontineRotation> | null>(null);
+  const [reason, setReason] = useState("");
+  const [proposal, setProposal] = useState<
+    (ReturnType<typeof prepareTontineRotation> & { reason?: string }) | null
+  >(null);
   const [vote, setVote] = useState<{ reference: string; choice: VoteChoice } | null>(null);
   const [blocked, setBlocked] = useState(false);
   const refresh = () => {
@@ -298,6 +309,25 @@ export function TontineRotationScreen({
                 ? "Choisir la fin du vote"
                 : `Fin du vote : ${expiration.toLocaleDateString("fr-FR")}`}
             </TontineButton>
+            {swap && proposal === null ? (
+              <TextInput
+                accessibilityLabel="Motif de la permutation"
+                placeholder="Motif de la permutation"
+                placeholderTextColor="#999999"
+                value={reason}
+                onChangeText={setReason}
+                maxLength={1000}
+                editable={safe}
+                multiline
+                style={{
+                  color: "#FFFFFF",
+                  padding: 12,
+                  borderWidth: 1,
+                  borderColor: "#555555",
+                  borderRadius: 12,
+                }}
+              />
+            ) : null}
             {proposal === null ? (
               <TontineButton
                 disabled={!safe}
@@ -306,7 +336,7 @@ export function TontineRotationScreen({
                     if (expiration === null) throw new Error("Choisissez la fin du vote.");
                     setProposal(
                       swap
-                        ? prepareTontineShareSwap(context, order, expiration)
+                        ? prepareTontineShareSwap(context, order, expiration, Date.now(), reason)
                         : prepareTontineRotation(context, order, expiration),
                     );
                     setValidation("");
@@ -327,6 +357,7 @@ export function TontineRotationScreen({
                     ? "Les deux parts échangeront leurs tours uniquement après l’accord unanime des membres actifs."
                     : "Cette proposition ne démarre pas la tontine."}
                 </Text>
+                {swap ? <Text style={styles.subtitle}>Motif : {proposal.reason}</Text> : null}
                 {swap ? (
                   <TontineSwapPreview context={context} references={proposal.shareReferences} />
                 ) : null}
@@ -342,16 +373,26 @@ export function TontineRotationScreen({
                           undefined,
                           kind,
                         );
-                        (swap ? prepareTontineShareSwap : prepareTontineRotation)(
-                          current,
-                          proposal.shareReferences,
-                          new Date(proposal.expiresAt),
-                        );
-                        const result = await (
-                          swap
-                            ? proposeClientTontineShareRotationSwap
-                            : proposeClientTontineInitialShareRotation
-                        )(session, reference, proposal);
+                        const result = swap
+                          ? await proposeClientTontineShareRotationSwap(session, reference, {
+                              ...prepareTontineShareSwap(
+                                current,
+                                proposal.shareReferences,
+                                new Date(proposal.expiresAt),
+                                Date.now(),
+                                proposal.reason ?? "",
+                              ),
+                              reason: proposal.reason ?? "",
+                            })
+                          : await proposeClientTontineInitialShareRotation(
+                              session,
+                              reference,
+                              prepareTontineRotation(
+                                current,
+                                proposal.shareReferences,
+                                new Date(proposal.expiresAt),
+                              ),
+                            );
                         const updated = await loadTontineRotation(
                           session,
                           reference,
@@ -408,6 +449,13 @@ export function TontineRotationScreen({
                     : tontineLabel(decision.status)}
                 </Text>
                 <Text style={styles.subtitle}>Fin : {tontineDate(decision.expiresAt)}</Text>
+                {swap &&
+                typeof decision.payload === "object" &&
+                decision.payload !== null &&
+                "reason" in decision.payload &&
+                typeof decision.payload.reason === "string" ? (
+                  <Text style={styles.subtitle}>Motif : {decision.payload.reason}</Text>
+                ) : null}
                 {swap && open && ordered !== null ? (
                   <TontineSwapPreview context={context} references={ordered} />
                 ) : null}

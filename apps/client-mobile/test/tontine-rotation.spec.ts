@@ -317,3 +317,13 @@ void test("swap loads authenticated round eligibility in parallel with group dat
   assert.equal(result.decisions[0]?.type, "SHARE_ROTATION_SWAP");
   assert.equal(tontineSwapCandidates(result, now).length, 3);
 });
+void test("swap review trims its reason and rejects empty or oversized reasons", () => {
+  const context = swapContext();
+  const references = context.shares.slice(0, 2).map((share) => share.publicReference);
+  const expiration = new Date("2027-01-01T00:00:00Z");
+  const now = new Date("2026-01-01T00:00:00Z").getTime();
+  assert.equal(prepareTontineShareSwap(context, references, expiration, now, "  Accord commun  ").reason, "Accord commun");
+  for (const reason of ["", " ", "ab", "x".repeat(1001)]) {
+    assert.throws(() => prepareTontineShareSwap(context, references, expiration, now, reason), /motif/);
+  }
+});

@@ -53,7 +53,7 @@ void test("replacement execution is authenticated, scoped and sends no client-se
 
 void test("part rotation endpoints send share references through authenticated scoped requests", async () => {
   for (const [send, suffix] of [[proposeClientTontineInitialShareRotation, "initial-share-rotation-proposals"], [proposeClientTontineShareRotationSwap, "share-rotation-swap-proposals"]] as const) {
-    const body = { shareReferences: ["tns_one", "tns_two"], expiresAt: "2030-01-01T00:00:00.000Z" };
+    const body = { shareReferences: ["tns_one", "tns_two"], expiresAt: "2030-01-01T00:00:00.000Z", reason: "Accord pour déplacer les tours" };
     await send({ apiBaseUrl: "https://api.example.test", accessToken: "test-token", payerWalletId: "wallet" }, "tontine/reference", body, (url, init) => {
       assert.equal(url, `https://api.example.test/v1/tontines/tontine%2Freference/${suffix}`);
       assert.equal(init?.method, "POST");

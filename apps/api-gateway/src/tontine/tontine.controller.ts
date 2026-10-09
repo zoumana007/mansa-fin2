@@ -122,6 +122,9 @@ class CreateInitialShareRotationProposalDto {
   @IsArray() @ArrayMinSize(1) @IsString({ each: true }) @Length(3, 50, { each: true }) shareReferences!: string[];
   @IsDateString() expiresAt!: string;
 }
+class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationProposalDto {
+  @IsString() @Length(3, 1000) reason!: string;
+}
 
 @Controller("v1/tontines")
 @RequireAuthenticated()
@@ -384,8 +387,8 @@ export class TontineController {
   @Post(":publicReference/initial-share-rotation-proposals") proposeInitialShareRotation(@Param("publicReference") publicReference: string, @Body() input: CreateInitialShareRotationProposalDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.proposeInitialShareRotation(request.authentication.userId, publicReference, input.shareReferences, input.expiresAt);
   }
-  @Post(":publicReference/share-rotation-swap-proposals") proposeShareRotationSwap(@Param("publicReference") publicReference: string, @Body() input: CreateInitialShareRotationProposalDto, @Req() request: AuthenticatedRequest) {
-    return this.tontines.proposeShareRotationSwap(request.authentication.userId, publicReference, input.shareReferences, input.expiresAt);
+  @Post(":publicReference/share-rotation-swap-proposals") proposeShareRotationSwap(@Param("publicReference") publicReference: string, @Body() input: CreateShareRotationSwapProposalDto, @Req() request: AuthenticatedRequest) {
+    return this.tontines.proposeShareRotationSwap(request.authentication.userId, publicReference, input.shareReferences, input.expiresAt, input.reason);
   }
   @Post(":publicReference/round-due-date-proposals") proposeRoundDueDate(@Param("publicReference") publicReference: string, @Body() input: CreateRoundDueDateProposalDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.proposeRoundDueDate(request.authentication.userId, publicReference, input.roundNumber, input.newDueAt, input.expiresAt);

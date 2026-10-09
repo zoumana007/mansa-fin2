@@ -453,7 +453,7 @@ export function proposeClientTontineInitialRotation(
 export function proposeClientTontineInitialShareRotation(session: ClientSession, publicReference: string, input: { shareReferences: string[]; expiresAt: string }, fetcher?: Fetcher) {
   return request<ClientTontineDecision>(session, `${tontinePath(publicReference)}/initial-share-rotation-proposals`, "POST", input, fetcher);
 }
-export function proposeClientTontineShareRotationSwap(session: ClientSession, publicReference: string, input: { shareReferences: string[]; expiresAt: string }, fetcher?: Fetcher) {
+export function proposeClientTontineShareRotationSwap(session: ClientSession, publicReference: string, input: { shareReferences: string[]; expiresAt: string; reason: string }, fetcher?: Fetcher) {
   return request<ClientTontineDecision>(session, `${tontinePath(publicReference)}/share-rotation-swap-proposals`, "POST", input, fetcher);
 }
 

@@ -11,6 +11,7 @@ function setup(type = "INITIAL_SHARE_ROTATION") {
   ];
   const decision = { id: "decision", publicReference: "tnd_test", status: "VOTING", type, expiresAt: new Date("2030-01-01"), payload: type === "INITIAL_SHARE_ROTATION" ? { shareReferences: ["three", "one", "two"] } : { roundIds: ["r1", "r2"], shareIds: ["s1", "s2"] }, quorumRule: { eligibleVoterUserIds: ["amina", "fatou"] }, tontine: { id: "tontine", status: type === "INITIAL_SHARE_ROTATION" ? "DRAFT" : "ACTIVE", members: voters } };
   const votes: { voterUserId: string; choice: string }[] = [];
+  const audits: { action: string; details: unknown }[] = [];
   const writes: { where: { id: string }; data: { beneficiaryParticipationShareId: string; beneficiaryAllocationSnapshot: unknown } }[] = [];
   const database = {
     tontineDecision: { findFirst: () => Promise.resolve(decision), updateMany: () => Promise.resolve({ count: 1 }), update: () => Promise.resolve({}) },
@@ -20,10 +21,10 @@ function setup(type = "INITIAL_SHARE_ROTATION") {
     },
     tontineParticipationShare: { findMany: () => Promise.resolve(shares) },
     tontineRound: { findMany: () => Promise.resolve(rounds), update: (input: (typeof writes)[number]) => { writes.push(input); return Promise.resolve({}); } },
-    tontineAudit: { create: () => Promise.resolve({}) },
+    tontineAudit: { create: (input: { data: { action: string; details: unknown } }) => { audits.push(input.data); return Promise.resolve({}); } },
   };
   const service = new TontineService({ $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database) } as never, {} as never, {} as never);
-  return { service, decision, shares, rounds, writes };
+  return { service, decision, shares, rounds, writes, audits };
 }
 
 void test("two members approve the complete order of three parts without requiring three voters", async () => {
@@ -50,7 +51,7 @@ void test("nonmembers cannot vote and expired proposals cannot execute", async (
 });
 
 void test("share permutation moves shared allocations with the beneficiary and not the contributions", async () => {
-  const { service, rounds, writes } = setup("SHARE_ROTATION_SWAP");
+  const { service, rounds, writes, audits } = setup("SHARE_ROTATION_SWAP");
   await service.voteDecision("amina", "tontine", "tnd_test", "APPROVE");
   await service.voteDecision("fatou", "tontine", "tnd_test", "APPROVE");
   const [first, second] = rounds;
@@ -59,6 +60,11 @@ void test("share permutation moves shared allocations with the beneficiary and n
     { where: { id: "r1" }, data: { beneficiaryParticipationShareId: "s2", beneficiaryAllocationSnapshot: second.beneficiaryAllocationSnapshot } },
     { where: { id: "r2" }, data: { beneficiaryParticipationShareId: "s1", beneficiaryAllocationSnapshot: first.beneficiaryAllocationSnapshot } },
   ]);
+  const proof = audits.find((audit) => audit.action === "tontine.share_rotation.swap_executed")?.details as { approvedBy: string[]; before: unknown; after: unknown; executedAt: string };
+  assert.deepEqual(proof.approvedBy, ["amina", "fatou"]);
+  assert.deepEqual(proof.before, [{ roundId: "r1", shareId: "s1" }, { roundId: "r2", shareId: "s2" }]);
+  assert.deepEqual(proof.after, [{ roundId: "r1", shareId: "s2" }, { roundId: "r2", shareId: "s1" }]);
+  assert.ok(Number.isFinite(Date.parse(proof.executedAt)));
 });
 
 void test("a contribution started since the proposal prevents share permutation", async () => {
