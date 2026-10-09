@@ -14,3 +14,17 @@ void test("round history requests the share beneficiary and its allocation metad
   assert.equal(JSON.stringify(roundQuery).includes("allocationBps"), true);
   assert.equal(JSON.stringify(roundQuery).includes("beneficiaryAllocationSnapshot"), true);
 });
+
+void test("personal contribution schedule scopes source wallet to the authenticated member", async () => {
+  let membershipQuery: unknown;
+  let contributionQuery: unknown;
+  const prisma = {
+    tontineMember: { findFirst: (query: unknown) => { membershipQuery = query; return Promise.resolve({ id: "own-member" }); } },
+    tontineContribution: { findMany: (query: unknown) => { contributionQuery = query; return Promise.resolve([]); } },
+  };
+  const service = new TontineService(prisma as never, {} as never, {} as never);
+  await service.contributionSchedule("own-user", "tnt_reference");
+  assert.deepEqual(membershipQuery, { where: { userId: "own-user", tontine: { publicReference: "tnt_reference" } }, select: { id: true } });
+  assert.equal((contributionQuery as { where: { memberId: string } }).where.memberId, "own-member");
+  assert.equal((contributionQuery as { select: { sourceWalletId: boolean } }).select.sourceWalletId, true);
+});

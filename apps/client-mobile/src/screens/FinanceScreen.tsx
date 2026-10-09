@@ -24,6 +24,7 @@ import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-pref
 import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
+import { TontineScreen } from "./TontineScreen";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 
 export type FinanceView =
@@ -34,7 +35,8 @@ export type FinanceView =
   | "Coffres"
   | "Crédit & Projets"
   | "Analyse"
-  | "Marchés";
+  | "Marchés"
+  | "Tontine";
 
 const financeTheme = clientSpaceThemes.finance;
 export function FinanceScreen({
@@ -141,7 +143,7 @@ export function FinanceScreen({
 
   return (
     <View style={styles.container}>
-      {view === "Aperçu" ? null : (
+      {view === "Aperçu" || view === "Tontine" ? null : (
         <View style={styles.journeyHeader}>
           <GlassActionButton
             accentColor={financeTheme.accent}
@@ -175,6 +177,8 @@ export function FinanceScreen({
             spendingSummary={spendingSummary}
             walletBalance={walletBalance}
           />
+        ) : view === "Tontine" ? (
+          <TontineScreen {...runtime} onBack={() => { setView("Aperçu"); }} />
         ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
             decision={capabilities.spendingAnalysis}
@@ -228,6 +232,12 @@ function FinanceOverview({
     section: "Mon argent" | "Planifier" | "Suivre";
     status?: string | undefined;
   }[] = [
+    {
+      label: "Tontine",
+      section: "Planifier",
+      icon: "calendar",
+      description: "Parts, cotisations, calendrier et reçus de vos tontines.",
+    },
     {
       label: "Wallet",
       section: "Mon argent",

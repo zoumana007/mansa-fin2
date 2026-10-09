@@ -493,7 +493,7 @@ export class TontineService {
     return this.prisma.tontineContribution.findMany({
       where: { memberId: member.id },
       orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }],
-      select: { publicReference: true, amountBase: true, feeAmount: true, taxAmount: true, amountDue: true, status: true, dueAt: true, confirmedAt: true, round: { select: { roundNumber: true, opensAt: true, payoutStatus: true } } },
+      select: { publicReference: true, amountBase: true, feeAmount: true, taxAmount: true, amountDue: true, status: true, dueAt: true, confirmedAt: true, sourceWalletId: true, round: { select: { roundNumber: true, opensAt: true, payoutStatus: true } } },
     });
   }
   async dashboard(userId: string, tontineReference: string) {
