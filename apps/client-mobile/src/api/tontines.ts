@@ -281,7 +281,7 @@ export function getClientTontineParticipationShareCalendarPreview(session: Clien
 export function createClientTontineParticipationShare(
   session: ClientSession,
   publicReference: string,
-  input: { payoutMode: "INDIVIDUAL" | "SHARED"; holderHandles: string[]; allocationBps: number[] },
+  input: { payoutMode: "INDIVIDUAL" | "SHARED"; holderHandles: string[]; allocationBps: number[]; idempotencyKey?: string },
   fetcher?: Fetcher,
 ) {
   return request<{ publicReference: string; shareNumber: number; payoutMode: string; status: string }>(session, `${tontinePath(publicReference)}/participation-shares`, "POST", input, fetcher);

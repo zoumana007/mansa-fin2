@@ -19,9 +19,19 @@ function fixture() {
     amount: 10_000n,
     maxNumber: 4,
     conflicts: 0,
+    uniqueConflicts: 0,
+    auditAvailable: true,
   };
   const calls = { shares: 0, audits: 0, attempts: 0 };
   let created: unknown;
+  let persisted: {
+    publicReference: string;
+    shareNumber: number;
+    payoutMode: string;
+    status: string;
+    tontineId: string;
+  } | null = null;
+  let auditDetails: unknown;
   const database = {
     tontine: {
       findFirst: (input: { where: { creatorUserId: string; status: { in: string[] } } }) => {
@@ -62,6 +72,18 @@ function fixture() {
       },
     },
     tontineParticipationShare: {
+      findFirst: (input: {
+        where: {
+          publicReference: string;
+          tontine: { publicReference: string; creatorUserId: string };
+        };
+      }) => {
+        assert.equal(input.where.tontine.creatorUserId, "creator");
+        assert.equal(input.where.tontine.publicReference, "tnt_ref");
+        return Promise.resolve(
+          persisted?.publicReference === input.where.publicReference ? persisted : null,
+        );
+      },
       aggregate: () => Promise.resolve({ _max: { shareNumber: state.maxNumber } }),
       create: (input: {
         data: {
@@ -73,6 +95,13 @@ function fixture() {
       }) => {
         created = input.data;
         calls.shares += 1;
+        persisted = {
+          publicReference: input.data.publicReference,
+          shareNumber: input.data.shareNumber,
+          payoutMode: input.data.payoutMode,
+          status: "PENDING_ACCEPTANCE",
+          tontineId: "tontine",
+        };
         return Promise.resolve({
           publicReference: input.data.publicReference,
           shareNumber: input.data.shareNumber,
@@ -82,7 +111,9 @@ function fixture() {
       },
     },
     tontineAudit: {
-      create: () => {
+      findFirst: () => Promise.resolve(state.auditAvailable ? { details: auditDetails } : null),
+      create: (input: { data: { details: unknown } }) => {
+        auditDetails = input.data.details;
         calls.audits += 1;
         return Promise.resolve({});
       },
@@ -95,6 +126,10 @@ function fixture() {
     ) => {
       assert.equal(options.isolationLevel, "Serializable");
       calls.attempts += 1;
+      if (state.uniqueConflicts > 0) {
+        state.uniqueConflicts -= 1;
+        return Promise.reject(Object.assign(new Error("unique reference"), { code: "P2002" }));
+      }
       if (state.conflicts > 0) {
         state.conflicts -= 1;
         return Promise.reject(Object.assign(new Error("serialization"), { code: "P2034" }));
@@ -236,4 +271,63 @@ void test("serialization retries preserve one persisted part and one audit", asy
   state.conflicts = 2;
   await service.createParticipationShare("creator", "tnt_ref", shared);
   assert.deepEqual(calls, { attempts: 3, shares: 1, audits: 1 });
+});
+
+void test("replaying the same proposal key returns the existing part without another write", async () => {
+  const { service, state, calls } = fixture();
+  const input = { ...shared, idempotencyKey: "share-proposal-key" };
+  const first = await service.createParticipationShare("creator", "tnt_ref", input);
+  state.authorized = false; // Replay remains available after configuration is frozen.
+  const replay = await service.createParticipationShare("creator", "tnt_ref", input);
+  assert.deepEqual(replay, first);
+  assert.equal(calls.shares, 1);
+  assert.equal(calls.audits, 1);
+});
+
+void test("a reused proposal key cannot alter its allocations or holders", async () => {
+  const { service, calls } = fixture();
+  const input = { ...shared, idempotencyKey: "share-proposal-key" };
+  await service.createParticipationShare("creator", "tnt_ref", input);
+  for (const changed of [
+    { ...input, allocationBps: [5000, 5000] },
+    { ...input, holderHandles: ["amina", "fatou"] },
+  ])
+    await assert.rejects(
+      service.createParticipationShare("creator", "tnt_ref", changed),
+      /different allocations/,
+    );
+  assert.equal(calls.shares, 1);
+});
+
+void test("invalid proposal keys are rejected before accessing the database", async () => {
+  const { service, calls } = fixture();
+  for (const idempotencyKey of ["short", "invalid key", "a".repeat(151)])
+    await assert.rejects(
+      service.createParticipationShare("creator", "tnt_ref", { ...shared, idempotencyKey }),
+      /key is invalid/,
+    );
+  assert.equal(calls.attempts, 0);
+});
+
+void test("a concurrent unique claim retries with the same reference and one audit", async () => {
+  const { service, state, calls } = fixture();
+  state.uniqueConflicts = 1;
+  const result = await service.createParticipationShare("creator", "tnt_ref", {
+    ...shared,
+    idempotencyKey: "share-proposal-key",
+  });
+  assert.match(result.publicReference, /^tns_[a-f0-9]{40}$/);
+  assert.deepEqual(calls, { attempts: 2, shares: 1, audits: 1 });
+});
+
+void test("missing audit fingerprint cannot silently validate a replay", async () => {
+  const { service, state, calls } = fixture();
+  const input = { ...shared, idempotencyKey: "share-proposal-key" };
+  await service.createParticipationShare("creator", "tnt_ref", input);
+  state.auditAvailable = false;
+  await assert.rejects(
+    service.createParticipationShare("creator", "tnt_ref", input),
+    /different allocations/,
+  );
+  assert.equal(calls.shares, 1);
 });

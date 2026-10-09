@@ -90,6 +90,7 @@ class AttachTontineMemberIncidentEvidenceDto {
   @IsOptional() @IsString() @Length(1, 1000) description?: string;
 }
 class CreateTontineParticipationShareDto {
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,150}$/) idempotencyKey?: string;
   @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsString({ each: true }) @Length(3, 30, { each: true }) @Matches(/^[a-z0-9_.-]+$/, { each: true }) holderHandles!: string[];
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(3) @IsInt({ each: true }) @Min(1, { each: true }) @Max(10_000, { each: true }) allocationBps!: number[];

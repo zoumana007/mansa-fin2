@@ -24,6 +24,7 @@ import {
 import { useTontineAction } from "../hooks/useTontineAction";
 import { TontineStartScreen } from "./TontineStartScreen";
 import { TontineInvitationsScreen } from "./TontineInvitationsScreen";
+import { TontineShareCreationScreen } from "./TontineShareCreationScreen";
 import {
   contributionAction,
   loadTontineJourney,
@@ -43,6 +44,7 @@ type Tab = (typeof tabs)[number];
 type Page =
   | { kind: "start" }
   | { kind: "invitations" }
+  | { kind: "share-creation" }
   | { kind: "contribution"; record: ClientTontineContributionScheduleItem }
   | { kind: "receipt"; roundNumber: number }
   | { kind: "distribution"; payout: ClientTontinePayout };
@@ -111,6 +113,7 @@ export function TontineDetailScreen({
     return <TontineReceiptScreen {...runtime} roundNumber={page.roundNumber} />;
   if (page?.kind === "start") return <TontineStartScreen {...runtime} />;
   if (page?.kind === "invitations") return <TontineInvitationsScreen {...runtime} />;
+  if (page?.kind === "share-creation") return <TontineShareCreationScreen {...runtime} />;
   if (data !== null && page?.kind === "contribution")
     return (
       <TontineContributionScreen
@@ -197,6 +200,19 @@ export function TontineDetailScreen({
         ) : null}
         {data === null ? null : (
           <>
+            {creator &&
+            tab === "Parts" &&
+            ["DRAFT", "PENDING_CONFIGURATION", "PENDING_MEMBERS"].includes(data.detail.status) ? (
+              <TontineButton
+                secondary
+                disabled={!safe}
+                onPress={() => {
+                  setPage({ kind: "share-creation" });
+                }}
+              >
+                Proposer une part
+              </TontineButton>
+            ) : null}
             {creator &&
             [
               "DRAFT",
