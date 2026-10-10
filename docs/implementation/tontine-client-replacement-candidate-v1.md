@@ -6,7 +6,7 @@ Le contrat expose les règles courantes et l’acceptation personnelle, sans lis
 
 ## Limites restantes
 
-Ce raccordement ne termine pas le remplacement Client : proposition par le créateur, vote, affichage détaillé des parts/engagements futurs et exécution MFA doivent encore être raccordés côté mobile. Les mécanismes serveur existants restent inchangés. Le règlement des obligations ne peut pas être remplacé par un bouton simulant une réussite.
+La proposition par le créateur, le vote, les contrôles des parts/engagements et la confirmation d'exécution avec MFA serveur sont désormais raccordés dans `tontine-client-replacement-management-v1.md`. Le détail personnel complet des parts et échéances repris par le candidat avant consentement reste à approfondir. Les mécanismes serveur existants restent inchangés. Le règlement des obligations ne peut pas être remplacé par un bouton simulant une réussite.
 
 Le dépôt sécurisé de justificatifs d’incident reste également à traiter. Aucun fournisseur, secret, migration ou architecture de déploiement n’est ajouté.
 

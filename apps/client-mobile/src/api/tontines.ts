@@ -549,8 +549,41 @@ export function listClientTontineReplacementInvitations(session: ClientSession, 
   return request<{ decisionReference: string; tontineReference: string; name: string }[]>(session, "/v1/tontines/replacement-invitations/me", "GET", undefined, fetcher);
 }
 
-export function getClientTontineReplacementReadiness(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
-  return request<unknown>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/readiness`, "GET", undefined, fetcher);
+export async function getClientTontineReplacementReadiness(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
+  const value = await request<unknown>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/readiness`, "GET", undefined, fetcher);
+  if (!validTontineReplacementReadiness(value)) throw new Error("Les contrôles de remplacement reçus sont incomplets. Actualisez.");
+  return value;
+}
+export interface ClientTontineReplacementReadiness {
+  decisionStatus: string;
+  executable: boolean;
+  requirements: {
+    collectiveApprovalRecorded: boolean; collectiveApprovalCurrent: boolean;
+    exitRequestPending: boolean; participationUnchanged: boolean;
+    candidateTermsAccepted: boolean; candidateKycEligible: boolean;
+    unresolvedContributionCount: number; financialSettlementConfirmed: boolean;
+    transferPolicyApproved: boolean; positionEvidenceComplete: boolean; manualReviewRequired: boolean;
+  };
+  financialAssessment: {
+    confirmedContributionCount: number; verifiedContributionCount: number;
+    confirmedContributionAmount: string; unresolvedContributionCount: number;
+    unresolvedContributionAmount: string; overdueContributionAmount: string;
+    futureContributionAmount: string; contributionsLedgerVerified: boolean;
+    allContributionsConfirmed: boolean;
+  };
+  transferAssessment: { executable: boolean; manualReviewRequired: boolean; reasons: string[]; contributionIds: string[]; rounds: { id: string }[] } | null;
+}
+export function validTontineReplacementReadiness(value: unknown): value is ClientTontineReplacementReadiness {
+  const record = (data: unknown): data is Record<string, unknown> => typeof data === "object" && data !== null && !Array.isArray(data);
+  const count = (data: unknown) => typeof data === "number" && Number.isSafeInteger(data) && data >= 0;
+  const strings = (data: unknown): data is string[] => Array.isArray(data) && data.every((item: unknown) => typeof item === "string");
+  if (!record(value) || typeof value.decisionStatus !== "string" || typeof value.executable !== "boolean" || !record(value.requirements) || !record(value.financialAssessment)) return false;
+  const requirements = value.requirements;
+  const financial = value.financialAssessment;
+  if (!["collectiveApprovalRecorded", "collectiveApprovalCurrent", "exitRequestPending", "participationUnchanged", "candidateTermsAccepted", "candidateKycEligible", "financialSettlementConfirmed", "transferPolicyApproved", "positionEvidenceComplete", "manualReviewRequired"].every((key) => typeof requirements[key] === "boolean") || !count(requirements.unresolvedContributionCount)) return false;
+  if (!["confirmedContributionCount", "verifiedContributionCount", "unresolvedContributionCount"].every((key) => count(financial[key])) || !["confirmedContributionAmount", "unresolvedContributionAmount", "overdueContributionAmount", "futureContributionAmount"].every((key) => typeof financial[key] === "string" && /^\d+$/.test(financial[key])) || typeof financial.contributionsLedgerVerified !== "boolean" || typeof financial.allContributionsConfirmed !== "boolean") return false;
+  const plan = value.transferAssessment;
+  return plan === null || (record(plan) && typeof plan.executable === "boolean" && typeof plan.manualReviewRequired === "boolean" && strings(plan.reasons) && strings(plan.contributionIds) && Array.isArray(plan.rounds) && plan.rounds.every((round: unknown) => record(round) && typeof round.id === "string"));
 }
 export function executeClientTontineReplacement(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
   return request<{ decisionReference: string; status: "EXECUTED"; executedAt: string } | { decisionReference: string; status: "REQUIRES_MANUAL_REVIEW"; reviewReference: string }>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/execute`, "POST", {}, fetcher);

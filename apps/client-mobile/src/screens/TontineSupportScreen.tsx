@@ -22,6 +22,7 @@ import {
 } from "../services/tontine-support";
 import { TontineEvidenceScreen } from "./TontineEvidenceScreen";
 import { formatMinorAmount } from "../api/wallet";
+import { TontineReplacementScreen } from "./TontineReplacementScreen";
 
 export function TontineSupportScreen({
   session,
@@ -50,6 +51,7 @@ export function TontineSupportScreen({
   const [memberHandle, setMemberHandle] = useState("");
   const [subject, setSubject] = useState("");
   const [review, setReview] = useState<TontineSupportInput | null>(null);
+  const [replacement, setReplacement] = useState(false);
   const [proof, setProof] = useState<{ kind: "dispute" | "incident"; reference: string } | null>(
     null,
   );
@@ -114,6 +116,19 @@ export function TontineSupportScreen({
     padding: 14,
     minHeight: 48,
   };
+  if (replacement)
+    return (
+      <TontineReplacementScreen
+        session={session}
+        connectionState={connectionState}
+        reference={reference}
+        ownHandle={ownHandle}
+        onBack={() => {
+          setReplacement(false);
+          refresh();
+        }}
+      />
+    );
   if (proof)
     return (
       <TontineEvidenceScreen
@@ -194,6 +209,15 @@ export function TontineSupportScreen({
       ) : (
         <>
           <TontineSection title="Une demande à faire ?">
+            <TontineButton
+              secondary
+              disabled={!safe}
+              onPress={() => {
+                setReplacement(true);
+              }}
+            >
+              Gestion des remplacements
+            </TontineButton>
             <TontineButton
               secondary
               disabled={!safe}

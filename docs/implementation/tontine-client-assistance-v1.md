@@ -22,7 +22,7 @@ Aucun parcours ne résout un litige, ne valide un décès, ne rembourse, ne vers
 
 Ce livrable ne termine pas l'ensemble du module Tontine :
 
-- proposer/voter/exécuter un remplacement côté mobile et fournir au candidat non encore membre un accès sécurisé aux règles avant son acceptation ;
+- le détail personnel complet des parts/échéances futurs repris par le candidat ; les propositions, votes, contrôles, confirmations d'exécution et accès candidat aux règles sont maintenant décrits dans les livrables `tontine-client-replacement-management-v1.md` et `tontine-client-replacement-candidate-v1.md` ;
 - dépôt de preuves d'incident via stockage sécurisé avec contrôle de propriété et de validité des références ; l'endpoint actuel prend une référence documentaire sans vérifier l'existence d'un document sécurisé. Aucune saisie de référence arbitraire n'est ajoutée au Client ;
 - résolution interne, succession, contrôles réglementaires et règlement financier réel selon les politiques applicables ;
 - validation interactive sur simulateur/appareil et tests avec un vrai serveur et une base de données.
