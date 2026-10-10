@@ -182,5 +182,6 @@ void test("round eligibility exposes no individual contribution details", async 
     result.map((round) => round.swapEligible),
     [true, false, false],
   );
+  assert.deepEqual(result.map((round) => round.dueDateChangeEligible), [true, false, false]);
   assert.equal(JSON.stringify(result).includes("contributions"), false);
 });

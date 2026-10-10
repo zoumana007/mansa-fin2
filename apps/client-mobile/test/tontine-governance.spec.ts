@@ -1,0 +1,307 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { ClientTontineDecisionRecord } from "../src/api/tontines";
+import {
+  loadTontineGovernance,
+  prepareTontineGovernance,
+  submitTontineGovernance,
+  submitTontineGovernanceVote,
+  tontineDueDateCandidates,
+  tontineGovernanceCanVote,
+  tontineLifecycleActions,
+  type TontineGovernanceContext,
+  type TontineGovernanceProposal,
+} from "../src/services/tontine-governance";
+
+const now = Date.parse("2026-11-01T00:00:00Z");
+const session = {
+  apiBaseUrl: "https://api.example.test",
+  accessToken: "test-token",
+  payerWalletId: "wallet",
+};
+function context(): TontineGovernanceContext {
+  return {
+    detail: {
+      publicReference: "tnt_test",
+      name: "Groupe",
+      description: null,
+      type: "FAMILY_TONTINE",
+      status: "ACTIVE",
+      countryCode: "ML",
+      currencyCode: "XOF",
+      contributionAmount: "10000",
+      frequency: "MONTHLY",
+      memberTargetCount: 2,
+      minMemberCount: 2,
+      startDate: "2026-01-01T00:00:00Z",
+      visibility: "PRIVATE_INVITE_ONLY",
+      rotationMethod: "FIXED_ORDER",
+      sharePolicy: null,
+      deathPolicy: null,
+      governancePolicy: null,
+      members: ["amina", "fatou"].map((handle) => ({
+        role: handle === "amina" ? "CREATOR" : "MEMBER",
+        status: "ACTIVE",
+        rotationPosition: null,
+        user: { profile: { firstName: handle, mansaIdentifier: handle } },
+      })),
+    },
+    rounds: [1, 2, 3].map((number) => ({
+      roundNumber: number,
+      opensAt: `2099-0${String(number)}-01T00:00:00Z`,
+      dueAt: `2099-0${String(number)}-10T00:00:00Z`,
+      graceEndsAt: null,
+      expectedGrossAmount: "20000",
+      confirmedGrossAmount: "0",
+      payoutStatus: "NOT_READY",
+      beneficiaryMember: null,
+      beneficiaryParticipationShare: null,
+      dueDateChangeEligible: true,
+    })),
+    decisions: [],
+  };
+}
+function decision(type = "LIFECYCLE_PAUSE"): ClientTontineDecisionRecord {
+  return {
+    publicReference: "tnd_vote",
+    type,
+    status: "VOTING",
+    expiresAt: "2100-01-01T00:00:00Z",
+    createdAt: "2026-01-01T00:00:00Z",
+    payload:
+      type === "ROUND_DUE_DATE_CHANGE"
+        ? {
+            roundNumber: 2,
+            previousDueAt: "2099-02-10T00:00:00Z",
+            newDueAt: "2099-02-12T00:00:00Z",
+          }
+        : { action: "PAUSE", targetStatus: "PAUSED" },
+    quorumRule: { eligibleVoterUserIds: ["amina", "fatou"] },
+    votes: [],
+    myVote: null,
+  };
+}
+const pause: TontineGovernanceProposal = {
+  kind: "LIFECYCLE",
+  input: { action: "PAUSE", expiresAt: "2100-01-01T00:00:00Z" },
+};
+const due: TontineGovernanceProposal = {
+  kind: "DUE_DATE",
+  input: { roundNumber: 2, newDueAt: "2099-02-12T00:00:00Z", expiresAt: "2100-01-01T00:00:00Z" },
+};
+void test("lifecycle actions preserve cancellation as a pending workflow, not deletion", () => {
+  assert.deepEqual(tontineLifecycleActions("ACTIVE"), ["PAUSE", "CANCEL"]);
+  assert.deepEqual(tontineLifecycleActions("PAUSED"), ["RESUME", "CANCEL"]);
+  for (const status of ["DRAFT", "DISPUTED", "SUSPENDED_RISK", "COMPLETED", "CANCEL_PENDING"])
+    assert.deepEqual(tontineLifecycleActions(status), []);
+});
+void test("only the active creator prepares proposals and the review is immutable", () => {
+  const current = context();
+  const reviewed = prepareTontineGovernance(current, "amina", pause, now);
+  assert.notEqual(reviewed.input, pause.input);
+  for (const handle of [null, "fatou", "outsider"])
+    assert.throws(() => prepareTontineGovernance(current, handle, pause, now), /créateur/);
+  const member = current.detail.members[0];
+  assert.ok(member);
+  member.status = "SUSPENDED";
+  assert.throws(() => prepareTontineGovernance(current, "amina", pause, now));
+});
+void test("stale stage, live duplicate and invalid expiry cannot reach submission", () => {
+  const current = context();
+  current.detail.status = "PAUSED";
+  assert.throws(() => prepareTontineGovernance(current, "amina", pause, now), /état/);
+  current.detail.status = "ACTIVE";
+  current.decisions = [decision()];
+  assert.throws(() => prepareTontineGovernance(current, "amina", pause, now), /équivalente/);
+  const open = current.decisions[0];
+  assert.ok(open);
+  open.expiresAt = "2026-01-01T00:00:00Z";
+  assert.doesNotThrow(() => prepareTontineGovernance(current, "amina", pause, now));
+  for (const expiresAt of ["invalid", "2020-01-01T00:00:00Z"])
+    assert.throws(
+      () =>
+        prepareTontineGovernance(
+          current,
+          "amina",
+          { kind: "LIFECYCLE", input: { action: "PAUSE", expiresAt } },
+          now,
+        ),
+      /future/,
+    );
+});
+void test("dates preserve chronology, opening and untouched obligations", () => {
+  const current = context();
+  assert.doesNotThrow(() => prepareTontineGovernance(current, "amina", due, now));
+  for (const newDueAt of [
+    "invalid",
+    "2099-02-01T00:00:00Z",
+    "2099-01-05T00:00:00Z",
+    "2099-03-10T00:00:00Z",
+  ])
+    assert.throws(() =>
+      prepareTontineGovernance(
+        current,
+        "amina",
+        { kind: "DUE_DATE", input: { ...due.input, roundNumber: 2, newDueAt } },
+        now,
+      ),
+    );
+  const round = current.rounds[1];
+  assert.ok(round);
+  round.dueDateChangeEligible = false;
+  assert.equal(tontineDueDateCandidates(current, now).length, 2);
+  assert.throws(() => prepareTontineGovernance(current, "amina", due, now), /futur/);
+});
+void test("voting requires an active membership, valid payload and current date snapshot", () => {
+  const current = context();
+  const record = decision();
+  assert.equal(tontineGovernanceCanVote(current, "fatou", record, now), true);
+  assert.equal(tontineGovernanceCanVote(current, "outsider", record, now), false);
+  record.payload = { action: "CANCEL", targetStatus: "CANCEL_PENDING" };
+  assert.equal(tontineGovernanceCanVote(current, "fatou", record, now), false);
+  const date = decision("ROUND_DUE_DATE_CHANGE");
+  assert.equal(tontineGovernanceCanVote(current, "fatou", date, now), true);
+  const round = current.rounds[1];
+  assert.ok(round);
+  round.dueAt = "2099-02-11T00:00:00Z";
+  assert.equal(tontineGovernanceCanVote(current, "fatou", date, now), false);
+  date.quorumRule = { eligibleVoterUserIds: ["amina", "amina"] };
+  assert.equal(tontineGovernanceCanVote(current, "amina", date, now), false);
+});
+function fetcher(current: TontineGovernanceContext, posts: string[], confirm = true): typeof fetch {
+  return (url, init) => {
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer test-token");
+    const path = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    if (init?.method === "POST") {
+      posts.push(path);
+      const body = JSON.parse(typeof init.body === "string" ? init.body : "{}") as {
+        action?: string;
+        choice?: "APPROVE" | "REJECT" | "ABSTAIN";
+      };
+      if (path.endsWith("/vote")) {
+        const vote = current.decisions[0];
+        assert.ok(vote);
+        if (confirm) vote.myVote = body.choice ?? null;
+      } else if (confirm)
+        current.decisions.push(
+          decision(
+            path.endsWith("/round-due-date-proposals")
+              ? "ROUND_DUE_DATE_CHANGE"
+              : "LIFECYCLE_PAUSE",
+          ),
+        );
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            publicReference: "tnd_vote",
+            type: "LIFECYCLE_PAUSE",
+            status: "VOTING",
+          }),
+        ),
+      );
+    }
+    return Promise.resolve(
+      new Response(
+        JSON.stringify(
+          path.endsWith("/decisions")
+            ? current.decisions
+            : path.endsWith("/rounds")
+              ? current.rounds
+              : current.detail,
+        ),
+      ),
+    );
+  };
+}
+void test("load authenticates three resources, scopes the group and excludes unrelated decisions", async () => {
+  const current = context();
+  current.decisions = [decision(), { ...decision(), type: "MEMBER_REPLACEMENT" }];
+  const seen: string[] = [];
+  const base = fetcher(current, []);
+  const loaded = await loadTontineGovernance(session, "tnt_test", (url, init) => {
+    seen.push(typeof url === "string" ? url : url instanceof URL ? url.href : url.url);
+    return base(url, init);
+  });
+  assert.equal(seen.length, 3);
+  assert.equal(loaded.decisions.length, 1);
+  current.detail.publicReference = "other";
+  await assert.rejects(loadTontineGovernance(session, "tnt_test", base), /correspond/);
+});
+void test("proposal revalidates fresh state and requires persisted confirmation", async () => {
+  const current = context();
+  const posts: string[] = [];
+  const updated = await submitTontineGovernance(
+    session,
+    "tnt_test",
+    "amina",
+    pause,
+    fetcher(current, posts),
+  );
+  assert.equal(posts.length, 1);
+  assert.equal(updated.decisions[0]?.publicReference, "tnd_vote");
+  const paused = context();
+  paused.detail.status = "PAUSED";
+  const rejected: string[] = [];
+  await assert.rejects(
+    submitTontineGovernance(session, "tnt_test", "amina", pause, fetcher(paused, rejected)),
+  );
+  assert.equal(rejected.length, 0);
+  await assert.rejects(
+    submitTontineGovernance(session, "tnt_test", "amina", pause, fetcher(context(), [], false)),
+    /confirmée/,
+  );
+});
+void test("all three vote choices are confirmed from the authenticated persisted own vote", async () => {
+  for (const choice of ["APPROVE", "REJECT", "ABSTAIN"] as const) {
+    const current = context();
+    current.decisions = [decision()];
+    const posts: string[] = [];
+    const updated = await submitTontineGovernanceVote(
+      session,
+      "tnt_test",
+      "fatou",
+      "tnd_vote",
+      choice,
+      fetcher(current, posts),
+    );
+    assert.equal(updated.decisions[0]?.myVote, choice);
+    assert.equal(posts.length, 1);
+  }
+  const current = context();
+  current.decisions = [decision()];
+  await assert.rejects(
+    submitTontineGovernanceVote(
+      session,
+      "tnt_test",
+      "fatou",
+      "tnd_vote",
+      "APPROVE",
+      fetcher(current, [], false),
+    ),
+    /confirmé/,
+  );
+});
+void test("date proposal uses its dedicated endpoint and sends no financial amounts", async () => {
+  const current = context();
+  const posts: string[] = [];
+  const base = fetcher(current, posts);
+  const updated = await submitTontineGovernance(session, "tnt_test", "amina", due, (url, init) => {
+    if (init?.method === "POST") {
+      const input: unknown = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+      assert.deepEqual(input, due.input);
+    }
+    return base(url, init);
+  });
+  assert.ok(posts[0]?.endsWith("/round-due-date-proposals"));
+  assert.equal(updated.decisions[0]?.type, "ROUND_DUE_DATE_CHANGE");
+});
+void test("a failed calendar resource never becomes a fabricated governance context", async () => {
+  const base = fetcher(context(), []);
+  await assert.rejects(
+    loadTontineGovernance(session, "tnt_test", (url, init) => {
+      const path = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      return path.endsWith("/rounds") ? Promise.reject(new Error("offline")) : base(url, init);
+    }),
+    /offline/,
+  );
+});

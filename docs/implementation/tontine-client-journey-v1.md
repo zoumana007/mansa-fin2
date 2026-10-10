@@ -10,7 +10,7 @@ Le calendrier et les pourcentages viennent du backend existant. Le reçu est pri
 
 ## Limites explicites
 
-Ce lot ne constitue pas toute l’interface Tontine : assistant de création, édition des parts, votes de gouvernance, succession, litiges et sorties/remplacements restent à raccorder dans de futurs lots. Les validations automatiques ne remplacent pas la validation visuelle sur appareil. Aucun simulateur ni déploiement de production n’est lancé dans ce lot. La documentation officielle reste inchangée.
+Ce document décrit le parcours initial, et non toute l’interface Tontine. Les lots suivants ont raccordé la création guidée, les invitations/démarrage, la proposition de parts, l’ordre initial par parts, les permutations et la gouvernance collective ; leurs périmètres et vérifications sont décrits dans les documents d’implémentation dédiés. Succession, litiges et sorties/remplacements restent des parcours distincts à raccorder côté Client. Les validations automatiques ne remplacent pas la validation visuelle sur appareil. Aucun simulateur ni déploiement de production n’est lancé dans ce lot. La documentation officielle reste inchangée.
 
 ## Vérifications
 

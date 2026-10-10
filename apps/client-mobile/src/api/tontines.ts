@@ -95,6 +95,7 @@ export interface ClientTontineContributionScheduleItem {
 }
 
 export interface ClientTontineRound {
+  dueDateChangeEligible?: boolean;
   swapEligible?: boolean;
   roundNumber: number; opensAt: string; dueAt: string; graceEndsAt: string | null;
   expectedGrossAmount: string; confirmedGrossAmount: string; payoutStatus: string;

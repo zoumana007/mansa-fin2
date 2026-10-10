@@ -90,11 +90,12 @@ function rotationSwapPayload(payload: unknown): { firstMemberId: string; secondM
   return typeof firstMemberId === "string" && typeof secondMemberId === "string" ? { firstMemberId, secondMemberId } : null;
 }
 
-function roundDueDatePayload(payload: unknown): { roundNumber: number; newDueAt: string } | null {
-  if (typeof payload !== "object" || payload === null || !("roundNumber" in payload) || !("newDueAt" in payload)) return null;
+function roundDueDatePayload(payload: unknown): { roundNumber: number; newDueAt: string; previousDueAt: string } | null {
+  if (typeof payload !== "object" || payload === null || !("roundNumber" in payload) || !("newDueAt" in payload) || !("previousDueAt" in payload)) return null;
   const roundNumber = payload.roundNumber;
   const newDueAt = payload.newDueAt;
-  return typeof roundNumber === "number" && Number.isInteger(roundNumber) && typeof newDueAt === "string" ? { roundNumber, newDueAt } : null;
+  const previousDueAt = payload.previousDueAt;
+  return typeof roundNumber === "number" && Number.isInteger(roundNumber) && roundNumber > 0 && typeof newDueAt === "string" && typeof previousDueAt === "string" && Number.isFinite(Date.parse(previousDueAt)) ? { roundNumber, newDueAt, previousDueAt } : null;
 }
 function initialRotationPayload(payload: unknown): { memberIds: string[] } | null {
   if (typeof payload !== "object" || payload === null || !("memberIds" in payload)) return null;
@@ -418,7 +419,7 @@ export class TontineService {
       },
     });
     const now = new Date();
-    return rounds.map(({ contributions, ...round }) => ({ ...round, swapEligible: round.opensAt > now && round.payoutStatus === "NOT_READY" && round.beneficiaryParticipationShare !== null && round.beneficiaryAllocationSnapshot !== null && contributions.every((contribution) => contribution.status === "EXPECTED") }));
+    return rounds.map(({ contributions, ...round }) => ({ ...round, dueDateChangeEligible: round.opensAt > now && round.payoutStatus === "NOT_READY" && contributions.every((contribution) => contribution.status === "EXPECTED"), swapEligible: round.opensAt > now && round.payoutStatus === "NOT_READY" && round.beneficiaryParticipationShare !== null && round.beneficiaryAllocationSnapshot !== null && contributions.every((contribution) => contribution.status === "EXPECTED") }));
   }
   async payoutReadiness(userId: string, tontineReference: string, roundNumber: number) {
     if (!Number.isInteger(roundNumber) || roundNumber < 1) throw new BadRequestException("Round number is invalid");
@@ -1791,8 +1792,8 @@ export class TontineService {
     const previousDueAt = adjacentRounds.find((item) => item.roundNumber === roundNumber - 1)?.dueAt ?? null;
     const nextDueAt = adjacentRounds.find((item) => item.roundNumber === roundNumber + 1)?.dueAt ?? null;
     if ((previousDueAt !== null && newDueAt <= previousDueAt) || (nextDueAt !== null && newDueAt >= nextDueAt)) throw new ConflictException("New due date must preserve round chronology");
-    return this.prisma.$transaction(async (database) => {
-      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: "ROUND_DUE_DATE_CHANGE" }, select: { publicReference: true } });
+    return this.withSerializableRetry(async (database) => {
+      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", expiresAt: { gt: new Date() }, type: "ROUND_DUE_DATE_CHANGE" }, select: { publicReference: true } });
       if (openProposal !== null) throw new ConflictException("A round due date proposal is already open");
       const decision = await database.tontineDecision.create({ data: { publicReference: `tnd_${randomUUID().replaceAll("-", "")}`, tontineId: tontine.id, type: "ROUND_DUE_DATE_CHANGE", status: "VOTING", proposedByUserId: userId, payload: { roundNumber, previousDueAt: round.dueAt.toISOString(), newDueAt: newDueAt.toISOString(), previousGraceEndsAt: round.graceEndsAt?.toISOString() ?? null }, quorumRule: { mode: "UNANIMOUS_ACTIVE_MEMBERS", eligibleVoterUserIds: tontine.members.map((member) => member.userId), requiredApprovals: tontine.members.length }, expiresAt }, select: { publicReference: true, status: true, type: true, createdAt: true } });
       await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.round.due_date_change_proposed", details: { decisionReference: decision.publicReference, roundNumber, previousDueAt: round.dueAt.toISOString(), newDueAt: newDueAt.toISOString() } } });
@@ -1812,8 +1813,8 @@ export class TontineService {
     if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date()) throw new BadRequestException("Decision expiry must be in the future");
     if ((action !== "CANCEL" && tontine.status !== expected) || (action === "CANCEL" && tontine.status !== "ACTIVE" && tontine.status !== "PAUSED")) throw new ConflictException("Tontine lifecycle proposal is not allowed from its current state");
     if (tontine.members.length === 0) throw new ConflictException("A lifecycle proposal requires active members");
-    return this.prisma.$transaction(async (database) => {
-      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", type: `LIFECYCLE_${action}` }, select: { publicReference: true } });
+    return this.withSerializableRetry(async (database) => {
+      const openProposal = await database.tontineDecision.findFirst({ where: { tontineId: tontine.id, status: "VOTING", expiresAt: { gt: new Date() }, type: `LIFECYCLE_${action}` }, select: { publicReference: true } });
       if (openProposal !== null) throw new ConflictException("An equivalent lifecycle proposal is already open");
       const decision = await database.tontineDecision.create({
         data: {
@@ -1828,6 +1829,7 @@ export class TontineService {
         },
         select: { id: true, publicReference: true, status: true, type: true, createdAt: true },
       });
+      await database.tontineAudit.create({ data: { tontineId: tontine.id, actorUserId: userId, action: "tontine.lifecycle.proposed", details: { decisionReference: decision.publicReference, before: tontine.status, target, action } } });
       await Promise.all(tontine.members.map((member) => this.notifications.createWithClient(database, {
         recipientUserId: member.userId,
         type: "tontine.decision.vote",
@@ -1855,6 +1857,12 @@ export class TontineService {
         select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, creatorUserId: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
+      const notifyGovernanceResult = async (status: "EXECUTED" | "REJECTED") => {
+        if (!["LIFECYCLE_PAUSE", "LIFECYCLE_RESUME", "LIFECYCLE_CANCEL", "ROUND_DUE_DATE_CHANGE"].includes(decision.type)) return;
+        await Promise.all(decision.tontine.members.map((member) => this.notifications.createWithClient(database, {
+          recipientUserId: member.userId, type: "tontine.governance.result", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Résultat du vote de votre tontine", body: status === "EXECUTED" ? "La décision collective a été appliquée. Consultez l’état et le calendrier du groupe." : "La proposition n’a pas obtenu l’accord unanime. Aucun changement n’a été appliqué.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-result-${decision.publicReference}-${status}-${member.userId}`, source: "tontine-governance", businessReference: tontineReference, correlationId: decision.publicReference, metadata: { decisionReference: decision.publicReference, status },
+        }, userId)));
+      };
       if (decision.expiresAt <= new Date()) {
         await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { lte: new Date() } }, data: { status: "EXPIRED" } });
         return { publicReference: decision.publicReference, status: "EXPIRED" as const };
@@ -1878,6 +1886,7 @@ export class TontineService {
       if (!unanimouslyApproved) {
         const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "REJECTED" } });
         if (claimed.count !== 1) throw new ConflictException("Decision was already finalized or expired");
+        await notifyGovernanceResult("REJECTED");
         return { publicReference: decision.publicReference, status: "REJECTED", votesReceived: votes.length, votesRequired: eligibleVoters.length };
       }
       if (decision.type === "MEMBER_REPLACEMENT") {
@@ -1907,6 +1916,7 @@ export class TontineService {
         return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
       }
       if (decision.type === "ROUND_DUE_DATE_CHANGE") {
+        if (!["ACTIVE", "PAUSED"].includes(decision.tontine.status)) throw new ConflictException("Round due date change requires an ongoing tontine");
         const change = roundDueDatePayload(decision.payload);
         if (change === null) throw new ConflictException("Round due date decision payload is invalid");
         const newDueAt = new Date(change.newDueAt);
@@ -1914,7 +1924,7 @@ export class TontineService {
         const claimed = await database.tontineDecision.updateMany({ where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } }, data: { status: "EXECUTED", approvedAt: new Date() } });
         if (claimed.count !== 1) throw new ConflictException("Round due date decision was already finalized");
         const round = await database.tontineRound.findFirst({ where: { tontineId: decision.tontine.id, roundNumber: change.roundNumber }, select: { id: true, opensAt: true, dueAt: true, graceEndsAt: true, payoutStatus: true, contributions: { select: { status: true } } } });
-        if (round === null || round.opensAt <= new Date() || round.payoutStatus !== "NOT_READY" || round.contributions.some((contribution) => contribution.status !== "EXPECTED") || newDueAt <= round.opensAt) throw new ConflictException("Round due date can no longer be changed");
+        if (round?.dueAt.toISOString() !== change.previousDueAt || round.opensAt <= new Date() || round.payoutStatus !== "NOT_READY" || round.contributions.some((contribution) => contribution.status !== "EXPECTED") || newDueAt <= round.opensAt) throw new ConflictException("Round due date can no longer be changed");
         const adjacentRounds = await database.tontineRound.findMany({ where: { tontineId: decision.tontine.id, roundNumber: { in: [change.roundNumber - 1, change.roundNumber + 1] } }, select: { roundNumber: true, dueAt: true } });
         const previousDueAt = adjacentRounds.find((item) => item.roundNumber === change.roundNumber - 1)?.dueAt ?? null;
         const nextDueAt = adjacentRounds.find((item) => item.roundNumber === change.roundNumber + 1)?.dueAt ?? null;
@@ -1922,6 +1932,7 @@ export class TontineService {
         const graceEndsAt = round.graceEndsAt === null ? null : new Date(newDueAt.getTime() + (round.graceEndsAt.getTime() - round.dueAt.getTime()));
         await database.tontineRound.update({ where: { id: round.id }, data: { dueAt: newDueAt, graceEndsAt } });
         await database.tontineContribution.updateMany({ where: { roundId: round.id, status: "EXPECTED" }, data: { dueAt: newDueAt } });
+        await notifyGovernanceResult("EXECUTED");
         await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.round.due_date_change_executed", details: { decisionReference: decision.publicReference, roundNumber: change.roundNumber, previousDueAt: round.dueAt.toISOString(), newDueAt: newDueAt.toISOString() } } });
         return { publicReference: decision.publicReference, status: "EXECUTED", votesReceived: votes.length, votesRequired: eligibleVoters.length, executable: true };
       }
@@ -1971,6 +1982,8 @@ export class TontineService {
       if (claimed.count !== 1) throw new ConflictException("Lifecycle decision was already finalized or expired");
       const updated = await database.tontine.updateMany({ where: { id: decision.tontine.id, status: target === "CANCEL_PENDING" ? { in: ["ACTIVE", "PAUSED"] } : expected }, data: { status: target } });
       if (updated.count !== 1) throw new ConflictException("Tontine lifecycle changed before the vote completed");
+      await notifyGovernanceResult("EXECUTED");
+      await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.lifecycle.executed", details: { decisionReference: decision.publicReference, before: decision.tontine.status, after: target, approvedBy: eligibleVoters, executedAt: new Date().toISOString() } } });
       return { publicReference: decision.publicReference, status: "EXECUTED", targetStatus: target, votesReceived: votes.length, votesRequired: eligibleVoters.length };
     });
     if (result.status === "EXPIRED") throw new ConflictException("Decision has expired");
