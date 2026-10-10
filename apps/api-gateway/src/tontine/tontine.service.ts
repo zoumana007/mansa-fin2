@@ -1644,6 +1644,21 @@ export class TontineService {
       select: { publicReference: true, type: true, status: true, subjectReference: true, reason: true, openedAt: true, resolvedAt: true, openedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
     });
   }
+  async listDisputesForReview(input: { environment: string; countryCode?: string; status?: "OPEN" | "TRIAGED" | "EVIDENCE_REQUESTED" | "UNDER_REVIEW" | "RESOLVED" | "APPEAL_ALLOWED" | "FINAL"; search?: string; cursor?: string }) {
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(input.environment) || (input.countryCode !== undefined && !/^[A-Z]{2}$/.test(input.countryCode)) || (input.status !== undefined && !["OPEN", "TRIAGED", "EVIDENCE_REQUESTED", "UNDER_REVIEW", "RESOLVED", "APPEAL_ALLOWED", "FINAL"].includes(input.status)) || (input.cursor !== undefined && !/^tndsp_[a-f0-9]{32}$/.test(input.cursor)) || (input.search !== undefined && (input.search.trim().length < 1 || input.search.length > 120))) throw new BadRequestException("Invalid dispute queue filter");
+    const tontine = { environment: input.environment, ...(input.countryCode ? { countryCode: input.countryCode } : {}) };
+    const anchor = input.cursor === undefined ? null : await this.prisma.tontineDispute.findFirst({ where: { publicReference: input.cursor, tontine }, select: { id: true, openedAt: true } });
+    if (input.cursor !== undefined && anchor === null) throw new BadRequestException("Invalid dispute queue cursor");
+    const records = await this.prisma.tontineDispute.findMany({
+      where: { tontine, status: input.status ?? { not: "FINAL" }, AND: [
+        ...(anchor === null ? [] : [{ OR: [{ openedAt: { gt: anchor.openedAt } }, { openedAt: anchor.openedAt, id: { gt: anchor.id } }] }]),
+        ...(input.search === undefined ? [] : [{ OR: [{ publicReference: { contains: input.search.trim(), mode: "insensitive" as const } }, { tontine: { name: { contains: input.search.trim(), mode: "insensitive" as const } } }, { tontine: { publicReference: { contains: input.search.trim(), mode: "insensitive" as const } } }] }]),
+      ] }, orderBy: [{ openedAt: "asc" }, { id: "asc" }], take: 51,
+      select: { publicReference: true, type: true, status: true, openedAt: true, tontine: { select: { publicReference: true, name: true, countryCode: true, environment: true } } },
+    });
+    const items = records.slice(0, 50);
+    return { items, nextCursor: records.length > 50 ? items.at(-1)?.publicReference ?? null : null };
+  }
   async disputeForReview(tontineReference: string, disputeReference: string) {
     const dispute = await this.prisma.tontineDispute.findFirst({
       where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } },

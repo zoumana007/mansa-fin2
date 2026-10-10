@@ -27,6 +27,6 @@ Le récapitulatif présente les répartitions actuelles des parts lorsque la dem
 
 Le transfert reste celui des positions futures intactes, selon la politique serveur existante. Les successions, remboursements, changements de créateur et obligations déjà engagées restent soumis à leurs revues internes ; aucun règlement artificiel n'est ajouté.
 
-Le détail personnel complet du calendrier et des parts repris par le candidat avant son consentement, le dépôt sécurisé des preuves d'incident et la validation interactive sur appareil/API/base réels restent à approfondir. Ce lot ne déclare ni toute la Tontine ni l'application Client terminées. Aucun simulateur n'est lancé sans demande.
+Le détail du calendrier et des parts repris par le candidat, son empreinte d’engagement et le renouvellement de son consentement sont désormais décrits dans `tontine-client-candidate-participation-preview-v1.md`. Le dépôt et le téléchargement privés des preuves d’incident sont décrits dans `tontine-incident-documents.md`. La validation interactive sur appareil/API/base réels reste à effectuer. Ce lot ne déclare ni toute la Tontine ni l'application Client terminées. Aucun simulateur n'est lancé sans demande.
 
 Les tests mobiles couvrent notamment les droits, les états obsolètes, les trois choix de vote, l'absence de relance automatique, les réponses incomplètes, les contrôles divergents, le refus MFA, la revue manuelle et les confirmations persistantes. Les tests serveur Tontine existants vérifient la préservation du Ledger et des répartitions de parts partagées.

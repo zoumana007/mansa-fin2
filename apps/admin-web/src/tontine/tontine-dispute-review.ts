@@ -14,6 +14,41 @@ export interface DisputeReview {
   openedAt: string;
   resolvedAt: string | null;
 }
+export interface DisputeQueue {
+  items: {
+    publicReference: string;
+    type: string;
+    status: string;
+    openedAt: string;
+    tontine: { publicReference: string; name: string; countryCode: string; environment: string };
+  }[];
+  nextCursor: string | null;
+}
+export async function listDisputeQueue(
+  session: ControlSession,
+  filters: {
+    environment: string;
+    countryCode?: string;
+    status?: string;
+    search?: string;
+    cursor?: string;
+  },
+  fetcher: typeof fetch = fetch,
+): Promise<DisputeQueue> {
+  if (!canResolveTontineDisputes(session.access))
+    throw new TontineDisputeControlAccessError("Consultation non autorisée");
+  const response = await fetcher(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/review/disputes?${new URLSearchParams(filters).toString()}`,
+    {
+      cache: "no-store",
+      redirect: "error",
+      credentials: "omit",
+      headers: { authorization: `Bearer ${session.accessToken}` },
+    },
+  );
+  if (!response.ok) throw new Error("La liste des litiges n’est pas accessible.");
+  return (await response.json()) as DisputeQueue;
+}
 export const disputeActionLabels: Record<TontineDisputeAction, string> = {
   TRIAGE: "Qualifier le litige",
   REQUEST_EVIDENCE: "Demander des preuves",

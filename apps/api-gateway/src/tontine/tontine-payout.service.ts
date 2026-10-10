@@ -966,6 +966,25 @@ export class TontinePayoutService {
     }
     return document;
   }
+  async disputeEvidencePdf(operator: string, reference: string, disputeReference: string, evidenceReference: string) {
+    const evidence = await this.prisma.tontineDisputeEvidence.findFirst({
+      where: { publicReference: evidenceReference, dispute: { publicReference: disputeReference, tontine: { publicReference: reference } } },
+      select: { publicReference: true, submittedByUserId: true, dispute: { select: { tontineId: true } }, financialDocument: { select: { publicReference: true, userId: true, documentType: true, sourceSnapshot: true } } },
+    });
+    if (evidence === null) throw new UnauthorizedException("Dispute receipt is unavailable");
+    if (evidence.financialDocument.userId === null || evidence.financialDocument.userId !== evidence.submittedByUserId || evidence.financialDocument.documentType !== "PAYMENT_RECEIPT") throw new UnauthorizedException("Dispute receipt is unavailable");
+    let round: number;
+    try {
+      const snapshot = parseTontineReceipt(evidence.financialDocument.sourceSnapshot);
+      if (snapshot.tontineReference !== reference) throw new Error("Receipt scope differs");
+      round = snapshot.roundNumber;
+    } catch { throw new ConflictException("Dispute receipt is unavailable"); }
+    const document = await this.receipt(evidence.financialDocument.userId, reference, round);
+    if (document.publicReference !== evidence.financialDocument.publicReference || document.currencyCode === null || document.sourceSnapshotHash === null) throw new ConflictException("Dispute receipt is unavailable");
+    const pdf = await renderTontineReceiptPdf({ ...document, currencyCode: document.currencyCode, sourceSnapshotHash: document.sourceSnapshotHash });
+    await this.prisma.tontineAudit.create({ data: { tontineId: evidence.dispute.tontineId, actorUserId: operator, action: "tontine.dispute.evidence_downloaded", details: { disputeReference, evidenceReference, documentReference: document.publicReference } } });
+    return pdf;
+  }
   async receiptPdf(actor: string, reference: string, number: number) {
     const document = await this.receipt(actor, reference, number);
     if (document.currencyCode === null || document.sourceSnapshotHash === null)

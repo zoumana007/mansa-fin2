@@ -1,5 +1,8 @@
 import type { ControlSession } from "../auth/control-session";
-import { canReviewTontineMemberIncidents } from "./tontine-dispute-access";
+import {
+  canReviewTontineMemberIncidents,
+  canResolveTontineDisputes,
+} from "./tontine-dispute-access";
 import { TontineDisputeControlAccessError } from "./tontine-dispute-control-client";
 
 export async function downloadTontineIncidentEvidenceForReview(
@@ -11,6 +14,34 @@ export async function downloadTontineIncidentEvidenceForReview(
 ) {
   if (!canReviewTontineMemberIncidents(session.access))
     throw new TontineDisputeControlAccessError("Consultation du justificatif non autorisée.");
+  return downloadEvidence(
+    session,
+    `${encodeURIComponent(group)}/member-incidents/${encodeURIComponent(incident)}/evidence/${encodeURIComponent(evidence)}/download/review`,
+    fetcher,
+  );
+}
+
+export async function downloadTontineDisputeEvidenceForReview(
+  session: ControlSession,
+  group: string,
+  dispute: string,
+  evidence: string,
+  fetcher: typeof fetch = fetch,
+) {
+  if (!canResolveTontineDisputes(session.access))
+    throw new TontineDisputeControlAccessError("Consultation du justificatif non autorisée.");
+  const file = await downloadEvidence(
+    session,
+    `${encodeURIComponent(group)}/disputes/${encodeURIComponent(dispute)}/evidence/${encodeURIComponent(evidence)}/pdf/review`,
+    fetcher,
+  );
+  if (file.blob.type !== "application/pdf") throw new Error("Format de preuve invalide.");
+  if ((await file.blob.slice(0, 5).text()) !== "%PDF-")
+    throw new Error("Format de preuve invalide.");
+  return { ...file, filename: "mansa-preuve-litige-tontine.pdf" };
+}
+
+async function downloadEvidence(session: ControlSession, path: string, fetcher: typeof fetch) {
   const base = new URL(session.apiBaseUrl);
   if (
     base.username ||
@@ -19,7 +50,7 @@ export async function downloadTontineIncidentEvidenceForReview(
       !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)))
   )
     throw new Error("Destination du justificatif invalide.");
-  const url = `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${encodeURIComponent(group)}/member-incidents/${encodeURIComponent(incident)}/evidence/${encodeURIComponent(evidence)}/download/review`;
+  const url = `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${path}`;
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();

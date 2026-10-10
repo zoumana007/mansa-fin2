@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { ControlSession } from "../auth/control-session";
+import {
+  downloadTontineDisputeEvidenceForReview,
+  saveIncidentEvidence,
+} from "../tontine/tontine-incident-download";
 import { canResolveTontineDisputes } from "../tontine/tontine-dispute-access";
 import {
   listTontineDisputeEvidenceForReview,
@@ -12,6 +16,8 @@ import {
   disputeReviewActions,
   disputeActionLabels,
   type DisputeReview,
+  listDisputeQueue,
+  type DisputeQueue,
 } from "../tontine/tontine-dispute-review";
 
 export function TontineDisputeWorkspace({ session }: { session: ControlSession }) {
@@ -26,6 +32,11 @@ export function TontineDisputeWorkspace({ session }: { session: ControlSession }
   const [action, setAction] = useState<TontineDisputeAction | "">("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [environment, setEnvironment] = useState("development");
+  const [country, setCountry] = useState("");
+  const [filterStatus, setFilterStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [queue, setQueue] = useState<DisputeQueue | null>(null);
   const [dossier, setDossier] = useState<{
     scope: string;
     group: string;
@@ -40,6 +51,51 @@ export function TontineDisputeWorkspace({ session }: { session: ControlSession }
   }, [scope]);
   const visible = dossier?.scope === scope ? dossier : null;
   const actions = visible ? disputeReviewActions(visible.review.status) : [];
+  async function loadQueue(cursor?: string) {
+    if (!allowed || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    setQueue(null);
+    try {
+      const result = await listDisputeQueue(session, {
+        environment: environment.trim(),
+        ...(country ? { countryCode: country } : {}),
+        ...(filterStatus ? { status: filterStatus } : {}),
+        ...(search.trim() ? { search: search.trim() } : {}),
+        ...(cursor ? { cursor } : {}),
+      });
+      if (current.current === scope) setQueue(result);
+    } catch {
+      if (current.current === scope) setError("La liste des litiges ne peut pas être chargée.");
+    } finally {
+      running.current = false;
+      if (current.current === scope) setBusy(false);
+    }
+  }
+  async function download(evidence: string) {
+    if (!allowed || !visible || running.current) return;
+    running.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      const file = await downloadTontineDisputeEvidenceForReview(
+        session,
+        visible.group,
+        visible.review.publicReference,
+        evidence,
+      );
+      if (current.current === scope) saveIncidentEvidence(file);
+    } catch {
+      if (current.current === scope)
+        setError(
+          "Ce document n’a pas pu être téléchargé. Seuls les reçus Tontine vérifiés sont pris en charge par ce parcours.",
+        );
+    } finally {
+      running.current = false;
+      if (current.current === scope) setBusy(false);
+    }
+  }
   async function load(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!allowed || running.current) return;
@@ -48,6 +104,7 @@ export function TontineDisputeWorkspace({ session }: { session: ControlSession }
     setError("");
     setDossier(null);
     setAction("");
+    setQueue(null);
     setNote("");
     const selectedGroup = group.trim(),
       selectedReference = reference.trim();
@@ -70,6 +127,7 @@ export function TontineDisputeWorkspace({ session }: { session: ControlSession }
     if (!allowed || !visible || running.current || !action || !actions.includes(action)) return;
     const selected = visible,
       selectedAction = action;
+    setQueue(null);
     running.current = true;
     setBusy(true);
     setError("");
@@ -107,6 +165,110 @@ export function TontineDisputeWorkspace({ session }: { session: ControlSession }
         <h2 id="tontine-dispute-title">Litiges Tontine</h2>
       </div>
       <p>Traitement audité. Une décision ne déclenche ni remboursement ni correction de solde.</p>
+      <form
+        className="review-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void loadQueue();
+        }}
+      >
+        <label htmlFor="dispute-environment">Environnement</label>
+        <input
+          id="dispute-environment"
+          required
+          pattern="[A-Za-z][A-Za-z0-9_-]{0,29}"
+          value={environment}
+          disabled={busy}
+          onChange={(event) => {
+            setEnvironment(event.target.value);
+            setQueue(null);
+          }}
+        />
+        <label htmlFor="dispute-country">Pays (facultatif)</label>
+        <input
+          id="dispute-country"
+          maxLength={2}
+          pattern="[A-Z]{2}"
+          value={country}
+          disabled={busy}
+          onChange={(event) => {
+            setCountry(event.target.value.toUpperCase());
+            setQueue(null);
+          }}
+        />
+        <label htmlFor="dispute-search">Nom de tontine ou référence</label>
+        <input
+          id="dispute-search"
+          maxLength={120}
+          value={search}
+          disabled={busy}
+          onChange={(event) => {
+            setSearch(event.target.value);
+            setQueue(null);
+          }}
+        />
+        <label htmlFor="dispute-status">Statut</label>
+        <select
+          id="dispute-status"
+          value={filterStatus}
+          disabled={busy}
+          onChange={(event) => {
+            setFilterStatus(event.target.value);
+            setQueue(null);
+          }}
+        >
+          <option value="">Non clos</option>
+          {[
+            "OPEN",
+            "TRIAGED",
+            "EVIDENCE_REQUESTED",
+            "UNDER_REVIEW",
+            "RESOLVED",
+            "APPEAL_ALLOWED",
+            "FINAL",
+          ].map((value) => (
+            <option key={value} value={value}>
+              {value}
+            </option>
+          ))}
+        </select>
+        <button type="submit" disabled={busy}>
+          Rechercher les litiges
+        </button>
+      </form>
+      {queue ? (
+        <div>
+          <p>{queue.items.length} dossiers sur cette page</p>
+          <ul>
+            {queue.items.map((item) => (
+              <li key={item.publicReference}>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setGroup(item.tontine.publicReference);
+                    setReference(item.publicReference);
+                    setDossier(null);
+                  }}
+                >
+                  {item.tontine.name} — {item.status} — {item.publicReference}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {queue.nextCursor ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                void loadQueue(queue.nextCursor ?? undefined);
+              }}
+            >
+              Page suivante
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <form
         className="review-form"
         onSubmit={(event) => {
@@ -164,6 +326,17 @@ export function TontineDisputeWorkspace({ session }: { session: ControlSession }
               {visible.evidence.map((item) => (
                 <li key={item.publicReference}>
                   <strong>{item.financialDocument.publicReference}</strong>
+                  {item.financialDocument.documentType === "PAYMENT_RECEIPT" ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        void download(item.publicReference);
+                      }}
+                    >
+                      Télécharger le reçu vérifié
+                    </button>
+                  ) : null}
                   <p>
                     {item.financialDocument.documentType} — {item.financialDocument.status}
                   </p>

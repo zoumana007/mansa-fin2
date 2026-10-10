@@ -22,9 +22,9 @@ Aucun parcours ne résout un litige, ne valide un décès, ne rembourse, ne vers
 
 Ce livrable ne termine pas l'ensemble du module Tontine :
 
-- le détail personnel complet des parts/échéances futurs repris par le candidat ; les propositions, votes, contrôles, confirmations d'exécution et accès candidat aux règles sont maintenant décrits dans les livrables `tontine-client-replacement-management-v1.md` et `tontine-client-replacement-candidate-v1.md` ;
-- dépôt de preuves d'incident via stockage sécurisé avec contrôle de propriété et de validité des références ; l'endpoint actuel prend une référence documentaire sans vérifier l'existence d'un document sécurisé. Aucune saisie de référence arbitraire n'est ajoutée au Client ;
 - résolution interne, succession, contrôles réglementaires et règlement financier réel selon les politiques applicables ;
 - validation interactive sur simulateur/appareil et tests avec un vrai serveur et une base de données.
+
+Depuis cette livraison initiale, l’aperçu des engagements et le consentement candidat ont été raccordés (`tontine-client-candidate-participation-preview-v1.md`), ainsi que le dépôt et le téléchargement privés des preuves d’incident (`tontine-incident-documents.md`). Les décisions de revue des litiges sont raccordées dans Control (`tontine-dispute-lifecycle.md`). Ces parcours ne sont donc plus à développer depuis zéro ; les validations opérationnelles restent distinctes.
 
 Les tests unitaires et exports Expo ne constituent pas une validation visuelle sur appareil ni une preuve d'intégration avec un fournisseur réel.

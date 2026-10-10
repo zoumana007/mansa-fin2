@@ -14,4 +14,8 @@ La section « Litiges Tontine » est montée uniquement après MFA avec la permi
 
 L’opérateur choisit une action disponible puis confirme explicitement. Résolution et clôture imposent un motif. Après mutation, le statut est relu sur le serveur ; une erreur ou réponse incertaine retire les actions jusqu’au rechargement. Un changement de session interdit une restitution tardive. Aucune donnée de dossier n’est sauvegardée dans le stockage du navigateur.
 
-Ce raccordement ne fournit pas encore une file globale de recherche des litiges ni le téléchargement privé des documents financiers par l’opérateur : seules leurs métadonnées sont présentées. Il n’exécute aucune compensation comptable. La vérification navigateur/base réelle reste distincte des tests unitaires et du build.
+La file globale recherche par nom ou référence de tontine et référence de litige. L’environnement est obligatoire ; pays et statut sont filtrables. Les pages contiennent au plus 50 dossiers, triés par date puis identifiant ; les curseurs sont revalidés dans le même environnement et pays. Le motif et l’identité des membres ne figurent pas dans la liste. L’opérateur sélectionne une ligne puis consulte le dossier sans saisir les références.
+
+Le téléchargement privé des reçus de distribution Tontine rattachés est raccordé : MFA, permission de traitement des litiges, vérification des trois références, propriété du document lors du dépôt, empreinte, allocation et paiement Ledger confirmé via le service de reçus existant. Le PDF réutilise le même modèle, sans modification de présentation. Un audit attribué à l’opérateur doit réussir avant la remise des octets ; aucune URL de stockage n’est exposée. Les autres types de documents financiers nécessitent leur propre adaptateur et ne sont pas transformés artificiellement en reçus Tontine.
+
+Ce raccordement n’exécute aucune compensation comptable. La vérification navigateur/base réelle reste distincte des tests unitaires et du build.

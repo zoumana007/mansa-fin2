@@ -102,6 +102,13 @@ class ReviewTontineIncidentQueueDto {
   @IsOptional() @IsIn(["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CLOSED"]) status?: "REPORTED" | "EVIDENCE_REQUIRED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "CLOSED";
   @IsOptional() @Matches(/^tni_[a-f0-9]{32}$/) cursor?: string;
 }
+class ReviewTontineDisputeQueueDto {
+  @IsString() @Matches(/^[A-Za-z][A-Za-z0-9_-]{0,29}$/) environment!: string;
+  @IsOptional() @Matches(/^[A-Z]{2}$/) countryCode?: string;
+  @IsOptional() @IsIn(["OPEN", "TRIAGED", "EVIDENCE_REQUESTED", "UNDER_REVIEW", "RESOLVED", "APPEAL_ALLOWED", "FINAL"]) status?: "OPEN" | "TRIAGED" | "EVIDENCE_REQUESTED" | "UNDER_REVIEW" | "RESOLVED" | "APPEAL_ALLOWED" | "FINAL";
+  @IsOptional() @IsString() @Length(1, 120) search?: string;
+  @IsOptional() @Matches(/^tndsp_[a-f0-9]{32}$/) cursor?: string;
+}
 class CreateTontineParticipationShareDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,150}$/) idempotencyKey?: string;
   @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
@@ -339,6 +346,13 @@ export class TontineController {
   @Post(":publicReference/disputes") openDispute(@Param("publicReference") publicReference: string, @Body() input: CreateTontineDisputeDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.openDispute(request.authentication.userId, publicReference, input);
   }
+  @Get("review/disputes")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.disputeResolve)
+  @Header("Cache-Control", "private, no-store")
+  reviewDisputeQueue(@Query() input: ReviewTontineDisputeQueueDto) {
+    return this.tontines.listDisputesForReview(input);
+  }
   @Get(":publicReference/disputes") disputes(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listDisputes(request.authentication.userId, publicReference);
   }
@@ -418,6 +432,15 @@ export class TontineController {
   @Header("Cache-Control", "private, no-store")
   disputeForReview(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string) {
     return this.tontines.disputeForReview(publicReference, disputeReference);
+  }
+  @Get(":publicReference/disputes/:disputeReference/evidence/:evidenceReference/pdf/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.disputeResolve)
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async disputeEvidencePdf(@Param("publicReference") reference: string, @Param("disputeReference") dispute: string, @Param("evidenceReference") evidence: string, @Req() request: AuthenticatedRequest) {
+    const pdf = await this.payouts.disputeEvidencePdf(request.authentication.userId, reference, dispute, evidence);
+    return new StreamableFile(pdf, { type: "application/pdf", disposition: 'attachment; filename="mansa-preuve-litige-tontine.pdf"', length: pdf.length });
   }
   @Post(":publicReference/disputes/:disputeReference/evidence")
   attachDisputeEvidence(@Param("publicReference") publicReference: string, @Param("disputeReference") disputeReference: string, @Body() input: AttachTontineDisputeEvidenceDto, @Req() request: AuthenticatedRequest) {
