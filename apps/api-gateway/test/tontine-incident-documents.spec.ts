@@ -14,6 +14,16 @@ function fixture() {
     expiry: new Date("2099-01-01"),
     claim: 1,
     failStorage: false,
+    failReading: false,
+    concurrentConfirmation: false,
+    changedReplayHash: false,
+    serializationConflicts: 0,
+    closeDuringRead: false,
+    hash: input.contentHash,
+    content: Buffer.concat([
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+      Buffer.alloc(1016),
+    ]),
     metadata: {
       contentType: input.contentType,
       byteSize: input.byteSize,
@@ -28,7 +38,15 @@ function fixture() {
       submittedByUserId: string;
     } | null,
   };
-  const calls = { signed: 0, head: 0, registered: 0, confirmed: 0, evidence: 0, audit: 0 };
+  const calls = {
+    signed: 0,
+    head: 0,
+    reads: 0,
+    registered: 0,
+    confirmed: 0,
+    evidence: 0,
+    audit: 0,
+  };
   const incident = () => ({
     id: "incident",
     tontineId: "group",
@@ -44,7 +62,7 @@ function fixture() {
     uploadedByUserId: state.owner,
     status: state.documentStatus,
     storageKey: "tontine-incidents/incident/object",
-    contentHash: input.contentHash,
+    contentHash: state.hash,
     contentType: input.contentType,
     byteSize: BigInt(input.byteSize),
     uploadExpiresAt: state.expiry,
@@ -93,6 +111,9 @@ function fixture() {
         if (state.claim === 1) {
           state.documentStatus = args.data.status;
           calls.confirmed++;
+        } else if (state.concurrentConfirmation) {
+          state.documentStatus = "UPLOADED";
+          if (state.changedReplayHash) state.hash = "b".repeat(64);
         }
         return Promise.resolve({ count: state.claim });
       },
@@ -122,7 +143,15 @@ function fixture() {
   };
   const prisma = {
     ...database,
-    $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+    $transaction: (operation: (client: typeof database) => Promise<unknown>) => {
+      if (state.serializationConflicts > 0) {
+        state.serializationConflicts--;
+        return Promise.reject(
+          Object.assign(new Error("serialization conflict"), { code: "P2034" }),
+        );
+      }
+      return operation(database);
+    },
   };
   const storage = {
     createUploadUrl: (key: string, type: string, hash: string, size: number) => {
@@ -135,6 +164,14 @@ function fixture() {
     getObjectMetadata: () => {
       calls.head++;
       return Promise.resolve(state.metadata);
+    },
+    readVerifiedObject: (key: string, expected: unknown) => {
+      calls.reads++;
+      assert.equal(key, "tontine-incidents/incident/object");
+      assert.deepEqual(expected, input);
+      if (state.failReading) return Promise.reject(new Error("content integrity failed"));
+      if (state.closeDuringRead) state.incidentStatus = "CLOSED";
+      return Promise.resolve(state.content);
     },
   };
   const uploads = new TontineIncidentDocumentService(prisma as never, storage as never);
@@ -228,14 +265,62 @@ void test("successful confirmation is persisted once and replay does not fetch t
   assert.deepEqual(await f.confirm(), { documentReference: reference, status: "UPLOADED" });
   assert.deepEqual(await f.confirm(), { documentReference: reference, status: "UPLOADED" });
   assert.equal(f.calls.head, 1);
+  assert.equal(f.calls.reads, 1);
   assert.equal(f.calls.confirmed, 1);
   assert.equal(f.calls.audit, 1);
+});
+void test("matching metadata cannot confirm a disguised file or unreadable object", async () => {
+  for (const failure of ["signature", "read"]) {
+    const f = fixture();
+    if (failure === "signature") f.state.content = Buffer.alloc(1024, 65);
+    else f.state.failReading = true;
+    await assert.rejects(f.confirm());
+    assert.equal(f.state.documentStatus, "PENDING_UPLOAD");
+    assert.equal(f.calls.confirmed, 0);
+    assert.equal(f.calls.audit, 0);
+  }
+});
+void test("a concurrent identical confirmation replays without a second audit, changed metadata does not", async () => {
+  const f = fixture();
+  f.state.claim = 0;
+  f.state.concurrentConfirmation = true;
+  assert.deepEqual(await f.confirm(), { documentReference: reference, status: "UPLOADED" });
+  assert.equal(f.calls.audit, 0);
+  assert.equal(f.calls.confirmed, 0);
+  const changed = fixture();
+  changed.state.claim = 0;
+  changed.state.concurrentConfirmation = true;
+  changed.state.changedReplayHash = true;
+  await assert.rejects(changed.confirm());
+  assert.equal(changed.calls.audit, 0);
 });
 void test("a lost confirmation claim cannot write confirmation audit", async () => {
   const f = fixture();
   f.state.claim = 0;
   await assert.rejects(f.confirm());
   assert.equal(f.state.documentStatus, "PENDING_UPLOAD");
+  assert.equal(f.calls.audit, 0);
+});
+void test("confirmation retries rolled-back serialization conflicts without downloading twice", async () => {
+  const f = fixture();
+  f.state.serializationConflicts = 2;
+  await f.confirm();
+  assert.equal(f.calls.reads, 1);
+  assert.equal(f.calls.head, 1);
+  assert.equal(f.calls.confirmed, 1);
+  assert.equal(f.calls.audit, 1);
+  const failing = fixture();
+  failing.state.serializationConflicts = 4;
+  await assert.rejects(failing.confirm());
+  assert.equal(failing.state.serializationConflicts, 1);
+  assert.equal(failing.calls.confirmed, 0);
+  assert.equal(failing.calls.audit, 0);
+});
+void test("an incident closed during object verification cannot be confirmed", async () => {
+  const f = fixture();
+  f.state.closeDuringRead = true;
+  await assert.rejects(f.confirm());
+  assert.equal(f.calls.confirmed, 0);
   assert.equal(f.calls.audit, 0);
 });
 void test("unconfirmed, foreign or arbitrary references cannot be attached", async () => {

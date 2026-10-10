@@ -14,7 +14,7 @@ import { TONTINE_PERMISSIONS } from "../src/tontine/permissions.js";
 import { PrivateDocumentStorage } from "../src/document-storage/private-document-storage.js";
 import { TontineIncidentDocumentService } from "../src/tontine/tontine-incident-document.service.js";
 
-const bytes = Buffer.from("private evidence");
+const bytes = Buffer.from("%PDF-1.7\nsynthetic private evidence");
 const expected = {
   contentType: "application/pdf",
   byteSize: bytes.length,
@@ -107,6 +107,7 @@ function fixture() {
     wrongIncident: false,
     storageFailure: false,
     auditFailure: false,
+    malformedContent: false,
   };
   const calls = { reads: 0, audits: 0 };
   const prisma = {
@@ -172,7 +173,7 @@ function fixture() {
       assert.deepEqual(metadata, expected);
       return state.storageFailure
         ? Promise.reject(new Error("verification failed"))
-        : Promise.resolve(bytes);
+        : Promise.resolve(state.malformedContent ? Buffer.alloc(bytes.length) : bytes);
     },
   };
   const service = new TontineIncidentDocumentService(prisma as never, storage as never);
@@ -217,4 +218,14 @@ test("missing, legacy, unconfirmed, unlinked and unauditable documents never ret
     if (!["storageFailure", "auditFailure"].includes(condition)) assert.equal(calls.reads, 0);
     if (condition === "storageFailure") assert.equal(calls.audits, 0);
   }
+});
+test("a previously attached disguised file cannot be downloaded or produce a success audit", async () => {
+  const f = fixture();
+  f.state.malformedContent = true;
+  await assert.rejects(
+    f.service.downloadEvidence("reporter", "group", "incident", "proof"),
+    /declared type/,
+  );
+  assert.equal(f.calls.reads, 1);
+  assert.equal(f.calls.audits, 0);
 });

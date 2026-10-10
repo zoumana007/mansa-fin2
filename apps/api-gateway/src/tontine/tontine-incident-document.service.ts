@@ -6,7 +6,9 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
+import { withSerializationRetry } from "../database/serialization-retry.js";
 import { TontineDocumentStorageService } from "./tontine-document-storage.service.js";
+import { assertIncidentDocumentContent } from "./tontine-incident-content.js";
 import {
   assertIncidentEvidenceAccess,
   incidentEvidenceSelect,
@@ -63,6 +65,7 @@ export class TontineIncidentDocumentService {
       contentType: document.contentType,
       byteSize,
     });
+    assertIncidentDocumentContent(bytes, document.contentType);
     await this.prisma.tontineAudit.create({
       data: {
         tontineId: incident.tontineId,
@@ -183,37 +186,63 @@ export class TontineIncidentDocumentService {
       metadata.encryption !== "AES256"
     )
       throw new ConflictException("Tontine evidence object does not match its registered metadata");
-    return this.prisma.$transaction(
-      async (database) => {
-        const current = await database.tontineMemberIncident.findFirst({
-          where: { id: document.incidentId },
-          select: incidentEvidenceSelect,
-        });
-        assertIncidentEvidenceAccess(current, userId);
-        const confirmed = await database.tontineIncidentDocument.updateMany({
-          where: {
-            ...where,
-            status: "PENDING_UPLOAD",
-            uploadExpiresAt: { gt: new Date() },
-            contentHash: document.contentHash,
-            contentType: document.contentType,
-            byteSize: document.byteSize,
-          },
-          data: { status: "UPLOADED", confirmedAt: new Date() },
-        });
-        if (confirmed.count !== 1)
-          throw new ConflictException("Tontine evidence upload changed concurrently");
-        await database.tontineAudit.create({
-          data: {
-            tontineId: current.tontineId,
-            actorUserId: userId,
-            action: "tontine.member_incident.document_upload_confirmed",
-            details: { incidentReference, documentReference },
-          },
-        });
-        return { documentReference, status: "UPLOADED" as const };
-      },
-      { isolationLevel: "Serializable" },
+    const byteSize = Number(document.byteSize);
+    validateIncidentDocument({
+      contentHash: document.contentHash,
+      contentType: document.contentType,
+      byteSize,
+    });
+    const bytes = await this.storage.readVerifiedObject(document.storageKey, {
+      contentHash: document.contentHash,
+      contentType: document.contentType,
+      byteSize,
+    });
+    assertIncidentDocumentContent(bytes, document.contentType);
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          const current = await database.tontineMemberIncident.findFirst({
+            where: { id: document.incidentId },
+            select: incidentEvidenceSelect,
+          });
+          assertIncidentEvidenceAccess(current, userId);
+          const confirmed = await database.tontineIncidentDocument.updateMany({
+            where: {
+              ...where,
+              status: "PENDING_UPLOAD",
+              uploadExpiresAt: { gt: new Date() },
+              contentHash: document.contentHash,
+              contentType: document.contentType,
+              byteSize: document.byteSize,
+              storageKey: document.storageKey,
+            },
+            data: { status: "UPLOADED", confirmedAt: new Date() },
+          });
+          if (confirmed.count !== 1) {
+            const replay = await database.tontineIncidentDocument.findFirst({ where });
+            if (
+              replay?.confirmedAt &&
+              ["UPLOADED", "ATTACHED"].includes(replay.status) &&
+              replay.contentHash === document.contentHash &&
+              replay.contentType === document.contentType &&
+              replay.byteSize === document.byteSize &&
+              replay.storageKey === document.storageKey
+            )
+              return { documentReference, status: replay.status };
+            throw new ConflictException("Tontine evidence upload changed concurrently");
+          }
+          await database.tontineAudit.create({
+            data: {
+              tontineId: current.tontineId,
+              actorUserId: userId,
+              action: "tontine.member_incident.document_upload_confirmed",
+              details: { incidentReference, documentReference, contentValidation: "signature-v1" },
+            },
+          });
+          return { documentReference, status: "UPLOADED" as const };
+        },
+        { isolationLevel: "Serializable" },
+      ),
     );
   }
 }

@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
+import { withSerializationRetry } from "../database/serialization-retry.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { hasSufficientBalance } from "../payment/payment-policy.js";
@@ -193,14 +194,7 @@ export class TontineService {
     private readonly ledger: LedgerService,
   ) {}
   private async withSerializableRetry<T>(operation: (database: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.prisma.$transaction(operation, { isolationLevel: "Serializable" });
-      } catch (error) {
-        if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034" && attempt < 2) continue;
-        throw error;
-      }
-    }
+    return withSerializationRetry(() => this.prisma.$transaction(operation, { isolationLevel: "Serializable" }));
   }
   async createDraft(input: CreateTontineDraftInput, userId: string) {
     if (input.name.trim().length < 2 || input.name.trim().length > 120 || !/^[1-9]\d*$/.test(input.contributionAmount) || BigInt(input.contributionAmount) > 9_223_372_036_854_775_807n) throw new BadRequestException("Tontine name or contribution amount is invalid");
