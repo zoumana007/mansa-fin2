@@ -5,6 +5,7 @@ import type { AuthenticatedRequest } from "../security/authenticated-request.js"
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
 import { TontinePayoutService } from "./tontine-payout.service.js";
+import { TontineIncidentDocumentService } from "./tontine-incident-document.service.js";
 
 class ConfigurePayoutPricingDto {
   @IsUUID() pricingRuleId!: string;
@@ -90,6 +91,11 @@ class AttachTontineMemberIncidentEvidenceDto {
   @IsString() @Length(8, 150) @Matches(/^[A-Za-z0-9_-]+$/) secureDocumentReference!: string;
   @IsOptional() @IsString() @Length(1, 1000) description?: string;
 }
+class PrepareTontineIncidentDocumentDto {
+  @IsString() @Matches(/^[a-f0-9]{64}$/) contentHash!: string;
+  @IsIn(["application/pdf", "image/jpeg", "image/png"]) contentType!: string;
+  @IsInt() @Min(1) @Max(10 * 1024 * 1024) byteSize!: number;
+}
 class CreateTontineParticipationShareDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,150}$/) idempotencyKey?: string;
   @IsIn(["INDIVIDUAL", "SHARED"]) payoutMode!: "INDIVIDUAL" | "SHARED";
@@ -130,7 +136,7 @@ class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationPropo
 @Controller("v1/tontines")
 @RequireAuthenticated()
 export class TontineController {
-  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService) {}
+  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService) {}
   @Post(":publicReference/payout-pricing")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
@@ -339,6 +345,14 @@ export class TontineController {
   @Post(":publicReference/member-incidents/:incidentReference/evidence")
   attachMemberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Body() input: AttachTontineMemberIncidentEvidenceDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.attachMemberIncidentEvidence(request.authentication.userId, publicReference, incidentReference, input.secureDocumentReference, input.description);
+  }
+  @Post(":publicReference/member-incidents/:incidentReference/documents/upload")
+  prepareIncidentDocument(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Body() input: PrepareTontineIncidentDocumentDto, @Req() request: AuthenticatedRequest) {
+    return this.incidentDocuments.prepareUpload(request.authentication.userId, publicReference, incidentReference, input);
+  }
+  @Post(":publicReference/member-incidents/:incidentReference/documents/:documentReference/confirm")
+  confirmIncidentDocument(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Param("documentReference") documentReference: string, @Req() request: AuthenticatedRequest) {
+    return this.incidentDocuments.confirmUpload(request.authentication.userId, publicReference, incidentReference, documentReference);
   }
   @Get(":publicReference/member-incidents/:incidentReference/evidence")
   memberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Req() request: AuthenticatedRequest) {

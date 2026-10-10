@@ -1,0 +1,150 @@
+import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { PrismaService } from "../database/prisma.service.js";
+import { TontineDocumentStorageService } from "./tontine-document-storage.service.js";
+import {
+  assertIncidentEvidenceAccess,
+  incidentEvidenceSelect,
+  validateIncidentDocument,
+} from "./tontine-incident-evidence-policy.js";
+
+@Injectable()
+export class TontineIncidentDocumentService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: TontineDocumentStorageService,
+  ) {}
+  async prepareUpload(
+    userId: string,
+    tontineReference: string,
+    incidentReference: string,
+    input: { contentHash: string; contentType: string; byteSize: number },
+  ) {
+    validateIncidentDocument(input);
+    return this.prisma.$transaction(
+      async (database) => {
+        const incident = await database.tontineMemberIncident.findFirst({
+          where: {
+            publicReference: incidentReference,
+            tontine: { publicReference: tontineReference },
+          },
+          select: incidentEvidenceSelect,
+        });
+        assertIncidentEvidenceAccess(incident, userId);
+        const documentReference = `tnid_${randomUUID().replaceAll("-", "")}`;
+        const storageKey = `tontine-incidents/${incident.id}/${documentReference}`;
+        const expiresAt = new Date(Date.now() + 300_000);
+        const uploadUrl = await this.storage.createUploadUrl(
+          storageKey,
+          input.contentType,
+          input.contentHash,
+          input.byteSize,
+        );
+        await database.tontineIncidentDocument.create({
+          data: {
+            publicReference: documentReference,
+            incidentId: incident.id,
+            uploadedByUserId: userId,
+            storageKey,
+            contentHash: input.contentHash,
+            contentType: input.contentType,
+            byteSize: BigInt(input.byteSize),
+            uploadExpiresAt: expiresAt,
+          },
+        });
+        await database.tontineAudit.create({
+          data: {
+            tontineId: incident.tontineId,
+            actorUserId: userId,
+            action: "tontine.member_incident.document_upload_prepared",
+            details: {
+              incidentReference,
+              documentReference,
+              byteSize: input.byteSize,
+              contentType: input.contentType,
+            },
+          },
+        });
+        return {
+          documentReference,
+          uploadUrl,
+          expiresAt,
+          method: "PUT" as const,
+          headers: {
+            "Content-Type": input.contentType,
+            "x-amz-checksum-sha256": Buffer.from(input.contentHash, "hex").toString("base64"),
+            "x-amz-server-side-encryption": "AES256",
+            "If-None-Match": "*",
+          },
+          status: "PENDING_UPLOAD" as const,
+        };
+      },
+      { isolationLevel: "Serializable" },
+    );
+  }
+  async confirmUpload(
+    userId: string,
+    tontineReference: string,
+    incidentReference: string,
+    documentReference: string,
+  ) {
+    const where = {
+      publicReference: documentReference,
+      uploadedByUserId: userId,
+      incident: {
+        publicReference: incidentReference,
+        tontine: { publicReference: tontineReference },
+      },
+    };
+    const document = await this.prisma.tontineIncidentDocument.findFirst({ where });
+    if (document === null) throw new NotFoundException("Tontine evidence document is unavailable");
+    const incident = await this.prisma.tontineMemberIncident.findFirst({
+      where: { id: document.incidentId },
+      select: incidentEvidenceSelect,
+    });
+    assertIncidentEvidenceAccess(incident, userId);
+    if (document.status !== "PENDING_UPLOAD") return { documentReference, status: document.status };
+    if (document.uploadExpiresAt <= new Date())
+      throw new ConflictException("Tontine evidence upload expired");
+    const metadata = await this.storage.getObjectMetadata(document.storageKey);
+    if (
+      metadata.byteSize !== Number(document.byteSize) ||
+      metadata.contentType !== document.contentType ||
+      metadata.checksumSha256 !== Buffer.from(document.contentHash, "hex").toString("base64") ||
+      metadata.encryption !== "AES256"
+    )
+      throw new ConflictException("Tontine evidence object does not match its registered metadata");
+    return this.prisma.$transaction(
+      async (database) => {
+        const current = await database.tontineMemberIncident.findFirst({
+          where: { id: document.incidentId },
+          select: incidentEvidenceSelect,
+        });
+        assertIncidentEvidenceAccess(current, userId);
+        const confirmed = await database.tontineIncidentDocument.updateMany({
+          where: {
+            ...where,
+            status: "PENDING_UPLOAD",
+            uploadExpiresAt: { gt: new Date() },
+            contentHash: document.contentHash,
+            contentType: document.contentType,
+            byteSize: document.byteSize,
+          },
+          data: { status: "UPLOADED", confirmedAt: new Date() },
+        });
+        if (confirmed.count !== 1)
+          throw new ConflictException("Tontine evidence upload changed concurrently");
+        await database.tontineAudit.create({
+          data: {
+            tontineId: current.tontineId,
+            actorUserId: userId,
+            action: "tontine.member_incident.document_upload_confirmed",
+            details: { incidentReference, documentReference },
+          },
+        });
+        return { documentReference, status: "UPLOADED" as const };
+      },
+      { isolationLevel: "Serializable" },
+    );
+  }
+}

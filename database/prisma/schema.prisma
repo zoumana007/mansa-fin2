@@ -662,6 +662,11 @@ enum TontineMemberIncidentStatus {
   REJECTED
   CLOSED
 }
+enum TontineIncidentDocumentStatus {
+  PENDING_UPLOAD
+  UPLOADED
+  ATTACHED
+}
 
 enum TontineExitRequestStatus {
   PENDING
@@ -1913,6 +1918,7 @@ model User {
   openedTontineDisputes                TontineDispute[]                      @relation("TontineDisputeOpener")
   reportedTontineMemberIncidents       TontineMemberIncident[]               @relation("TontineMemberIncidentReporter")
   submittedTontineMemberIncidentEvidence TontineMemberIncidentEvidence[]      @relation("TontineMemberIncidentEvidenceSubmitter")
+  uploadedTontineIncidentDocuments TontineIncidentDocument[] @relation("TontineIncidentDocumentUploader")
   submittedTontineDisputeEvidence      TontineDisputeEvidence[]              @relation("TontineDisputeEvidenceSubmitter")
   createdTontineRuleVersions           TontineRuleVersion[]                  @relation("TontineRuleVersionCreator")
   proposedTontineDecisions             TontineDecision[]                     @relation("TontineDecisionProposer")
@@ -4967,6 +4973,7 @@ model TontineMemberIncident {
   member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
   reportedBy User @relation("TontineMemberIncidentReporter", fields: [reportedByUserId], references: [id], onDelete: Restrict)
   evidence TontineMemberIncidentEvidence[]
+  documents TontineIncidentDocument[]
   @@index([tontineId, status, reportedAt])
   @@index([memberId, status])
   @@map("tontine_member_incidents")
@@ -4979,13 +4986,37 @@ model TontineMemberIncidentEvidence {
   incidentId String @map("incident_id") @db.Uuid
   submittedByUserId String @map("submitted_by_user_id") @db.Uuid
   secureDocumentReference String @map("secure_document_reference") @db.VarChar(150)
+  documentId String? @map("document_id") @db.Uuid
   description String? @db.VarChar(1000)
   submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(6)
   incident TontineMemberIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   submittedBy User @relation("TontineMemberIncidentEvidenceSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
+  document TontineIncidentDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
   @@unique([incidentId, secureDocumentReference])
   @@index([incidentId, submittedAt])
   @@map("tontine_member_incident_evidence")
+}
+
+/// Private incident media stays in external encrypted storage. No raw bytes or original filename in PostgreSQL.
+model TontineIncidentDocument {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  incidentId String @map("incident_id") @db.Uuid
+  uploadedByUserId String @map("uploaded_by_user_id") @db.Uuid
+  status TontineIncidentDocumentStatus @default(PENDING_UPLOAD)
+  storageKey String @unique @map("storage_key") @db.VarChar(500)
+  contentHash String @map("content_hash") @db.Char(64)
+  contentType String @map("content_type") @db.VarChar(100)
+  byteSize BigInt @map("byte_size") @db.BigInt
+  uploadExpiresAt DateTime @map("upload_expires_at") @db.Timestamptz(6)
+  confirmedAt DateTime? @map("confirmed_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  incident TontineMemberIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  uploadedBy User @relation("TontineIncidentDocumentUploader", fields: [uploadedByUserId], references: [id], onDelete: Restrict)
+  evidence TontineMemberIncidentEvidence[]
+  @@index([incidentId, uploadedByUserId, status], map: "tontine_incident_documents_actor_status_idx")
+  @@map("tontine_incident_documents")
 }
 
 model TontineRound {

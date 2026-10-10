@@ -97,6 +97,7 @@ void test("receipt controller streams binary bytes privately without JSON conver
         return Promise.resolve(bytes);
       },
     } as never,
+    {} as never,
   );
   const response = await controller.payoutReceiptPdf("tnt_test", "2", {
     authentication: { userId: "beneficiary" },

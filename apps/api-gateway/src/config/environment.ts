@@ -9,6 +9,10 @@ export interface Environment {
   KYC_STORAGE_BUCKET?: string;
   KYC_STORAGE_ACCESS_KEY?: string;
   KYC_STORAGE_SECRET_KEY?: string;
+  TONTINE_EVIDENCE_STORAGE_ENDPOINT?: string;
+  TONTINE_EVIDENCE_STORAGE_BUCKET?: string;
+  TONTINE_EVIDENCE_STORAGE_ACCESS_KEY?: string;
+  TONTINE_EVIDENCE_STORAGE_SECRET_KEY?: string;
 }
 
 export function validateEnvironment(input: Record<string, unknown>): Environment {
@@ -55,8 +59,13 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   const configuredKycStorageValues = kycStorageValues.filter(
     (value) => typeof value === "string" && value.trim().length > 0,
   );
-  if (configuredKycStorageValues.length > 0 && configuredKycStorageValues.length !== kycStorageKeys.length) {
-    throw new Error("KYC storage must be configured with endpoint, bucket and both access credentials");
+  if (
+    configuredKycStorageValues.length > 0 &&
+    configuredKycStorageValues.length !== kycStorageKeys.length
+  ) {
+    throw new Error(
+      "KYC storage must be configured with endpoint, bucket and both access credentials",
+    );
   }
   if (
     kycStorageValues.some(
@@ -66,6 +75,34 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     throw new Error("KYC storage configuration values must be non-empty strings");
   }
   const kycStorageConfigured = configuredKycStorageValues.length === kycStorageKeys.length;
+  const evidenceKeys = [
+    "TONTINE_EVIDENCE_STORAGE_ENDPOINT",
+    "TONTINE_EVIDENCE_STORAGE_BUCKET",
+    "TONTINE_EVIDENCE_STORAGE_ACCESS_KEY",
+    "TONTINE_EVIDENCE_STORAGE_SECRET_KEY",
+  ] as const;
+  const evidenceValues = evidenceKeys.map((key) => input[key]);
+  const evidenceConfigured = evidenceValues.some((value) => value !== undefined);
+  if (
+    evidenceConfigured &&
+    evidenceValues.some((value) => typeof value !== "string" || !value.trim())
+  )
+    throw new Error("Tontine evidence storage requires endpoint, bucket and both credentials");
+  if (evidenceConfigured) {
+    const endpoint = new URL(input.TONTINE_EVIDENCE_STORAGE_ENDPOINT as string);
+    if (
+      endpoint.username ||
+      endpoint.password ||
+      (!/^https:$/.test(endpoint.protocol) &&
+        !(
+          endpoint.protocol === "http:" &&
+          ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)
+        ))
+    )
+      throw new Error(
+        "Tontine evidence storage requires HTTPS outside loopback and no credentials in the URL",
+      );
+  }
 
   return {
     ACCESS_TOKEN_SECRET: input.ACCESS_TOKEN_SECRET as string,
@@ -74,6 +111,18 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     WEBAUTHN_ORIGIN: webAuthnOrigin.origin,
     WEBAUTHN_RP_ID: webAuthnRpId,
     PORT: port,
+    ...(evidenceConfigured
+      ? {
+          TONTINE_EVIDENCE_STORAGE_ENDPOINT: (
+            input.TONTINE_EVIDENCE_STORAGE_ENDPOINT as string
+          ).trim(),
+          TONTINE_EVIDENCE_STORAGE_BUCKET: (input.TONTINE_EVIDENCE_STORAGE_BUCKET as string).trim(),
+          TONTINE_EVIDENCE_STORAGE_ACCESS_KEY: (
+            input.TONTINE_EVIDENCE_STORAGE_ACCESS_KEY as string
+          ).trim(),
+          TONTINE_EVIDENCE_STORAGE_SECRET_KEY: input.TONTINE_EVIDENCE_STORAGE_SECRET_KEY as string,
+        }
+      : {}),
     ...(kycStorageConfigured
       ? {
           KYC_STORAGE_ENDPOINT: (input.KYC_STORAGE_ENDPOINT as string).trim(),

@@ -9,6 +9,7 @@ import { buildTontineCalendar } from "./tontine-calendar.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
 import { replacementParticipationHash } from "./tontine-replacement-participation.js";
 import { replacementCommitmentHash } from "./tontine-replacement-commitment.js";
+import { assertIncidentEvidenceAccess, incidentEvidenceSelect } from "./tontine-incident-evidence-policy.js";
 import { planReplacementTransfer } from "./tontine-replacement-transfer.js";
 import { Prisma } from "../generated/prisma/client.js";
 
@@ -1551,11 +1552,22 @@ export class TontineService {
     });
   }
   async attachMemberIncidentEvidence(userId: string, tontineReference: string, incidentReference: string, secureDocumentReference: string, description?: string) {
-    return this.prisma.$transaction(async (database) => {
-      const incident = await database.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, tontineId: true, status: true, reportedByUserId: true, tontine: { select: { creatorUserId: true } }, member: { select: { userId: true } } } });
-      if (incident === null || !["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW"].includes(incident.status)) throw new ConflictException("Tontine member incident cannot accept evidence");
-      if (userId !== incident.reportedByUserId && userId !== incident.member.userId && userId !== incident.tontine.creatorUserId) throw new UnauthorizedException("Tontine member incident evidence is unavailable");
-      const evidence = await database.tontineMemberIncidentEvidence.create({ data: { publicReference: `tnie_${randomUUID().replaceAll("-", "")}`, incidentId: incident.id, submittedByUserId: userId, secureDocumentReference, ...(description === undefined ? {} : { description: description.trim() }) }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true } });
+    if (!/^tnid_[a-f0-9]{32}$/.test(secureDocumentReference)) throw new BadRequestException("A registered Tontine evidence document is required");
+    const normalizedDescription = description?.trim() ?? null;
+    if (normalizedDescription !== null && (normalizedDescription.length === 0 || normalizedDescription.length > 1000)) throw new BadRequestException("Invalid evidence description");
+    return this.withSerializableRetry(async (database) => {
+      const incident = await database.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: incidentEvidenceSelect });
+      assertIncidentEvidenceAccess(incident, userId);
+      const document = await database.tontineIncidentDocument.findFirst({ where: { publicReference: secureDocumentReference, incidentId: incident.id, uploadedByUserId: userId, status: { in: ["UPLOADED", "ATTACHED"] }, confirmedAt: { not: null } }, select: { id: true, status: true } });
+      if (document === null) throw new UnauthorizedException("Verified incident evidence document is unavailable");
+      const existing = await database.tontineMemberIncidentEvidence.findUnique({ where: { incidentId_secureDocumentReference: { incidentId: incident.id, secureDocumentReference } }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true, submittedByUserId: true } });
+      if (existing !== null) {
+        if (existing.submittedByUserId !== userId || existing.description !== normalizedDescription) throw new ConflictException("Incident evidence was already attached with different details");
+        return { publicReference: existing.publicReference, secureDocumentReference: existing.secureDocumentReference, description: existing.description, submittedAt: existing.submittedAt };
+      }
+      const claimed = await database.tontineIncidentDocument.updateMany({ where: { id: document.id, incidentId: incident.id, uploadedByUserId: userId, status: "UPLOADED", confirmedAt: { not: null } }, data: { status: "ATTACHED" } });
+      if (claimed.count !== 1) throw new ConflictException("Incident evidence document changed concurrently");
+      const evidence = await database.tontineMemberIncidentEvidence.create({ data: { publicReference: `tnie_${randomUUID().replaceAll("-", "")}`, incidentId: incident.id, submittedByUserId: userId, documentId: document.id, secureDocumentReference, description: normalizedDescription }, select: { publicReference: true, secureDocumentReference: true, description: true, submittedAt: true } });
       await database.tontineAudit.create({ data: { tontineId: incident.tontineId, actorUserId: userId, action: "tontine.member_incident.evidence_attached", details: { incidentReference, evidenceReference: evidence.publicReference, secureDocumentReference } } });
       return evidence;
     });

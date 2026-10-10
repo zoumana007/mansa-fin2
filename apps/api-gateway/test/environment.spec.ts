@@ -4,6 +4,61 @@ import { test } from "node:test";
 
 import { validateEnvironment } from "../src/config/environment.js";
 
+const evidenceBase = {
+  DATABASE_URL: "postgresql://localhost/mansa",
+  ACCESS_TOKEN_SECRET: "a".repeat(32),
+  TOKEN_HASH_SECRET: "b".repeat(32),
+  WEBAUTHN_ORIGIN: "http://localhost:3000",
+  WEBAUTHN_RP_ID: "localhost",
+};
+const evidenceStorage = {
+  TONTINE_EVIDENCE_STORAGE_ENDPOINT: "https://storage.example",
+  TONTINE_EVIDENCE_STORAGE_BUCKET: "evidence",
+  TONTINE_EVIDENCE_STORAGE_ACCESS_KEY: "test-only",
+  TONTINE_EVIDENCE_STORAGE_SECRET_KEY: "test-only-not-a-secret",
+};
+
+test("Tontine storage can be absent but must be complete when enabled", () => {
+  assert.equal(validateEnvironment(evidenceBase).TONTINE_EVIDENCE_STORAGE_BUCKET, undefined);
+  assert.equal(
+    validateEnvironment({ ...evidenceBase, ...evidenceStorage }).TONTINE_EVIDENCE_STORAGE_BUCKET,
+    "evidence",
+  );
+  for (const key of Object.keys(evidenceStorage)) {
+    assert.throws(() =>
+      validateEnvironment({ ...evidenceBase, ...evidenceStorage, [key]: undefined }),
+    );
+    assert.throws(() => validateEnvironment({ ...evidenceBase, ...evidenceStorage, [key]: " " }));
+    assert.throws(() => validateEnvironment({ ...evidenceBase, ...evidenceStorage, [key]: 12 }));
+  }
+});
+
+test("Tontine storage rejects remote plaintext and URL credentials", () => {
+  for (const endpoint of [
+    "http://storage.example",
+    "https://user:password@storage.example",
+    "file:///tmp/evidence",
+  ]) {
+    assert.throws(() =>
+      validateEnvironment({
+        ...evidenceBase,
+        ...evidenceStorage,
+        TONTINE_EVIDENCE_STORAGE_ENDPOINT: endpoint,
+      }),
+    );
+  }
+  for (const endpoint of ["http://localhost:9000", "http://127.0.0.1:9000", "http://[::1]:9000"]) {
+    assert.equal(
+      validateEnvironment({
+        ...evidenceBase,
+        ...evidenceStorage,
+        TONTINE_EVIDENCE_STORAGE_ENDPOINT: endpoint,
+      }).TONTINE_EVIDENCE_STORAGE_ENDPOINT,
+      endpoint,
+    );
+  }
+});
+
 test("environment validation rejects short secrets", () => {
   assert.throws(() =>
     validateEnvironment({
