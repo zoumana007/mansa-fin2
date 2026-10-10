@@ -1615,11 +1615,13 @@ export class TontineService {
     };
     const transition = transitions[action];
     const normalizedNote = note?.trim();
+    if (!Object.hasOwn(transitions, action)) throw new BadRequestException("Invalid incident review action");
+    if (normalizedNote !== undefined && (normalizedNote.length < 3 || normalizedNote.length > 1000)) throw new BadRequestException("Invalid incident decision note");
     if ((action === "APPROVE" || action === "REJECT") && (normalizedNote === undefined || normalizedNote.length < 3)) throw new BadRequestException("An incident decision note is required");
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const incident = await database.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, tontineId: true, status: true, policySnapshot: true, member: { select: { userId: true } } } });
       if (incident === null || !transition.from.includes(incident.status)) throw new ConflictException("Tontine member incident cannot transition from its current status");
-      if (action === "APPROVE" && await database.tontineMemberIncidentEvidence.count({ where: { incidentId: incident.id } }) === 0) throw new ConflictException("Tontine member incident requires evidence before approval");
+      if (action === "APPROVE" && await database.tontineMemberIncidentEvidence.count({ where: { incidentId: incident.id, document: { is: { incidentId: incident.id, status: "ATTACHED", confirmedAt: { not: null } } } } }) === 0) throw new ConflictException("Tontine member incident requires verified attached evidence before approval");
       const updated = await database.tontineMemberIncident.updateMany({ where: { id: incident.id, status: incident.status as never }, data: { status: transition.to as never } });
       if (updated.count !== 1) throw new ConflictException("Tontine member incident changed concurrently");
       const policy = incident.policySnapshot as TontineDeathPolicy;

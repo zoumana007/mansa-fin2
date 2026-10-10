@@ -35,3 +35,9 @@ La consultation conformité dispose d’une file paginée de 50 dossiers, proté
 La liste ne contient ni pièces privées, ni clés de stockage, ni motif sensible. Sélectionner une ligne renseigne les références du formulaire existant ; « Consulter le dossier » charge son motif, son état et ses justificatifs. Les actions proposées suivent les transitions existantes du serveur. Approuver ou rejeter exige un motif. Après succès, l’état est relu ; après erreur, le dossier doit être rechargé avant une autre décision. Aucun paiement automatique n’est déclenché.
 
 Les tests unitaires et compilations ne remplacent pas une validation opérationnelle PostgreSQL, navigateur et stockage privé. L’indexation et les performances de cette file doivent être mesurées sur le volume de production ; aucune migration ni réécriture métier n’est introduite par ce raccordement.
+
+## Sécurité des décisions de revue
+
+L’approbation exige au moins un justificatif lié à un document confirmé `ATTACHED` du même incident. Une ancienne référence libre, un document non confirmé, encore en dépôt ou appartenant à un autre incident ne satisfait pas ce contrôle. Ce lien technique ne constitue ni une preuve juridique ni une analyse antivirus : la décision documentée reste humaine.
+
+Les transitions et leur audit utilisent une transaction sérialisable. Seuls les conflits Prisma P2034 sont repris, trois tentatives maximum. Une décision concurrente qui a déjà changé l’état est refusée sans seconde décision ; une erreur métier n’est pas rejouée. L’action et le motif sont aussi validés dans le service, pas uniquement dans le contrôleur HTTP. Aucun solde, bénéficiaire ou paiement n’est modifié par ce workflow.
