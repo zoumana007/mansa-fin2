@@ -84,14 +84,22 @@ overrides:
   "@xmldom/xmldom@>=0.7.0 <0.8.15": 0.8.15
   "@xmldom/xmldom@>=0.9.0 <0.9.12": 0.9.12
   deepmerge-ts: 8.0.0
-  "fast-uri@>=3.0.0 <3.1.6": 3.1.6
-  "js-yaml@>=5.0.0 <=5.2.1": 5.2.2
+  # Security patches, scoped to compatible release lines (2026-10-10 audit).
+  "fast-uri@>=3.0.0 <3.1.8": 3.1.8
+  "js-yaml@>=4.0.0 <4.3.2": 4.3.2
+  "js-yaml@>=5.0.0 <5.4.1": 5.4.1
+  "proxy-addr@>=2.0.0 <2.0.8": 2.0.8
+  "shell-quote@>=1.0.0 <1.11.0": 1.11.0
+  "multer@>=2.0.0 <2.4.0": 2.4.0
+  "brace-expansion@>=5.0.0 <5.0.12": 5.0.12
+  "source-map-js@>=1.0.0 <1.2.2": 1.2.2
+  "compression@>=1.0.0 <1.8.2": 1.8.2
   "nanoid@<3.3.18": 3.3.18
   "mysql2@<3.23.1": 3.23.1
   postcss: 8.5.23
   "qs@>=6.0.0 <6.16.0": 6.16.0
   react-dom: 19.2.3
-  sharp: 0.35.0
+  sharp: 0.35.5
   "xcode>uuid": 11.1.1
 
 auditConfig:

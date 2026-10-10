@@ -49,6 +49,7 @@ function expectOwnerQuery(userId: string) {
       createdAt: true,
       issuedAt: true,
       voidedAt: true,
+      subscriptionInvoice: { select: { publicReference: true } },
       versions: {
         orderBy: { versionNumber: "desc" },
         take: 1,
