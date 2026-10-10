@@ -924,6 +924,9 @@ export class TontineService {
   async replacementCandidateTerms(userId: string, tontineReference: string, decisionReference: string) {
     return this.withSerializableRetry((database) => this.replacementCandidateTermsWithClient(database, userId, tontineReference, decisionReference));
   }
+  private replacementConsentWithClient(database: Prisma.TransactionClient, tontineId: string, userId: string, decisionReference: string) {
+    return database.tontineAudit.findFirst({ where: { tontineId, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { id: true, details: true } });
+  }
   private async replacementCandidateTermsWithClient(database: Prisma.TransactionClient, userId: string, tontineReference: string, decisionReference: string) {
     const decision = await database.tontineDecision.findFirst({
       where: {
@@ -988,7 +991,7 @@ export class TontineService {
       }),
     };
     const commitmentHash = replacementCommitmentHash({ tontineReference, decisionReference, candidateUserId: userId, termsVersion: tontine.termsVersion, currencyCode: tontine.currencyCode }, participationPreview);
-    const recordedConsent = await database.tontineAudit.findFirst({ where: { tontineId: tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { details: true } });
+    const recordedConsent = await this.replacementConsentWithClient(database, tontine.id, userId, decisionReference);
     const consentCurrent = typeof recordedConsent?.details === "object" && recordedConsent.details !== null && !Array.isArray(recordedConsent.details) && recordedConsent.details.commitmentHash === commitmentHash;
     return {
       decisionReference,
@@ -1049,18 +1052,24 @@ export class TontineService {
       if (payload.participationSnapshotHash !== null && await this.replacementParticipationWithClient(database, decision.tontine.id, exitRequest.memberId) !== payload.participationSnapshotHash) throw new ConflictException("Replacement participation changed since approval");
       const preview = await this.replacementCandidateTermsWithClient(database, userId, tontineReference, decisionReference);
       if (preview.commitmentHash !== commitmentHash) throw new ConflictException("Replacement commitments changed; review the current terms");
+      let previousCommitmentHash: string | null = null;
+      let previousConsentReference: string | null = null;
       if (existingMembership !== null) {
-        const acceptance = await database.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true, details: true } });
-        if (typeof acceptance?.details !== "object" || acceptance.details === null || Array.isArray(acceptance.details) || acceptance.details.commitmentHash !== commitmentHash) throw new ConflictException("Replacement consent does not cover these commitments");
-        if (existingMembership.status === "REPLACEMENT_PENDING" && existingMembership.termsVersionAccepted === termsVersion && existingMembership.termsAcceptedAt !== null) return { decisionReference, membershipStatus: existingMembership.status, joinedAt: existingMembership.joinedAt, executable: false };
-        throw new ConflictException("Replacement candidate already has a tontine membership");
+        const acceptance = await this.replacementConsentWithClient(database, decision.tontine.id, userId, decisionReference);
+        if (acceptance === null || existingMembership.status !== "REPLACEMENT_PENDING") throw new ConflictException("Replacement candidate already has a tontine membership");
+        previousConsentReference = acceptance.id;
+        if (typeof acceptance.details === "object" && acceptance.details !== null && !Array.isArray(acceptance.details) && typeof acceptance.details.commitmentHash === "string") previousCommitmentHash = acceptance.details.commitmentHash;
+        if (previousCommitmentHash === commitmentHash && existingMembership.termsVersionAccepted === termsVersion && existingMembership.termsAcceptedAt !== null) return { decisionReference, membershipStatus: existingMembership.status, joinedAt: existingMembership.joinedAt, executable: false };
+        const renewed = await database.tontineMember.updateMany({ where: { id: existingMembership.id, tontineId: decision.tontine.id, userId, status: "REPLACEMENT_PENDING", termsAcceptedAt: existingMembership.termsAcceptedAt }, data: { termsVersionAccepted: termsVersion, termsAcceptedAt: now, kycLevelSnapshot: candidate.level } });
+        if (renewed.count !== 1) throw new ConflictException("Replacement consent changed concurrently");
       }
-      const membership = await database.tontineMember.create({
+      const membership = existingMembership ?? await database.tontineMember.create({
         data: { tontineId: decision.tontine.id, userId, status: "REPLACEMENT_PENDING", role: "MEMBER", kycLevelSnapshot: candidate.level, joinedAt: now, termsVersionAccepted: termsVersion, termsAcceptedAt: now },
         select: { id: true, status: true, joinedAt: true },
       });
-      await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { decisionReference, exitRequestReference: payload.exitRequestReference, termsVersion, commitmentHash } } });
-      await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-accepted", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplaçant en attente de règlement", body: "Le remplaçant a accepté les règles. Le transfert de position reste bloqué jusqu’au règlement des obligations et aux contrôles requis.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-accepted-${decisionReference}`, source: "tontine-governance", businessReference: decisionReference }, userId);
+      await database.tontineAudit.create({ data: { tontineId: decision.tontine.id, actorUserId: userId, action: "tontine.member.replacement_terms_accepted", details: { decisionReference, exitRequestReference: payload.exitRequestReference, termsVersion, commitmentHash, previousCommitmentHash, renewed: existingMembership !== null } } });
+      const notificationKey = createHash("sha256").update(JSON.stringify({ decisionReference, commitmentHash, previousConsentReference })).digest("hex");
+      await this.notifications.createWithClient(database, { recipientUserId: decision.tontine.creatorUserId, type: "tontine.member.replacement-accepted", category: "INFORMATION", priority: "HIGH", sensitivity: "PRIVATE", title: "Remplaçant en attente de règlement", body: "Le remplaçant a accepté les règles. Le transfert de position reste bloqué jusqu’au règlement des obligations et aux contrôles requis.", locale: "fr-FR", countryCode: decision.tontine.countryCode, environment: decision.tontine.environment, idempotencyKey: `tontine-replacement-accepted-${notificationKey}`, source: "tontine-governance", businessReference: decisionReference }, userId);
       return { decisionReference, membershipStatus: membership.status, joinedAt: membership.joinedAt, executable: false };
     });
   }
@@ -1087,7 +1096,7 @@ export class TontineService {
       const postings = ledgerIds.length === 0 ? [] : await database.ledgerTransaction.findMany({ where: { id: { in: ledgerIds } }, select: { id: true, status: true, type: true, businessReference: true, currencyCode: true, countryCode: true, environment: true, entries: { select: { accountId: true, direction: true, amount: true, status: true, currencyCode: true } } } });
       const financialAssessment = assessReplacementContributions(contributions, postings, decision.tontine, now);
       const candidateKycEligible = candidateKyc?.status === "APPROVED" && candidateKyc.countryCode === decision.tontine.countryCode && (candidateKyc.expiresAt === null || candidateKyc.expiresAt > now);
-      const acceptance = await database.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: payload.candidateUserId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true, details: true } });
+      const acceptance = await this.replacementConsentWithClient(database, decision.tontine.id, payload.candidateUserId, decisionReference);
       const commitmentsCurrent = decision.status === "APPROVED" && exitRequest.status === "PENDING" && typeof acceptance?.details === "object" && acceptance.details !== null && !Array.isArray(acceptance.details) && acceptance.details.commitmentHash === (await this.replacementCandidateTermsWithClient(database, payload.candidateUserId, tontineReference, decisionReference)).commitmentHash;
       const transferPolicyApproved = typeof decision.payload === "object" && decision.payload !== null && !Array.isArray(decision.payload) && decision.payload.replacementTransferPolicy === "FUTURE_UNSTARTED_V1";
       let transferAssessment: ReturnType<typeof planReplacementTransfer> | null = null;
@@ -1145,7 +1154,7 @@ export class TontineService {
         database.tontineMember.findFirst({ where: { id: payload.exitingMemberId, tontineId: decision.tontine.id, status: "ACTIVE" }, select: { id: true, userId: true, role: true, receivedTurnAt: true, rotationPosition: true } }),
         database.tontineMember.findUnique({ where: { tontineId_userId: { tontineId: decision.tontine.id, userId: payload.candidateUserId } }, select: { id: true, status: true, termsVersionAccepted: true, termsAcceptedAt: true, rotationPosition: true, user: { select: { status: true } } } }),
         database.kycProfile.findUnique({ where: { userId: payload.candidateUserId }, select: { status: true, countryCode: true, expiresAt: true } }),
-        database.tontineAudit.findFirst({ where: { tontineId: decision.tontine.id, actorUserId: payload.candidateUserId, action: "tontine.member.replacement_terms_accepted", details: { path: ["decisionReference"], equals: decisionReference } }, select: { id: true, details: true } }),
+        this.replacementConsentWithClient(database, decision.tontine.id, payload.candidateUserId, decisionReference),
       ]);
       if (exitRequest === null || exiting === null || candidate?.status !== "REPLACEMENT_PENDING" || candidate.termsVersionAccepted !== decision.tontine.termsVersion || candidate.termsAcceptedAt === null || candidate.rotationPosition !== null || consent === null) throw new ConflictException("Replacement membership or consent is unavailable");
       if (candidate.user.status !== "ACTIVE" || candidate.id === exiting.id || kyc?.status !== "APPROVED" || kyc.countryCode !== decision.tontine.countryCode || (kyc.expiresAt !== null && kyc.expiresAt <= now)) throw new ConflictException("Replacement candidate is not KYC eligible");

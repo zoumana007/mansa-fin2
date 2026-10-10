@@ -28,6 +28,12 @@ function fixture() {
     acceptanceRecorded: false,
     acceptedHash: "",
     futureAmount: 10000n,
+    renewalCount: 1,
+    lastRenewed: false,
+    previousHash: null as string | null,
+    noticeKeys: [] as string[],
+    failAudit: false,
+    failNotice: false,
     exitingMemberId: "exiting",
     participationSnapshotHash: replacementParticipationHash([]),
     holdings: [] as Parameters<typeof replacementParticipationHash>[0],
@@ -181,6 +187,19 @@ function fixture() {
     },
     tontineMember: {
       findUnique: () => Promise.resolve(state.membership),
+      updateMany: (input: {
+        where: { id: string; status: string; termsAcceptedAt: Date | null };
+        data: { termsVersionAccepted: string; termsAcceptedAt: Date };
+      }) => {
+        assert.equal(input.where.id, "member");
+        assert.equal(input.where.status, "REPLACEMENT_PENDING");
+        assert.equal(input.where.termsAcceptedAt, state.membership?.termsAcceptedAt);
+        if (state.renewalCount === 1) {
+          assert.ok(state.membership);
+          state.membership = { ...state.membership, ...input.data };
+        }
+        return Promise.resolve({ count: state.renewalCount });
+      },
       create: (input: {
         data: {
           status: string;
@@ -198,21 +217,38 @@ function fixture() {
       },
     },
     tontineAudit: {
-      create: (input: { data: { action: string; details: { commitmentHash?: string } } }) => {
+      create: (input: {
+        data: {
+          action: string;
+          details: {
+            commitmentHash?: string;
+            previousCommitmentHash?: string | null;
+            renewed?: boolean;
+          };
+        };
+      }) => {
         calls.audits++;
+        if (state.failAudit) throw new Error("audit unavailable");
         if (input.data.action.endsWith("replacement_terms_accepted"))
           state.acceptanceRecorded = true;
         state.acceptedHash = input.data.details.commitmentHash ?? "";
+        state.lastRenewed = input.data.details.renewed ?? false;
+        state.previousHash = input.data.details.previousCommitmentHash ?? null;
         return Promise.resolve({ id: "audit" });
       },
       findFirst: (input: {
         where: { actorUserId: string; details: { path: string[]; equals: string } };
+        orderBy: unknown;
       }) => {
         assert.equal(input.where.actorUserId, "candidate");
         assert.deepEqual(input.where.details, { path: ["decisionReference"], equals: "tnd" });
+        assert.deepEqual(input.orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
         return Promise.resolve(
           state.acceptanceRecorded
-            ? { id: "audit", details: { commitmentHash: state.acceptedHash } }
+            ? {
+                id: `audit-${String(calls.audits)}`,
+                details: { commitmentHash: state.acceptedHash },
+              }
             : null,
         );
       },
@@ -227,14 +263,38 @@ function fixture() {
       state.attempts++;
       assert.equal(options.isolationLevel, "Serializable");
       if (state.failures-- > 0) throw Object.assign(new Error("conflict"), { code: "P2034" });
-      return operation(database);
+      const before = {
+        membership: state.membership === null ? null : { ...state.membership },
+        acceptedHash: state.acceptedHash,
+        acceptanceRecorded: state.acceptanceRecorded,
+        lastRenewed: state.lastRenewed,
+        previousHash: state.previousHash,
+        noticeKeys: [...state.noticeKeys],
+        calls: { ...calls },
+      };
+      try {
+        return await operation(database);
+      } catch (error) {
+        Object.assign(state, {
+          membership: before.membership,
+          acceptedHash: before.acceptedHash,
+          acceptanceRecorded: before.acceptanceRecorded,
+          lastRenewed: before.lastRenewed,
+          previousHash: before.previousHash,
+          noticeKeys: before.noticeKeys,
+        });
+        Object.assign(calls, before.calls);
+        throw error;
+      }
     },
   };
   const service = new TontineService(
     prisma as never,
     {
-      createWithClient: () => {
+      createWithClient: (_database: unknown, input: { idempotencyKey: string }) => {
         calls.notices++;
+        if (state.failNotice) throw new Error("notification unavailable");
+        state.noticeKeys.push(input.idempotencyKey);
         return Promise.resolve();
       },
     } as never,
@@ -338,6 +398,117 @@ void test("acceptance replay is tied to its decision and retains original timest
   assert.deepEqual(f.calls, { decisions: 0, memberships: 1, audits: 1, notices: 1 });
   f.state.acceptanceRecorded = false;
   await assert.rejects(f.accept());
+});
+void test("explicit renewal appends consent without duplicating membership and restores current readiness", async () => {
+  const f = fixture();
+  const original = await f.accept();
+  const oldHash = f.state.acceptedHash;
+  f.state.futureAmount += 1n;
+  const current = await f.service.replacementCandidateTerms("candidate", "tnt", "tnd");
+  const renew = () =>
+    f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", current.commitmentHash);
+  const result = await renew();
+  assert.equal(result.joinedAt, original.joinedAt);
+  assert.equal(result.membershipStatus, "REPLACEMENT_PENDING");
+  assert.equal(result.executable, false);
+  assert.equal(f.state.lastRenewed, true);
+  assert.equal(f.state.previousHash, oldHash);
+  assert.equal(f.state.acceptedHash, current.commitmentHash);
+  assert.equal(
+    (await f.service.replacementReadiness("creator", "tnt", "tnd")).requirements
+      .candidateTermsAccepted,
+    true,
+  );
+  assert.deepEqual(await renew(), result);
+  assert.deepEqual(f.calls, { decisions: 0, memberships: 1, audits: 2, notices: 2 });
+  assert.equal(new Set(f.state.noticeKeys).size, 2);
+  assert.ok(f.state.noticeKeys.every((key) => key.length <= 150));
+});
+void test("legacy recorded consent can only be upgraded through explicit current acceptance", async () => {
+  const f = fixture();
+  await f.accept();
+  f.state.acceptedHash = "";
+  assert.equal(
+    (await f.service.replacementReadiness("creator", "tnt", "tnd")).requirements
+      .candidateTermsAccepted,
+    false,
+  );
+  const current = await f.service.replacementCandidateTerms("candidate", "tnt", "tnd");
+  await f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", current.commitmentHash);
+  assert.equal(f.state.lastRenewed, true);
+  assert.equal(f.calls.memberships, 1);
+  assert.equal(f.calls.audits, 2);
+  assert.equal(
+    (await f.service.replacementReadiness("creator", "tnt", "tnd")).requirements
+      .candidateTermsAccepted,
+    true,
+  );
+});
+void test("a lost renewal claim cannot append consent or notify the creator", async () => {
+  const f = fixture();
+  await f.accept();
+  const oldHash = f.state.acceptedHash;
+  const acceptedAt = f.state.membership?.termsAcceptedAt;
+  f.state.futureAmount += 1n;
+  f.state.renewalCount = 0;
+  const current = await f.service.replacementCandidateTerms("candidate", "tnt", "tnd");
+  await assert.rejects(
+    f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", current.commitmentHash),
+    /changed concurrently/,
+  );
+  assert.equal(f.state.acceptedHash, oldHash);
+  assert.equal(f.state.membership?.termsAcceptedAt, acceptedAt);
+  assert.deepEqual(f.calls, { decisions: 0, memberships: 1, audits: 1, notices: 1 });
+});
+void test("active memberships and missing decision-specific evidence cannot renew consent", async () => {
+  for (const kind of ["active", "missing-audit"] as const) {
+    const f = fixture();
+    await f.accept();
+    f.state.futureAmount += 1n;
+    if (kind === "active") {
+      assert.ok(f.state.membership);
+      f.state.membership.status = "ACTIVE";
+    } else f.state.acceptanceRecorded = false;
+    const current = await f.service.replacementCandidateTerms("candidate", "tnt", "tnd");
+    await assert.rejects(
+      f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", current.commitmentHash),
+    );
+    assert.equal(f.calls.audits, 1);
+    assert.equal(f.calls.notices, 1);
+  }
+});
+void test("audit or notification failure rolls back the pending consent renewal", async () => {
+  for (const failure of ["failAudit", "failNotice"] as const) {
+    const f = fixture();
+    await f.accept();
+    const oldHash = f.state.acceptedHash;
+    const oldTime = f.state.membership?.termsAcceptedAt;
+    f.state.futureAmount += 1n;
+    const current = await f.service.replacementCandidateTerms("candidate", "tnt", "tnd");
+    f.state[failure] = true;
+    await assert.rejects(
+      f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", current.commitmentHash),
+      /unavailable/,
+    );
+    assert.equal(f.state.acceptedHash, oldHash);
+    assert.equal(f.state.membership?.termsAcceptedAt, oldTime);
+    assert.deepEqual(f.calls, { decisions: 0, memberships: 1, audits: 1, notices: 1 });
+    assert.equal(f.state.noticeKeys.length, 1);
+  }
+});
+void test("a return to previously reviewed commitments creates a fresh audit and notification", async () => {
+  const f = fixture();
+  await f.accept();
+  f.state.futureAmount += 1n;
+  const changed = await f.service.replacementCandidateTerms("candidate", "tnt", "tnd");
+  await f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", changed.commitmentHash);
+  f.state.futureAmount -= 1n;
+  await f.accept();
+  assert.equal(f.calls.memberships, 1);
+  assert.equal(f.calls.audits, 3);
+  assert.equal(f.calls.notices, 3);
+  assert.equal(new Set(f.state.noticeKeys).size, 3);
+  assert.equal(f.state.previousHash, changed.commitmentHash);
 });
 void test("acceptance rejects another candidate, stale terms, cancelled exit and ineligible KYC", async () => {
   const f = fixture();
