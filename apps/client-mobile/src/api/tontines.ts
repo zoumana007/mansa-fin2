@@ -542,6 +542,13 @@ export function acceptClientTontineReplacement(session: ClientSession, publicRef
   return request<unknown>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/accept`, "POST", { termsVersion }, fetcher);
 }
 
+export function getClientTontineReplacementTerms(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
+  return request<ClientTontineTerms & { decisionReference: string; execution: string }>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/terms`, "GET", undefined, fetcher);
+}
+export function listClientTontineReplacementInvitations(session: ClientSession, fetcher?: Fetcher) {
+  return request<{ decisionReference: string; tontineReference: string; name: string }[]>(session, "/v1/tontines/replacement-invitations/me", "GET", undefined, fetcher);
+}
+
 export function getClientTontineReplacementReadiness(session: ClientSession, publicReference: string, decisionReference: string, fetcher?: Fetcher) {
   return request<unknown>(session, `${tontinePath(publicReference)}/replacement-decisions/${encodeURIComponent(decisionReference)}/readiness`, "GET", undefined, fetcher);
 }

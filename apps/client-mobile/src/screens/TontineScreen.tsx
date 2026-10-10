@@ -6,6 +6,7 @@ import {
   acceptClientTontineInvitation,
   listClientTontineInvitations,
   listClientTontines,
+  listClientTontineReplacementInvitations,
   type ClientTontineInvitation,
   type ClientTontineSummary,
 } from "../api/tontines";
@@ -23,6 +24,7 @@ import { useTontineAction } from "../hooks/useTontineAction";
 import { tontineDate, tontineLabel } from "../services/tontine-journey";
 import { TontineDetailScreen } from "./TontineDetailScreen";
 import { TontineCreationScreen } from "./TontineCreationScreen";
+import { TontineReplacementAcceptanceScreen } from "./TontineReplacementAcceptanceScreen";
 
 export function TontineScreen({
   session,
@@ -30,11 +32,17 @@ export function TontineScreen({
   onBack,
 }: ClientRuntime & { onBack: () => void }) {
   const [revision, setRevision] = useState(0);
+  const [replacement, setReplacement] = useState<{
+    scope: string;
+    reference: string;
+    decisionReference: string;
+  } | null>(null);
   const [creationScope, setCreationScope] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState<{
     scope: string;
     groups: ClientTontineSummary[];
     invitations: ClientTontineInvitation[];
+    replacements: Awaited<ReturnType<typeof listClientTontineReplacementInvitations>>;
     handle: string | null;
   } | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,14 +64,16 @@ export function TontineScreen({
     void Promise.all([
       listClientTontines(session),
       listClientTontineInvitations(session),
+      listClientTontineReplacementInvitations(session),
       getClientProfileOverview(session).catch(() => null),
     ])
-      .then(([groups, invitations, profile]) => {
+      .then(([groups, invitations, replacements, profile]) => {
         if (!cancelled)
           setSnapshot({
             scope,
             groups,
             invitations,
+            replacements,
             handle: profile?.profile?.mansaIdentifier ?? null,
           });
       })
@@ -81,6 +91,20 @@ export function TontineScreen({
     };
   }, [session, connectionState, scope, revision]);
   const data = snapshot?.scope === scope ? snapshot : null;
+  if (replacement?.scope === scope && session !== null)
+    return (
+      <TontineReplacementAcceptanceScreen
+        key={`${scope}:${replacement.decisionReference}`}
+        session={session}
+        connectionState={connectionState}
+        reference={replacement.reference}
+        decisionReference={replacement.decisionReference}
+        onBack={() => {
+          setReplacement(null);
+          refresh();
+        }}
+      />
+    );
   if (creationScope === scope && session !== null)
     return (
       <TontineCreationScreen
@@ -125,6 +149,20 @@ export function TontineScreen({
         <Text style={styles.subtitle}>
           Vos parts, vos échéances et vos versements, au même endroit.
         </Text>
+        {data?.replacements.map((invitation) => (
+          <TontineButton
+            key={invitation.decisionReference}
+            secondary
+            disabled={!online || loading || action.busy}
+            onPress={() => {
+              setReplacement({
+                scope,
+                reference: invitation.tontineReference,
+                decisionReference: invitation.decisionReference,
+              });
+            }}
+          >{`Remplacement · ${invitation.name}`}</TontineButton>
+        ))}
         <TontineButton
           disabled={!online || loading || action.busy}
           onPress={() => {

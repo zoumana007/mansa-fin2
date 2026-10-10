@@ -920,6 +920,73 @@ export class TontineService {
       return decision;
     });
   }
+  async replacementCandidateTerms(userId: string, tontineReference: string, decisionReference: string) {
+    const decision = await this.prisma.tontineDecision.findFirst({
+      where: {
+        publicReference: decisionReference,
+        type: "MEMBER_REPLACEMENT",
+        status: "APPROVED",
+        payload: { path: ["candidateUserId"], equals: userId },
+        tontine: { publicReference: tontineReference, status: { in: ["ACTIVE", "PAUSED"] } },
+      },
+      select: {
+        payload: true,
+        tontine: { select: {
+          publicReference: true, name: true, termsVersion: true,
+          contributionAmount: true, currencyCode: true, frequency: true,
+          startDate: true, rotationMethod: true, sharePolicy: true,
+          deathPolicy: true, governancePolicy: true,
+          members: { where: { userId }, select: { termsVersionAccepted: true, termsAcceptedAt: true, status: true } },
+          ruleVersions: { orderBy: { version: "desc" }, take: 1, select: {
+            version: true, effectiveAt: true, frequencyRule: true, gracePeriodMinutes: true,
+            latePolicyRef: true, replacementPolicyRef: true, payoutPolicyRef: true, policySnapshot: true,
+          } },
+        } },
+      },
+    });
+    const payload = decision === null ? null : replacementPayload(decision.payload);
+    if (decision === null || payload?.candidateUserId !== userId)
+      throw new UnauthorizedException("Replacement terms are unavailable");
+    const exit = await this.prisma.tontineExitRequest.findFirst({
+      where: { publicReference: payload.exitRequestReference, status: "PENDING", member: { id: payload.exitingMemberId, status: "ACTIVE", tontine: { publicReference: tontineReference } } },
+      select: { publicReference: true },
+    });
+    if (exit === null) throw new ConflictException("Replacement exit request is no longer pending");
+    const tontine = decision.tontine;
+    return {
+      decisionReference,
+      tontineReference: tontine.publicReference,
+      name: tontine.name,
+      termsVersion: tontine.termsVersion,
+      contribution: { amount: tontine.contributionAmount, currencyCode: tontine.currencyCode, frequency: tontine.frequency },
+      startDate: tontine.startDate,
+      rotationMethod: tontine.rotationMethod,
+      policies: { share: tontine.sharePolicy, death: tontine.deathPolicy, governance: tontine.governancePolicy },
+      activeRule: tontine.ruleVersions[0] ?? null,
+      acceptance: {
+        acceptedVersion: tontine.members[0]?.termsVersionAccepted ?? null,
+        acceptedAt: tontine.members[0]?.termsAcceptedAt ?? null,
+        current: tontine.members[0]?.status === "REPLACEMENT_PENDING" && tontine.members[0].termsVersionAccepted === tontine.termsVersion,
+      },
+      execution: "REQUIRES_CANDIDATE_ACCEPTANCE_AND_FINANCIAL_SETTLEMENT",
+    };
+  }
+  async replacementInvitations(userId: string) {
+    const decisions = await this.prisma.tontineDecision.findMany({
+      where: { type: "MEMBER_REPLACEMENT", status: "APPROVED", payload: { path: ["candidateUserId"], equals: userId }, tontine: { status: { in: ["ACTIVE", "PAUSED"] } } },
+      orderBy: { createdAt: "desc" }, take: 100,
+      select: { publicReference: true, payload: true, tontine: { select: { publicReference: true, name: true } } },
+    });
+    const valid = await Promise.all(decisions.map(async (decision) => {
+      const payload = replacementPayload(decision.payload);
+      if (payload?.candidateUserId !== userId) return null;
+      const exit = await this.prisma.tontineExitRequest.findFirst({
+        where: { publicReference: payload.exitRequestReference, status: "PENDING", member: { id: payload.exitingMemberId, status: "ACTIVE", tontine: { publicReference: decision.tontine.publicReference } } }, select: { publicReference: true },
+      });
+      return exit === null ? null : { decisionReference: decision.publicReference, tontineReference: decision.tontine.publicReference, name: decision.tontine.name };
+    }));
+    return valid.filter((value) => value !== null);
+  }
   async acceptReplacement(userId: string, tontineReference: string, decisionReference: string, termsVersion: string) {
     return this.withSerializableRetry(async (database) => {
       const decision = await database.tontineDecision.findFirst({

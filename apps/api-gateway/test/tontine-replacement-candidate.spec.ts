@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { TontineService } from "../src/tontine/tontine.service.js";
+
+function fixture() {
+  const state = { found: true, pending: true, candidate: "candidate" };
+  const decision = () => ({
+    publicReference: "decision",
+    payload: {
+      candidateUserId: state.candidate,
+      exitingMemberId: "member",
+      exitRequestReference: "exit",
+    },
+    tontine: {
+      publicReference: "group",
+      name: "Groupe",
+      termsVersion: "v1",
+      contributionAmount: 10000n,
+      currencyCode: "XOF",
+      frequency: "MONTHLY",
+      startDate: null,
+      rotationMethod: "FIXED_ORDER",
+      sharePolicy: null,
+      deathPolicy: null,
+      governancePolicy: null,
+      ruleVersions: [],
+      members: [],
+    },
+  });
+  const check = (input: {
+    where: { payload: { path: string[]; equals: string }; type: string; status: string };
+  }) => {
+    assert.deepEqual(input.where.payload, { path: ["candidateUserId"], equals: "candidate" });
+    assert.equal(input.where.type, "MEMBER_REPLACEMENT");
+    assert.equal(input.where.status, "APPROVED");
+  };
+  const database = {
+    tontineDecision: {
+      findFirst: (
+        input: Parameters<typeof check>[0] & {
+          where: { tontine: { publicReference: string; status: { in: string[] } } };
+        },
+      ) => {
+        check(input);
+        assert.equal(input.where.tontine.publicReference, "group");
+        assert.deepEqual(input.where.tontine.status.in, ["ACTIVE", "PAUSED"]);
+        return Promise.resolve(state.found ? decision() : null);
+      },
+      findMany: (input: Parameters<typeof check>[0]) => {
+        check(input);
+        return Promise.resolve(state.found ? [decision()] : []);
+      },
+    },
+    tontineExitRequest: {
+      findFirst: (input: {
+        where: { status: string; member: { id: string; tontine: { publicReference: string } } };
+      }) => {
+        assert.equal(input.where.status, "PENDING");
+        assert.equal(input.where.member.id, "member");
+        assert.equal(input.where.member.tontine.publicReference, "group");
+        return Promise.resolve(state.pending ? { publicReference: "exit" } : null);
+      },
+    },
+  };
+  const service = new TontineService(database as never, {} as never, {} as never);
+  return { state, service };
+}
+void test("approved replacement candidate reads rules without accessing group history", async () => {
+  const { service } = fixture();
+  const terms = await service.replacementCandidateTerms("candidate", "group", "decision");
+  assert.equal(terms.termsVersion, "v1");
+  assert.equal(terms.contribution.amount, 10000n);
+  for (const key of [
+    "payload",
+    "members",
+    "votes",
+    "ledger",
+    "exitingMemberId",
+    "candidateUserId",
+    "exitAssessment",
+  ])
+    assert.equal(key in terms, false);
+  assert.deepEqual(await service.replacementInvitations("candidate"), [
+    { decisionReference: "decision", tontineReference: "group", name: "Groupe" },
+  ]);
+});
+void test("foreign candidate and missing decision cannot expose replacement terms", async () => {
+  const { state, service } = fixture();
+  state.candidate = "someone-else";
+  await assert.rejects(service.replacementCandidateTerms("candidate", "group", "decision"));
+  assert.deepEqual(await service.replacementInvitations("candidate"), []);
+  state.found = false;
+  await assert.rejects(service.replacementCandidateTerms("candidate", "group", "decision"));
+});
+void test("cancelled exit disappears from candidate invitations and blocks rule access", async () => {
+  const { state, service } = fixture();
+  state.pending = false;
+  await assert.rejects(service.replacementCandidateTerms("candidate", "group", "decision"));
+  assert.deepEqual(await service.replacementInvitations("candidate"), []);
+});

@@ -268,6 +268,16 @@ export class TontineController {
   ) {
     return this.tontines.proposeReplacement(request.authentication.userId, publicReference, exitRequestReference, input);
   }
+  @Get(":publicReference/replacement-decisions/:decisionReference/terms") replacementCandidateTerms(
+    @Param("publicReference") publicReference: string,
+    @Param("decisionReference") decisionReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.tontines.replacementCandidateTerms(request.authentication.userId, publicReference, decisionReference);
+  }
+  @Get("replacement-invitations/me") replacementInvitations(@Req() request: AuthenticatedRequest) {
+    return this.tontines.replacementInvitations(request.authentication.userId);
+  }
   @Post(":publicReference/replacement-decisions/:decisionReference/accept") acceptReplacement(
     @Param("publicReference") publicReference: string,
     @Param("decisionReference") decisionReference: string,
