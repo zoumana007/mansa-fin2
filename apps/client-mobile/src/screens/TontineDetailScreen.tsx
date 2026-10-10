@@ -27,6 +27,7 @@ import { TontineInvitationsScreen } from "./TontineInvitationsScreen";
 import { TontineShareCreationScreen } from "./TontineShareCreationScreen";
 import { TontineRotationScreen } from "./TontineRotationScreen";
 import { TontineGovernanceScreen } from "./TontineGovernanceScreen";
+import { TontineSupportScreen } from "./TontineSupportScreen";
 import {
   contributionAction,
   loadTontineJourney,
@@ -44,6 +45,7 @@ import {
 const tabs = ["Calendrier", "Parts", "Versements", "Règles"] as const;
 type Tab = (typeof tabs)[number];
 type Page =
+  | { kind: "support" }
   | { kind: "governance" }
   | { kind: "start" }
   | { kind: "invitations" }
@@ -116,6 +118,8 @@ export function TontineDetailScreen({
   };
   if (page?.kind === "receipt")
     return <TontineReceiptScreen {...runtime} roundNumber={page.roundNumber} />;
+  if (page?.kind === "support")
+    return <TontineSupportScreen {...runtime} ownHandle={ownHandle} />;
   if (page?.kind === "governance")
     return (
       <TontineGovernanceScreen key={group.publicReference} {...runtime} ownHandle={ownHandle} />
@@ -226,6 +230,11 @@ export function TontineDetailScreen({
         ) : null}
         {data === null ? null : (
           <>
+            {tab === "Règles" ? (
+              <TontineButton secondary disabled={!safe} onPress={() => { setPage({ kind: "support" }); }}>
+                Demandes et assistance
+              </TontineButton>
+            ) : null}
             {tab === "Règles" || tab === "Calendrier" ? (
               <TontineButton
                 secondary

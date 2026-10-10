@@ -41,7 +41,7 @@ export interface ClientTontineParticipationShare {
   status: string;
   holders: { allocationBps: number; acceptedAt: string | null; member: { user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } } }[];
 }
-export interface ClientTontineMemberIncident { publicReference: string; type: "DEATH" | "INCAPACITY"; status: string; reason: string; policySnapshot: unknown; reportedAt: string }
+export interface ClientTontineMemberIncident { publicReference: string; type: "DEATH" | "INCAPACITY"; status: string; reason: string; policySnapshot: unknown; reportedAt: string; member: { user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } } }
 export interface ClientTontineMemberIncidentEvidence { publicReference: string; secureDocumentReference: string; description: string | null; submittedAt: string }
 
 export interface CreateClientTontineDraftInput {
@@ -147,7 +147,9 @@ export interface ClientTontineExitRequest {
   publicReference: string;
   status: string;
   reason: string;
-  createdAt: string;
+  requestedAt: string;
+  resolvedAt: string | null;
+  member: { user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } };
   assessmentSnapshot: unknown;
 }
 
@@ -187,7 +189,9 @@ export interface ClientTontineDispute {
   status: string;
   subjectReference: string | null;
   reason: string;
-  createdAt: string;
+  openedAt: string;
+  resolvedAt: string | null;
+  openedBy: { profile: { firstName: string | null; mansaIdentifier: string | null } | null };
 }
 export interface ClientTontineDisputeEvidence {
   publicReference: string;
@@ -311,7 +315,7 @@ export function reportClientTontineMemberIncident(
   input: { type: "DEATH" | "INCAPACITY"; reason: string },
   fetcher?: Fetcher,
 ) {
-  return request<ClientTontineMemberIncident>(session, `${tontinePath(publicReference)}/members/${encodeURIComponent(memberHandle)}/incidents`, "POST", input, fetcher);
+  return request<Pick<ClientTontineMemberIncident, "publicReference" | "type" | "status" | "reportedAt">>(session, `${tontinePath(publicReference)}/members/${encodeURIComponent(memberHandle)}/incidents`, "POST", input, fetcher);
 }
 
 export function listClientTontineMemberIncidentEvidence(session: ClientSession, publicReference: string, incidentReference: string, fetcher?: Fetcher) {
@@ -495,7 +499,7 @@ export function openClientTontineDispute(
   input: { type: string; reason: string; subjectReference?: string },
   fetcher?: Fetcher,
 ) {
-  return request<ClientTontineDispute>(session, `${tontinePath(publicReference)}/disputes`, "POST", input, fetcher);
+  return request<Pick<ClientTontineDispute, "publicReference" | "type" | "status" | "subjectReference" | "openedAt">>(session, `${tontinePath(publicReference)}/disputes`, "POST", input, fetcher);
 }
 
 export function listClientTontineDisputeEvidence(session: ClientSession, publicReference: string, disputeReference: string, fetcher?: Fetcher) {
@@ -517,11 +521,11 @@ export function listClientTontineExitRequests(session: ClientSession, publicRefe
 }
 
 export function requestClientTontineExit(session: ClientSession, publicReference: string, reason: string, fetcher?: Fetcher) {
-  return request<ClientTontineExitRequest>(session, `${tontinePath(publicReference)}/membership/exit-requests`, "POST", { reason }, fetcher);
+  return request<Pick<ClientTontineExitRequest, "publicReference" | "status" | "assessmentSnapshot" | "requestedAt">>(session, `${tontinePath(publicReference)}/membership/exit-requests`, "POST", { reason }, fetcher);
 }
 
 export function cancelClientTontineExitRequest(session: ClientSession, publicReference: string, exitRequestReference: string, fetcher?: Fetcher) {
-  return request<ClientTontineExitRequest>(session, `${tontinePath(publicReference)}/membership/exit-requests/${encodeURIComponent(exitRequestReference)}/cancel`, "POST", {}, fetcher);
+  return request<Pick<ClientTontineExitRequest, "publicReference" | "status" | "resolvedAt">>(session, `${tontinePath(publicReference)}/membership/exit-requests/${encodeURIComponent(exitRequestReference)}/cancel`, "POST", {}, fetcher);
 }
 
 export function proposeClientTontineReplacement(
