@@ -14,6 +14,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Tableau de bord", "admin.dashboard.read"],
     ["Utilisateurs", "admin.users.read"],
     ["KYC", "kyc.read"],
+    ["Incidents Tontine", "tontine.compliance.review"],
     ["Support", "support.operator.read"],
     ["Rôles", "rbac.role.read"],
     ["Paiements", "payment.read"],

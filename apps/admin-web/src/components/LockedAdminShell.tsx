@@ -24,6 +24,7 @@ import { LoyaltyWorkspace } from "./LoyaltyWorkspace";
 import { AddressModeWorkspace } from "./AddressModeWorkspace";
 import { SubscriptionLegalEntityWorkspace } from "./SubscriptionLegalEntityWorkspace";
 import { SubscriptionCreditNoteWorkspace } from "./SubscriptionCreditNoteWorkspace";
+import { TontineIncidentEvidenceWorkspace } from "./TontineIncidentEvidenceWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -205,6 +206,12 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("kyc.read") ? (
         <KycWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
+        <TontineIncidentEvidenceWorkspace
+          key={`${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
       ) : null}
 
       {isAuthorized && session.access.permissions.has("rbac.role.read") ? (

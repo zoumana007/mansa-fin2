@@ -26,6 +26,8 @@ import { useTontineAction } from "../hooks/useTontineAction";
 import { submitTontineDisputeDocument } from "../services/tontine-support";
 import { tontineDate } from "../services/tontine-journey";
 import { pickIncidentDocument, digestIncidentDocument } from "../services/tontine-incident-file";
+import { shareIncidentEvidence } from "../services/tontine-incident-download";
+import { incidentDownloadDevice } from "../services/tontine-incident-download-device";
 import {
   submitIncidentDocument,
   type IncidentDocumentSelection,
@@ -137,6 +139,30 @@ export function TontineEvidenceScreen({
     };
   }, [session, reference, recordReference, kind, online, revision]);
   const safe = online && !loading && !error && !blocked && !action.busy;
+  const openEvidence = (evidenceReference: string) => {
+    if (!safe) return;
+    void action.run(
+      async () => {
+        try {
+          await shareIncidentEvidence(
+            session,
+            reference,
+            recordReference,
+            evidenceReference,
+            incidentDownloadDevice,
+            () => currentScope.current === scope,
+          );
+        } catch {
+          if (currentScope.current === scope)
+            setError(
+              "Ce justificatif n’a pas pu être ouvert. Vérifiez votre session puis actualisez. Une ancienne référence sans fichier vérifié n’est pas téléchargeable.",
+            );
+        }
+      },
+      () => undefined,
+      "",
+    );
+  };
   const chooseFile = () => {
     if (!safe || !canAttach) return;
     void action.run(
@@ -237,6 +263,17 @@ export function TontineEvidenceScreen({
             }
           />
           {record.description ? <Text style={styles.subtitle}>{record.description}</Text> : null}
+          {kind === "incident" ? (
+            <TontineButton
+              secondary
+              disabled={!safe}
+              onPress={() => {
+                openEvidence(record.publicReference);
+              }}
+            >
+              Consulter ou enregistrer le justificatif
+            </TontineButton>
+          ) : null}
         </TontineSection>
       ))}
       {!loading && !error && evidence.length === 0 ? (
