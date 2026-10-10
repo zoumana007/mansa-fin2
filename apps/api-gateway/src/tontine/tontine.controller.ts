@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, Post, Req, StreamableFile } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Query, Req, StreamableFile } from "@nestjs/common";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -95,6 +95,12 @@ class PrepareTontineIncidentDocumentDto {
   @IsString() @Matches(/^[a-f0-9]{64}$/) contentHash!: string;
   @IsIn(["application/pdf", "image/jpeg", "image/png"]) contentType!: string;
   @IsInt() @Min(1) @Max(10 * 1024 * 1024) byteSize!: number;
+}
+class ReviewTontineIncidentQueueDto {
+  @IsString() @Matches(/^[A-Za-z][A-Za-z0-9_-]{0,29}$/) environment!: string;
+  @IsOptional() @Matches(/^[A-Z]{2}$/) countryCode?: string;
+  @IsOptional() @IsIn(["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CLOSED"]) status?: "REPORTED" | "EVIDENCE_REQUIRED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "CLOSED";
+  @IsOptional() @Matches(/^tni_[a-f0-9]{32}$/) cursor?: string;
 }
 class CreateTontineParticipationShareDto {
   @IsOptional() @IsString() @Matches(/^[A-Za-z0-9_-]{8,150}$/) idempotencyKey?: string;
@@ -339,8 +345,22 @@ export class TontineController {
   @Post(":publicReference/members/:memberHandle/incidents") reportMemberIncident(@Param("publicReference") publicReference: string, @Param("memberHandle") memberHandle: string, @Body() input: ReportTontineMemberIncidentDto, @Req() request: AuthenticatedRequest) {
     return this.tontines.reportMemberIncident(request.authentication.userId, publicReference, memberHandle, input.type, input.reason);
   }
+  @Get("review/member-incidents")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  @Header("Cache-Control", "private, no-store")
+  reviewIncidentQueue(@Query() input: ReviewTontineIncidentQueueDto) {
+    return this.tontines.listMemberIncidentsForReview(input);
+  }
   @Get(":publicReference/member-incidents") memberIncidents(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
     return this.tontines.listMemberIncidents(request.authentication.userId, publicReference);
+  }
+  @Get(":publicReference/member-incidents/:incidentReference/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  @Header("Cache-Control", "private, no-store")
+  reviewIncidentDetail(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string) {
+    return this.tontines.memberIncidentForReview(publicReference, incidentReference);
   }
   @Post(":publicReference/member-incidents/:incidentReference/evidence")
   attachMemberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Body() input: AttachTontineMemberIncidentEvidenceDto, @Req() request: AuthenticatedRequest) {

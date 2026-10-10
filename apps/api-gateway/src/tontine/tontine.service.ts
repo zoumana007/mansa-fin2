@@ -1566,6 +1566,35 @@ export class TontineService {
       return evidence;
     });
   }
+  async listMemberIncidentsForReview(input: { environment: string; countryCode?: string; status?: "REPORTED" | "EVIDENCE_REQUIRED" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "CLOSED"; cursor?: string }) {
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(input.environment) ||
+      (input.countryCode !== undefined && !/^[A-Z]{2}$/.test(input.countryCode)) ||
+      (input.status !== undefined && !["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW", "APPROVED", "REJECTED", "CLOSED"].includes(input.status)) ||
+      (input.cursor !== undefined && !/^tni_[a-f0-9]{32}$/.test(input.cursor)))
+      throw new BadRequestException("Invalid Tontine incident queue filter");
+    const tontine = { environment: input.environment, ...(input.countryCode === undefined ? {} : { countryCode: input.countryCode }) };
+    const anchor = input.cursor === undefined ? null : await this.prisma.tontineMemberIncident.findFirst({ where: { publicReference: input.cursor, tontine }, select: { id: true, reportedAt: true } });
+    if (input.cursor !== undefined && anchor === null) throw new BadRequestException("Invalid Tontine incident queue cursor");
+    const records = await this.prisma.tontineMemberIncident.findMany({
+      where: { tontine, status: input.status ?? { in: ["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW"] },
+        ...(anchor === null ? {} : { OR: [{ reportedAt: { gt: anchor.reportedAt } }, { reportedAt: anchor.reportedAt, id: { gt: anchor.id } }] }) },
+      orderBy: [{ reportedAt: "asc" }, { id: "asc" }], take: 51,
+      select: { publicReference: true, type: true, status: true, reportedAt: true,
+        tontine: { select: { publicReference: true, name: true, countryCode: true, environment: true } },
+        _count: { select: { evidence: true } } },
+    });
+    const items = records.slice(0, 50);
+    return { items, nextCursor: records.length > 50 ? items.at(-1)?.publicReference ?? null : null };
+  }
+  async memberIncidentForReview(tontineReference: string, incidentReference: string) {
+    const incident = await this.prisma.tontineMemberIncident.findFirst({
+      where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } },
+      select: { publicReference: true, type: true, status: true, reason: true, policySnapshot: true, reportedAt: true,
+        member: { select: { user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } } } },
+    });
+    if (incident === null) throw new UnauthorizedException("Tontine member incident is unavailable");
+    return incident;
+  }
   async listMemberIncidentEvidence(userId: string, tontineReference: string, incidentReference: string) {
     const incident = await this.prisma.tontineMemberIncident.findFirst({ where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } }, select: { id: true, reportedByUserId: true, tontine: { select: { creatorUserId: true } }, member: { select: { userId: true } } } });
     if (incident === null || (userId !== incident.reportedByUserId && userId !== incident.member.userId && userId !== incident.tontine.creatorUserId)) throw new UnauthorizedException("Tontine member incident evidence is unavailable");
