@@ -35,6 +35,41 @@ function fixture() {
     assert.equal(input.where.status, "APPROVED");
   };
   const database = {
+    tontineParticipationShareHolder: {
+      findMany: (input: { where: { memberId: string } }) => {
+        assert.equal(input.where.memberId, "member");
+        return Promise.resolve([
+          {
+            allocationBps: 2500,
+            share: { publicReference: "share", shareNumber: 2, payoutMode: "SHARED" },
+          },
+        ]);
+      },
+    },
+    tontineContribution: {
+      findMany: (input: {
+        where: {
+          memberId: string;
+          status: string;
+          ledgerTransactionId: null;
+          round: { opensAt: { gt: Date } };
+        };
+      }) => {
+        assert.equal(input.where.memberId, "member");
+        assert.equal(input.where.status, "EXPECTED");
+        assert.equal(input.where.ledgerTransactionId, null);
+        assert.ok(input.where.round.opensAt.gt instanceof Date);
+        return Promise.resolve([
+          {
+            publicReference: "future",
+            amountBase: 2500n,
+            amountDue: 2500n,
+            dueAt: new Date("2099-01-01"),
+            round: { roundNumber: 3 },
+          },
+        ]);
+      },
+    },
     tontineDecision: {
       findFirst: (
         input: Parameters<typeof check>[0] & {
@@ -70,6 +105,11 @@ void test("approved replacement candidate reads rules without accessing group hi
   const terms = await service.replacementCandidateTerms("candidate", "group", "decision");
   assert.equal(terms.termsVersion, "v1");
   assert.equal(terms.contribution.amount, 10000n);
+  assert.equal(terms.participationPreview.shares[0]?.allocationBps, 2500);
+  assert.equal(terms.participationPreview.totalDue, 2500n);
+  assert.equal(terms.participationPreview.obligations[0]?.roundNumber, 3);
+  assert.equal(terms.participationPreview.executionGuaranteed, false);
+  assert.equal(JSON.stringify(terms.participationPreview.shares).includes("member"), false);
   for (const key of [
     "payload",
     "members",

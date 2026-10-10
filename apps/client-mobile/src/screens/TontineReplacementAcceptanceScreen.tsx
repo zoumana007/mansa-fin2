@@ -54,6 +54,9 @@ export function TontineReplacementAcceptanceScreen({
     setError("");
     void getClientTontineReplacementTerms(session, reference, decisionReference)
       .then((value) => {
+        const preview: unknown = value.participationPreview;
+        if (typeof preview !== "object" || preview === null || !("shares" in preview) || !Array.isArray(preview.shares) || !("obligations" in preview) || !Array.isArray(preview.obligations))
+          throw new Error("Participation indisponible");
         if (!cancelled) {
           setTerms(value);
           setAccepted(value.acceptance.current);
@@ -226,6 +229,34 @@ export function TontineReplacementAcceptanceScreen({
               L’acceptation ne transfère aucun fonds et ne termine pas le remplacement. Les
               montants, parts et échéances repris doivent être contrôlés avant l’exécution. Aucune
               cotisation passée ne vous est réattribuée.
+            </Text>
+          </TontineSection>
+          <TontineSection title="Participation envisagée">
+            {terms.participationPreview.shares.map((share) => (
+              <TontineFact
+                key={share.publicReference}
+                label={`Part ${String(share.shareNumber)}`}
+                value={`${String(share.allocationBps / 100)} % · ${share.payoutMode === "SHARED" ? "part partagée" : "part individuelle"}`}
+              />
+            ))}
+            {terms.participationPreview.obligations.map((item) => (
+              <TontineFact
+                key={item.publicReference}
+                label={`Tour ${String(item.roundNumber)} · ${tontineDate(item.dueAt)}`}
+                value={formatMinorAmount(item.amountDue, terms.contribution.currencyCode)}
+              />
+            ))}
+            <TontineFact
+              label="Total des échéances présentées"
+              value={formatMinorAmount(
+                terms.participationPreview.totalDue,
+                terms.contribution.currencyCode,
+              )}
+            />
+            <Text style={styles.subtitle}>
+              Seules les échéances futures non engagées sont présentées. Aucun transfert ni
+              versement n’est garanti par cet aperçu ; les contrôles collectifs et financiers
+              restent obligatoires.
             </Text>
           </TontineSection>
           <TontineButton

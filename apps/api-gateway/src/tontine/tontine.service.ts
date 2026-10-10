@@ -9,7 +9,7 @@ import { buildTontineCalendar } from "./tontine-calendar.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
 import { replacementParticipationHash } from "./tontine-replacement-participation.js";
 import { planReplacementTransfer } from "./tontine-replacement-transfer.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 const beneficiaryMemberSelect = {
   id: true, userId: true, status: true,
@@ -953,6 +953,19 @@ export class TontineService {
     });
     if (exit === null) throw new ConflictException("Replacement exit request is no longer pending");
     const tontine = decision.tontine;
+    const now = new Date();
+    const [holdings, obligations] = await Promise.all([
+      this.prisma.tontineParticipationShareHolder.findMany({
+        where: { memberId: payload.exitingMemberId, share: { tontine: { publicReference: tontineReference }, status: "ACTIVE" } },
+        orderBy: { share: { shareNumber: "asc" } },
+        select: { allocationBps: true, share: { select: { publicReference: true, shareNumber: true, payoutMode: true } } },
+      }),
+      this.prisma.tontineContribution.findMany({
+        where: { memberId: payload.exitingMemberId, tontine: { publicReference: tontineReference }, status: "EXPECTED", dueAt: { gt: now }, round: { opensAt: { gt: now } }, ledgerTransactionId: null, idempotencyKey: null, sourceWalletId: null, paymentIntentReference: null, pricingSnapshot: { equals: Prisma.DbNull } },
+        orderBy: [{ dueAt: "asc" }, { publicReference: "asc" }],
+        select: { publicReference: true, amountBase: true, amountDue: true, dueAt: true, round: { select: { roundNumber: true } } },
+      }),
+    ]);
     return {
       decisionReference,
       tontineReference: tontine.publicReference,
@@ -963,6 +976,12 @@ export class TontineService {
       rotationMethod: tontine.rotationMethod,
       policies: { share: tontine.sharePolicy, death: tontine.deathPolicy, governance: tontine.governancePolicy },
       activeRule: tontine.ruleVersions[0] ?? null,
+      participationPreview: {
+        shares: holdings.map(({ allocationBps, share }) => ({ ...share, allocationBps })),
+        obligations: obligations.map(({ round, ...item }) => ({ ...item, roundNumber: round.roundNumber })),
+        totalDue: obligations.reduce((total, item) => total + item.amountDue, 0n),
+        executionGuaranteed: false,
+      },
       acceptance: {
         acceptedVersion: tontine.members[0]?.termsVersionAccepted ?? null,
         acceptedAt: tontine.members[0]?.termsAcceptedAt ?? null,
