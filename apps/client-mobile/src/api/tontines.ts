@@ -332,6 +332,21 @@ export function attachClientTontineMemberIncidentEvidence(
   return request<ClientTontineMemberIncidentEvidence>(session, `${tontinePath(publicReference)}/member-incidents/${encodeURIComponent(incidentReference)}/evidence`, "POST", input, fetcher);
 }
 
+export interface ClientTontineIncidentUpload {
+  documentReference: string;
+  uploadUrl: string;
+  expiresAt: string;
+  method: string;
+  headers: Record<string, string>;
+  status: string;
+}
+export function prepareClientTontineIncidentUpload(session: ClientSession, publicReference: string, incidentReference: string, input: { contentHash: string; contentType: string; byteSize: number }, fetcher?: Fetcher) {
+  return request<ClientTontineIncidentUpload>(session, `${tontinePath(publicReference)}/member-incidents/${encodeURIComponent(incidentReference)}/documents/upload`, "POST", input, fetcher);
+}
+export function confirmClientTontineIncidentUpload(session: ClientSession, publicReference: string, incidentReference: string, documentReference: string, fetcher?: Fetcher) {
+  return request<{ documentReference: string; status: "UPLOADED" | "ATTACHED" }>(session, `${tontinePath(publicReference)}/member-incidents/${encodeURIComponent(incidentReference)}/documents/${encodeURIComponent(documentReference)}/confirm`, "POST", {}, fetcher);
+}
+
 export function getClientTontineStartReadiness(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
   return request<ClientTontineStartReadiness>(session, `${tontinePath(publicReference)}/start-readiness`, "GET", undefined, fetcher);
 }

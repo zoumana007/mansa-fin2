@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, ScrollView, Text } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, ScrollView, Text, TextInput, StyleSheet } from "react-native";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
   listClientTontineDisputeEvidence,
   listClientTontineDisputes,
   listClientTontineMemberIncidentEvidence,
+  listClientTontineMemberIncidents,
   type ClientTontineDisputeEvidence,
   type ClientTontineMemberIncidentEvidence,
 } from "../api/tontines";
@@ -24,6 +25,11 @@ import {
 import { useTontineAction } from "../hooks/useTontineAction";
 import { submitTontineDisputeDocument } from "../services/tontine-support";
 import { tontineDate } from "../services/tontine-journey";
+import { pickIncidentDocument, digestIncidentDocument } from "../services/tontine-incident-file";
+import {
+  submitIncidentDocument,
+  type IncidentDocumentSelection,
+} from "../services/tontine-incident-upload";
 
 export function TontineEvidenceScreen({
   session,
@@ -40,7 +46,10 @@ export function TontineEvidenceScreen({
   onBack: () => void;
 }) {
   const online = connectionState === "online";
-  const action = useTontineAction(`${session.accessToken}:${reference}:${recordReference}`, online);
+  const action = useTontineAction(
+    `${session.accessToken}:${reference}:${recordReference}:${kind}`,
+    online,
+  );
   const [evidence, setEvidence] = useState<
     (ClientTontineDisputeEvidence | ClientTontineMemberIncidentEvidence)[]
   >([]);
@@ -51,6 +60,23 @@ export function TontineEvidenceScreen({
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [blocked, setBlocked] = useState(false);
+  const [file, setFile] = useState<IncidentDocumentSelection | null>(null);
+  const [description, setDescription] = useState("");
+  const fileRef = useRef<IncidentDocumentSelection | null>(null);
+  const scope = `${session.accessToken}:${reference}:${recordReference}:${kind}`;
+  const currentScope = useRef<string | null>(scope);
+  currentScope.current = scope;
+  useEffect(() => {
+    currentScope.current = scope;
+    setFile(null);
+    setDescription("");
+    return () => {
+      currentScope.current = null;
+      const previous = fileRef.current;
+      fileRef.current = null;
+      if (previous) void previous.dispose().catch(() => undefined);
+    };
+  }, [scope]);
   const refresh = () => {
     setSelected(null);
     setRevision((value) => value + 1);
@@ -65,12 +91,18 @@ export function TontineEvidenceScreen({
     setError("");
     const load = async () => {
       if (kind === "incident") {
-        const records = await listClientTontineMemberIncidentEvidence(
-          session,
-          reference,
-          recordReference,
-        );
-        return { records, available: [] as ClientFinancialDocument[], allowed: false };
+        const [records, incidents] = await Promise.all([
+          listClientTontineMemberIncidentEvidence(session, reference, recordReference),
+          listClientTontineMemberIncidents(session, reference),
+        ]);
+        const incident = incidents.find((value) => value.publicReference === recordReference);
+        return {
+          records,
+          available: [] as ClientFinancialDocument[],
+          allowed:
+            !!incident &&
+            ["REPORTED", "EVIDENCE_REQUIRED", "UNDER_REVIEW"].includes(incident.status),
+        };
       }
       const [records, available, disputes] = await Promise.all([
         listClientTontineDisputeEvidence(session, reference, recordReference),
@@ -105,6 +137,54 @@ export function TontineEvidenceScreen({
     };
   }, [session, reference, recordReference, kind, online, revision]);
   const safe = online && !loading && !error && !blocked && !action.busy;
+  const chooseFile = () => {
+    if (!safe || !canAttach) return;
+    void action.run(
+      async () => {
+        const next = await pickIncidentDocument();
+        if (next && currentScope.current !== scope) {
+          await next.dispose();
+          return null;
+        }
+        if (next) {
+          await fileRef.current?.dispose();
+          fileRef.current = next;
+        }
+        return next;
+      },
+      (next) => {
+        if (next) setFile(next);
+      },
+      "",
+    );
+  };
+  const attachFile = () => {
+    if (!file || !safe || !canAttach) return;
+    const selectedFile = file;
+    setBlocked(true);
+    setFile(null);
+    fileRef.current = null;
+    void action.run(
+      () =>
+        submitIncidentDocument(
+          session,
+          reference,
+          recordReference,
+          selectedFile,
+          {
+            digest: digestIncidentDocument,
+            upload: globalThis.fetch,
+          },
+          description,
+        ),
+      (records) => {
+        setEvidence(records);
+        setDescription("");
+        setBlocked(false);
+      },
+      "Justificatif enregistré et confirmé.",
+    );
+  };
   const attach = () => {
     if (!selected || !safe || !canAttach) return;
     const document = selected;
@@ -162,6 +242,36 @@ export function TontineEvidenceScreen({
       {!loading && !error && evidence.length === 0 ? (
         <Text style={styles.subtitle}>Aucun justificatif enregistré.</Text>
       ) : null}
+      {kind === "incident" && canAttach ? (
+        <TontineSection title="Joindre un justificatif">
+          <Text style={styles.subtitle}>
+            PDF, JPEG ou PNG · 10 Mo maximum. Ce document sera accessible aux personnes autorisées à
+            traiter le dossier.
+          </Text>
+          <TontineButton disabled={!safe} secondary onPress={chooseFile}>
+            {file ? "Changer de document" : "Choisir un document"}
+          </TontineButton>
+          {file ? (
+            <>
+              <TontineFact label="Document sélectionné" value={file.name} />
+              <TextInput
+                accessibilityLabel="Description du justificatif, facultative"
+                placeholder="Description facultative"
+                placeholderTextColor={tontineColors.muted}
+                style={evidenceStyles.input}
+                value={description}
+                onChangeText={setDescription}
+                editable={safe}
+                maxLength={1000}
+                multiline
+              />
+              <TontineButton disabled={!safe} onPress={attachFile}>
+                Confirmer l’envoi du justificatif
+              </TontineButton>
+            </>
+          ) : null}
+        </TontineSection>
+      ) : null}
       {kind === "dispute" && canAttach ? (
         <TontineSection title="Joindre un de mes documents">
           {documents.map((document) => (
@@ -194,3 +304,15 @@ export function TontineEvidenceScreen({
     </ScrollView>
   );
 }
+const evidenceStyles = StyleSheet.create({
+  input: {
+    color: tontineColors.text,
+    backgroundColor: tontineColors.surface,
+    borderColor: tontineColors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 18,
+    padding: 14,
+    minHeight: 48,
+    fontSize: 14,
+  },
+});

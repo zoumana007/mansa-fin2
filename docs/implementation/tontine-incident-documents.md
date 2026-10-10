@@ -8,4 +8,8 @@ Configurer ensemble TONTINE_EVIDENCE_STORAGE_ENDPOINT, TONTINE_EVIDENCE_STORAGE_
 
 La migration additive conserve les anciennes preuves sans leur attribuer artificiellement un document vérifié. Elle doit être appliquée avant d'exposer les routes. Les tests unitaires ne constituent pas une validation PostgreSQL/S3 réelle.
 
-Limites restantes : import mobile, consultation privée des fichiers, analyse antivirus/contenu et politique opérationnelle de rétention/nettoyage des dépôts abandonnés. Le contrôle des métadonnées n'est pas une analyse du contenu du document ni une preuve juridique de décès.
+L'application mobile propose la sélection native d'un PDF/JPEG/PNG, sa description facultative et une confirmation explicite avant envoi. Elle calcule le SHA-256 des octets, dépose le fichier sans transmettre son jeton Mansa au stockage, confirme l'objet puis relit la preuve persistée. Un échec bloque le renouvellement jusqu'à actualisation. La copie créée par le sélecteur dans le cache est nettoyée après l'envoi, en cas d'échec, au remplacement du fichier ou à la sortie de l'écran ; le document original n'est jamais supprimé. L'annulation du sélecteur ne transmet rien.
+
+`expo-document-picker` est aligné sur la version recommandée par Expo 57. Une reconstruction du client natif est nécessaire pour intégrer ce module à une application déjà compilée ; un simple rafraîchissement JavaScript ne suffit pas. Les exports de bundles ne valident pas l'autolinking ni le sélecteur sur appareil.
+
+Limites restantes : validation sur appareil avec stockage réellement configuré, consultation privée des fichiers, analyse antivirus/contenu et politique opérationnelle de rétention/nettoyage des dépôts abandonnés. Le contrôle des métadonnées n'est pas une analyse du contenu du document ni une preuve juridique de décès.
