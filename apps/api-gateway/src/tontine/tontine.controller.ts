@@ -364,6 +364,22 @@ export class TontineController {
   reviewMemberIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string) {
     return this.tontines.listMemberIncidentEvidenceForReview(publicReference, incidentReference);
   }
+  @Get(":publicReference/member-incidents/:incidentReference/evidence/:evidenceReference/download")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async downloadIncidentEvidence(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Param("evidenceReference") evidenceReference: string, @Req() request: AuthenticatedRequest) {
+    const file = await this.incidentDocuments.downloadEvidence(request.authentication.userId, publicReference, incidentReference, evidenceReference);
+    return new StreamableFile(file.bytes, { type: file.contentType, disposition: `attachment; filename="${file.filename}"`, length: file.bytes.length });
+  }
+  @Get(":publicReference/member-incidents/:incidentReference/evidence/:evidenceReference/download/review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async downloadIncidentEvidenceForReview(@Param("publicReference") publicReference: string, @Param("incidentReference") incidentReference: string, @Param("evidenceReference") evidenceReference: string, @Req() request: AuthenticatedRequest) {
+    const file = await this.incidentDocuments.downloadEvidence(request.authentication.userId, publicReference, incidentReference, evidenceReference, true);
+    return new StreamableFile(file.bytes, { type: file.contentType, disposition: `attachment; filename="${file.filename}"`, length: file.bytes.length });
+  }
   @Post(":publicReference/member-incidents/:incidentReference/review")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)

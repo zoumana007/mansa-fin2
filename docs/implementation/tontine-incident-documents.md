@@ -12,4 +12,10 @@ L'application mobile propose la sélection native d'un PDF/JPEG/PNG, sa descript
 
 `expo-document-picker` est aligné sur la version recommandée par Expo 57. Une reconstruction du client natif est nécessaire pour intégrer ce module à une application déjà compilée ; un simple rafraîchissement JavaScript ne suffit pas. Les exports de bundles ne valident pas l'autolinking ni le sélecteur sur appareil.
 
-Limites restantes : validation sur appareil avec stockage réellement configuré, consultation privée des fichiers, analyse antivirus/contenu et politique opérationnelle de rétention/nettoyage des dépôts abandonnés. Le contrôle des métadonnées n'est pas une analyse du contenu du document ni une preuve juridique de décès.
+## Consultation privée via API
+
+GET `v1/tontines/:publicReference/member-incidents/:incidentReference/evidence/:evidenceReference/download` est réservé au déclarant, au membre concerné et au créateur. La consultation reste possible après clôture. Le suffixe `/download/review` exige en plus la MFA et la permission de revue conformité ; ce privilège n'est jamais fourni par le client dans un paramètre.
+
+Seules les preuves rattachées à un document confirmé ATTACHED du même incident sont téléchargeables. Les anciennes références sans document vérifié ne permettent pas de téléchargement. L'API lit le stockage privé, contrôle les métadonnées et le SHA-256 des octets effectivement reçus, borne la lecture à la taille enregistrée (10 MiB maximum) et impose un délai de 30 secondes. Elle renvoie une pièce jointe avec nom fixe, `nosniff` et `private, no-store`, sans URL signée ni clé de stockage. Un audit sans contenu sensible doit réussir avant remise du fichier. Les erreurs fournisseur sont masquées.
+
+Limites restantes : boutons de consultation dans les interfaces, validation sur appareil avec stockage réellement configuré, analyse antivirus/contenu et politique opérationnelle de rétention/nettoyage des dépôts abandonnés. Le contrôle d'intégrité n'est pas une analyse antivirus ni une preuve juridique de décès.

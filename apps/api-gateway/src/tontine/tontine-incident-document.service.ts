@@ -1,4 +1,9 @@
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { TontineDocumentStorageService } from "./tontine-document-storage.service.js";
@@ -14,6 +19,70 @@ export class TontineIncidentDocumentService {
     private readonly prisma: PrismaService,
     private readonly storage: TontineDocumentStorageService,
   ) {}
+  async downloadEvidence(
+    userId: string,
+    tontineReference: string,
+    incidentReference: string,
+    evidenceReference: string,
+    complianceReview = false,
+  ) {
+    const incident = await this.prisma.tontineMemberIncident.findFirst({
+      where: { publicReference: incidentReference, tontine: { publicReference: tontineReference } },
+      select: incidentEvidenceSelect,
+    });
+    if (
+      incident === null ||
+      (!complianceReview &&
+        ![
+          incident.reportedByUserId,
+          incident.member.userId,
+          incident.tontine.creatorUserId,
+        ].includes(userId))
+    )
+      throw new UnauthorizedException("Tontine member incident evidence is unavailable");
+    // Consultation remains possible after closure; only uploading is state-restricted.
+    const evidence = await this.prisma.tontineMemberIncidentEvidence.findFirst({
+      where: { publicReference: evidenceReference, incidentId: incident.id },
+      select: { document: true },
+    });
+    const document = evidence?.document;
+    if (
+      !document?.confirmedAt ||
+      document.incidentId !== incident.id ||
+      document.status !== "ATTACHED"
+    )
+      throw new NotFoundException("Verified Tontine evidence is unavailable");
+    const byteSize = Number(document.byteSize);
+    validateIncidentDocument({
+      contentHash: document.contentHash,
+      contentType: document.contentType,
+      byteSize,
+    });
+    const bytes = await this.storage.readVerifiedObject(document.storageKey, {
+      contentHash: document.contentHash,
+      contentType: document.contentType,
+      byteSize,
+    });
+    await this.prisma.tontineAudit.create({
+      data: {
+        tontineId: incident.tontineId,
+        actorUserId: userId,
+        action: "tontine.member_incident.evidence_downloaded",
+        details: { incidentReference, evidenceReference, complianceReview },
+      },
+    });
+    const extension =
+      document.contentType === "application/pdf"
+        ? "pdf"
+        : document.contentType === "image/png"
+          ? "png"
+          : "jpg";
+    return {
+      bytes,
+      contentType: document.contentType,
+      filename: `mansa-justificatif-tontine.${extension}`,
+    };
+  }
   async prepareUpload(
     userId: string,
     tontineReference: string,
