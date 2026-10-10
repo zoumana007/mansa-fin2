@@ -1651,27 +1651,30 @@ export class TontineService {
       BEGIN_REVIEW: { from: ["TRIAGED", "EVIDENCE_REQUESTED"], to: "UNDER_REVIEW" },
       RESOLVE: { from: ["UNDER_REVIEW"], to: "RESOLVED" },
       ALLOW_APPEAL: { from: ["RESOLVED"], to: "APPEAL_ALLOWED" },
-      FINALIZE: { from: ["APPEAL_ALLOWED"], to: "FINAL" },
+      FINALIZE: { from: ["RESOLVED", "APPEAL_ALLOWED"], to: "FINAL" },
     } as const;
     const transition = transitions[action];
     const normalizedNote = note?.trim();
+    if (!Object.hasOwn(transitions, action)) throw new BadRequestException("Invalid dispute review action");
+    if (normalizedNote !== undefined && (normalizedNote.length < 3 || normalizedNote.length > 1000)) throw new BadRequestException("Invalid dispute decision note");
     if ((action === "RESOLVE" || action === "FINALIZE") && (normalizedNote === undefined || normalizedNote.length < 3)) {
       throw new BadRequestException("A resolution note is required");
     }
-    return this.prisma.$transaction(async (database) => {
+    return this.withSerializableRetry(async (database) => {
       const dispute = await database.tontineDispute.findFirst({
         where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } },
-        select: { id: true, tontineId: true, publicReference: true, openedByUserId: true, tontine: { select: { countryCode: true, environment: true } } },
+        select: { id: true, tontineId: true, publicReference: true, status: true, openedByUserId: true, tontine: { select: { countryCode: true, environment: true } } },
       });
       if (dispute === null) throw new UnauthorizedException("Tontine dispute is unavailable");
+      if (!(transition.from as readonly string[]).includes(dispute.status)) throw new ConflictException("Tontine dispute transition is no longer available");
       const resolvedAt = action === "RESOLVE" ? new Date() : undefined;
       const updated = await database.tontineDispute.updateMany({
-        where: { id: dispute.id, status: { in: [...transition.from] as never } },
+        where: { id: dispute.id, status: dispute.status },
         data: { status: transition.to, ...(resolvedAt === undefined ? {} : { resolvedAt }) },
       });
       if (updated.count !== 1) throw new ConflictException("Tontine dispute transition is no longer available");
       await database.tontineAudit.create({
-        data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: transition.from, to: transition.to, ...(normalizedNote === undefined ? {} : { note: normalizedNote }) } },
+        data: { tontineId: dispute.tontineId, actorUserId, action: `tontine.dispute.${action.toLowerCase()}`, details: { disputeReference: dispute.publicReference, from: dispute.status, to: transition.to, ...(normalizedNote === undefined ? {} : { note: normalizedNote }) } },
       });
       await this.notifications.createWithClient(database, {
         recipientUserId: dispute.openedByUserId,

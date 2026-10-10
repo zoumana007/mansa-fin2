@@ -6,7 +6,7 @@ void test("an internal triage advances an open dispute and writes its audit trai
   const calls: { target: string; value: unknown }[] = [];
   const database = {
     tontineDispute: {
-      findFirst: () => Promise.resolve({ id: "dispute-id", tontineId: "tontine-id", publicReference: "tndsp_reference", openedByUserId: "member-id", tontine: { countryCode: "ML", environment: "SANDBOX" } }),
+      findFirst: () => Promise.resolve({ id: "dispute-id", tontineId: "tontine-id", status: "OPEN", publicReference: "tndsp_reference", openedByUserId: "member-id", tontine: { countryCode: "ML", environment: "SANDBOX" } }),
       updateMany: (value: unknown) => {
         calls.push({ target: "dispute", value });
         return Promise.resolve({ count: 1 });
@@ -39,7 +39,7 @@ void test("an internal triage advances an open dispute and writes its audit trai
       tontineId: "tontine-id",
       actorUserId: "operator-id",
       action: "tontine.dispute.triage",
-      details: { disputeReference: "tndsp_reference", from: ["OPEN"], to: "TRIAGED" },
+      details: { disputeReference: "tndsp_reference", from: "OPEN", to: "TRIAGED" },
     },
   });
   assert.deepEqual(calls[2]?.value, {
