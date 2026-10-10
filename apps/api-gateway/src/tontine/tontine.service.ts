@@ -1644,6 +1644,14 @@ export class TontineService {
       select: { publicReference: true, type: true, status: true, subjectReference: true, reason: true, openedAt: true, resolvedAt: true, openedBy: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
     });
   }
+  async disputeForReview(tontineReference: string, disputeReference: string) {
+    const dispute = await this.prisma.tontineDispute.findFirst({
+      where: { publicReference: disputeReference, tontine: { publicReference: tontineReference } },
+      select: { publicReference: true, type: true, status: true, subjectReference: true, reason: true, openedAt: true, resolvedAt: true },
+    });
+    if (dispute === null) throw new UnauthorizedException("Tontine dispute is unavailable");
+    return dispute;
+  }
   async transitionDispute(actorUserId: string, tontineReference: string, disputeReference: string, action: TontineDisputeTransition, note?: string) {
     const transitions = {
       TRIAGE: { from: ["OPEN"], to: "TRIAGED" },

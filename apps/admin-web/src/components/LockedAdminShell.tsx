@@ -25,6 +25,7 @@ import { AddressModeWorkspace } from "./AddressModeWorkspace";
 import { SubscriptionLegalEntityWorkspace } from "./SubscriptionLegalEntityWorkspace";
 import { SubscriptionCreditNoteWorkspace } from "./SubscriptionCreditNoteWorkspace";
 import { TontineIncidentEvidenceWorkspace } from "./TontineIncidentEvidenceWorkspace";
+import { TontineDisputeWorkspace } from "./TontineDisputeWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -209,6 +210,12 @@ export function LockedAdminShell() {
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
         <TontineIncidentEvidenceWorkspace
+          key={`${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("tontine.admin.resolve_dispute") ? (
+        <TontineDisputeWorkspace
           key={`${session.apiBaseUrl}:${session.accessToken}`}
           session={session}
         />

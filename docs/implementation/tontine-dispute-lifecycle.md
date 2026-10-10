@@ -7,3 +7,11 @@ Le service valide les actions et les motifs (3 à 1000 caractères après normal
 Décision, audit et notification persistante utilisent la même transaction sérialisable. Seuls les conflits Prisma P2034 sont repris, trois tentatives maximum. Un état obsolète, un refus métier ou un échec de notification/audit ne déclenche pas de réessai aveugle. Aucun mouvement Ledger, remboursement ou modification historique n’est exécuté par cette revue.
 
 Les tests couvrent la matrice complète actions/états, les entrées invalides, les conflits et les échecs atomiques avec des doubles transactionnels. Ils ne constituent pas une validation de concurrence sur PostgreSQL réel ni de livraison push par un fournisseur.
+
+## Raccordement Mansa Control
+
+La section « Litiges Tontine » est montée uniquement après MFA avec la permission `tontine.admin.resolve_dispute`. Le formulaire consulte un dossier par ses deux références ; détail et métadonnées des preuves sont chargés en parallèle depuis les routes protégées. Le détail expose le motif, le statut et la référence d’opération, sans identifiant utilisateur ni clé de stockage.
+
+L’opérateur choisit une action disponible puis confirme explicitement. Résolution et clôture imposent un motif. Après mutation, le statut est relu sur le serveur ; une erreur ou réponse incertaine retire les actions jusqu’au rechargement. Un changement de session interdit une restitution tardive. Aucune donnée de dossier n’est sauvegardée dans le stockage du navigateur.
+
+Ce raccordement ne fournit pas encore une file globale de recherche des litiges ni le téléchargement privé des documents financiers par l’opérateur : seules leurs métadonnées sont présentées. Il n’exécute aucune compensation comptable. La vérification navigateur/base réelle reste distincte des tests unitaires et du build.
