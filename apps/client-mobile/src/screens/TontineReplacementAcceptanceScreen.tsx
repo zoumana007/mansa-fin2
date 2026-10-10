@@ -55,7 +55,17 @@ export function TontineReplacementAcceptanceScreen({
     void getClientTontineReplacementTerms(session, reference, decisionReference)
       .then((value) => {
         const preview: unknown = value.participationPreview;
-        if (typeof preview !== "object" || preview === null || !("shares" in preview) || !Array.isArray(preview.shares) || !("obligations" in preview) || !Array.isArray(preview.obligations))
+        if (
+          typeof preview !== "object" ||
+          preview === null ||
+          !("shares" in preview) ||
+          !Array.isArray(preview.shares) ||
+          !("obligations" in preview) ||
+          !Array.isArray(preview.obligations) ||
+          !("benefits" in preview) ||
+          !Array.isArray(preview.benefits) ||
+          !/^[a-f0-9]{64}$/.test(value.commitmentHash)
+        )
           throw new Error("Participation indisponible");
         if (!cancelled) {
           setTerms(value);
@@ -92,6 +102,7 @@ export function TontineReplacementAcceptanceScreen({
           reference,
           decisionReference,
           reviewed.termsVersion,
+          reviewed.commitmentHash,
         );
         if (
           typeof result !== "object" ||
@@ -253,6 +264,17 @@ export function TontineReplacementAcceptanceScreen({
                 terms.contribution.currencyCode,
               )}
             />
+            {terms.participationPreview.benefits.map((item) => (
+              <TontineFact
+                key={item.roundNumber}
+                label={`Tour bénéficiaire ${String(item.roundNumber)} · ${tontineDate(item.dueAt)}`}
+                value={`${String(item.allocationBps / 100)} % du brut prévu de ${formatMinorAmount(item.expectedGrossAmount, terms.contribution.currencyCode)}`}
+              />
+            ))}
+            <Text style={styles.subtitle}>
+              Le brut prévu dépend de l’encaissement des cotisations. Ce n’est pas un montant net
+              garanti : les frais et contrôles de versement restent applicables.
+            </Text>
             <Text style={styles.subtitle}>
               Seules les échéances futures non engagées sont présentées. Aucun transfert ni
               versement n’est garanti par cet aperçu ; les contrôles collectifs et financiers

@@ -35,6 +35,28 @@ function fixture() {
     assert.equal(input.where.status, "APPROVED");
   };
   const database = {
+    tontineAudit: { findFirst: () => Promise.resolve(null) },
+    tontineRound: {
+      findMany: (input: {
+        where: { payoutStatus: string; confirmedGrossAmount: bigint; opensAt: { gt: Date } };
+      }) => {
+        assert.equal(input.where.payoutStatus, "NOT_READY");
+        assert.equal(input.where.confirmedGrossAmount, 0n);
+        assert.ok(input.where.opensAt.gt instanceof Date);
+        return Promise.resolve([
+          {
+            roundNumber: 4,
+            dueAt: new Date("2099-02-01"),
+            opensAt: new Date("2099-01-01"),
+            expectedGrossAmount: 40000n,
+            beneficiaryParticipationShare: {
+              publicReference: "share",
+              holders: [{ allocationBps: 2500 }],
+            },
+          },
+        ]);
+      },
+    },
     tontineParticipationShareHolder: {
       findMany: (input: { where: { memberId: string } }) => {
         assert.equal(input.where.memberId, "member");
@@ -97,7 +119,11 @@ function fixture() {
       },
     },
   };
-  const service = new TontineService(database as never, {} as never, {} as never);
+  const prisma = {
+    ...database,
+    $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+  };
+  const service = new TontineService(prisma as never, {} as never, {} as never);
   return { state, service };
 }
 void test("approved replacement candidate reads rules without accessing group history", async () => {
@@ -109,6 +135,14 @@ void test("approved replacement candidate reads rules without accessing group hi
   assert.equal(terms.participationPreview.totalDue, 2500n);
   assert.equal(terms.participationPreview.obligations[0]?.roundNumber, 3);
   assert.equal(terms.participationPreview.executionGuaranteed, false);
+  assert.equal(terms.participationPreview.benefits[0]?.allocationBps, 2500);
+  assert.equal(terms.participationPreview.benefits[0].expectedGrossAmount, 40000n);
+  assert.equal(
+    JSON.stringify(terms.participationPreview.benefits, (_key, value: unknown) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ).includes("holders"),
+    false,
+  );
   assert.equal(JSON.stringify(terms.participationPreview.shares).includes("member"), false);
   for (const key of [
     "payload",

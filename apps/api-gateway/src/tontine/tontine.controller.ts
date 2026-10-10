@@ -66,6 +66,7 @@ class CreateReplacementProposalDto {
 }
 class AcceptReplacementDto {
   @IsString() @Length(1, 100) termsVersion!: string;
+  @IsString() @Matches(/^[a-f0-9]{64}$/) commitmentHash!: string;
 }
 class AcceptTontineTermsDto {
   @IsString() @Length(1, 100) termsVersion!: string;
@@ -284,7 +285,7 @@ export class TontineController {
     @Body() input: AcceptReplacementDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.tontines.acceptReplacement(request.authentication.userId, publicReference, decisionReference, input.termsVersion);
+    return this.tontines.acceptReplacement(request.authentication.userId, publicReference, decisionReference, input.termsVersion, input.commitmentHash);
   }
   @Post(":publicReference/replacement-decisions/:decisionReference/execute")
   @RequireMfa()

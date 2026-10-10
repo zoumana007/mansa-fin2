@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { TontineService } from "../src/tontine/tontine.service.js";
 import { replacementParticipationHash } from "../src/tontine/tontine-replacement-participation.js";
+import { replacementCommitmentHash } from "../src/tontine/tontine-replacement-commitment.js";
 
 function fixture(shared = false) {
   const date = new Date("2026-01-01");
@@ -36,6 +37,8 @@ function fixture(shared = false) {
     voteChoice: "APPROVE",
     pastStatus: "CONFIRMED",
     futureStatus: "EXPECTED",
+    futureAmount: 10000n,
+    consentHashOverride: null as string | null,
   };
   const control = { failure: "", conflicts: 0, attempts: 0 };
   const group = {
@@ -47,6 +50,8 @@ function fixture(shared = false) {
     currencyCode: "XOF",
     environment: "SANDBOX",
     collectionLedgerAccountId: "collection",
+    members: [],
+    ruleVersions: [],
   };
   const member = (id: string) => ({
     id,
@@ -70,6 +75,29 @@ function fixture(shared = false) {
         ]
       : [];
   const fingerprint = replacementParticipationHash(holdings());
+  const commitmentHash = replacementCommitmentHash(
+    {
+      tontineReference: "tnt",
+      decisionReference: "decision-ref",
+      currencyCode: "XOF",
+      candidateUserId: "candidate",
+      termsVersion: "v1",
+    },
+    {
+      shares: shared
+        ? [{ publicReference: "share", shareNumber: 1, payoutMode: "SHARED", allocationBps: 2500 }]
+        : [],
+      obligations: [
+        {
+          publicReference: "future-ref",
+          roundNumber: 2,
+          amountBase: 10000n,
+          amountDue: 10000n,
+          dueAt: new Date("2099-02-01"),
+        },
+      ],
+    },
+  );
   const count = (point: string) => (control.failure === point ? 0 : 1);
   const database = {
     tontineDecision: {
@@ -176,13 +204,22 @@ function fixture(shared = false) {
     },
     tontineParticipationShareHolder: {
       count: () => Promise.resolve(shared ? 1 : 0),
-      findMany: (input: { select: { share?: unknown } }) =>
+      findMany: (input: { select: { share?: unknown }; where: { share: { tontine?: unknown } } }) =>
         Promise.resolve(
-          input.select.share === undefined
+          input.where.share.tontine !== undefined
             ? shared
-              ? [{ id: "holder", shareId: "share-id", allocationBps: 2500, acceptedAt: date }]
+              ? [
+                  {
+                    allocationBps: 2500,
+                    share: { publicReference: "share", shareNumber: 1, payoutMode: "SHARED" },
+                  },
+                ]
               : []
-            : holdings(),
+            : input.select.share === undefined
+              ? shared
+                ? [{ id: "holder", shareId: "share-id", allocationBps: 2500, acceptedAt: date }]
+                : []
+              : holdings(),
         ),
       updateMany: (input: { data: { memberId: string } }) => {
         const n = count("holder");
@@ -192,41 +229,52 @@ function fixture(shared = false) {
     },
     tontineContribution: {
       count: () => Promise.resolve(0),
-      findMany: () =>
-        Promise.resolve([
-          {
-            id: "past",
-            publicReference: "past-ref",
-            status: state.pastStatus,
-            amountBase: 10000n,
-            amountDue: 10000n,
-            dueAt: new Date("2020-01-01"),
-            confirmedAt: date,
-            ledgerTransactionId: "ledger",
-            idempotencyKey: "past",
-            sourceWalletId: "wallet",
-            paymentIntentReference: null,
-            pricingSnapshot: {},
-            sourceWallet: { ledgerAccountId: "source" },
-            round: { opensAt: new Date("2020-01-01") },
-          },
-          {
-            id: "future",
-            publicReference: "future-ref",
-            status: state.futureStatus,
-            amountBase: 10000n,
-            amountDue: 10000n,
-            dueAt: new Date("2099-02-01"),
-            confirmedAt: null,
-            ledgerTransactionId: null,
-            idempotencyKey: null,
-            sourceWalletId: null,
-            paymentIntentReference: null,
-            pricingSnapshot: null,
-            sourceWallet: null,
-            round: { opensAt: new Date("2099-01-01") },
-          },
-        ]),
+      findMany: (input: { where: { round?: unknown } }) =>
+        input.where.round !== undefined
+          ? Promise.resolve([
+              {
+                publicReference: "future-ref",
+                roundNumber: 2,
+                amountBase: 10000n,
+                amountDue: state.futureAmount,
+                dueAt: new Date("2099-02-01"),
+                round: { roundNumber: 2 },
+              },
+            ])
+          : Promise.resolve([
+              {
+                id: "past",
+                publicReference: "past-ref",
+                status: state.pastStatus,
+                amountBase: 10000n,
+                amountDue: 10000n,
+                dueAt: new Date("2020-01-01"),
+                confirmedAt: date,
+                ledgerTransactionId: "ledger",
+                idempotencyKey: "past",
+                sourceWalletId: "wallet",
+                paymentIntentReference: null,
+                pricingSnapshot: {},
+                sourceWallet: { ledgerAccountId: "source" },
+                round: { opensAt: new Date("2020-01-01") },
+              },
+              {
+                id: "future",
+                publicReference: "future-ref",
+                status: state.futureStatus,
+                amountBase: 10000n,
+                amountDue: 10000n,
+                dueAt: new Date("2099-02-01"),
+                confirmedAt: null,
+                ledgerTransactionId: null,
+                idempotencyKey: null,
+                sourceWalletId: null,
+                paymentIntentReference: null,
+                pricingSnapshot: null,
+                sourceWallet: null,
+                round: { opensAt: new Date("2099-01-01") },
+              },
+            ]),
       updateMany: (input: {
         where: {
           id: { in: string[] };
@@ -246,31 +294,33 @@ function fixture(shared = false) {
       },
     },
     tontineRound: {
-      findMany: () =>
-        Promise.resolve([
-          {
-            id: "round",
-            opensAt: new Date("2099-01-01"),
-            payoutStatus: "NOT_READY",
-            confirmedGrossAmount: 0n,
-            beneficiaryMemberId: state.beneficiary,
-            beneficiaryParticipationShareId: shared ? "share-id" : null,
-            beneficiaryAllocationSnapshot: state.allocations,
-            beneficiaryMember: shared ? null : member("old"),
-            beneficiaryParticipationShare: shared
-              ? {
-                  status: "ACTIVE",
-                  holders: [
-                    { allocationBps: 2500, acceptedAt: date, member: member("old") },
-                    { allocationBps: 7500, acceptedAt: date, member: member("co") },
-                  ],
-                }
-              : null,
-            contributions: [
-              { status: "EXPECTED", ledgerTransactionId: null, idempotencyKey: null },
-            ],
-          },
-        ]),
+      findMany: (input: { where: { opensAt?: unknown } }) =>
+        input.where.opensAt !== undefined
+          ? Promise.resolve([])
+          : Promise.resolve([
+              {
+                id: "round",
+                opensAt: new Date("2099-01-01"),
+                payoutStatus: "NOT_READY",
+                confirmedGrossAmount: 0n,
+                beneficiaryMemberId: state.beneficiary,
+                beneficiaryParticipationShareId: shared ? "share-id" : null,
+                beneficiaryAllocationSnapshot: state.allocations,
+                beneficiaryMember: shared ? null : member("old"),
+                beneficiaryParticipationShare: shared
+                  ? {
+                      status: "ACTIVE",
+                      holders: [
+                        { allocationBps: 2500, acceptedAt: date, member: member("old") },
+                        { allocationBps: 7500, acceptedAt: date, member: member("co") },
+                      ],
+                    }
+                  : null,
+                contributions: [
+                  { status: "EXPECTED", ledgerTransactionId: null, idempotencyKey: null },
+                ],
+              },
+            ]),
       updateMany: (input: {
         data: {
           beneficiaryMemberId: string | null;
@@ -323,7 +373,10 @@ function fixture(shared = false) {
             ? state.executedAt === null
               ? null
               : { createdAt: state.executedAt }
-            : { id: "consent" },
+            : {
+                id: "consent",
+                details: { commitmentHash: state.consentHashOverride ?? commitmentHash },
+              },
         ),
       create: (input: { data: { action: string; details: { executedAt?: string } } }) => {
         if (control.failure === "audit") throw new Error("audit unavailable");
@@ -391,6 +444,25 @@ void test("replacement execution route requires MFA and exposes no client settle
   assert.doesNotMatch(execute, /@Body/);
 });
 
+void test("changed future obligation invalidates recorded consent and blocks execution without writes", async () => {
+  const f = fixture();
+  f.state.futureAmount += 1n;
+  assert.equal((await f.readiness()).requirements.candidateTermsAccepted, false);
+  await assert.rejects(f.execute(), /commitments changed since consent/);
+  assert.equal(f.state.decisionStatus, "APPROVED");
+  assert.equal(f.state.oldStatus, "ACTIVE");
+  assert.equal(f.state.futureOwner, "old");
+  assert.equal(f.state.audits.length, 0);
+});
+void test("legacy consent without a financial fingerprint cannot authorize replacement", async () => {
+  const f = fixture();
+  f.state.consentHashOverride = "";
+  assert.equal((await f.readiness()).requirements.candidateTermsAccepted, false);
+  await assert.rejects(f.execute(), /commitments changed since consent/);
+  assert.equal(f.state.decisionStatus, "APPROVED");
+  assert.equal(f.state.futureOwner, "old");
+  assert.equal(f.state.audits.length, 0);
+});
 void test("execution transfers only untouched future obligations and leaves settled history with the exiting member", async () => {
   const f = fixture();
   const result = await f.execute();

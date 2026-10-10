@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { TontineService } from "../src/tontine/tontine.service.js";
 import { replacementParticipationHash } from "../src/tontine/tontine-replacement-participation.js";
+import { replacementCommitmentHash } from "../src/tontine/tontine-replacement-commitment.js";
 
 function fixture() {
   const group = {
@@ -10,8 +11,10 @@ function fixture() {
     termsVersion: "v1",
     creatorUserId: "creator",
     countryCode: "ML",
+    currencyCode: "XOF",
     environment: "SANDBOX",
     members: [{ userId: "creator" }, { userId: "exiting" }],
+    ruleVersions: [],
   };
   const state = {
     authorized: true,
@@ -23,6 +26,8 @@ function fixture() {
     failures: 0,
     attempts: 0,
     acceptanceRecorded: false,
+    acceptedHash: "",
+    futureAmount: 10000n,
     exitingMemberId: "exiting",
     participationSnapshotHash: replacementParticipationHash([]),
     holdings: [] as Parameters<typeof replacementParticipationHash>[0],
@@ -36,10 +41,12 @@ function fixture() {
   };
   const calls = { decisions: 0, memberships: 0, audits: 0, notices: 0 };
   const database = {
+    tontineRound: { findMany: () => Promise.resolve([]) },
     tontineParticipationShareHolder: {
       findMany: (input: {
         where: { memberId: string; share: { tontineId: string; status: string } };
       }) => {
+        if ("tontine" in input.where.share) return Promise.resolve([]);
         assert.deepEqual(input.where, {
           memberId: "exiting",
           share: { tontineId: "group", status: "ACTIVE" },
@@ -48,29 +55,39 @@ function fixture() {
       },
     },
     tontineContribution: {
-      findMany: () =>
-        Promise.resolve([
-          {
-            publicReference: "tnc1",
-            amountBase: 10000n,
-            amountDue: 10000n,
-            status: "EXPECTED",
-            dueAt: new Date("2020-01-01"),
-            confirmedAt: null,
-            ledgerTransactionId: null,
-            sourceWallet: null,
-          },
-          {
-            publicReference: "tnc2",
-            amountBase: 10000n,
-            amountDue: 10000n,
-            status: "EXPECTED",
-            dueAt: new Date("2099-01-01"),
-            confirmedAt: null,
-            ledgerTransactionId: null,
-            sourceWallet: null,
-          },
-        ]),
+      findMany: (input: { where: { round?: unknown } }) =>
+        input.where.round !== undefined
+          ? Promise.resolve([
+              {
+                publicReference: "tnc2",
+                amountBase: 10000n,
+                amountDue: state.futureAmount,
+                dueAt: new Date("2099-01-01"),
+                round: { roundNumber: 2 },
+              },
+            ])
+          : Promise.resolve([
+              {
+                publicReference: "tnc1",
+                amountBase: 10000n,
+                amountDue: 10000n,
+                status: "EXPECTED",
+                dueAt: new Date("2020-01-01"),
+                confirmedAt: null,
+                ledgerTransactionId: null,
+                sourceWallet: null,
+              },
+              {
+                publicReference: "tnc2",
+                amountBase: 10000n,
+                amountDue: 10000n,
+                status: "EXPECTED",
+                dueAt: new Date("2099-01-01"),
+                confirmedAt: null,
+                ledgerTransactionId: null,
+                sourceWallet: null,
+              },
+            ]),
     },
     tontine: {
       findFirst: (input: { where: { creatorUserId: string; status: { in: string[] } } }) => {
@@ -181,10 +198,11 @@ function fixture() {
       },
     },
     tontineAudit: {
-      create: (input: { data: { action: string } }) => {
+      create: (input: { data: { action: string; details: { commitmentHash?: string } } }) => {
         calls.audits++;
         if (input.data.action.endsWith("replacement_terms_accepted"))
           state.acceptanceRecorded = true;
+        state.acceptedHash = input.data.details.commitmentHash ?? "";
         return Promise.resolve({ id: "audit" });
       },
       findFirst: (input: {
@@ -192,7 +210,11 @@ function fixture() {
       }) => {
         assert.equal(input.where.actorUserId, "candidate");
         assert.deepEqual(input.where.details, { path: ["decisionReference"], equals: "tnd" });
-        return Promise.resolve(state.acceptanceRecorded ? { id: "audit" } : null);
+        return Promise.resolve(
+          state.acceptanceRecorded
+            ? { id: "audit", details: { commitmentHash: state.acceptedHash } }
+            : null,
+        );
       },
     },
   };
@@ -223,7 +245,28 @@ function fixture() {
       candidateHandle: "candidate",
       expiresAt: "2099-01-01T00:00:00Z",
     });
-  const accept = () => service.acceptReplacement("candidate", "tnt", "tnd", "v1");
+  const hash = replacementCommitmentHash(
+    {
+      tontineReference: "tnt",
+      decisionReference: "tnd",
+      currencyCode: "XOF",
+      candidateUserId: "candidate",
+      termsVersion: "v1",
+    },
+    {
+      shares: [],
+      obligations: [
+        {
+          publicReference: "tnc2",
+          roundNumber: 2,
+          amountBase: 10000n,
+          amountDue: 10000n,
+          dueAt: new Date("2099-01-01"),
+        },
+      ],
+    },
+  );
+  const accept = () => service.acceptReplacement("candidate", "tnt", "tnd", "v1", hash);
   return { state, calls, service, propose, accept };
 }
 
@@ -265,6 +308,29 @@ void test("acceptance persists consent but never activates or transfers a financ
   assert.equal(result.executable, false);
   assert.deepEqual(f.calls, { decisions: 0, memberships: 1, audits: 1, notices: 1 });
 });
+void test("changed future commitments and missing fingerprint cannot persist candidate consent", async () => {
+  const f = fixture();
+  f.state.futureAmount += 1n;
+  await assert.rejects(f.accept(), /commitments changed/);
+  await assert.rejects(
+    f.service.acceptReplacement("candidate", "tnt", "tnd", "v1", ""),
+    /hash is required/,
+  );
+  assert.equal(f.calls.memberships, 0);
+  assert.equal(f.calls.audits, 0);
+});
+void test("commitments changed after acceptance invalidate readiness and idempotent replay", async () => {
+  const f = fixture();
+  await f.accept();
+  f.state.futureAmount += 1n;
+  assert.equal(
+    (await f.service.replacementReadiness("creator", "tnt", "tnd")).requirements
+      .candidateTermsAccepted,
+    false,
+  );
+  await assert.rejects(f.accept(), /commitments changed/);
+  assert.equal(f.calls.memberships, 1);
+});
 void test("acceptance replay is tied to its decision and retains original timestamps", async () => {
   const f = fixture();
   const original = await f.accept();
@@ -275,8 +341,10 @@ void test("acceptance replay is tied to its decision and retains original timest
 });
 void test("acceptance rejects another candidate, stale terms, cancelled exit and ineligible KYC", async () => {
   const f = fixture();
-  await assert.rejects(f.service.acceptReplacement("other", "tnt", "tnd", "v1"));
-  await assert.rejects(f.service.acceptReplacement("candidate", "tnt", "tnd", "old"));
+  await assert.rejects(f.service.acceptReplacement("other", "tnt", "tnd", "v1", "0".repeat(64)));
+  await assert.rejects(
+    f.service.acceptReplacement("candidate", "tnt", "tnd", "old", "0".repeat(64)),
+  );
   f.state.exitPending = false;
   await assert.rejects(f.accept());
   f.state.exitPending = true;

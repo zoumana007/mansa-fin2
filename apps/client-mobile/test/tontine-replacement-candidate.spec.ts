@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  acceptClientTontineReplacement,
   getClientTontineReplacementTerms,
   listClientTontineReplacementInvitations,
 } from "../src/api/tontines";
@@ -36,4 +37,17 @@ void test("candidate invitations and terms are authenticated read-only scoped re
     "https://api.example.test/v1/tontines/replacement-invitations/me",
     "https://api.example.test/v1/tontines/group%2Fother/replacement-decisions/decision%3Fx/terms",
   ]);
+});
+void test("candidate acceptance sends the reviewed commitment fingerprint with no client financial overrides", async () => {
+  const hash = "a".repeat(64);
+  const fetcher: typeof fetch = async (_input, init) => {
+    await Promise.resolve();
+    assert.equal(init?.method, "POST");
+    assert.deepEqual(JSON.parse(typeof init.body === "string" ? init.body : "{}"), {
+      termsVersion: "v1",
+      commitmentHash: hash,
+    });
+    return new Response(JSON.stringify({ membershipStatus: "REPLACEMENT_PENDING" }));
+  };
+  await acceptClientTontineReplacement(session, "group", "decision", "v1", hash, fetcher);
 });
