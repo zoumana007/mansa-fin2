@@ -58,8 +58,23 @@ SQL du snapshot ainsi que des distributions payées. Ne pas appliquer à une bas
 utilisateur/production pour réaliser des tests. Une base PostgreSQL dédiée doit
 valider les migrations, triggers, contraintes et courses concurrentes réelles.
 
-Les tests de ce lot utilisent des doubles transactionnels : ils ne remplacent pas
-ces essais PostgreSQL. Aucun déploiement ni mouvement de fonds réel n'est effectué.
+Les tests applicatifs utilisent des doubles transactionnels. Un test complémentaire
+exécute désormais la migration de distribution sur une instance PostgreSQL privée
+temporaire : contraintes de double approbation et de preuve de paiement, immutabilité
+du snapshot et des distributions payées, rollback, deux demandes concurrentes,
+unicité du tour et clés étrangères. Il utilise des tables référencées minimales :
+il ne valide pas toute la chaîne de migrations Prisma ni le service Ledger complet.
+Aucun déploiement ni mouvement de fonds réel n'est effectué.
+
+Depuis la racine, avec `initdb`, `pg_ctl` et `psql` disponibles :
+
+```sh
+RUN_TONTINE_POSTGRES_TEST=1 node --test tests/tontine-payout-postgres.test.mjs
+```
+
+Le test ne lit pas `DATABASE_URL`, n'utilise aucune base existante et n'écoute pas
+sur TCP. Son répertoire privé, son socket et son cluster sont nettoyés à la fin.
+Sans activation explicite, il est ignoré plutôt que de lancer PostgreSQL en arrière-plan.
 
 Les reçus persistés sont des preuves JSON consultables. Un rendu PDF à la demande
 est disponible pour leur bénéficiaire, sans réécrire le snapshot ni inventer une
