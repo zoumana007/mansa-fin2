@@ -6,7 +6,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
-import type { Prisma } from "../generated/prisma/client.js";
+import { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.service.js";
@@ -346,6 +346,63 @@ export class TontinePayoutService {
         },
       });
       return { pricingRuleId };
+    });
+  }
+  async refundMode(reference: string, countryCode: string, environment: string) {
+    if (!/^[A-Z]{2}$/.test(countryCode) || !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(environment))
+      throw new BadRequestException("Invalid refund configuration context");
+    const group = await this.prisma.tontine.findFirst({
+      where: { publicReference: reference, countryCode, environment },
+      select: { governancePolicy: true },
+    });
+    if (group === null) throw new UnauthorizedException("Refund configuration is unavailable");
+    const policy = group.governancePolicy;
+    if (policy !== null && (typeof policy !== "object" || Array.isArray(policy)))
+      throw new ConflictException("Tontine governance policy is invalid");
+    const selection = policy?.refundOperations;
+    let mode: "MANUAL" | "AUTOMATIC" = "MANUAL";
+    if (selection !== undefined) {
+      if (typeof selection !== "object" || selection === null || Array.isArray(selection) ||
+        selection.version !== 1 || (selection.mode !== "MANUAL" && selection.mode !== "AUTOMATIC") ||
+        selection.automaticExecutionEnabled !== false)
+        throw new ConflictException("Refund mode configuration is invalid");
+      mode = selection.mode;
+    }
+    return { version: 1, mode, automaticExecutionEnabled: false,
+      readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" };
+  }
+  async configureRefundMode(actor: string, reference: string, input: {
+    mode: "MANUAL" | "AUTOMATIC"; countryCode: string; environment: string; note: string;
+  }) {
+    if (!["MANUAL", "AUTOMATIC"].includes(input.mode) || !/^[A-Z]{2}$/.test(input.countryCode) ||
+      !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(input.environment) ||
+      typeof input.note !== "string" || input.note.trim().length < 3 || input.note.length > 500)
+      throw new BadRequestException("Invalid refund mode configuration");
+    return this.transaction(async (database) => {
+      const group = await database.tontine.findFirst({
+        where: { publicReference: reference, countryCode: input.countryCode, environment: input.environment },
+        select: { id: true, status: true, governancePolicy: true },
+      });
+      if (group === null) throw new UnauthorizedException("Refund configuration is unavailable");
+      if (group.status !== "DRAFT" || await database.tontineMember.count({
+        where: { tontineId: group.id, termsAcceptedAt: { not: null } },
+      }) !== 0) throw new ConflictException("Refund mode changes require unaccepted draft rules");
+      const policy = group.governancePolicy;
+      if (policy !== null && (typeof policy !== "object" || Array.isArray(policy)))
+        throw new ConflictException("Tontine governance policy is invalid");
+      const selection = { version: 1, mode: input.mode, automaticExecutionEnabled: false,
+        readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: input.mode === "AUTOMATIC" };
+      if (policy?.refundOperations !== undefined && payoutSnapshotHash(policy.refundOperations) === payoutSnapshotHash(selection))
+        return selection;
+      const changed = await database.tontine.updateMany({
+        where: { id: group.id, status: "DRAFT", governancePolicy: { equals: policy ?? Prisma.DbNull } },
+        data: { governancePolicy: { ...policy, refundOperations: selection } },
+      });
+      if (changed.count !== 1) throw new ConflictException("Refund configuration changed concurrently");
+      await database.tontineAudit.create({ data: { tontineId: group.id, actorUserId: actor,
+        action: "tontine.refund.mode_configured", details: { selection, reason: input.note.trim(),
+          countryCode: input.countryCode, environment: input.environment } } });
+      return selection;
     });
   }
   async prepare(actor: string, reference: string, number: number) {

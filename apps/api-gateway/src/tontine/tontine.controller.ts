@@ -15,6 +15,14 @@ class ReviewPayoutDto {
   @IsIn(["APPROVE", "REJECT"]) choice!: "APPROVE" | "REJECT";
   @IsString() @Length(3, 500) note!: string;
 }
+class RefundModeContextDto {
+  @Matches(/^[A-Z]{2}$/) countryCode!: string;
+  @Matches(/^[A-Za-z][A-Za-z0-9_-]{0,29}$/) environment!: string;
+}
+class ConfigureRefundModeDto extends RefundModeContextDto {
+  @IsIn(["MANUAL", "AUTOMATIC"]) mode!: "MANUAL" | "AUTOMATIC";
+  @IsString() @Length(3, 500) note!: string;
+}
 
 class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsOptional() @IsString() @Length(8, 150) @Matches(/^[A-Za-z0-9_-]+$/) idempotencyKey?: string;
@@ -150,6 +158,19 @@ class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationPropo
 @RequireAuthenticated()
 export class TontineController {
   constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService) {}
+  @Get(":publicReference/refund-mode")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  @Header("Cache-Control", "private, no-store")
+  refundMode(@Param("publicReference") reference: string, @Query() input: RefundModeContextDto) {
+    return this.payouts.refundMode(reference, input.countryCode, input.environment);
+  }
+  @Post(":publicReference/refund-mode")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  configureRefundMode(@Param("publicReference") reference: string, @Body() input: ConfigureRefundModeDto, @Req() request: AuthenticatedRequest) {
+    return this.payouts.configureRefundMode(request.authentication.userId, reference, input);
+  }
   @Post(":publicReference/payout-pricing")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)

@@ -32,7 +32,20 @@ déjà remboursés et les obligations résiduelles. Aucune formule par défaut n
 
 ## État réel
 
-Le choix des deux modes est validé, mais le moteur de remboursement Tontine,
+Le paramétrage backend est persisté sous `governancePolicy.refundOperations`.
+`GET` et `POST /v1/tontines/:reference/refund-mode` exigent authentification,
+MFA et permission conformité, avec contexte pays/environnement explicite.
+La lecture des anciennes politiques renvoie le mode manuel. Le POST ne permet
+que les groupes DRAFT sans acceptation de conditions ; tout changement après
+acceptation nécessite un futur parcours versionné et consenti. Écriture et audit
+partagent une transaction sérialisable. Une répétition identique ne crée pas
+d'audit supplémentaire. Aucun montant ni aucune formule ne sont acceptés.
+
+Les deux modes renvoient `automaticExecutionEnabled: false` et
+`readiness: REFUND_EXECUTION_NOT_IMPLEMENTED`. La sélection est donc persistante,
+mais ne doit pas être présentée comme un remboursement opérationnel.
+
+Le moteur de remboursement Tontine,
 ses instructions persistantes, le parcours maker-checker, l'exécution Ledger,
 les reçus et l'écran Mansa Control correspondant restent à implémenter et tester.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.
