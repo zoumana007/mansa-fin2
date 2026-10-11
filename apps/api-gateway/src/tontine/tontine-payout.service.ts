@@ -511,7 +511,9 @@ export class TontinePayoutService {
     approve: boolean,
     note: string,
   ) {
-    if (note.trim().length < 3)
+    if (!["COMPLIANCE", "FRAUD"].includes(phase) || typeof approve !== "boolean")
+      throw new BadRequestException("Invalid distribution review decision");
+    if (typeof note !== "string" || note.trim().length < 3 || note.length > 500)
       throw new BadRequestException("A distribution review reason is required");
     return this.transaction(async (database) => {
       const round = await this.round(database, reference, number);

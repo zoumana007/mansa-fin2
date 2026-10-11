@@ -456,6 +456,45 @@ void test("review rejection blocks the round without moving funds", async () => 
   assert.equal(state.ledger.length, 0);
 });
 
+void test("invalid internal review inputs cannot bypass the ordered approvals", async () => {
+  const cases: unknown[][] = [
+    ["OTHER", true, "Approve"],
+    ["FRAUD", "true", "Approve"],
+    ["COMPLIANCE", true, null],
+    ["COMPLIANCE", true, "   "],
+    ["COMPLIANCE", true, "x".repeat(501)],
+  ];
+  for (const input of cases) {
+    const { service, state } = setup();
+    await service.prepare("creator", "tnt_test", 1);
+    const [phase, approve, note] = input as Parameters<typeof service.review> extends
+      [string, string, number, ...infer Decision] ? Decision : never;
+    await assert.rejects(service.review("reviewer", "tnt_test", 1, phase, approve, note), /review/);
+    assert.equal(state.payout?.status, "PENDING_REVIEW");
+    assert.equal(state.round.payoutStatus, "PENDING_REVIEW");
+    assert.equal(state.ledger.length, 0);
+  }
+});
+
+void test("neither compliance nor fraud rejection can be overwritten or re-prepared", async () => {
+  for (const phase of ["COMPLIANCE", "FRAUD"] as const) {
+    const { service, state } = setup();
+    await service.prepare("creator", "tnt_test", 1);
+    if (phase === "FRAUD")
+      await service.review("compliance", "tnt_test", 1, "COMPLIANCE", true, "Validated");
+    const reviewer = phase === "COMPLIANCE" ? "compliance" : "fraud";
+    await service.review(reviewer, "tnt_test", 1, phase, false, "Unresolved risk");
+    await assert.rejects(service.review(reviewer, "tnt_test", 1, phase, true, "Now approve"));
+    await assert.rejects(service.review("another-reviewer", "tnt_test", 1, phase, true, "Approve"));
+    const prepared = await service.prepare("creator", "tnt_test", 1);
+    assert.equal(prepared.status, "BLOCKED");
+    assert.equal(state.round.payoutStatus, "BLOCKED");
+    await assert.rejects(service.execute("creator", "tnt_test", 1));
+    assert.equal(state.ledger.length, 0);
+    assert.equal(state.documents.length, 0);
+  }
+});
+
 void test("unavailable wallets, accounts, collection, pricing and unresolved incidents cannot prepare", async () => {
   for (const reason of ["wallet", "user", "ledger", "dispute", "incident", "pricing", "status"]) {
     const { service, state, controls, pricing } = setup();
