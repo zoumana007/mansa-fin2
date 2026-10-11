@@ -45,7 +45,17 @@ Les deux modes renvoient `automaticExecutionEnabled: false` et
 `readiness: REFUND_EXECUTION_NOT_IMPLEMENTED`. La sélection est donc persistante,
 mais ne doit pas être présentée comme un remboursement opérationnel.
 
-Le moteur de remboursement Tontine,
-ses instructions persistantes, le parcours maker-checker, l'exécution Ledger,
-les reçus et l'écran Mansa Control correspondant restent à implémenter et tester.
+L'écran Mansa Control de sélection du mode est raccordé au shell authentifié,
+réservé aux opérateurs conformité avec MFA. Il exige référence de tontine, pays,
+environnement, lecture préalable, motif et confirmation. La sauvegarde est relue
+depuis le serveur ; une réponse incertaine bloque toute nouvelle mutation jusqu'à
+rechargement. Les changements de session ou de contexte invalident les résultats
+anciens. Les réponses sont validées avant rendu et l'exécution non disponible reste
+explicitement affichée pour les deux modes.
+
+Les tests couvrent le client HTTP et les protections de raccordement ; ils ne
+constituent pas une validation interactive navigateur/API/base réels.
+
+Le moteur de remboursement Tontine, ses instructions persistantes, le parcours
+maker-checker, l'exécution Ledger et les reçus restent à implémenter et tester.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.

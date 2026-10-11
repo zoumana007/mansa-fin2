@@ -26,6 +26,7 @@ import { SubscriptionLegalEntityWorkspace } from "./SubscriptionLegalEntityWorks
 import { SubscriptionCreditNoteWorkspace } from "./SubscriptionCreditNoteWorkspace";
 import { TontineIncidentEvidenceWorkspace } from "./TontineIncidentEvidenceWorkspace";
 import { TontineDisputeWorkspace } from "./TontineDisputeWorkspace";
+import { TontineRefundModeWorkspace } from "./TontineRefundModeWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -207,6 +208,12 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("kyc.read") ? (
         <KycWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
+        <TontineRefundModeWorkspace
+          key={`refund:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
         <TontineIncidentEvidenceWorkspace
