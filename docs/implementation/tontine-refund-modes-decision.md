@@ -67,6 +67,39 @@ Cette lecture n'autorise aucun montant (`authorizedRefundAmount: null`), ne calc
 pas les fonds libres de réserves et ne remplace pas le futur rapprochement global.
 Elle n'est pas encore raccordée à un écran de décision financière Control.
 
-Le moteur de remboursement Tontine, ses instructions persistantes, le parcours
-maker-checker, l'exécution Ledger et les reçus restent à implémenter et tester.
+Les instructions manuelles persistantes et les deux revues sont disponibles :
+
+- `POST contributions/:contributionReference/refund-instructions` : montant exact,
+  motif, contexte et clé d'idempotence ; permission conformité + MFA.
+- `GET refund-instructions/:refundReference/compliance` ou `/fraud` : consultation
+  privée et auditée avec la permission du rôle concerné.
+- `POST refund-instructions/:refundReference/compliance-review` puis `/fraud-review` :
+  deux personnes différentes, distinctes du maker et du bénéficiaire, avec motif.
+
+Ces chemins sont sous `/v1/tontines/:reference`. Le snapshot, l'identité du
+bénéficiaire déterminée par le serveur, le motif initial, la politique opérationnelle
+et les preuves de collecte sont liés par empreinte. Ils sont revérifiés avant
+approbation. Un refus peut être enregistré même lorsque les preuves sont devenues
+invalides ; il n'est jamais remplacé par une approbation ultérieure.
+
+Le périmètre actuel concerne uniquement le principal des cotisations internes
+vérifiées, sans tour reçu, incident, litige ouvert ni remboursement Ledger antérieur
+référencé. Les instructions non rejetées d'une cotisation ne peuvent dépasser son
+principal. Ce contrôle de cumul ne constitue pas une réserve réelle de liquidités.
+Les cas particuliers et remboursements de frais/taxes restent à traiter séparément.
+
+La migration additive `20261215000000_add_tontine_refund_instructions` protège
+montants positifs, idempotence, indépendance, ordre de revue, snapshots et historique.
+Les états possibles sont `PENDING_REVIEW`, `APPROVED`, `REJECTED` : aucun état `PAID`
+n'existe ici. `APPROVED` désigne la décision interne, pas un paiement. Les instructions
+approuvées sont immuables ; leur futur règlement devra être enregistré séparément.
+Ne pas activer ces routes sur une base dont la migration n'a pas été appliquée selon
+le processus de déploiement. Aucune migration utilisateur/production n'est effectuée.
+
+Les tests de services utilisent des doubles transactionnels. Le test PostgreSQL
+isolé applique aussi cette migration et vérifie ses contraintes et triggers ; il ne
+remplace pas un essai complet API/Prisma/Ledger avec concurrence réelle des demandes.
+
+Le raccordement de ces instructions dans l'écran Control, les réserves de fonds,
+l'exécution Ledger, les reçus et la formule automatique restent à développer.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.

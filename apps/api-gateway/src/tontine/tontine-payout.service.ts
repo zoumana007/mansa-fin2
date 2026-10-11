@@ -373,9 +373,12 @@ export class TontinePayoutService {
   }
   async refundAssessment(actor: string, reference: string, contributionReference: string,
     countryCode: string, environment: string) {
+    return this.transaction((database) => this.refundAssessmentWithClient(database, actor, reference, contributionReference, countryCode, environment));
+  }
+  async refundAssessmentWithClient(database: Prisma.TransactionClient, actor: string, reference: string,
+    contributionReference: string, countryCode: string, environment: string) {
     if (!/^[A-Z]{2}$/.test(countryCode) || !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(environment))
       throw new BadRequestException("Invalid refund assessment context");
-    return this.transaction(async (database) => {
       const contribution = await database.tontineContribution.findFirst({
         where: { publicReference: contributionReference, tontine: { publicReference: reference, countryCode, environment } },
         select: { ...contributionEvidenceSelect, memberId: true,
@@ -418,7 +421,6 @@ export class TontinePayoutService {
       await database.tontineAudit.create({ data: { tontineId: contribution.tontine.id, actorUserId: actor,
         action: "tontine.refund.assessment_viewed", details: { contributionReference, countryCode, environment } } });
       return result;
-    });
   }
   async configureRefundMode(actor: string, reference: string, input: {
     mode: "MANUAL" | "AUTOMATIC"; countryCode: string; environment: string; note: string;

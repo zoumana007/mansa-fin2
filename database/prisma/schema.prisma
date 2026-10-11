@@ -1835,6 +1835,10 @@ model ClientProjectAudit {
 
 model User {
   tontinePayoutPreparations TontinePayout[] @relation("TontinePayoutPreparer")
+  tontineRefundPreparations TontineRefundInstruction[] @relation("TontineRefundMaker")
+  tontineRefundComplianceReviews TontineRefundInstruction[] @relation("TontineRefundCompliance")
+  tontineRefundFraudReviews TontineRefundInstruction[] @relation("TontineRefundFraud")
+  tontineRefundBeneficiaryInstructions TontineRefundInstruction[] @relation("TontineRefundBeneficiary")
   tontinePayoutComplianceReviews TontinePayout[] @relation("TontinePayoutComplianceReviewer")
   tontinePayoutFraudReviews TontinePayout[] @relation("TontinePayoutFraudReviewer")
   id                                   String                                @id @default(uuid()) @db.Uuid
@@ -4843,6 +4847,7 @@ model Tontine {
   rounds TontineRound[]
   contributions TontineContribution[]
   auditEntries TontineAudit[]
+  refundInstructions TontineRefundInstruction[]
   exitRequests TontineExitRequest[]
   decisions TontineDecision[]
   invitations TontineInvitation[]
@@ -5091,12 +5096,42 @@ model TontineContribution {
   round TontineRound @relation(fields: [roundId], references: [id], onDelete: Restrict)
   member TontineMember @relation(fields: [memberId], references: [id], onDelete: Restrict)
   sourceWallet Wallet? @relation("TontineContributionSourceWallet", fields: [sourceWalletId], references: [id], onDelete: Restrict)
+  refundInstructions TontineRefundInstruction[]
   @@unique([roundId, memberId])
   @@unique([tontineId, memberId, idempotencyKey])
   @@index([memberId, status, dueAt])
   @@index([tontineId, status, dueAt])
   @@index([sourceWalletId])
   @@map("tontine_contributions")
+}
+
+/// Review instructions only. Approval is not a payment or a release of reserved funds.
+model TontineRefundInstruction {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  tontineId String @map("tontine_id") @db.Uuid
+  contributionId String @map("contribution_id") @db.Uuid
+  idempotencyKey String @map("idempotency_key") @db.VarChar(150)
+  requestHash String @map("request_hash") @db.Char(64)
+  status String @default("PENDING_REVIEW") @db.VarChar(20)
+  amount BigInt @db.BigInt
+  snapshot Json
+  snapshotHash String @map("snapshot_hash") @db.Char(64)
+  makerUserId String @map("maker_user_id") @db.Uuid
+  beneficiaryUserId String @map("beneficiary_user_id") @db.Uuid
+  complianceReviewerId String? @map("compliance_reviewer_id") @db.Uuid
+  fraudReviewerId String? @map("fraud_reviewer_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  tontine Tontine @relation(fields: [tontineId], references: [id], onDelete: Restrict)
+  contribution TontineContribution @relation(fields: [contributionId], references: [id], onDelete: Restrict)
+  maker User @relation("TontineRefundMaker", fields: [makerUserId], references: [id], onDelete: Restrict)
+  beneficiary User @relation("TontineRefundBeneficiary", fields: [beneficiaryUserId], references: [id], onDelete: Restrict)
+  complianceReviewer User? @relation("TontineRefundCompliance", fields: [complianceReviewerId], references: [id], onDelete: Restrict)
+  fraudReviewer User? @relation("TontineRefundFraud", fields: [fraudReviewerId], references: [id], onDelete: Restrict)
+  @@unique([tontineId, idempotencyKey])
+  @@index([contributionId, status])
+  @@map("tontine_refund_instructions")
 }
 
 model TontineAudit {

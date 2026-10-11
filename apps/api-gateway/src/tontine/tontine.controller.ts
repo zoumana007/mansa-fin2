@@ -6,6 +6,7 @@ import { TontineService, type CreateTontineDraftInput } from "./tontine.service.
 import { TONTINE_PERMISSIONS } from "./permissions.js";
 import { TontinePayoutService } from "./tontine-payout.service.js";
 import { TontineIncidentDocumentService } from "./tontine-incident-document.service.js";
+import { TontineRefundService } from "./tontine-refund.service.js";
 
 class ConfigurePayoutPricingDto {
   @IsUUID() pricingRuleId!: string;
@@ -21,6 +22,15 @@ class RefundModeContextDto {
 }
 class ConfigureRefundModeDto extends RefundModeContextDto {
   @IsIn(["MANUAL", "AUTOMATIC"]) mode!: "MANUAL" | "AUTOMATIC";
+  @IsString() @Length(3, 500) note!: string;
+}
+class PrepareRefundDto extends RefundModeContextDto {
+  @Matches(/^[1-9]\d{0,18}$/) amount!: string;
+  @Matches(/^[A-Za-z0-9_.-]{8,150}$/) idempotencyKey!: string;
+  @IsString() @Length(3, 500) note!: string;
+}
+class ReviewRefundDto extends RefundModeContextDto {
+  @IsIn(["APPROVE", "REJECT"]) choice!: "APPROVE" | "REJECT";
   @IsString() @Length(3, 500) note!: string;
 }
 
@@ -157,7 +167,44 @@ class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationPropo
 @Controller("v1/tontines")
 @RequireAuthenticated()
 export class TontineController {
-  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService) {}
+  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService, private readonly refunds: TontineRefundService) {}
+  @Get(":publicReference/refund-instructions/:refundReference/compliance")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  @Header("Cache-Control", "private, no-store")
+  readRefundCompliance(@Param("publicReference") reference: string, @Param("refundReference") refund: string,
+    @Query() input: RefundModeContextDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.read(request.authentication.userId, reference, refund, input);
+  }
+  @Get(":publicReference/refund-instructions/:refundReference/fraud")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.fraudReview)
+  @Header("Cache-Control", "private, no-store")
+  readRefundFraud(@Param("publicReference") reference: string, @Param("refundReference") refund: string,
+    @Query() input: RefundModeContextDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.read(request.authentication.userId, reference, refund, input);
+  }
+  @Post(":publicReference/contributions/:contributionReference/refund-instructions")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  prepareRefund(@Param("publicReference") reference: string, @Param("contributionReference") contribution: string,
+    @Body() input: PrepareRefundDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.prepare(request.authentication.userId, reference, contribution, input);
+  }
+  @Post(":publicReference/refund-instructions/:refundReference/compliance-review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  reviewRefundCompliance(@Param("publicReference") reference: string, @Param("refundReference") refund: string,
+    @Body() input: ReviewRefundDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.review(request.authentication.userId, reference, refund, input, "COMPLIANCE", input.choice === "APPROVE", input.note);
+  }
+  @Post(":publicReference/refund-instructions/:refundReference/fraud-review")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.fraudReview)
+  reviewRefundFraud(@Param("publicReference") reference: string, @Param("refundReference") refund: string,
+    @Body() input: ReviewRefundDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.review(request.authentication.userId, reference, refund, input, "FRAUD", input.choice === "APPROVE", input.note);
+  }
   @Get(":publicReference/refund-mode")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)

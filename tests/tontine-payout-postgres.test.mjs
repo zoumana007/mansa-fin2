@@ -81,6 +81,19 @@ void test(
         "utf8",
       ),
     );
+    sql(`CREATE TABLE tontines(id UUID PRIMARY KEY);
+      CREATE TABLE tontine_contributions(id UUID PRIMARY KEY);
+      INSERT INTO tontines VALUES ('00000000-0000-0000-0000-000000000100');
+      INSERT INTO tontine_contributions VALUES ('00000000-0000-0000-0000-000000000101');`);
+    sql(
+      readFileSync(
+        new URL(
+          "../database/prisma/migrations/20261215000000_add_tontine_refund_instructions/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    );
     const insert = `INSERT INTO tontine_payouts(id,public_reference,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
     VALUES ('00000000-0000-0000-0000-000000000030','tnpay_test','00000000-0000-0000-0000-000000000010','{"version":1}',repeat('a',64),'00000000-0000-0000-0000-000000000001',now())`;
     sql(insert);
@@ -94,6 +107,59 @@ void test(
         },
       );
     };
+    await t.test(
+      "refund instructions enforce maker-checker, immutable evidence and no paid status",
+      () => {
+        sql(`INSERT INTO tontine_refund_instructions(id,public_reference,tontine_id,contribution_id,idempotency_key,request_hash,amount,snapshot,snapshot_hash,maker_user_id,beneficiary_user_id,updated_at)
+        VALUES ('00000000-0000-0000-0000-000000000102','tnrf_test','00000000-0000-0000-0000-000000000100','00000000-0000-0000-0000-000000000101','refund-test',repeat('a',64),1000,'{}',repeat('b',64),'00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000001',now());`);
+        rejected(
+          "UPDATE tontine_refund_instructions SET status='APPROVED'",
+          /tontine_refund_approval/,
+        );
+        rejected(
+          "UPDATE tontine_refund_instructions SET status='REJECTED'",
+          /tontine_refund_rejection/,
+        );
+        rejected(
+          `INSERT INTO tontine_refund_instructions(id,public_reference,tontine_id,contribution_id,idempotency_key,request_hash,amount,snapshot,snapshot_hash,maker_user_id,beneficiary_user_id,updated_at)
+        SELECT '00000000-0000-0000-0000-000000000103','tnrf_duplicate',tontine_id,contribution_id,idempotency_key,request_hash,amount,snapshot,snapshot_hash,maker_user_id,beneficiary_user_id,now() FROM tontine_refund_instructions`,
+          /idempotency_key_key/,
+        );
+        rejected("UPDATE tontine_refund_instructions SET status='PAID'", /tontine_refund_status/);
+        rejected(
+          "UPDATE tontine_refund_instructions SET compliance_reviewer_id=maker_user_id",
+          /tontine_refund_independence/,
+        );
+        rejected(
+          "UPDATE tontine_refund_instructions SET fraud_reviewer_id='00000000-0000-0000-0000-000000000003'",
+          /tontine_refund_review_order/,
+        );
+        rejected("UPDATE tontine_refund_instructions SET amount=2000", /evidence is immutable/);
+        rejected(
+          "UPDATE tontine_refund_instructions SET snapshot='{}'::jsonb || '{\"changed\":true}'",
+          /evidence is immutable/,
+        );
+        rejected("DELETE FROM tontine_refund_instructions", /history cannot be deleted/);
+        sql(
+          "UPDATE tontine_refund_instructions SET compliance_reviewer_id='00000000-0000-0000-0000-000000000002'",
+        );
+        rejected(
+          "UPDATE tontine_refund_instructions SET fraud_reviewer_id=compliance_reviewer_id",
+          /tontine_refund_independence/,
+        );
+        rejected(
+          "UPDATE tontine_refund_instructions SET compliance_reviewer_id=NULL",
+          /approvals cannot be replaced/,
+        );
+        sql(
+          "UPDATE tontine_refund_instructions SET fraud_reviewer_id='00000000-0000-0000-0000-000000000003',status='APPROVED'",
+        );
+        rejected(
+          "UPDATE tontine_refund_instructions SET status='PENDING_REVIEW'",
+          /Reviewed refund instructions are immutable/,
+        );
+      },
+    );
     await t.test("approvals and payment require distinct reviewers and financial evidence", () => {
       rejected("UPDATE tontine_payouts SET status='APPROVED'", /approved_evidence/);
       rejected(
