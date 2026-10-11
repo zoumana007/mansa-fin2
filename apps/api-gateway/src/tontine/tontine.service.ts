@@ -2042,6 +2042,7 @@ export class TontineService {
         select: { id: true, publicReference: true, status: true, type: true, payload: true, quorumRule: true, expiresAt: true, tontine: { select: { id: true, status: true, creatorUserId: true, countryCode: true, environment: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } } } },
       });
       if (decision === null) throw new UnauthorizedException("Decision is unavailable");
+      if (decision.type === "REFUND_FUND_RELEASE") throw new ConflictException("Refund consent requires its dedicated evidence-checked voting endpoint");
       const notifyGovernanceResult = async (status: "EXECUTED" | "REJECTED") => {
         if (!["LIFECYCLE_PAUSE", "LIFECYCLE_RESUME", "LIFECYCLE_CANCEL", "ROUND_DUE_DATE_CHANGE"].includes(decision.type)) return;
         await Promise.all(decision.tontine.members.map((member) => this.notifications.createWithClient(database, {

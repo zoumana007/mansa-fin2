@@ -148,3 +148,29 @@ de libération, sa preuve de consentement, les vrais holds et l'exécution de r�
 restent à raccorder avant tout paiement. Aucun quorum supplémentaire ni aucune
 qualité juridique d'ayant droit n'est inventé par cette protection.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.
+
+## Consentement collectif persistant — backend
+
+`POST refund-instructions/:refundReference/consent` permet au créateur actif de
+proposer un consentement après les deux revues internes. Le serveur fixe le montant,
+la devise, la cotisation, le tour source et l'empreinte de l'instruction : aucun
+montant ou bénéficiaire n'est fourni par le client. Le bénéficiaire doit appartenir
+à l'électorat actif. La règle existante d'unanimité des membres actifs est figée.
+
+`POST refund-consents/:decisionReference/votes` accepte APPROVE, REJECT ou ABSTAIN.
+Les deux routes exigent authentification, MFA et contexte pays/environnement.
+L'électorat doit rester identique ; la dernière approbation recontrôle propriétaire,
+politique et position financière. Expiration, refus et approbation sont persistés
+transactionnellement avec audit. Proposition et résultat final notifient les membres.
+Le vote générique refuse ce type de décision pour éviter tout contournement.
+
+Une décision `REFUND_FUND_RELEASE` APPROVED constitue uniquement un consentement
+collectif lié aux preuves gelées. Elle ne crée ni réserve, ni libération effective,
+ni remboursement : `executionAvailable: false`, `fundsReleased: false`. Ces preuves
+devront être revérifiées lors du futur règlement. La lecture financière continue
+de signaler l'absence de libération effective. Aucune migration n'est nécessaire
+pour ce type dans le modèle existant TontineDecision.
+
+Le raccordement visuel Client/Control de ce nouveau vote, les holds, le paiement
+Ledger et son reçu restent à réaliser. Les tests du service utilisent des doubles
+transactionnels ; ils ne sont pas une validation interactive sur PostgreSQL réel.

@@ -4,6 +4,7 @@ import test from "node:test";
 import { TontineRefundService } from "../src/tontine/tontine-refund.service.js";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import type { TontinePayoutService } from "../src/tontine/tontine-payout.service.js";
+import type { NotificationService } from "../src/notification/notification.service.js";
 
 function setup() {
   const assessment = {
@@ -23,6 +24,7 @@ function setup() {
     checks: { unresolvedDisputes: 0, memberIncidents: 0, priorRefundTransactions: 0 },
     refundExecutionAvailable: false,
     requiresManualDecision: true,
+    fundProtection: { sourceRoundNumber: 1 },
     blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED"],
   };
   interface Row {
@@ -51,22 +53,103 @@ function setup() {
     claim: true,
     owner: "recipient",
     assessmentFails: false,
+    notificationFails: false,
     conflicts: 0,
+    members: ["creator", "recipient"],
+    decision: null as null | {
+      id: string;
+      publicReference: string;
+      tontineId: string;
+      status: string;
+      payload: unknown;
+      quorumRule: unknown;
+      expiresAt: Date;
+      tontine: { members: { userId: string }[] };
+    },
+    votes: [] as { voterUserId: string; choice: string }[],
   };
   const db = {
     tontine: {
-      findFirst: () =>
-        Promise.resolve({
-          id: "group",
-          governancePolicy: {
-            refundOperations: { version: 1, mode: state.mode, automaticExecutionEnabled: false },
-          },
-        }),
+      findFirst: (input: {
+        where: { creatorUserId?: string; countryCode?: string; environment?: string };
+      }) =>
+        Promise.resolve(
+          (input.where.creatorUserId !== undefined &&
+            (input.where.creatorUserId !== "creator" || !state.members.includes("creator"))) ||
+            (input.where.countryCode !== undefined && input.where.countryCode !== "ML") ||
+            (input.where.environment !== undefined && input.where.environment !== "SANDBOX")
+            ? null
+            : {
+                id: "group",
+                members: state.members.map((userId) => ({ userId })),
+                governancePolicy: {
+                  refundOperations: {
+                    version: 1,
+                    mode: state.mode,
+                    automaticExecutionEnabled: false,
+                  },
+                },
+              },
+        ),
     },
     tontineContribution: {
       findFirst: () => Promise.resolve({ id: "contribution", member: { userId: state.owner } }),
     },
     user: { findFirst: () => Promise.resolve(state.active ? { id: "active" } : null) },
+    tontineDecision: {
+      findFirst: (input: {
+        where: {
+          tontine?: {
+            countryCode: string;
+            environment: string;
+            members: { some: { userId: string } };
+          };
+        };
+      }) =>
+        Promise.resolve(
+          state.decision === null ||
+            (input.where.tontine !== undefined &&
+              (input.where.tontine.countryCode !== "ML" ||
+                input.where.tontine.environment !== "SANDBOX" ||
+                !state.members.includes(input.where.tontine.members.some.userId)))
+            ? null
+            : {
+                ...state.decision,
+                tontine: { members: state.members.map((userId) => ({ userId })) },
+              },
+        ),
+      create: (input: {
+        data: {
+          publicReference: string;
+          tontineId: string;
+          status: string;
+          payload: unknown;
+          quorumRule: unknown;
+          expiresAt: Date;
+        };
+      }) => {
+        state.decision = {
+          ...input.data,
+          id: "decision",
+          tontine: { members: state.members.map((userId) => ({ userId })) },
+        };
+        return Promise.resolve(state.decision);
+      },
+      updateMany: (input: { data: { status: string } }) => {
+        if (state.decision === null || !state.claim) return Promise.resolve({ count: 0 });
+        state.decision.status = input.data.status;
+        return Promise.resolve({ count: 1 });
+      },
+    },
+    tontineDecisionVote: {
+      upsert: (input: { create: { voterUserId: string; choice: string } }) => {
+        const old = state.votes.find((vote) => vote.voterUserId === input.create.voterUserId);
+        if (old) old.choice = input.create.choice;
+        else state.votes.push(input.create);
+        return Promise.resolve({});
+      },
+      findMany: () => Promise.resolve(state.votes),
+    },
     tontineRefundInstruction: {
       findFirst: (input: { where: { publicReference?: string; idempotencyKey?: string } }) =>
         Promise.resolve(
@@ -144,6 +227,12 @@ function setup() {
   const service = new TontineRefundService(
     prisma as unknown as PrismaService,
     payouts as unknown as TontinePayoutService,
+    {
+      createWithClient: () => {
+        if (state.notificationFails) throw new Error("Notification failure");
+        return Promise.resolve({});
+      },
+    } as unknown as NotificationService,
   );
   const context = { countryCode: "ML", environment: "SANDBOX" };
   const input = {
@@ -155,6 +244,164 @@ function setup() {
   const prepare = () => service.prepare("maker", "tnt_test", "tnc_test", input);
   return { state, assessment, service, context, input, prepare };
 }
+
+async function consentFixture() {
+  const fixture = setup();
+  const prepared = await fixture.prepare();
+  await fixture.service.review(
+    "compliance",
+    "tnt_test",
+    prepared.publicReference,
+    fixture.context,
+    "COMPLIANCE",
+    true,
+    "Contrôle conformité",
+  );
+  await fixture.service.review(
+    "fraud",
+    "tnt_test",
+    prepared.publicReference,
+    fixture.context,
+    "FRAUD",
+    true,
+    "Contrôle fraude",
+  );
+  const decision = await fixture.service.proposeConsent(
+    "creator",
+    "tnt_test",
+    prepared.publicReference,
+    { ...fixture.context, expiresAt: new Date(Date.now() + 3600000).toISOString() },
+  );
+  return { ...fixture, decision, prepared };
+}
+void test("refund consent requires all frozen voters and never releases funds", async () => {
+  const { service, context, decision, state } = await consentFixture();
+  assert.equal(
+    (
+      await service.voteConsent("creator", "tnt_test", decision.publicReference, {
+        ...context,
+        choice: "APPROVE",
+      })
+    ).status,
+    "VOTING",
+  );
+  const result = await service.voteConsent("recipient", "tnt_test", decision.publicReference, {
+    ...context,
+    choice: "APPROVE",
+  });
+  assert.equal(result.status, "APPROVED");
+  assert.equal(result.fundsReleased, false);
+  assert.equal(result.executionAvailable, false);
+  assert.equal(state.rows[0]?.status, "APPROVED");
+  await assert.rejects(
+    service.voteConsent("recipient", "tnt_test", decision.publicReference, {
+      ...context,
+      choice: "APPROVE",
+    }),
+  );
+});
+void test("refund consent rejects abstention, freezes electorate and expires", async () => {
+  for (const scenario of ["ABSTAIN", "ELECTORATE", "EXPIRED"] as const) {
+    const { service, context, decision, state } = await consentFixture();
+    await service.voteConsent("creator", "tnt_test", decision.publicReference, {
+      ...context,
+      choice: "APPROVE",
+    });
+    assert.ok(state.decision);
+    if (scenario === "ELECTORATE") state.members.push("new-member");
+    if (scenario === "EXPIRED") state.decision.expiresAt = new Date(0);
+    const operation = service.voteConsent("recipient", "tnt_test", decision.publicReference, {
+      ...context,
+      choice: "ABSTAIN",
+    });
+    if (scenario === "ELECTORATE") await assert.rejects(operation, /electorate changed/);
+    else assert.equal((await operation).status, scenario === "EXPIRED" ? "EXPIRED" : "REJECTED");
+  }
+});
+void test("final refund consent revalidates proof and rolls back a failed claim or audit", async () => {
+  for (const scenario of [
+    "AMOUNT",
+    "OWNER",
+    "POLICY",
+    "ROUND",
+    "CLAIM",
+    "AUDIT",
+    "NOTIFICATION",
+  ] as const) {
+    const { service, context, decision, state, assessment } = await consentFixture();
+    await service.voteConsent("creator", "tnt_test", decision.publicReference, {
+      ...context,
+      choice: "APPROVE",
+    });
+    if (scenario === "AMOUNT") assessment.amounts.principal = "9999";
+    if (scenario === "OWNER") state.owner = "someone-else";
+    if (scenario === "POLICY") state.mode = "AUTOMATIC";
+    if (scenario === "ROUND") assessment.fundProtection.sourceRoundNumber = 2;
+    if (scenario === "CLAIM") state.claim = false;
+    if (scenario === "AUDIT") state.auditFails = true;
+    if (scenario === "NOTIFICATION") state.notificationFails = true;
+    await assert.rejects(
+      service.voteConsent("recipient", "tnt_test", decision.publicReference, {
+        ...context,
+        choice: "APPROVE",
+      }),
+    );
+    assert.equal(state.decision?.status, "VOTING");
+    assert.equal(state.votes.length, 1);
+  }
+});
+void test("refund consent rejects non-creators, outsiders and cross-context votes", async () => {
+  const { service, context, prepared, decision } = await consentFixture();
+  await assert.rejects(
+    service.proposeConsent("recipient", "tnt_test", prepared.publicReference, {
+      ...context,
+      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    }),
+    /active creator/,
+  );
+  await assert.rejects(
+    service.voteConsent("outsider", "tnt_test", decision.publicReference, {
+      ...context,
+      choice: "APPROVE",
+    }),
+    /unavailable/,
+  );
+  await assert.rejects(
+    service.voteConsent("creator", "tnt_test", decision.publicReference, {
+      ...context,
+      countryCode: "FR",
+      choice: "APPROVE",
+    }),
+    /unavailable/,
+  );
+  await assert.rejects(
+    service.voteConsent("creator", "tnt_test", decision.publicReference, {
+      ...context,
+      environment: "production",
+      choice: "APPROVE",
+    }),
+    /unavailable/,
+  );
+});
+void test("refund consent cannot be proposed before review or duplicated", async () => {
+  const initial = setup();
+  const prepared = await initial.prepare();
+  await assert.rejects(
+    initial.service.proposeConsent("creator", "tnt_test", prepared.publicReference, {
+      ...initial.context,
+      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    }),
+    /both independent reviews/,
+  );
+  const { service, context, prepared: approved } = await consentFixture();
+  await assert.rejects(
+    service.proposeConsent("creator", "tnt_test", approved.publicReference, {
+      ...context,
+      expiresAt: new Date(Date.now() + 3600000).toISOString(),
+    }),
+    /already exists/,
+  );
+});
 
 void test("manual instructions persist exact principal, freeze proof, and approvals never claim payment", async () => {
   const { state, service, context, prepare } = setup();
@@ -349,4 +596,11 @@ void test("refund mutations require MFA and distinct phase permissions; no execu
     /refundReference\/fraud-review"\)\s+@RequireMfa\(\)\s+@RequirePermissions\(TONTINE_PERMISSIONS.fraudReview\)/,
   );
   assert.doesNotMatch(source, /@Post\("[^"\n]*refund[^"\n]*execute/);
+  assert.match(source, /refundReference\/consent"\)\s+@RequireMfa\(\)/);
+  assert.match(source, /decisionReference\/votes"\)\s+@RequireMfa\(\)/);
+  const governance = await readFile(
+    new URL("../src/tontine/tontine.service.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(governance, /decision.type === "REFUND_FUND_RELEASE"\) throw new ConflictException/);
 });

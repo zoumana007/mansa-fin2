@@ -33,6 +33,12 @@ class ReviewRefundDto extends RefundModeContextDto {
   @IsIn(["APPROVE", "REJECT"]) choice!: "APPROVE" | "REJECT";
   @IsString() @Length(3, 500) note!: string;
 }
+class ProposeRefundConsentDto extends RefundModeContextDto {
+  @IsDateString() expiresAt!: string;
+}
+class VoteRefundConsentDto extends RefundModeContextDto {
+  @IsIn(["APPROVE", "REJECT", "ABSTAIN"]) choice!: "APPROVE" | "REJECT" | "ABSTAIN";
+}
 
 class CreateTontineDraftDto implements CreateTontineDraftInput {
   @IsOptional() @IsString() @Length(8, 150) @Matches(/^[A-Za-z0-9_-]+$/) idempotencyKey?: string;
@@ -168,6 +174,18 @@ class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationPropo
 @RequireAuthenticated()
 export class TontineController {
   constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService, private readonly refunds: TontineRefundService) {}
+  @Post(":publicReference/refund-instructions/:refundReference/consent")
+  @RequireMfa()
+  proposeRefundConsent(@Param("publicReference") reference: string, @Param("refundReference") refund: string,
+    @Body() input: ProposeRefundConsentDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.proposeConsent(request.authentication.userId, reference, refund, input);
+  }
+  @Post(":publicReference/refund-consents/:decisionReference/votes")
+  @RequireMfa()
+  voteRefundConsent(@Param("publicReference") reference: string, @Param("decisionReference") decision: string,
+    @Body() input: VoteRefundConsentDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.voteConsent(request.authentication.userId, reference, decision, input);
+  }
   @Get(":publicReference/refund-instructions/:refundReference/compliance")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)

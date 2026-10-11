@@ -5,6 +5,7 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
+import { NotificationService } from "../notification/notification.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
@@ -43,10 +44,50 @@ export class TontineRefundService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly payouts: TontinePayoutService,
+    private readonly notifications: NotificationService,
   ) {}
   private transaction<T>(run: (database: Prisma.TransactionClient) => Promise<T>) {
     return withSerializationRetry(() =>
       this.prisma.$transaction(run, { isolationLevel: "Serializable" }),
+    );
+  }
+  private async notifyConsent(
+    database: Prisma.TransactionClient,
+    actor: string,
+    reference: string,
+    decisionReference: string,
+    recipients: string[],
+    context: RefundContext,
+    status: string,
+  ) {
+    await Promise.all(
+      recipients.map((recipientUserId) =>
+        this.notifications.createWithClient(
+          database,
+          {
+            recipientUserId,
+            type: "tontine.refund.consent",
+            category: "INFORMATION",
+            priority: "HIGH",
+            sensitivity: "PRIVATE",
+            title: "Consentement au remboursement",
+            body:
+              status === "VOTING"
+                ? "Une proposition de remboursement attend votre vote. Consultez son montant et son tour d’origine."
+                : status === "APPROVED"
+                  ? "Le consentement collectif est enregistré. Aucun fonds n’a été libéré et aucun paiement n’a été effectué."
+                  : "La proposition de remboursement n’a pas obtenu l’accord unanime. Aucun fonds n’a été libéré.",
+            locale: "fr-FR",
+            ...context,
+            idempotencyKey: `tontine-refund-consent-${decisionReference}-${status}-${recipientUserId}`,
+            source: "tontine-governance",
+            businessReference: reference,
+            correlationId: decisionReference,
+            metadata: { decisionReference, status, fundsReleased: false },
+          },
+          actor,
+        ),
+      ),
     );
   }
   private context(input: RefundContext) {
@@ -99,6 +140,301 @@ export class TontineRefundService {
       executionAvailable: false,
       readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED",
     };
+  }
+  private async consentEvidence(
+    database: Prisma.TransactionClient,
+    actor: string,
+    reference: string,
+    refundReference: string,
+    input: RefundContext,
+  ) {
+    const instruction = await database.tontineRefundInstruction.findFirst({
+      where: {
+        publicReference: refundReference,
+        tontine: { publicReference: reference, ...input },
+      },
+      select,
+    });
+    if (instruction === null) throw new UnauthorizedException("Refund instruction is unavailable");
+    const presented = this.present(instruction);
+    if (
+      instruction.status !== "APPROVED" ||
+      instruction.complianceReviewerId === null ||
+      instruction.fraudReviewerId === null
+    )
+      throw new ConflictException("Refund requires both independent reviews before consent");
+    const group = await database.tontine.findFirst({
+      where: { id: instruction.tontineId },
+      select: { governancePolicy: true },
+    });
+    const owner = await database.tontineContribution.findFirst({
+      where: { id: instruction.contributionId, tontineId: instruction.tontineId },
+      select: { member: { select: { userId: true } } },
+    });
+    if (group === null || owner?.member.userId !== instruction.beneficiaryUserId)
+      throw new ConflictException("Refund beneficiary or policy changed");
+    const assessment = await this.payouts.refundAssessmentWithClient(
+      database,
+      actor,
+      reference,
+      presented.contributionReference,
+      input.countryCode,
+      input.environment,
+    );
+    const snapshot = {
+      version: 1,
+      amount: presented.amount,
+      note: presented.reason,
+      refundPolicyHash: payoutSnapshotHash(group.governancePolicy ?? {}),
+      beneficiaryUserId: instruction.beneficiaryUserId,
+      assessment,
+    };
+    if (payoutSnapshotHash(snapshot) !== instruction.snapshotHash)
+      throw new ConflictException("Refund position changed since preparation");
+    return {
+      instruction,
+      payload: {
+        version: 1,
+        refundReference,
+        snapshotHash: instruction.snapshotHash,
+        contributionReference: presented.contributionReference,
+        amount: presented.amount,
+        currencyCode: presented.currencyCode,
+        sourceRoundNumber: assessment.fundProtection.sourceRoundNumber,
+        reason: presented.reason,
+      },
+    };
+  }
+  async proposeConsent(
+    actor: string,
+    reference: string,
+    refundReference: string,
+    input: RefundContext & { expiresAt: string },
+  ) {
+    this.context(input);
+    const expiresAt = new Date(input.expiresAt);
+    if (Number.isNaN(expiresAt.getTime()) || expiresAt <= new Date())
+      throw new BadRequestException("Consent expiry must be in the future");
+    const context = { countryCode: input.countryCode, environment: input.environment };
+    return this.transaction(async (database) => {
+      const group = await database.tontine.findFirst({
+        where: {
+          publicReference: reference,
+          ...context,
+          creatorUserId: actor,
+          members: { some: { userId: actor, status: "ACTIVE" } },
+        },
+        select: { id: true, members: { where: { status: "ACTIVE" }, select: { userId: true } } },
+      });
+      if (group === null || group.members.length === 0)
+        throw new UnauthorizedException("Only the active creator can propose refund consent");
+      const evidence = await this.consentEvidence(
+        database,
+        actor,
+        reference,
+        refundReference,
+        context,
+      );
+      if (!group.members.some((member) => member.userId === evidence.instruction.beneficiaryUserId))
+        throw new ConflictException(
+          "Refund beneficiary must be included in the active consent electorate",
+        );
+      const existing = await database.tontineDecision.findFirst({
+        where: {
+          tontineId: group.id,
+          type: "REFUND_FUND_RELEASE",
+          status: { in: ["VOTING", "APPROVED"] },
+          payload: { path: ["refundReference"], equals: refundReference },
+        },
+        select: { publicReference: true },
+      });
+      if (existing !== null) throw new ConflictException("Refund consent already exists");
+      const decision = await database.tontineDecision.create({
+        data: {
+          publicReference: `tnd_${randomUUID().replaceAll("-", "")}`,
+          tontineId: group.id,
+          type: "REFUND_FUND_RELEASE",
+          status: "VOTING",
+          proposedByUserId: actor,
+          payload: evidence.payload,
+          quorumRule: {
+            mode: "UNANIMOUS_ACTIVE_MEMBERS",
+            eligibleVoterUserIds: group.members.map((member) => member.userId),
+            requiredApprovals: group.members.length,
+          },
+          expiresAt,
+        },
+        select: { publicReference: true, status: true, payload: true, expiresAt: true },
+      });
+      await database.tontineAudit.create({
+        data: {
+          tontineId: group.id,
+          actorUserId: actor,
+          action: "tontine.refund.consent_proposed",
+          details: { decisionReference: decision.publicReference, ...evidence.payload },
+        },
+      });
+      await this.notifyConsent(
+        database,
+        actor,
+        reference,
+        decision.publicReference,
+        group.members.map((member) => member.userId),
+        context,
+        "VOTING",
+      );
+      return { ...decision, executionAvailable: false, fundsReleased: false };
+    });
+  }
+  async voteConsent(
+    actor: string,
+    reference: string,
+    decisionReference: string,
+    input: RefundContext & { choice: "APPROVE" | "REJECT" | "ABSTAIN" },
+  ) {
+    this.context(input);
+    if (!["APPROVE", "REJECT", "ABSTAIN"].includes(input.choice))
+      throw new BadRequestException("Invalid consent vote");
+    const context = { countryCode: input.countryCode, environment: input.environment };
+    return this.transaction(async (database) => {
+      const decision = await database.tontineDecision.findFirst({
+        where: {
+          publicReference: decisionReference,
+          type: "REFUND_FUND_RELEASE",
+          tontine: {
+            publicReference: reference,
+            ...context,
+            members: { some: { userId: actor, status: "ACTIVE" } },
+          },
+        },
+        select: {
+          id: true,
+          tontineId: true,
+          status: true,
+          expiresAt: true,
+          payload: true,
+          quorumRule: true,
+          tontine: {
+            select: { members: { where: { status: "ACTIVE" }, select: { userId: true } } },
+          },
+        },
+      });
+      if (decision === null) throw new UnauthorizedException("Refund consent is unavailable");
+      if (decision.status !== "VOTING")
+        throw new ConflictException("Refund consent is no longer open");
+      if (decision.expiresAt <= new Date()) {
+        const expired = await database.tontineDecision.updateMany({
+          where: { id: decision.id, status: "VOTING" },
+          data: { status: "EXPIRED" },
+        });
+        if (expired.count !== 1)
+          throw new ConflictException("Refund consent finalized concurrently");
+        await database.tontineAudit.create({
+          data: {
+            tontineId: decision.tontineId,
+            actorUserId: actor,
+            action: "tontine.refund.consent_expired",
+            details: { decisionReference, fundsReleased: false },
+          },
+        });
+        return {
+          publicReference: decisionReference,
+          status: "EXPIRED",
+          executionAvailable: false,
+          fundsReleased: false,
+        };
+      }
+      const quorum = decision.quorumRule;
+      if (
+        quorum === null ||
+        typeof quorum !== "object" ||
+        Array.isArray(quorum) ||
+        quorum.mode !== "UNANIMOUS_ACTIVE_MEMBERS" ||
+        !Array.isArray(quorum.eligibleVoterUserIds)
+      )
+        throw new ConflictException("Invalid consent electorate");
+      const voters = quorum.eligibleVoterUserIds;
+      if (
+        voters.length === 0 ||
+        voters.some((value) => typeof value !== "string") ||
+        new Set(voters).size !== voters.length ||
+        quorum.requiredApprovals !== voters.length ||
+        voters.length !== decision.tontine.members.length ||
+        !decision.tontine.members.every((member) => voters.includes(member.userId)) ||
+        !voters.includes(actor)
+      )
+        throw new ConflictException("Consent electorate changed");
+      await database.tontineDecisionVote.upsert({
+        where: { decisionId_voterUserId: { decisionId: decision.id, voterUserId: actor } },
+        create: { decisionId: decision.id, voterUserId: actor, choice: input.choice },
+        update: { choice: input.choice },
+      });
+      const votes = await database.tontineDecisionVote.findMany({
+        where: { decisionId: decision.id },
+        select: { voterUserId: true, choice: true },
+      });
+      const complete = voters.every((voter) => votes.some((vote) => vote.voterUserId === voter));
+      const approved =
+        complete &&
+        voters.every((voter) =>
+          votes.some((vote) => vote.voterUserId === voter && vote.choice === "APPROVE"),
+        );
+      if (approved) {
+        const payload = decision.payload;
+        if (
+          payload === null ||
+          typeof payload !== "object" ||
+          Array.isArray(payload) ||
+          typeof payload.refundReference !== "string"
+        )
+          throw new ConflictException("Invalid refund consent evidence");
+        const fresh = await this.consentEvidence(
+          database,
+          actor,
+          reference,
+          payload.refundReference,
+          context,
+        );
+        if (!voters.includes(fresh.instruction.beneficiaryUserId))
+          throw new ConflictException("Refund beneficiary is absent from the consent electorate");
+        if (payoutSnapshotHash(fresh.payload) !== payoutSnapshotHash(payload))
+          throw new ConflictException("Refund consent evidence changed");
+      }
+      const status = !complete ? "VOTING" : approved ? "APPROVED" : "REJECTED";
+      if (complete) {
+        const claimed = await database.tontineDecision.updateMany({
+          where: { id: decision.id, status: "VOTING", expiresAt: { gt: new Date() } },
+          data: { status, ...(approved ? { approvedAt: new Date() } : {}) },
+        });
+        if (claimed.count !== 1)
+          throw new ConflictException("Refund consent finalized concurrently");
+        await this.notifyConsent(
+          database,
+          actor,
+          reference,
+          decisionReference,
+          decision.tontine.members.map((member) => member.userId),
+          context,
+          status,
+        );
+      }
+      await database.tontineAudit.create({
+        data: {
+          tontineId: decision.tontineId,
+          actorUserId: actor,
+          action: "tontine.refund.consent_vote",
+          details: { decisionReference, choice: input.choice, status, fundsReleased: false },
+        },
+      });
+      return {
+        publicReference: decisionReference,
+        status,
+        votesReceived: votes.length,
+        votesRequired: voters.length,
+        executionAvailable: false,
+        fundsReleased: false,
+      };
+    });
   }
   async read(actor: string, reference: string, refundReference: string, input: RefundContext) {
     this.context(input);
@@ -208,7 +544,14 @@ export class TontineRefundService {
         input.countryCode,
         input.environment,
       );
-      if (assessment.blockers.some((blocker) => !["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"].includes(blocker)))
+      if (
+        assessment.blockers.some(
+          (blocker) =>
+            !["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"].includes(
+              blocker,
+            ),
+        )
+      )
         throw new ConflictException("Refund requires a separate financial or succession review");
       const reserved = await database.tontineRefundInstruction.aggregate({
         where: { contributionId: contribution.id, status: { not: "REJECTED" } },
