@@ -1,0 +1,38 @@
+# Remboursements Tontine — décision produit validée
+
+Décision validée par le propriétaire du projet le 12 octobre 2026.
+Cette note enregistre une décision d'implémentation ; elle ne remplace pas les
+documents officiels et ne signifie pas que les parcours sont déjà développés.
+
+## Deux modes
+
+Mansa Control doit permettre de choisir le mode de remboursement selon le pays
+et la politique de tontine : `MANUAL` ou `AUTOMATIC`. Le mode initial est manuel.
+Le choix au lancement appartient au propriétaire du projet via les autorisations
+internes, pas au créateur d'une tontine via un paramètre client non privilégié.
+
+- Manuel : montant justifié, double approbation indépendante, puis exécution.
+- Automatique : calcul et exécution selon une règle explicitement configurée et
+  validée. Sans règle valide, aucune exécution automatique n'est autorisée.
+
+## Garanties communes
+
+Les deux modes exigent fonds disponibles, limites applicables, idempotence,
+écritures Ledger officielles, piste d'audit et reçu. Aucun solde n'est modifié
+directement. Les litiges, restrictions et successions ne sont pas contournés.
+Un changement de politique ne modifie pas rétroactivement les conditions déjà
+acceptées : versionnement et consentements suivent la gouvernance existante.
+
+## Paramètres non encore définis
+
+La formule automatique n'a pas été validée. Restent à définir les cotisations
+restituables, le traitement des frais et taxes, les tours déjà reçus, les montants
+déjà remboursés et les obligations résiduelles. Aucune formule par défaut ne doit
+être déduite de cette décision ni inventée dans le code.
+
+## État réel
+
+Le choix des deux modes est validé, mais le moteur de remboursement Tontine,
+ses instructions persistantes, le parcours maker-checker, l'exécution Ledger,
+les reçus et l'écran Mansa Control correspondant restent à implémenter et tester.
+Cette note n'active aucun remboursement et n'effectue aucune opération financière.
