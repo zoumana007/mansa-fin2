@@ -15,6 +15,15 @@ export interface RefundInstruction {
   readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED";
 }
 export interface RefundAssessment {
+  fundProtection?: {
+    accountingBalance: string;
+    committedToRounds: string;
+    fundingShortfall: string;
+    unattributedBalance: string;
+    releaseAuthorized: false;
+    authorizedReleasedAmount: null;
+    protectionKind: "DERIVED_ROUND_COMMITMENTS_NOT_CENTRAL_HOLDS";
+  };
   contributionReference: string;
   tontineReference: string;
   countryCode: string;
@@ -109,6 +118,27 @@ export function parseRefundAssessment(value: unknown): RefundAssessment {
     !row.blockers.includes("REFUND_EXECUTION_NOT_IMPLEMENTED")
   )
     throw new Error("Vérification financière incohérente.");
+  if (row.fundProtection !== undefined) {
+    const funds = object(row.fundProtection);
+    if (
+      !["accountingBalance", "committedToRounds", "fundingShortfall", "unattributedBalance"].every(
+        (key) => typeof funds[key] === "string" && /^(0|[1-9]\d{0,39})$/.test(funds[key]),
+      ) ||
+      funds.releaseAuthorized !== false ||
+      funds.authorizedReleasedAmount !== null ||
+      funds.protectionKind !== "DERIVED_ROUND_COMMITMENTS_NOT_CENTRAL_HOLDS"
+    )
+      throw new Error("Protection des fonds incohérente.");
+    const balance = BigInt(String(funds.accountingBalance)),
+      committed = BigInt(String(funds.committedToRounds));
+    if (
+      String(funds.fundingShortfall) !==
+        (committed > balance ? committed - balance : 0n).toString() ||
+      String(funds.unattributedBalance) !==
+        (balance > committed ? balance - committed : 0n).toString()
+    )
+      throw new Error("Rapprochement des fonds incohérent.");
+  }
   return row as unknown as RefundAssessment;
 }
 export function refundReviewAvailable(row: RefundInstruction, phase: RefundPhase): boolean {

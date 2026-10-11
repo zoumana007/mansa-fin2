@@ -66,7 +66,9 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
     uncertainReview === null &&
     compliance &&
     quote?.manual === true &&
-    quote.row.blockers.every((entry) => entry === "REFUND_EXECUTION_NOT_IMPLEMENTED") &&
+    quote.row.blockers.every((entry) =>
+      ["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"].includes(entry),
+    ) &&
     !quote.row.hasReceivedTurn &&
     Object.values(quote.row.checks).every((count) => count === 0);
   const amountValid =
@@ -275,6 +277,16 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
       </fieldset>
       {compliance ? (
         <>
+          {quote?.row.fundProtection ? (
+            <p>
+              Solde comptable de collecte : {quote.row.fundProtection.accountingBalance}{" "}
+              {quote.row.currencyCode}. Engagements des tours :{" "}
+              {quote.row.fundProtection.committedToRounds} {quote.row.currencyCode}. Déficit :{" "}
+              {quote.row.fundProtection.fundingShortfall} {quote.row.currencyCode}. Crédits non
+              attribués : {quote.row.fundProtection.unattributedBalance} {quote.row.currencyCode}.
+              Aucune libération de fonds n’est autorisée par cette lecture.
+            </p>
+          ) : null}
           <form
             onSubmit={(e) => {
               void act(e, "ASSESS");
@@ -301,7 +313,7 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
               Principal vérifié : {quote.row.amounts.principal} {quote.row.currencyCode}. Frais et
               taxes : {quote.row.amounts.feesAndTaxes} {quote.row.currencyCode}.
               {canPrepare
-                ? " Préparation manuelle possible, sans autorisation de paiement."
+                ? " Préparation manuelle possible, sans autorisation de paiement. Les fonds restent protégés jusqu’à une libération autorisée."
                 : " Préparation bloquée : mode automatique ou revue financière/successorale requise."}
             </p>
           ) : null}

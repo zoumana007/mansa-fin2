@@ -208,7 +208,7 @@ export class TontineRefundService {
         input.countryCode,
         input.environment,
       );
-      if (assessment.blockers.some((blocker) => blocker !== "REFUND_EXECUTION_NOT_IMPLEMENTED"))
+      if (assessment.blockers.some((blocker) => !["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"].includes(blocker)))
         throw new ConflictException("Refund requires a separate financial or succession review");
       const reserved = await database.tontineRefundInstruction.aggregate({
         where: { contributionId: contribution.id, status: { not: "REJECTED" } },

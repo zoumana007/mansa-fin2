@@ -161,6 +161,29 @@ void test("malformed, paid, substituted or unbalanced responses cannot enable de
     parseRefundAssessment({ ...assessment, amounts: { ...assessment.amounts, charged: "1" } }),
   );
   assert.throws(() => parseRefundAssessment({ ...assessment, checks: {} }));
+  const funds = {
+    accountingBalance: "10000",
+    committedToRounds: "10000",
+    fundingShortfall: "0",
+    unattributedBalance: "0",
+    releaseAuthorized: false,
+    authorizedReleasedAmount: null,
+    protectionKind: "DERIVED_ROUND_COMMITMENTS_NOT_CENTRAL_HOLDS",
+  };
+  assert.equal(
+    parseRefundAssessment({ ...assessment, fundProtection: funds }).fundProtection
+      ?.committedToRounds,
+    "10000",
+  );
+  assert.throws(() =>
+    parseRefundAssessment({ ...assessment, fundProtection: { ...funds, releaseAuthorized: true } }),
+  );
+  assert.throws(() =>
+    parseRefundAssessment({
+      ...assessment,
+      fundProtection: { ...funds, fundingShortfall: "1000" },
+    }),
+  );
   await assert.rejects(
     readRefundAssessment(session, context, row.contributionReference, () =>
       Promise.resolve(Response.json({ ...assessment, countryCode: "FR" })),

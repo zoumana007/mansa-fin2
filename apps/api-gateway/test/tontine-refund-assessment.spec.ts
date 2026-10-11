@@ -16,6 +16,7 @@ function setup() {
     confirmedAt: new Date(0) as Date | null,
     ledgerTransactionId: "posting",
     sourceWallet: { ledgerAccountId: "source" },
+    round: { roundNumber: 1 },
     memberId: "private-member",
     member: { receivedTurnAt: null as Date | null },
     tontine: {
@@ -66,8 +67,41 @@ function setup() {
     priorRefunds: 0,
     auditFails: false,
     audits: [] as unknown[],
+    collectionAvailable: true,
+    balance: 10_000n,
+    sourceStatus: "NOT_READY",
   };
   const database = {
+    ledgerAccount: {
+      findFirst: (input: { where: unknown }) => {
+        assert.deepEqual(input.where, {
+          id: "collection",
+          ownerType: "TECHNICAL",
+          ownerId: "private-group",
+          subtype: "TONTINE_COLLECTION",
+          status: "ACTIVE",
+          normalBalance: "CREDIT",
+          countryCode: "ML",
+          environment: "SANDBOX",
+          currencyCode: "XOF",
+        });
+        return Promise.resolve(state.collectionAvailable ? { id: "collection" } : null);
+      },
+    },
+    ledgerEntry: {
+      groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: state.balance } }]),
+    },
+    tontineRound: {
+      findMany: () =>
+        Promise.resolve([
+          {
+            roundNumber: 1,
+            payoutStatus: state.sourceStatus,
+            expectedGrossAmount: 10_000n,
+            confirmedGrossAmount: 10_000n,
+          },
+        ]),
+    },
     tontineContribution: {
       findFirst: (input: { where: unknown }) => {
         assert.deepEqual(input.where, {
@@ -120,7 +154,12 @@ void test("refund assessment separates principal and charges without authorizing
   assert.equal(result.originalPaymentVerified, true);
   assert.equal(result.refundExecutionAvailable, false);
   assert.equal(result.requiresManualDecision, true);
-  assert.deepEqual(result.blockers, ["REFUND_EXECUTION_NOT_IMPLEMENTED"]);
+  assert.deepEqual(result.blockers, [
+    "REFUND_EXECUTION_NOT_IMPLEMENTED",
+    "FUND_RELEASE_AUTHORIZATION_REQUIRED",
+  ]);
+  assert.equal(result.fundProtection.releaseAuthorized, false);
+  assert.equal(result.fundProtection.committedToRounds, "10000");
   assert.deepEqual(contribution, before);
   assert.equal(state.audits.length, 1);
   assert.doesNotMatch(JSON.stringify(result), /private-member|private-group|ledgerAccountId/);
@@ -144,6 +183,24 @@ void test("received benefits, disputes, incidents and prior refunds require sepa
   ])
     assert.ok(result.blockers.includes(blocker));
   assert.equal(result.amounts.authorizedRefundAmount, null);
+});
+
+void test("collection account failures, shortfalls and already-paid source money never authorize a refund", async () => {
+  const missing = setup();
+  missing.state.collectionAvailable = false;
+  await assert.rejects(missing.assess(), /collection account/);
+  const depleted = setup();
+  depleted.state.balance = 1_000n;
+  const shortfall = await depleted.assess();
+  assert.ok(shortfall.blockers.includes("COLLECTION_FUNDING_SHORTFALL"));
+  assert.equal(shortfall.fundProtection.fundingShortfall, "9000");
+  const paid = setup();
+  paid.state.sourceStatus = "PAID";
+  paid.state.balance = 20_000n;
+  const result = await paid.assess();
+  assert.ok(result.blockers.includes("SOURCE_ROUND_ALREADY_PAID"));
+  assert.equal(result.fundProtection.unattributedBalance, "20000");
+  assert.equal(result.fundProtection.authorizedReleasedAmount, null);
 });
 
 void test("unconfirmed, foreign, unbalanced or redirected Ledger proof is rejected", async () => {

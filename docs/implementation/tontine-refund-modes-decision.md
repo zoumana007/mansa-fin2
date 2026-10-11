@@ -121,4 +121,30 @@ interactive complète avec API et base migrée. Aucun aperçu n'est lancé dans 
 Les réserves de fonds, l'exécution Ledger, les reçus et la formule automatique
 restent à développer. L'écran ne fournit aucun bouton de paiement et affiche
 explicitement qu'une instruction approuvée n'est pas un remboursement effectué.
+
+## Protection des engagements par tour — règle validée
+
+Le propriétaire a validé le 12 octobre 2026 que les fonds promis à un tour ne
+peuvent financer un remboursement sans libération explicitement autorisée selon
+les règles et consentements applicables. Un autre tour ne finance jamais celui-ci.
+
+La lecture financière vérifie le compte technique de collecte et rapproche son
+solde Ledger avec les montants confirmés des tours. Les tours non payés, y compris
+`CANCELLED`, `BLOCKED` ou `FAILED`, conservent leurs engagements dans ce calcul.
+Une annulation ou une décision interne approuvée n'est pas une preuve de libération.
+Un tour source déjà payé et un déficit de collecte bloquent la préparation standard.
+Des crédits non attribués ne deviennent pas automatiquement des fonds remboursables.
+
+La projection `fundProtection` est explicitement marquée
+`DERIVED_ROUND_COMMITMENTS_NOT_CENTRAL_HOLDS`. Elle ne prétend pas créer un hold
+central ni corriger le solde disponible de tous les wallets. L'autorisation de
+libération reste absente (`releaseAuthorized: false`, `authorizedReleasedAmount: null`).
+L'instruction manuelle et ses revues peuvent être préparées provisoirement pour un
+tour non payé sans déficit ; elles ne libèrent pas les fonds. Leurs preuves sont
+revérifiées et toute position différente nécessite une nouvelle décision.
+
+Le vote d'annulation existant conduit à `CANCEL_PENDING`. Le parcours versionné
+de libération, sa preuve de consentement, les vrais holds et l'exécution de règlement
+restent à raccorder avant tout paiement. Aucun quorum supplémentaire ni aucune
+qualité juridique d'ayant droit n'est inventé par cette protection.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.

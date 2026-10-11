@@ -14,6 +14,7 @@ import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
 import { calculateTontinePayout, payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
+import { assessTontineFundProtection } from "./tontine-fund-protection.js";
 
 const roundSelect = {
   id: true,
@@ -382,6 +383,7 @@ export class TontinePayoutService {
       const contribution = await database.tontineContribution.findFirst({
         where: { publicReference: contributionReference, tontine: { publicReference: reference, countryCode, environment } },
         select: { ...contributionEvidenceSelect, memberId: true,
+          round: { select: { roundNumber: true } },
           member: { select: { receivedTurnAt: true } },
           tontine: { select: { id: true, publicReference: true, currencyCode: true, countryCode: true,
             environment: true, collectionLedgerAccountId: true } } },
@@ -398,6 +400,21 @@ export class TontinePayoutService {
       const evidence = assessReplacementContributions([contribution], postings, contribution.tontine, new Date());
       if (!evidence.contributionsLedgerVerified || evidence.verifiedContributionCount !== 1)
         throw new ConflictException("Original contribution Ledger evidence is invalid");
+      const collectionId = contribution.tontine.collectionLedgerAccountId;
+      const account = collectionId === null ? null : await database.ledgerAccount.findFirst({
+        where: { id: collectionId, ownerType: "TECHNICAL", ownerId: contribution.tontine.id, subtype: "TONTINE_COLLECTION",
+          status: "ACTIVE", normalBalance: "CREDIT", countryCode, environment, currencyCode: contribution.tontine.currencyCode }, select: { id: true },
+      });
+      if (account === null) throw new ConflictException("Refund collection account is unavailable");
+      const [rounds, totals] = await Promise.all([
+        database.tontineRound.findMany({ where: { tontineId: contribution.tontine.id }, orderBy: { roundNumber: "asc" }, take: 10_001,
+          select: { roundNumber: true, payoutStatus: true, confirmedGrossAmount: true, expectedGrossAmount: true } }),
+        database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: account.id, status: "POSTED" }, _sum: { amount: true } }),
+      ]);
+      const total = (direction: string) => totals.find((entry) => entry.direction === direction)?._sum.amount ?? 0n;
+      let fundProtection: ReturnType<typeof assessTontineFundProtection>;
+      try { fundProtection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), rounds, contribution.round.roundNumber, contribution.amountBase); }
+      catch { throw new ConflictException("Refund funds require reconciliation"); }
       const [disputes, incidents, priorRefunds] = await Promise.all([
         database.tontineDispute.count({ where: { tontineId: contribution.tontine.id,
           status: { notIn: ["RESOLVED", "FINAL"] } } }),
@@ -414,7 +431,8 @@ export class TontinePayoutService {
         hasReceivedTurn: contribution.member.receivedTurnAt !== null,
         checks: { unresolvedDisputes: disputes, memberIncidents: incidents, priorRefundTransactions: priorRefunds },
         refundExecutionAvailable: false, requiresManualDecision: true,
-        blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED", ...(disputes > 0 ? ["DISPUTE_REVIEW_REQUIRED"] : []),
+        fundProtection,
+        blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED", ...fundProtection.blockers, ...(disputes > 0 ? ["DISPUTE_REVIEW_REQUIRED"] : []),
           ...(incidents > 0 ? ["INCIDENT_OR_SUCCESSION_REVIEW_REQUIRED"] : []),
           ...(priorRefunds > 0 ? ["PRIOR_REFUND_RECONCILIATION_REQUIRED"] : []),
           ...(contribution.member.receivedTurnAt !== null ? ["BENEFIT_ALREADY_RECEIVED_REVIEW_REQUIRED"] : [])] };
