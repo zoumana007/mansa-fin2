@@ -100,6 +100,25 @@ Les tests de services utilisent des doubles transactionnels. Le test PostgreSQL
 isolé applique aussi cette migration et vérifie ses contraintes et triggers ; il ne
 remplace pas un essai complet API/Prisma/Ledger avec concurrence réelle des demandes.
 
-Le raccordement de ces instructions dans l'écran Control, les réserves de fonds,
-l'exécution Ledger, les reçus et la formule automatique restent à développer.
+Le parcours d'instructions est raccordé à Mansa Control pour les rôles conformité
+et fraude : vérification de cotisation/mode, préparation sur le principal, lectures
+propres à chaque rôle, justification et confirmations séparées, puis revues dans
+l'ordre imposé. Une sauvegarde ou décision est relue depuis le serveur avant affichage.
+Les réponses incohérentes, substituées ou annonçant un paiement sont refusées.
+
+En cas de préparation incertaine, contexte et contenu sont gelés dans la page :
+la reprise est explicite avec la même clé et le même contenu, sans relance automatique.
+Si la référence est connue, la lecture privée peut rapprocher le résultat sans POST.
+Une revue incertaine bloque les autres mutations du dossier jusqu'à relecture.
+La clé peut être conservée et ressaisie après fermeture de page ; le contenu initial
+doit rester identique. Aucune conservation durable du dossier dans le navigateur
+n'est revendiquée, et le serveur refuse la réutilisation d'une clé pour une autre intention.
+
+Les tests Control couvrent les contrats HTTP, permissions, validations, invariants
+de revue et rendu initial selon le rôle. Ils ne remplacent pas une validation
+interactive complète avec API et base migrée. Aucun aperçu n'est lancé dans ce lot.
+
+Les réserves de fonds, l'exécution Ledger, les reçus et la formule automatique
+restent à développer. L'écran ne fournit aucun bouton de paiement et affiche
+explicitement qu'une instruction approuvée n'est pas un remboursement effectué.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.

@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { TontineRefundInstructionsWorkspace } from "../src/components/TontineRefundInstructionsWorkspace";
+import {
+  parseRefundInstruction,
+  parseRefundAssessment,
+  readRefundAssessment,
+  readRefundInstruction,
+  prepareRefundInstruction,
+  reviewRefundInstruction,
+  reconcileRefundInstruction,
+  refundReviewAvailable,
+} from "../src/tontine/tontine-refund-instructions";
+
+const session = {
+  apiBaseUrl: "https://api.mansa.test",
+  accessToken: "test-token",
+  access: {
+    authenticated: true,
+    mfaVerified: true,
+    permissions: new Set(["tontine.compliance.review", "tontine.fraud.review"]),
+  },
+};
+const context = { reference: "tnt_test", countryCode: "ML", environment: "SANDBOX" };
+const reference = `tnrf_${"a".repeat(32)}`;
+const row = {
+  publicReference: reference,
+  contributionReference: "contribution-test",
+  amount: "6000",
+  currencyCode: "XOF",
+  reason: "Principal validé",
+  status: "PENDING_REVIEW",
+  complianceReviewed: false,
+  fraudReviewed: false,
+  executionAvailable: false,
+  readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED",
+};
+const assessment = {
+  contributionReference: row.contributionReference,
+  tontineReference: context.reference,
+  countryCode: "ML",
+  environment: "SANDBOX",
+  currencyCode: "XOF",
+  amounts: {
+    principal: "10000",
+    charged: "11000",
+    feesAndTaxes: "1000",
+    authorizedRefundAmount: null,
+  },
+  originalPaymentVerified: true,
+  refundExecutionAvailable: false,
+  requiresManualDecision: true,
+  hasReceivedTurn: false,
+  checks: { unresolvedDisputes: 0, memberIncidents: 0, priorRefundTransactions: 0 },
+  blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED"],
+};
+
+void test("assessment and both review reads preserve protected context and opaque contribution references", async () => {
+  await readRefundAssessment(session, context, row.contributionReference, (url, options) => {
+    assert.equal(
+      url,
+      "https://api.mansa.test/v1/tontines/tnt_test/contributions/contribution-test/refund-assessment?countryCode=ML&environment=SANDBOX",
+    );
+    assert.equal(options?.cache, "no-store");
+    assert.equal(options.credentials, "omit");
+    assert.equal(options.redirect, "error");
+    assert.equal(new Headers(options.headers).get("authorization"), "Bearer test-token");
+    return Promise.resolve(Response.json(assessment));
+  });
+  for (const phase of ["COMPLIANCE", "FRAUD"] as const) {
+    await readRefundInstruction(session, context, reference, phase, (url) => {
+      assert.ok(typeof url === "string");
+      assert.match(
+        url,
+        new RegExp(`/${phase === "COMPLIANCE" ? "compliance" : "fraud"}\\?countryCode=ML`),
+      );
+      return Promise.resolve(Response.json(row));
+    });
+  }
+});
+
+void test("preparation preserves one idempotency key and confirms immutable intent", async () => {
+  const payload = { amount: "6000", note: " Principal validé ", idempotencyKey: "refund-key-001" };
+  let calls = 0;
+  const fetcher: typeof fetch = (_url, options) => {
+    calls++;
+    assert.equal(options?.method, "POST");
+    assert.equal(typeof options.body, "string");
+    assert.deepEqual(JSON.parse(options.body as string), {
+      countryCode: "ML",
+      environment: "SANDBOX",
+      amount: "6000",
+      note: "Principal validé",
+      idempotencyKey: "refund-key-001",
+    });
+    return Promise.resolve(Response.json(row));
+  };
+  await prepareRefundInstruction(session, context, row.contributionReference, payload, fetcher);
+  await prepareRefundInstruction(session, context, row.contributionReference, payload, fetcher);
+  assert.equal(calls, 2); // Explicit calls only; no retry loop in the transport.
+  await assert.rejects(
+    prepareRefundInstruction(session, context, row.contributionReference, payload, () =>
+      Promise.resolve(Response.json({ ...row, amount: "7000" })),
+    ),
+  );
+});
+
+void test("phase permissions and MFA fail before requests; fraud does not gain preparation access", async () => {
+  let calls = 0;
+  const fetcher = () => {
+    calls++;
+    return Promise.resolve(Response.json(row));
+  };
+  for (const access of [
+    { ...session.access, authenticated: false },
+    { ...session.access, mfaVerified: false },
+    { ...session.access, permissions: new Set<string>() },
+  ])
+    await assert.rejects(
+      readRefundInstruction({ ...session, access }, context, reference, "COMPLIANCE", fetcher),
+    );
+  const fraud = {
+    ...session,
+    access: { ...session.access, permissions: new Set(["tontine.fraud.review"]) },
+  };
+  await assert.rejects(readRefundAssessment(fraud, context, row.contributionReference, fetcher));
+  await assert.rejects(
+    prepareRefundInstruction(
+      fraud,
+      context,
+      row.contributionReference,
+      { amount: "6000", note: "Principal validé", idempotencyKey: "refund-key" },
+      fetcher,
+    ),
+  );
+  for (const apiBaseUrl of [
+    "http://api.mansa.test",
+    "https://user:pass@api.mansa.test",
+    "https://api.mansa.test?x=1",
+  ])
+    await assert.rejects(
+      readRefundInstruction({ ...session, apiBaseUrl }, context, reference, "FRAUD", fetcher),
+    );
+  assert.equal(calls, 0);
+});
+
+void test("malformed, paid, substituted or unbalanced responses cannot enable decisions", async () => {
+  for (const value of [
+    null,
+    {},
+    { ...row, status: "PAID" },
+    { ...row, executionAvailable: true },
+    { ...row, status: "APPROVED" },
+    { ...row, fraudReviewed: true },
+  ])
+    assert.throws(() => parseRefundInstruction(value));
+  assert.throws(() =>
+    parseRefundAssessment({ ...assessment, amounts: { ...assessment.amounts, charged: "1" } }),
+  );
+  assert.throws(() => parseRefundAssessment({ ...assessment, checks: {} }));
+  await assert.rejects(
+    readRefundAssessment(session, context, row.contributionReference, () =>
+      Promise.resolve(Response.json({ ...assessment, countryCode: "FR" })),
+    ),
+  );
+  await assert.rejects(
+    readRefundInstruction(session, context, reference, "COMPLIANCE", () =>
+      Promise.resolve(Response.json({ ...row, publicReference: `tnrf_${"b".repeat(32)}` })),
+    ),
+  );
+  assert.throws(() =>
+    reconcileRefundInstruction(
+      parseRefundInstruction(row),
+      parseRefundInstruction({ ...row, reason: "Autre motif" }),
+    ),
+  );
+});
+
+void test("review order, definitive states and approval confirmation remain strict", async () => {
+  const initial = parseRefundInstruction(row);
+  assert.equal(refundReviewAvailable(initial, "COMPLIANCE"), true);
+  assert.equal(refundReviewAvailable(initial, "FRAUD"), false);
+  const compliance = { ...row, complianceReviewed: true };
+  assert.equal(refundReviewAvailable(parseRefundInstruction(compliance), "FRAUD"), true);
+  const approved = { ...compliance, fraudReviewed: true, status: "APPROVED" };
+  assert.equal(refundReviewAvailable(parseRefundInstruction(approved), "COMPLIANCE"), false);
+  await reviewRefundInstruction(
+    session,
+    context,
+    reference,
+    "FRAUD",
+    "APPROVE",
+    "Fraude validée",
+    () => Promise.resolve(Response.json(approved)),
+  );
+  await assert.rejects(
+    reviewRefundInstruction(session, context, reference, "COMPLIANCE", "APPROVE", "Validé", () =>
+      Promise.resolve(Response.json({ ...compliance, status: "REJECTED" })),
+    ),
+  );
+  let calls = 0;
+  await assert.rejects(
+    reviewRefundInstruction(session, context, reference, "COMPLIANCE", "REJECT", "Refus", () => {
+      calls++;
+      return Promise.resolve(new Response("", { status: 409 }));
+    }),
+  );
+  assert.equal(calls, 1);
+});
+
+void test("Control renders role-specific forms, guards stale results and separates confirmations", async () => {
+  const html = renderToStaticMarkup(createElement(TontineRefundInstructionsWorkspace, { session }));
+  assert.match(html, /Instructions de remboursement Tontine/);
+  assert.match(html, /paiement Ledger/);
+  assert.doesNotMatch(html, /test-token/);
+  const denied = { ...session, access: { ...session.access, mfaVerified: false } };
+  assert.equal(
+    renderToStaticMarkup(createElement(TontineRefundInstructionsWorkspace, { session: denied })),
+    "",
+  );
+  const fraud = {
+    ...session,
+    access: { ...session.access, permissions: new Set(["tontine.fraud.review"]) },
+  };
+  assert.doesNotMatch(
+    renderToStaticMarkup(createElement(TontineRefundInstructionsWorkspace, { session: fraud })),
+    /Créer l’instruction/,
+  );
+  const source = await readFile(
+    new URL("../src/components/TontineRefundInstructionsWorkspace.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /current\.current === scope && version === revision\.current/);
+  assert.match(source, /intent\.input/);
+  assert.match(source, /reconcileRefundInstruction/);
+  for (const field of ["reviewConfirmed", "recoveryConfirmed"])
+    assert.match(source, new RegExp(field));
+});
