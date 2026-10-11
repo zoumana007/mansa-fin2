@@ -371,6 +371,55 @@ export class TontinePayoutService {
     return { version: 1, mode, automaticExecutionEnabled: false,
       readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" };
   }
+  async refundAssessment(actor: string, reference: string, contributionReference: string,
+    countryCode: string, environment: string) {
+    if (!/^[A-Z]{2}$/.test(countryCode) || !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(environment))
+      throw new BadRequestException("Invalid refund assessment context");
+    return this.transaction(async (database) => {
+      const contribution = await database.tontineContribution.findFirst({
+        where: { publicReference: contributionReference, tontine: { publicReference: reference, countryCode, environment } },
+        select: { ...contributionEvidenceSelect, memberId: true,
+          member: { select: { receivedTurnAt: true } },
+          tontine: { select: { id: true, publicReference: true, currencyCode: true, countryCode: true,
+            environment: true, collectionLedgerAccountId: true } } },
+      });
+      if (contribution === null) throw new UnauthorizedException("Refund assessment is unavailable");
+      if (contribution.status !== "CONFIRMED" || contribution.ledgerTransactionId === null)
+        throw new ConflictException("Refund assessment requires a confirmed contribution");
+      const postings = await database.ledgerTransaction.findMany({
+        where: { id: contribution.ledgerTransactionId },
+        select: { id: true, status: true, type: true, businessReference: true, currencyCode: true,
+          countryCode: true, environment: true, entries: { select: { accountId: true, direction: true,
+            amount: true, status: true, currencyCode: true } } },
+      });
+      const evidence = assessReplacementContributions([contribution], postings, contribution.tontine, new Date());
+      if (!evidence.contributionsLedgerVerified || evidence.verifiedContributionCount !== 1)
+        throw new ConflictException("Original contribution Ledger evidence is invalid");
+      const [disputes, incidents, priorRefunds] = await Promise.all([
+        database.tontineDispute.count({ where: { tontineId: contribution.tontine.id,
+          status: { notIn: ["RESOLVED", "FINAL"] } } }),
+        database.tontineMemberIncident.count({ where: { tontineId: contribution.tontine.id,
+          memberId: contribution.memberId, status: { not: "REJECTED" } } }),
+        database.ledgerTransaction.count({ where: { type: "TONTINE_REFUND", businessReference: contributionReference,
+          countryCode, environment, currencyCode: contribution.tontine.currencyCode } }),
+      ]);
+      const result = { contributionReference, tontineReference: reference, countryCode, environment,
+        currencyCode: contribution.tontine.currencyCode,
+        originalPaymentVerified: true,
+        amounts: { principal: contribution.amountBase.toString(), charged: contribution.amountDue.toString(),
+          feesAndTaxes: (contribution.amountDue - contribution.amountBase).toString(), authorizedRefundAmount: null },
+        hasReceivedTurn: contribution.member.receivedTurnAt !== null,
+        checks: { unresolvedDisputes: disputes, memberIncidents: incidents, priorRefundTransactions: priorRefunds },
+        refundExecutionAvailable: false, requiresManualDecision: true,
+        blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED", ...(disputes > 0 ? ["DISPUTE_REVIEW_REQUIRED"] : []),
+          ...(incidents > 0 ? ["INCIDENT_OR_SUCCESSION_REVIEW_REQUIRED"] : []),
+          ...(priorRefunds > 0 ? ["PRIOR_REFUND_RECONCILIATION_REQUIRED"] : []),
+          ...(contribution.member.receivedTurnAt !== null ? ["BENEFIT_ALREADY_RECEIVED_REVIEW_REQUIRED"] : [])] };
+      await database.tontineAudit.create({ data: { tontineId: contribution.tontine.id, actorUserId: actor,
+        action: "tontine.refund.assessment_viewed", details: { contributionReference, countryCode, environment } } });
+      return result;
+    });
+  }
   async configureRefundMode(actor: string, reference: string, input: {
     mode: "MANUAL" | "AUTOMATIC"; countryCode: string; environment: string; note: string;
   }) {

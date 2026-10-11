@@ -165,6 +165,14 @@ export class TontineController {
   refundMode(@Param("publicReference") reference: string, @Query() input: RefundModeContextDto) {
     return this.payouts.refundMode(reference, input.countryCode, input.environment);
   }
+  @Get(":publicReference/contributions/:contributionReference/refund-assessment")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  @Header("Cache-Control", "private, no-store")
+  refundAssessment(@Param("publicReference") reference: string, @Param("contributionReference") contribution: string,
+    @Query() input: RefundModeContextDto, @Req() request: AuthenticatedRequest) {
+    return this.payouts.refundAssessment(request.authentication.userId, reference, contribution, input.countryCode, input.environment);
+  }
   @Post(":publicReference/refund-mode")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)

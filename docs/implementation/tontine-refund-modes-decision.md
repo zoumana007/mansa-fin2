@@ -56,6 +56,17 @@ explicitement affichée pour les deux modes.
 Les tests couvrent le client HTTP et les protections de raccordement ; ils ne
 constituent pas une validation interactive navigateur/API/base réels.
 
+Une lecture préalable serveur est disponible via
+`GET /v1/tontines/:reference/contributions/:contributionReference/refund-assessment`,
+avec MFA, permission conformité et contexte pays/environnement explicite. Elle
+vérifie la cotisation confirmée contre la transaction Ledger d'origine, distingue
+principal et frais/taxes, signale les tours reçus, litiges, incidents et transactions
+`TONTINE_REFUND` référencées sur cette cotisation. La consultation est auditée dans
+la même transaction et ne divulgue pas les identifiants des comptes internes.
+Cette lecture n'autorise aucun montant (`authorizedRefundAmount: null`), ne calcule
+pas les fonds libres de réserves et ne remplace pas le futur rapprochement global.
+Elle n'est pas encore raccordée à un écran de décision financière Control.
+
 Le moteur de remboursement Tontine, ses instructions persistantes, le parcours
 maker-checker, l'exécution Ledger et les reçus restent à implémenter et tester.
 Cette note n'active aucun remboursement et n'effectue aucune opération financière.
