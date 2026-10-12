@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { assertIsolatedShadowDatabase } from "./prisma-shadow-safety.mjs";
 
 const repositoryRoot = new URL("../", import.meta.url);
 const prismaExecutable = new URL(
@@ -22,11 +23,7 @@ if (shadowDatabaseUrl === undefined || shadowDatabaseUrl.length === 0) {
   process.exit(0);
 }
 
-assert.notEqual(
-  process.env.DATABASE_URL,
-  shadowDatabaseUrl,
-  "DATABASE_URL and SHADOW_DATABASE_URL must never reference the same database.",
-);
+assertIsolatedShadowDatabase(process.env.DATABASE_URL, shadowDatabaseUrl);
 
 const result = spawnSync(
   fileURLToPath(prismaExecutable),

@@ -4,6 +4,37 @@ Décision validée par le propriétaire du projet le 12 octobre 2026.
 Cette note enregistre une décision d'implémentation ; elle ne remplace pas les
 documents officiels et ne signifie pas que les parcours sont déjà développés.
 
+## Lecture de l'état actuel
+
+Les paragraphes ci-dessous conservent la chronologie des livraisons. Les mentions
+« reste à développer » ne décrivent donc pas toutes l'état actuel. Depuis ces étapes :
+
+- le règlement manuel dispose d'une API MFA/permission dédiée et d'un écran Control ;
+- Control consulte montant, wallet d'origine et empreinte avant confirmation, puis
+  transmet cette empreinte à l'exécution ; ce n'est pas une autorisation financière ;
+- les engagements des tours sont projetés nets des réservations vérifiées, sans
+  modifier les montants historiques ni décompter deux fois le paiement ;
+- les remboursements payés disposent d'un reçu privé persistant et d'un PDF à la
+  demande, consultable et partageable depuis le parcours Client ;
+- l'exécution automatique exige la formule validée, une activation explicite avant
+  acceptation des conditions, les revues indépendantes et le consentement unanime ;
+  le worker reste désactivé par défaut et nécessite un opérateur explicitement autorisé ;
+- les incidents automatiques sont auditables dans Control, sans déduire du seul
+  incident que le paiement a échoué ou réussi.
+
+Restent bloquants pour déclarer ce périmètre complet : le nouveau plan financier
+du tour source après remboursement, les restitutions historiques/partielles à
+rapprocher, les cas de succession/incidents et la validation intégrée réelle
+API + Prisma + Ledger. Le tour source ne doit pas être débloqué par une simple
+mise à jour de statut. Les tests SQL isolés ne valident pas la chaîne historique
+complète des migrations ; les tests mobiles ne remplacent pas une validation native.
+
+Le contrôle migrations refuse désormais deux URL visant le même hôte/port/base,
+même avec des credentials, schémas ou alias locaux différents. Il refuse aussi
+les paramètres de connexion qui rendent cette comparaison ambiguë. Cela ne
+prouve pas que deux noms DNS ou proxies différents isolent réellement les bases :
+l'opérateur doit toujours fournir une base shadow dédiée et jetable.
+
 ## Deux modes
 
 Mansa Control doit permettre de choisir le mode de remboursement selon le pays
