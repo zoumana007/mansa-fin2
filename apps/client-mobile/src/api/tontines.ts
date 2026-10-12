@@ -1,4 +1,14 @@
 import type { ClientSession } from "./client-session";
+import { parseClientTontineRefunds, parseClientTontineRefundReceipt, type ClientTontineRefund } from "./tontine-refund-receipt";
+
+export async function getClientTontineRefunds(session: ClientSession, group: string, fetcher?: Fetcher) {
+  if (!/^tnt_[A-Za-z0-9_-]{1,96}$/.test(group)) throw new Error("Référence de tontine invalide.");
+  return parseClientTontineRefunds(await request<unknown>(session, `${tontinePath(group)}/refunds/me`, "GET", undefined, fetcher, true));
+}
+export async function getClientTontineRefundReceipt(session: ClientSession, group: string, expected: ClientTontineRefund, fetcher?: Fetcher) {
+  if (!/^tnt_[A-Za-z0-9_-]{1,96}$/.test(group) || !/^tnrf_[A-Za-z0-9_-]{1,45}$/.test(expected.refundReference)) throw new Error("Référence de remboursement invalide.");
+  return parseClientTontineRefundReceipt(await request<unknown>(session, `${tontinePath(group)}/refund-instructions/${encodeURIComponent(expected.refundReference)}/receipt`, "GET", undefined, fetcher, true), group, expected);
+}
 
 export interface ClientTontineSummary {
   publicReference: string;
@@ -240,9 +250,16 @@ async function request<T>(
   method: Method = "GET",
   body?: unknown,
   fetcher: Fetcher = fetch,
+  privateRead = false,
 ): Promise<T> {
+  if (privateRead) {
+    const base = new URL(session.apiBaseUrl);
+    if ((base.protocol !== "https:" && !(base.protocol === "http:" && ["localhost", "127.0.0.1"].includes(base.hostname))) || base.username || base.password || base.search || base.hash)
+      throw new Error("Adresse API non sécurisée.");
+  }
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
     method,
+    ...(privateRead ? { cache: "no-store", redirect: "error", credentials: "omit", signal: AbortSignal.timeout(30_000) } as const : {}),
     headers: {
       authorization: `Bearer ${session.accessToken}`,
       ...(body === undefined ? {} : { "content-type": "application/json" }),

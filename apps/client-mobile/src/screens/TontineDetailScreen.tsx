@@ -28,6 +28,7 @@ import { TontineShareCreationScreen } from "./TontineShareCreationScreen";
 import { TontineRotationScreen } from "./TontineRotationScreen";
 import { TontineGovernanceScreen } from "./TontineGovernanceScreen";
 import { TontineSupportScreen } from "./TontineSupportScreen";
+import { TontineRefundReceiptsScreen } from "./TontineRefundReceiptsScreen";
 import {
   contributionAction,
   loadTontineJourney,
@@ -45,6 +46,7 @@ import {
 const tabs = ["Calendrier", "Parts", "Versements", "Règles"] as const;
 type Tab = (typeof tabs)[number];
 type Page =
+  | { kind: "refund-receipts" }
   | { kind: "support" }
   | { kind: "governance" }
   | { kind: "start" }
@@ -118,6 +120,7 @@ export function TontineDetailScreen({
   };
   if (page?.kind === "receipt")
     return <TontineReceiptScreen {...runtime} roundNumber={page.roundNumber} />;
+  if (page?.kind === "refund-receipts") return <TontineRefundReceiptsScreen key={`${session.apiBaseUrl}:${session.accessToken}:${group.publicReference}`} {...runtime} />;
   if (page?.kind === "support")
     return <TontineSupportScreen {...runtime} ownHandle={ownHandle} />;
   if (page?.kind === "governance")
@@ -526,6 +529,7 @@ export function TontineDetailScreen({
               </>
             ) : tab === "Versements" ? (
               <TontineSection title="Versements des tours">
+                <TontineButton disabled={!safe} onPress={() => { setPage({ kind: "refund-receipts" }); }}>Mes remboursements et reçus</TontineButton>
                 <Text style={styles.subtitle}>
                   La collecte, les contrôles et le versement sont distincts. Aucun versement n’est
                   affiché comme reçu avant confirmation du Ledger.

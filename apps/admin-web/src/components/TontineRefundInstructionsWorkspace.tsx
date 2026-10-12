@@ -226,7 +226,7 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
       <h2 id="refund-instructions-title">Instructions de remboursement Tontine</h2>
       <p>
         Préparation et décision interne uniquement dans cet écran. Le règlement manuel se consulte
-        dans l’espace dédié, réservé à un opérateur indépendant. Le reçu reste à raccorder.
+        dans l’espace dédié, réservé à un opérateur indépendant. Le reçu personnel est réservé au bénéficiaire.
       </p>
       <fieldset disabled={busy || pending !== null || uncertainReview !== null}>
         <legend>Contexte du dossier</legend>

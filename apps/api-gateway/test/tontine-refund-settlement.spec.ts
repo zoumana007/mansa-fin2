@@ -51,6 +51,8 @@ function setup() {
       },
     },
     sourceWallet: {
+      id: "source-wallet",
+      publicReference: "wal_test",
       ledgerAccountId: "wallet",
       status: "ACTIVE",
       ownerUserId: "payer",
@@ -69,6 +71,7 @@ function setup() {
       },
     },
     tontine: {
+      publicReference: "tnt_test",
       id: "group",
       countryCode: "ML",
       environment: "SANDBOX",
@@ -127,6 +130,17 @@ function setup() {
     }[];
   }
   const state = {
+    documents: [] as {
+      id: string;
+      publicReference: string;
+      userId: string;
+      walletId: string;
+      status: string;
+      countryCode: string;
+      currencyCode: string;
+      sourceSnapshot: unknown;
+      sourceSnapshotHash: string;
+    }[],
     row: null as Row | null,
     account: null as Record<string, unknown> | null,
     postings: [] as Posting[],
@@ -208,6 +222,18 @@ function setup() {
       },
     },
     tontineRefundSettlement: {
+      findMany: (input: {
+        where: { instruction: { beneficiaryUserId: string; tontine: { publicReference: string } } };
+      }) => {
+        assert.equal(input.where.instruction.tontine.publicReference, "tnt_test");
+        const row = hydrate();
+        return Promise.resolve(
+          row?.status === "PAID" &&
+            input.where.instruction.beneficiaryUserId === instruction.beneficiaryUserId
+            ? [row]
+            : [],
+        );
+      },
       findFirst: () => Promise.resolve(hydrate()),
       findUnique: () => Promise.resolve(hydrate()),
       create: (input: {
@@ -230,6 +256,25 @@ function setup() {
         if (!controls.claim) return Promise.resolve({ count: 0 });
         Object.assign(state.row, input.data);
         return Promise.resolve({ count: 1 });
+      },
+    },
+    financialDocument: {
+      findMany: (input: { where: { userId: string }; take: number }) => {
+        assert.equal(input.where.userId, "payer");
+        assert.equal(input.take, 2);
+        return Promise.resolve(state.documents);
+      },
+      create: (input: { data: Omit<(typeof state.documents)[number], "id"> }) => {
+        const document = { ...input.data, id: "document" };
+        state.documents.push(document);
+        return Promise.resolve(document);
+      },
+    },
+    financialDocumentAudit: {
+      create: (input: unknown) => {
+        if (controls.fail === "document-audit") throw new Error("Document audit failure");
+        state.audits.push(input);
+        return Promise.resolve({});
       },
     },
   };
@@ -347,6 +392,48 @@ void test("missing settlement migration fails before any financial posting or in
     /migration is required/,
   );
   assert.equal(fixture.state.postings.length, 0);
+});
+
+void test("beneficiary receipt persists once, matches the actual credit and never discloses another user's proof", async () => {
+  const fixture = setup();
+  await assert.rejects(fixture.service.beneficiaryReceipt("payer", "tnt_test", "tnrf_test"));
+  assert.equal(fixture.state.documents.length, 0);
+  await fixture.execute();
+  const first = await fixture.service.beneficiaryReceipt("payer", "tnt_test", "tnrf_test");
+  assert.deepEqual(
+    await fixture.service.beneficiaryReceipt("payer", "tnt_test", "tnrf_test"),
+    first,
+  );
+  assert.equal(fixture.state.documents.length, 1);
+  assert.equal(first.sourceSnapshot.amountReceived, "1000");
+  assert.equal(first.sourceSnapshot.refundedFees, "0");
+  assert.equal(first.sourceSnapshot.refundedTaxes, "0");
+  assert.equal(first.sourceSnapshot.walletReference, "wal_test");
+  assert.equal(fixture.state.postings.length, 2);
+  assert.equal((await fixture.service.beneficiaryHistory("payer", "tnt_test")).length, 1);
+  assert.deepEqual(await fixture.service.beneficiaryHistory("other", "tnt_test"), []);
+  await assert.rejects(fixture.service.beneficiaryReceipt("other", "tnt_test", "tnrf_test"));
+  const pdf = await fixture.service.beneficiaryReceiptPdf("payer", "tnt_test", "tnrf_test");
+  assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
+});
+void test("forged, duplicate or unconfirmed financial evidence prevents issuing a refund receipt", async () => {
+  for (const scenario of ["ledger", "hash", "duplicate", "audit", "unavailable"]) {
+    const fixture = setup();
+    await fixture.execute();
+    if (scenario === "audit") fixture.controls.fail = "document-audit";
+    else if (scenario === "unavailable") fixture.controls.actorActive = false;
+    else if (scenario === "ledger") fixture.controls.corruptProof = true;
+    else {
+      await fixture.service.beneficiaryReceipt("payer", "tnt_test", "tnrf_test");
+      const document = fixture.state.documents[0];
+      assert.ok(document);
+      if (scenario === "hash") document.sourceSnapshotHash = "forged";
+      else fixture.state.documents.push({ ...document, id: "duplicate" });
+    }
+    await assert.rejects(fixture.service.beneficiaryReceipt("payer", "tnt_test", "tnrf_test"));
+    if (scenario === "audit") assert.equal(fixture.state.documents.length, 0);
+    assert.equal(fixture.state.postings.length, 2);
+  }
 });
 void test("manual settlement posts collection → reserve → original wallet atomically and replays without another credit", async () => {
   const { execute, state } = setup();

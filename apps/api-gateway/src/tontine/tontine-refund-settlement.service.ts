@@ -13,6 +13,10 @@ import { NotificationService } from "../notification/notification.service.js";
 import { TontineRefundService, type RefundContext } from "./tontine-refund.service.js";
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
+import {
+  parseTontineRefundReceipt,
+  renderTontineRefundReceiptPdf,
+} from "./tontine-refund-receipt-pdf.js";
 
 const include = {
   instruction: {
@@ -34,6 +38,173 @@ export class TontineRefundSettlementService {
     private readonly refunds: TontineRefundService,
     private readonly notifications: NotificationService,
   ) {}
+  private async requireBeneficiary(
+    database: Prisma.TransactionClient,
+    actor: string,
+    reference: string,
+  ) {
+    if (!actor || !/^tnt_[A-Za-z0-9_-]{1,96}$/.test(reference))
+      throw new BadRequestException("Invalid refund receipt context");
+    if (
+      (await database.user.findFirst({
+        where: { id: actor, status: "ACTIVE" },
+        select: { id: true },
+      })) === null
+    )
+      throw new UnauthorizedException("Refund receipt is unavailable");
+    await this.requireSettlementSchema(database);
+  }
+  async beneficiaryHistory(actor: string, reference: string) {
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          await this.requireBeneficiary(database, actor, reference);
+          const rows = await database.tontineRefundSettlement.findMany({
+            where: {
+              status: "PAID",
+              instruction: { beneficiaryUserId: actor, tontine: { publicReference: reference } },
+            },
+            include,
+            orderBy: { paidAt: "desc" },
+            take: 100,
+          });
+          return rows.map((row) => {
+            if (
+              row.instruction.beneficiaryUserId !== actor ||
+              row.instruction.contribution.tontine.publicReference !== reference
+            )
+              throw new UnauthorizedException("Refund history is unavailable");
+            return this.paid(row, row.instruction.contribution.tontine);
+          });
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
+  }
+  async beneficiaryReceipt(actor: string, reference: string, refundReference: string) {
+    if (!/^tnrf_[A-Za-z0-9_-]{1,45}$/.test(refundReference))
+      throw new BadRequestException("Invalid refund receipt reference");
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          await this.requireBeneficiary(database, actor, reference);
+          const row = await database.tontineRefundSettlement.findFirst({
+            where: {
+              status: "PAID",
+              instruction: {
+                publicReference: refundReference,
+                beneficiaryUserId: actor,
+                tontine: { publicReference: reference },
+              },
+            },
+            include,
+          });
+          if (row?.instruction.beneficiaryUserId !== actor)
+            throw new UnauthorizedException("Refund receipt is unavailable");
+          const original = row.instruction.contribution,
+            group = original.tontine;
+          const paid = this.paid(row, group);
+          if (original.sourceWallet === null || row.paymentLedgerTransaction === null)
+            throw new ConflictException("Refund receipt proof is unavailable");
+          const snapshot = parseTontineRefundReceipt({
+            version: 1,
+            kind: "TONTINE_REFUND",
+            settlementReference: paid.publicReference,
+            refundReference,
+            contributionReference: paid.contributionReference,
+            tontineReference: reference,
+            roundNumber: original.round.roundNumber,
+            amountReceived: paid.amount,
+            refundedFees: "0",
+            refundedTaxes: "0",
+            walletReference: original.sourceWallet.publicReference,
+            paidAt: paid.paidAt,
+          });
+          const hash = payoutSnapshotHash(snapshot);
+          const documents = await database.financialDocument.findMany({
+            where: {
+              userId: actor,
+              documentType: "PAYMENT_RECEIPT",
+              sourceSnapshot: { path: ["settlementReference"], equals: paid.publicReference },
+            },
+            take: 2,
+            select: {
+              id: true,
+              publicReference: true,
+              status: true,
+              userId: true,
+              walletId: true,
+              countryCode: true,
+              currencyCode: true,
+              sourceSnapshot: true,
+              sourceSnapshotHash: true,
+            },
+          });
+          if (documents.length > 1)
+            throw new ConflictException("Refund receipt requires reconciliation");
+          const document =
+            documents[0] ??
+            (await database.financialDocument.create({
+              data: {
+                publicReference: `fnd_${randomUUID().replaceAll("-", "")}`,
+                userId: actor,
+                walletId: original.sourceWallet.id,
+                documentType: "PAYMENT_RECEIPT",
+                status: "AVAILABLE",
+                countryCode: group.countryCode,
+                currencyCode: group.currencyCode,
+                periodStart: row.paidAt,
+                periodEnd: row.paidAt,
+                sourceSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+                sourceSnapshotHash: hash,
+              },
+              select: {
+                id: true,
+                publicReference: true,
+                status: true,
+                userId: true,
+                walletId: true,
+                countryCode: true,
+                currencyCode: true,
+                sourceSnapshot: true,
+                sourceSnapshotHash: true,
+              },
+            }));
+          if (
+            document.userId !== actor ||
+            document.walletId !== original.sourceWallet.id ||
+            document.countryCode !== group.countryCode ||
+            document.currencyCode !== group.currencyCode ||
+            !["ISSUED", "AVAILABLE"].includes(document.status) ||
+            document.sourceSnapshotHash !== hash ||
+            payoutSnapshotHash(document.sourceSnapshot) !== hash
+          )
+            throw new ConflictException("Refund receipt requires reconciliation");
+          await database.financialDocumentAudit.create({
+            data: {
+              documentId: document.id,
+              actorUserId: actor,
+              action: "financial_document.tontine_refund_receipt.viewed",
+              details: { refundReference, settlementReference: paid.publicReference },
+            },
+          });
+          return {
+            publicReference: document.publicReference,
+            status: document.status,
+            countryCode: group.countryCode,
+            currencyCode: group.currencyCode,
+            sourceSnapshot: snapshot,
+            sourceSnapshotHash: hash,
+          };
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
+  }
+  async beneficiaryReceiptPdf(actor: string, reference: string, refundReference: string) {
+    const document = await this.beneficiaryReceipt(actor, reference, refundReference);
+    return renderTontineRefundReceiptPdf(document);
+  }
   private async requireSettlementSchema(database: Prisma.TransactionClient) {
     const rows = await database.$queryRaw<{ available: boolean }[]>`
       SELECT to_regclass('public.tontine_refund_settlements') IS NOT NULL AS available
@@ -361,6 +532,8 @@ export class TontineRefundSettlementService {
           });
           if (original === null) throw new ConflictException("Refund origin is unavailable");
           const group = original.tontine;
+          if (group.publicReference !== reference)
+            throw new UnauthorizedException("Refund receipt is unavailable");
           const policy = group.governancePolicy;
           const operations =
             policy !== null && typeof policy === "object" && !Array.isArray(policy)
