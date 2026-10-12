@@ -160,6 +160,108 @@ void test(
         );
       },
     );
+    await t.test(
+      "refund settlement requires real reservation and payment postings, consent and immutable history",
+      () => {
+        sql(`
+        INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000004');
+        ALTER TABLE tontines ADD COLUMN collection_ledger_account_id UUID,
+          ADD COLUMN country_code TEXT DEFAULT 'ML', ADD COLUMN currency_code TEXT DEFAULT 'XOF', ADD COLUMN environment TEXT DEFAULT 'SANDBOX';
+        ALTER TABLE tontine_rounds ADD COLUMN tontine_id UUID, ADD COLUMN round_number INT;
+        ALTER TABLE tontine_contributions ADD COLUMN tontine_id UUID, ADD COLUMN round_id UUID,
+          ADD COLUMN source_wallet_id UUID, ADD COLUMN public_reference TEXT, ADD COLUMN ledger_transaction_id UUID;
+        CREATE TABLE ledger_accounts(id UUID PRIMARY KEY,owner_type TEXT,owner_id TEXT,type TEXT,subtype TEXT,normal_balance TEXT,status TEXT,country_code TEXT,currency_code TEXT,environment TEXT);
+        CREATE TABLE wallets(id UUID PRIMARY KEY,ledger_account_id UUID,owner_user_id UUID);
+        CREATE TABLE tontine_decisions(id UUID PRIMARY KEY,tontine_id UUID,type TEXT,status TEXT,payload JSONB,quorum_rule JSONB);
+        CREATE TABLE tontine_decision_votes(decision_id UUID,voter_user_id UUID,choice TEXT,UNIQUE(decision_id,voter_user_id));
+        ALTER TABLE ledger_transactions ADD COLUMN status TEXT DEFAULT 'POSTED', ADD COLUMN type TEXT,
+          ADD COLUMN business_reference TEXT, ADD COLUMN parent_id UUID, ADD COLUMN created_by_user_id UUID,
+          ADD COLUMN country_code TEXT DEFAULT 'ML', ADD COLUMN currency_code TEXT DEFAULT 'XOF', ADD COLUMN environment TEXT DEFAULT 'SANDBOX';
+        CREATE TABLE ledger_entries(transaction_id UUID,account_id UUID,direction TEXT,amount BIGINT,status TEXT,currency_code TEXT);
+        INSERT INTO ledger_accounts VALUES
+          ('00000000-0000-0000-0000-000000000201','TECHNICAL','00000000-0000-0000-0000-000000000100','LIABILITY','TONTINE_COLLECTION','CREDIT','ACTIVE','ML','XOF','SANDBOX'),
+          ('00000000-0000-0000-0000-000000000202','TECHNICAL','00000000-0000-0000-0000-000000000102','RESERVE','TONTINE_REFUND_RESERVE','CREDIT','ACTIVE','ML','XOF','SANDBOX'),
+          ('00000000-0000-0000-0000-000000000203','USER','00000000-0000-0000-0000-000000000001','LIABILITY',NULL,'CREDIT','ACTIVE','ML','XOF','SANDBOX');
+        INSERT INTO wallets VALUES ('00000000-0000-0000-0000-000000000204','00000000-0000-0000-0000-000000000203','00000000-0000-0000-0000-000000000001');
+        UPDATE tontines SET collection_ledger_account_id='00000000-0000-0000-0000-000000000201';
+        UPDATE tontine_rounds SET tontine_id='00000000-0000-0000-0000-000000000100',round_number=1 WHERE id='00000000-0000-0000-0000-000000000010';
+        UPDATE tontine_contributions SET tontine_id='00000000-0000-0000-0000-000000000100',round_id='00000000-0000-0000-0000-000000000010',source_wallet_id='00000000-0000-0000-0000-000000000204',public_reference='contribution_test',ledger_transaction_id='00000000-0000-0000-0000-000000000020';
+        INSERT INTO tontine_decisions VALUES ('00000000-0000-0000-0000-000000000205','00000000-0000-0000-0000-000000000100','REFUND_FUND_RELEASE','APPROVED',
+          jsonb_build_object('refundReference','tnrf_test','snapshotHash',repeat('b',64),'amount','1000','sourceRoundNumber',1,'countryCode','ML','currencyCode','XOF','environment','SANDBOX'),
+          '{"mode":"UNANIMOUS_ACTIVE_MEMBERS","requiredApprovals":2,"eligibleVoterUserIds":["00000000-0000-0000-0000-000000000001","00000000-0000-0000-0000-000000000002"]}');
+        INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000205','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000205','00000000-0000-0000-0000-000000000002','APPROVE');
+        INSERT INTO ledger_transactions(id,type,business_reference,parent_id,created_by_user_id) VALUES
+          ('00000000-0000-0000-0000-000000000300','TONTINE_REFUND_RESERVE','tnrf_test','00000000-0000-0000-0000-000000000020','00000000-0000-0000-0000-000000000004'),
+          ('00000000-0000-0000-0000-000000000301','TONTINE_REFUND','contribution_test','00000000-0000-0000-0000-000000000300','00000000-0000-0000-0000-000000000004');
+        INSERT INTO ledger_entries VALUES
+          ('00000000-0000-0000-0000-000000000300','00000000-0000-0000-0000-000000000201','DEBIT',1000,'POSTED','XOF'),
+          ('00000000-0000-0000-0000-000000000300','00000000-0000-0000-0000-000000000202','CREDIT',1000,'POSTED','XOF'),
+          ('00000000-0000-0000-0000-000000000301','00000000-0000-0000-0000-000000000202','DEBIT',1000,'POSTED','XOF'),
+          ('00000000-0000-0000-0000-000000000301','00000000-0000-0000-0000-000000000203','CREDIT',1000,'POSTED','XOF');
+      `);
+        sql(
+          readFileSync(
+            new URL(
+              "../database/prisma/migrations/20261216000000_add_tontine_refund_settlements/migration.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        const reserve = `INSERT INTO tontine_refund_settlements(id,public_reference,instruction_id,decision_id,reserve_account_id,reservation_ledger_transaction_id,amount,snapshot_hash,reserved_by_user_id)
+        VALUES ('00000000-0000-0000-0000-000000000400','tnrs_test','00000000-0000-0000-0000-000000000102','00000000-0000-0000-0000-000000000205','00000000-0000-0000-0000-000000000202','00000000-0000-0000-0000-000000000300',1000,repeat('b',64),'00000000-0000-0000-0000-000000000004')`;
+        sql(
+          "UPDATE ledger_transactions SET status='PREPARED' WHERE id='00000000-0000-0000-0000-000000000300'",
+        );
+        rejected(reserve, /Ledger posting is invalid/);
+        sql(
+          "UPDATE ledger_transactions SET status='POSTED' WHERE id='00000000-0000-0000-0000-000000000300'",
+        );
+        sql(
+          "UPDATE tontine_decision_votes SET choice='ABSTAIN' WHERE voter_user_id='00000000-0000-0000-0000-000000000002'",
+        );
+        rejected(reserve, /lacks unanimous consent/);
+        sql("UPDATE tontine_decision_votes SET choice='APPROVE'");
+        sql(
+          "UPDATE ledger_entries SET amount=999 WHERE transaction_id='00000000-0000-0000-0000-000000000300' AND direction='CREDIT'",
+        );
+        rejected(reserve, /Ledger entries are invalid/);
+        sql("UPDATE ledger_entries SET amount=1000");
+        rejected(
+          reserve.replace(
+            "'00000000-0000-0000-0000-000000000004')",
+            "'00000000-0000-0000-0000-000000000001')",
+          ),
+          /independent operator/,
+        );
+        sql(reserve);
+        rejected(
+          reserve.replace("000000000400", "000000000401").replace("tnrs_test", "tnrs_duplicate"),
+          /instruction_id_key|decision_id_key|reserve_account_id_key/,
+        );
+        rejected(
+          "UPDATE tontine_refund_settlements SET status='PAID'",
+          /Ledger posting is invalid|payment_state/,
+        );
+        const pay =
+          "UPDATE tontine_refund_settlements SET status='PAID',payment_ledger_transaction_id='00000000-0000-0000-0000-000000000301',paid_by_user_id='00000000-0000-0000-0000-000000000004',paid_at=now()";
+        rejected(pay + ",amount=2000", /evidence is immutable/);
+        sql(
+          "UPDATE ledger_transactions SET currency_code='EUR' WHERE id='00000000-0000-0000-0000-000000000301'",
+        );
+        rejected(pay, /Ledger posting is invalid/);
+        sql(
+          "UPDATE ledger_transactions SET currency_code='XOF' WHERE id='00000000-0000-0000-0000-000000000301'",
+        );
+        sql(pay);
+        rejected(
+          "UPDATE tontine_refund_settlements SET status='RESERVED'",
+          /transition is invalid/,
+        );
+        rejected("DELETE FROM tontine_refund_settlements", /history cannot be deleted/);
+        assert.match(sql("SELECT status FROM tontine_refund_settlements"), /PAID/);
+      },
+    );
     await t.test("approvals and payment require distinct reviewers and financial evidence", () => {
       rejected("UPDATE tontine_payouts SET status='APPROVED'", /approved_evidence/);
       rejected(

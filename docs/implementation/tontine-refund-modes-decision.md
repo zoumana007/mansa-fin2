@@ -264,3 +264,31 @@ remboursement. Cette vérification précède la prise d'exécution et les écrit
 Ledger dans la transaction sérialisable ; elle ne crée pas de hold central.
 Les tests utilisent des doubles transactionnels et vérifient absence de paiement,
 de reçu et de changement de statut lorsque ces contrôles échouent.
+
+## Persistance distincte du règlement
+
+Le modèle `TontineRefundSettlement` et la migration additive
+`20261216000000_add_tontine_refund_settlements` séparent le règlement de
+l'instruction revue, qui reste immuable. Une seule ligne est autorisée par
+instruction, décision et compte de réserve ; chaque preuve Ledger est unique.
+
+L'insertion exige RESERVED avec une transaction de réservation POSTED liée à la
+collecte d'origine : débit collecte et crédit compte RESERVE technique dédié,
+dans la même devise, le même pays et le même environnement, pour le montant exact.
+L'instruction doit être approuvée et correspondre au montant et à l'empreinte du
+consentement unanime figé. L'opérateur est distinct du maker, du bénéficiaire et
+des deux reviewers. Aucune identité, preuve ou allocation ne peut être remplacée.
+
+Seule la transition RESERVED → PAID est possible. Elle exige un paiement POSTED
+lié à la réservation : débit réserve et crédit du compte Ledger du wallet payeur
+d'origine, pour le montant exact. Une mise à jour de statut seule, un paiement
+d'une autre devise, une double réservation et une suppression sont refusés.
+
+La migration est testée sur un PostgreSQL isolé avec des tables parentes minimales,
+pas appliquée à une base utilisateur ou production. Le schéma Prisma est validé
+et le client régénéré. Cette persistance ne crée pas automatiquement de réserve :
+aucune route de réservation/paiement n'est activée par ce changement. Les vérifications
+d'éligibilité vivante, fonds disponibles, comptabilisation atomique, raccordement
+des écrans et reçu doivent encore être intégrés au service d'exécution.
+Le contrôle global migrations/schema local est sauté sans SHADOW_DATABASE_URL ;
+le succès du test SQL isolé n'est pas une validation de toute la chaîne historique.

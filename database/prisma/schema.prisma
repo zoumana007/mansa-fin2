@@ -1839,6 +1839,8 @@ model User {
   tontineRefundComplianceReviews TontineRefundInstruction[] @relation("TontineRefundCompliance")
   tontineRefundFraudReviews TontineRefundInstruction[] @relation("TontineRefundFraud")
   tontineRefundBeneficiaryInstructions TontineRefundInstruction[] @relation("TontineRefundBeneficiary")
+  tontineRefundReservations TontineRefundSettlement[] @relation("TontineRefundReserver")
+  tontineRefundPayments TontineRefundSettlement[] @relation("TontineRefundPayer")
   tontinePayoutComplianceReviews TontinePayout[] @relation("TontinePayoutComplianceReviewer")
   tontinePayoutFraudReviews TontinePayout[] @relation("TontinePayoutFraudReviewer")
   id                                   String                                @id @default(uuid()) @db.Uuid
@@ -2383,6 +2385,7 @@ model LedgerJournal {
 }
 
 model LedgerAccount {
+  tontineRefundReserve TontineRefundSettlement?
   id                                String                              @id @default(uuid()) @db.Uuid
   publicReference                   String                              @unique @map("public_reference") @db.VarChar(50)
   ownerType                         LedgerAccountOwnerType              @map("owner_type")
@@ -2761,6 +2764,8 @@ model CashReceipt {
 }
 
 model LedgerTransaction {
+  tontineRefundReservation TontineRefundSettlement? @relation("TontineRefundReservationPosting")
+  tontineRefundPayment TontineRefundSettlement? @relation("TontineRefundPaymentPosting")
   tontinePayout TontinePayout?
   id                          String                           @id @default(uuid()) @db.Uuid
   journalId                   String                           @map("journal_id") @db.Uuid
@@ -5107,6 +5112,7 @@ model TontineContribution {
 
 /// Review instructions only. Approval is not a payment or a release of reserved funds.
 model TontineRefundInstruction {
+  settlement TontineRefundSettlement?
   id String @id @default(uuid()) @db.Uuid
   publicReference String @unique @map("public_reference") @db.VarChar(50)
   tontineId String @map("tontine_id") @db.Uuid
@@ -5132,6 +5138,33 @@ model TontineRefundInstruction {
   @@unique([tontineId, idempotencyKey])
   @@index([contributionId, status])
   @@map("tontine_refund_instructions")
+}
+
+/// Separate from immutable review evidence. RESERVED and PAID require posted Ledger proofs.
+model TontineRefundSettlement {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  instructionId String @unique @map("instruction_id") @db.Uuid
+  decisionId String @unique @map("decision_id") @db.Uuid
+  reserveAccountId String @unique @map("reserve_account_id") @db.Uuid
+  reservationLedgerTransactionId String @unique @map("reservation_ledger_transaction_id") @db.Uuid
+  paymentLedgerTransactionId String? @unique @map("payment_ledger_transaction_id") @db.Uuid
+  status String @default("RESERVED") @db.VarChar(20)
+  amount BigInt @db.BigInt
+  snapshotHash String @map("snapshot_hash") @db.Char(64)
+  reservedByUserId String @map("reserved_by_user_id") @db.Uuid
+  paidByUserId String? @map("paid_by_user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  paidAt DateTime? @map("paid_at") @db.Timestamptz(6)
+  instruction TontineRefundInstruction @relation(fields: [instructionId], references: [id], onDelete: Restrict)
+  decision TontineDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict)
+  reserveAccount LedgerAccount @relation(fields: [reserveAccountId], references: [id], onDelete: Restrict)
+  reservationLedgerTransaction LedgerTransaction @relation("TontineRefundReservationPosting", fields: [reservationLedgerTransactionId], references: [id], onDelete: Restrict)
+  paymentLedgerTransaction LedgerTransaction? @relation("TontineRefundPaymentPosting", fields: [paymentLedgerTransactionId], references: [id], onDelete: Restrict)
+  reservedBy User @relation("TontineRefundReserver", fields: [reservedByUserId], references: [id], onDelete: Restrict)
+  paidBy User? @relation("TontineRefundPayer", fields: [paidByUserId], references: [id], onDelete: Restrict)
+  @@index([status, createdAt])
+  @@map("tontine_refund_settlements")
 }
 
 model TontineAudit {
@@ -5203,6 +5236,7 @@ model TontineDisputeEvidence {
 }
 
 model TontineDecision {
+  refundSettlement TontineRefundSettlement?
   id String @id @default(uuid()) @db.Uuid
   publicReference String @unique @map("public_reference") @db.VarChar(50)
   tontineId String @map("tontine_id") @db.Uuid
