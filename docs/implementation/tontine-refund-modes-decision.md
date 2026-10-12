@@ -247,3 +247,20 @@ La cotation ne réserve ni ne libère de fonds : `executionAuthorized: false`.
 Le paramétrage conserve `automaticExecutionEnabled: false` jusqu'à réalisation
 du règlement et de ses réserves effectives. La formule est implémentée, mais le
 parcours financier complet n'est pas déclaré terminé.
+
+## Cohérence avec le paiement des tours
+
+Avant toute distribution, le service recontrôle maintenant le solde de collecte
+contre l'ensemble des engagements confirmés des tours non payés. Les statuts
+CANCELLED, BLOCKED et FAILED ne libèrent pas automatiquement leurs montants.
+Un déficit global interdit donc le paiement, même si le solde suffit isolément
+au tour demandé. Un numéro de tour dupliqué, une projection incohérente ou un
+tour source déjà payé bloque également l'exécution.
+
+Un consentement de remboursement APPROVED lié au tour source empêche sa distribution
+tant que le règlement et son impact sur les engagements n'ont pas été rapprochés.
+Cela évite de distribuer un montant sur lequel le groupe a déjà consenti à un
+remboursement. Cette vérification précède la prise d'exécution et les écritures
+Ledger dans la transaction sérialisable ; elle ne crée pas de hold central.
+Les tests utilisent des doubles transactionnels et vérifient absence de paiement,
+de reçu et de changement de statut lorsque ces contrôles échouent.

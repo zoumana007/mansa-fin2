@@ -106,6 +106,13 @@ function setup(shared = true) {
     walletsAvailable: true,
     collectionValid: true,
     balance: 20_000n,
+    approvedRefundConsent: false,
+    otherRounds: [] as {
+      roundNumber: number;
+      payoutStatus: string;
+      confirmedGrossAmount: bigint;
+      expectedGrossAmount: bigint;
+    }[],
     disputes: 0,
     incidents: 0,
     ledgerValid: true,
@@ -182,6 +189,7 @@ function setup(shared = true) {
   const database = {
     payPricingRule: { findUnique: () => Promise.resolve(pricing) },
     tontineRound: {
+      findMany: () => Promise.resolve([state.round, ...controls.otherRounds]),
       findFirst: (input: {
         where: { tontine: { publicReference: string; creatorUserId?: string } };
       }) =>
@@ -278,6 +286,10 @@ function setup(shared = true) {
     },
     ledgerAccount: {
       findFirst: () => Promise.resolve(controls.collectionValid ? { id: "collection" } : null),
+    },
+    tontineDecision: {
+      findFirst: () =>
+        Promise.resolve(controls.approvedRefundConsent ? { publicReference: "tnd_refund" } : null),
     },
     ledgerTransaction: { findMany: () => Promise.resolve(controls.ledgerValid ? postings : []) },
     ledgerEntry: {
@@ -383,6 +395,62 @@ function setup(shared = true) {
   };
   return { service, state, controls, pricing, approve };
 }
+void test("distribution preserves confirmed commitments of unpaid, cancelled and blocked other rounds", async () => {
+  for (const payoutStatus of ["NOT_READY", "CANCELLED", "BLOCKED", "FAILED"]) {
+    const { service, state, controls, approve } = setup();
+    await approve();
+    controls.otherRounds = [
+      { roundNumber: 2, payoutStatus, confirmedGrossAmount: 5000n, expectedGrossAmount: 5000n },
+    ];
+    await assert.rejects(service.execute("creator", "tnt_test", 1), /committed to other rounds/);
+    assert.equal(state.ledger.length, 0);
+    assert.equal(state.documents.length, 0);
+    assert.equal(state.payout?.status, "APPROVED");
+  }
+});
+void test("distribution succeeds when all round commitments are funded but freezes an approved refund source", async () => {
+  const funded = setup();
+  await funded.approve();
+  funded.controls.otherRounds = [
+    {
+      roundNumber: 2,
+      payoutStatus: "NOT_READY",
+      confirmedGrossAmount: 5000n,
+      expectedGrossAmount: 5000n,
+    },
+  ];
+  funded.controls.balance = 25000n;
+  await funded.service.execute("creator", "tnt_test", 1);
+  assert.equal(funded.state.ledger.length, 1);
+  const refund = setup();
+  await refund.approve();
+  refund.controls.approvedRefundConsent = true;
+  await assert.rejects(
+    refund.service.execute("creator", "tnt_test", 1),
+    /settlement reconciliation/,
+  );
+  assert.equal(refund.state.ledger.length, 0);
+});
+void test("invalid or missing source-round commitments prevent any distribution", async () => {
+  for (const invalid of ["DUPLICATE", "GROSS", "STATUS"]) {
+    const { service, state, controls, approve } = setup();
+    await approve();
+    controls.otherRounds = [
+      {
+        roundNumber: invalid === "DUPLICATE" ? 1 : 2,
+        payoutStatus: invalid === "STATUS" ? "UNKNOWN" : "NOT_READY",
+        confirmedGrossAmount: 5000n,
+        expectedGrossAmount: invalid === "GROSS" ? 4000n : 5000n,
+      },
+    ];
+    controls.balance = 25000n;
+    await assert.rejects(
+      service.execute("creator", "tnt_test", 1),
+      /commitments require reconciliation/,
+    );
+    assert.equal(state.ledger.length, 0);
+  }
+});
 
 void test("shared distribution traverses preparation, two independent approvals and one balanced ledger posting", async () => {
   const { service, state, approve } = setup();
@@ -467,8 +535,14 @@ void test("invalid internal review inputs cannot bypass the ordered approvals", 
   for (const input of cases) {
     const { service, state } = setup();
     await service.prepare("creator", "tnt_test", 1);
-    const [phase, approve, note] = input as Parameters<typeof service.review> extends
-      [string, string, number, ...infer Decision] ? Decision : never;
+    const [phase, approve, note] = input as Parameters<typeof service.review> extends [
+      string,
+      string,
+      number,
+      ...infer Decision,
+    ]
+      ? Decision
+      : never;
     await assert.rejects(service.review("reviewer", "tnt_test", 1, phase, approve, note), /review/);
     assert.equal(state.payout?.status, "PENDING_REVIEW");
     assert.equal(state.round.payoutStatus, "PENDING_REVIEW");

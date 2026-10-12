@@ -821,6 +821,20 @@ export class TontinePayoutService {
         totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
       if (total("CREDIT") - total("DEBIT") < BigInt(snapshot.amounts.gross))
         throw new ConflictException("Insufficient collected funds for distribution");
+      const committedRounds = await database.tontineRound.findMany({
+        where: { tontineId: round.tontine.id }, orderBy: { roundNumber: "asc" }, take: 10_001,
+        select: { roundNumber: true, payoutStatus: true, confirmedGrossAmount: true, expectedGrossAmount: true },
+      });
+      let protection: ReturnType<typeof assessTontineFundProtection>;
+      try { protection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), committedRounds, number, BigInt(snapshot.amounts.gross)); }
+      catch { throw new ConflictException("Distribution commitments require reconciliation"); }
+      if (protection.fundingShortfall !== "0" || protection.sourceRoundStatus === "PAID")
+        throw new ConflictException("Distribution cannot consume funds committed to other rounds");
+      const pendingRelease = await database.tontineDecision.findFirst({
+        where: { tontineId: round.tontine.id, type: "REFUND_FUND_RELEASE", status: "APPROVED", payload: { path: ["sourceRoundNumber"], equals: number } },
+        select: { publicReference: true },
+      });
+      if (pendingRelease !== null) throw new ConflictException("Approved refund consent requires settlement reconciliation before distribution");
       const claim = await database.tontinePayout.updateMany({
         where: { id: payout.id, status: "APPROVED", snapshotHash: payout.snapshotHash },
         data: { status: "PROCESSING" },
