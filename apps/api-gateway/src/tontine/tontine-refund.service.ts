@@ -11,6 +11,10 @@ import { withSerializationRetry } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { TontinePayoutService } from "./tontine-payout.service.js";
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
+import {
+  calculateAutomaticTontineRefund,
+  TONTINE_REFUND_FORMULA,
+} from "./tontine-refund-formula.js";
 
 export interface RefundContext {
   countryCode: string;
@@ -326,6 +330,95 @@ export class TontineRefundService {
         },
       });
       return { payload: evidence.payload, executionAvailable: false, fundsReleased: false };
+    });
+  }
+  async automaticQuote(
+    actor: string,
+    reference: string,
+    contributionReference: string,
+    input: RefundContext,
+  ) {
+    this.context(input);
+    return this.transaction(async (database) => {
+      const group = await database.tontine.findFirst({
+        where: { publicReference: reference, ...input },
+        select: { id: true, governancePolicy: true },
+      });
+      const policy = group?.governancePolicy;
+      const operations =
+        policy !== null && typeof policy === "object" && !Array.isArray(policy)
+          ? policy.refundOperations
+          : null;
+      if (
+        operations === null ||
+        typeof operations !== "object" ||
+        Array.isArray(operations) ||
+        operations.version !== 1 ||
+        operations.mode !== "AUTOMATIC" ||
+        operations.automaticExecutionEnabled !== false ||
+        operations.formula === undefined ||
+        payoutSnapshotHash(operations.formula) !== payoutSnapshotHash(TONTINE_REFUND_FORMULA)
+      )
+        throw new ConflictException("Approved automatic refund formula is unavailable");
+      if (group === null) throw new UnauthorizedException("Refund quote is unavailable");
+      const assessment = await this.payouts.refundAssessmentWithClient(
+        database,
+        actor,
+        reference,
+        contributionReference,
+        input.countryCode,
+        input.environment,
+      );
+      const contribution = await database.tontineContribution.findFirst({
+        where: { tontineId: group.id, publicReference: contributionReference },
+        select: { id: true },
+      });
+      if (contribution === null)
+        throw new UnauthorizedException("Refund contribution is unavailable");
+      const pending = await database.tontineRefundInstruction.aggregate({
+        where: { contributionId: contribution.id, status: { not: "REJECTED" } },
+        _sum: { amount: true },
+      });
+      const quote = calculateAutomaticTontineRefund({
+        principal: BigInt(assessment.amounts.principal),
+        paidPrincipal: 0n,
+        pendingPrincipal: pending._sum.amount ?? 0n,
+        originalPaymentVerified: assessment.originalPaymentVerified,
+        hasReceivedTurn: assessment.hasReceivedTurn,
+        unresolvedDisputes: assessment.checks.unresolvedDisputes,
+        successionOrIncident: assessment.checks.memberIncidents > 0,
+      });
+      const blockers = assessment.blockers.filter(
+        (blocker) =>
+          !["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"].includes(
+            blocker,
+          ),
+      );
+      // No repayment amount is inferred from a transaction count: unmatched history remains manual.
+      if (assessment.checks.priorRefundTransactions > 0)
+        blockers.push("REFUND_HISTORY_REQUIRES_RECONCILIATION");
+      await database.tontineAudit.create({
+        data: {
+          tontineId: group.id,
+          actorUserId: actor,
+          action: "tontine.refund.automatic_quote",
+          details: {
+            contributionReference,
+            formula: TONTINE_REFUND_FORMULA,
+            pendingPrincipal: (pending._sum.amount ?? 0n).toString(),
+            blockers,
+          },
+        },
+      });
+      return {
+        ...quote,
+        eligible: quote.eligible && blockers.length === 0,
+        amount: blockers.length === 0 ? quote.amount : null,
+        manualReasons: [...quote.manualReasons, ...blockers],
+        contributionReference,
+        currencyCode: assessment.currencyCode,
+        ...input,
+      };
     });
   }
   async voteConsent(

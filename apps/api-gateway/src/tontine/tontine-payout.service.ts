@@ -15,6 +15,7 @@ import { assessReplacementContributions } from "./tontine-replacement-assessment
 import { calculateTontinePayout, payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 import { assessTontineFundProtection } from "./tontine-fund-protection.js";
+import { TONTINE_REFUND_FORMULA } from "./tontine-refund-formula.js";
 
 const roundSelect = {
   id: true,
@@ -362,15 +363,20 @@ export class TontinePayoutService {
       throw new ConflictException("Tontine governance policy is invalid");
     const selection = policy?.refundOperations;
     let mode: "MANUAL" | "AUTOMATIC" = "MANUAL";
+    let formula: typeof TONTINE_REFUND_FORMULA | null = null;
     if (selection !== undefined) {
       if (typeof selection !== "object" || selection === null || Array.isArray(selection) ||
         selection.version !== 1 || (selection.mode !== "MANUAL" && selection.mode !== "AUTOMATIC") ||
         selection.automaticExecutionEnabled !== false)
         throw new ConflictException("Refund mode configuration is invalid");
       mode = selection.mode;
+      if (selection.formula !== undefined && selection.formula !== null) {
+        if (mode !== "AUTOMATIC" || payoutSnapshotHash(selection.formula) !== payoutSnapshotHash(TONTINE_REFUND_FORMULA)) throw new ConflictException("Refund formula configuration is invalid");
+        formula = TONTINE_REFUND_FORMULA;
+      }
     }
     return { version: 1, mode, automaticExecutionEnabled: false,
-      readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" };
+      readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" && formula === null, formula };
   }
   async refundAssessment(actor: string, reference: string, contributionReference: string,
     countryCode: string, environment: string) {
@@ -460,7 +466,8 @@ export class TontinePayoutService {
       if (policy !== null && (typeof policy !== "object" || Array.isArray(policy)))
         throw new ConflictException("Tontine governance policy is invalid");
       const selection = { version: 1, mode: input.mode, automaticExecutionEnabled: false,
-        readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: input.mode === "AUTOMATIC" };
+        readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: false,
+        formula: input.mode === "AUTOMATIC" ? TONTINE_REFUND_FORMULA : null };
       if (policy?.refundOperations !== undefined && payoutSnapshotHash(policy.refundOperations) === payoutSnapshotHash(selection))
         return selection;
       const changed = await database.tontine.updateMany({

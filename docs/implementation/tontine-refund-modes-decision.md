@@ -221,3 +221,29 @@ de l'absence réelle de proposition. Une relecture manuelle actualise ce résult
 
 Les tests Control comprennent les validations de contrat et le rendu HTML statique,
 pas une validation interactive navigateur/API/base. Aucun aperçu n'est lancé.
+
+## Formule automatique validée le 12 octobre 2026
+
+Le propriétaire a ensuite validé `ELIGIBLE_REMAINING_PRINCIPAL`, version 1 :
+principal éligible moins principal déjà remboursé et instructions en attente,
+sans restitution des frais ni taxes. Tour déjà reçu, litige ouvert et succession
+ou incident restent en traitement manuel. Le consentement unanime et la vérification
+des fonds restent obligatoires avant tout règlement. Cette décision remplace
+l'absence de formule indiquée dans les paragraphes historiques précédents.
+
+La sélection AUTOMATIC sur un draft sans conditions acceptées persiste le
+descripteur exact de cette formule. Les anciens groupes AUTOMATIC sans descripteur
+ne sont pas modifiés rétroactivement et restent sans formule activée. Une formule
+inconnue ou une modification de ses garanties est refusée.
+
+`GET contributions/:contributionReference/automatic-refund-quote`, sous les routes
+Tontine, exige contexte, MFA et permission conformité. Le serveur vérifie la collecte
+et calcule le reste après toutes les instructions non rejetées dans une transaction
+sérialisable auditée. Il n'accepte aucun montant client. Un historique de remboursements
+Ledger antérieurs ne fournit pas à lui seul le montant restitué : il bloque cette
+cotation jusqu'au rapprochement détaillé, au lieu d'inventer un reste remboursable.
+
+La cotation ne réserve ni ne libère de fonds : `executionAuthorized: false`.
+Le paramétrage conserve `automaticExecutionEnabled: false` jusqu'à réalisation
+du règlement et de ses réserves effectives. La formule est implémentée, mais le
+parcours financier complet n'est pas déclaré terminé.

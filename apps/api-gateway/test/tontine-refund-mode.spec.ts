@@ -78,7 +78,11 @@ void test("refund modes persist without enabling financial execution and retries
     assert.equal(result.mode, mode);
     assert.equal(result.automaticExecutionEnabled, false);
     assert.equal(result.readiness, "REFUND_EXECUTION_NOT_IMPLEMENTED");
-    assert.equal(result.requiresApprovedFormula, mode === "AUTOMATIC");
+    assert.equal(result.requiresApprovedFormula, false);
+    assert.equal(
+      result.formula?.code ?? null,
+      mode === "AUTOMATIC" ? "ELIGIBLE_REMAINING_PRINCIPAL" : null,
+    );
     assert.equal(state.policy.requireUnanimousAcceptance, true);
     assert.deepEqual(state.policy.refundOperations, result);
     assert.deepEqual(await service.refundMode("tnt_test", "ML", "SANDBOX"), result);
@@ -99,6 +103,27 @@ void test("legacy policies default to manual and forged automatic enablement fai
   };
   await assert.rejects(service.refundMode("tnt_test", "ML", "SANDBOX"), /configuration is invalid/);
   assert.equal(state.audits.length, 0);
+});
+void test("legacy automatic groups are not upgraded and forged fee refund policies are refused", async () => {
+  const { state, service, input } = setup();
+  state.policy.refundOperations = {
+    version: 1,
+    mode: "AUTOMATIC",
+    automaticExecutionEnabled: false,
+  };
+  const legacy = await service.refundMode("tnt_test", "ML", "SANDBOX");
+  assert.equal(legacy.requiresApprovedFormula, true);
+  assert.equal(legacy.formula, null);
+  const configured = await service.configureRefundMode("operator", "tnt_test", {
+    ...input,
+    mode: "AUTOMATIC",
+  });
+  assert.ok(configured.formula);
+  state.policy.refundOperations = {
+    ...configured,
+    formula: { ...configured.formula, refundFees: true },
+  };
+  await assert.rejects(service.refundMode("tnt_test", "ML", "SANDBOX"), /formula configuration/);
 });
 
 void test("accepted or activated rules and foreign contexts cannot be changed", async () => {

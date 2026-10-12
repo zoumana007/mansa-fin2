@@ -5,6 +5,7 @@ import { TontineRefundService } from "../src/tontine/tontine-refund.service.js";
 import type { PrismaService } from "../src/database/prisma.service.js";
 import type { TontinePayoutService } from "../src/tontine/tontine-payout.service.js";
 import type { NotificationService } from "../src/notification/notification.service.js";
+import { TONTINE_REFUND_FORMULA } from "../src/tontine/tontine-refund-formula.js";
 
 function setup() {
   const assessment = {
@@ -89,6 +90,7 @@ function setup() {
                     version: 1,
                     mode: state.mode,
                     automaticExecutionEnabled: false,
+                    ...(state.mode === "AUTOMATIC" ? { formula: TONTINE_REFUND_FORMULA } : {}),
                   },
                 },
               },
@@ -277,6 +279,29 @@ async function consentFixture() {
   );
   return { ...fixture, decision, prepared };
 }
+void test("automatic quote subtracts pending principal and sends unreconciled history to manual review", async () => {
+  const fixture = setup();
+  await fixture.prepare();
+  fixture.state.mode = "AUTOMATIC";
+  const quote = await fixture.service.automaticQuote(
+    "compliance",
+    "tnt_test",
+    "tnc_test",
+    fixture.context,
+  );
+  assert.equal(quote.amount, "4000");
+  assert.equal(quote.executionAuthorized, false);
+  fixture.assessment.checks.priorRefundTransactions = 1;
+  const blocked = await fixture.service.automaticQuote(
+    "compliance",
+    "tnt_test",
+    "tnc_test",
+    fixture.context,
+  );
+  assert.equal(blocked.amount, null);
+  assert.equal(blocked.eligible, false);
+  assert.ok(blocked.manualReasons.includes("REFUND_HISTORY_REQUIRES_RECONCILIATION"));
+});
 void test("operator reads expose bounded consent progress, not voter identities or released funds", async () => {
   const { service, state, prepared, context, decision } = await consentFixture();
   const pending = await service.read("compliance", "tnt_test", prepared.publicReference, context);
@@ -496,10 +521,10 @@ void test("idempotency does not duplicate instructions and refuses different int
 void test("private instruction reads are audited and missing references are unavailable", async () => {
   const { state, service, context, prepare } = setup();
   const first = await prepare();
-  assert.deepEqual(
-    await service.read("compliance", "tnt_test", first.publicReference, context),
-    { ...first, collectiveConsent: null },
-  );
+  assert.deepEqual(await service.read("compliance", "tnt_test", first.publicReference, context), {
+    ...first,
+    collectiveConsent: null,
+  });
   assert.equal(state.audits.length, 2);
   await assert.rejects(service.read("compliance", "tnt_test", "missing", context));
   state.auditFails = true;

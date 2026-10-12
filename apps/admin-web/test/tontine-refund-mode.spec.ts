@@ -6,6 +6,33 @@ import {
   parseRefundMode,
   readRefundMode,
 } from "../src/tontine/tontine-refund-mode";
+void test("approved formula is explicit, inactive and cannot include fees or remove consent", () => {
+  const formula = {
+    version: 1,
+    code: "ELIGIBLE_REMAINING_PRINCIPAL",
+    refundFees: false,
+    refundTaxes: false,
+    requireUnanimousConsent: true,
+    requireFundVerification: true,
+  };
+  const mode = {
+    version: 1,
+    mode: "AUTOMATIC",
+    automaticExecutionEnabled: false,
+    readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED",
+    requiresApprovedFormula: false,
+    formula,
+  };
+  assert.equal(parseRefundMode(mode).formula?.code, formula.code);
+  for (const change of [
+    { refundFees: true },
+    { refundTaxes: true },
+    { requireUnanimousConsent: false },
+    { requireFundVerification: false },
+    { version: 2 },
+  ])
+    assert.throws(() => parseRefundMode({ ...mode, formula: { ...formula, ...change } }));
+});
 const session = {
   apiBaseUrl: "https://api.mansa.test",
   accessToken: "test-token",

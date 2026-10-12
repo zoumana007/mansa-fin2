@@ -6,6 +6,14 @@ export interface RefundContext {
   environment: string;
 }
 export interface RefundMode {
+  formula?: {
+    version: 1;
+    code: "ELIGIBLE_REMAINING_PRINCIPAL";
+    refundFees: false;
+    refundTaxes: false;
+    requireUnanimousConsent: true;
+    requireFundVerification: true;
+  } | null;
   version: 1;
   mode: "MANUAL" | "AUTOMATIC";
   automaticExecutionEnabled: false;
@@ -32,8 +40,40 @@ export function parseRefundMode(value: unknown): RefundMode {
     !("readiness" in value) ||
     value.readiness !== "REFUND_EXECUTION_NOT_IMPLEMENTED" ||
     !("requiresApprovedFormula" in value) ||
-    value.requiresApprovedFormula !== (value.mode === "AUTOMATIC")
+    typeof value.requiresApprovedFormula !== "boolean"
   )
+    throw new Error("Configuration de remboursement incohérente.");
+  const raw = "formula" in value ? value.formula : null;
+  let formula: NonNullable<RefundMode["formula"]> | null = null;
+  if (raw !== null) {
+    if (
+      value.mode !== "AUTOMATIC" ||
+      typeof raw !== "object" ||
+      Object.keys(raw).length !== 6 ||
+      !("version" in raw) ||
+      raw.version !== 1 ||
+      !("code" in raw) ||
+      raw.code !== "ELIGIBLE_REMAINING_PRINCIPAL" ||
+      !("refundFees" in raw) ||
+      raw.refundFees !== false ||
+      !("refundTaxes" in raw) ||
+      raw.refundTaxes !== false ||
+      !("requireUnanimousConsent" in raw) ||
+      raw.requireUnanimousConsent !== true ||
+      !("requireFundVerification" in raw) ||
+      raw.requireFundVerification !== true
+    )
+      throw new Error("Formule de remboursement incohérente.");
+    formula = {
+      version: 1,
+      code: "ELIGIBLE_REMAINING_PRINCIPAL",
+      refundFees: false,
+      refundTaxes: false,
+      requireUnanimousConsent: true,
+      requireFundVerification: true,
+    };
+  }
+  if (value.requiresApprovedFormula !== (value.mode === "AUTOMATIC" && formula === null))
     throw new Error("Configuration de remboursement incohérente.");
   return {
     version: 1,
@@ -41,6 +81,7 @@ export function parseRefundMode(value: unknown): RefundMode {
     automaticExecutionEnabled: false,
     readiness: value.readiness,
     requiresApprovedFormula: value.requiresApprovedFormula,
+    ...("formula" in value ? { formula } : {}),
   };
 }
 async function request(
