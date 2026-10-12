@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Param, Post, Query, Req, StreamableFile } from "@nestjs/common";
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 import { RequireAuthenticated, RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TontineService, type CreateTontineDraftInput } from "./tontine.service.js";
@@ -21,6 +21,7 @@ class RefundModeContextDto {
   @Matches(/^[A-Za-z][A-Za-z0-9_-]{0,29}$/) environment!: string;
 }
 class ConfigureRefundModeDto extends RefundModeContextDto {
+  @IsOptional() @IsBoolean() enableAutomaticExecution?: boolean;
   @IsIn(["MANUAL", "AUTOMATIC"]) mode!: "MANUAL" | "AUTOMATIC";
   @IsString() @Length(3, 500) note!: string;
 }
@@ -31,6 +32,10 @@ class PrepareRefundDto extends RefundModeContextDto {
 }
 class ReviewRefundDto extends RefundModeContextDto {
   @IsIn(["APPROVE", "REJECT"]) choice!: "APPROVE" | "REJECT";
+  @IsString() @Length(3, 500) note!: string;
+}
+class PrepareAutomaticRefundDto extends RefundModeContextDto {
+  @Matches(/^[A-Za-z0-9_.-]{8,150}$/) idempotencyKey!: string;
   @IsString() @Length(3, 500) note!: string;
 }
 class ProposeRefundConsentDto extends RefundModeContextDto {
@@ -221,6 +226,13 @@ export class TontineController {
   prepareRefund(@Param("publicReference") reference: string, @Param("contributionReference") contribution: string,
     @Body() input: PrepareRefundDto, @Req() request: AuthenticatedRequest) {
     return this.refunds.prepare(request.authentication.userId, reference, contribution, input);
+  }
+  @Post(":publicReference/contributions/:contributionReference/automatic-refund-instructions")
+  @RequireMfa()
+  @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
+  prepareAutomaticRefund(@Param("publicReference") reference: string, @Param("contributionReference") contribution: string,
+    @Body() input: PrepareAutomaticRefundDto, @Req() request: AuthenticatedRequest) {
+    return this.refunds.prepareAutomatic(request.authentication.userId, reference, contribution, input);
   }
   @Post(":publicReference/refund-instructions/:refundReference/compliance-review")
   @RequireMfa()

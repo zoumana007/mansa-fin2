@@ -24,6 +24,14 @@ void test("approved formula is explicit, inactive and cannot include fees or rem
     formula,
   };
   assert.equal(parseRefundMode(mode).formula?.code, formula.code);
+  const activated = {
+    ...mode,
+    automaticExecutionEnabled: true,
+    readiness: "AUTOMATIC_EXECUTION_CONFIGURED",
+  };
+  assert.equal(parseRefundMode(activated).automaticExecutionEnabled, true);
+  assert.throws(() => parseRefundMode({ ...activated, formula: null }));
+  assert.throws(() => parseRefundMode({ ...activated, mode: "MANUAL" }));
   for (const change of [
     { refundFees: true },
     { refundTaxes: true },
@@ -50,6 +58,41 @@ const manual = {
   readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED",
   requiresApprovedFormula: false,
 };
+void test("explicit automatic activation is transmitted as a boolean and only accepted with the approved formula", async () => {
+  const automatic = {
+    ...manual,
+    mode: "AUTOMATIC",
+    automaticExecutionEnabled: true,
+    readiness: "AUTOMATIC_EXECUTION_CONFIGURED",
+    formula: {
+      version: 1,
+      code: "ELIGIBLE_REMAINING_PRINCIPAL",
+      refundFees: false,
+      refundTaxes: false,
+      requireUnanimousConsent: true,
+      requireFundVerification: true,
+    },
+  };
+  const result = await configureRefundMode(
+    session,
+    context,
+    { mode: "AUTOMATIC", note: "Règles validées", enableAutomaticExecution: true },
+    (_url, options) => {
+      assert.ok(options);
+      assert.equal(typeof options.body, "string");
+      const body: unknown = JSON.parse(options.body as string);
+      assert.deepEqual(body, {
+        countryCode: "ML",
+        environment: "SANDBOX",
+        mode: "AUTOMATIC",
+        note: "Règles validées",
+        enableAutomaticExecution: true,
+      });
+      return Promise.resolve(Response.json(automatic));
+    },
+  );
+  assert.equal(result.automaticExecutionEnabled, true);
+});
 
 void test("protected refund read and write preserve context, Bearer and no-store", async () => {
   await readRefundMode(session, context, (url, options) => {

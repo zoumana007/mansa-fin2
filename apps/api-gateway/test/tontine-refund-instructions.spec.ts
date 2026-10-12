@@ -49,6 +49,7 @@ function setup() {
     rows: [] as Row[],
     audits: [] as unknown[],
     mode: "MANUAL",
+    automaticEnabled: false,
     active: true,
     auditFails: false,
     claim: true,
@@ -89,7 +90,7 @@ function setup() {
                   refundOperations: {
                     version: 1,
                     mode: state.mode,
-                    automaticExecutionEnabled: false,
+                    automaticExecutionEnabled: state.automaticEnabled,
                     ...(state.mode === "AUTOMATIC" ? { formula: TONTINE_REFUND_FORMULA } : {}),
                   },
                 },
@@ -250,9 +251,19 @@ function setup() {
   return { state, assessment, service, context, input, prepare };
 }
 
-async function consentFixture() {
+async function consentFixture(automatic = false) {
   const fixture = setup();
-  const prepared = await fixture.prepare();
+  if (automatic) {
+    fixture.state.mode = "AUTOMATIC";
+    fixture.state.automaticEnabled = true;
+  }
+  const prepared = automatic
+    ? await fixture.service.prepareAutomatic("maker", "tnt_test", "tnc_test", {
+        ...fixture.context,
+        note: fixture.input.note,
+        idempotencyKey: fixture.input.idempotencyKey,
+      })
+    : await fixture.prepare();
   await fixture.service.review(
     "compliance",
     "tnt_test",
@@ -279,6 +290,31 @@ async function consentFixture() {
   );
   return { ...fixture, decision, prepared };
 }
+void test("formula-computed instruction still requires two independent reviews and all member votes before automation", async () => {
+  const fixture = await consentFixture(true);
+  assert.equal(fixture.prepared.amount, "10000");
+  assert.equal(fixture.decision.status, "VOTING");
+  await fixture.service.voteConsent("creator", "tnt_test", fixture.decision.publicReference, {
+    ...fixture.context,
+    choice: "APPROVE",
+  });
+  assert.equal(fixture.state.decision?.status, "VOTING");
+  const result = await fixture.service.voteConsent(
+    "recipient",
+    "tnt_test",
+    fixture.decision.publicReference,
+    { ...fixture.context, choice: "APPROVE" },
+  );
+  assert.equal(result.status, "APPROVED");
+  const instruction = await fixture.service.read(
+    "fraud",
+    "tnt_test",
+    fixture.prepared.publicReference,
+    fixture.context,
+  );
+  assert.equal(instruction.collectiveConsent?.approvals, 2);
+  assert.equal(instruction.collectiveConsent.fundsReleased, false);
+});
 void test("automatic quote subtracts pending principal and sends unreconciled history to manual review", async () => {
   const fixture = setup();
   await fixture.prepare();
@@ -301,6 +337,47 @@ void test("automatic quote subtracts pending principal and sends unreconciled hi
   assert.equal(blocked.amount, null);
   assert.equal(blocked.eligible, false);
   assert.ok(blocked.manualReasons.includes("REFUND_HISTORY_REQUIRES_RECONCILIATION"));
+});
+void test("automatic preparation computes the principal server-side and replays the same immutable instruction", async () => {
+  const fixture = setup();
+  fixture.state.mode = "AUTOMATIC";
+  fixture.state.automaticEnabled = true;
+  const input = {
+    ...fixture.context,
+    note: "Principal selon la formule approuvée",
+    idempotencyKey: "auto-refund-test-key",
+  };
+  const row = await fixture.service.prepareAutomatic("maker", "tnt_test", "tnc_test", input);
+  assert.equal(row.amount, "10000");
+  assert.equal(row.status, "PENDING_REVIEW");
+  assert.deepEqual(
+    await fixture.service.prepareAutomatic("maker", "tnt_test", "tnc_test", input),
+    row,
+  );
+  assert.equal(fixture.state.rows.length, 1);
+  await assert.rejects(
+    fixture.service.prepareAutomatic("maker", "tnt_test", "tnc_test", {
+      ...input,
+      idempotencyKey: "another-auto-refund-key",
+    }),
+  );
+  await assert.rejects(
+    fixture.service.prepareAutomatic("maker", "tnt_test", "tnc_test", {
+      ...input,
+      amount: "1",
+    } as never),
+  );
+});
+void test("automatic preparation is opt-in and never upgrades historical inactive rules", async () => {
+  const fixture = setup();
+  fixture.state.mode = "AUTOMATIC";
+  const input = {
+    ...fixture.context,
+    note: "Principal automatique",
+    idempotencyKey: "auto-disabled-key",
+  };
+  await assert.rejects(fixture.service.prepareAutomatic("maker", "tnt_test", "tnc_test", input));
+  assert.equal(fixture.state.rows.length, 0);
 });
 void test("operator reads expose bounded consent progress, not voter identities or released funds", async () => {
   const { service, state, prepared, context, decision } = await consentFixture();
@@ -653,7 +730,7 @@ void test("failed audits and lost claims rollback; only serialization conflicts 
   assert.equal(exhausted.state.rows.length, 0);
 });
 
-void test("refund mutations require MFA and distinct phase permissions; no execution endpoint exists", async () => {
+void test("refund preparation and votes require MFA; execution remains outside the review controller", async () => {
   const source = await readFile(
     new URL("../src/tontine/tontine.controller.ts", import.meta.url),
     "utf8",
@@ -661,6 +738,10 @@ void test("refund mutations require MFA and distinct phase permissions; no execu
   assert.match(
     source,
     /refund-instructions"\)\s+@RequireMfa\(\)\s+@RequirePermissions\(TONTINE_PERMISSIONS.complianceReview\)/,
+  );
+  assert.match(
+    source,
+    /automatic-refund-instructions"\)\s+@RequireMfa\(\)\s+@RequirePermissions\(TONTINE_PERMISSIONS.complianceReview\)/,
   );
   assert.match(
     source,

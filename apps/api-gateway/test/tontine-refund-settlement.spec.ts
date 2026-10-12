@@ -3,6 +3,7 @@ import test from "node:test";
 import { TontineRefundSettlementService } from "../src/tontine/tontine-refund-settlement.service.js";
 import { payoutSnapshotHash } from "../src/tontine/tontine-payout-policy.js";
 import type { PostLedgerTransactionDto } from "../src/ledger/dto/ledger.dto.js";
+import { TONTINE_REFUND_FORMULA } from "../src/tontine/tontine-refund-formula.js";
 
 function setup() {
   const context = {
@@ -148,6 +149,8 @@ function setup() {
     notifications: 0,
   };
   const controls = {
+    otherPending: 0n,
+    deniedPermission: "",
     schemaAvailable: true,
     deniedUser: "",
     actorActive: true,
@@ -186,12 +189,24 @@ function setup() {
   };
   const database = {
     $queryRaw: () => Promise.resolve([{ available: controls.schemaAvailable }]),
-    tontineRefundInstruction: { findFirst: () => Promise.resolve(instruction) },
+    tontineRefundInstruction: {
+      findFirst: () => Promise.resolve(instruction),
+      aggregate: () => Promise.resolve({ _sum: { amount: controls.otherPending } }),
+    },
     roleAssignment: {
-      findFirst: (input: { where: { userId: string; scopeType: string } }) => {
+      findFirst: (input: {
+        where: {
+          userId: string;
+          scopeType: string;
+          role: { permissions: { some: { permission: { code: string } } } };
+        };
+      }) => {
         assert.equal(input.where.scopeType, "GLOBAL");
         return Promise.resolve(
-          input.where.userId === controls.deniedUser ? null : { id: "permission" },
+          input.where.userId === controls.deniedUser ||
+            input.where.role.permissions.some.permission.code === controls.deniedPermission
+            ? null
+            : { id: "permission" },
         );
       },
     },
@@ -340,6 +355,8 @@ function setup() {
         instruction,
         payload,
         assessment: {
+          originalPaymentVerified: true,
+          amounts: { principal: "1000" },
           hasReceivedTurn: false,
           checks: { unresolvedDisputes: 0, memberIncidents: 0, priorRefundTransactions: 0 },
           blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"],
@@ -382,6 +399,66 @@ void test("manual settlement reads verify the paid proof without reposting and r
   await assert.rejects(
     fixture.service.readManual("operator", "tnt_test", "tnrf_test", fixture.context),
   );
+});
+void test("automatic settlement uses the same atomic Ledger proof and exact remaining-principal formula", async () => {
+  const fixture = setup();
+  fixture.original.tontine.governancePolicy = {
+    refundOperations: {
+      version: 1,
+      mode: "AUTOMATIC",
+      automaticExecutionEnabled: true,
+      formula: TONTINE_REFUND_FORMULA,
+    },
+  };
+  const paid = await fixture.service.executeAutomatic(
+    "operator",
+    "tnt_test",
+    "tnrf_test",
+    fixture.context,
+  );
+  assert.equal(paid.amount, "1000");
+  assert.equal(fixture.state.postings.length, 2);
+  assert.deepEqual(
+    await fixture.service.executeAutomatic("operator", "tnt_test", "tnrf_test", fixture.context),
+    paid,
+  );
+  assert.equal(fixture.state.postings.length, 2);
+  assert.equal(fixture.state.notifications, 1);
+});
+void test("automation cannot bypass an inactive policy, formula, dedicated permission or competing principal commitments", async () => {
+  for (const scenario of [
+    "manual",
+    "disabled",
+    "formula",
+    "permission",
+    "pending",
+    "consent",
+    "reviewer",
+  ]) {
+    const fixture = setup();
+    fixture.original.tontine.governancePolicy = {
+      refundOperations: {
+        version: 1,
+        mode: scenario === "manual" ? "MANUAL" : "AUTOMATIC",
+        automaticExecutionEnabled: scenario !== "disabled",
+        formula:
+          scenario === "formula"
+            ? { ...TONTINE_REFUND_FORMULA, refundFees: true }
+            : TONTINE_REFUND_FORMULA,
+      },
+    };
+    if (scenario === "permission")
+      fixture.controls.deniedPermission = "tontine.refund.automatic.execute";
+    if (scenario === "pending") fixture.controls.otherPending = 100n;
+    if (scenario === "consent")
+      fixture.decision.votes[0] = { voterUserId: "payer", choice: "REJECT" };
+    if (scenario === "reviewer") fixture.controls.reviewersActive = false;
+    await assert.rejects(
+      fixture.service.executeAutomatic("operator", "tnt_test", "tnrf_test", fixture.context),
+    );
+    assert.equal(fixture.state.postings.length, 0);
+    assert.equal(fixture.state.notifications, 0);
+  }
 });
 void test("missing settlement migration fails before any financial posting or instruction lookup", async () => {
   const fixture = setup();

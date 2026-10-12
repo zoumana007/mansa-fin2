@@ -369,3 +369,32 @@ export async function reviewRefundInstruction(
     throw new Error("Décision non confirmée.");
   return row;
 }
+
+export async function prepareAutomaticRefundInstruction(
+  session: ControlSession,
+  context: RefundContext,
+  contribution: string,
+  input: { note: string; idempotencyKey: string },
+  fetcher: typeof fetch = fetch,
+) {
+  if (
+    !/^[A-Za-z0-9_-]{3,50}$/.test(contribution) ||
+    input.note.trim().length < 3 ||
+    input.note.length > 500 ||
+    !/^[A-Za-z0-9_.-]{8,150}$/.test(input.idempotencyKey)
+  )
+    throw new Error("Demande automatique invalide.");
+  const row = parseRefundInstruction(
+    await request(
+      session,
+      context,
+      "COMPLIANCE",
+      `contributions/${encodeURIComponent(contribution)}/automatic-refund-instructions`,
+      { note: input.note.trim(), idempotencyKey: input.idempotencyKey },
+      fetcher,
+    ),
+  );
+  if (row.contributionReference !== contribution || row.reason !== input.note.trim())
+    throw new Error("Demande automatique substituée.");
+  return row;
+}

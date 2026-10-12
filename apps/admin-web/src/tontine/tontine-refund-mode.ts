@@ -16,8 +16,8 @@ export interface RefundMode {
   } | null;
   version: 1;
   mode: "MANUAL" | "AUTOMATIC";
-  automaticExecutionEnabled: false;
-  readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED";
+  automaticExecutionEnabled: boolean;
+  readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED" | "AUTOMATIC_EXECUTION_CONFIGURED";
   requiresApprovedFormula: boolean;
 }
 export function canConfigureRefundMode(session: ControlSession): boolean {
@@ -36,9 +36,12 @@ export function parseRefundMode(value: unknown): RefundMode {
     !("mode" in value) ||
     (value.mode !== "MANUAL" && value.mode !== "AUTOMATIC") ||
     !("automaticExecutionEnabled" in value) ||
-    value.automaticExecutionEnabled !== false ||
+    typeof value.automaticExecutionEnabled !== "boolean" ||
     !("readiness" in value) ||
-    value.readiness !== "REFUND_EXECUTION_NOT_IMPLEMENTED" ||
+    value.readiness !==
+      (value.automaticExecutionEnabled
+        ? "AUTOMATIC_EXECUTION_CONFIGURED"
+        : "REFUND_EXECUTION_NOT_IMPLEMENTED") ||
     !("requiresApprovedFormula" in value) ||
     typeof value.requiresApprovedFormula !== "boolean"
   )
@@ -75,11 +78,15 @@ export function parseRefundMode(value: unknown): RefundMode {
   }
   if (value.requiresApprovedFormula !== (value.mode === "AUTOMATIC" && formula === null))
     throw new Error("Configuration de remboursement incohérente.");
+  if (value.automaticExecutionEnabled && (value.mode !== "AUTOMATIC" || formula === null))
+    throw new Error("Activation automatique sans formule approuvée.");
   return {
     version: 1,
     mode: value.mode,
-    automaticExecutionEnabled: false,
-    readiness: value.readiness,
+    automaticExecutionEnabled: value.automaticExecutionEnabled,
+    readiness: value.automaticExecutionEnabled
+      ? "AUTOMATIC_EXECUTION_CONFIGURED"
+      : "REFUND_EXECUTION_NOT_IMPLEMENTED",
     requiresApprovedFormula: value.requiresApprovedFormula,
     ...("formula" in value ? { formula } : {}),
   };
@@ -87,7 +94,7 @@ export function parseRefundMode(value: unknown): RefundMode {
 async function request(
   session: ControlSession,
   context: RefundContext,
-  decision: { mode: RefundMode["mode"]; note: string } | null,
+  decision: { mode: RefundMode["mode"]; note: string; enableAutomaticExecution?: boolean } | null,
   fetcher: typeof fetch,
 ): Promise<RefundMode> {
   if (!canConfigureRefundMode(session)) throw new Error("Configuration non autorisée.");
@@ -110,6 +117,9 @@ async function request(
   if (
     decision !== null &&
     (!["MANUAL", "AUTOMATIC"].includes(decision.mode) ||
+      (decision.enableAutomaticExecution !== undefined &&
+        typeof decision.enableAutomaticExecution !== "boolean") ||
+      (decision.enableAutomaticExecution === true && decision.mode !== "AUTOMATIC") ||
       decision.note.trim().length < 3 ||
       decision.note.length > 500)
   )
@@ -137,6 +147,9 @@ async function request(
             environment: context.environment,
             mode: decision.mode,
             note: decision.note.trim(),
+            ...(decision.enableAutomaticExecution === undefined
+              ? {}
+              : { enableAutomaticExecution: decision.enableAutomaticExecution }),
           }),
         }),
   });
@@ -151,6 +164,6 @@ export const readRefundMode = (
 export const configureRefundMode = (
   session: ControlSession,
   context: RefundContext,
-  decision: { mode: RefundMode["mode"]; note: string },
+  decision: { mode: RefundMode["mode"]; note: string; enableAutomaticExecution?: boolean },
   fetcher: typeof fetch = fetch,
 ) => request(session, context, decision, fetcher);

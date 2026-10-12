@@ -78,6 +78,21 @@ void test(
         );
         sql(migration);
         sql(migration);
+        const automaticPermission = readFileSync(
+          new URL(
+            "../database/prisma/migrations/20261219000000_add_tontine_automatic_refund_permission/migration.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        );
+        sql(automaticPermission);
+        sql(automaticPermission);
+        assert.match(
+          sql(
+            "SELECT count(*) FROM permissions WHERE code='tontine.refund.automatic.execute' AND critical=true;",
+          ),
+          /\b1\b/,
+        );
         assert.match(
           sql(
             "SELECT count(*) FROM permissions WHERE code='tontine.refund.execute' AND critical=true;",

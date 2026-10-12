@@ -365,19 +365,23 @@ export class TontinePayoutService {
     const selection = policy?.refundOperations;
     let mode: "MANUAL" | "AUTOMATIC" = "MANUAL";
     let formula: typeof TONTINE_REFUND_FORMULA | null = null;
+    let automaticExecutionEnabled = false;
     if (selection !== undefined) {
       if (typeof selection !== "object" || selection === null || Array.isArray(selection) ||
         selection.version !== 1 || (selection.mode !== "MANUAL" && selection.mode !== "AUTOMATIC") ||
-        selection.automaticExecutionEnabled !== false)
+        typeof selection.automaticExecutionEnabled !== "boolean" ||
+        (selection.mode === "MANUAL" && selection.automaticExecutionEnabled))
         throw new ConflictException("Refund mode configuration is invalid");
       mode = selection.mode;
+      automaticExecutionEnabled = selection.automaticExecutionEnabled;
       if (selection.formula !== undefined && selection.formula !== null) {
         if (mode !== "AUTOMATIC" || payoutSnapshotHash(selection.formula) !== payoutSnapshotHash(TONTINE_REFUND_FORMULA)) throw new ConflictException("Refund formula configuration is invalid");
         formula = TONTINE_REFUND_FORMULA;
       }
     }
-    return { version: 1, mode, automaticExecutionEnabled: false,
-      readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" && formula === null, formula };
+    if (automaticExecutionEnabled && formula === null) throw new ConflictException("Refund mode configuration is invalid: automatic formula required");
+    return { version: 1, mode, automaticExecutionEnabled,
+      readiness: automaticExecutionEnabled ? "AUTOMATIC_EXECUTION_CONFIGURED" : "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" && formula === null, formula };
   }
   async refundAssessment(actor: string, reference: string, contributionReference: string,
     countryCode: string, environment: string) {
@@ -454,11 +458,13 @@ export class TontinePayoutService {
       return result;
   }
   async configureRefundMode(actor: string, reference: string, input: {
-    mode: "MANUAL" | "AUTOMATIC"; countryCode: string; environment: string; note: string;
+    mode: "MANUAL" | "AUTOMATIC"; countryCode: string; environment: string; note: string; enableAutomaticExecution?: boolean;
   }) {
     if (!["MANUAL", "AUTOMATIC"].includes(input.mode) || !/^[A-Z]{2}$/.test(input.countryCode) ||
       !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(input.environment) ||
-      typeof input.note !== "string" || input.note.trim().length < 3 || input.note.length > 500)
+      typeof input.note !== "string" || input.note.trim().length < 3 || input.note.length > 500 ||
+      (input.enableAutomaticExecution !== undefined && typeof input.enableAutomaticExecution !== "boolean") ||
+      (input.enableAutomaticExecution === true && input.mode !== "AUTOMATIC"))
       throw new BadRequestException("Invalid refund mode configuration");
     return this.transaction(async (database) => {
       const group = await database.tontine.findFirst({
@@ -472,8 +478,8 @@ export class TontinePayoutService {
       const policy = group.governancePolicy;
       if (policy !== null && (typeof policy !== "object" || Array.isArray(policy)))
         throw new ConflictException("Tontine governance policy is invalid");
-      const selection = { version: 1, mode: input.mode, automaticExecutionEnabled: false,
-        readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: false,
+      const selection = { version: 1, mode: input.mode, automaticExecutionEnabled: input.enableAutomaticExecution === true,
+        readiness: input.enableAutomaticExecution === true ? "AUTOMATIC_EXECUTION_CONFIGURED" : "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: false,
         formula: input.mode === "AUTOMATIC" ? TONTINE_REFUND_FORMULA : null };
       if (policy?.refundOperations !== undefined && payoutSnapshotHash(policy.refundOperations) === payoutSnapshotHash(selection))
         return selection;

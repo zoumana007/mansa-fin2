@@ -18,6 +18,7 @@ export function TontineRefundModeWorkspace({ session }: { session: ControlSessio
   const [countryCode, setCountry] = useState("");
   const [environment, setEnvironment] = useState("development");
   const [mode, setMode] = useState<RefundMode["mode"]>("MANUAL");
+  const [automaticEnabled, setAutomaticEnabled] = useState(false);
   const [note, setNote] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,14 +53,21 @@ export function TontineRefundModeWorkspace({ session }: { session: ControlSessio
     setConfirmed(false);
     try {
       if (write) {
-        const result = await configureRefundMode(session, context, { mode, note });
-        if (result.mode !== mode) throw new Error("Mode divergent");
+        const result = await configureRefundMode(session, context, {
+          mode,
+          note,
+          enableAutomaticExecution: automaticEnabled,
+        });
+        if (result.mode !== mode || result.automaticExecutionEnabled !== automaticEnabled)
+          throw new Error("Mode divergent");
       }
       const result = await readRefundMode(session, context);
-      if (write && result.mode !== mode) throw new Error("Configuration modifiée");
+      if (write && (result.mode !== mode || result.automaticExecutionEnabled !== automaticEnabled))
+        throw new Error("Configuration modifiée");
       if (current.current === scope && version === revision.current) {
         setSaved({ scope, value: result });
         setMode(result.mode);
+        setAutomaticEnabled(result.automaticExecutionEnabled);
         setNote("");
       }
     } catch {
@@ -130,7 +138,8 @@ export function TontineRefundModeWorkspace({ session }: { session: ControlSessio
         <>
           <p role="status">
             Mode enregistré : {visible.mode === "MANUAL" ? "manuel" : "automatique"}. Exécution
-            financière non disponible.
+            automatique{" "}
+            {visible.automaticExecutionEnabled ? "prévue par les règles du groupe" : "désactivée"}.
           </p>
           <form
             onSubmit={(event) => {
@@ -145,6 +154,7 @@ export function TontineRefundModeWorkspace({ session }: { session: ControlSessio
                   value={mode}
                   onChange={(e) => {
                     setMode(e.target.value === "AUTOMATIC" ? "AUTOMATIC" : "MANUAL");
+                    setAutomaticEnabled(false);
                     setConfirmed(false);
                   }}
                 >
@@ -154,8 +164,22 @@ export function TontineRefundModeWorkspace({ session }: { session: ControlSessio
               </label>
               <p>
                 Les modifications sont réservées aux brouillons dont les règles n’ont pas encore été
-                acceptées. L’automatique reste désactivé.
+                acceptées. Le traitement nécessite aussi un déploiement autorisé et un compte
+                technique disposant de la permission dédiée.
               </p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={automaticEnabled}
+                  disabled={mode !== "AUTOMATIC"}
+                  onChange={(e) => {
+                    setAutomaticEnabled(e.target.checked);
+                    setConfirmed(false);
+                  }}
+                />
+                Prévoir l’exécution automatique du principal restant, après deux revues et
+                consentement unanime.
+              </label>
               <label>
                 Motif
                 <textarea
@@ -181,7 +205,11 @@ export function TontineRefundModeWorkspace({ session }: { session: ControlSessio
               </label>
               <button
                 type="submit"
-                disabled={!confirmed || note.trim().length < 3 || mode === visible.mode}
+                disabled={
+                  !confirmed ||
+                  note.trim().length < 3 ||
+                  (mode === visible.mode && automaticEnabled === visible.automaticExecutionEnabled)
+                }
               >
                 Enregistrer le choix
               </button>

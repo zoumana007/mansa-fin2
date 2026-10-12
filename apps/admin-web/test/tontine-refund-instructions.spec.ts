@@ -11,6 +11,7 @@ import {
   readRefundAssessment,
   readRefundInstruction,
   prepareRefundInstruction,
+  prepareAutomaticRefundInstruction,
   reviewRefundInstruction,
   reconcileRefundInstruction,
   refundReviewAvailable,
@@ -39,6 +40,32 @@ const row = {
   executionAvailable: false,
   readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED",
 };
+void test("automatic instruction preparation has no editable amount and preserves scoped idempotent intent", async () => {
+  const calls: unknown[] = [];
+  const input = { note: row.reason, idempotencyKey: "auto-refund-control-key" };
+  const fetcher: typeof fetch = (url, options) => {
+    const path = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+    assert.match(path, /automatic-refund-instructions$/);
+    assert.ok(options);
+    assert.equal(options.method, "POST");
+    assert.equal(options.cache, "no-store");
+    assert.equal(typeof options.body, "string");
+    const body: unknown = JSON.parse(options.body as string);
+    calls.push(body);
+    return Promise.resolve(new Response(JSON.stringify(row), { status: 200 }));
+  };
+  assert.deepEqual(
+    await prepareAutomaticRefundInstruction(
+      session,
+      context,
+      row.contributionReference,
+      input,
+      fetcher,
+    ),
+    row,
+  );
+  assert.deepEqual(calls, [{ countryCode: "ML", environment: "SANDBOX", ...input }]);
+});
 const assessment = {
   contributionReference: row.contributionReference,
   tontineReference: context.reference,

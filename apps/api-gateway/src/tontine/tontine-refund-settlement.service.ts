@@ -14,6 +14,10 @@ import { TontineRefundService, type RefundContext } from "./tontine-refund.servi
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
 import {
+  calculateAutomaticTontineRefund,
+  TONTINE_REFUND_FORMULA,
+} from "./tontine-refund-formula.js";
+import {
   parseTontineRefundReceipt,
   renderTontineRefundReceiptPdf,
 } from "./tontine-refund-receipt-pdf.js";
@@ -418,6 +422,29 @@ export class TontineRefundSettlementService {
     refundReference: string,
     input: RefundContext & { note: string },
   ) {
+    return this.execute(actor, reference, refundReference, input, "MANUAL");
+  }
+  async executeAutomatic(
+    actor: string,
+    reference: string,
+    refundReference: string,
+    context: RefundContext,
+  ) {
+    return this.execute(
+      actor,
+      reference,
+      refundReference,
+      { ...context, note: "Exécution automatique selon la formule approuvée du principal restant" },
+      "AUTOMATIC",
+    );
+  }
+  private async execute(
+    actor: string,
+    reference: string,
+    refundReference: string,
+    input: RefundContext & { note: string },
+    mode: "MANUAL" | "AUTOMATIC",
+  ) {
     if (
       typeof actor !== "string" ||
       actor.length === 0 ||
@@ -439,7 +466,15 @@ export class TontineRefundSettlementService {
       this.prisma.$transaction(
         async (database) => {
           const now = new Date();
-          await this.permission(database, actor, TONTINE_PERMISSIONS.refundExecute, context, now);
+          await this.permission(
+            database,
+            actor,
+            mode === "MANUAL"
+              ? TONTINE_PERMISSIONS.refundExecute
+              : TONTINE_PERMISSIONS.refundAutomaticExecute,
+            context,
+            now,
+          );
           await this.requireSettlementSchema(database);
           if (
             (await database.user.findFirst({
@@ -545,10 +580,43 @@ export class TontineRefundSettlementService {
               typeof operations !== "object" ||
               Array.isArray(operations) ||
               operations.version !== 1 ||
-              operations.mode !== "MANUAL" ||
-              operations.automaticExecutionEnabled !== false)
+              operations.mode !== mode ||
+              (mode === "MANUAL"
+                ? operations.automaticExecutionEnabled !== false
+                : operations.automaticExecutionEnabled !== true ||
+                  operations.formula === undefined ||
+                  payoutSnapshotHash(operations.formula) !==
+                    payoutSnapshotHash(TONTINE_REFUND_FORMULA)))
           )
             throw new ConflictException("Manual refund settlement policy is unavailable");
+          if (mode === "AUTOMATIC") {
+            if (operations === undefined)
+              throw new ConflictException("Automatic refund policy is unavailable");
+            const pending = await database.tontineRefundInstruction.aggregate({
+              where: {
+                contributionId: instruction.contributionId,
+                id: { not: instruction.id },
+                status: { not: "REJECTED" },
+              },
+              _sum: { amount: true },
+            });
+            const assessment = evidence.assessment;
+            const quote = calculateAutomaticTontineRefund({
+              principal: BigInt(assessment.amounts.principal),
+              paidPrincipal: 0n,
+              pendingPrincipal: pending._sum.amount ?? 0n,
+              originalPaymentVerified: assessment.originalPaymentVerified,
+              hasReceivedTurn: assessment.hasReceivedTurn,
+              unresolvedDisputes: assessment.checks.unresolvedDisputes,
+              successionOrIncident: assessment.checks.memberIncidents > 0,
+            });
+            if (
+              !quote.eligible ||
+              quote.amount !== instruction.amount.toString() ||
+              assessment.checks.priorRefundTransactions !== 0
+            )
+              throw new ConflictException("Automatic refund amount requires manual reconciliation");
+          }
           const wallet = original.sourceWallet;
           const kyc = original.member.user.kycProfile;
           if (
@@ -735,6 +803,7 @@ export class TontineRefundSettlementService {
               actorUserId: actor,
               action: "tontine.refund.paid",
               details: {
+                executionMode: mode,
                 refundReference,
                 settlementReference: settlement.publicReference,
                 reservationLedgerTransactionId: reservation.id,

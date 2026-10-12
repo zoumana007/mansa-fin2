@@ -5,6 +5,8 @@ export interface Environment {
   WEBAUTHN_ORIGIN: string;
   WEBAUTHN_RP_ID: string;
   PORT: number;
+  TONTINE_REFUND_AUTOMATION_ENABLED?: boolean;
+  TONTINE_REFUND_AUTOMATION_ACTOR_ID?: string;
   KYC_STORAGE_ENDPOINT?: string;
   KYC_STORAGE_BUCKET?: string;
   KYC_STORAGE_ACCESS_KEY?: string;
@@ -16,6 +18,19 @@ export interface Environment {
 }
 
 export function validateEnvironment(input: Record<string, unknown>): Environment {
+  const refundAutomation = input.TONTINE_REFUND_AUTOMATION_ENABLED;
+  const refundActor = input.TONTINE_REFUND_AUTOMATION_ACTOR_ID;
+  if (refundAutomation !== undefined && refundAutomation !== "true" && refundAutomation !== "false")
+    throw new Error("TONTINE_REFUND_AUTOMATION_ENABLED must be true or false");
+  if (
+    (refundActor !== undefined &&
+      (typeof refundActor !== "string" ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+          refundActor,
+        ))) ||
+    (refundAutomation === "true" && refundActor === undefined)
+  )
+    throw new Error("Tontine refund automation requires an explicitly provisioned actor UUID");
   const secrets = ["ACCESS_TOKEN_SECRET", "TOKEN_HASH_SECRET"] as const;
   for (const key of secrets) {
     if (typeof input[key] !== "string" || input[key].length < 32) {
@@ -105,6 +120,10 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   }
 
   return {
+    ...(refundAutomation !== undefined
+      ? { TONTINE_REFUND_AUTOMATION_ENABLED: refundAutomation === "true" }
+      : {}),
+    ...(typeof refundActor === "string" ? { TONTINE_REFUND_AUTOMATION_ACTOR_ID: refundActor } : {}),
     ACCESS_TOKEN_SECRET: input.ACCESS_TOKEN_SECRET as string,
     DATABASE_URL: input.DATABASE_URL,
     TOKEN_HASH_SECRET: input.TOKEN_HASH_SECRET as string,

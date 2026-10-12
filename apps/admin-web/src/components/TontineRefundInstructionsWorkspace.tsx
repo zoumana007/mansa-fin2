@@ -7,6 +7,7 @@ import {
   readRefundAssessment,
   readRefundInstruction,
   prepareRefundInstruction,
+  prepareAutomaticRefundInstruction,
   reviewRefundInstruction,
   reconcileRefundInstruction,
   refundReviewAvailable,
@@ -16,6 +17,7 @@ import {
 } from "../tontine/tontine-refund-instructions";
 
 interface Intent {
+  automatic?: boolean;
   context: RefundContext;
   contribution: string;
   input: { amount: string; note: string; idempotencyKey: string };
@@ -51,6 +53,7 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
     scope: string;
     row: RefundAssessment;
     manual: boolean;
+    automatic: boolean;
   } | null>(null);
   const [instruction, setInstruction] = useState<{ scope: string; row: RefundInstruction } | null>(
     null,
@@ -66,16 +69,17 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
   const canPrepare =
     uncertainReview === null &&
     compliance &&
-    quote?.manual === true &&
+    (quote?.manual === true || quote?.automatic === true) &&
     quote.row.blockers.every((entry) =>
       ["REFUND_EXECUTION_NOT_IMPLEMENTED", "FUND_RELEASE_AUTHORIZATION_REQUIRED"].includes(entry),
     ) &&
     !quote.row.hasReceivedTurn &&
     Object.values(quote.row.checks).every((count) => count === 0);
   const amountValid =
-    /^[1-9]\d{0,18}$/.test(amount) &&
-    quote !== null &&
-    BigInt(amount) <= BigInt(quote.row.amounts.principal);
+    quote?.automatic === true ||
+    (/^[1-9]\d{0,18}$/.test(amount) &&
+      quote !== null &&
+      BigInt(amount) <= BigInt(quote.row.amounts.principal));
   function invalidate() {
     revision.current++;
     setAssessment(null);
@@ -98,8 +102,9 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
     if (
       action === "PREPARE" &&
       (!canPrepare ||
-        !/^[1-9]\d{0,18}$/.test(amount) ||
-        BigInt(amount) > BigInt(quote.row.amounts.principal))
+        (!quote.automatic &&
+          (!/^[1-9]\d{0,18}$/.test(amount) ||
+            BigInt(amount) > BigInt(quote.row.amounts.principal))))
     )
       return;
     if (
@@ -124,13 +129,19 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
           readRefundMode(session, context),
         ]);
         if (current.current === scope && version === revision.current)
-          setAssessment({ scope, row, manual: mode.mode === "MANUAL" });
+          setAssessment({
+            scope,
+            row,
+            manual: mode.mode === "MANUAL",
+            automatic: mode.mode === "AUTOMATIC" && mode.automaticExecutionEnabled,
+          });
       } else if (action === "PREPARE" || action === "RECOVER") {
         const intent =
           action === "RECOVER"
             ? pending
             : {
                 context,
+                automatic: quote?.automatic === true,
                 contribution: contribution.trim(),
                 input: { amount, note, idempotencyKey: key },
               };
@@ -138,12 +149,19 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
         setPending(intent);
         let known = intent.reference;
         try {
-          const posted = await prepareRefundInstruction(
-            session,
-            intent.context,
-            intent.contribution,
-            intent.input,
-          );
+          const posted = intent.automatic
+            ? await prepareAutomaticRefundInstruction(
+                session,
+                intent.context,
+                intent.contribution,
+                { note: intent.input.note, idempotencyKey: intent.input.idempotencyKey },
+              )
+            : await prepareRefundInstruction(
+                session,
+                intent.context,
+                intent.contribution,
+                intent.input,
+              );
           known = posted.publicReference;
           if (current.current !== scope || version !== revision.current) return;
           const result = reconcileRefundInstruction(
@@ -175,9 +193,13 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
         );
         if (current.current === scope && version === revision.current) {
           if (uncertainReview) reconcileRefundInstruction(uncertainReview, result);
+          if (pending?.automatic && pending.reference !== result.publicReference)
+            throw new Error(
+              "Reprenez la même demande automatique avec sa clé avant de confirmer le dossier.",
+            );
           if (
             pending &&
-            (result.amount !== pending.input.amount ||
+            ((!pending.automatic && result.amount !== pending.input.amount) ||
               result.reason !== pending.input.note.trim() ||
               result.contributionReference !== pending.contribution)
           )
@@ -226,7 +248,8 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
       <h2 id="refund-instructions-title">Instructions de remboursement Tontine</h2>
       <p>
         Préparation et décision interne uniquement dans cet écran. Le règlement manuel se consulte
-        dans l’espace dédié, réservé à un opérateur indépendant. Le reçu personnel est réservé au bénéficiaire.
+        dans l’espace dédié, réservé à un opérateur indépendant. Le reçu personnel est réservé au
+        bénéficiaire.
       </p>
       <fieldset disabled={busy || pending !== null || uncertainReview !== null}>
         <legend>Contexte du dossier</legend>
@@ -325,18 +348,26 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
           >
             <fieldset disabled={busy || pending !== null || !canPrepare}>
               <legend>Préparer une instruction sur le principal</legend>
-              <label>
-                Montant en unité monétaire minimale
-                <input
-                  required
-                  inputMode="numeric"
-                  value={amount}
-                  onChange={(e) => {
-                    setAmount(e.target.value);
-                    setConfirmed(false);
-                  }}
-                />
-              </label>
+              {quote?.automatic ? (
+                <p>
+                  Le montant est calculé par le serveur selon le principal restant. Aucun montant
+                  libre ne sera envoyé. Les deux revues indépendantes et le vote unanime restent
+                  requis.
+                </p>
+              ) : (
+                <label>
+                  Montant en unité monétaire minimale
+                  <input
+                    required
+                    inputMode="numeric"
+                    value={amount}
+                    onChange={(e) => {
+                      setAmount(e.target.value);
+                      setConfirmed(false);
+                    }}
+                  />
+                </label>
+              )}
               <label>
                 Justification
                 <textarea

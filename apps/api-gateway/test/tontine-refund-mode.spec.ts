@@ -92,6 +92,20 @@ void test("refund modes persist without enabling financial execution and retries
   }
   assert.equal(state.audits.length, 2);
 });
+void test("automatic execution requires explicit opt-in on unaccepted draft rules and binds the approved formula", async () => {
+  const fixture = setup();
+  const input = { ...fixture.input, mode: "AUTOMATIC" as const, enableAutomaticExecution: true };
+  const result = await fixture.service.configureRefundMode("operator", "tnt_test", input);
+  assert.equal(result.automaticExecutionEnabled, true);
+  assert.equal(result.readiness, "AUTOMATIC_EXECUTION_CONFIGURED");
+  assert.deepEqual(await fixture.service.refundMode("tnt_test", "ML", "SANDBOX"), result);
+  assert.equal(fixture.state.audits.length, 1);
+  fixture.state.accepted = 1;
+  await assert.rejects(fixture.service.configureRefundMode("operator", "tnt_test", input));
+  await assert.rejects(
+    fixture.service.configureRefundMode("operator", "tnt_test", { ...input, mode: "MANUAL" }),
+  );
+});
 
 void test("legacy policies default to manual and forged automatic enablement fails closed", async () => {
   const { state, service } = setup();

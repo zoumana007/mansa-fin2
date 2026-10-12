@@ -367,7 +367,7 @@ export class TontineRefundService {
         Array.isArray(operations) ||
         operations.version !== 1 ||
         operations.mode !== "AUTOMATIC" ||
-        operations.automaticExecutionEnabled !== false ||
+        typeof operations.automaticExecutionEnabled !== "boolean" ||
         operations.formula === undefined ||
         payoutSnapshotHash(operations.formula) !== payoutSnapshotHash(TONTINE_REFUND_FORMULA)
       )
@@ -707,12 +707,30 @@ export class TontineRefundService {
     contributionReference: string,
     input: PrepareRefundInput,
   ) {
+    return this.prepareForMode(actor, reference, contributionReference, input, "MANUAL");
+  }
+  async prepareAutomatic(
+    actor: string,
+    reference: string,
+    contributionReference: string,
+    input: Omit<PrepareRefundInput, "amount">,
+  ) {
+    return this.prepareForMode(actor, reference, contributionReference, input, "AUTOMATIC");
+  }
+  private async prepareForMode(
+    actor: string,
+    reference: string,
+    contributionReference: string,
+    input: RefundContext & { amount?: string; note: string; idempotencyKey: string },
+    mode: "MANUAL" | "AUTOMATIC",
+  ) {
     this.context(input);
     const note = this.note(input.note);
     if (
-      typeof input.amount !== "string" ||
+      (mode === "MANUAL" &&
+        (typeof input.amount !== "string" || !/^[1-9]\d{0,18}$/.test(input.amount))) ||
+      (mode === "AUTOMATIC" && input.amount !== undefined) ||
       typeof input.idempotencyKey !== "string" ||
-      !/^[1-9]\d{0,18}$/.test(input.amount) ||
       !/^[A-Za-z0-9_.-]{8,150}$/.test(input.idempotencyKey)
     )
       throw new BadRequestException("Invalid refund amount or idempotency key");
@@ -720,7 +738,7 @@ export class TontineRefundService {
       actor,
       reference,
       contributionReference,
-      amount: input.amount,
+      ...(mode === "MANUAL" ? { amount: input.amount } : { mode, formula: TONTINE_REFUND_FORMULA }),
       note,
       countryCode: input.countryCode,
       environment: input.environment,
@@ -755,11 +773,18 @@ export class TontineRefundService {
         (typeof operations !== "object" ||
           operations === null ||
           Array.isArray(operations) ||
-          operations.mode !== "MANUAL" ||
+          operations.mode !== mode ||
           operations.version !== 1 ||
-          operations.automaticExecutionEnabled !== false)
+          (mode === "MANUAL"
+            ? operations.automaticExecutionEnabled !== false
+            : operations.automaticExecutionEnabled !== true ||
+              operations.formula === undefined ||
+              payoutSnapshotHash(operations.formula) !==
+                payoutSnapshotHash(TONTINE_REFUND_FORMULA)))
       )
         throw new ConflictException("Manual refunds are not selected for this tontine");
+      if (mode === "AUTOMATIC" && operations === undefined)
+        throw new ConflictException("Automatic refund formula is unavailable");
       const contribution = await database.tontineContribution.findFirst({
         where: { publicReference: contributionReference, tontineId: group.id },
         select: { id: true, member: { select: { userId: true } } },
@@ -794,14 +819,31 @@ export class TontineRefundService {
         where: { contributionId: contribution.id, status: { not: "REJECTED" } },
         _sum: { amount: true },
       });
-      if (
-        BigInt(input.amount) + (reserved._sum.amount ?? 0n) >
-        BigInt(assessment.amounts.principal)
-      )
+      let amount = input.amount;
+      if (mode === "AUTOMATIC") {
+        const quote = calculateAutomaticTontineRefund({
+          principal: BigInt(assessment.amounts.principal),
+          paidPrincipal: 0n,
+          pendingPrincipal: reserved._sum.amount ?? 0n,
+          originalPaymentVerified: assessment.originalPaymentVerified,
+          hasReceivedTurn: assessment.hasReceivedTurn,
+          unresolvedDisputes: assessment.checks.unresolvedDisputes,
+          successionOrIncident: assessment.checks.memberIncidents > 0,
+        });
+        if (
+          !quote.eligible ||
+          quote.amount === null ||
+          assessment.checks.priorRefundTransactions !== 0
+        )
+          throw new ConflictException("Automatic refund requires manual reconciliation");
+        amount = quote.amount;
+      }
+      if (amount === undefined) throw new BadRequestException("Refund amount is required");
+      if (BigInt(amount) + (reserved._sum.amount ?? 0n) > BigInt(assessment.amounts.principal))
         throw new ConflictException("Refund instructions exceed the verified principal");
       const snapshot = {
         version: 1,
-        amount: input.amount,
+        amount,
         note,
         refundPolicyHash: payoutSnapshotHash(policy ?? {}),
         beneficiaryUserId: contribution.member.userId,
@@ -814,7 +856,7 @@ export class TontineRefundService {
           contributionId: contribution.id,
           idempotencyKey: input.idempotencyKey,
           requestHash,
-          amount: BigInt(input.amount),
+          amount: BigInt(amount),
           snapshot,
           snapshotHash: payoutSnapshotHash(snapshot),
           makerUserId: actor,
@@ -832,6 +874,7 @@ export class TontineRefundService {
             note,
             snapshotHash: instruction.snapshotHash,
             contributionReference,
+            mode,
           },
         },
       });
