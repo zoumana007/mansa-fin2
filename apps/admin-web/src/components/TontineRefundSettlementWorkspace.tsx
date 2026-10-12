@@ -3,6 +3,8 @@ import type { ControlSession } from "../auth/control-session";
 import {
   canExecuteRefund,
   requestRefundSettlement,
+  readRefundSettlementPreview,
+  type RefundSettlementPreview,
   type RefundSettlement,
 } from "../tontine/tontine-refund-settlement";
 
@@ -17,6 +19,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
   const [uncertain, setUncertain] = useState(false);
   const [message, setMessage] = useState("");
   const [paid, setPaid] = useState<RefundSettlement | null>(null);
+  const [preview, setPreview] = useState<RefundSettlementPreview | null>(null);
   const running = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
@@ -30,13 +33,14 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
     if (
       running.current ||
       !canExecuteRefund(session) ||
-      (execute && (!confirmed || uncertain || paid !== null))
+      (execute && (!confirmed || uncertain || paid !== null || preview === null))
     )
       return;
     running.current = true;
     setBusy(true);
     setMessage("");
     setConfirmed(false);
+    if (!execute) setPreview(null);
     if (execute) setUncertain(true);
     try {
       const row = await requestRefundSettlement(
@@ -44,9 +48,29 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
         { reference: reference.trim(), countryCode: country, environment },
         refund.trim(),
         execute ? note : null,
+        undefined,
+        execute ? preview?.snapshotHash : undefined,
       );
+      if (
+        execute &&
+        row !== null &&
+        preview !== null &&
+        (row.amount !== preview.amount ||
+          row.currencyCode !== preview.currencyCode ||
+          row.contributionReference !== preview.contributionReference)
+      )
+        throw new Error("Le règlement reçu diverge du dossier affiché.");
+      const displayed =
+        row === null && !execute
+          ? await readRefundSettlementPreview(
+              session,
+              { reference: reference.trim(), countryCode: country, environment },
+              refund.trim(),
+            )
+          : null;
       if (!alive.current) return;
       setPaid(row);
+      setPreview(displayed);
       setUncertain(false);
       setMessage(
         row === null
@@ -84,6 +108,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
             disabled={locked}
             onChange={(event) => {
               setReference(event.target.value);
+              setPreview(null);
               setConfirmed(false);
               setMessage("");
             }}
@@ -97,6 +122,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
             disabled={locked}
             onChange={(event) => {
               setRefund(event.target.value);
+              setPreview(null);
               setConfirmed(false);
               setMessage("");
             }}
@@ -111,6 +137,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
             maxLength={2}
             onChange={(event) => {
               setCountry(event.target.value.toUpperCase());
+              setPreview(null);
               setConfirmed(false);
               setMessage("");
             }}
@@ -124,6 +151,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
             disabled={locked}
             onChange={(event) => {
               setEnvironment(event.target.value);
+              setPreview(null);
               setConfirmed(false);
               setMessage("");
             }}
@@ -149,7 +177,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
           <input
             type="checkbox"
             checked={confirmed}
-            disabled={locked}
+            disabled={locked || preview === null}
             onChange={(event) => {
               setConfirmed(event.target.checked);
             }}
@@ -158,7 +186,7 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
         </label>
         <button
           type="button"
-          disabled={locked || !confirmed || note.trim().length < 3}
+          disabled={locked || preview === null || !confirmed || note.trim().length < 3}
           onClick={(event) => {
             void act(event, true);
           }}
@@ -167,6 +195,20 @@ export function TontineRefundSettlementWorkspace({ session }: { session: Control
         </button>
       </form>
       <p role="status">{message}</p>
+      {preview ? (
+        <dl>
+          <dt>Montant approuvé (unité monétaire minimale)</dt>
+          <dd>
+            {preview.amount} {preview.currencyCode}
+          </dd>
+          <dt>Wallet d’origine destinataire</dt>
+          <dd>{preview.walletReference}</dd>
+          <dt>Cotisation</dt>
+          <dd>{preview.contributionReference}</dd>
+          <dt>Dossier vérifié</dt>
+          <dd>{preview.refundReference}</dd>
+        </dl>
+      ) : null}
       {paid ? (
         <dl>
           <dt>Règlement</dt>

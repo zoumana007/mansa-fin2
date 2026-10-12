@@ -190,7 +190,7 @@ function setup() {
   const database = {
     $queryRaw: () => Promise.resolve([{ available: controls.schemaAvailable }]),
     tontineRefundInstruction: {
-      findFirst: () => Promise.resolve(instruction),
+      findFirst: () => Promise.resolve({ ...instruction, contribution: original }),
       aggregate: () => Promise.resolve({ _sum: { amount: controls.otherPending } }),
     },
     roleAssignment: {
@@ -399,6 +399,32 @@ void test("manual settlement reads verify the paid proof without reposting and r
   await assert.rejects(
     fixture.service.readManual("operator", "tnt_test", "tnrf_test", fixture.context),
   );
+});
+void test("manual preview exposes immutable approved amount and original wallet; changed displayed hash cannot credit", async () => {
+  const fixture = setup();
+  const preview = await fixture.service.previewManual(
+    "operator",
+    "tnt_test",
+    "tnrf_test",
+    fixture.context,
+  );
+  assert.equal(preview.amount, "1000");
+  assert.equal(preview.walletReference, "wal_test");
+  assert.equal(preview.executionAuthorized, false);
+  assert.doesNotMatch(JSON.stringify(preview), /makerUserId|beneficiaryUserId|ownerUserId/);
+  await assert.rejects(
+    fixture.service.executeManual("operator", "tnt_test", "tnrf_test", {
+      ...fixture.context,
+      expectedSnapshotHash: "0".repeat(64),
+    }),
+  );
+  assert.equal(fixture.state.postings.length, 0);
+  const paid = await fixture.service.executeManual("operator", "tnt_test", "tnrf_test", {
+    ...fixture.context,
+    expectedSnapshotHash: preview.snapshotHash,
+  });
+  assert.equal(paid.amount, preview.amount);
+  assert.equal(fixture.state.postings.length, 2);
 });
 void test("automatic settlement uses the same atomic Ledger proof and exact remaining-principal formula", async () => {
   const fixture = setup();

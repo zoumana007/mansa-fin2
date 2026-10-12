@@ -276,6 +276,89 @@ export class TontineRefundSettlementService {
       ),
     );
   }
+  async previewManual(
+    actor: string,
+    reference: string,
+    refundReference: string,
+    context: RefundContext,
+  ) {
+    if (
+      !actor ||
+      !/^tnt_[A-Za-z0-9_-]{1,96}$/.test(reference) ||
+      !/^tnrf_[A-Za-z0-9_-]{1,45}$/.test(refundReference) ||
+      !/^[A-Z]{2}$/.test(context.countryCode) ||
+      !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(context.environment)
+    )
+      throw new BadRequestException("Invalid refund preview context");
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          await this.permission(
+            database,
+            actor,
+            TONTINE_PERMISSIONS.refundExecute,
+            context,
+            new Date(),
+          );
+          await this.requireSettlementSchema(database);
+          if (
+            (await database.user.findFirst({
+              where: { id: actor, status: "ACTIVE" },
+              select: { id: true },
+            })) === null
+          )
+            throw new UnauthorizedException("Refund operator is unavailable");
+          const instruction = await database.tontineRefundInstruction.findFirst({
+            where: {
+              publicReference: refundReference,
+              tontine: { publicReference: reference, ...context },
+            },
+            include: { contribution: { include: { sourceWallet: true, tontine: true } } },
+          });
+          if (
+            instruction?.status !== "APPROVED" ||
+            instruction.amount <= 0n ||
+            payoutSnapshotHash(instruction.snapshot) !== instruction.snapshotHash ||
+            [
+              instruction.makerUserId,
+              instruction.beneficiaryUserId,
+              instruction.complianceReviewerId,
+              instruction.fraudReviewerId,
+            ].includes(actor)
+          )
+            throw new ConflictException("Approved independent refund preview is unavailable");
+          const wallet = instruction.contribution.sourceWallet;
+          if (
+            wallet?.ownerUserId !== instruction.beneficiaryUserId ||
+            wallet.status !== "ACTIVE" ||
+            wallet.countryCode !== context.countryCode ||
+            wallet.environment !== context.environment ||
+            wallet.currencyCode !== instruction.contribution.tontine.currencyCode
+          )
+            throw new ConflictException("Original refund wallet requires reconciliation");
+          await database.tontineAudit.create({
+            data: {
+              tontineId: instruction.tontineId,
+              actorUserId: actor,
+              action: "tontine.refund.settlement_previewed",
+              details: { refundReference, snapshotHash: instruction.snapshotHash, ...context },
+            },
+          });
+          return {
+            refundReference,
+            status: "APPROVED" as const,
+            amount: instruction.amount.toString(),
+            currencyCode: wallet.currencyCode,
+            contributionReference: instruction.contribution.publicReference,
+            walletReference: wallet.publicReference,
+            snapshotHash: instruction.snapshotHash,
+            executionAuthorized: false as const,
+          };
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
+  }
   private async permission(
     database: Prisma.TransactionClient,
     actor: string,
@@ -420,7 +503,7 @@ export class TontineRefundSettlementService {
     actor: string,
     reference: string,
     refundReference: string,
-    input: RefundContext & { note: string },
+    input: RefundContext & { note: string; expectedSnapshotHash?: string },
   ) {
     return this.execute(actor, reference, refundReference, input, "MANUAL");
   }
@@ -442,7 +525,7 @@ export class TontineRefundSettlementService {
     actor: string,
     reference: string,
     refundReference: string,
-    input: RefundContext & { note: string },
+    input: RefundContext & { note: string; expectedSnapshotHash?: string },
     mode: "MANUAL" | "AUTOMATIC",
   ) {
     if (
@@ -458,7 +541,9 @@ export class TontineRefundSettlementService {
       !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(input.environment) ||
       typeof input.note !== "string" ||
       input.note.trim().length < 3 ||
-      input.note.length > 500
+      input.note.length > 500 ||
+      (input.expectedSnapshotHash !== undefined &&
+        !/^[a-f0-9]{64}$/.test(input.expectedSnapshotHash))
     )
       throw new BadRequestException("Refund settlement context and reason are required");
     const context = { countryCode: input.countryCode, environment: input.environment };
@@ -492,7 +577,14 @@ export class TontineRefundSettlementService {
             },
             include,
           });
-          if (existing !== null) return this.paid(existing, context);
+          if (existing !== null) {
+            if (
+              input.expectedSnapshotHash !== undefined &&
+              existing.snapshotHash !== input.expectedSnapshotHash
+            )
+              throw new ConflictException("Displayed refund instruction changed");
+            return this.paid(existing, context);
+          }
           const evidence = await this.refunds.verifySettlementEvidence(
             database,
             actor,
@@ -501,6 +593,11 @@ export class TontineRefundSettlementService {
             context,
           );
           const instruction = evidence.instruction;
+          if (
+            input.expectedSnapshotHash !== undefined &&
+            instruction.snapshotHash !== input.expectedSnapshotHash
+          )
+            throw new ConflictException("Displayed refund instruction changed");
           if (
             [
               instruction.makerUserId,

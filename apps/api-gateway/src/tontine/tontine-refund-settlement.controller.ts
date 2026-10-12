@@ -1,5 +1,5 @@
 import { Body, Controller, Get, Header, Param, Post, Query, Req } from "@nestjs/common";
-import { IsString, Length, Matches } from "class-validator";
+import { IsOptional, IsString, Length, Matches } from "class-validator";
 import {
   RequireAuthenticated,
   RequireMfa,
@@ -14,6 +14,7 @@ class SettlementContextDto {
   @Matches(/^[A-Za-z][A-Za-z0-9_-]{0,29}$/) environment!: string;
 }
 class ExecuteSettlementDto extends SettlementContextDto {
+  @IsOptional() @Matches(/^[a-f0-9]{64}$/) expectedSnapshotHash?: string;
   @IsString() @Length(3, 500) note!: string;
 }
 
@@ -23,6 +24,16 @@ class ExecuteSettlementDto extends SettlementContextDto {
 @RequirePermissions(TONTINE_PERMISSIONS.refundExecute)
 export class TontineRefundSettlementController {
   constructor(private readonly settlements: TontineRefundSettlementService) {}
+  @Get(":publicReference/refund-instructions/:refundReference/settlement-preview")
+  @Header("Cache-Control", "private, no-store")
+  preview(
+    @Param("publicReference") reference: string,
+    @Param("refundReference") refund: string,
+    @Query() input: SettlementContextDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.settlements.previewManual(request.authentication.userId, reference, refund, input);
+  }
 
   @Get(":publicReference/refund-instructions/:refundReference/settlement")
   @Header("Cache-Control", "private, no-store")

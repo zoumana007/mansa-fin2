@@ -6,6 +6,8 @@ import { TontineRefundSettlementWorkspace } from "../src/components/TontineRefun
 import {
   requestRefundSettlement,
   parseRefundSettlement,
+  parseRefundSettlementPreview,
+  readRefundSettlementPreview,
 } from "../src/tontine/tontine-refund-settlement";
 
 const session = {
@@ -18,6 +20,46 @@ const session = {
   },
 };
 const context = { reference: "tnt_test", countryCode: "ML", environment: "SANDBOX" };
+void test("displayed dossier is immutable and its fingerprint is sent with explicit execution", async () => {
+  const preview = {
+    refundReference: "tnrf_test",
+    status: "APPROVED",
+    amount: "1000",
+    currencyCode: "XOF",
+    contributionReference: "tnc_test",
+    walletReference: "wal_test",
+    snapshotHash: "a".repeat(64),
+    executionAuthorized: false,
+  };
+  const fetcher: typeof fetch = (_url, input) =>
+    Promise.resolve(Response.json(input?.method === "GET" ? preview : row));
+  assert.deepEqual(
+    await readRefundSettlementPreview(session, context, "tnrf_test", fetcher),
+    preview,
+  );
+  assert.throws(() =>
+    parseRefundSettlementPreview({ ...preview, executionAuthorized: true }, "tnrf_test"),
+  );
+  await requestRefundSettlement(
+    session,
+    context,
+    "tnrf_test",
+    "Principal approuvé",
+    (_url, input) => {
+      assert.ok(input);
+      assert.equal(typeof input.body, "string");
+      const body: unknown = JSON.parse(input.body as string);
+      assert.deepEqual(body, {
+        countryCode: "ML",
+        environment: "SANDBOX",
+        note: "Principal approuvé",
+        expectedSnapshotHash: preview.snapshotHash,
+      });
+      return Promise.resolve(Response.json(row));
+    },
+    preview.snapshotHash,
+  );
+});
 const row = {
   publicReference: "tnrs_test",
   refundReference: "tnrf_test",
