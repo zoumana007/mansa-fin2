@@ -15,6 +15,7 @@ import { assessReplacementContributions } from "./tontine-replacement-assessment
 import { calculateTontinePayout, payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 import { assessTontineFundProtection } from "./tontine-fund-protection.js";
+import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
 import { TONTINE_REFUND_FORMULA } from "./tontine-refund-formula.js";
 
 const roundSelect = {
@@ -419,7 +420,13 @@ export class TontinePayoutService {
       ]);
       const total = (direction: string) => totals.find((entry) => entry.direction === direction)?._sum.amount ?? 0n;
       let fundProtection: ReturnType<typeof assessTontineFundProtection>;
-      try { fundProtection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), rounds, contribution.round.roundNumber, contribution.amountBase); }
+      try {
+        const reconciled = await readTontineRefundCommitments(database, rounds, {
+          tontineId: contribution.tontine.id, collectionAccountId: account.id,
+          countryCode, environment, currencyCode: contribution.tontine.currencyCode,
+        });
+        fundProtection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), reconciled, contribution.round.roundNumber, contribution.amountBase);
+      }
       catch { throw new ConflictException("Refund funds require reconciliation"); }
       const [disputes, incidents, priorRefunds] = await Promise.all([
         database.tontineDispute.count({ where: { tontineId: contribution.tontine.id,
@@ -826,7 +833,14 @@ export class TontinePayoutService {
         select: { roundNumber: true, payoutStatus: true, confirmedGrossAmount: true, expectedGrossAmount: true },
       });
       let protection: ReturnType<typeof assessTontineFundProtection>;
-      try { protection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), committedRounds, number, BigInt(snapshot.amounts.gross)); }
+      try {
+        const reconciled = await readTontineRefundCommitments(database, committedRounds, {
+          tontineId: round.tontine.id, collectionAccountId: collectionId,
+          countryCode: round.tontine.countryCode, environment: round.tontine.environment,
+          currencyCode: round.tontine.currencyCode,
+        });
+        protection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), reconciled, number, BigInt(snapshot.amounts.gross));
+      }
       catch { throw new ConflictException("Distribution commitments require reconciliation"); }
       if (protection.fundingShortfall !== "0" || protection.sourceRoundStatus === "PAID")
         throw new ConflictException("Distribution cannot consume funds committed to other rounds");

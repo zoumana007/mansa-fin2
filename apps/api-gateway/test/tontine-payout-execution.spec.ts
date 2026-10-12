@@ -187,6 +187,7 @@ function setup(shared = true) {
     ],
   }));
   const database = {
+    $queryRaw: () => Promise.resolve([{ available: false }]),
     payPricingRule: { findUnique: () => Promise.resolve(pricing) },
     tontineRound: {
       findMany: () => Promise.resolve([state.round, ...controls.otherRounds]),

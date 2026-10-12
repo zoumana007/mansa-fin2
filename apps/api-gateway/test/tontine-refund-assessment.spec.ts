@@ -72,6 +72,7 @@ function setup() {
     sourceStatus: "NOT_READY",
   };
   const database = {
+    $queryRaw: () => Promise.resolve([{ available: false }]),
     ledgerAccount: {
       findFirst: (input: { where: unknown }) => {
         assert.deepEqual(input.where, {
