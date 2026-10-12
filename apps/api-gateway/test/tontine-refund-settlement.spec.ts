@@ -238,10 +238,15 @@ function setup() {
     },
     tontineRefundSettlement: {
       findMany: (input: {
-        where: { instruction: { beneficiaryUserId: string; tontine: { publicReference: string } } };
+        where: { instruction: { beneficiaryUserId?: string; tontine?: { publicReference: string }; tontineId?: string; contribution?: { round: { roundNumber: number } } } };
       }) => {
-        assert.equal(input.where.instruction.tontine.publicReference, "tnt_test");
         const row = hydrate();
+        if (input.where.instruction.tontineId !== undefined) {
+          assert.equal(input.where.instruction.tontineId, "group");
+          assert.equal(input.where.instruction.contribution?.round.roundNumber, 1);
+          return Promise.resolve(row === null ? [] : [row]);
+        }
+        assert.equal(input.where.instruction.tontine?.publicReference, "tnt_test");
         return Promise.resolve(
           row?.status === "PAID" &&
             input.where.instruction.beneficiaryUserId === instruction.beneficiaryUserId
@@ -379,8 +384,22 @@ function setup() {
   );
   const execute = (actor = "operator") =>
     service.executeManual(actor, "tnt_test", "tnrf_test", context);
-  return { service, state, controls, original, decision, context, execute };
+  return { service, state, controls, original, decision, context, execute, database };
 }
+
+void test("round replan reuses complete paid Ledger proof and rejects missing, reserved or corrupted refunds", async () => {
+  const fixture = setup();
+  const read = () => fixture.service.verifiedRoundRefundsWithClient(fixture.database as never, "group", 1, fixture.context);
+  await assert.rejects(read(), /Paid round refunds/);
+  await fixture.execute();
+  const proof = await read(); assert.equal(proof.length, 1); assert.equal(proof[0]?.amount, "1000");
+  assert.equal(fixture.state.postings.length, 2);
+  fixture.controls.corruptProof = true; await assert.rejects(read(), /Ledger proof/);
+  fixture.controls.corruptProof = false;
+  assert.ok(fixture.state.row); fixture.state.row.status = "RESERVED";
+  await assert.rejects(read(), /requires reconciliation/);
+  assert.equal(fixture.state.postings.length, 2);
+});
 
 void test("manual settlement reads verify the paid proof without reposting and remain permission guarded", async () => {
   const fixture = setup();

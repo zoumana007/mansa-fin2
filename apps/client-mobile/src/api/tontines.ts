@@ -489,6 +489,18 @@ export function previewClientTontineRefundConsent(session: ClientSession, refere
 export function proposeClientTontineRefundConsent(session: ClientSession, reference: string, refundReference: string, input: { countryCode: string; environment: string; expiresAt: string }, fetcher?: Fetcher) {
   return request<unknown>(session, `${tontinePath(reference)}/refund-instructions/${encodeURIComponent(refundReference)}/consent`, "POST", input, fetcher);
 }
+export async function voteClientTontineRoundReplan(session: ClientSession, reference: string, decision: string,
+  input: { countryCode: string; environment: string; choice: "APPROVE" | "REJECT" | "ABSTAIN"; expectedSnapshotHash: string }, fetcher?: Fetcher) {
+  const result = await request<unknown>(session, `${tontinePath(reference)}/refund-replans/${encodeURIComponent(decision)}/votes`, "POST", input, fetcher, true);
+  if (result === null || typeof result !== "object" || !("publicReference" in result) || result.publicReference !== decision ||
+    !("status" in result) || !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(String(result.status)) ||
+    !("executionAvailable" in result) || result.executionAvailable !== false ||
+    !("requiresNewPayoutReviews" in result) || result.requiresNewPayoutReviews !== true ||
+    !("payload" in result) || result.payload === null || typeof result.payload !== "object" ||
+    !("snapshotHash" in result.payload) || result.payload.snapshotHash !== input.expectedSnapshotHash)
+    throw new Error("Le plan et le vote doivent être revérifiés auprès du serveur.");
+  return result;
+}
 
 export function proposeClientTontineInitialRotation(
   session: ClientSession,

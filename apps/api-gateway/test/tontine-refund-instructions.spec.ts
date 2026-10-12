@@ -773,5 +773,5 @@ void test("refund preparation and votes require MFA; execution remains outside t
     new URL("../src/tontine/tontine.service.ts", import.meta.url),
     "utf8",
   );
-  assert.match(governance, /decision.type === "REFUND_FUND_RELEASE"\) throw new ConflictException/);
+  assert.match(governance, /\["REFUND_FUND_RELEASE", "REFUND_ROUND_REPLAN"\]\.includes\(decision.type\)\) throw new ConflictException/);
 });

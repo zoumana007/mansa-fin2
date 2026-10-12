@@ -22,8 +22,13 @@ Les paragraphes ci-dessous conservent la chronologie des livraisons. Les mention
 - les incidents automatiques sont auditables dans Control, sans déduire du seul
   incident que le paiement a échoué ou réussi.
 
-Restent bloquants pour déclarer ce périmètre complet : le nouveau plan financier
-du tour source après remboursement, les restitutions historiques/partielles à
+Le choix report/montant réduit est désormais proposé depuis Control et soumis
+à un consentement unanime dédié dans le Client ; voir
+[le périmètre livré et ses limites](tontine-round-replan-v1.md).
+Ce consentement n'applique pas encore le nouveau calendrier ni une distribution.
+
+Restent bloquants pour déclarer ce périmètre complet : l'application et les nouvelles
+revues du plan financier du tour source, les restitutions historiques/partielles à
 rapprocher, les cas de succession/incidents et la validation intégrée réelle
 API + Prisma + Ledger. Le tour source ne doit pas être débloqué par une simple
 mise à jour de statut. Les tests SQL isolés ne valident pas la chaîne historique

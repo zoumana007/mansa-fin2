@@ -320,6 +320,34 @@ void test(
         assert.match(sql("SELECT status FROM tontine_refund_settlements"), /PAID/);
       },
     );
+    await t.test("round replans retain immutable evidence and require unanimous votes without executing a payout", () => {
+      sql(`ALTER TABLE tontine_decisions ADD COLUMN public_reference TEXT, ADD COLUMN proposed_by_user_id UUID,
+        ADD COLUMN expires_at TIMESTAMPTZ DEFAULT now()+interval '1 day', ADD COLUMN approved_at TIMESTAMPTZ;
+        INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000005');`);
+      sql(readFileSync(new URL("../database/prisma/migrations/20261220000000_protect_tontine_round_replans/migration.sql", import.meta.url), "utf8"));
+      const plan = `INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
+        VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000100','REFUND_ROUND_REPLAN','VOTING',
+        jsonb_build_object('version',1,'roundNumber',1,'mode','REDUCED_PAYOUT','originalGross','20000','remainingGross','19000','refundedPrincipal','1000','snapshotHash',repeat('a',64),'evidenceHash',repeat('b',64)),
+        '{"mode":"UNANIMOUS_ACTIVE_MEMBERS","requiredApprovals":2,"eligibleVoterUserIds":["00000000-0000-0000-0000-000000000001","00000000-0000-0000-0000-000000000002"]}',
+        'tnd_replan','00000000-0000-0000-0000-000000000004')`;
+      const where = "WHERE id='00000000-0000-0000-0000-000000000401'";
+      sql(plan);
+      rejected(plan.replace("000000000401", "000000000402"), /tontine_round_replan_open_key/);
+      rejected(`UPDATE tontine_decisions SET payload=payload||'{"remainingGross":"20000"}' ${where}`, /evidence is immutable/);
+      rejected(`UPDATE tontine_decisions SET expires_at=now()+interval '2 days' ${where}`, /evidence is immutable/);
+      rejected(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`, /requires all votes/);
+      rejected(`UPDATE tontine_decisions SET status='EXECUTED' ${where}`, /consent, not execution/);
+      rejected("INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000005','APPROVE')", /not eligible/);
+      sql("INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000002','ABSTAIN')");
+      rejected(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`, /unanimous approval/);
+      sql("UPDATE tontine_decision_votes SET choice='APPROVE' WHERE decision_id='00000000-0000-0000-0000-000000000401'");
+      sql(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`);
+      rejected(`DELETE FROM tontine_decisions ${where}`, /history cannot be deleted/);
+      rejected(`UPDATE tontine_decisions SET status='VOTING' ${where}`, /Final round replans are immutable/);
+      rejected("UPDATE tontine_decision_votes SET choice='REJECT' WHERE decision_id='00000000-0000-0000-0000-000000000401'", /votes are immutable/);
+      rejected("DELETE FROM tontine_decision_votes WHERE decision_id='00000000-0000-0000-0000-000000000401'", /votes are immutable/);
+      assert.match(sql("SELECT status FROM tontine_payouts"), /APPROVED|PENDING_REVIEW/);
+    });
     await t.test("approvals and payment require distinct reviewers and financial evidence", () => {
       rejected("UPDATE tontine_payouts SET status='APPROVED'", /approved_evidence/);
       rejected(

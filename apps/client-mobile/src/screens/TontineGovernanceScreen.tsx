@@ -15,6 +15,7 @@ import {
 import { useTontineAction } from "../hooks/useTontineAction";
 import { tontineDate, tontineLabel } from "../services/tontine-journey";
 import { tontineVoteProgress } from "../services/tontine-rotation";
+import { tontineRoundReplanPayload } from "../services/tontine-round-replan";
 import {
   loadTontineGovernance,
   prepareTontineGovernance,
@@ -42,6 +43,7 @@ const titles: Record<string, string> = {
   LIFECYCLE_CANCEL: "Demande d’annulation",
   ROUND_DUE_DATE_CHANGE: "Changement d’échéance",
   REFUND_FUND_RELEASE: "Consentement au remboursement",
+  REFUND_ROUND_REPLAN: "Plan du tour après remboursement",
 };
 const choices = [
   { value: "APPROVE", label: "Approuver" },
@@ -393,6 +395,7 @@ export function TontineGovernanceScreen({
               ) : null}
               {context.decisions.map((decision) => {
                 const refund = tontineRefundConsentPayload(decision);
+                const replan = tontineRoundReplanPayload(decision);
                 const progress = tontineVoteProgress(decision);
                 const payload = decision.payload;
                 const duePayload =
@@ -419,6 +422,45 @@ export function TontineGovernanceScreen({
                 return (
                   <View key={decision.publicReference} style={styles.row}>
                     <Text style={styles.heading}>{titles[decision.type]}</Text>
+                    {decision.type === "REFUND_ROUND_REPLAN" ? (
+                      replan === null ? (
+                        <Text accessibilityRole="alert" style={styles.error}>
+                          Preuves du plan invalides : vote désactivé.
+                        </Text>
+                      ) : (
+                        <>
+                          <TontineFact label="Tour" value={String(replan.roundNumber)} />
+                          <TontineFact
+                            label="Choix proposé"
+                            value={replan.mode === "DEFER" ? "Reporter le tour" : "Montant réduit"}
+                          />
+                          <TontineFact
+                            label="Brut initial"
+                            value={formatMinorAmount(replan.originalGross, replan.currencyCode)}
+                          />
+                          <TontineFact
+                            label="Principal remboursé"
+                            value={formatMinorAmount(replan.refundedPrincipal, replan.currencyCode)}
+                          />
+                          <TontineFact
+                            label="Brut restant, avant nouveaux frais"
+                            value={formatMinorAmount(replan.remainingGross, replan.currencyCode)}
+                          />
+                          {replan.newDueAt === null ? null : (
+                            <TontineFact
+                              label="Nouvelle date proposée"
+                              value={tontineDate(replan.newDueAt)}
+                            />
+                          )}
+                          <TontineFact label="Motif" value={replan.reason} />
+                          <Text style={styles.subtitle}>
+                            L’accord est enregistré séparément. Aucun paiement ni changement de
+                            calendrier n’est exécuté par ce vote ; de nouvelles validations
+                            financières restent nécessaires.
+                          </Text>
+                        </>
+                      )
+                    ) : null}
                     {decision.type === "REFUND_FUND_RELEASE" ? (
                       refund === null ? (
                         <Text accessibilityRole="alert" style={styles.error}>
@@ -489,6 +531,9 @@ export function TontineGovernanceScreen({
                                 ...(refund === null
                                   ? {}
                                   : { refundSnapshotHash: refund.snapshotHash }),
+                                ...(replan === null
+                                  ? {}
+                                  : { refundSnapshotHash: replan.snapshotHash }),
                               });
                             }}
                           >
@@ -521,7 +566,11 @@ export function TontineGovernanceScreen({
                   {context.decisions.find((decision) => decision.publicReference === vote.reference)
                     ?.type === "REFUND_FUND_RELEASE"
                     ? "Vous consentez uniquement au remboursement décrit ci-dessus. L’unanimité ne libère aucun fonds et ne déclenche aucun paiement."
-                    : "Un refus ou une abstention empêche l’accord unanime. Le dernier accord peut rendre la décision effective immédiatement."}
+                    : context.decisions.find(
+                          (decision) => decision.publicReference === vote.reference,
+                        )?.type === "REFUND_ROUND_REPLAN"
+                      ? "Vous approuvez le plan affiché, pas un paiement. Le calendrier et la distribution restent inchangés avant application contrôlée."
+                      : "Un refus ou une abstention empêche l’accord unanime. Le dernier accord peut rendre la décision effective immédiatement."}
                 </Text>
                 <TontineButton
                   disabled={!safe}

@@ -42,6 +42,30 @@ export class TontineRefundSettlementService {
     private readonly refunds: TontineRefundService,
     private readonly notifications: NotificationService,
   ) {}
+
+  /** Internal read in the caller's transaction. No payment, permission grant or new transaction. */
+  async verifiedRoundRefundsWithClient(
+    database: Prisma.TransactionClient,
+    tontineId: string,
+    roundNumber: number,
+    context: RefundContext,
+  ) {
+    await this.requireSettlementSchema(database);
+    const rows = await database.tontineRefundSettlement.findMany({
+      where: { instruction: { tontineId, contribution: { round: { roundNumber } } } },
+      include,
+      orderBy: { publicReference: "asc" },
+      take: 10_001,
+    });
+    if (rows.length === 0 || rows.length > 10_000)
+      throw new ConflictException("Paid round refunds are required for reconciliation");
+    return rows.map((row) => {
+      if (row.instruction.tontineId !== tontineId || row.instruction.contribution.round.roundNumber !== roundNumber)
+        throw new ConflictException("Refund round evidence is inconsistent");
+      const paid = this.paid(row, context);
+      return { ...paid, snapshotHash: row.snapshotHash };
+    });
+  }
   private async requireBeneficiary(
     database: Prisma.TransactionClient,
     actor: string,

@@ -7,6 +7,7 @@ import {
   proposeClientTontineRoundDueDate,
   voteClientTontineDecision,
   voteClientTontineRefundConsent,
+  voteClientTontineRoundReplan,
   previewClientTontineRefundConsent,
   proposeClientTontineRefundConsent,
   type ClientTontineDetail,
@@ -14,6 +15,7 @@ import {
   type ClientTontineDecisionRecord,
 } from "../api/tontines";
 import { tontineVoteProgress } from "./tontine-rotation";
+import { tontineRoundReplanPayload } from "./tontine-round-replan";
 
 export type TontineLifecycleAction = "PAUSE" | "RESUME" | "CANCEL";
 export interface TontineGovernanceContext {
@@ -30,6 +32,7 @@ const supported = new Set([
   "LIFECYCLE_CANCEL",
   "ROUND_DUE_DATE_CHANGE",
   "REFUND_FUND_RELEASE",
+  "REFUND_ROUND_REPLAN",
 ]);
 export function tontineRefundConsentPayload(
   decision: Pick<ClientTontineDecisionRecord, "type" | "status" | "payload">,
@@ -309,6 +312,14 @@ export function tontineGovernanceCanVote(
       payload.currencyCode === context.detail.currencyCode
     );
   }
+  if (decision.type === "REFUND_ROUND_REPLAN") {
+    const replan = tontineRoundReplanPayload(decision);
+    return (
+      replan !== null &&
+      replan.countryCode === context.detail.countryCode &&
+      replan.currencyCode === context.detail.currencyCode
+    );
+  }
   const payload = decision.payload;
   const expectedAction =
     decision.type === "LIFECYCLE_PAUSE"
@@ -370,7 +381,23 @@ export async function submitTontineGovernanceVote(
   if (decision === undefined || !tontineGovernanceCanVote(current, handle, decision))
     throw new Error("Cette décision doit être actualisée avant de voter.");
   const refund = tontineRefundConsentPayload(decision);
-  if (decision.type === "REFUND_FUND_RELEASE") {
+  const replan = tontineRoundReplanPayload(decision);
+  if (decision.type === "REFUND_ROUND_REPLAN") {
+    if (replan === null || expectedRefundSnapshotHash !== replan.snapshotHash)
+      throw new Error("Le plan a changé depuis votre confirmation. Actualisez avant de voter.");
+    await voteClientTontineRoundReplan(
+      session,
+      reference,
+      decisionReference,
+      {
+        countryCode: replan.countryCode,
+        environment: replan.environment,
+        choice,
+        expectedSnapshotHash: replan.snapshotHash,
+      },
+      fetcher,
+    );
+  } else if (decision.type === "REFUND_FUND_RELEASE") {
     if (refund === null) throw new Error("Les preuves du consentement sont invalides.");
     if (expectedRefundSnapshotHash !== refund.snapshotHash)
       throw new Error(
@@ -390,6 +417,9 @@ export async function submitTontineGovernanceVote(
       (item) =>
         item.publicReference === decisionReference &&
         item.myVote === choice &&
+        (replan === null ||
+          (JSON.stringify(tontineRoundReplanPayload(item)) === JSON.stringify(replan) &&
+            ["VOTING", "APPROVED", "REJECTED"].includes(item.status))) &&
         (refund === null ||
           JSON.stringify(tontineRefundConsentPayload(item)) === JSON.stringify(refund)) &&
         (refund === null || ["VOTING", "APPROVED", "REJECTED"].includes(item.status)),

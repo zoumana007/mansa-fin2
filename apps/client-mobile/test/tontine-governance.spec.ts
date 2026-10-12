@@ -89,6 +89,31 @@ const pause: TontineGovernanceProposal = {
   kind: "LIFECYCLE",
   input: { action: "PAUSE", expiresAt: "2100-01-01T00:00:00Z" },
 };
+
+void test("round replan vote uses displayed immutable plan and verifies persisted own vote", async () => {
+  const current = context();
+  const plan = { ...decision("REFUND_ROUND_REPLAN"), payload: { version: 1, roundNumber: 1,
+    countryCode: "ML", environment: "SANDBOX", currencyCode: "XOF", originalGross: "20000", remainingGross: "15000",
+    refundedPrincipal: "5000", previousDueAt: "2026-01-01T00:00:00Z", evidenceHash: "a".repeat(64), snapshotHash: "b".repeat(64),
+    mode: "REDUCED_PAYOUT", newDueAt: null, reason: "Montant réduit consenti" } };
+  current.decisions = [plan];
+  let posts = 0;
+  const client: typeof fetch = (input, init) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (init?.method === "POST") {
+      posts += 1; assert.match(url, /refund-replans\/tnd_vote\/votes$/);
+      assert.deepEqual(JSON.parse(typeof init.body === "string" ? init.body : "{}"), {
+        countryCode: "ML", environment: "SANDBOX", choice: "APPROVE", expectedSnapshotHash: plan.payload.snapshotHash });
+      plan.myVote = "APPROVE";
+      return Promise.resolve(Response.json({ publicReference: plan.publicReference, status: "VOTING", payload: plan.payload, executionAvailable: false, requiresNewPayoutReviews: true }));
+    }
+    return Promise.resolve(Response.json(url.endsWith("/decisions") ? current.decisions : url.endsWith("/rounds") ? current.rounds : current.detail));
+  };
+  await assert.rejects(submitTontineGovernanceVote(session, "tnt_test", "amina", plan.publicReference, "APPROVE", client, "c".repeat(64)));
+  assert.equal(posts, 0);
+  const result = await submitTontineGovernanceVote(session, "tnt_test", "amina", plan.publicReference, "APPROVE", client, plan.payload.snapshotHash);
+  assert.equal(posts, 1); assert.equal(result.decisions[0]?.myVote, "APPROVE");
+});
 function refundDecision() {
   return {
     ...decision("REFUND_FUND_RELEASE"),

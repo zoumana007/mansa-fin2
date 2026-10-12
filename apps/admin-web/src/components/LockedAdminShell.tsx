@@ -29,6 +29,7 @@ import { TontineDisputeWorkspace } from "./TontineDisputeWorkspace";
 import { TontineRefundModeWorkspace } from "./TontineRefundModeWorkspace";
 import { TontineRefundInstructionsWorkspace } from "./TontineRefundInstructionsWorkspace";
 import { TontineRefundSettlementWorkspace } from "./TontineRefundSettlementWorkspace";
+import { TontineRoundReplanWorkspace } from "./TontineRoundReplanWorkspace";
 
 const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "";
 const deviceIdentifierKey = "mansa-control-device-id:v1";
@@ -233,6 +234,9 @@ export function LockedAdminShell() {
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.refund.execute") ? (
         <TontineRefundSettlementWorkspace key={`refund-settlement:${session.apiBaseUrl}:${session.accessToken}`} session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
+        <TontineRoundReplanWorkspace key={`round-replan:${session.apiBaseUrl}:${session.accessToken}`} session={session} />
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.admin.resolve_dispute") ? (
         <TontineDisputeWorkspace
