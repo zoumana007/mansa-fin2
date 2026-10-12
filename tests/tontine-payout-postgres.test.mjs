@@ -64,6 +64,29 @@ void test(
         encoding: "utf8",
         stdio: ["pipe", "pipe", "pipe"],
       });
+    await t.test(
+      "manual refund execution permission is critical, idempotent and not automatically assigned",
+      () => {
+        sql(`CREATE TABLE permissions(id UUID PRIMARY KEY, code TEXT UNIQUE, description TEXT, critical BOOLEAN);
+        CREATE TABLE role_permissions(role_id UUID, permission_id UUID REFERENCES permissions(id));`);
+        const migration = readFileSync(
+          new URL(
+            "../database/prisma/migrations/20261218000000_add_tontine_refund_execution_permission/migration.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        );
+        sql(migration);
+        sql(migration);
+        assert.match(
+          sql(
+            "SELECT count(*) FROM permissions WHERE code='tontine.refund.execute' AND critical=true;",
+          ),
+          /\b1\b/,
+        );
+        assert.match(sql("SELECT count(*) FROM role_permissions;"), /\b0\b/);
+      },
+    );
     // Minimal referenced tables isolate the actual payout migration, not the entire Prisma schema.
     sql(`CREATE TYPE "TontinePayoutStatus" AS ENUM ('PENDING_REVIEW','APPROVED','PROCESSING','PAID','BLOCKED');
     CREATE TABLE users(id UUID PRIMARY KEY);

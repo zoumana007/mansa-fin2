@@ -134,6 +134,7 @@ function setup() {
     notifications: 0,
   };
   const controls = {
+    schemaAvailable: true,
     deniedUser: "",
     actorActive: true,
     reviewersActive: true,
@@ -170,6 +171,8 @@ function setup() {
     return result;
   };
   const database = {
+    $queryRaw: () => Promise.resolve([{ available: controls.schemaAvailable }]),
+    tontineRefundInstruction: { findFirst: () => Promise.resolve(instruction) },
     roleAssignment: {
       findFirst: (input: { where: { userId: string; scopeType: string } }) => {
         assert.equal(input.where.scopeType, "GLOBAL");
@@ -316,6 +319,35 @@ function setup() {
     service.executeManual(actor, "tnt_test", "tnrf_test", context);
   return { service, state, controls, original, decision, context, execute };
 }
+
+void test("manual settlement reads verify the paid proof without reposting and remain permission guarded", async () => {
+  const fixture = setup();
+  assert.equal(
+    await fixture.service.readManual("operator", "tnt_test", "tnrf_test", fixture.context),
+    null,
+  );
+  const paid = await fixture.execute();
+  const postings = fixture.state.postings.length;
+  assert.deepEqual(
+    await fixture.service.readManual("operator", "tnt_test", "tnrf_test", fixture.context),
+    paid,
+  );
+  assert.equal(fixture.state.postings.length, postings);
+  fixture.controls.deniedUser = "operator";
+  await assert.rejects(
+    fixture.service.readManual("operator", "tnt_test", "tnrf_test", fixture.context),
+  );
+});
+void test("missing settlement migration fails before any financial posting or instruction lookup", async () => {
+  const fixture = setup();
+  fixture.controls.schemaAvailable = false;
+  await assert.rejects(fixture.execute(), /migration is required/);
+  await assert.rejects(
+    fixture.service.readManual("operator", "tnt_test", "tnrf_test", fixture.context),
+    /migration is required/,
+  );
+  assert.equal(fixture.state.postings.length, 0);
+});
 void test("manual settlement posts collection → reserve → original wallet atomically and replays without another credit", async () => {
   const { execute, state } = setup();
   const paid = await execute();

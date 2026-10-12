@@ -225,8 +225,8 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
     <section aria-labelledby="refund-instructions-title">
       <h2 id="refund-instructions-title">Instructions de remboursement Tontine</h2>
       <p>
-        Préparation et décision interne uniquement. Le paiement Ledger et le reçu ne sont pas encore
-        disponibles.
+        Préparation et décision interne uniquement dans cet écran. Le règlement manuel se consulte
+        dans l’espace dédié, réservé à un opérateur indépendant. Le reçu reste à raccorder.
       </p>
       <fieldset disabled={busy || pending !== null || uncertainReview !== null}>
         <legend>Contexte du dossier</legend>
@@ -445,7 +445,7 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
         <>
           <p role="status">
             {visible.status === "APPROVED"
-              ? "Décision interne approuvée — paiement non effectué"
+              ? "Décision interne approuvée — statut du paiement à consulter dans le règlement"
               : visible.status === "REJECTED"
                 ? "Décision refusée"
                 : "Instruction en attente de revues"}

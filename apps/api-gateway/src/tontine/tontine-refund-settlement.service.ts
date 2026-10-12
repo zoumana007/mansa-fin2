@@ -25,7 +25,7 @@ const include = {
 type Settlement = Prisma.TontineRefundSettlementGetPayload<{ include: typeof include }>;
 type Posting = Settlement["reservationLedgerTransaction"];
 
-/** Internal only: no controller/worker activates this engine yet. */
+/** Manual Control execution only; no automatic worker activates this engine. */
 @Injectable()
 export class TontineRefundSettlementService {
   constructor(
@@ -34,6 +34,73 @@ export class TontineRefundSettlementService {
     private readonly refunds: TontineRefundService,
     private readonly notifications: NotificationService,
   ) {}
+  private async requireSettlementSchema(database: Prisma.TransactionClient) {
+    const rows = await database.$queryRaw<{ available: boolean }[]>`
+      SELECT to_regclass('public.tontine_refund_settlements') IS NOT NULL AS available
+    `;
+    if (rows.length !== 1 || rows[0]?.available !== true)
+      throw new ConflictException("Refund settlement migration is required before execution");
+  }
+  async readManual(
+    actor: string,
+    reference: string,
+    refundReference: string,
+    context: RefundContext,
+  ) {
+    if (
+      !actor ||
+      !/^tnt_[A-Za-z0-9_-]{1,96}$/.test(reference) ||
+      !/^tnrf_[A-Za-z0-9_-]{1,45}$/.test(refundReference) ||
+      !/^[A-Z]{2}$/.test(context.countryCode) ||
+      !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(context.environment)
+    )
+      throw new BadRequestException("Invalid refund settlement context");
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          await this.permission(
+            database,
+            actor,
+            TONTINE_PERMISSIONS.refundExecute,
+            context,
+            new Date(),
+          );
+          await this.requireSettlementSchema(database);
+          if (
+            (await database.user.findFirst({
+              where: { id: actor, status: "ACTIVE" },
+              select: { id: true },
+            })) === null
+          )
+            throw new UnauthorizedException("Refund settlement operator is unavailable");
+          const instruction = await database.tontineRefundInstruction.findFirst({
+            where: {
+              publicReference: refundReference,
+              tontine: { publicReference: reference, ...context },
+            },
+            select: { id: true, tontineId: true },
+          });
+          if (instruction === null)
+            throw new UnauthorizedException("Refund instruction is unavailable");
+          const row = await database.tontineRefundSettlement.findFirst({
+            where: { instructionId: instruction.id },
+            include,
+          });
+          const result = row === null ? null : this.paid(row, context);
+          await database.tontineAudit.create({
+            data: {
+              tontineId: instruction.tontineId,
+              actorUserId: actor,
+              action: "tontine.refund.settlement_viewed",
+              details: { refundReference, ...context, paid: result !== null },
+            },
+          });
+          return result;
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
+  }
   private async permission(
     database: Prisma.TransactionClient,
     actor: string,
@@ -202,6 +269,7 @@ export class TontineRefundSettlementService {
         async (database) => {
           const now = new Date();
           await this.permission(database, actor, TONTINE_PERMISSIONS.refundExecute, context, now);
+          await this.requireSettlementSchema(database);
           if (
             (await database.user.findFirst({
               where: { id: actor, status: "ACTIVE" },

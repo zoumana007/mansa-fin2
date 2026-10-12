@@ -80,7 +80,7 @@ void test("Control displays validated collective consent without financial execu
   });
   const html = renderToStaticMarkup(createElement(TontineRefundConsentStatus, { instruction }));
   assert.match(html, /Consentement unanime enregistré/);
-  assert.match(html, /aucun paiement effectué/);
+  assert.match(html, /consultez le règlement/);
   assert.match(html, /2.*2/);
   assert.doesNotMatch(html, /<button|<form/);
   assert.match(
@@ -297,7 +297,7 @@ void test("review order, definitive states and approval confirmation remain stri
 void test("Control renders role-specific forms, guards stale results and separates confirmations", async () => {
   const html = renderToStaticMarkup(createElement(TontineRefundInstructionsWorkspace, { session }));
   assert.match(html, /Instructions de remboursement Tontine/);
-  assert.match(html, /paiement Ledger/);
+  assert.match(html, /règlement manuel/);
   assert.doesNotMatch(html, /test-token/);
   const denied = { ...session, access: { ...session.access, mfaVerified: false } };
   assert.equal(

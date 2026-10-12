@@ -11,7 +11,7 @@ export function TontineRefundConsentStatus({ instruction }: { instruction: Refun
         : consent.expired
           ? "Vote expiré"
           : consent.status === "APPROVED"
-            ? "Consentement unanime enregistré — aucun paiement effectué"
+            ? "Consentement unanime enregistré — consultez le règlement pour connaître le paiement"
             : consent.status === "REJECTED"
               ? "Proposition refusée"
               : "Votes du groupe en cours";

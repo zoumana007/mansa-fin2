@@ -3,6 +3,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { NotificationModule } from "../notification/notification.module.js";
 import { LedgerModule } from "../ledger/ledger.module.js";
 import { TontineController } from "./tontine.controller.js";
+import { TontineRefundSettlementController } from "./tontine-refund-settlement.controller.js";
 import { TontineContributionProcessor } from "./tontine-contribution.processor.js";
 import { TontineDecisionProcessor } from "./tontine-decision.processor.js";
 import { TontineInvitationProcessor } from "./tontine-invitation.processor.js";
@@ -15,7 +16,7 @@ import { TontineIncidentDocumentService } from "./tontine-incident-document.serv
 
 @Module({
   imports: [NotificationModule, LedgerModule],
-  controllers: [TontineController],
+  controllers: [TontineController, TontineRefundSettlementController],
   providers: [PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
 })
 export class TontineModule {}
