@@ -43,6 +43,7 @@ export class TontineRoundReplanService {
     reference: string,
     context: RefundContext,
     operator: boolean,
+    permissionCode: string = TONTINE_PERMISSIONS.complianceReview,
   ) {
     if (
       !actor ||
@@ -74,7 +75,7 @@ export class TontineRoundReplanService {
           ],
           role: {
             status: "ACTIVE",
-            permissions: { some: { permission: { code: TONTINE_PERMISSIONS.complianceReview } } },
+            permissions: { some: { permission: { code: permissionCode } } },
           },
         },
         select: { id: true },
@@ -336,6 +337,77 @@ export class TontineRoundReplanService {
       return { ...evidence, executionAvailable: false, requiresNewPayoutReviews: true };
     });
   }
+  private async dateOrder(
+    database: Prisma.TransactionClient,
+    tontineId: string,
+    payload: ReturnType<typeof parseRoundReplan>,
+  ) {
+    if (payload.mode !== "DEFER") return;
+    const adjacent = await database.tontineRound.findMany({
+      where: { tontineId, roundNumber: { in: [payload.roundNumber - 1, payload.roundNumber + 1] } },
+      select: { roundNumber: true, dueAt: true },
+    });
+    const previous =
+      adjacent.find((round) => round.roundNumber === payload.roundNumber - 1)?.dueAt ?? null;
+    const next =
+      adjacent.find((round) => round.roundNumber === payload.roundNumber + 1)?.dueAt ?? null;
+    const target = new Date(payload.newDueAt ?? "");
+    if ((previous !== null && target <= previous) || (next !== null && target >= next))
+      throw new ConflictException("Deferred date must preserve round chronology");
+  }
+  /** Internal preflight in the same serializable transaction as review/application. */
+  async approvedPlanWithClient(
+    database: Prisma.TransactionClient,
+    actor: string,
+    reference: string,
+    decisionReference: string,
+    context: RefundContext,
+    permissionCode: string,
+  ) {
+    if (
+      !new Set<string>([
+        TONTINE_PERMISSIONS.complianceReview,
+        TONTINE_PERMISSIONS.fraudReview,
+        TONTINE_PERMISSIONS.deferredRoundApply,
+      ]).has(permissionCode) ||
+      !/^tnd_[A-Za-z0-9_-]{1,45}$/.test(decisionReference)
+    )
+      throw new BadRequestException("Invalid plan execution context");
+    const group = await this.group(database, actor, reference, context, true, permissionCode);
+    const decision = await database.tontineDecision.findFirst({
+      where: {
+        tontineId: group.id,
+        publicReference: decisionReference,
+        type: ROUND_REPLAN_TYPE,
+        status: "APPROVED",
+      },
+      include: { votes: { select: { voterUserId: true, choice: true } } },
+    });
+    if (decision === null) throw new ConflictException("Approved round plan is unavailable");
+    const payload = parseRoundReplan(decision.payload);
+    await this.dateOrder(database, group.id, payload);
+    const voters = assertRoundReplanElectorate(
+      decision.quorumRule,
+      group.members.map((member) => member.userId),
+    );
+    if (
+      payload.countryCode !== group.countryCode ||
+      payload.environment !== group.environment ||
+      payload.currencyCode !== group.currencyCode ||
+      decision.votes.length !== voters.length ||
+      new Set(decision.votes.map((vote) => vote.voterUserId)).size !== voters.length ||
+      !voters.every((voter) =>
+        decision.votes.some((vote) => vote.voterUserId === voter && vote.choice === "APPROVE"),
+      )
+    )
+      throw new ConflictException("Approved plan consent evidence is invalid");
+    if (
+      (await this.evidence(database, group, payload.roundNumber)).evidenceHash !==
+      payload.evidenceHash
+    )
+      throw new ConflictException("Round plan financial evidence changed");
+    return { group, decision, payload };
+  }
   async read(actor: string, reference: string, number: number, context: RefundContext) {
     if (!Number.isSafeInteger(number) || number < 1)
       throw new BadRequestException("Invalid reconciliation round");
@@ -405,6 +477,7 @@ export class TontineRoundReplanService {
           error instanceof Error ? error.message : "Invalid reconciliation proposal",
         );
       }
+      await this.dateOrder(database, group.id, payload);
       const existing = await database.tontineDecision.findFirst({
         where: {
           tontineId: group.id,
@@ -545,6 +618,7 @@ export class TontineRoundReplanService {
         throw new ConflictException("Invalid reconciliation votes");
       const complete = votes.length === voters.length;
       const approved = complete && votes.every((item) => item.choice === "APPROVE");
+      if (approved) await this.dateOrder(database, group.id, payload);
       if (approved && payload.mode === "DEFER" && new Date(payload.newDueAt ?? "") <= new Date())
         throw new ConflictException("Proposed deferred date is no longer in the future");
       if (

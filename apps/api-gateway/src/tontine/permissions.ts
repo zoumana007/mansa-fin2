@@ -4,4 +4,5 @@ export const TONTINE_PERMISSIONS = {
   fraudReview: "tontine.fraud.review",
   refundExecute: "tontine.refund.execute",
   refundAutomaticExecute: "tontine.refund.automatic.execute",
+  deferredRoundApply: "tontine.round.replan.apply",
 } as const;

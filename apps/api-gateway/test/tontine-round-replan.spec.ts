@@ -80,6 +80,28 @@ void test("replan electorate is frozen, unanimous and bounded", () => {
     assert.throws(() => assertRoundReplanElectorate(changed, ["payer", "creator"]));
   assert.throws(() => assertRoundReplanElectorate(quorum, ["payer", "replacement"]));
 });
+void test("approved-plan preflight rechecks unanimous votes, scope and actual financial evidence", async () => {
+  const f = setup();
+  await f.propose("DEFER");
+  await f.vote("creator");
+  await f.vote("payer");
+  assert.ok(f.state.decision);
+  const run = () =>
+    f.service.approvedPlanWithClient(
+      f.database as never,
+      "operator",
+      "tnt_test",
+      f.state.decision?.publicReference ?? "",
+      context,
+      "tontine.compliance.review",
+    );
+  assert.equal((await run()).payload.mode, "DEFER");
+  f.state.votes[0] = { voterUserId: "creator", choice: "ABSTAIN" };
+  await assert.rejects(run(), /consent evidence/);
+  f.state.votes[0] = { voterUserId: "creator", choice: "APPROVE" };
+  f.controls.balance = 16000n;
+  await assert.rejects(run(), /financial evidence changed/);
+});
 function setup() {
   const group = {
     id: "group",
@@ -205,6 +227,7 @@ function setup() {
     claims: true,
     conflicts: 0,
     attempts: 0,
+    nextDueAt: null as Date | null,
   };
   const database = {
     $queryRaw: () => Promise.resolve([{ available: controls.schema }]),
@@ -242,6 +265,17 @@ function setup() {
             confirmedGrossAmount: source.confirmedGrossAmount,
             expectedGrossAmount: source.expectedGrossAmount,
           },
+          ...(controls.nextDueAt === null
+            ? []
+            : [
+                {
+                  roundNumber: 2,
+                  payoutStatus: "NOT_READY",
+                  confirmedGrossAmount: 0n,
+                  expectedGrossAmount: 20000n,
+                  dueAt: controls.nextDueAt,
+                },
+              ]),
         ]),
     },
     tontineDispute: { count: () => Promise.resolve(controls.disputes) },
@@ -289,7 +323,8 @@ function setup() {
         }),
     },
     tontineDecision: {
-      findFirst: () => Promise.resolve(state.decision),
+      findFirst: () =>
+        Promise.resolve(state.decision === null ? null : { ...state.decision, votes: state.votes }),
       create: (query: { data: Decision }) => {
         state.decision = { ...query.data, id: "decision" };
         return Promise.resolve(state.decision);
@@ -376,7 +411,7 @@ function setup() {
       expectedSnapshotHash: hash ?? parseRoundReplan(state.decision.payload).snapshotHash,
     });
   };
-  return { service, controls, state, group, source, reservation, propose, vote };
+  return { service, controls, state, group, source, reservation, propose, vote, database };
 }
 void test("Control proposal persists separately, replays once, and unanimous consent never changes payout or date", async () => {
   for (const mode of ["DEFER", "REDUCED_PAYOUT"] as const) {
@@ -454,6 +489,18 @@ void test("refund evidence, scoped access, live accounts and collection funding 
     }),
     /independent/,
   );
+});
+void test("a refund-related deferral cannot invert adjacent rounds before proposal or final consent", async () => {
+  const f = setup();
+  f.controls.nextDueAt = new Date("2099-01-15");
+  await assert.rejects(f.propose("DEFER"), /chronology/);
+  assert.equal(f.state.decision, null);
+  f.controls.nextDueAt = new Date("2099-03-01");
+  await f.propose("DEFER");
+  await f.vote("creator");
+  f.controls.nextDueAt = new Date("2099-01-15");
+  await assert.rejects(f.vote("payer"), /chronology/);
+  assert.equal(f.state.votes.length, 1);
 });
 void test("confirmation hash, financial change, electorate change and outsider reject votes transactionally", async () => {
   const f = setup();

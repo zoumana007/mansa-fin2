@@ -16,7 +16,7 @@ export interface RoundReplanPreview {
 }
 export interface RoundReplanDecision {
   publicReference: string;
-  status: "VOTING" | "APPROVED" | "REJECTED" | "EXPIRED";
+  status: "VOTING" | "APPROVED" | "REJECTED" | "EXPIRED" | "EXECUTED";
   expiresAt: string;
   payload: Omit<RoundReplanPreview, "executionAvailable" | "requiresNewPayoutReviews"> & {
     mode: "DEFER" | "REDUCED_PAYOUT";
@@ -70,7 +70,8 @@ export function parseRoundReplanDecision(value: unknown): RoundReplanDecision {
   const payload = row.payload;
   if (
     !/^tnd_[A-Za-z0-9_-]{1,45}$/.test(row.publicReference) ||
-    !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(row.status) ||
+    !["VOTING", "APPROVED", "REJECTED", "EXPIRED", "EXECUTED"].includes(row.status) ||
+    (row.status === "EXECUTED" && row.payload.mode !== "DEFER") ||
     typeof row.expiresAt !== "string" ||
     !Number.isFinite(Date.parse(row.expiresAt)) ||
     !/^[a-f0-9]{64}$/.test(payload.snapshotHash) ||

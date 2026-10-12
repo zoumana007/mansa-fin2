@@ -490,10 +490,13 @@ export function TontineGovernanceScreen({
                       value={
                         decision.status === "VOTING" && !tontineGovernanceOpen(decision)
                           ? "Vote expiré ou date invalide"
-                          : decision.type === "REFUND_FUND_RELEASE" &&
-                              decision.status === "APPROVED"
-                            ? "Consentement enregistré — non payé"
-                            : tontineLabel(decision.status)
+                          : decision.type === "REFUND_ROUND_REPLAN" &&
+                              decision.status === "EXECUTED"
+                            ? "Report appliqué — aucun paiement"
+                            : decision.type === "REFUND_FUND_RELEASE" &&
+                                decision.status === "APPROVED"
+                              ? "Consentement enregistré — non payé"
+                              : tontineLabel(decision.status)
                       }
                     />
                     {duePayload === null ? null : (

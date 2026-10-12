@@ -44,6 +44,12 @@ Les anciens votes génériques ne peuvent approuver ce type de décision.
 
 ## Limite importante : consentement, pas application ni paiement
 
+Mise à jour : la branche DEFER dispose désormais de son application contrôlée,
+décrite dans [le lot report](tontine-deferred-round-v1.md). Après de nouvelles
+revues, le plan passe en EXECUTED et le Client indique « Report appliqué — aucun
+paiement ». Les paragraphes suivants décrivent l'étape de consentement initiale ;
+la branche REDUCED_PAYOUT et son règlement ne sont pas encore livrés.
+
 `APPROVED` signifie uniquement que le plan a obtenu l'accord unanime.
 `executionAvailable: false`, `requiresNewPayoutReviews: true` : aucun report
 effectif ni paiement réduit n'est encore exécuté. L'ancien gel de distribution

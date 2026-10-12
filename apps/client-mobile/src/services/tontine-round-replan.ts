@@ -4,7 +4,7 @@ export function tontineRoundReplanPayload(
 ) {
   if (
     decision.type !== "REFUND_ROUND_REPLAN" ||
-    !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(decision.status) ||
+    !["VOTING", "APPROVED", "REJECTED", "EXPIRED", "EXECUTED"].includes(decision.status) ||
     decision.payload === null ||
     typeof decision.payload !== "object" ||
     Array.isArray(decision.payload)
@@ -39,6 +39,7 @@ export function tontineRoundReplanPayload(
     typeof row.previousDueAt !== "string" ||
     !Number.isFinite(Date.parse(row.previousDueAt)) ||
     !["DEFER", "REDUCED_PAYOUT"].includes(String(row.mode)) ||
+    (decision.status === "EXECUTED" && row.mode !== "DEFER") ||
     (row.mode === "REDUCED_PAYOUT" && row.newDueAt !== null) ||
     (row.mode === "DEFER" &&
       (typeof row.newDueAt !== "string" ||

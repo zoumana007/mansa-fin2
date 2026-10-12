@@ -25,10 +25,12 @@ Les paragraphes ci-dessous conservent la chronologie des livraisons. Les mention
 Le choix report/montant réduit est désormais proposé depuis Control et soumis
 à un consentement unanime dédié dans le Client ; voir
 [le périmètre livré et ses limites](tontine-round-replan-v1.md).
-Ce consentement n'applique pas encore le nouveau calendrier ni une distribution.
+Le consentement seul ne change rien ; sa branche report peut maintenant être
+appliquée après deux nouvelles revues, via [le lot report](tontine-deferred-round-v1.md),
+sans paiement et sans modifier les cotisations ou anciennes distributions.
 
-Restent bloquants pour déclarer ce périmètre complet : l'application et les nouvelles
-revues du plan financier du tour source, les restitutions historiques/partielles à
+Restent bloquants pour déclarer ce périmètre complet : la préparation versionnée et
+le règlement du plan à montant réduit, les restitutions historiques/partielles à
 rapprocher, les cas de succession/incidents et la validation intégrée réelle
 API + Prisma + Ledger. Le tour source ne doit pas être débloqué par une simple
 mise à jour de statut. Les tests SQL isolés ne valident pas la chaîne historique
