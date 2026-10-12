@@ -288,6 +288,46 @@ export class TontineRefundService {
       return { ...decision, executionAvailable: false, fundsReleased: false };
     });
   }
+  async previewConsent(actor: string, reference: string, refundReference: string) {
+    return this.transaction(async (database) => {
+      const group = await database.tontine.findFirst({
+        where: {
+          publicReference: reference,
+          creatorUserId: actor,
+          members: { some: { userId: actor, status: "ACTIVE" } },
+        },
+        select: {
+          id: true,
+          countryCode: true,
+          environment: true,
+          members: { where: { status: "ACTIVE" }, select: { userId: true } },
+        },
+      });
+      if (group === null)
+        throw new UnauthorizedException("Only the active creator can preview refund consent");
+      const context = { countryCode: group.countryCode, environment: group.environment };
+      const evidence = await this.consentEvidence(
+        database,
+        actor,
+        reference,
+        refundReference,
+        context,
+      );
+      if (!group.members.some((member) => member.userId === evidence.instruction.beneficiaryUserId))
+        throw new ConflictException(
+          "Refund beneficiary must be included in the active consent electorate",
+        );
+      await database.tontineAudit.create({
+        data: {
+          tontineId: group.id,
+          actorUserId: actor,
+          action: "tontine.refund.consent_previewed",
+          details: { refundReference, snapshotHash: evidence.payload.snapshotHash },
+        },
+      });
+      return { payload: evidence.payload, executionAvailable: false, fundsReleased: false };
+    });
+  }
   async voteConsent(
     actor: string,
     reference: string,

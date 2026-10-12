@@ -174,6 +174,12 @@ class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationPropo
 @RequireAuthenticated()
 export class TontineController {
   constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService, private readonly refunds: TontineRefundService) {}
+  @Get(":publicReference/refund-instructions/:refundReference/consent-preview")
+  @RequireMfa()
+  @Header("Cache-Control", "private, no-store")
+  previewRefundConsent(@Param("publicReference") reference: string, @Param("refundReference") refund: string, @Req() request: AuthenticatedRequest) {
+    return this.refunds.previewConsent(request.authentication.userId, reference, refund);
+  }
   @Post(":publicReference/refund-instructions/:refundReference/consent")
   @RequireMfa()
   proposeRefundConsent(@Param("publicReference") reference: string, @Param("refundReference") refund: string,

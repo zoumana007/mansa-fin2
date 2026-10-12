@@ -81,6 +81,8 @@ function setup() {
             ? null
             : {
                 id: "group",
+                countryCode: "ML",
+                environment: "SANDBOX",
                 members: state.members.map((userId) => ({ userId })),
                 governancePolicy: {
                   refundOperations: {
@@ -274,6 +276,26 @@ async function consentFixture() {
   );
   return { ...fixture, decision, prepared };
 }
+void test("creator consent preview is scoped, audited, immutable and never claims release", async () => {
+  const { service, prepared, state } = await consentFixture();
+  const before = structuredClone(state.rows);
+  const result = await service.previewConsent("creator", "tnt_test", prepared.publicReference);
+  assert.equal(result.payload.amount, "6000");
+  assert.equal(result.payload.countryCode, "ML");
+  assert.equal(result.payload.environment, "SANDBOX");
+  assert.equal(result.executionAvailable, false);
+  assert.equal(result.fundsReleased, false);
+  assert.deepEqual(state.rows, before);
+  await assert.rejects(
+    service.previewConsent("recipient", "tnt_test", prepared.publicReference),
+    /active creator/,
+  );
+  state.owner = "changed";
+  await assert.rejects(
+    service.previewConsent("creator", "tnt_test", prepared.publicReference),
+    /beneficiary/,
+  );
+});
 void test("refund consent requires all frozen voters and never releases funds", async () => {
   const { service, context, decision, state } = await consentFixture();
   assert.equal(

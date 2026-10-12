@@ -186,3 +186,19 @@ Les styles existants sont conservés ; aucun autre écran n'est redessiné.
 La proposition visuelle depuis une instruction approuvée, le raccordement Control,
 les holds et le règlement restent à réaliser. Les tests mobiles portent sur les
 services et contrats HTTP simulés, pas sur une interaction native/simulateur réelle.
+
+Le créateur actif dispose désormais du formulaire de proposition dans « Décisions
+du groupe ». Il renseigne la référence publique de l'instruction approuvée depuis
+Control, consulte principal, motif, cotisation et tour, choisit la fin du vote et
+confirme la soumission. Il ne saisit aucun montant ni bénéficiaire.
+
+`GET refund-instructions/:refundReference/consent-preview` exige authentification
+et MFA, vérifie le créateur actif et déduit pays/environnement du groupe. La lecture
+est privée, non mise en cache, auditée et revalide les mêmes preuves que la proposition.
+Le Client relit ce dossier avant POST et vérifie ensuite la décision persistante.
+Une réponse incertaine bloque les répétitions jusqu'à actualisation des décisions.
+Les changements de session, API, groupe ou actualisation remontent le formulaire.
+
+Ce raccordement n'est pas une liste automatique de dossiers Control et ne propose
+aucun paiement. Les réserves effectives, le règlement Ledger, le reçu et la formule
+automatique restent distincts et non exécutés. Les styles existants sont réutilisés.

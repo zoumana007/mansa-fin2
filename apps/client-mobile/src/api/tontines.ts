@@ -466,6 +466,12 @@ export async function voteClientTontineRefundConsent(
     throw new Error("Le résultat du consentement doit être vérifié auprès du serveur.");
   return result;
 }
+export function previewClientTontineRefundConsent(session: ClientSession, reference: string, refundReference: string, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(reference)}/refund-instructions/${encodeURIComponent(refundReference)}/consent-preview`, "GET", undefined, fetcher);
+}
+export function proposeClientTontineRefundConsent(session: ClientSession, reference: string, refundReference: string, input: { countryCode: string; environment: string; expiresAt: string }, fetcher?: Fetcher) {
+  return request<unknown>(session, `${tontinePath(reference)}/refund-instructions/${encodeURIComponent(refundReference)}/consent`, "POST", input, fetcher);
+}
 
 export function proposeClientTontineInitialRotation(
   session: ClientSession,

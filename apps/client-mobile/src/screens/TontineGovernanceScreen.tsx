@@ -3,6 +3,7 @@ import { ActivityIndicator, Modal, Platform, ScrollView, Text, View } from "reac
 import DateTimePicker from "@react-native-community/datetimepicker";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import { formatMinorAmount } from "../api/wallet";
+import { TontineRefundConsentProposal } from "../components/TontineRefundConsentProposal";
 import {
   TontineButton,
   TontineFact,
@@ -181,6 +182,15 @@ export function TontineGovernanceScreen({
         {context === null ? null : (
           <>
             <TontineFact label="État du groupe" value={tontineLabel(context.detail.status)} />
+            {creator ? (
+              <TontineRefundConsentProposal
+                key={`${session.apiBaseUrl}:${session.accessToken}:${reference}:${String(revision)}`}
+                session={session}
+                reference={reference}
+                enabled={safe}
+                onSubmitted={success}
+              />
+            ) : null}
             {creator ? (
               <TontineSection title="Proposer au groupe">
                 <View style={styles.actions}>

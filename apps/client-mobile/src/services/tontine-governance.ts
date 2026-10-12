@@ -7,6 +7,8 @@ import {
   proposeClientTontineRoundDueDate,
   voteClientTontineDecision,
   voteClientTontineRefundConsent,
+  previewClientTontineRefundConsent,
+  proposeClientTontineRefundConsent,
   type ClientTontineDetail,
   type ClientTontineRound,
   type ClientTontineDecisionRecord,
@@ -29,7 +31,9 @@ const supported = new Set([
   "ROUND_DUE_DATE_CHANGE",
   "REFUND_FUND_RELEASE",
 ]);
-export function tontineRefundConsentPayload(decision: ClientTontineDecisionRecord) {
+export function tontineRefundConsentPayload(
+  decision: Pick<ClientTontineDecisionRecord, "type" | "status" | "payload">,
+) {
   const value = decision.payload;
   if (
     decision.type !== "REFUND_FUND_RELEASE" ||
@@ -75,6 +79,89 @@ export function tontineRefundConsentPayload(decision: ClientTontineDecisionRecor
     sourceRoundNumber: payload.sourceRoundNumber,
     reason: payload.reason,
   };
+}
+export async function previewTontineRefundConsent(
+  session: ClientSession,
+  reference: string,
+  refundReference: string,
+  fetcher?: Fetcher,
+) {
+  if (!/^tnrf_[a-f0-9]{32}$/.test(refundReference))
+    throw new Error("Référence d’instruction invalide.");
+  const response = await previewClientTontineRefundConsent(
+    session,
+    reference,
+    refundReference,
+    fetcher,
+  );
+  if (
+    typeof response !== "object" ||
+    response === null ||
+    !("payload" in response) ||
+    !("executionAvailable" in response) ||
+    response.executionAvailable !== false ||
+    !("fundsReleased" in response) ||
+    response.fundsReleased !== false
+  )
+    throw new Error("Prévisualisation non vérifiable.");
+  const payload = tontineRefundConsentPayload({
+    type: "REFUND_FUND_RELEASE",
+    status: "VOTING",
+    payload: response.payload,
+  });
+  if (payload?.refundReference !== refundReference)
+    throw new Error("Preuves du remboursement invalides.");
+  return payload;
+}
+export async function proposeTontineRefundConsent(
+  session: ClientSession,
+  reference: string,
+  preview: NonNullable<ReturnType<typeof tontineRefundConsentPayload>>,
+  expiresAt: string,
+  fetcher?: Fetcher,
+) {
+  if (!Number.isFinite(Date.parse(expiresAt)) || Date.parse(expiresAt) <= Date.now())
+    throw new Error("Choisissez une fin de vote future.");
+  const fresh = await previewTontineRefundConsent(
+    session,
+    reference,
+    preview.refundReference,
+    fetcher,
+  );
+  if (JSON.stringify(fresh) !== JSON.stringify(preview))
+    throw new Error("Le dossier a changé. Vérifiez-le à nouveau.");
+  const response = await proposeClientTontineRefundConsent(
+    session,
+    reference,
+    preview.refundReference,
+    { countryCode: preview.countryCode, environment: preview.environment, expiresAt },
+    fetcher,
+  );
+  if (
+    typeof response !== "object" ||
+    response === null ||
+    !("publicReference" in response) ||
+    typeof response.publicReference !== "string" ||
+    !("executionAvailable" in response) ||
+    response.executionAvailable !== false ||
+    !("fundsReleased" in response) ||
+    response.fundsReleased !== false
+  )
+    throw new Error("La proposition doit être vérifiée auprès du serveur.");
+  const context = await loadTontineGovernance(session, reference, fetcher);
+  const persisted = context.decisions.find(
+    (decision) => decision.publicReference === response.publicReference,
+  );
+  if (
+    persisted?.type !== "REFUND_FUND_RELEASE" ||
+    persisted.status !== "VOTING" ||
+    persisted.expiresAt !== expiresAt ||
+    JSON.stringify(tontineRefundConsentPayload(persisted)) !== JSON.stringify(preview)
+  )
+    throw new Error(
+      "La proposition n’est pas confirmée par le serveur. Actualisez sans répéter l’envoi.",
+    );
+  return context;
 }
 type Fetcher = typeof fetch;
 export async function loadTontineGovernance(

@@ -11,6 +11,8 @@ import {
   tontineGovernanceCanVote,
   tontineLifecycleActions,
   tontineRefundConsentPayload,
+  previewTontineRefundConsent,
+  proposeTontineRefundConsent,
   type TontineGovernanceContext,
   type TontineGovernanceProposal,
 } from "../src/services/tontine-governance";
@@ -104,6 +106,68 @@ function refundDecision() {
     },
   };
 }
+void test("refund proposal freezes preview, submits no amount and reconciles persisted decision", async () => {
+  const current = context();
+  const refund = refundDecision();
+  let posts = 0;
+  const base = fetcher(current, []);
+  const client: typeof fetch = (url, init) => {
+    assert.ok(typeof url === "string");
+    if (url.endsWith("/consent-preview"))
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            payload: refund.payload,
+            executionAvailable: false,
+            fundsReleased: false,
+          }),
+        ),
+      );
+    if (init?.method === "POST") {
+      posts++;
+      assert.ok(url.endsWith("/consent"));
+      assert.deepEqual(JSON.parse(typeof init.body === "string" ? init.body : "{}"), {
+        countryCode: "ML",
+        environment: "SANDBOX",
+        expiresAt: refund.expiresAt,
+      });
+      current.decisions = [refund];
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            publicReference: refund.publicReference,
+            executionAvailable: false,
+            fundsReleased: false,
+          }),
+        ),
+      );
+    }
+    return base(url, init);
+  };
+  const preview = await previewTontineRefundConsent(
+    session,
+    "tnt_test",
+    refund.payload.refundReference,
+    client,
+  );
+  await assert.rejects(
+    proposeTontineRefundConsent(
+      session,
+      "tnt_test",
+      { ...preview, amount: "7000" },
+      refund.expiresAt,
+      client,
+    ),
+    /changé/,
+  );
+  assert.equal(posts, 0);
+  assert.equal(
+    (await proposeTontineRefundConsent(session, "tnt_test", preview, refund.expiresAt, client))
+      .decisions[0]?.publicReference,
+    refund.publicReference,
+  );
+  assert.equal(posts, 1);
+});
 void test("refund API refuses substituted decisions, execution claims and malformed statuses", async () => {
   for (const change of [
     { publicReference: "tnd_other" },
