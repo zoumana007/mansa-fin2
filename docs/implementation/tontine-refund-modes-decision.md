@@ -202,3 +202,22 @@ Les changements de session, API, groupe ou actualisation remontent le formulaire
 Ce raccordement n'est pas une liste automatique de dossiers Control et ne propose
 aucun paiement. Les réserves effectives, le règlement Ledger, le reçu et la formule
 automatique restent distincts et non exécutés. Les styles existants sont réutilisés.
+
+Control affiche désormais le dernier consentement enregistré pour l'instruction
+consultée : décision, tour source, approbations, nombre de votes, expiration et
+résultat. La lecture utilise les routes conformité/fraude déjà protégées par MFA,
+permissions et contexte explicite ; elle reste auditée dans la transaction.
+Le serveur vérifie le lien avec l'instruction immuable, son principal, sa devise,
+son tour source et l'électorat figé avant d'exposer un résumé sans identité des votants.
+
+Une approbation collective ne peut être affichée avec des votes incomplets.
+Un refus exige tous les votes et au moins un vote non favorable. Le Client Control
+refuse les résumés incohérents et toute réponse annonçant une libération ou exécution.
+Les votes devenus expirés par l'horloge sont signalés même si leur état persistant
+est encore VOTING. Ce panneau est en lecture seule, sans bouton de vote ou paiement.
+La référence de l'instruction approuvée est visible pour transmission au créateur.
+L'absence de résumé dans une ancienne réponse API reste explicitement distincte
+de l'absence réelle de proposition. Une relecture manuelle actualise ce résultat.
+
+Les tests Control comprennent les validations de contrat et le rendu HTML statique,
+pas une validation interactive navigateur/API/base. Aucun aperçu n'est lancé.

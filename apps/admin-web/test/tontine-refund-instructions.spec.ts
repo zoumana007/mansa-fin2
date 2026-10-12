@@ -4,6 +4,7 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 import { TontineRefundInstructionsWorkspace } from "../src/components/TontineRefundInstructionsWorkspace";
+import { TontineRefundConsentStatus } from "../src/components/TontineRefundConsentStatus";
 import {
   parseRefundInstruction,
   parseRefundAssessment,
@@ -57,6 +58,65 @@ const assessment = {
   checks: { unresolvedDisputes: 0, memberIncidents: 0, priorRefundTransactions: 0 },
   blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED"],
 };
+const consent = {
+  publicReference: `tnd_${"b".repeat(32)}`,
+  status: "APPROVED",
+  sourceRoundNumber: 1,
+  approvals: 2,
+  votesReceived: 2,
+  votesRequired: 2,
+  expiresAt: "2026-12-01T00:00:00.000Z",
+  expired: false,
+  fundsReleased: false,
+  executionAvailable: false,
+};
+void test("Control displays validated collective consent without financial execution controls", () => {
+  const instruction = parseRefundInstruction({
+    ...row,
+    status: "APPROVED",
+    complianceReviewed: true,
+    fraudReviewed: true,
+    collectiveConsent: consent,
+  });
+  const html = renderToStaticMarkup(createElement(TontineRefundConsentStatus, { instruction }));
+  assert.match(html, /Consentement unanime enregistré/);
+  assert.match(html, /aucun paiement effectué/);
+  assert.match(html, /2.*2/);
+  assert.doesNotMatch(html, /<button|<form/);
+  assert.match(
+    renderToStaticMarkup(
+      createElement(TontineRefundConsentStatus, {
+        instruction: { ...instruction, collectiveConsent: null },
+      }),
+    ),
+    /Aucune proposition collective/,
+  );
+});
+void test("Control rejects impossible consent votes, invalid origins and payment claims", () => {
+  for (const change of [
+    { approvals: 1 },
+    { votesReceived: 3 },
+    { fundsReleased: true },
+    { executionAvailable: true },
+    { sourceRoundNumber: 0 },
+    { expiresAt: "invalid" },
+    { expired: true },
+    { publicReference: "internal-id" },
+  ]) {
+    assert.throws(
+      () =>
+        parseRefundInstruction({
+          ...row,
+          status: "APPROVED",
+          complianceReviewed: true,
+          fraudReviewed: true,
+          collectiveConsent: { ...consent, ...change },
+        }),
+      /collectif/,
+    );
+  }
+  assert.throws(() => parseRefundInstruction({ ...row, collectiveConsent: consent }), /collectif/);
+});
 
 void test("assessment and both review reads preserve protected context and opaque contribution references", async () => {
   await readRefundAssessment(session, context, row.contributionReference, (url, options) => {

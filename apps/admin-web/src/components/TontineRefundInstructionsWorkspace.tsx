@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { ControlSession } from "../auth/control-session";
+import { TontineRefundConsentStatus } from "./TontineRefundConsentStatus";
 import { readRefundMode, type RefundContext } from "../tontine/tontine-refund-mode";
 import {
   canReviewRefundInstructions,
@@ -458,6 +459,7 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
             Conformité : {visible.complianceReviewed ? "revue enregistrée" : "à traiter"}. Fraude :{" "}
             {visible.fraudReviewed ? "revue enregistrée" : "à traiter"}.
           </p>
+          <TontineRefundConsentStatus instruction={visible} />
           {canReviewRefundInstructions(session, phase) && refundReviewAvailable(visible, phase) ? (
             <form
               onSubmit={(e) => {

@@ -495,6 +495,96 @@ export class TontineRefundService {
       if (instruction === null)
         throw new UnauthorizedException("Refund instruction is unavailable");
       const result = this.present(instruction);
+      const decision = await database.tontineDecision.findFirst({
+        where: {
+          tontineId: instruction.tontineId,
+          type: "REFUND_FUND_RELEASE",
+          payload: { path: ["refundReference"], equals: refundReference },
+        },
+        orderBy: [{ createdAt: "desc" }, { publicReference: "desc" }],
+        select: {
+          publicReference: true,
+          status: true,
+          payload: true,
+          quorumRule: true,
+          expiresAt: true,
+          votes: { select: { voterUserId: true, choice: true } },
+        },
+      });
+      let collectiveConsent = null;
+      if (decision !== null) {
+        const payload = decision.payload;
+        const snapshot = instruction.snapshot;
+        const assessment =
+          snapshot !== null && typeof snapshot === "object" && !Array.isArray(snapshot)
+            ? snapshot.assessment
+            : null;
+        const protection =
+          assessment !== null && typeof assessment === "object" && !Array.isArray(assessment)
+            ? assessment.fundProtection
+            : null;
+        const sourceRound =
+          protection !== null && typeof protection === "object" && !Array.isArray(protection)
+            ? protection.sourceRoundNumber
+            : null;
+        const quorum = decision.quorumRule;
+        if (
+          instruction.status !== "APPROVED" ||
+          payload === null ||
+          typeof payload !== "object" ||
+          Array.isArray(payload) ||
+          payload.version !== 1 ||
+          payload.refundReference !== refundReference ||
+          payload.snapshotHash !== instruction.snapshotHash ||
+          payload.amount !== result.amount ||
+          payload.currencyCode !== result.currencyCode ||
+          payload.contributionReference !== result.contributionReference ||
+          payload.countryCode !== input.countryCode ||
+          payload.environment !== input.environment ||
+          typeof payload.sourceRoundNumber !== "number" ||
+          !Number.isSafeInteger(payload.sourceRoundNumber) ||
+          payload.sourceRoundNumber < 1 ||
+          payload.sourceRoundNumber !== sourceRound ||
+          quorum === null ||
+          typeof quorum !== "object" ||
+          Array.isArray(quorum) ||
+          quorum.mode !== "UNANIMOUS_ACTIVE_MEMBERS" ||
+          !Array.isArray(quorum.eligibleVoterUserIds)
+        )
+          throw new ConflictException("Refund consent evidence is inconsistent");
+        const voters = quorum.eligibleVoterUserIds;
+        if (
+          voters.length === 0 ||
+          voters.some((value) => typeof value !== "string") ||
+          new Set(voters).size !== voters.length ||
+          quorum.requiredApprovals !== voters.length ||
+          new Set(decision.votes.map((vote) => vote.voterUserId)).size !== decision.votes.length ||
+          decision.votes.some((vote) => !voters.includes(vote.voterUserId))
+        )
+          throw new ConflictException("Refund consent electorate is inconsistent");
+        const approvals = decision.votes.filter((vote) => vote.choice === "APPROVE").length;
+        if (
+          !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(decision.status) ||
+          (decision.status === "APPROVED" && approvals !== voters.length) ||
+          (decision.status === "REJECTED" &&
+            (decision.votes.length !== voters.length || approvals === voters.length))
+        )
+          throw new ConflictException("Refund consent result is inconsistent");
+        collectiveConsent = {
+          publicReference: decision.publicReference,
+          status: decision.status,
+          sourceRoundNumber: payload.sourceRoundNumber,
+          approvals,
+          votesReceived: decision.votes.length,
+          votesRequired: voters.length,
+          expiresAt: decision.expiresAt.toISOString(),
+          expired:
+            decision.status === "EXPIRED" ||
+            (decision.status === "VOTING" && decision.expiresAt <= new Date()),
+          fundsReleased: false as const,
+          executionAvailable: false as const,
+        };
+      }
       await database.tontineAudit.create({
         data: {
           tontineId: instruction.tontineId,
@@ -503,7 +593,7 @@ export class TontineRefundService {
           details: { refundReference },
         },
       });
-      return result;
+      return { ...result, collectiveConsent };
     });
   }
   async prepare(

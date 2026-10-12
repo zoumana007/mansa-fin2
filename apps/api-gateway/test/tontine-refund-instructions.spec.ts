@@ -117,6 +117,7 @@ function setup() {
             ? null
             : {
                 ...state.decision,
+                votes: state.votes,
                 tontine: { members: state.members.map((userId) => ({ userId })) },
               },
         ),
@@ -276,6 +277,29 @@ async function consentFixture() {
   );
   return { ...fixture, decision, prepared };
 }
+void test("operator reads expose bounded consent progress, not voter identities or released funds", async () => {
+  const { service, state, prepared, context, decision } = await consentFixture();
+  const pending = await service.read("compliance", "tnt_test", prepared.publicReference, context);
+  assert.equal(pending.collectiveConsent?.status, "VOTING");
+  assert.equal(pending.collectiveConsent.votesReceived, 0);
+  await service.voteConsent("creator", "tnt_test", decision.publicReference, {
+    ...context,
+    choice: "APPROVE",
+  });
+  await service.voteConsent("recipient", "tnt_test", decision.publicReference, {
+    ...context,
+    choice: "APPROVE",
+  });
+  const approved = await service.read("fraud", "tnt_test", prepared.publicReference, context);
+  assert.equal(approved.collectiveConsent?.approvals, 2);
+  assert.equal(approved.collectiveConsent.fundsReleased, false);
+  assert.doesNotMatch(JSON.stringify(approved.collectiveConsent), /creator|recipient|voterUserId/);
+  state.votes.pop();
+  await assert.rejects(
+    service.read("fraud", "tnt_test", prepared.publicReference, context),
+    /result is inconsistent/,
+  );
+});
 void test("creator consent preview is scoped, audited, immutable and never claims release", async () => {
   const { service, prepared, state } = await consentFixture();
   const before = structuredClone(state.rows);
@@ -474,7 +498,7 @@ void test("private instruction reads are audited and missing references are unav
   const first = await prepare();
   assert.deepEqual(
     await service.read("compliance", "tnt_test", first.publicReference, context),
-    first,
+    { ...first, collectiveConsent: null },
   );
   assert.equal(state.audits.length, 2);
   await assert.rejects(service.read("compliance", "tnt_test", "missing", context));

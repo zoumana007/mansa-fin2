@@ -3,6 +3,18 @@ import type { RefundContext } from "./tontine-refund-mode";
 
 export type RefundPhase = "COMPLIANCE" | "FRAUD";
 export interface RefundInstruction {
+  collectiveConsent?: {
+    publicReference: string;
+    status: "VOTING" | "APPROVED" | "REJECTED" | "EXPIRED";
+    sourceRoundNumber: number;
+    approvals: number;
+    votesReceived: number;
+    votesRequired: number;
+    expiresAt: string;
+    expired: boolean;
+    fundsReleased: false;
+    executionAvailable: false;
+  } | null;
   publicReference: string;
   contributionReference: string;
   amount: string;
@@ -84,6 +96,41 @@ export function parseRefundInstruction(value: unknown): RefundInstruction {
     (row.status === "REJECTED" && !row.complianceReviewed)
   )
     throw new Error("Instruction remboursement incohérente.");
+  if (row.collectiveConsent !== undefined && row.collectiveConsent !== null) {
+    const consent = object(row.collectiveConsent);
+    if (
+      row.status !== "APPROVED" ||
+      typeof consent.publicReference !== "string" ||
+      !/^tnd_[a-f0-9]{32}$/.test(consent.publicReference) ||
+      typeof consent.status !== "string" ||
+      !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(consent.status) ||
+      typeof consent.sourceRoundNumber !== "number" ||
+      !Number.isSafeInteger(consent.sourceRoundNumber) ||
+      consent.sourceRoundNumber < 1 ||
+      typeof consent.approvals !== "number" ||
+      !Number.isSafeInteger(consent.approvals) ||
+      consent.approvals < 0 ||
+      typeof consent.votesReceived !== "number" ||
+      !Number.isSafeInteger(consent.votesReceived) ||
+      typeof consent.votesRequired !== "number" ||
+      !Number.isSafeInteger(consent.votesRequired) ||
+      consent.votesRequired < 1 ||
+      consent.approvals > consent.votesReceived ||
+      consent.votesReceived > consent.votesRequired ||
+      typeof consent.expiresAt !== "string" ||
+      !Number.isFinite(Date.parse(consent.expiresAt)) ||
+      typeof consent.expired !== "boolean" ||
+      consent.fundsReleased !== false ||
+      consent.executionAvailable !== false ||
+      (consent.status === "APPROVED" && consent.approvals !== consent.votesRequired) ||
+      (consent.status === "REJECTED" &&
+        (consent.votesReceived !== consent.votesRequired ||
+          consent.approvals === consent.votesRequired)) ||
+      (consent.status === "EXPIRED" && !consent.expired) ||
+      (consent.expired && !["VOTING", "EXPIRED"].includes(consent.status))
+    )
+      throw new Error("Consentement collectif incohérent.");
+  }
   return row as unknown as RefundInstruction;
 }
 export function parseRefundAssessment(value: unknown): RefundAssessment {
