@@ -6,6 +6,7 @@ import {
   proposeClientTontineLifecycle,
   proposeClientTontineRoundDueDate,
   voteClientTontineDecision,
+  voteClientTontineRefundConsent,
   type ClientTontineDetail,
   type ClientTontineRound,
   type ClientTontineDecisionRecord,
@@ -26,7 +27,55 @@ const supported = new Set([
   "LIFECYCLE_RESUME",
   "LIFECYCLE_CANCEL",
   "ROUND_DUE_DATE_CHANGE",
+  "REFUND_FUND_RELEASE",
 ]);
+export function tontineRefundConsentPayload(decision: ClientTontineDecisionRecord) {
+  const value = decision.payload;
+  if (
+    decision.type !== "REFUND_FUND_RELEASE" ||
+    !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(decision.status) ||
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value)
+  )
+    return null;
+  const payload = value as Record<string, unknown>;
+  if (
+    payload.version !== 1 ||
+    typeof payload.refundReference !== "string" ||
+    !/^tnrf_[a-f0-9]{32}$/.test(payload.refundReference) ||
+    typeof payload.contributionReference !== "string" ||
+    !/^[A-Za-z0-9_.-]{3,50}$/.test(payload.contributionReference) ||
+    typeof payload.snapshotHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(payload.snapshotHash) ||
+    typeof payload.amount !== "string" ||
+    !/^[1-9]\d{0,18}$/.test(payload.amount) ||
+    typeof payload.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(payload.currencyCode) ||
+    typeof payload.countryCode !== "string" ||
+    !/^[A-Z]{2}$/.test(payload.countryCode) ||
+    typeof payload.environment !== "string" ||
+    !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(payload.environment) ||
+    typeof payload.sourceRoundNumber !== "number" ||
+    !Number.isSafeInteger(payload.sourceRoundNumber) ||
+    payload.sourceRoundNumber < 1 ||
+    typeof payload.reason !== "string" ||
+    payload.reason.trim().length < 3 ||
+    payload.reason.length > 500
+  )
+    return null;
+  return {
+    refundReference: payload.refundReference,
+    contributionReference: payload.contributionReference,
+    snapshotHash: payload.snapshotHash,
+    amount: payload.amount,
+    currencyCode: payload.currencyCode,
+    countryCode: payload.countryCode,
+    environment: payload.environment,
+    sourceRoundNumber: payload.sourceRoundNumber,
+    reason: payload.reason,
+  };
+}
 type Fetcher = typeof fetch;
 export async function loadTontineGovernance(
   session: ClientSession,
@@ -165,6 +214,14 @@ export function tontineGovernanceCanVote(
       return false;
     }
   }
+  if (decision.type === "REFUND_FUND_RELEASE") {
+    const payload = tontineRefundConsentPayload(decision);
+    return (
+      payload !== null &&
+      payload.countryCode === context.detail.countryCode &&
+      payload.currencyCode === context.detail.currencyCode
+    );
+  }
   const payload = decision.payload;
   const expectedAction =
     decision.type === "LIFECYCLE_PAUSE"
@@ -219,16 +276,36 @@ export async function submitTontineGovernanceVote(
   decisionReference: string,
   choice: "APPROVE" | "REJECT" | "ABSTAIN",
   fetcher?: Fetcher,
+  expectedRefundSnapshotHash?: string,
 ) {
   const current = await loadTontineGovernance(session, reference, fetcher);
   const decision = current.decisions.find((item) => item.publicReference === decisionReference);
   if (decision === undefined || !tontineGovernanceCanVote(current, handle, decision))
     throw new Error("Cette décision doit être actualisée avant de voter.");
-  await voteClientTontineDecision(session, reference, decisionReference, choice, fetcher);
+  const refund = tontineRefundConsentPayload(decision);
+  if (decision.type === "REFUND_FUND_RELEASE") {
+    if (refund === null) throw new Error("Les preuves du consentement sont invalides.");
+    if (expectedRefundSnapshotHash !== refund.snapshotHash)
+      throw new Error(
+        "Le remboursement a changé depuis votre confirmation. Actualisez avant de voter.",
+      );
+    await voteClientTontineRefundConsent(
+      session,
+      reference,
+      decisionReference,
+      { countryCode: refund.countryCode, environment: refund.environment, choice },
+      fetcher,
+    );
+  } else await voteClientTontineDecision(session, reference, decisionReference, choice, fetcher);
   const updated = await loadTontineGovernance(session, reference, fetcher);
   if (
     !updated.decisions.some(
-      (item) => item.publicReference === decisionReference && item.myVote === choice,
+      (item) =>
+        item.publicReference === decisionReference &&
+        item.myVote === choice &&
+        (refund === null ||
+          JSON.stringify(tontineRefundConsentPayload(item)) === JSON.stringify(refund)) &&
+        (refund === null || ["VOTING", "APPROVED", "REJECTED"].includes(item.status)),
     )
   )
     throw new Error("Votre vote n’est pas confirmé par le serveur.");

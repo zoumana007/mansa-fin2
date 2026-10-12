@@ -174,3 +174,15 @@ pour ce type dans le modèle existant TontineDecision.
 Le raccordement visuel Client/Control de ce nouveau vote, les holds, le paiement
 Ledger et son reçu restent à réaliser. Les tests du service utilisent des doubles
 transactionnels ; ils ne sont pas une validation interactive sur PostgreSQL réel.
+
+Le vote est désormais visible dans l'écran Client « Décisions du groupe » avec
+principal, devise, motif, cotisation et tour source. Le contexte pays/environnement
+est fixé dans le payload serveur. Le Client refuse les preuves malformées, les
+réponses substituées ou annonçant une libération/paiement et l'envoi sur une empreinte
+différente de celle confirmée. Il utilise exclusivement l'endpoint dédié, puis relit
+le vote propre enregistré. APPROVED est affiché comme consentement, non comme paiement.
+Les styles existants sont conservés ; aucun autre écran n'est redessiné.
+
+La proposition visuelle depuis une instruction approuvée, le raccordement Control,
+les holds et le règlement restent à réaliser. Les tests mobiles portent sur les
+services et contrats HTTP simulés, pas sur une interaction native/simulateur réelle.

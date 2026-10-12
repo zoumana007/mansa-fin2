@@ -196,6 +196,8 @@ export class TontineRefundService {
       payload: {
         version: 1,
         refundReference,
+        countryCode: input.countryCode,
+        environment: input.environment,
         snapshotHash: instruction.snapshotHash,
         contributionReference: presented.contributionReference,
         amount: presented.amount,

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Modal, Platform, ScrollView, Text, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
+import { formatMinorAmount } from "../api/wallet";
 import {
   TontineButton,
   TontineFact,
@@ -23,6 +24,7 @@ import {
   tontineGovernanceMembership,
   tontineGovernanceOpen,
   tontineLifecycleActions,
+  tontineRefundConsentPayload,
   type TontineGovernanceContext,
   type TontineGovernanceProposal,
   type TontineLifecycleAction,
@@ -38,6 +40,7 @@ const titles: Record<string, string> = {
   LIFECYCLE_RESUME: "Reprise collective",
   LIFECYCLE_CANCEL: "Demande d’annulation",
   ROUND_DUE_DATE_CHANGE: "Changement d’échéance",
+  REFUND_FUND_RELEASE: "Consentement au remboursement",
 };
 const choices = [
   { value: "APPROVE", label: "Approuver" },
@@ -74,6 +77,7 @@ export function TontineGovernanceScreen({
   const [vote, setVote] = useState<{
     reference: string;
     choice: "APPROVE" | "REJECT" | "ABSTAIN";
+    refundSnapshotHash?: string;
   } | null>(null);
   const refresh = () => {
     setReview(null);
@@ -378,6 +382,7 @@ export function TontineGovernanceScreen({
                 <Text style={styles.subtitle}>Aucune proposition de gouvernance.</Text>
               ) : null}
               {context.decisions.map((decision) => {
+                const refund = tontineRefundConsentPayload(decision);
                 const progress = tontineVoteProgress(decision);
                 const payload = decision.payload;
                 const duePayload =
@@ -404,12 +409,39 @@ export function TontineGovernanceScreen({
                 return (
                   <View key={decision.publicReference} style={styles.row}>
                     <Text style={styles.heading}>{titles[decision.type]}</Text>
+                    {decision.type === "REFUND_FUND_RELEASE" ? (
+                      refund === null ? (
+                        <Text accessibilityRole="alert" style={styles.error}>
+                          Preuves du remboursement invalides : le vote est désactivé.
+                        </Text>
+                      ) : (
+                        <>
+                          <TontineFact
+                            label="Principal proposé"
+                            value={formatMinorAmount(refund.amount, refund.currencyCode)}
+                          />
+                          <TontineFact
+                            label="Tour d’origine"
+                            value={String(refund.sourceRoundNumber)}
+                          />
+                          <TontineFact label="Motif" value={refund.reason} />
+                          <TontineFact label="Cotisation" value={refund.contributionReference} />
+                          <Text style={styles.subtitle}>
+                            L’accord du groupe ne libère pas les fonds et ne déclenche aucun
+                            paiement.
+                          </Text>
+                        </>
+                      )
+                    ) : null}
                     <TontineFact
                       label="Résultat"
                       value={
                         decision.status === "VOTING" && !tontineGovernanceOpen(decision)
                           ? "Vote expiré ou date invalide"
-                          : tontineLabel(decision.status)
+                          : decision.type === "REFUND_FUND_RELEASE" &&
+                              decision.status === "APPROVED"
+                            ? "Consentement enregistré — non payé"
+                            : tontineLabel(decision.status)
                       }
                     />
                     {duePayload === null ? null : (
@@ -441,7 +473,13 @@ export function TontineGovernanceScreen({
                             secondary
                             disabled={!safe || decision.myVote === item.value}
                             onPress={() => {
-                              setVote({ reference: decision.publicReference, choice: item.value });
+                              setVote({
+                                reference: decision.publicReference,
+                                choice: item.value,
+                                ...(refund === null
+                                  ? {}
+                                  : { refundSnapshotHash: refund.snapshotHash }),
+                              });
                             }}
                           >
                             {item.label}
@@ -449,7 +487,7 @@ export function TontineGovernanceScreen({
                         ))}
                       </View>
                     ) : null}
-                    {decision.status === "EXECUTED" ? (
+                    {decision.status === "EXECUTED" && decision.type !== "REFUND_FUND_RELEASE" ? (
                       <Text style={styles.notice}>
                         Décision appliquée par le serveur. L’état et le calendrier affichés sont
                         synchronisés.
@@ -470,8 +508,10 @@ export function TontineGovernanceScreen({
                   · {choices.find((item) => item.value === vote.choice)?.label}
                 </Text>
                 <Text style={styles.subtitle}>
-                  Un refus ou une abstention empêche l’accord unanime. Le dernier accord peut rendre
-                  la décision effective immédiatement.
+                  {context.decisions.find((decision) => decision.publicReference === vote.reference)
+                    ?.type === "REFUND_FUND_RELEASE"
+                    ? "Vous consentez uniquement au remboursement décrit ci-dessus. L’unanimité ne libère aucun fonds et ne déclenche aucun paiement."
+                    : "Un refus ou une abstention empêche l’accord unanime. Le dernier accord peut rendre la décision effective immédiatement."}
                 </Text>
                 <TontineButton
                   disabled={!safe}
@@ -485,6 +525,8 @@ export function TontineGovernanceScreen({
                           ownHandle,
                           vote.reference,
                           vote.choice,
+                          undefined,
+                          vote.refundSnapshotHash,
                         ),
                       success,
                       "Votre vote est enregistré.",

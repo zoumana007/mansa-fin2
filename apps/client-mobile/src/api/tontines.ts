@@ -454,6 +454,18 @@ export function voteClientTontineDecision(
     fetcher,
   );
 }
+export async function voteClientTontineRefundConsent(
+  session: ClientSession,
+  publicReference: string,
+  decisionReference: string,
+  input: { countryCode: string; environment: string; choice: "APPROVE" | "REJECT" | "ABSTAIN" },
+  fetcher?: Fetcher,
+) {
+  const result = await request<unknown>(session, `${tontinePath(publicReference)}/refund-consents/${encodeURIComponent(decisionReference)}/votes`, "POST", input, fetcher);
+  if (typeof result !== "object" || result === null || !("publicReference" in result) || result.publicReference !== decisionReference || !("status" in result) || typeof result.status !== "string" || !["VOTING", "APPROVED", "REJECTED", "EXPIRED"].includes(result.status) || !("executionAvailable" in result) || result.executionAvailable !== false || !("fundsReleased" in result) || result.fundsReleased !== false)
+    throw new Error("Le résultat du consentement doit être vérifié auprès du serveur.");
+  return result;
+}
 
 export function proposeClientTontineInitialRotation(
   session: ClientSession,

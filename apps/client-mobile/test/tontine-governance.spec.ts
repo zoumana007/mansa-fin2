@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClientTontineDecisionRecord } from "../src/api/tontines";
+import { voteClientTontineRefundConsent } from "../src/api/tontines";
 import {
   loadTontineGovernance,
   prepareTontineGovernance,
@@ -9,6 +10,7 @@ import {
   tontineDueDateCandidates,
   tontineGovernanceCanVote,
   tontineLifecycleActions,
+  tontineRefundConsentPayload,
   type TontineGovernanceContext,
   type TontineGovernanceProposal,
 } from "../src/services/tontine-governance";
@@ -85,6 +87,132 @@ const pause: TontineGovernanceProposal = {
   kind: "LIFECYCLE",
   input: { action: "PAUSE", expiresAt: "2100-01-01T00:00:00Z" },
 };
+function refundDecision() {
+  return {
+    ...decision("REFUND_FUND_RELEASE"),
+    payload: {
+      version: 1,
+      refundReference: `tnrf_${"a".repeat(32)}`,
+      contributionReference: "tnc_test",
+      snapshotHash: "a".repeat(64),
+      amount: "6000",
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "SANDBOX",
+      sourceRoundNumber: 1,
+      reason: "Remboursement du principal",
+    },
+  };
+}
+void test("refund API refuses substituted decisions, execution claims and malformed statuses", async () => {
+  for (const change of [
+    { publicReference: "tnd_other" },
+    { executionAvailable: true },
+    { fundsReleased: true },
+    { status: "EXECUTED" },
+    { status: null },
+  ]) {
+    await assert.rejects(
+      voteClientTontineRefundConsent(
+        session,
+        "tnt_test",
+        "tnd_vote",
+        { countryCode: "ML", environment: "SANDBOX", choice: "REJECT" },
+        () =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify({
+                publicReference: "tnd_vote",
+                status: "REJECTED",
+                executionAvailable: false,
+                fundsReleased: false,
+                ...change,
+              }),
+            ),
+          ),
+      ),
+      /vérifié/,
+    );
+  }
+});
+void test("refund consent validates exact money, origin, context and frozen evidence", () => {
+  const current = context();
+  const valid = refundDecision();
+  assert.ok(tontineRefundConsentPayload(valid));
+  assert.equal(tontineGovernanceCanVote(current, "fatou", valid, now), true);
+  for (const change of [
+    { amount: "-1" },
+    { amount: "1.5" },
+    { sourceRoundNumber: 0 },
+    { snapshotHash: "invalid" },
+    { environment: "" },
+    { reason: "" },
+  ]) {
+    const invalid = { ...valid, payload: { ...valid.payload, ...change } };
+    assert.equal(tontineRefundConsentPayload(invalid), null);
+    assert.equal(tontineGovernanceCanVote(current, "fatou", invalid, now), false);
+  }
+  assert.equal(
+    tontineGovernanceCanVote(
+      current,
+      "fatou",
+      { ...valid, payload: { ...valid.payload, countryCode: "FR" } },
+      now,
+    ),
+    false,
+  );
+});
+void test("refund votes use the dedicated endpoint and persisted own vote; no amount is submitted", async () => {
+  const current = context();
+  const refund = refundDecision();
+  current.decisions = [refund];
+  let posts = 0;
+  const base = fetcher(current, []);
+  const client: typeof fetch = (url, init) => {
+    if (init?.method !== "POST") return base(url, init);
+    posts++;
+    assert.ok(typeof url === "string");
+    assert.ok(url.endsWith("/refund-consents/tnd_vote/votes"));
+    const input: unknown = JSON.parse(typeof init.body === "string" ? init.body : "{}");
+    assert.deepEqual(input, { countryCode: "ML", environment: "SANDBOX", choice: "APPROVE" });
+    refund.myVote = "APPROVE";
+    refund.status = "APPROVED";
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          publicReference: "tnd_vote",
+          status: "APPROVED",
+          executionAvailable: false,
+          fundsReleased: false,
+        }),
+      ),
+    );
+  };
+  await assert.rejects(
+    submitTontineGovernanceVote(
+      session,
+      "tnt_test",
+      "fatou",
+      "tnd_vote",
+      "APPROVE",
+      client,
+      "b".repeat(64),
+    ),
+    /changé/,
+  );
+  assert.equal(posts, 0);
+  const updated = await submitTontineGovernanceVote(
+    session,
+    "tnt_test",
+    "fatou",
+    "tnd_vote",
+    "APPROVE",
+    client,
+    refund.payload.snapshotHash,
+  );
+  assert.equal(posts, 1);
+  assert.equal(updated.decisions[0]?.status, "APPROVED");
+});
 const due: TontineGovernanceProposal = {
   kind: "DUE_DATE",
   input: { roundNumber: 2, newDueAt: "2099-02-12T00:00:00Z", expiresAt: "2100-01-01T00:00:00Z" },
