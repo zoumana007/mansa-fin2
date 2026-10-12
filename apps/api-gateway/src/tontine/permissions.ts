@@ -2,4 +2,5 @@ export const TONTINE_PERMISSIONS = {
   disputeResolve: "tontine.admin.resolve_dispute",
   complianceReview: "tontine.compliance.review",
   fraudReview: "tontine.fraud.review",
+  refundExecute: "tontine.refund.execute",
 } as const;

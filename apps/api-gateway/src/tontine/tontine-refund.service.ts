@@ -197,6 +197,7 @@ export class TontineRefundService {
       throw new ConflictException("Refund position changed since preparation");
     return {
       instruction,
+      assessment,
       payload: {
         version: 1,
         refundReference,
@@ -210,6 +211,17 @@ export class TontineRefundService {
         reason: presented.reason,
       },
     };
+  }
+  /** Internal execution preflight; not a controller endpoint. */
+  verifySettlementEvidence(
+    database: Prisma.TransactionClient,
+    actor: string,
+    reference: string,
+    refundReference: string,
+    input: RefundContext,
+  ) {
+    this.context(input);
+    return this.consentEvidence(database, actor, reference, refundReference, input);
   }
   async proposeConsent(
     actor: string,

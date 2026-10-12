@@ -211,6 +211,15 @@ void test(
         const reserve = `INSERT INTO tontine_refund_settlements(id,public_reference,instruction_id,decision_id,reserve_account_id,reservation_ledger_transaction_id,amount,snapshot_hash,reserved_by_user_id)
         VALUES ('00000000-0000-0000-0000-000000000400','tnrs_test','00000000-0000-0000-0000-000000000102','00000000-0000-0000-0000-000000000205','00000000-0000-0000-0000-000000000202','00000000-0000-0000-0000-000000000300',1000,repeat('b',64),'00000000-0000-0000-0000-000000000004')`;
         sql(
+          readFileSync(
+            new URL(
+              "../database/prisma/migrations/20261217000000_protect_tontine_refund_consent_evidence/migration.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        sql(
           "UPDATE ledger_transactions SET status='PREPARED' WHERE id='00000000-0000-0000-0000-000000000300'",
         );
         rejected(reserve, /Ledger posting is invalid/);
@@ -235,6 +244,17 @@ void test(
           /independent operator/,
         );
         sql(reserve);
+        rejected("UPDATE tontine_decisions SET payload='{}'", /consent evidence is immutable/);
+        rejected("DELETE FROM tontine_decisions", /consent evidence is immutable/);
+        rejected(
+          "UPDATE tontine_decision_votes SET choice='ABSTAIN'",
+          /consent evidence is immutable/,
+        );
+        rejected("DELETE FROM tontine_decision_votes", /consent evidence is immutable/);
+        rejected(
+          "INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000205','00000000-0000-0000-0000-000000000003','APPROVE')",
+          /consent evidence is immutable/,
+        );
         rejected(
           reserve.replace("000000000400", "000000000401").replace("tnrs_test", "tnrs_duplicate"),
           /instruction_id_key|decision_id_key|reserve_account_id_key/,

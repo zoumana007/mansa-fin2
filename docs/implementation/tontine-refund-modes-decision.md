@@ -292,3 +292,38 @@ d'éligibilité vivante, fonds disponibles, comptabilisation atomique, raccordem
 des écrans et reçu doivent encore être intégrés au service d'exécution.
 Le contrôle global migrations/schema local est sauté sans SHADOW_DATABASE_URL ;
 le succès du test SQL isolé n'est pas une validation de toute la chaîne historique.
+
+## Moteur interne de règlement manuel
+
+`TontineRefundSettlementService.executeManual` utilise une seule transaction
+sérialisable pour le parcours complet collecte → compte RESERVE dédié → wallet
+payeur d'origine. Les deux transactions passent par le Ledger existant ; aucune
+mise à jour directe de solde n'est effectuée. La réserve persistante et la transition
+PAID nécessitent les preuves PostgreSQL décrites précédemment. L'instruction revue
+et son montant restent inchangés. Audit opérateur et notification sont atomiques
+avec les écritures : leur échec annule l'ensemble du règlement.
+
+Le service recontrôle permission explicite `tontine.refund.execute`, opérateur actif
+et indépendant, reviewers actifs et encore autorisés avec leurs preuves d'audit,
+preuve financière gelée, wallet d'origine actif, KYC approuvé/non expiré et unanimité
+de l'électorat toujours actif. Il refuse les dossiers à rapprocher et le mode AUTOMATIC.
+Les droits sont évalués sur des attributions GLOBAL valides et dans le contexte
+pays/environnement ; aucun droit n'est attribué automatiquement par ce changement.
+
+Une reprise sur un règlement PAID relit et valide ses preuves Ledger sans nouveau
+crédit ni notification. Un état RESERVED préexistant est envoyé au rapprochement,
+pas débité aveuglément. Seuls les conflits de sérialisation sont rejoués avec une
+limite ; toute autre erreur remonte sans exécution hors transaction.
+
+La migration additive `20261217000000_protect_tontine_refund_consent_evidence` fige
+la décision et ses votes dès qu'un règlement y est lié, y compris l'ajout de votes.
+Elle est testée avec la migration de règlement sur PostgreSQL isolé. Les tests du
+moteur utilisent des doubles transactionnels et ne constituent pas un essai complet
+du service + Prisma + Ledger sur une base réelle.
+
+Le moteur est fourni au module NestJS, mais aucune route ni aucun worker ne l'appelle
+encore. Avant activation restent le rapprochement des engagements après restitution,
+les réserves/restitutions partielles historiques, limites et contrôles de risque du
+parcours final, l'API MFA, Control/Client, le reçu et le mode automatique complet.
+Cette implémentation ne déclare pas le lot Tontine terminé et ne déplace aucun fonds
+utilisateur tant que le raccordement d'exécution n'est pas explicitement activé.
