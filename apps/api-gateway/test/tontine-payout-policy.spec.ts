@@ -70,3 +70,42 @@ void test("snapshot fingerprints survive JSONB key reordering but detect amount 
   );
   assert.notEqual(payoutSnapshotHash({ amount: "1" }), payoutSnapshotHash({ amount: "2" }));
 });
+void test("pricing rejects amounts outside Ledger storage without losing integer precision", () => {
+  const maximum = 9_223_372_036_854_775_807n;
+  const singleRecipient = [
+    {
+      ...recipients[0],
+      memberId: "a",
+      userId: "ua",
+      walletId: "wa",
+      accountId: "la",
+      allocationBps: 10_000,
+    },
+  ];
+  const free = { ...rule, fixedFeeAmount: 0n, taxBps: 0 };
+  assert.equal(calculateTontinePayout(maximum, free, singleRecipient).net, maximum.toString());
+  assert.throws(() => calculateTontinePayout(maximum + 1n, free, singleRecipient), /Invalid/);
+  for (const field of ["fixedFeeAmount", "minimumFeeAmount", "maximumFeeAmount"] as const)
+    assert.throws(
+      () => calculateTontinePayout(20_000n, { ...rule, [field]: maximum + 1n }, singleRecipient),
+      /Invalid/,
+    );
+});
+void test("reduced gross recalculates variable fees, tax and shared net rather than scaling historical net", () => {
+  const variable = { ...rule, fixedFeeAmount: 0n, variableFeeBps: 100, taxBps: 1000 };
+  const original = calculateTontinePayout(100_000n, variable, recipients);
+  const reduced = calculateTontinePayout(80_000n, variable, recipients);
+  assert.deepEqual(
+    [original.gross, original.fee, original.tax, original.net],
+    ["100000", "1000", "100", "98900"],
+  );
+  assert.deepEqual(
+    [reduced.gross, reduced.fee, reduced.tax, reduced.net],
+    ["80000", "800", "80", "79120"],
+  );
+  assert.deepEqual(
+    reduced.allocations.map((allocation) => allocation.amount),
+    ["59340", "19780"],
+  );
+  assert.throws(() => calculateTontinePayout(90_000n, variable, recipients), /exactly/);
+});

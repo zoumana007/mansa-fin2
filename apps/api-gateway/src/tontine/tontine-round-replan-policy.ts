@@ -1,4 +1,4 @@
-import { payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { MAX_TONTINE_LEDGER_AMOUNT, payoutSnapshotHash } from "./tontine-payout-policy.js";
 
 export const ROUND_REPLAN_TYPE = "REFUND_ROUND_REPLAN";
 export interface RoundReplanEvidence {
@@ -33,7 +33,10 @@ export function buildRoundReplan(
     !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(evidence.environment) ||
     !/^[a-f0-9]{64}$/.test(evidence.evidenceHash) ||
     ![evidence.originalGross, evidence.remainingGross, evidence.refundedPrincipal].every(
-      (value) => typeof value === "string" && /^[1-9]\d{0,18}$/.test(value),
+      (value) =>
+        typeof value === "string" &&
+        /^[1-9]\d{0,18}$/.test(value) &&
+        BigInt(value) <= MAX_TONTINE_LEDGER_AMOUNT,
     ) ||
     BigInt(evidence.originalGross) !==
       BigInt(evidence.remainingGross) + BigInt(evidence.refundedPrincipal) ||

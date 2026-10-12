@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
 
+/** PostgreSQL BIGINT and Ledger use signed 64-bit amounts, not arbitrary JS bigint. */
+export const MAX_TONTINE_LEDGER_AMOUNT = 9_223_372_036_854_775_807n;
+
 export function payoutSnapshotHash(snapshot: unknown): string {
   const canonical = (value: unknown): string => {
     if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
@@ -42,10 +45,14 @@ export function calculateTontinePayout(
   ];
   if (
     gross <= 0n ||
+    gross > MAX_TONTINE_LEDGER_AMOUNT ||
     rule.fixedFeeAmount < 0n ||
+    rule.fixedFeeAmount > MAX_TONTINE_LEDGER_AMOUNT ||
     bps.some((value) => !Number.isInteger(value) || value < 0 || value > 10_000) ||
     (rule.minimumFeeAmount !== null && rule.minimumFeeAmount < 0n) ||
+    (rule.minimumFeeAmount !== null && rule.minimumFeeAmount > MAX_TONTINE_LEDGER_AMOUNT) ||
     (rule.maximumFeeAmount !== null && rule.maximumFeeAmount < 0n) ||
+    (rule.maximumFeeAmount !== null && rule.maximumFeeAmount > MAX_TONTINE_LEDGER_AMOUNT) ||
     (rule.minimumFeeAmount !== null &&
       rule.maximumFeeAmount !== null &&
       rule.minimumFeeAmount > rule.maximumFeeAmount)

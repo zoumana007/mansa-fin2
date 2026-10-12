@@ -19,6 +19,40 @@ const policyEvidence = {
   previousDueAt: "2026-01-01T00:00:00.000Z",
   evidenceHash: "a".repeat(64),
 };
+void test("replan amounts remain within PostgreSQL signed bigint capacity", () => {
+  const input = { mode: "REDUCED_PAYOUT" as const, note: "Montant réduit consenti" };
+  const largest = buildRoundReplan(
+    {
+      ...policyEvidence,
+      originalGross: "9223372036854775807",
+      remainingGross: "9223372036854775806",
+      refundedPrincipal: "1",
+    },
+    input,
+    new Date(),
+  );
+  assert.deepEqual(parseRoundReplan(largest), largest);
+  for (const amounts of [
+    {
+      originalGross: "9223372036854775808",
+      remainingGross: "9223372036854775807",
+      refundedPrincipal: "1",
+    },
+    {
+      originalGross: "9999999999999999999",
+      remainingGross: "9999999999999999998",
+      refundedPrincipal: "1",
+    },
+  ]) {
+    assert.throws(() => buildRoundReplan({ ...policyEvidence, ...amounts }, input, new Date()));
+    const unsigned = { ...largest, ...amounts };
+    const { snapshotHash, ...payload } = unsigned;
+    assert.equal(snapshotHash, largest.snapshotHash);
+    assert.throws(() =>
+      parseRoundReplan({ ...payload, snapshotHash: payoutSnapshotHash(payload) }),
+    );
+  }
+});
 void test("replan retains exact gross and refund evidence; reduced amount never changes the date", () => {
   const reduced = buildRoundReplan(
     policyEvidence,
