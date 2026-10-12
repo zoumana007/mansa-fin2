@@ -12,15 +12,48 @@ function setup() {
     schema: true,
     reads: 0,
     fail: false,
+    consent: true,
+    notices: [] as string[],
     executions: [] as string[],
     queries: [] as unknown[],
     rows: ["a", "b"].map((id) => ({
       id,
       publicReference: `tnrf_${id}`,
-      tontine: { publicReference: "tnt_test", countryCode: "ML", environment: "SANDBOX" },
+      tontine: {
+        id: "group",
+        publicReference: "tnt_test",
+        countryCode: "ML",
+        environment: "SANDBOX",
+      },
     })),
   };
   const prisma = {
+    tontineDecision: { findFirst: () => Promise.resolve(state.consent ? { id: "consent" } : null) },
+    $transaction: (
+      run: (database: {
+        tontineAudit: {
+          findFirst: (input: {
+            where: { details: { equals: string } };
+          }) => Promise<{ id: string } | null>;
+          create: (input: { data: { details: { refundReference: string } } }) => Promise<unknown>;
+        };
+      }) => Promise<unknown>,
+      options: { isolationLevel: string },
+    ) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      return run({
+        tontineAudit: {
+          findFirst: (input) =>
+            Promise.resolve(
+              state.notices.includes(input.where.details.equals) ? { id: "notice" } : null,
+            ),
+          create: (input) => {
+            state.notices.push(input.data.details.refundReference);
+            return Promise.resolve({});
+          },
+        },
+      });
+    },
     $queryRaw: () => {
       state.reads++;
       return Promise.resolve([{ available: state.schema }]);
@@ -87,7 +120,9 @@ void test("worker processes bounded opted-in approvals and isolates failed settl
     select: {
       id: true,
       publicReference: true,
-      tontine: { select: { publicReference: true, countryCode: true, environment: true } },
+      tontine: {
+        select: { id: true, publicReference: true, countryCode: true, environment: true },
+      },
     },
     orderBy: { id: "asc" },
     take: 100,
@@ -122,7 +157,12 @@ void test("bounded keyset batches advance past failed candidates rather than sta
   fixture.state.rows = Array.from({ length: 100 }, (_, index) => ({
     id: String(index).padStart(3, "0"),
     publicReference: `tnrf_${String(index)}`,
-    tontine: { publicReference: "tnt_test", countryCode: "ML", environment: "SANDBOX" },
+    tontine: {
+      id: "group",
+      publicReference: "tnt_test",
+      countryCode: "ML",
+      environment: "SANDBOX",
+    },
   }));
   await fixture.processor.settleApprovedAutomaticRefunds();
   fixture.state.rows = [];
@@ -130,6 +170,19 @@ void test("bounded keyset batches advance past failed candidates rather than sta
   const query = fixture.state.queries[1] as { where: { id: { gt: string } } };
   assert.equal(query.where.id.gt, "099");
   assert.equal(fixture.state.executions.length, 100);
+});
+void test("worker waits for approved consent and records one historical notice for repeated unconfirmed attempts", async () => {
+  const fixture = setup();
+  fixture.state.enabled = true;
+  fixture.state.consent = false;
+  await fixture.processor.settleApprovedAutomaticRefunds();
+  assert.deepEqual(fixture.state.executions, []);
+  assert.deepEqual(fixture.state.notices, []);
+  fixture.state.consent = true;
+  fixture.state.fail = true;
+  await fixture.processor.settleApprovedAutomaticRefunds();
+  await fixture.processor.settleApprovedAutomaticRefunds();
+  assert.deepEqual(fixture.state.notices, ["tnrf_a"]);
 });
 void test("environment validation defaults to no automation and rejects ambiguous flags or unprovisioned actors", () => {
   const base = {

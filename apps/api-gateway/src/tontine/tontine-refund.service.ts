@@ -698,7 +698,26 @@ export class TontineRefundService {
           details: { refundReference },
         },
       });
-      return { ...result, collectiveConsent };
+      const reviewNotice = await database.tontineAudit.findFirst({
+        where: {
+          tontineId: instruction.tontineId,
+          action: "tontine.refund.automatic_review_required",
+          details: { path: ["refundReference"], equals: refundReference },
+        },
+        orderBy: { createdAt: "desc" },
+        select: { createdAt: true },
+      });
+      return {
+        ...result,
+        collectiveConsent,
+        automaticReviewNotice:
+          reviewNotice === null
+            ? null
+            : {
+                recordedAt: reviewNotice.createdAt.toISOString(),
+                paymentStatus: "NOT_INFERRED" as const,
+              },
+      };
     });
   }
   async prepare(

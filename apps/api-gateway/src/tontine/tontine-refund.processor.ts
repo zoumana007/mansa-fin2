@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { withSerializationRetry } from "../database/serialization-retry.js";
 import { TontineRefundSettlementService } from "./tontine-refund-settlement.service.js";
 
 /** Deployment gate + immutable group opt-in + dedicated RBAC actor. No credentials
@@ -17,6 +18,42 @@ export class TontineRefundProcessor {
     private readonly prisma: PrismaService,
     private readonly settlements: TontineRefundSettlementService,
   ) {}
+  private async recordFailure(
+    tontineId: string,
+    refundReference: string,
+    countryCode: string,
+    environment: string,
+  ) {
+    await withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          const existing = await database.tontineAudit.findFirst({
+            where: {
+              tontineId,
+              action: "tontine.refund.automatic_review_required",
+              details: { path: ["refundReference"], equals: refundReference },
+            },
+            select: { id: true },
+          });
+          if (existing !== null) return;
+          await database.tontineAudit.create({
+            data: {
+              tontineId,
+              action: "tontine.refund.automatic_review_required",
+              details: {
+                refundReference,
+                countryCode,
+                environment,
+                source: "tontine-refund-scheduler",
+                paymentStatus: "NOT_INFERRED",
+              },
+            },
+          });
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
+  }
 
   @Cron(CronExpression.EVERY_MINUTE)
   async settleApprovedAutomaticRefunds() {
@@ -52,7 +89,9 @@ export class TontineRefundProcessor {
         select: {
           id: true,
           publicReference: true,
-          tontine: { select: { publicReference: true, countryCode: true, environment: true } },
+          tontine: {
+            select: { id: true, publicReference: true, countryCode: true, environment: true },
+          },
         },
         orderBy: { id: "asc" },
         take: 100,
@@ -60,6 +99,16 @@ export class TontineRefundProcessor {
       this.cursor = rows.length === 100 ? rows.at(-1)?.id : undefined;
       for (const row of rows) {
         try {
+          const consent = await this.prisma.tontineDecision.findFirst({
+            where: {
+              tontineId: row.tontine.id,
+              type: "REFUND_FUND_RELEASE",
+              status: "APPROVED",
+              payload: { path: ["refundReference"], equals: row.publicReference },
+            },
+            select: { id: true },
+          });
+          if (consent === null) continue;
           await this.settlements.executeAutomatic(
             actor,
             row.tontine.publicReference,
@@ -70,6 +119,16 @@ export class TontineRefundProcessor {
             },
           );
         } catch {
+          try {
+            await this.recordFailure(
+              row.tontine.id,
+              row.publicReference,
+              row.tontine.countryCode,
+              row.tontine.environment,
+            );
+          } catch {
+            this.logger.error("Unable to record automatic refund review notice");
+          }
           this.logger.warn(
             `Automatic refund ${row.publicReference} not confirmed; financial reconciliation required`,
           );

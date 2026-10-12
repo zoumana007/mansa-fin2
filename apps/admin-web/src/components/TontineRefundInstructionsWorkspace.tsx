@@ -474,6 +474,13 @@ export function TontineRefundInstructionsWorkspace({ session }: { session: Contr
       </form>
       {visible ? (
         <>
+          {visible.automaticReviewNotice ? (
+            <p role="status">
+              Une tentative automatique non confirmée a été enregistrée le{" "}
+              {visible.automaticReviewNotice.recordedAt}. Consultez le règlement avant toute reprise
+              : cet incident ne prouve ni un échec ni un paiement.
+            </p>
+          ) : null}
           <p role="status">
             {visible.status === "APPROVED"
               ? "Décision interne approuvée — statut du paiement à consulter dans le règlement"

@@ -3,6 +3,7 @@ import type { RefundContext } from "./tontine-refund-mode";
 
 export type RefundPhase = "COMPLIANCE" | "FRAUD";
 export interface RefundInstruction {
+  automaticReviewNotice?: { recordedAt: string; paymentStatus: "NOT_INFERRED" } | null;
   collectiveConsent?: {
     publicReference: string;
     status: "VOTING" | "APPROVED" | "REJECTED" | "EXPIRED";
@@ -74,6 +75,16 @@ function amount(value: unknown): value is string {
 }
 export function parseRefundInstruction(value: unknown): RefundInstruction {
   const row = object(value);
+  if (row.automaticReviewNotice !== undefined && row.automaticReviewNotice !== null) {
+    const notice = object(row.automaticReviewNotice);
+    if (
+      notice.paymentStatus !== "NOT_INFERRED" ||
+      typeof notice.recordedAt !== "string" ||
+      !Number.isFinite(Date.parse(notice.recordedAt)) ||
+      new Date(notice.recordedAt).toISOString() !== notice.recordedAt
+    )
+      throw new Error("Incident automatique incohérent.");
+  }
   if (
     typeof row.publicReference !== "string" ||
     !/^tnrf_[a-f0-9]{32}$/.test(row.publicReference) ||

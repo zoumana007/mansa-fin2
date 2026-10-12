@@ -40,6 +40,21 @@ const row = {
   executionAvailable: false,
   readiness: "REFUND_EXECUTION_NOT_IMPLEMENTED",
 };
+void test("Control automation notice never masquerades as paid or failed financial evidence", () => {
+  const notice = { recordedAt: "2026-10-12T12:00:00.000Z", paymentStatus: "NOT_INFERRED" };
+  assert.deepEqual(
+    parseRefundInstruction({ ...row, automaticReviewNotice: notice }).automaticReviewNotice,
+    notice,
+  );
+  for (const change of [
+    { paymentStatus: "PAID" },
+    { paymentStatus: "FAILED" },
+    { recordedAt: "invalid" },
+  ])
+    assert.throws(() =>
+      parseRefundInstruction({ ...row, automaticReviewNotice: { ...notice, ...change } }),
+    );
+});
 void test("automatic instruction preparation has no editable amount and preserves scoped idempotent intent", async () => {
   const calls: unknown[] = [];
   const input = { note: row.reason, idempotencyKey: "auto-refund-control-key" };

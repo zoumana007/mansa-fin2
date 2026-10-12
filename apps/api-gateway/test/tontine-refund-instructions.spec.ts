@@ -49,6 +49,7 @@ function setup() {
     rows: [] as Row[],
     audits: [] as unknown[],
     mode: "MANUAL",
+    reviewNotice: null as Date | null,
     automaticEnabled: false,
     active: true,
     auditFails: false,
@@ -198,6 +199,8 @@ function setup() {
       },
     },
     tontineAudit: {
+      findFirst: () =>
+        Promise.resolve(state.reviewNotice === null ? null : { createdAt: state.reviewNotice }),
       create: (input: unknown) => {
         if (state.auditFails) throw new Error("Audit failure");
         state.audits.push(input);
@@ -290,6 +293,21 @@ async function consentFixture(automatic = false) {
   );
   return { ...fixture, decision, prepared };
 }
+void test("private instruction reads expose a historical automation notice without inferring payment or exposing identities", async () => {
+  const fixture = setup();
+  const row = await fixture.prepare();
+  fixture.state.reviewNotice = new Date("2026-10-12T12:00:00.000Z");
+  const result = await fixture.service.read(
+    "compliance",
+    "tnt_test",
+    row.publicReference,
+    fixture.context,
+  );
+  assert.deepEqual(result.automaticReviewNotice, {
+    recordedAt: "2026-10-12T12:00:00.000Z",
+    paymentStatus: "NOT_INFERRED",
+  });
+});
 void test("formula-computed instruction still requires two independent reviews and all member votes before automation", async () => {
   const fixture = await consentFixture(true);
   assert.equal(fixture.prepared.amount, "10000");
@@ -601,6 +619,7 @@ void test("private instruction reads are audited and missing references are unav
   assert.deepEqual(await service.read("compliance", "tnt_test", first.publicReference, context), {
     ...first,
     collectiveConsent: null,
+    automaticReviewNotice: null,
   });
   assert.equal(state.audits.length, 2);
   await assert.rejects(service.read("compliance", "tnt_test", "missing", context));
