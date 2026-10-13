@@ -90,7 +90,6 @@ Le règlement réduit atomique, son contrôle anti-double paiement avec le dossi
 initial, la consommation du consentement et les reçus réduits sont livrés dans
 le lot complémentaire ci-dessus.
 Le gel existant de la distribution initiale après remboursement reste actif.
-Le panneau visuel Mansa Control pour ce dossier reste à raccorder ; ces routes
-ne sont pas présentées comme un parcours visuel déjà disponible. Un dossier dont
+Le [panneau Mansa Control](tontine-reduced-payout-control-v1.md) est désormais raccordé, avec préparation, nouvelles revues et exécution séparées. Un dossier dont
 le devis est devenu obsolète est bloqué : ce lot n’introduit pas de réouverture
 ou de substitution automatique d’une préparation approuvée.

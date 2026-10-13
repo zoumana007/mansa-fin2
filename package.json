@@ -24,7 +24,7 @@
     "prisma:migrations:check": "node scripts/verify-prisma-migrations.mjs",
     "prisma:status": "prisma migrate status",
     "prisma:validate": "prisma validate",
-    "test": "node --test tests/repository-structure.test.mjs tests/dependency-security.test.mjs && turbo run test",
+    "test": "node --test tests/repository-structure.test.mjs tests/dependency-security.test.mjs tests/prisma-shadow-safety.test.mjs tests/tontine-refund-commitments.test.mjs tests/tontine-payout-postgres.test.mjs database/prisma/tests/tontine-foundation-migration.spec.ts && turbo run test",
     "typecheck": "tsc --project tsconfig.tools.json --noEmit && turbo run typecheck"
   },
   "devDependencies": {

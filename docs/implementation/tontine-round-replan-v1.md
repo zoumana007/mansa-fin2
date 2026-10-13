@@ -52,7 +52,7 @@ la branche REDUCED_PAYOUT dispose maintenant d’une préparation persistante et
 de deux nouvelles revues, décrites dans
 [le lot préparation réduite](tontine-reduced-payout-preparation-v1.md).
 Son [règlement Ledger et ses reçus](tontine-reduced-payout-settlement-v1.md) sont
-désormais livrés ; son panneau Control reste à raccorder.
+désormais livrés, ainsi que son [panneau Control](tontine-reduced-payout-control-v1.md).
 
 `APPROVED` signifie uniquement que le plan a obtenu l'accord unanime.
 `executionAvailable: false`, `requiresNewPayoutReviews: true` : aucun report

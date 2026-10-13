@@ -2,7 +2,7 @@
 
 Cette note décrit la suite du dossier réduit et ne modifie pas le cahier des
 charges officiel. Le lot ajoute le règlement Ledger, ses preuves persistantes et
-ses reçus ; le panneau visuel Mansa Control reste à raccorder.
+ses reçus ; son [panneau Mansa Control](tontine-reduced-payout-control-v1.md) est désormais raccordé.
 
 ## Parcours financier
 
@@ -101,5 +101,5 @@ en bout. Aucun fonds réel, aperçu, migration utilisateur ou déploiement n’e
 
 Avant déploiement, appliquer les migrations dans l’environnement prévu avec les
 anciennes instances drainées et les droits opérateurs explicitement attribués.
-Restent notamment le panneau Control, la validation native des parcours, les
+Restent notamment la validation E2E réelle, la validation native des parcours, les
 rails externes et les cas financiers complexes/successoraux déjà identifiés.

@@ -140,6 +140,7 @@ void test(
       assert.throws(
         () => sql(statement),
         (error) => {
+          assert.ok(error instanceof Error && "stderr" in error);
           assert.match(String(error.stderr), pattern);
           return true;
         },
