@@ -30,6 +30,6 @@ Ce test ne lit jamais une base utilisateur ou de production. Les URL temporaires
 
 Ce n'est pas encore un E2E HTTP authentifié du règlement réduit : préparation, rôles, MFA, deux revues, consentement, notifications et reçus ne sont pas exercés ensemble dans ce test. Les bénéficiaires/collecte utilisés sont des comptes de test, pas des fonds réels ni un remboursement réel préalable. Le test mobile reste distinct.
 
-Le déploiement de toute la chaîne est réussi, **pas son alignement global avec le schéma**. Le diff Prisma global initial a notamment révélé : noms SQL longs d'index/contraintes, defaults UUID/updated_at, relations fidélité absentes du schéma, enum P2pLimitDecision, index expense_shares. Le présent lot corrige uniquement les écarts Tontine ci-dessus. Le contrôle global `prisma:migrations:check` reste à réparer et demeure bloquant avant production ; ne pas masquer ce diff ou supprimer des contraintes pour obtenir un résultat vert.
+Le diff initial de ce lot avait révélé des écarts globaux de noms SQL, defaults, relations fidélité et objets absents. Ils sont maintenant corrigés dans le [lot d'alignement global](prisma-global-alignment-v1.md), qui exige un diff vide sur base reconstruite et rejeu complet en shadow privée. Cette vérification complémentaire ne transforme pas le présent parcours en E2E HTTP/mobile ni en validation de production.
 
 Aucun écran, document officiel, déploiement, migration utilisateur ou paiement réel n'est modifié ou exécuté.

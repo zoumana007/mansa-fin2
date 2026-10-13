@@ -1538,7 +1538,7 @@ model ContactProof {
   validUntil              DateTime?              @map("valid_until") @db.Timestamptz(6)
   verifiedAt              DateTime               @default(now()) @map("verified_at") @db.Timestamptz(6)
   createdAt               DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt               DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt               DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                    User                   @relation(fields: [userId], references: [id], onDelete: Restrict)
   verificationChallenge   VerificationChallenge? @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
   auditEntries            ContactProofAudit[]
@@ -1571,15 +1571,15 @@ model VerificationChallenge {
   expiresAt            DateTime                      @map("expires_at") @db.Timestamptz(6)
   verifiedAt           DateTime?                     @map("verified_at") @db.Timestamptz(6)
   createdAt            DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt            DateTime                      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   user                 User                          @relation(fields: [userId], references: [id], onDelete: Restrict)
   contactProof         ContactProof?
   deliveryAttempts     VerificationDeliveryAttempt[]
   verificationAttempts VerificationAttempt[]
 
-  @@unique([userId, application, purpose, clientRequestId])
+  @@unique([userId, application, purpose, clientRequestId], map: "verification_challenges_user_id_application_purpose_client_requ")
   @@index([userId, purpose, status, expiresAt])
-  @@index([contactHash, contactType, purpose, application, status, expiresAt])
+  @@index([contactHash, contactType, purpose, application, status, expiresAt], map: "verification_challenges_contact_hash_contact_type_purpose_appli")
   @@map("verification_challenges")
 }
 
@@ -1592,7 +1592,7 @@ model VerificationAttempt {
   createdAt               DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
   challenge               VerificationChallenge        @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
 
-  @@unique([verificationChallengeId, verificationRequestId])
+  @@unique([verificationChallengeId, verificationRequestId], map: "verification_attempts_verification_challenge_id_verification_re")
   @@index([verificationChallengeId, createdAt])
   @@map("verification_attempts")
 }
@@ -1608,7 +1608,7 @@ model VerificationDeliveryAttempt {
   completedAt             DateTime?                    @map("completed_at") @db.Timestamptz(6)
   challenge               VerificationChallenge        @relation(fields: [verificationChallengeId], references: [id], onDelete: Restrict)
 
-  @@index([verificationChallengeId, requestedAt])
+  @@index([verificationChallengeId, requestedAt], map: "verification_delivery_attempts_verification_challenge_id_reques")
   @@map("verification_delivery_attempts")
 }
 
@@ -1695,7 +1695,7 @@ model CapabilityRule {
 /// The API validates its JSON sections against a closed component registry before
 /// returning it to a client; executable behavior is never stored here.
 model MansaPlusExperienceSnapshot {
-  id                       String                   @id @default(uuid()) @db.Uuid
+  id                       String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   version                  Int
   countryCode              String                   @map("country_code") @db.Char(2)
   legalEntityId            String?                  @map("legal_entity_id") @db.VarChar(100)
@@ -1725,14 +1725,14 @@ model MansaPlusExperienceSnapshot {
   auditEntries             MansaPlusSnapshotAudit[]
 
   @@unique([countryCode, locale, appSurface, version], map: "mansa_plus_snapshots_country_locale_surface_version_key")
-  @@index([status, countryCode, locale, appSurface, validFrom, validUntil])
-  @@index([publishedByUserId, publishedAt])
+  @@index([status, countryCode, locale, appSurface, validFrom, validUntil], map: "mansa_plus_experience_snapshots_status_country_code_locale_app_")
+  @@index([publishedByUserId, publishedAt], map: "mansa_plus_experience_snapshots_published_by_user_id_published_")
   @@index([createdByUserId, status])
   @@map("mansa_plus_experience_snapshots")
 }
 
 model MansaPlusSnapshotAudit {
-  id          String                      @id @default(uuid()) @db.Uuid
+  id          String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   snapshotId  String                      @map("snapshot_id") @db.Uuid
   actorUserId String                      @map("actor_user_id") @db.Uuid
   action      String                      @db.VarChar(120)
@@ -1983,6 +1983,11 @@ model User {
   loyaltyMemberships                   LoyaltyMembership[]                   @relation("LoyaltyMembershipUser")
   loyaltyPointEntries                  LoyaltyPointLedgerEntry[]             @relation("LoyaltyPointEntryUser")
   loyaltyAuditEntries                  LoyaltyAudit[]                        @relation("LoyaltyAuditActor")
+  loyaltyProgramsCreated               LoyaltyProgram[] @relation("LoyaltyProgramCreator")
+  loyaltyProgramsReviewed              LoyaltyProgram[] @relation("LoyaltyProgramReviewer")
+  loyaltyProgramsActivated             LoyaltyProgram[] @relation("LoyaltyProgramActivator")
+  loyaltyCouponRedemptions              LoyaltyCouponRedemption[] @relation("LoyaltyCouponRedemptionUser")
+  loyaltyRewardEvents                   LoyaltyRewardEvent[] @relation("LoyaltyRewardEventUser")
 
   @@index([status])
   @@map("users")
@@ -2000,7 +2005,7 @@ model ClientTransactionCategory {
   transaction   LedgerTransaction               @relation(fields: [transactionId], references: [id], onDelete: Restrict)
 
   @@unique([ownerUserId, transactionId])
-  @@index([ownerUserId, category, createdAt])
+  @@index([ownerUserId, category, createdAt], map: "client_transaction_categories_owner_user_id_category_created_at")
   @@map("client_transaction_categories")
 }
 
@@ -2025,11 +2030,11 @@ model UserTransactionTag {
   transactionId String            @map("transaction_id") @db.Uuid
   tag           String            @db.VarChar(80)
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
-  owner         User              @relation("UserTransactionTagOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  owner         User              @relation("UserTransactionTagOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, map: "user_transaction_tags_owner_fkey")
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict, map: "user_transaction_tags_transaction_fkey")
 
-  @@unique([ownerUserId, transactionId, tag])
-  @@index([ownerUserId, tag])
+  @@unique([ownerUserId, transactionId, tag], map: "user_transaction_tags_owner_transaction_tag_key")
+  @@index([ownerUserId, tag], map: "user_transaction_tags_owner_tag_idx")
   @@map("user_transaction_tags")
 }
 
@@ -2047,7 +2052,7 @@ model UserTransactionAnnotationAudit {
   transaction       LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
 
   @@index([ownerUserId, createdAt])
-  @@index([transactionId, createdAt])
+  @@index([transactionId, createdAt], map: "user_transaction_annotation_audits_transaction_id_created_at_id")
   @@index([annotationId, createdAt])
   @@map("user_transaction_annotation_audits")
 }
@@ -2074,11 +2079,11 @@ model ClientTransactionCategorySplit {
   currencyCode  String            @map("currency_code") @db.Char(3)
   createdAt     DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner         User              @relation("ClientTransactionCategorySplitOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
-  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  owner         User              @relation("ClientTransactionCategorySplitOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, map: "client_transaction_category_splits_owner_fkey")
+  transaction   LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict, map: "client_transaction_category_splits_transaction_fkey")
 
-  @@unique([ownerUserId, transactionId, category])
-  @@index([ownerUserId, category])
+  @@unique([ownerUserId, transactionId, category], map: "client_transaction_category_splits_owner_transaction_category_k")
+  @@index([ownerUserId, category], map: "client_transaction_category_splits_owner_category_idx")
   @@map("client_transaction_category_splits")
 }
 
@@ -2155,7 +2160,7 @@ model ClientSavingsVaultWithdrawalRequest {
   amount              BigInt                                    @db.BigInt
   status              ClientSavingsVaultWithdrawalRequestStatus @default(PENDING)
   decisionReason      String?                                   @map("decision_reason") @db.VarChar(280)
-  ledgerTransactionId String?                                   @unique @map("ledger_transaction_id") @db.Uuid
+  ledgerTransactionId String?                                   @unique(map: "client_savings_vault_withdrawal_requests_ledger_transaction_id_") @map("ledger_transaction_id") @db.Uuid
   idempotencyKey      String                                    @map("idempotency_key") @db.VarChar(100)
   requestHash         String                                    @map("request_hash") @db.Char(64)
   decidedAt           DateTime?                                 @map("decided_at") @db.Timestamptz(6)
@@ -2165,9 +2170,9 @@ model ClientSavingsVaultWithdrawalRequest {
   vault               ClientSavingsVault                        @relation(fields: [vaultId], references: [id], onDelete: Restrict)
   requester           User                                      @relation("ClientSavingsVaultWithdrawalRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
 
-  @@unique([vaultId, requesterUserId, idempotencyKey])
-  @@index([vaultId, status, createdAt])
-  @@index([requesterUserId, status, createdAt])
+  @@unique([vaultId, requesterUserId, idempotencyKey], map: "client_savings_vault_withdrawal_requests_vault_id_requester_use")
+  @@index([vaultId, status, createdAt], map: "client_savings_vault_withdrawal_requests_vault_id_status_create")
+  @@index([requesterUserId, status, createdAt], map: "client_savings_vault_withdrawal_requests_requester_user_id_stat")
   @@map("client_savings_vault_withdrawal_requests")
 }
 
@@ -4042,10 +4047,10 @@ model MansaTransferPricingLedgerBinding {
   createdByUserId           String              @map("created_by_user_id") @db.Uuid
   createdAt                 DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                 DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
-  operatingContext          PayOperatingContext @relation(fields: [operatingContextId], references: [id], onDelete: Restrict)
-  feeRevenueLedgerAccount   LedgerAccount       @relation("MansaTransferPricingFeeRevenueAccount", fields: [feeRevenueLedgerAccountId], references: [id], onDelete: Restrict)
-  taxLedgerAccount          LedgerAccount?      @relation("MansaTransferPricingTaxAccount", fields: [taxLedgerAccountId], references: [id], onDelete: Restrict)
-  commissionLedgerAccount   LedgerAccount?      @relation("MansaTransferPricingCommissionAccount", fields: [commissionLedgerAccountId], references: [id], onDelete: Restrict)
+  operatingContext          PayOperatingContext @relation(fields: [operatingContextId], references: [id], onDelete: Restrict, map: "mansa_transfer_pricing_ledger_bindings_operating_context_id_fke")
+  feeRevenueLedgerAccount   LedgerAccount       @relation("MansaTransferPricingFeeRevenueAccount", fields: [feeRevenueLedgerAccountId], references: [id], onDelete: Restrict, map: "mansa_transfer_pricing_ledger_bindings_fee_revenue_ledger_accou")
+  taxLedgerAccount          LedgerAccount?      @relation("MansaTransferPricingTaxAccount", fields: [taxLedgerAccountId], references: [id], onDelete: Restrict, map: "mansa_transfer_pricing_ledger_bindings_tax_ledger_account_id_fk")
+  commissionLedgerAccount   LedgerAccount?      @relation("MansaTransferPricingCommissionAccount", fields: [commissionLedgerAccountId], references: [id], onDelete: Restrict, map: "mansa_transfer_pricing_ledger_bindings_commission_ledger_accoun")
   createdBy                 User                @relation("MansaTransferPricingLedgerBindingCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
 
   @@map("mansa_transfer_pricing_ledger_bindings")
@@ -4307,7 +4312,7 @@ model UserProfileAudit {
 }
 
 model ClientAddress {
-  id            String               @id @default(uuid()) @db.Uuid
+  id            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   userId        String               @map("user_id") @db.Uuid
   label         String               @db.VarChar(80)
   recipientName String               @map("recipient_name") @db.VarChar(200)
@@ -4360,7 +4365,7 @@ model LocationPoint {
 }
 
 model ClientAddressAudit {
-  id          String        @id @default(uuid()) @db.Uuid
+  id          String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   addressId   String        @map("address_id") @db.Uuid
   actorUserId String?       @map("actor_user_id") @db.Uuid
   action      String        @db.VarChar(150)
@@ -4397,7 +4402,7 @@ model AddressModeConfiguration {
   publishedBy         User?                     @relation("AddressModeConfigurationPublisher", fields: [publishedByUserId], references: [id], onDelete: Restrict)
 
   @@unique([countryCode, version])
-  @@index([countryCode, status, publishedAt])
+  @@index([countryCode, status, publishedAt], map: "address_mode_configurations_country_code_status_published_at_id")
   @@map("address_mode_configurations")
 }
 
@@ -4542,7 +4547,7 @@ model SubscriptionLegalEntity {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@unique([ownerType, ownerReference, countryCode])
+  @@unique([ownerType, ownerReference, countryCode], map: "subscription_legal_entities_owner_type_owner_reference_country_")
   @@index([countryCode, active])
   @@map("subscription_legal_entities")
 }
@@ -4583,8 +4588,8 @@ model P2pLimitRule {
   createdAt          DateTime           @default(now()) @db.Timestamptz(6)
   updatedAt          DateTime           @updatedAt @db.Timestamptz(6)
 
-  @@unique([countryCode, currencyCode, environment, version])
-  @@index([countryCode, currencyCode, environment, status, effectiveFrom])
+  @@unique([countryCode, currencyCode, environment, version], map: "p2p_limit_rules_countryCode_currencyCode_environment_version_ke")
+  @@index([countryCode, currencyCode, environment, status, effectiveFrom], map: "p2p_limit_rules_countryCode_currencyCode_environment_status_eff")
   @@map("p2p_limit_rules")
 }
 
@@ -4602,7 +4607,7 @@ model P2pLimitCounter {
   updatedAt      DateTime @updatedAt @db.Timestamptz(6)
   wallet         Wallet   @relation(fields: [walletId], references: [id], onDelete: Restrict)
 
-  @@unique([walletId, countryCode, currencyCode, environment, windowType, windowStart])
+  @@unique([walletId, countryCode, currencyCode, environment, windowType, windowStart], map: "p2p_limit_counters_walletId_countryCode_currencyCode_environmen")
   @@map("p2p_limit_counters")
 }
 
@@ -4633,7 +4638,7 @@ model ScheduledTransfer {
   senderWallet         Wallet                     @relation(fields: [senderWalletId], references: [id], onDelete: Restrict)
   runs                 ScheduledTransferRun[]
 
-  @@unique([environment, ownerUserId, idempotencyKey])
+  @@unique([environment, ownerUserId, idempotencyKey], map: "scheduled_transfers_environment_owner_user_id_idempotency_key_k")
   @@index([status, nextExecutionAt])
   @@index([ownerUserId, createdAt])
   @@map("scheduled_transfers")
@@ -4701,7 +4706,7 @@ model ClientPaymentRequest {
   acceptedPayment   Payment?                    @relation("ClientPaymentRequestPayment", fields: [acceptedPaymentId], references: [id], onDelete: Restrict)
   auditEntries      ClientPaymentRequestAudit[]
 
-  @@unique([environment, requesterUserId, idempotencyKey])
+  @@unique([environment, requesterUserId, idempotencyKey], map: "client_payment_requests_environment_requester_user_id_idempoten")
   @@index([requesterUserId, createdAt])
   @@index([recipientUserId, status, createdAt])
   @@index([status, expiresAt])
@@ -4718,7 +4723,7 @@ model ClientPaymentRequestAudit {
   clientPaymentRequest   ClientPaymentRequest @relation(fields: [clientPaymentRequestId], references: [id], onDelete: Restrict)
   actor                  User?                @relation("ClientPaymentRequestAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
-  @@index([clientPaymentRequestId, createdAt])
+  @@index([clientPaymentRequestId, createdAt], map: "client_payment_request_audit_client_payment_request_id_created_")
   @@index([actorUserId, createdAt])
   @@map("client_payment_request_audit")
 }
@@ -4761,9 +4766,9 @@ model ClientBeneficiaryReport {
   beneficiaryId    String                        @map("beneficiary_id") @db.Uuid
   reporterUserId   String                        @map("reporter_user_id") @db.Uuid
   reason           String                        @db.VarChar(500)
-  countryCode      String                        @map("country_code") @db.Char(2)
-  environment      String                        @db.VarChar(30)
-  locale           String                        @db.VarChar(15)
+  countryCode      String                        @default("ML") @map("country_code") @db.Char(2)
+  environment      String                        @default("development") @db.VarChar(30)
+  locale           String                        @default("fr-FR") @db.VarChar(15)
   status           ClientBeneficiaryReportStatus @default(OPEN)
   resolutionNote   String?                       @map("resolution_note") @db.VarChar(1000)
   assignedToUserId String?                       @map("assigned_to_user_id") @db.Uuid
@@ -5011,7 +5016,7 @@ model TontineMemberIncidentEvidence {
   incident TontineMemberIncident @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   submittedBy User @relation("TontineMemberIncidentEvidenceSubmitter", fields: [submittedByUserId], references: [id], onDelete: Restrict)
   document TontineIncidentDocument? @relation(fields: [documentId], references: [id], onDelete: Restrict)
-  @@unique([incidentId, secureDocumentReference])
+  @@unique([incidentId, secureDocumentReference], map: "tontine_member_incident_evidence_incident_id_secure_document_re")
   @@index([incidentId, submittedAt])
   @@map("tontine_member_incident_evidence")
 }
@@ -5420,7 +5425,7 @@ model PaymentConversationMessage {
   senderDeviceKey   PaymentConversationDeviceKey        @relation("PaymentConversationMessageSenderKey", fields: [senderDeviceKeyId], references: [id], onDelete: Restrict)
   envelopes         PaymentConversationMessageEnvelope[]
 
-  @@unique([senderUserId, clientMessageId])
+  @@unique([senderUserId, clientMessageId], map: "payment_conversation_messages_sender_user_id_client_message_id_")
   @@index([conversationId, createdAt])
   @@map("payment_conversation_messages")
 }
@@ -5434,9 +5439,9 @@ model PaymentConversationMessageEnvelope {
   ciphertext           String                       @db.Text
   createdAt            DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
   message              PaymentConversationMessage   @relation(fields: [messageId], references: [id], onDelete: Restrict)
-  recipientDeviceKey   PaymentConversationDeviceKey @relation(fields: [recipientDeviceKeyId], references: [id], onDelete: Restrict)
+  recipientDeviceKey   PaymentConversationDeviceKey @relation(fields: [recipientDeviceKeyId], references: [id], onDelete: Restrict, map: "payment_conversation_message_envelopes_recipient_device_key_id_")
 
-  @@unique([messageId, recipientDeviceKeyId])
+  @@unique([messageId, recipientDeviceKeyId], map: "payment_conversation_message_envelopes_message_id_recipient_dev")
   @@index([recipientDeviceKeyId, createdAt])
   @@map("payment_conversation_message_envelopes")
 }
@@ -5560,7 +5565,7 @@ model SubscriptionUsageEvent {
   subscription     Subscription            @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   metric           SubscriptionUsageMetric @relation(fields: [metricId], references: [id], onDelete: Restrict)
 
-  @@unique([subscriptionId, metricId, sourceReference])
+  @@unique([subscriptionId, metricId, sourceReference], map: "subscription_usage_events_subscription_id_metric_id_source_refe")
   @@index([subscriptionId, occurredAt])
   @@index([metricId, occurredAt])
   @@map("subscription_usage_events")
@@ -5645,8 +5650,8 @@ model SubscriptionWorkspace {
   updatedAt          DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
   subscription       Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
 
-  @@unique([subscriptionId, workspaceType, workspaceReference])
-  @@index([workspaceType, workspaceReference, active])
+  @@unique([subscriptionId, workspaceType, workspaceReference], map: "subscription_workspaces_subscription_id_workspace_type_workspac")
+  @@index([workspaceType, workspaceReference, active], map: "subscription_workspaces_workspace_type_workspace_reference_acti")
   @@map("subscription_workspaces")
 }
 
@@ -5674,7 +5679,7 @@ model SubscriptionAgreement {
   updatedAt              DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
   subscription           Subscription                @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
 
-  @@index([billingEntityType, billingEntityReference, status])
+  @@index([billingEntityType, billingEntityReference, status], map: "subscription_agreements_billing_entity_type_billing_entity_refe")
   @@map("subscription_agreements")
 }
 
@@ -5693,7 +5698,7 @@ model SubscriptionWebhookEndpoint {
   updatedAt           DateTime                          @updatedAt @map("updated_at") @db.Timestamptz(6)
   deliveries          SubscriptionWebhookDelivery[]
 
-  @@index([ownerType, ownerReference, status])
+  @@index([ownerType, ownerReference, status], map: "subscription_webhook_endpoints_owner_type_owner_reference_statu")
   @@map("subscription_webhook_endpoints")
 }
 
@@ -5726,7 +5731,7 @@ model SubscriptionWebhookDelivery {
   endpoint    SubscriptionWebhookEndpoint       @relation(fields: [endpointId], references: [id], onDelete: Restrict)
   event       SubscriptionWebhookEvent          @relation(fields: [eventId], references: [id], onDelete: Restrict)
 
-  @@unique([endpointId, eventId, attempt])
+  @@unique([endpointId, eventId, attempt], map: "subscription_webhook_deliveries_endpoint_id_event_id_attempt_ke")
   @@index([status, attemptedAt])
   @@map("subscription_webhook_deliveries")
 }
@@ -5758,7 +5763,7 @@ model SubscriptionCoupon {
   redemptions         SubscriptionCouponRedemption[]
 
   @@unique([ownerType, ownerReference, code])
-  @@index([ownerType, ownerReference, status, validUntil])
+  @@index([ownerType, ownerReference, status, validUntil], map: "subscription_coupons_owner_type_owner_reference_status_valid_un")
   @@map("subscription_coupons")
 }
 
@@ -5788,7 +5793,7 @@ model SubscriptionCouponRedemption {
   subscription     Subscription       @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
 
   @@unique([couponId, subscriptionId])
-  @@index([subscriberUserId, redeemedAt])
+  @@index([subscriberUserId, redeemedAt], map: "subscription_coupon_redemptions_subscriber_user_id_redeemed_at_")
   @@map("subscription_coupon_redemptions")
 }
 
@@ -5818,7 +5823,7 @@ model SubscriptionInvoice {
   reconciliationCases SubscriptionReconciliationCase[]
   creditNotes         SubscriptionCreditNote[]
 
-  @@unique([subscriptionId, periodStart, periodEnd])
+  @@unique([subscriptionId, periodStart, periodEnd], map: "subscription_invoices_subscription_id_period_start_period_end_k")
   @@index([subscriptionId, status, createdAt])
   @@index([status, dueAt])
   @@map("subscription_invoices")
@@ -5866,7 +5871,7 @@ model SubscriptionInvoiceNumberSequence {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@unique([issuerType, issuerReference, countryCode, calendarYear])
+  @@unique([issuerType, issuerReference, countryCode, calendarYear], map: "subscription_invoice_number_sequences_issuer_type_issuer_refere")
   @@map("subscription_invoice_number_sequences")
 }
 
@@ -5889,7 +5894,7 @@ model SubscriptionReconciliationCase {
   createdAt         DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
   invoice           SubscriptionInvoice?             @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
-  @@unique([sourceReference, mismatchType])
+  @@unique([sourceReference, mismatchType], map: "subscription_reconciliation_cases_source_reference_mismatch_typ")
   @@index([status, createdAt])
   @@map("subscription_reconciliation_cases")
 }
@@ -5915,7 +5920,7 @@ model SubscriptionPaymentAttempt {
   invoice          SubscriptionInvoice                @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
 
   @@unique([invoiceId, attemptNumber])
-  @@index([subscriptionId, status, scheduledAt])
+  @@index([subscriptionId, status, scheduledAt], map: "subscription_payment_attempts_subscription_id_status_scheduled_")
   @@index([invoiceId, status])
   @@map("subscription_payment_attempts")
 }
@@ -5990,7 +5995,7 @@ model NotificationAudit {
 }
 
 model NotificationPreference {
-  id                    String                        @id @default(uuid()) @db.Uuid
+  id                    String                        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   recipientUserId       String                        @map("recipient_user_id") @db.Uuid
   category              NotificationCategory
   channel               NotificationChannel
@@ -6009,7 +6014,7 @@ model NotificationPreference {
 }
 
 model NotificationPreferenceAudit {
-  id                       String                 @id @default(uuid()) @db.Uuid
+  id                       String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   notificationPreferenceId String                 @map("notification_preference_id") @db.Uuid
   actorUserId              String?                @map("actor_user_id") @db.Uuid
   action                   String                 @db.VarChar(150)
@@ -6018,7 +6023,7 @@ model NotificationPreferenceAudit {
   notificationPreference   NotificationPreference @relation(fields: [notificationPreferenceId], references: [id], onDelete: Restrict)
   actor                    User?                  @relation("NotificationPreferenceAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
-  @@index([notificationPreferenceId, createdAt])
+  @@index([notificationPreferenceId, createdAt], map: "notification_preference_audit_notification_preference_id_create")
   @@index([actorUserId, createdAt])
   @@map("notification_preference_audit")
 }
@@ -6181,7 +6186,7 @@ model UserSession {
 /// Un programme est gouverné séparément des récompenses monétaires. Les campagnes,
 /// budgets et sources de financement seront requis avant toute activation cashback.
 model LoyaltyProgram {
-  id                String                    @id @default(uuid()) @db.Uuid
+  id                String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   code              String                    @db.VarChar(100)
   countryCode       String                    @map("country_code") @db.Char(2)
   name              String                    @db.VarChar(160)
@@ -6195,7 +6200,7 @@ model LoyaltyProgram {
   reviewedByUserId  String?                   @map("reviewed_by_user_id") @db.Uuid
   activatedByUserId String?                   @map("activated_by_user_id") @db.Uuid
   createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt         DateTime                  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   memberships       LoyaltyMembership[]
   pointEntries      LoyaltyPointLedgerEntry[]
   rewardRules       LoyaltyRewardRule[]
@@ -6203,6 +6208,9 @@ model LoyaltyProgram {
   coupons           LoyaltyCoupon[]
   rewardEvents      LoyaltyRewardEvent[]
   auditEntries      LoyaltyAudit[]
+  createdBy         User? @relation("LoyaltyProgramCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  reviewedBy        User? @relation("LoyaltyProgramReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  activatedBy       User? @relation("LoyaltyProgramActivator", fields: [activatedByUserId], references: [id], onDelete: Restrict)
 
   @@unique([countryCode, code])
   @@index([countryCode, status, validFrom, validUntil])
@@ -6211,7 +6219,7 @@ model LoyaltyProgram {
 
 /// L'adhésion porte l'état de l'utilisateur ; le solde est toujours dérivé du journal.
 model LoyaltyMembership {
-  id           String                    @id @default(uuid()) @db.Uuid
+  id           String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId    String                    @map("program_id") @db.Uuid
   userId       String                    @map("user_id") @db.Uuid
   status       LoyaltyMembershipStatus   @default(ACTIVE)
@@ -6220,10 +6228,11 @@ model LoyaltyMembership {
   source       String                    @db.VarChar(100)
   consentedAt  DateTime?                 @map("consented_at") @db.Timestamptz(6)
   createdAt    DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime                  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   program      LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
   user         User                      @relation("LoyaltyMembershipUser", fields: [userId], references: [id], onDelete: Restrict)
   pointEntries LoyaltyPointLedgerEntry[]
+  rewardEvents LoyaltyRewardEvent[]
 
   @@unique([programId, userId])
   @@index([userId, status, enrolledAt])
@@ -6232,7 +6241,7 @@ model LoyaltyMembership {
 
 /// Journal immuable en unités entières de points. Il n'est ni un wallet, ni le Ledger financier.
 model LoyaltyPointLedgerEntry {
-  id              String                    @id @default(uuid()) @db.Uuid
+  id              String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId       String                    @map("program_id") @db.Uuid
   membershipId    String                    @map("membership_id") @db.Uuid
   userId          String                    @map("user_id") @db.Uuid
@@ -6254,7 +6263,7 @@ model LoyaltyPointLedgerEntry {
   rewardEvent     LoyaltyRewardEvent?       @relation(fields: [rewardEventId], references: [id], onDelete: Restrict)
 
   @@unique([programId, idempotencyKey])
-  @@index([membershipId, status, createdAt])
+  @@index([membershipId, status, createdAt], map: "loyalty_point_ledger_entries_membership_id_status_created_at_id")
   @@index([userId, expiresAt])
   @@index([sourceReference])
   @@map("loyalty_point_ledger_entries")
@@ -6263,7 +6272,7 @@ model LoyaltyPointLedgerEntry {
 /// A stable rule identifier; executable configuration is immutable once a version
 /// has entered review. This avoids changing the conditions of an already granted reward.
 model LoyaltyRewardRule {
-  id              String                     @id @default(uuid()) @db.Uuid
+  id              String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId       String                     @map("program_id") @db.Uuid
   code            String                     @db.VarChar(100)
   status          LoyaltyRewardRuleStatus    @default(DRAFT)
@@ -6271,7 +6280,7 @@ model LoyaltyRewardRule {
   stackable       Boolean                    @default(false)
   createdByUserId String?                    @map("created_by_user_id") @db.Uuid
   createdAt       DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt       DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   program         LoyaltyProgram             @relation(fields: [programId], references: [id], onDelete: Restrict)
   versions        LoyaltyRewardRuleVersion[]
 
@@ -6283,7 +6292,7 @@ model LoyaltyRewardRule {
 /// Conditions and formulas are versioned JSON contracts, interpreted only by the
 /// deterministic reward engine. A grant permanently references this exact version.
 model LoyaltyRewardRuleVersion {
-  id               String                  @id @default(uuid()) @db.Uuid
+  id               String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ruleId           String                  @map("rule_id") @db.Uuid
   version          Int
   status           LoyaltyRewardRuleStatus @default(DRAFT)
@@ -6302,14 +6311,15 @@ model LoyaltyRewardRuleVersion {
   rewardEvents     LoyaltyRewardEvent[]
 
   @@unique([ruleId, version])
-  @@index([ruleId, status, validFrom, validUntil])
+  @@index([campaignId])
+  @@index([ruleId, status, validFrom, validUntil], map: "loyalty_reward_rule_versions_rule_id_status_valid_from_valid_un")
   @@map("loyalty_reward_rule_versions")
 }
 
 /// Campaigns provide operational scope and a hard points budget; they do not
 /// themselves grant value. Rule versions opt into one explicitly.
 model LoyaltyCampaign {
-  id               String                     @id @default(uuid()) @db.Uuid
+  id               String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId        String                     @map("program_id") @db.Uuid
   code             String                     @db.VarChar(100)
   name             String                     @db.VarChar(160)
@@ -6319,7 +6329,7 @@ model LoyaltyCampaign {
   createdByUserId  String?                    @map("created_by_user_id") @db.Uuid
   reviewedByUserId String?                    @map("reviewed_by_user_id") @db.Uuid
   createdAt        DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt        DateTime                   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   program          LoyaltyProgram             @relation(fields: [programId], references: [id], onDelete: Restrict)
   budget           LoyaltyCampaignBudget?
   ruleVersions     LoyaltyRewardRuleVersion[]
@@ -6333,7 +6343,7 @@ model LoyaltyCampaign {
 /// Coupons remain non-monetary claims. Monetary cashback is deliberately not
 /// fulfilled here until a funded Ledger workflow is configured.
 model LoyaltyCoupon {
-  id           String                    @id @default(uuid()) @db.Uuid
+  id           String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId    String                    @map("program_id") @db.Uuid
   campaignId   String?                   @map("campaign_id") @db.Uuid
   holderUserId String?                   @map("holder_user_id") @db.Uuid
@@ -6347,7 +6357,7 @@ model LoyaltyCoupon {
   maximumUses  Int                       @default(1) @map("maximum_uses")
   consumedUses Int                       @default(0) @map("consumed_uses")
   createdAt    DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime                  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   program      LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
   campaign     LoyaltyCampaign?          @relation(fields: [campaignId], references: [id], onDelete: Restrict)
   redemptions  LoyaltyCouponRedemption[]
@@ -6358,12 +6368,13 @@ model LoyaltyCoupon {
 }
 
 model LoyaltyCouponRedemption {
-  id              String        @id @default(uuid()) @db.Uuid
+  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   couponId        String        @map("coupon_id") @db.Uuid
   userId          String        @map("user_id") @db.Uuid
   sourceReference String        @map("source_reference") @db.VarChar(160)
   createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
   coupon          LoyaltyCoupon @relation(fields: [couponId], references: [id], onDelete: Restrict)
+  user            User @relation("LoyaltyCouponRedemptionUser", fields: [userId], references: [id], onDelete: Restrict)
 
   @@unique([couponId, sourceReference])
   @@index([userId, createdAt])
@@ -6373,13 +6384,13 @@ model LoyaltyCouponRedemption {
 /// `consumedPoints` is changed only through a conditional atomic update in the
 /// execution workflow; cached values must never authorize an attribution.
 model LoyaltyCampaignBudget {
-  id             String          @id @default(uuid()) @db.Uuid
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   campaignId     String          @unique @map("campaign_id") @db.Uuid
   maximumPoints  BigInt          @map("maximum_points")
   consumedPoints BigInt          @default(0) @map("consumed_points")
   version        Int             @default(1)
   createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt      DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   campaign       LoyaltyCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
 
   @@map("loyalty_campaign_budgets")
@@ -6388,7 +6399,7 @@ model LoyaltyCampaignBudget {
 /// One immutable record per source event and rule version. The functional key
 /// prevents retries, duplicate webhooks and concurrent workers from double-granting.
 model LoyaltyRewardEvent {
-  id              String                    @id @default(uuid()) @db.Uuid
+  id              String                    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId       String                    @map("program_id") @db.Uuid
   ruleVersionId   String                    @map("rule_version_id") @db.Uuid
   membershipId    String                    @map("membership_id") @db.Uuid
@@ -6403,8 +6414,10 @@ model LoyaltyRewardEvent {
   program         LoyaltyProgram            @relation(fields: [programId], references: [id], onDelete: Restrict)
   ruleVersion     LoyaltyRewardRuleVersion  @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
   pointEntries    LoyaltyPointLedgerEntry[]
+  membership      LoyaltyMembership @relation(fields: [membershipId], references: [id], onDelete: Restrict)
+  user            User @relation("LoyaltyRewardEventUser", fields: [userId], references: [id], onDelete: Restrict)
 
-  @@unique([programId, ruleVersionId, sourceReference, userId])
+  @@unique([programId, ruleVersionId, sourceReference, userId], map: "loyalty_reward_events_program_id_rule_version_id_source_referen")
   @@unique([programId, idempotencyKey])
   @@index([membershipId, evaluatedAt])
   @@index([userId, sourceReference])
@@ -6412,7 +6425,7 @@ model LoyaltyRewardEvent {
 }
 
 model LoyaltyAudit {
-  id           String          @id @default(uuid()) @db.Uuid
+  id           String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   programId    String?         @map("program_id") @db.Uuid
   membershipId String?         @map("membership_id") @db.Uuid
   entryId      String?         @map("entry_id") @db.Uuid

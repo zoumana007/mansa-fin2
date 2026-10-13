@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { isolatedPostgres } from "./support/isolated-postgres.mjs";
 
 void test(
-  "complete migration history deploys twice and supports real Tontine Prisma and Ledger integration",
+  "complete migration history deploys twice, matches Prisma globally and supports real Tontine Ledger integration",
   {
     skip: process.env.RUN_PRISMA_HISTORY_POSTGRES_TEST !== "1",
     timeout: 180_000,
@@ -56,6 +56,40 @@ void test(
       ),
       expected,
     );
+    const alignment = readFileSync(
+      new URL(
+        "../database/prisma/migrations/20261224000000_align_prisma_schema_metadata/migration.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    database.sql(alignment);
+    database.sql(alignment);
+    assert.match(
+      database.sql(
+        "SELECT count(*) FROM pg_constraint WHERE conname IN ('loyalty_coupon_redemptions_user_id_fkey','loyalty_programs_activated_by_user_id_fkey','loyalty_programs_created_by_user_id_fkey','loyalty_programs_reviewed_by_user_id_fkey','loyalty_reward_events_membership_id_fkey','loyalty_reward_events_user_id_fkey') AND contype='f';",
+      ),
+      /\n\s*6\s*\n/,
+    );
+    prisma([
+      "migrate",
+      "diff",
+      "--from-config-datasource",
+      "--to-schema",
+      "database/prisma/schema.prisma",
+      "--script",
+      "--exit-code",
+    ]);
+    // Replay the same complete migration history in the separate disposable shadow database.
+    prisma([
+      "migrate",
+      "diff",
+      "--from-migrations",
+      "database/prisma/migrations",
+      "--to-schema",
+      "database/prisma/schema.prisma",
+      "--exit-code",
+    ]);
     /** @type {NodeJS.ProcessEnv} */
     const childEnv = { ...env, RUN_TONTINE_PRISMA_INTEGRATION: "1" };
     delete childEnv.NODE_TEST_CONTEXT;
