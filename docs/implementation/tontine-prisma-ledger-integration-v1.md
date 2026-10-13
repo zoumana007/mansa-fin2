@@ -28,7 +28,7 @@ Ce test ne lit jamais une base utilisateur ou de production. Les URL temporaires
 
 ## Limites importantes
 
-Le [scénario HTTP standard](tontine-http-distribution-v1.md) complète maintenant ce test avec les guards et services réels. Ce n'est pas encore un E2E HTTP du règlement réduit : remboursement préalable et consentement de replan ne sont pas exercés ensemble ici. Les bénéficiaires/collecte utilisés sont des comptes de test, pas des fonds réels. Le test mobile reste distinct.
+Les scénarios [HTTP standard](tontine-http-distribution-v1.md) et [HTTP réduit](tontine-http-reduced-distribution-v1.md) complètent maintenant ce test avec les guards, services, remboursement préalable et consentement de replan réels. Les bénéficiaires/collecte utilisés sont des comptes de test, pas des fonds réels. Le test mobile, les parts partagées HTTP et les autres cas financiers restent distincts.
 
 Le diff initial de ce lot avait révélé des écarts globaux de noms SQL, defaults, relations fidélité et objets absents. Ils sont maintenant corrigés dans le [lot d'alignement global](prisma-global-alignment-v1.md), qui exige un diff vide sur base reconstruite et rejeu complet en shadow privée. Cette vérification complémentaire ne transforme pas le présent parcours en E2E HTTP/mobile ni en validation de production.
 

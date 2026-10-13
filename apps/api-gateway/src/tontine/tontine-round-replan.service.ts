@@ -92,7 +92,8 @@ export class TontineRoundReplanService {
     const group = await database.tontine.findFirst({
       where: {
         publicReference: reference,
-        ...context,
+        countryCode: context.countryCode,
+        environment: context.environment,
         ...(operator ? {} : { members: { some: { userId: actor, status: "ACTIVE" } } }),
       },
       select: {

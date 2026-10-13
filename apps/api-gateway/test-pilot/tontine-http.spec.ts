@@ -8,9 +8,10 @@ import { AppModule } from "../src/app.module.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { LedgerService } from "../src/ledger/ledger.service.js";
 import { TokenService } from "../src/identity/token.service.js";
+import { exerciseReducedHttp } from "./support/tontine-reduced-http.js";
 
 void test(
-  "authenticated HTTP Tontine distribution enforces MFA, ordered reviews, real settlement and private receipts",
+  "authenticated HTTP standard and reduced Tontine distributions preserve consent, roles, accounting and private receipts",
   {
     skip: process.env.RUN_TONTINE_HTTP_INTEGRATION !== "1",
     timeout: 60_000,
@@ -21,7 +22,7 @@ void test(
     assert.equal(url.hostname, "localhost");
     assert.equal(url.pathname, "/postgres");
     assert.match(url.searchParams.get("host") ?? "", /\/mansa-tontine-pg-[A-Za-z0-9]+$/);
-    const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+    const app = await NestFactory.create(AppModule, { logger: ["error"], abortOnError: false });
     t.after(async () => {
       await app.close();
     });
@@ -33,6 +34,10 @@ void test(
     const prisma = app.get(PrismaService),
       tokens = app.get(TokenService),
       ledger = app.get(LedgerService);
+    const timezone = await prisma.$queryRaw<
+      { zone: string }[]
+    >`SELECT current_setting('TimeZone') AS zone`;
+    assert.deepEqual(timezone, [{ zone: "UTC" }]);
     const now = new Date(),
       past = new Date(now.getTime() - 60_000);
     const context = { countryCode: "ML", currencyCode: "XOF", environment: "SANDBOX" };
@@ -465,6 +470,22 @@ void test(
         .toString(),
       "%PDF-",
     );
+    await exerciseReducedHttp({
+      prisma,
+      ledger,
+      base,
+      creator,
+      member,
+      compliance,
+      fraud,
+      stranger,
+      walletA,
+      walletB,
+      pricingId: pricing.id,
+      fundingId: funding.id,
+      actor,
+      request,
+    });
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

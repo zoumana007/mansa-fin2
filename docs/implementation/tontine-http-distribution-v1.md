@@ -29,7 +29,7 @@ Le scénario est compilé avec `tsconfig.pilot.json` pour conserver les métadon
 
 ## Limites
 
-Le test concerne le **versement standard**. Il ne valide pas encore le parcours HTTP du versement réduit après remboursement ni les workflows de succession/remplacement. Les sessions MFA et la configuration initiale sont préprovisionnées dans la fixture : cela ne teste pas l'inscription, le mot de passe ou l'enrôlement MFA. Aucun fournisseur externe, fonds réel, stockage documentaire distant, écran mobile ou déploiement n'est utilisé.
+Ce premier scénario concerne le **versement standard**. Il est maintenant complété par le [parcours HTTP réduit après remboursement](tontine-http-reduced-distribution-v1.md). Les workflows de succession/remplacement restent distincts. Les sessions MFA et la configuration initiale sont préprovisionnées dans la fixture : cela ne teste pas l'inscription, le mot de passe ou l'enrôlement MFA. Aucun fournisseur externe, fonds réel, stockage documentaire distant, écran mobile ou déploiement n'est utilisé.
 
 Un avertissement pg sur les requêtes parallèles au sein d'un client transactionnel a été observé ; il n'est pas masqué et devra être traité avant une migration vers pg 9. La version actuelle reste inchangée.
 

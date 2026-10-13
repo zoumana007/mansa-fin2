@@ -120,7 +120,14 @@ void test(
     assert.match(integration.stdout, /pass 1/);
     const compile = spawnSync(
       process.execPath,
-      ["../../node_modules/typescript/bin/tsc", "--project", "tsconfig.pilot.json"],
+      [
+        "../../node_modules/typescript/bin/tsc",
+        "--project",
+        "tsconfig.pilot.json",
+        "--incremental",
+        "--tsBuildInfoFile",
+        ".pilot-dist/tsconfig.tsbuildinfo",
+      ],
       {
         cwd: new URL("../apps/api-gateway/", import.meta.url),
         encoding: "utf8",

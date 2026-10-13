@@ -29,7 +29,7 @@ export function isolatedPostgres(t) {
       "-l",
       join(root, "server.log"),
       "-o",
-      `-h '' -k ${root} -p ${port}`,
+      `-h '' -k ${root} -p ${port} -c timezone=Europe/Paris`,
       "-w",
       "start",
     ],

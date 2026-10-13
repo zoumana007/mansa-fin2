@@ -277,8 +277,17 @@ function setup() {
           environment: string;
           members?: { some: { userId: string } };
         };
-      }) =>
-        Promise.resolve(
+      }) => {
+        assert.deepEqual(
+          Object.keys(query.where).sort(),
+          [
+            "publicReference",
+            "countryCode",
+            "environment",
+            ...(query.where.members ? ["members"] : []),
+          ].sort(),
+        );
+        return Promise.resolve(
           query.where.publicReference === "tnt_test" &&
             query.where.countryCode === "ML" &&
             query.where.environment === "SANDBOX" &&
@@ -286,7 +295,8 @@ function setup() {
               group.members.some((item) => item.userId === query.where.members?.some.userId))
             ? group
             : null,
-        ),
+        );
+      },
     },
     tontineRound: {
       findFirst: (query: { where: { roundNumber: number } }) =>
