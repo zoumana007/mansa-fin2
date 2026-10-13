@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { randomBytes } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { isolatedPostgres } from "./support/isolated-postgres.mjs";
@@ -11,6 +12,16 @@ void test(
     timeout: 180_000,
   },
   (t) => {
+    const native = spawnSync(process.execPath, ["-e", "require('argon2')"], {
+      cwd: new URL("../apps/api-gateway/", import.meta.url),
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+    assert.equal(
+      native.status,
+      0,
+      "Argon2 native build required: pnpm --filter @mansa/api-gateway rebuild argon2",
+    );
     const database = isolatedPostgres(t);
     database.sql('CREATE DATABASE "mansa_history_shadow";');
     const shadowUrl = new URL(database.databaseUrl);
@@ -107,5 +118,38 @@ void test(
     assert.equal(integration.error, undefined);
     assert.equal(integration.status, 0, integration.stderr + integration.stdout);
     assert.match(integration.stdout, /pass 1/);
+    const compile = spawnSync(
+      process.execPath,
+      ["../../node_modules/typescript/bin/tsc", "--project", "tsconfig.pilot.json"],
+      {
+        cwd: new URL("../apps/api-gateway/", import.meta.url),
+        encoding: "utf8",
+        timeout: 120_000,
+      },
+    );
+    assert.equal(compile.error, undefined);
+    assert.equal(compile.status, 0, compile.stdout + compile.stderr);
+    const http = spawnSync(
+      process.execPath,
+      ["--test", "--test-reporter=spec", ".pilot-dist/test-pilot/tontine-http.spec.js"],
+      {
+        cwd: new URL("../apps/api-gateway/", import.meta.url),
+        encoding: "utf8",
+        timeout: 90_000,
+        env: {
+          ...childEnv,
+          RUN_TONTINE_HTTP_INTEGRATION: "1",
+          ACCESS_TOKEN_SECRET: randomBytes(32).toString("hex"),
+          TOKEN_HASH_SECRET: randomBytes(32).toString("hex"),
+          WEBAUTHN_ORIGIN: "http://localhost",
+          WEBAUTHN_RP_ID: "localhost",
+          PORT: "3000",
+          TONTINE_REFUND_AUTOMATION_ENABLED: "false",
+        },
+      },
+    );
+    assert.equal(http.error, undefined);
+    assert.equal(http.status, 0, http.stderr + http.stdout);
+    assert.match(http.stdout, /pass 1/);
   },
 );
