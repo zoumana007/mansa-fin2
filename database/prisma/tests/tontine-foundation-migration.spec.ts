@@ -20,6 +20,12 @@ void test("tontine foundation remains governed and separates financial execution
     assert.match(schema, new RegExp(`model ${model} \\{`));
   assert.match(migration, /CREATE TABLE "tontines"/);
   assert.match(migration, /CREATE TABLE "tontine_rule_versions"/);
+  assert.match(
+    schema,
+    /rotationMethod TontineRotationMethod @default\(FIXED_ORDER\) @map\("rotation_method"\)/,
+  );
+  assert.match(schema, /@@index\(\[beneficiaryParticipationShareId\]\)/);
+  assert.match(schema, /@@index\(\[status, expiresAt\]\)/);
   // Only the original foundation excludes execution tables, not the current schema.
   assert.doesNotMatch(migration, /CREATE TABLE "tontine_contributions"/);
   assert.doesNotMatch(migration, /CREATE TABLE "tontine_payouts"/);

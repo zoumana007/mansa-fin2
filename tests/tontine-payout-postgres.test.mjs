@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import test from "node:test";
+import { isolatedPostgres } from "./support/isolated-postgres.mjs";
 
 // Opt-in: starts its own cluster, never reads DATABASE_URL or uses an existing database.
 void test(
@@ -13,57 +12,7 @@ void test(
     timeout: 120_000,
   },
   async (t) => {
-    const root = mkdtempSync(join(tmpdir(), "mansa-tontine-pg-"));
-    const data = join(root, "data");
-    const port = "55439";
-    const connection = [
-      "-X",
-      "-h",
-      root,
-      "-p",
-      port,
-      "-U",
-      "tontine_test",
-      "-d",
-      "postgres",
-      "-v",
-      "ON_ERROR_STOP=1",
-    ];
-    let started = false;
-    t.after(() => {
-      try {
-        if (started)
-          execFileSync("pg_ctl", ["-D", data, "-m", "immediate", "-w", "stop"], { stdio: "pipe" });
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
-    });
-    execFileSync("initdb", ["-D", data, "-U", "tontine_test", "-A", "trust", "--no-locale"], {
-      stdio: "pipe",
-    });
-    // No TCP listener. The socket and trust-authenticated cluster are private to this mkdtemp directory.
-    execFileSync(
-      "pg_ctl",
-      [
-        "-D",
-        data,
-        "-l",
-        join(root, "server.log"),
-        "-o",
-        `-h '' -k ${root} -p ${port}`,
-        "-w",
-        "start",
-      ],
-      { stdio: "pipe" },
-    );
-    started = true;
-    /** @param {string} input */
-    const sql = (input) =>
-      execFileSync("psql", connection, {
-        input,
-        encoding: "utf8",
-        stdio: ["pipe", "pipe", "pipe"],
-      });
+    const { connection, sql } = isolatedPostgres(t);
     await t.test(
       "manual refund execution permission is critical, idempotent and not automatically assigned",
       () => {

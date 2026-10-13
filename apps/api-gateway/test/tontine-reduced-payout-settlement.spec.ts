@@ -448,7 +448,9 @@ void test("reduced settlement posts one balanced distribution, consumes consent 
   assert.equal(f.state.postings.length, 1);
   const receipt = await f.service.beneficiaryReceipt("payer", "tnt_test", "tnrp_test");
   assert.equal((receipt.sourceSnapshot as Record<string, unknown>).amountReceived, "10920");
-  assert.equal(JSON.stringify(receipt).includes("a2"), false);
+  // Match complete identity values, not accidental fragments inside random hashes/references.
+  for (const identity of ["a2", "m2", "creator", "w2"])
+    assert.equal(JSON.stringify(receipt).includes(JSON.stringify(identity)), false);
   const pdf = await f.service.beneficiaryReceiptPdf("payer", "tnt_test", "tnrp_test");
   assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   await assert.rejects(

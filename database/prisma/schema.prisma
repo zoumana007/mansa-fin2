@@ -4846,7 +4846,7 @@ model Tontine {
   maxMemberCount Int @map("max_member_count")
   startDate DateTime? @map("start_date") @db.Timestamptz(6)
   visibility TontineVisibility @default(PRIVATE_INVITE_ONLY)
-  rotationMethod TontineRotationMethod @default(FIXED_ORDER)
+  rotationMethod TontineRotationMethod @default(FIXED_ORDER) @map("rotation_method")
   sharePolicy Json? @map("share_policy")
   deathPolicy Json? @map("death_policy")
   governancePolicy Json? @map("governance_policy")
@@ -5063,6 +5063,7 @@ model TontineRound {
   reducedPayoutSettlement TontineReducedPayoutSettlement?
   @@unique([tontineId, roundNumber])
   @@index([tontineId, dueAt])
+  @@index([beneficiaryParticipationShareId])
   @@map("tontine_rounds")
 }
 
@@ -5333,6 +5334,7 @@ model TontineDecision {
   proposedBy User @relation("TontineDecisionProposer", fields: [proposedByUserId], references: [id], onDelete: Restrict)
   votes TontineDecisionVote[]
   @@index([tontineId, status, createdAt])
+  @@index([status, expiresAt])
   @@map("tontine_decisions")
 }
 
