@@ -155,6 +155,9 @@ export class TontineReducedPayoutService {
     return {
       publicReference: row.publicReference,
       decisionReference: snapshot.decisionReference,
+      decisionSnapshotHash: snapshot.plan.snapshotHash,
+      countryCode: snapshot.plan.countryCode,
+      environment: snapshot.plan.environment,
       status: row.status,
       version: snapshot.version,
       roundNumber: snapshot.plan.roundNumber,
@@ -207,9 +210,17 @@ export class TontineReducedPayoutService {
     return { row, snapshot: this.proof(row, reference, context) };
   }
   /** Scoped immutable dossier in the settlement caller's transaction; never grants execution authority. */
-  executionPreparationWithClient(database: Prisma.TransactionClient, reference: string,
-    preparationReference: string, context: RefundContext) {
+  executionPreparationWithClient(
+    database: Prisma.TransactionClient,
+    reference: string,
+    preparationReference: string,
+    context: RefundContext,
+  ) {
     return this.load(database, reference, preparationReference, context);
+  }
+  /** Read-only public projection; the caller must authorize its scoped execution/read route. */
+  executionView(row: Preparation, reference: string, context: RefundContext) {
+    return this.present(row, reference, context);
   }
   async readForDecision(
     actor: string,

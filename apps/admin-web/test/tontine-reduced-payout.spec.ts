@@ -1,0 +1,462 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { TontineReducedPayoutWorkspace } from "../src/components/TontineReducedPayoutWorkspace";
+import { TontineReducedPayoutFacts } from "../src/components/TontineReducedPayoutFacts";
+import { visibleAdminSections } from "../src/auth/access-policy";
+import {
+  assertReducedPlanPreparation,
+  canReadReducedPayout,
+  formatReducedAmount,
+  parseReducedExecution,
+  parseReducedPreparation,
+  performReducedIntent,
+  readReducedForDecision,
+  readReducedPayout,
+  reconcileReducedIntent,
+  reducedIntentConfirmed,
+  type ReducedIntent,
+  type ReducedPreparation,
+} from "../src/tontine/tontine-reduced-payout";
+import { parseRoundReplanDecision } from "../src/tontine/tontine-round-replan";
+const session = {
+  apiBaseUrl: "https://api.mansa.test",
+  accessToken: "test-token",
+  access: {
+    authenticated: true,
+    mfaVerified: true,
+    permissions: new Set([
+      "tontine.compliance.review",
+      "tontine.fraud.review",
+      "tontine.payout.reduced.execute",
+    ]),
+  },
+};
+const context = { reference: "tnt_test", countryCode: "ML", environment: "SANDBOX" };
+const preparation: ReducedPreparation = {
+  publicReference: "tnrp_test",
+  decisionReference: "tnd_test",
+  decisionSnapshotHash: "a".repeat(64),
+  version: 1,
+  ...context,
+  currencyCode: "XOF",
+  roundNumber: 1,
+  status: "PENDING_REVIEW",
+  snapshotHash: "b".repeat(64),
+  originalGross: "20000",
+  refundedPrincipal: "5000",
+  remainingGross: "15000",
+  originalPayoutReference: "tnpay_original",
+  complianceReviewed: false,
+  fraudReviewed: false,
+  moneyMoved: false,
+  executionAvailable: false,
+  amounts: {
+    gross: "15000",
+    fee: "400",
+    tax: "40",
+    commission: "100",
+    net: "14560",
+    allocations: [
+      { memberId: "member1", allocationBps: 7500, amount: "10920" },
+      { memberId: "member2", allocationBps: 2500, amount: "3640" },
+    ],
+  },
+};
+const approved: ReducedPreparation = {
+  ...preparation,
+  status: "APPROVED",
+  complianceReviewed: true,
+  fraudReviewed: true,
+  executionAvailable: true,
+};
+const paid = {
+  publicReference: "tnrpay_test",
+  preparationReference: "tnrp_test",
+  status: "PAID",
+  snapshotHash: preparation.snapshotHash,
+  countryCode: "ML",
+  environment: "SANDBOX",
+  currencyCode: "XOF",
+  roundNumber: 1,
+  paidAt: "2026-01-01T12:00:00.000Z",
+  moneyMoved: true,
+  executionAvailable: false,
+};
+const execution = {
+  preparation: approved,
+  preparationReference: "tnrp_test",
+  status: "APPROVED",
+  snapshotHash: approved.snapshotHash,
+  countryCode: "ML",
+  environment: "SANDBOX",
+  currencyCode: "XOF",
+  roundNumber: 1,
+  moneyMoved: false,
+  executionAvailable: true,
+};
+const plan = parseRoundReplanDecision({
+  publicReference: "tnd_test",
+  status: "APPROVED",
+  expiresAt: "2099-01-01T00:00:00.000Z",
+  executionAvailable: false,
+  requiresNewPayoutReviews: true,
+  payload: {
+    version: 1,
+    roundNumber: 1,
+    countryCode: "ML",
+    environment: "SANDBOX",
+    currencyCode: "XOF",
+    originalGross: "20000",
+    remainingGross: "15000",
+    refundedPrincipal: "5000",
+    previousDueAt: "2026-01-01T00:00:00.000Z",
+    mode: "REDUCED_PAYOUT",
+    newDueAt: null,
+    reason: "Montant réduit consenti",
+    snapshotHash: preparation.decisionSnapshotHash,
+    evidenceHash: "c".repeat(64),
+  },
+});
+function urlOf(value: string | URL | Request) {
+  return typeof value === "string" ? value : value instanceof URL ? value.href : value.url;
+}
+void test("Control preparation validates every amount and shared part without equating approved dossier with paid funds", () => {
+  const parsed = parseReducedPreparation(preparation);
+  assert.equal(parsed.moneyMoved, false);
+  assert.equal(parsed.amounts.net, "14560");
+  assert.equal(parseReducedExecution(execution).settlement, null);
+  assert.equal(
+    parseReducedExecution({ ...paid, preparation: approved }).settlement?.status,
+    "PAID",
+  );
+  for (const bad of [
+    { ...preparation, moneyMoved: true },
+    { ...preparation, status: "APPROVED" },
+    { ...preparation, executionAvailable: true },
+    { ...preparation, remainingGross: "15001" },
+    { ...preparation, originalGross: "9223372036854775808" },
+    { ...preparation, amounts: { ...preparation.amounts, tax: "0" } },
+    {
+      ...preparation,
+      amounts: {
+        ...preparation.amounts,
+        allocations: [{ memberId: "member1", allocationBps: 10000, amount: "100" }],
+      },
+    },
+    {
+      ...preparation,
+      amounts: {
+        ...preparation.amounts,
+        allocations: [preparation.amounts.allocations[0], preparation.amounts.allocations[0]],
+      },
+    },
+  ])
+    assert.throws(() => parseReducedPreparation(bad));
+  for (const bad of [
+    { ...paid, moneyMoved: false },
+    { ...paid, paidAt: "2026-02-30T12:00:00.000Z" },
+    { ...paid, preparationReference: "tnrp_wrong" },
+    { ...paid, snapshotHash: "f".repeat(64) },
+    { ...paid, currencyCode: "EUR" },
+  ])
+    assert.throws(() => parseReducedExecution({ ...bad, preparation: approved }));
+});
+void test("MFA, TLS and exact separate role privileges fail before sending any request", async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = () => {
+    calls++;
+    return Promise.resolve(Response.json(execution));
+  };
+  for (const candidate of [
+    { ...session, access: { ...session.access, mfaVerified: false } },
+    { ...session, access: { ...session.access, authenticated: false } },
+    { ...session, access: { ...session.access, permissions: new Set(["tontine.refund.execute"]) } },
+    { ...session, apiBaseUrl: "http://remote.test" },
+    { ...session, apiBaseUrl: "https://login:secret@api.mansa.test" },
+    { ...session, apiBaseUrl: "https://api.mansa.test/?token=bad" },
+  ])
+    await assert.rejects(readReducedPayout(candidate, context, "tnrp_test", "EXECUTION", fetcher));
+  assert.equal(calls, 0);
+  assert.equal(
+    canReadReducedPayout(
+      { ...session, access: { ...session.access, permissions: new Set(["tontine.fraud.review"]) } },
+      "EXECUTION",
+    ),
+    false,
+  );
+});
+void test("prepare sends only consent fingerprint, justification and context, then confirms a read-only lookup", async () => {
+  const intent: ReducedIntent = { kind: "prepare", phase: "COMPLIANCE", plan };
+  const requests: string[] = [];
+  const result = await performReducedIntent(
+    session,
+    context,
+    intent,
+    " Préparation contrôlée ",
+    (url, input) => {
+      assert.ok(input);
+      assert.equal(input.cache, "no-store");
+      assert.equal(input.credentials, "omit");
+      assert.equal(input.redirect, "error");
+      assert.equal(new Headers(input.headers).get("authorization"), "Bearer test-token");
+      requests.push(`${input.method ?? "GET"} ${urlOf(url)}`);
+      if (input.method === "POST") {
+        assert.equal(typeof input.body, "string");
+        assert.deepEqual(JSON.parse(input.body as string), {
+          countryCode: "ML",
+          environment: "SANDBOX",
+          expectedSnapshotHash: preparation.decisionSnapshotHash,
+          note: "Préparation contrôlée",
+        });
+      }
+      return Promise.resolve(Response.json(preparation));
+    },
+  );
+  assert.equal(result.preparation.publicReference, "tnrp_test");
+  assert.equal(requests.length, 2);
+  assert.match(requests[0] ?? "", /POST .*refund-replans\/tnd_test\/reduced-preparation$/);
+  assert.match(
+    requests[1] ?? "",
+    /GET .*refund-replans\/tnd_test\/reduced-preparation\?countryCode=ML&environment=SANDBOX$/,
+  );
+});
+void test("ordered compliance and fraud decisions carry the new dossier hash, never amounts or destinations", async () => {
+  for (const phase of ["COMPLIANCE", "FRAUD"] as const)
+    for (const approve of [true, false]) {
+      const before =
+        phase === "COMPLIANCE" ? preparation : { ...preparation, complianceReviewed: true };
+      const after: ReducedPreparation = {
+        ...before,
+        complianceReviewed: true,
+        fraudReviewed: phase === "FRAUD",
+        status: !approve ? "REJECTED" : phase === "FRAUD" ? "APPROVED" : "PENDING_REVIEW",
+        executionAvailable: approve && phase === "FRAUD",
+      };
+      let writes = 0;
+      let reads = 0;
+      const result = await performReducedIntent(
+        session,
+        context,
+        { kind: "review", phase, preparation: before, approve },
+        "Revue indépendante",
+        (url, input) => {
+          assert.ok(input);
+          if (input.method === "POST") {
+            writes++;
+            assert.match(urlOf(url), new RegExp(`${phase.toLowerCase()}-review$`));
+            assert.equal(typeof input.body, "string");
+            assert.deepEqual(JSON.parse(input.body as string), {
+              countryCode: "ML",
+              environment: "SANDBOX",
+              expectedSnapshotHash: preparation.snapshotHash,
+              note: "Revue indépendante",
+              approve,
+            });
+          } else reads++;
+          return Promise.resolve(Response.json(after));
+        },
+      );
+      assert.equal(writes, 1);
+      assert.equal(reads, 1);
+      assert.equal(result.preparation.status, after.status);
+    }
+});
+void test("execution-only operator reads all displayed financial facts before a single confirmed payment request", async () => {
+  const executor = {
+    ...session,
+    access: { ...session.access, permissions: new Set(["tontine.payout.reduced.execute"]) },
+  };
+  const before = await readReducedPayout(executor, context, "tnrp_test", "EXECUTION", () =>
+    Promise.resolve(Response.json(execution)),
+  );
+  assert.equal(before.preparation.amounts.net, "14560");
+  let writes = 0;
+  let reads = 0;
+  const result = await performReducedIntent(
+    executor,
+    context,
+    { kind: "execute", phase: "EXECUTION", preparation: before.preparation },
+    "Paiement contrôlé",
+    (url, input) => {
+      assert.ok(input);
+      if (input.method === "POST") {
+        writes++;
+        assert.match(urlOf(url), /\/execute$/);
+        assert.equal(typeof input.body, "string");
+        assert.deepEqual(JSON.parse(input.body as string), {
+          countryCode: "ML",
+          environment: "SANDBOX",
+          expectedSnapshotHash: approved.snapshotHash,
+          note: "Paiement contrôlé",
+        });
+        return Promise.resolve(Response.json(paid));
+      }
+      reads++;
+      return Promise.resolve(Response.json({ ...paid, preparation: approved }));
+    },
+  );
+  assert.equal(writes, 1);
+  assert.equal(reads, 1);
+  assert.equal(result.settlement?.publicReference, "tnrpay_test");
+  assert.deepEqual(visibleAdminSections(executor.access), ["Versements réduits Tontine"]);
+});
+void test("uncertain execution is never retried and an unpaid read does not establish request failure", async () => {
+  const intent: ReducedIntent = { kind: "execute", phase: "EXECUTION", preparation: approved };
+  let writes = 0;
+  await assert.rejects(
+    performReducedIntent(session, context, intent, "Paiement contrôlé", (_url, input) => {
+      if (input?.method === "POST") writes++;
+      throw new Error("network lost");
+    }),
+  );
+  const incomplete = await reconcileReducedIntent(session, context, intent, (_url, input) => {
+    assert.equal(input?.method, "GET");
+    return Promise.resolve(Response.json(execution));
+  });
+  assert.equal(incomplete.confirmed, false);
+  assert.equal(writes, 1);
+  const completed = await reconcileReducedIntent(session, context, intent, (_url, input) => {
+    assert.equal(input?.method, "GET");
+    return Promise.resolve(Response.json({ ...paid, preparation: approved }));
+  });
+  assert.equal(completed.confirmed, true);
+  assert.equal(writes, 1);
+});
+void test("a lost verification read remains uncertain even after a POST paid response", async () => {
+  const intent: ReducedIntent = { kind: "execute", phase: "EXECUTION", preparation: approved };
+  let writes = 0;
+  await assert.rejects(
+    performReducedIntent(session, context, intent, "Paiement contrôlé", (_url, input) => {
+      if (input?.method === "POST") {
+        writes++;
+        return Promise.resolve(Response.json(paid));
+      }
+      throw new Error("read lost");
+    }),
+  );
+  assert.equal(writes, 1);
+});
+void test("uncertain preparation is looked up by consent and absence is not treated as a confirmed result", async () => {
+  const intent: ReducedIntent = { kind: "prepare", phase: "COMPLIANCE", plan };
+  const missing = await reconcileReducedIntent(session, context, intent, () =>
+    Promise.resolve(Response.json(null)),
+  );
+  assert.deepEqual(missing, { view: null, confirmed: false });
+  const found = await reconcileReducedIntent(session, context, intent, () =>
+    Promise.resolve(Response.json(preparation)),
+  );
+  assert.equal(found.confirmed, true);
+  assert.equal(found.view?.preparation.publicReference, "tnrp_test");
+});
+void test("substituted consent, fingerprint, country, parts or payment identity prevents confirmation", async () => {
+  await assert.rejects(
+    readReducedForDecision(session, context, "tnd_test", () =>
+      Promise.resolve(Response.json({ ...preparation, decisionReference: "tnd_wrong" })),
+    ),
+  );
+  await assert.rejects(
+    readReducedPayout(session, context, "tnrp_test", "COMPLIANCE", () =>
+      Promise.resolve(Response.json({ ...preparation, countryCode: "FR" })),
+    ),
+  );
+  assert.throws(() => {
+    assertReducedPlanPreparation(plan, { ...preparation, decisionSnapshotHash: "f".repeat(64) });
+  });
+  for (const changed of [
+    { ...approved, snapshotHash: "f".repeat(64) },
+    {
+      ...approved,
+      amounts: {
+        ...approved.amounts,
+        allocations: [{ memberId: "other", allocationBps: 10000, amount: "14560" }],
+      },
+    },
+  ])
+    assert.throws(() =>
+      reducedIntentConfirmed(
+        { kind: "execute", phase: "EXECUTION", preparation: approved },
+        { preparation: changed, settlement: null },
+      ),
+    );
+  await assert.rejects(
+    performReducedIntent(
+      session,
+      context,
+      { kind: "execute", phase: "EXECUTION", preparation: approved },
+      "Paiement contrôlé",
+      (_url, input) =>
+        Promise.resolve(
+          Response.json(
+            input?.method === "POST"
+              ? paid
+              : { ...paid, publicReference: "tnrpay_other", preparation: approved },
+          ),
+        ),
+    ),
+  );
+});
+void test("wrong ordering, unapproved or wrong-mode plans and insufficient privileges cannot send mutations", async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = () => {
+    calls++;
+    return Promise.resolve(Response.json(preparation));
+  };
+  for (const intent of [
+    { kind: "execute", phase: "EXECUTION", preparation },
+    { kind: "review", phase: "FRAUD", preparation, approve: true },
+    { kind: "prepare", phase: "COMPLIANCE", plan: { ...plan, status: "VOTING" } },
+    {
+      kind: "prepare",
+      phase: "COMPLIANCE",
+      plan: {
+        ...plan,
+        payload: { ...plan.payload, mode: "DEFER", newDueAt: "2099-01-01T00:00:00.000Z" },
+      },
+    },
+  ] as ReducedIntent[])
+    await assert.rejects(
+      performReducedIntent(session, context, intent, "Action contrôlée", fetcher),
+    );
+  assert.equal(calls, 0);
+});
+void test("facts preserve exact financial totals, explicitly include commission within fees and separate payment proof", () => {
+  assert.equal(formatReducedAmount("15000", "XOF"), "15 000 XOF");
+  assert.equal(formatReducedAmount("15000", "EUR"), "150,00 EUR");
+  assert.equal(formatReducedAmount("9223372036854775807", "XOF"), "9 223 372 036 854 775 807 XOF");
+  const unpaid = renderToStaticMarkup(
+    createElement(TontineReducedPayoutFacts, { view: { preparation: approved, settlement: null } }),
+  );
+  assert.match(unpaid, /pas une preuve de paiement/);
+  assert.match(unpaid, /Commission incluse dans les frais/);
+  assert.match(unpaid, /10 920 XOF/);
+  assert.match(unpaid, /3 640 XOF/);
+  assert.match(unpaid, /scope="col"/);
+  assert.equal(unpaid.includes("Payé —"), false);
+  const confirmed = renderToStaticMarkup(
+    createElement(TontineReducedPayoutFacts, {
+      view: parseReducedExecution({ ...paid, preparation: approved }),
+    }),
+  );
+  assert.match(confirmed, /tnrpay_test/);
+  assert.match(confirmed, /Payé — aucune nouvelle exécution/);
+});
+void test("workspace is deny-by-default, retains existing Control styles and never exposes a token or auto-loads data", () => {
+  const html = renderToStaticMarkup(createElement(TontineReducedPayoutWorkspace, { session }));
+  assert.match(html, /class="control-workspace"/);
+  assert.match(html, /Versement réduit après remboursement/);
+  assert.equal(html.includes("test-token"), false);
+  assert.equal(html.includes("localStorage"), false);
+  for (const access of [
+    { ...session.access, mfaVerified: false },
+    { ...session.access, authenticated: false },
+    { ...session.access, permissions: new Set<string>() },
+  ])
+    assert.equal(
+      renderToStaticMarkup(
+        createElement(TontineReducedPayoutWorkspace, { session: { ...session, access } }),
+      ),
+      "",
+    );
+});

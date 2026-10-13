@@ -30,7 +30,10 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Émetteurs légaux", "subscription.legal_entity.read"],
     ["Avoirs d’abonnement", "subscription.credit_note.read"],
   ] as const;
-  return sections
+  const visible: string[] = sections
     .filter(([, permission]) => context.permissions.has(permission))
     .map(([label]) => label);
+  if (["tontine.compliance.review", "tontine.fraud.review", "tontine.payout.reduced.execute"].some(permission => context.permissions.has(permission)))
+    visible.push("Versements réduits Tontine");
+  return visible;
 }

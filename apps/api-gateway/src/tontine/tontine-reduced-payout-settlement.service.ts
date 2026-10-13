@@ -146,6 +146,9 @@ export class TontineReducedPayoutSettlementService {
       preparationReference: row.publicReference,
       status: "PAID" as const,
       roundNumber: row.round.roundNumber,
+      countryCode: snapshot.plan.countryCode,
+      environment: snapshot.plan.environment,
+      currencyCode: snapshot.plan.currencyCode,
       snapshotHash: row.snapshotHash,
       paidAt: settlement.paidAt,
       moneyMoved: true,
@@ -168,15 +171,20 @@ export class TontineReducedPayoutSettlementService {
       );
       const paid = await this.paid(database, dossier);
       await this.audit(database, dossier, actor, "viewed", {});
-      return (
-        paid ?? {
+      return {
+        ...(paid ?? {
           preparationReference,
           status: dossier.row.status,
           snapshotHash: dossier.row.snapshotHash,
+          roundNumber: dossier.row.round.roundNumber,
+          countryCode: dossier.snapshot.plan.countryCode,
+          environment: dossier.snapshot.plan.environment,
+          currencyCode: dossier.snapshot.plan.currencyCode,
           executionAvailable: dossier.row.status === "APPROVED",
           moneyMoved: false,
-        }
-      );
+        }),
+        preparation: this.preparations.executionView(dossier.row, reference, context),
+      };
     });
   }
   async execute(

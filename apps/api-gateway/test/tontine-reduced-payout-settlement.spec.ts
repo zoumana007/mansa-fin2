@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { TontineReducedPayoutSettlementService } from "../src/tontine/tontine-reduced-payout-settlement.service.js";
+import { TontineReducedPayoutService } from "../src/tontine/tontine-reduced-payout.service.js";
 import { buildReducedPayoutSnapshot } from "../src/tontine/tontine-reduced-payout-policy.js";
 import { buildRoundReplan } from "../src/tontine/tontine-round-replan-policy.js";
 import {
@@ -312,6 +313,16 @@ function setup() {
       },
     } as never,
     {
+      executionView: (
+        row: ReturnType<typeof hydrate>["row"],
+        reference: string,
+        scope: typeof context,
+      ) =>
+        new TontineReducedPayoutService({} as never, {} as never, {} as never).executionView(
+          row as never,
+          reference,
+          scope,
+        ),
       executionPreparationWithClient: (
         _db: unknown,
         reference: string,
@@ -551,4 +562,21 @@ void test("existing round receipt and member history use paid evidence, while le
   assert.equal(history[0]?.amounts.gross, "15000");
   assert.equal(JSON.stringify(history).includes('"a2"'), false);
   assert.deepEqual(await f.service.history("outsider", "tnt_test"), []);
+});
+void test("execution-only reads expose exact public amounts and consent binding without compliance permission or Ledger accounts", async () => {
+  const f = setup();
+  const before = await f.service.read("executor", "tnt_test", "tnrp_test", context);
+  assert.equal(before.moneyMoved, false);
+  assert.equal(before.preparation.amounts.gross, "15000");
+  assert.equal(before.preparation.decisionSnapshotHash, f.state.decision.payload.snapshotHash);
+  assert.equal(before.preparation.countryCode, "ML");
+  assert.equal(before.preparation.environment, "SANDBOX");
+  assert.equal(JSON.stringify(before).includes('"accountId"'), false);
+  assert.equal(JSON.stringify(before).includes('"preparedByUserId"'), false);
+  await f.execute();
+  const after = await f.service.read("executor", "tnt_test", "tnrp_test", context);
+  assert.equal(after.status, "PAID");
+  assert.equal(after.moneyMoved, true);
+  assert.equal(after.preparation.snapshotHash, before.preparation.snapshotHash);
+  assert.deepEqual(after.preparation.amounts, before.preparation.amounts);
 });
