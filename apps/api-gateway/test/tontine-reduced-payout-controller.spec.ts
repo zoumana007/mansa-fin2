@@ -7,7 +7,7 @@ import {
   MFA_REQUIRED_KEY,
   REQUIRED_PERMISSIONS_KEY,
 } from "../src/security/access.decorators.js";
-void test("reduced preparation endpoints require MFA, scoped review privileges and expose no execution route", () => {
+void test("reduced endpoints require MFA, separate reviews and a dedicated settlement privilege", () => {
   assert.equal(
     Reflect.getMetadata(AUTHENTICATED_ONLY_KEY, TontineReducedPayoutController) as unknown,
     true,
@@ -23,6 +23,8 @@ void test("reduced preparation endpoints require MFA, scoped review privileges a
     complianceReview: "tontine.compliance.review",
     fraudRead: "tontine.fraud.review",
     fraudReview: "tontine.fraud.review",
+    execute: "tontine.payout.reduced.execute",
+    executionRead: "tontine.payout.reduced.execute",
   })) {
     const handler: unknown = Object.getOwnPropertyDescriptor(
       TontineReducedPayoutController.prototype,
@@ -33,8 +35,4 @@ void test("reduced preparation endpoints require MFA, scoped review privileges a
       permission,
     ]);
   }
-  assert.equal(
-    Object.getOwnPropertyDescriptor(TontineReducedPayoutController.prototype, "execute"),
-    undefined,
-  );
 });

@@ -4,6 +4,10 @@ Cette note d’implémentation complète la décision produit validée et ne rem
 aucun document officiel. Ce lot couvre la préparation persistante et ses nouvelles
 revues, **pas l’exécution financière**.
 
+Mise à jour : le règlement interne atomique et ses reçus sont maintenant décrits
+dans [le lot règlement réduit](tontine-reduced-payout-settlement-v1.md). Les états
+du dossier restent distincts de sa preuve de paiement.
+
 ## Préparation distincte et versionnée
 
 `TontineReducedPayoutPreparation` conserve une nouvelle référence `tnrp_`, un
@@ -83,7 +87,8 @@ utilisés. Le cahier des charges officiel et les écrans ne sont pas modifiés.
 ## Travail restant
 
 Le règlement réduit atomique, son contrôle anti-double paiement avec le dossier
-initial, la consommation du consentement et les reçus réduits restent à livrer.
+initial, la consommation du consentement et les reçus réduits sont livrés dans
+le lot complémentaire ci-dessus.
 Le gel existant de la distribution initiale après remboursement reste actif.
 Le panneau visuel Mansa Control pour ce dossier reste à raccorder ; ces routes
 ne sont pas présentées comme un parcours visuel déjà disponible. Un dossier dont

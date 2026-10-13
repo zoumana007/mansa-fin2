@@ -51,6 +51,10 @@ const decision = {
 void test("Control contract never equates consent with execution and rejects unbalanced or substituted evidence", async () => {
   assert.deepEqual(parseRoundReplanPreview(preview), preview);
   assert.deepEqual(parseRoundReplanDecision(decision), decision);
+  assert.equal(
+    parseRoundReplanDecision({ ...decision, status: "EXECUTED" }).payload.mode,
+    "REDUCED_PAYOUT",
+  );
   for (const bad of [
     { ...preview, remainingGross: "16000" },
     { ...preview, executionAvailable: true },

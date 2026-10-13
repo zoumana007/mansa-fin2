@@ -1850,6 +1850,7 @@ model User {
   tontineReducedPreparations TontineReducedPayoutPreparation[] @relation("TontineReducedPreparer")
   tontineReducedComplianceReviews TontineReducedPayoutPreparation[] @relation("TontineReducedCompliance")
   tontineReducedFraudReviews TontineReducedPayoutPreparation[] @relation("TontineReducedFraud")
+  tontineReducedExecutions TontineReducedPayoutSettlement[] @relation("TontineReducedExecutor")
   id                                   String                                @id @default(uuid()) @db.Uuid
   email                                String                                @unique @db.VarChar(320)
   status                               UserStatus                            @default(PENDING_VERIFICATION)
@@ -2774,6 +2775,7 @@ model LedgerTransaction {
   tontineRefundReservation TontineRefundSettlement? @relation("TontineRefundReservationPosting")
   tontineRefundPayment TontineRefundSettlement? @relation("TontineRefundPaymentPosting")
   tontinePayout TontinePayout?
+  tontineReducedPayout TontineReducedPayoutSettlement?
   id                          String                           @id @default(uuid()) @db.Uuid
   journalId                   String                           @map("journal_id") @db.Uuid
   type                        String                           @db.VarChar(100)
@@ -5058,6 +5060,7 @@ model TontineRound {
   payout TontinePayout?
   deferredApplications TontineDeferredRoundApplication[]
   reducedPayoutPreparations TontineReducedPayoutPreparation[]
+  reducedPayoutSettlement TontineReducedPayoutSettlement?
   @@unique([tontineId, roundNumber])
   @@index([tontineId, dueAt])
   @@map("tontine_rounds")
@@ -5089,6 +5092,7 @@ model TontineDeferredRoundApplication {
 }
 
 model TontineReducedPayoutPreparation {
+  settlement TontineReducedPayoutSettlement?
   id String @id @default(uuid()) @db.Uuid
   publicReference String @unique @map("public_reference") @db.VarChar(50)
   decisionId String @unique @map("decision_id") @db.Uuid
@@ -5108,6 +5112,24 @@ model TontineReducedPayoutPreparation {
   fraudReviewer User? @relation("TontineReducedFraud", fields: [fraudReviewerId], references: [id], onDelete: Restrict, map: "tontine_reduced_fraud_fkey")
   @@index([roundId, createdAt])
   @@map("tontine_reduced_payout_preparations")
+}
+
+model TontineReducedPayoutSettlement {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  preparationId String @unique @map("preparation_id") @db.Uuid
+  roundId String @unique @map("round_id") @db.Uuid
+  ledgerTransactionId String @unique @map("ledger_transaction_id") @db.Uuid
+  executedByUserId String @map("executed_by_user_id") @db.Uuid
+  preparationSnapshotHash String @map("preparation_snapshot_hash") @db.Char(64)
+  paidAt DateTime @map("paid_at") @db.Timestamptz(6)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  preparation TontineReducedPayoutPreparation @relation(fields: [preparationId], references: [id], onDelete: Restrict, map: "tontine_reduced_settlement_preparation_fkey")
+  round TontineRound @relation(fields: [roundId], references: [id], onDelete: Restrict, map: "tontine_reduced_settlement_round_fkey")
+  ledgerTransaction LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict, map: "tontine_reduced_settlement_ledger_fkey")
+  executor User @relation("TontineReducedExecutor", fields: [executedByUserId], references: [id], onDelete: Restrict, map: "tontine_reduced_settlement_executor_fkey")
+  @@index([paidAt])
+  @@map("tontine_reduced_payout_settlements")
 }
 
 model TontinePayout {

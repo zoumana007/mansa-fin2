@@ -41,8 +41,18 @@ void test("Client validates remaining principal and the explicit plan before ena
   ])
     assert.equal(tontineRoundReplanPayload({ ...decision, payload: bad }), null);
   assert.equal(tontineRoundReplanPayload({ ...decision, status: "PAID" }), null);
-  assert.equal(tontineRoundReplanPayload({ ...decision, status: "EXECUTED" }), null);
-  assert.equal(tontineRoundReplanPayload({ ...decision, status: "EXECUTED", payload: { ...payload, mode: "DEFER", newDueAt: "2099-01-01T00:00:00Z" } })?.mode, "DEFER");
+  assert.equal(
+    tontineRoundReplanPayload({ ...decision, status: "EXECUTED" })?.mode,
+    "REDUCED_PAYOUT",
+  );
+  assert.equal(
+    tontineRoundReplanPayload({
+      ...decision,
+      status: "EXECUTED",
+      payload: { ...payload, mode: "DEFER", newDueAt: "2099-01-01T00:00:00Z" },
+    })?.mode,
+    "DEFER",
+  );
 });
 void test("Client uses dedicated consent route and refuses a substituted hash or payment response", async () => {
   const input = {

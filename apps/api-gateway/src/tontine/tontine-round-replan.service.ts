@@ -369,6 +369,7 @@ export class TontineRoundReplanService {
         TONTINE_PERMISSIONS.complianceReview,
         TONTINE_PERMISSIONS.fraudReview,
         TONTINE_PERMISSIONS.deferredRoundApply,
+        TONTINE_PERMISSIONS.reducedPayoutExecute,
       ]).has(permissionCode) ||
       !/^tnd_[A-Za-z0-9_-]{1,45}$/.test(decisionReference)
     )

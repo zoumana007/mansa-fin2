@@ -7,6 +7,8 @@ import { TONTINE_PERMISSIONS } from "./permissions.js";
 import { TontinePayoutService } from "./tontine-payout.service.js";
 import { TontineIncidentDocumentService } from "./tontine-incident-document.service.js";
 import { TontineRefundService } from "./tontine-refund.service.js";
+import { TontineReducedPayoutSettlementService } from "./tontine-reduced-payout-settlement.service.js";
+import { renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 
 class ConfigurePayoutPricingDto {
   @IsUUID() pricingRuleId!: string;
@@ -178,7 +180,8 @@ class CreateShareRotationSwapProposalDto extends CreateInitialShareRotationPropo
 @Controller("v1/tontines")
 @RequireAuthenticated()
 export class TontineController {
-  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService, private readonly refunds: TontineRefundService) {}
+  constructor(private readonly tontines: TontineService, private readonly payouts: TontinePayoutService, private readonly incidentDocuments: TontineIncidentDocumentService, private readonly refunds: TontineRefundService,
+    private readonly reducedSettlements: TontineReducedPayoutSettlementService) {}
   @Get(":publicReference/contributions/:contributionReference/automatic-refund-quote")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
@@ -298,18 +301,26 @@ export class TontineController {
     return this.payouts.execute(request.authentication.userId, reference, Number(number));
   }
   @Get(":publicReference/payouts")
-  payoutsHistory(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
-    return this.payouts.history(request.authentication.userId, reference);
+  @Header("Cache-Control", "private, no-store")
+  async payoutsHistory(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
+    const actor = request.authentication.userId;
+    const original = await this.payouts.history(actor, reference);
+    const reduced = await this.reducedSettlements.history(actor, reference);
+    return [...original, ...reduced].sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime()).slice(0, 100);
   }
   @Get(":publicReference/rounds/:roundNumber/payout-receipt")
-  payoutReceipt(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
-    return this.payouts.receipt(request.authentication.userId, reference, Number(number));
+  @Header("Cache-Control", "private, no-store")
+  async payoutReceipt(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
+    return await this.reducedSettlements.receiptForRound(request.authentication.userId, reference, Number(number))
+      ?? this.payouts.receipt(request.authentication.userId, reference, Number(number));
   }
   @Get(":publicReference/rounds/:roundNumber/payout-receipt/pdf")
   @Header("Cache-Control", "private, no-store")
   @Header("X-Content-Type-Options", "nosniff")
   async payoutReceiptPdf(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
-    const pdf = await this.payouts.receiptPdf(request.authentication.userId, reference, Number(number));
+    const reduced = await this.reducedSettlements.receiptForRound(request.authentication.userId, reference, Number(number));
+    const pdf = reduced === null ? await this.payouts.receiptPdf(request.authentication.userId, reference, Number(number))
+      : await renderTontineReceiptPdf(reduced);
     return new StreamableFile(pdf, { type: "application/pdf", disposition: 'attachment; filename="mansa-recu-tontine.pdf"', length: pdf.length });
   }
   @Post() createDraft(@Body() input: CreateTontineDraftDto, @Req() request: AuthenticatedRequest) {

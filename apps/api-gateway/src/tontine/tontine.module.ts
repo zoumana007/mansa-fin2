@@ -12,6 +12,7 @@ import { TontineDeferredRoundService } from "./tontine-deferred-round.service.js
 import { TontineDeferredRoundController } from "./tontine-deferred-round.controller.js";
 import { TontineReducedPayoutController } from "./tontine-reduced-payout.controller.js";
 import { TontineReducedPayoutService } from "./tontine-reduced-payout.service.js";
+import { TontineReducedPayoutSettlementService } from "./tontine-reduced-payout-settlement.service.js";
 import { TontineContributionProcessor } from "./tontine-contribution.processor.js";
 import { TontineDecisionProcessor } from "./tontine-decision.processor.js";
 import { TontineInvitationProcessor } from "./tontine-invitation.processor.js";
@@ -25,6 +26,6 @@ import { TontineIncidentDocumentService } from "./tontine-incident-document.serv
 @Module({
   imports: [NotificationModule, LedgerModule],
   controllers: [TontineController, TontineRefundSettlementController, TontineRefundReceiptController, TontineRoundReplanController, TontineDeferredRoundController, TontineReducedPayoutController],
-  providers: [PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
+  providers: [PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineReducedPayoutSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
 })
 export class TontineModule {}

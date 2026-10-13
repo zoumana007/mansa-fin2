@@ -39,7 +39,6 @@ export function tontineRoundReplanPayload(
     typeof row.previousDueAt !== "string" ||
     !Number.isFinite(Date.parse(row.previousDueAt)) ||
     !["DEFER", "REDUCED_PAYOUT"].includes(String(row.mode)) ||
-    (decision.status === "EXECUTED" && row.mode !== "DEFER") ||
     (row.mode === "REDUCED_PAYOUT" && row.newDueAt !== null) ||
     (row.mode === "DEFER" &&
       (typeof row.newDueAt !== "string" ||

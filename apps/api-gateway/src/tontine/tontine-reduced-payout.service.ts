@@ -179,7 +179,7 @@ export class TontineReducedPayoutService {
         })),
       },
       moneyMoved: false,
-      executionAvailable: false,
+      executionAvailable: row.status === "APPROVED",
     };
   }
   private async load(
@@ -205,6 +205,11 @@ export class TontineReducedPayoutService {
     });
     if (row === null) throw new UnauthorizedException("Reduced payout preparation unavailable");
     return { row, snapshot: this.proof(row, reference, context) };
+  }
+  /** Scoped immutable dossier in the settlement caller's transaction; never grants execution authority. */
+  executionPreparationWithClient(database: Prisma.TransactionClient, reference: string,
+    preparationReference: string, context: RefundContext) {
+    return this.load(database, reference, preparationReference, context);
   }
   async readForDecision(
     actor: string,

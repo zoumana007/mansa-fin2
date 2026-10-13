@@ -39,6 +39,7 @@ export function projectTontineRefundCommitments(
     countryCode: string;
     environment: string;
     currencyCode: string;
+    paidReducedRounds?: number[];
   },
 ): ProtectedRound[] {
   const invalid = () => new Error("Invalid Tontine refund commitment evidence");
@@ -66,7 +67,8 @@ export function projectTontineRefundCommitments(
     const round = rounds.find((candidate) => candidate.roundNumber === settlement.roundNumber);
     if (
       !round ||
-      round.payoutStatus === "PAID" ||
+      (round.payoutStatus === "PAID" &&
+        (!context.paidReducedRounds?.includes(round.roundNumber) || settlement.status !== "PAID")) ||
       !settlement.instructionId ||
       !posting.id ||
       !settlement.originalTransactionId ||

@@ -492,7 +492,11 @@ export function TontineGovernanceScreen({
                           ? "Vote expiré ou date invalide"
                           : decision.type === "REFUND_ROUND_REPLAN" &&
                               decision.status === "EXECUTED"
-                            ? "Report appliqué — aucun paiement"
+                            ? replan?.mode === "REDUCED_PAYOUT"
+                              ? "Versement réduit effectué"
+                              : replan?.mode === "DEFER"
+                                ? "Report appliqué — aucun paiement"
+                                : "Décision appliquée"
                             : decision.type === "REFUND_FUND_RELEASE" &&
                                 decision.status === "APPROVED"
                               ? "Consentement enregistré — non payé"

@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Header, Param, Post, Query, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  Post,
+  Query,
+  Req,
+  StreamableFile,
+} from "@nestjs/common";
 import { IsBoolean, IsString, Length, Matches } from "class-validator";
 import {
   RequireAuthenticated,
@@ -8,6 +18,7 @@ import {
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
 import { TontineReducedPayoutService } from "./tontine-reduced-payout.service.js";
+import { TontineReducedPayoutSettlementService } from "./tontine-reduced-payout-settlement.service.js";
 
 class ContextDto {
   @Matches(/^[A-Z]{2}$/) countryCode!: string;
@@ -24,7 +35,64 @@ class ReviewDto extends PrepareDto {
 @RequireAuthenticated()
 @RequireMfa()
 export class TontineReducedPayoutController {
-  constructor(private readonly reduced: TontineReducedPayoutService) {}
+  constructor(
+    private readonly reduced: TontineReducedPayoutService,
+    private readonly settlements: TontineReducedPayoutSettlementService,
+  ) {}
+  @Get(":reference/reduced-preparations/:preparation/execution")
+  @RequirePermissions(TONTINE_PERMISSIONS.reducedPayoutExecute)
+  @Header("Cache-Control", "private, no-store")
+  executionRead(
+    @Param("reference") reference: string,
+    @Param("preparation") preparation: string,
+    @Query() input: ContextDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.settlements.read(request.authentication.userId, reference, preparation, input);
+  }
+  @Post(":reference/reduced-preparations/:preparation/execute")
+  @RequirePermissions(TONTINE_PERMISSIONS.reducedPayoutExecute)
+  @Header("Cache-Control", "private, no-store")
+  execute(
+    @Param("reference") reference: string,
+    @Param("preparation") preparation: string,
+    @Body() input: PrepareDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.settlements.execute(request.authentication.userId, reference, preparation, input);
+  }
+  @Get(":reference/reduced-preparations/:preparation/receipt")
+  @Header("Cache-Control", "private, no-store")
+  receipt(
+    @Param("reference") reference: string,
+    @Param("preparation") preparation: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.settlements.beneficiaryReceipt(
+      request.authentication.userId,
+      reference,
+      preparation,
+    );
+  }
+  @Get(":reference/reduced-preparations/:preparation/receipt/pdf")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async receiptPdf(
+    @Param("reference") reference: string,
+    @Param("preparation") preparation: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const pdf = await this.settlements.beneficiaryReceiptPdf(
+      request.authentication.userId,
+      reference,
+      preparation,
+    );
+    return new StreamableFile(pdf, {
+      type: "application/pdf",
+      disposition: 'attachment; filename="mansa-recu-tour-reduit.pdf"',
+      length: pdf.length,
+    });
+  }
   @Get(":reference/refund-replans/:decision/reduced-preparation")
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)
   @Header("Cache-Control", "private, no-store")

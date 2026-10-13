@@ -17,6 +17,7 @@ import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-
 import { assessTontineFundProtection } from "./tontine-fund-protection.js";
 import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
 import { TONTINE_REFUND_FORMULA } from "./tontine-refund-formula.js";
+import { tontinePayoutLedgerEntries } from "./tontine-payout-ledger-entries.js";
 
 const roundSelect = {
   id: true,
@@ -925,50 +926,7 @@ export class TontinePayoutService {
           correlationId: payout.id,
           source: "tontine-payout",
           effectiveAt: now.toISOString(),
-          entries: [
-            {
-              accountId: collectionId,
-              direction: "DEBIT",
-              amount: amounts.gross,
-              label: "Distribution tontine",
-            },
-            ...amounts.allocations.map((item) => ({
-              accountId: item.accountId,
-              direction: "CREDIT" as const,
-              amount: item.amount,
-              label: "Bénéfice du tour tontine",
-            })),
-            ...(BigInt(amounts.fee) > BigInt(amounts.commission)
-              ? [
-                  {
-                    accountId: snapshot.feeAccountId,
-                    direction: "CREDIT" as const,
-                    amount: (BigInt(amounts.fee) - BigInt(amounts.commission)).toString(),
-                    label: "Frais distribution tontine",
-                  },
-                ]
-              : []),
-            ...(BigInt(amounts.commission) > 0n && snapshot.commissionAccountId !== null
-              ? [
-                  {
-                    accountId: snapshot.commissionAccountId,
-                    direction: "CREDIT" as const,
-                    amount: amounts.commission,
-                    label: "Commission distribution tontine",
-                  },
-                ]
-              : []),
-            ...(BigInt(amounts.tax) > 0n && snapshot.taxAccountId !== null
-              ? [
-                  {
-                    accountId: snapshot.taxAccountId,
-                    direction: "CREDIT" as const,
-                    amount: amounts.tax,
-                    label: "Taxe distribution tontine",
-                  },
-                ]
-              : []),
-          ],
+          entries: tontinePayoutLedgerEntries(snapshot, collectionId),
         },
         actor,
       );

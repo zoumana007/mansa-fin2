@@ -412,10 +412,10 @@ void test(
         jsonb_build_object('version',1,'operation','REDUCED_PAYOUT_PREPARATION','decisionReference',public_reference,'plan',payload,'originalPayout',NULL,
           'excludedUserIds',jsonb_build_array('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'),
           'payout',jsonb_build_object('version',1,'evidenceHash',repeat('c',64),'pricingRuleId','pricing','pricingVersion',1,
-            'feeAccountId','fee','commissionAccountId','commission','taxAccountId','tax',
+            'feeAccountId','00000000-0000-0000-0000-000000000207','commissionAccountId','00000000-0000-0000-0000-000000000208','taxAccountId','00000000-0000-0000-0000-000000000209',
             'amounts',jsonb_build_object('gross','15000','fee','400','tax','40','commission','100','net','14560',
-              'allocations',jsonb_build_array(jsonb_build_object('memberId','member','userId','00000000-0000-0000-0000-000000000001','walletId','wallet','accountId','account','allocationBps',7500,'amount','10920'),
-                jsonb_build_object('memberId','member2','userId','00000000-0000-0000-0000-000000000002','walletId','wallet2','accountId','account2','allocationBps',2500,'amount','3640'))))),
+              'allocations',jsonb_build_array(jsonb_build_object('memberId','member','userId','00000000-0000-0000-0000-000000000001','walletId','wallet','accountId','00000000-0000-0000-0000-000000000203','allocationBps',7500,'amount','10920'),
+                jsonb_build_object('memberId','member2','userId','00000000-0000-0000-0000-000000000002','walletId','wallet2','accountId','00000000-0000-0000-0000-000000000206','allocationBps',2500,'amount','3640'))))),
         repeat('d',64),'00000000-0000-0000-0000-000000000005',now() FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'`;
       rejected(create.replace("'net','14560'", "'net','14561'"), /Unbalanced reduced/);
       rejected(create.replace("'amount','10920'", "'amount','10921'"), /shared allocation/);
@@ -439,6 +439,45 @@ void test(
       assert.equal(sql("SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id"), before);
       assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3"), /20000\s+\|\s+20000\s+\|\s+BLOCKED/);
       assert.match(sql("SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'"), /APPROVED/);
+    });
+    await t.test("reduced settlement verifies actual Ledger, consumes consent atomically and freezes both payment paths", () => {
+      sql("ALTER TABLE ledger_transactions ADD COLUMN effective_at TIMESTAMPTZ");
+      sql(readFileSync(new URL("../database/prisma/migrations/20261223000000_add_tontine_reduced_payout_settlements/migration.sql", import.meta.url), "utf8"));
+      assert.match(sql("SELECT count(*) FROM permissions WHERE code='tontine.payout.reduced.execute' AND critical=true"), /\b1\b/);
+      assert.match(sql("SELECT count(*) FROM role_permissions"), /\b0\b/);
+      sql(`INSERT INTO ledger_transactions(id,type,business_reference,created_by_user_id,effective_at) VALUES
+        ('00000000-0000-0000-0000-000000000700','TONTINE_PAYOUT','tnrpay_test','00000000-0000-0000-0000-000000000008','2026-03-01T00:00:00Z');
+        INSERT INTO ledger_entries VALUES
+        ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000201','DEBIT',15000,'POSTED','XOF'),
+        ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000203','CREDIT',10920,'POSTED','XOF'),
+        ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000206','CREDIT',3640,'POSTED','XOF'),
+        ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000207','CREDIT',300,'POSTED','XOF'),
+        ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000208','CREDIT',100,'POSTED','XOF'),
+        ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000209','CREDIT',40,'POSTED','XOF');`);
+      const insertReduced = `INSERT INTO tontine_reduced_payout_settlements(id,public_reference,preparation_id,round_id,ledger_transaction_id,executed_by_user_id,preparation_snapshot_hash,paid_at)
+        VALUES ('00000000-0000-0000-0000-000000000701','tnrpay_test','00000000-0000-0000-0000-000000000600','00000000-0000-0000-0000-000000000012',
+        '00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000008',repeat('d',64),'2026-03-01T00:00:00Z')`;
+      const begin = "BEGIN; UPDATE tontine_rounds SET payout_status='PAID' WHERE round_number=3; ";
+      const consume = "UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000404'";
+      rejected(insertReduced, /approved independent proof/);
+      rejected(consume, /confirmed reduced payment proof/);
+      rejected(begin + insertReduced + "; COMMIT", /consumed consent/);
+      rejected(begin + insertReduced.replace("repeat('d',64)", "repeat('e',64)") + ";" + consume + "; COMMIT", /approved independent proof/);
+      sql("UPDATE ledger_transactions SET status='PREPARED' WHERE id='00000000-0000-0000-0000-000000000700'");
+      rejected(begin + insertReduced + ";" + consume + "; COMMIT", /Ledger posting is invalid/);
+      sql("UPDATE ledger_transactions SET status='POSTED' WHERE id='00000000-0000-0000-0000-000000000700'");
+      sql("UPDATE ledger_entries SET amount=10921 WHERE transaction_id='00000000-0000-0000-0000-000000000700' AND account_id='00000000-0000-0000-0000-000000000203'");
+      rejected(begin + insertReduced + ";" + consume + "; COMMIT", /Ledger entries are invalid/);
+      sql("UPDATE ledger_entries SET amount=10920 WHERE transaction_id='00000000-0000-0000-0000-000000000700' AND account_id='00000000-0000-0000-0000-000000000203'");
+      rejected(begin + insertReduced + ";" + consume + "; UPDATE ledger_entries SET amount=1 WHERE transaction_id='00000000-0000-0000-0000-000000000700'; COMMIT", /Ledger entries are invalid/);
+      assert.match(sql("SELECT payout_status FROM tontine_rounds WHERE round_number=3"), /BLOCKED/);
+      sql(begin + insertReduced + ";" + consume + "; COMMIT");
+      rejected("UPDATE tontine_reduced_payout_settlements SET paid_at=now()", /history is immutable/);
+      rejected("DELETE FROM tontine_reduced_payout_settlements", /history is immutable/);
+      rejected("UPDATE tontine_rounds SET payout_status='APPROVED' WHERE round_number=3", /paid round history is immutable/);
+      rejected("INSERT INTO tontine_payouts(id,public_reference,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at) VALUES ('00000000-0000-0000-0000-000000000702','tnpay_after_reduced','00000000-0000-0000-0000-000000000012','{\"version\":1}',repeat('a',64),'00000000-0000-0000-0000-000000000001',now())", /frozen after reduced settlement/);
+      assert.match(sql("SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'"), /EXECUTED/);
+      assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3"), /20000\s+\|\s+20000\s+\|\s+PAID/);
     });
     await t.test("approvals and payment require distinct reviewers and financial evidence", () => {
       rejected("UPDATE tontine_payouts SET status='APPROVED'", /approved_evidence/);
@@ -522,5 +561,46 @@ void test(
         );
       },
     );
+    await t.test("two concurrent reduced claims produce one settlement and preserve the original dossier", async () => {
+      sql(`INSERT INTO tontine_rounds(id,tontine_id,round_number,due_at,payout_status,expected_gross_amount,confirmed_gross_amount)
+        VALUES ('00000000-0000-0000-0000-000000000013','00000000-0000-0000-0000-000000000100',4,'2026-03-01T00:00:00Z','BLOCKED',20000,20000);
+        INSERT INTO tontine_payouts(id,public_reference,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
+        VALUES ('00000000-0000-0000-0000-000000000703','tnpay_concurrent','00000000-0000-0000-0000-000000000013','{"version":1}',repeat('a',64),'00000000-0000-0000-0000-000000000001',now());
+        INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
+        SELECT '00000000-0000-0000-0000-000000000405',tontine_id,type,'VOTING',payload||'{"roundNumber":4,"previousDueAt":"2026-03-01T00:00:00.000Z"}',quorum_rule,'tnd_concurrent',proposed_by_user_id
+        FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404';
+        INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000405','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000405','00000000-0000-0000-0000-000000000002','APPROVE');
+        UPDATE tontine_decisions SET status='APPROVED',approved_at=now() WHERE id='00000000-0000-0000-0000-000000000405';
+        INSERT INTO tontine_reduced_payout_preparations(id,public_reference,decision_id,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
+        SELECT '00000000-0000-0000-0000-000000000602','tnrp_concurrent','00000000-0000-0000-0000-000000000405','00000000-0000-0000-0000-000000000013',
+          snapshot||jsonb_build_object('decisionReference','tnd_concurrent','plan',(SELECT payload FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000405'),
+          'originalPayout',jsonb_build_object('publicReference','tnpay_concurrent','snapshotHash',repeat('a',64),'status','PENDING_REVIEW')),
+          repeat('e',64),prepared_by_user_id,now() FROM tontine_reduced_payout_preparations WHERE id='00000000-0000-0000-0000-000000000600';
+        UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006' WHERE id='00000000-0000-0000-0000-000000000602';
+        UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED' WHERE id='00000000-0000-0000-0000-000000000602';
+        INSERT INTO ledger_transactions(id,type,business_reference,created_by_user_id,effective_at) VALUES
+          ('00000000-0000-0000-0000-000000000703','TONTINE_PAYOUT','tnrpay_concurrent','00000000-0000-0000-0000-000000000008','2026-04-01T00:00:00Z');
+        INSERT INTO ledger_entries SELECT '00000000-0000-0000-0000-000000000703',account_id,direction,amount,status,currency_code FROM ledger_entries WHERE transaction_id='00000000-0000-0000-0000-000000000700';`);
+      rejected("UPDATE tontine_payouts SET status='PROCESSING' WHERE public_reference='tnpay_concurrent'", /frozen by its approved reduced revision/);
+      const claim = `BEGIN; DO $$ DECLARE claimed UUID; BEGIN
+        UPDATE tontine_rounds SET payout_status='PROCESSING' WHERE id='00000000-0000-0000-0000-000000000013' AND payout_status='BLOCKED' RETURNING id INTO claimed;
+        IF claimed IS NULL THEN RETURN; END IF; PERFORM pg_sleep(0.15);
+        UPDATE tontine_rounds SET payout_status='PAID' WHERE id=claimed;
+        INSERT INTO tontine_reduced_payout_settlements(id,public_reference,preparation_id,round_id,ledger_transaction_id,executed_by_user_id,preparation_snapshot_hash,paid_at)
+          VALUES ('00000000-0000-0000-0000-000000000704','tnrpay_concurrent','00000000-0000-0000-0000-000000000602',claimed,
+            '00000000-0000-0000-0000-000000000703','00000000-0000-0000-0000-000000000008',repeat('e',64),'2026-04-01T00:00:00Z');
+        UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000405';
+        RAISE NOTICE 'reduced-claimed'; END $$; COMMIT;`;
+      /** @returns {Promise<string>} */
+      const run = () => new Promise((resolve,reject) => {
+        const child=spawn("psql",connection,{stdio:["pipe","pipe","pipe"]}); let output="";
+        child.stdout.on("data",(chunk)=>{output+=String(chunk);}); child.stderr.on("data",(chunk)=>{output+=String(chunk);});
+        child.on("error",reject); child.on("close",(code)=>{if(code===0)resolve(output);else reject(new Error(output));}); child.stdin.end(claim);
+      });
+      const outputs=await Promise.all([run(),run()]); assert.equal(outputs.filter((output)=>output.includes("reduced-claimed")).length,1);
+      assert.match(sql("SELECT count(*) FROM tontine_reduced_payout_settlements WHERE round_id='00000000-0000-0000-0000-000000000013'"),/\b1\b/);
+      assert.match(sql("SELECT status,snapshot_hash FROM tontine_payouts WHERE public_reference='tnpay_concurrent'"),/PENDING_REVIEW\s+\|\s+a{64}/);
+      rejected("DELETE FROM tontine_payouts WHERE public_reference='tnpay_concurrent'",/history is frozen/);
+    });
   },
 );
