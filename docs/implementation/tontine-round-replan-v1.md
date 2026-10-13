@@ -48,7 +48,10 @@ Mise à jour : la branche DEFER dispose désormais de son application contrôlé
 décrite dans [le lot report](tontine-deferred-round-v1.md). Après de nouvelles
 revues, le plan passe en EXECUTED et le Client indique « Report appliqué — aucun
 paiement ». Les paragraphes suivants décrivent l'étape de consentement initiale ;
-la branche REDUCED_PAYOUT et son règlement ne sont pas encore livrés.
+la branche REDUCED_PAYOUT dispose maintenant d’une préparation persistante et
+de deux nouvelles revues, décrites dans
+[le lot préparation réduite](tontine-reduced-payout-preparation-v1.md).
+Son règlement Ledger et son panneau Control ne sont pas encore livrés.
 
 `APPROVED` signifie uniquement que le plan a obtenu l'accord unanime.
 `executionAvailable: false`, `requiresNewPayoutReviews: true` : aucun report

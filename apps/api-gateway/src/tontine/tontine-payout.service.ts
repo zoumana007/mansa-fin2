@@ -50,7 +50,7 @@ const roundSelect = {
   },
 } as const;
 type Round = Prisma.TontineRoundGetPayload<{ select: typeof roundSelect }>;
-interface Snapshot {
+export interface Snapshot {
   version: 1;
   evidenceHash: string;
   pricingRuleId: string;
@@ -493,6 +493,56 @@ export class TontinePayoutService {
           countryCode: input.countryCode, environment: input.environment } } });
       return selection;
     });
+  }
+  /** Read-only quote in the caller's serializable transaction. Consent is checked by the replan service. */
+  async reducedQuoteWithClient(
+    database: Prisma.TransactionClient,
+    reference: string,
+    number: number,
+    originalGross: bigint,
+    remainingGross: bigint,
+  ) {
+    const round = await this.round(database, reference, number);
+    if (
+      round?.expectedGrossAmount !== originalGross ||
+      remainingGross <= 0n ||
+      remainingGross >= originalGross ||
+      ["PAID", "PROCESSING", "PARTIALLY_PAID", "REVERSED", "CANCELLED"].includes(round.payoutStatus)
+    )
+      throw new ConflictException("Reduced distribution source is unavailable");
+    const now = new Date();
+    const position = await this.eligiblePosition(database, round, now);
+    const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
+    let amounts: ReturnType<typeof calculateTontinePayout>;
+    try {
+      amounts = calculateTontinePayout(remainingGross, rule, position.recipients);
+    } catch (error) {
+      throw new ConflictException(
+        error instanceof Error ? error.message : "Invalid reduced pricing",
+      );
+    }
+    const snapshot: Snapshot = {
+      version: 1,
+      evidenceHash: position.evidenceHash,
+      pricingRuleId: rule.id,
+      pricingVersion: rule.version,
+      amounts,
+      feeAccountId: binding.feeRevenueLedgerAccountId,
+      commissionAccountId: binding.commissionLedgerAccountId,
+      taxAccountId: binding.taxLedgerAccountId,
+    };
+    // This clone validates the new quote without changing the persisted historical round.
+    this.assertAmounts(snapshot, position, { ...round, expectedGrossAmount: remainingGross });
+    const original = await database.tontinePayout.findUnique({
+      where: { roundId: round.id },
+      select: { publicReference: true, snapshotHash: true, status: true },
+    });
+    if (
+      original !== null &&
+      ["PAID", "PROCESSING", "PARTIALLY_PAID", "REVERSED"].includes(original.status)
+    )
+      throw new ConflictException("Existing distribution requires financial resolution");
+    return { roundId: round.id, snapshot, originalPayout: original };
   }
   async prepare(actor: string, reference: string, number: number) {
     return this.transaction(async (database) => {

@@ -394,7 +394,7 @@ function setup(shared = true) {
     await service.review("compliance", "tnt_test", 1, "COMPLIANCE", true, "Contrôles validés");
     await service.review("fraud", "tnt_test", 1, "FRAUD", true, "Contrôles validés");
   };
-  return { service, state, controls, pricing, approve };
+  return { service, state, controls, pricing, approve, database };
 }
 void test("distribution preserves confirmed commitments of unpaid, cancelled and blocked other rounds", async () => {
   for (const payoutStatus of ["NOT_READY", "CANCELLED", "BLOCKED", "FAILED"]) {
@@ -480,6 +480,38 @@ void test("shared distribution traverses preparation, two independent approvals 
   assert.equal(JSON.stringify(history).includes("account-user"), false);
 });
 
+void test("reduced quote reuses live pricing and beneficiaries without changing any historical preparation", async () => {
+  const { service, state, pricing, database } = setup();
+  await service.prepare("creator", "tnt_test", 1);
+  const before = structuredClone(state);
+  const quote = await service.reducedQuoteWithClient(
+    database as never,
+    "tnt_test",
+    1,
+    20000n,
+    15000n,
+  );
+  assert.equal(quote.snapshot.amounts.gross, "15000");
+  assert.equal(quote.snapshot.amounts.net, "14560");
+  assert.equal(quote.originalPayout?.publicReference, state.payout?.publicReference);
+  assert.deepEqual(state, before);
+  assert.equal(pricing.status, "ACTIVE");
+  pricing.fixedFeeAmount = 800n;
+  assert.equal(
+    (await service.reducedQuoteWithClient(database as never, "tnt_test", 1, 20000n, 15000n))
+      .snapshot.amounts.fee,
+    "800",
+  );
+  pricing.status = "DRAFT";
+  await assert.rejects(
+    service.reducedQuoteWithClient(database as never, "tnt_test", 1, 20000n, 15000n),
+    /pricing context/,
+  );
+  await assert.rejects(
+    service.reducedQuoteWithClient(database as never, "tnt_test", 1, 20000n, 20000n),
+    /source/,
+  );
+});
 void test("individual distribution credits the entire net amount and preparation replay freezes pricing", async () => {
   const { service, state, pricing, approve } = setup(false);
   const first = await service.prepare("creator", "tnt_test", 1);

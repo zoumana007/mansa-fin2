@@ -1847,6 +1847,9 @@ model User {
   tontineDeferredComplianceReviews TontineDeferredRoundApplication[] @relation("TontineDeferredComplianceReviewer")
   tontineDeferredFraudReviews TontineDeferredRoundApplication[] @relation("TontineDeferredFraudReviewer")
   tontineDeferredApplications TontineDeferredRoundApplication[] @relation("TontineDeferredApplier")
+  tontineReducedPreparations TontineReducedPayoutPreparation[] @relation("TontineReducedPreparer")
+  tontineReducedComplianceReviews TontineReducedPayoutPreparation[] @relation("TontineReducedCompliance")
+  tontineReducedFraudReviews TontineReducedPayoutPreparation[] @relation("TontineReducedFraud")
   id                                   String                                @id @default(uuid()) @db.Uuid
   email                                String                                @unique @db.VarChar(320)
   status                               UserStatus                            @default(PENDING_VERIFICATION)
@@ -5054,6 +5057,7 @@ model TontineRound {
   contributions TontineContribution[]
   payout TontinePayout?
   deferredApplications TontineDeferredRoundApplication[]
+  reducedPayoutPreparations TontineReducedPayoutPreparation[]
   @@unique([tontineId, roundNumber])
   @@index([tontineId, dueAt])
   @@map("tontine_rounds")
@@ -5082,6 +5086,28 @@ model TontineDeferredRoundApplication {
   applier User? @relation("TontineDeferredApplier", fields: [appliedByUserId], references: [id], onDelete: Restrict, map: "tontine_deferred_applier_fkey")
   @@index([roundId, createdAt])
   @@map("tontine_deferred_round_applications")
+}
+
+model TontineReducedPayoutPreparation {
+  id String @id @default(uuid()) @db.Uuid
+  publicReference String @unique @map("public_reference") @db.VarChar(50)
+  decisionId String @unique @map("decision_id") @db.Uuid
+  roundId String @map("round_id") @db.Uuid
+  status String @default("PENDING_REVIEW") @db.VarChar(20)
+  snapshot Json
+  snapshotHash String @map("snapshot_hash") @db.Char(64)
+  preparedByUserId String @map("prepared_by_user_id") @db.Uuid
+  complianceReviewerId String? @map("compliance_reviewer_id") @db.Uuid
+  fraudReviewerId String? @map("fraud_reviewer_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  decision TontineDecision @relation(fields: [decisionId], references: [id], onDelete: Restrict, map: "tontine_reduced_decision_fkey")
+  round TontineRound @relation(fields: [roundId], references: [id], onDelete: Restrict, map: "tontine_reduced_round_fkey")
+  preparer User @relation("TontineReducedPreparer", fields: [preparedByUserId], references: [id], onDelete: Restrict, map: "tontine_reduced_preparer_fkey")
+  complianceReviewer User? @relation("TontineReducedCompliance", fields: [complianceReviewerId], references: [id], onDelete: Restrict, map: "tontine_reduced_compliance_fkey")
+  fraudReviewer User? @relation("TontineReducedFraud", fields: [fraudReviewerId], references: [id], onDelete: Restrict, map: "tontine_reduced_fraud_fkey")
+  @@index([roundId, createdAt])
+  @@map("tontine_reduced_payout_preparations")
 }
 
 model TontinePayout {
@@ -5266,6 +5292,7 @@ model TontineDisputeEvidence {
 }
 
 model TontineDecision {
+  reducedPayoutPreparation TontineReducedPayoutPreparation?
   deferredApplication TontineDeferredRoundApplication?
   refundSettlement TontineRefundSettlement?
   id String @id @default(uuid()) @db.Uuid

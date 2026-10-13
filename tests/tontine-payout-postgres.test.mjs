@@ -394,6 +394,52 @@ void test(
       rejected(`UPDATE tontine_decisions SET status='APPROVED' ${decisionWhere}`,/Final round replans are immutable/);
       assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=2"),/20000\s+\|\s+20000\s+\|\s+BLOCKED/);
     });
+    await t.test("reduced preparations preserve history, require new ordered reviews and never execute consent", () => {
+      sql(readFileSync(new URL("../database/prisma/migrations/20261222000000_add_tontine_reduced_payout_preparations/migration.sql", import.meta.url), "utf8"));
+      sql(`INSERT INTO tontine_rounds(id,tontine_id,round_number,due_at,payout_status,expected_gross_amount,confirmed_gross_amount)
+        VALUES ('00000000-0000-0000-0000-000000000012','00000000-0000-0000-0000-000000000100',3,'2026-02-01T00:00:00Z','BLOCKED',20000,20000);
+        INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
+        VALUES ('00000000-0000-0000-0000-000000000404','00000000-0000-0000-0000-000000000100','REFUND_ROUND_REPLAN','VOTING',
+        jsonb_build_object('version',1,'roundNumber',3,'mode','REDUCED_PAYOUT','originalGross','20000','remainingGross','15000','refundedPrincipal','5000',
+        'previousDueAt','2026-02-01T00:00:00.000Z','newDueAt',NULL,'snapshotHash',repeat('a',64),'evidenceHash',repeat('b',64),'countryCode','ML','currencyCode','XOF','environment','SANDBOX'),
+        '{"mode":"UNANIMOUS_ACTIVE_MEMBERS","requiredApprovals":2,"eligibleVoterUserIds":["00000000-0000-0000-0000-000000000001","00000000-0000-0000-0000-000000000002"]}',
+        'tnd_reduced','00000000-0000-0000-0000-000000000004');
+        INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000404','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000404','00000000-0000-0000-0000-000000000002','APPROVE');
+        UPDATE tontine_decisions SET status='APPROVED',approved_at=now() WHERE id='00000000-0000-0000-0000-000000000404';`);
+      const before = sql("SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id");
+      const create = `INSERT INTO tontine_reduced_payout_preparations(id,public_reference,decision_id,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
+        SELECT '00000000-0000-0000-0000-000000000600','tnrp_test',id,'00000000-0000-0000-0000-000000000012',
+        jsonb_build_object('version',1,'operation','REDUCED_PAYOUT_PREPARATION','decisionReference',public_reference,'plan',payload,'originalPayout',NULL,
+          'excludedUserIds',jsonb_build_array('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'),
+          'payout',jsonb_build_object('version',1,'evidenceHash',repeat('c',64),'pricingRuleId','pricing','pricingVersion',1,
+            'feeAccountId','fee','commissionAccountId','commission','taxAccountId','tax',
+            'amounts',jsonb_build_object('gross','15000','fee','400','tax','40','commission','100','net','14560',
+              'allocations',jsonb_build_array(jsonb_build_object('memberId','member','userId','00000000-0000-0000-0000-000000000001','walletId','wallet','accountId','account','allocationBps',7500,'amount','10920'),
+                jsonb_build_object('memberId','member2','userId','00000000-0000-0000-0000-000000000002','walletId','wallet2','accountId','account2','allocationBps',2500,'amount','3640'))))),
+        repeat('d',64),'00000000-0000-0000-0000-000000000005',now() FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'`;
+      rejected(create.replace("'net','14560'", "'net','14561'"), /Unbalanced reduced/);
+      rejected(create.replace("'amount','10920'", "'amount','10921'"), /shared allocation/);
+      rejected(create.replace("'gross','15000'", "'gross','20000'"), /Unbalanced reduced/);
+      sql(create);
+      rejected(create.replace("000000000600", "000000000601").replace("tnrp_test", "tnrp_duplicate"), /decision_id_key/);
+      rejected("UPDATE tontine_reduced_payout_preparations SET snapshot=snapshot||'{\"version\":2}'", /evidence is immutable/);
+      rejected("UPDATE tontine_reduced_payout_preparations SET status='APPROVED'", /approval/);
+      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006',fraud_reviewer_id='00000000-0000-0000-0000-000000000007'", /sequential/);
+      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id=prepared_by_user_id", /independence/);
+      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000001'", /independent/);
+      sql("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006'");
+      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000008'", /cannot be replaced/);
+      rejected("UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id=compliance_reviewer_id", /independence/);
+      rejected("BEGIN; UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'; SELECT 1/0; COMMIT", /division by zero/);
+      assert.match(sql("SELECT status,fraud_reviewer_id FROM tontine_reduced_payout_preparations"), /PENDING_REVIEW/);
+      sql("UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'");
+      rejected("UPDATE tontine_reduced_payout_preparations SET status='PENDING_REVIEW'", /Final reduced/);
+      rejected("DELETE FROM tontine_reduced_payout_preparations", /history cannot be deleted/);
+      rejected("UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000404'", /deferred proof/);
+      assert.equal(sql("SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id"), before);
+      assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3"), /20000\s+\|\s+20000\s+\|\s+BLOCKED/);
+      assert.match(sql("SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'"), /APPROVED/);
+    });
     await t.test("approvals and payment require distinct reviewers and financial evidence", () => {
       rejected("UPDATE tontine_payouts SET status='APPROVED'", /approved_evidence/);
       rejected(
