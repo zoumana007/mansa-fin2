@@ -92,6 +92,13 @@ nouveau run de toutes les suites sur ce bilan documentaire.
 
 ## Prochains blocs cohérents
 
+Mise à jour après le bilan initial : la [qualification HTTP création/collecte par parts](tontine-http-shared-cycle-v1.md)
+couvre maintenant création, invitation, acceptation, trois parts pour deux membres,
+rotation initiale unanime, génération persistante et cotisations via HTTP. Les groupes
+et obligations ne sont plus préprovisionnés dans ce scénario. Le payout partagé à
+échéance et la clôture complète ne sont pas revendiqués ; les dates ne sont pas
+modifiées pour faire croire à un cycle intégral terminé.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation
