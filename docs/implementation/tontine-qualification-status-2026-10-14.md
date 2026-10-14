@@ -99,6 +99,12 @@ et obligations ne sont plus préprovisionnés dans ce scénario. Le payout parta
 échéance et la clôture complète ne sont pas revendiqués ; les dates ne sont pas
 modifiées pour faire croire à un cycle intégral terminé.
 
+Mise à jour suivante : la [distribution HTTP partagée](tontine-http-shared-payout-v1.md)
+qualifie deux co-titulaires 75/25 sur un groupe synthétique distinct déjà à échéance,
+avec cotisations HTTP, KYC revérifié, double revue, concurrence, écritures et reçus/PDF
+personnels. Cela clôt cette lacune de qualification ciblée ; trois titulaires,
+arrondis non divisibles, succession et clôture complète ne sont pas certifiés.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

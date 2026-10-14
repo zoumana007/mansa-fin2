@@ -10,6 +10,7 @@ import { LedgerService } from "../src/ledger/ledger.service.js";
 import { TokenService } from "../src/identity/token.service.js";
 import { exerciseRefundReplanHttp } from "./support/tontine-reduced-http.js";
 import { exerciseSharedCycleHttp } from "./support/tontine-shared-cycle-http.js";
+import { exerciseSharedPayoutHttp } from "./support/tontine-shared-payout-http.js";
 
 void test(
   "authenticated HTTP standard, reduced, deferred and shared creation/collection Tontine flows preserve consent and accounting",
@@ -507,6 +508,22 @@ void test(
       "DEFER",
     );
     await exerciseSharedCycleHttp({
+      prisma,
+      ledger,
+      base,
+      creator,
+      member,
+      compliance,
+      fraud,
+      stranger,
+      walletA,
+      walletB,
+      pricingId: pricing.id,
+      fundingId: funding.id,
+      actor,
+      request,
+    });
+    await exerciseSharedPayoutHttp({
       prisma,
       ledger,
       base,

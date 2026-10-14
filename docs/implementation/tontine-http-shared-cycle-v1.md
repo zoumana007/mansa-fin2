@@ -50,8 +50,9 @@ Les mutations du groupe, des membres, des parts, du vote, du calendrier et des
 cotisations passent par HTTP ; les lectures Prisma servent aux assertions persistantes.
 
 L'horloge et les échéances ne sont pas modifiées pour forcer un versement anticipé.
-Le payout aux co-titulaires à échéance reste à qualifier séparément via HTTP, même
-si les calculs et écritures partagés disposent déjà de tests Prisma/Ledger.
+Le payout aux co-titulaires à échéance dispose désormais d'un [scénario HTTP distinct](tontine-http-shared-payout-v1.md),
+avec un autre groupe synthétique déjà arrivé à terme. Il ne transforme pas le
+présent calendrier futur en cycle complet accéléré.
 Le règlement concurrent des cotisations n'est pas revendiqué par ces rejeux séquentiels.
 Le worker automatique, la succession, le remplacement, les rails externes, les
 interactions Client/Control et la clôture complète restent des qualifications distinctes.
