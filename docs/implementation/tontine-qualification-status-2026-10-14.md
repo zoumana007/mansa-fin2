@@ -123,6 +123,11 @@ le SDK S3 réel vers un double HTTP local, confirmation et rattachement persista
 approbation sans paiement automatique et téléchargement privé. Cela ne certifie
 ni le stockage externe, ni son chiffrement/signature, ni une succession réelle.
 
+Mise à jour suivante : [litiges HTTP](tontine-disputes-http-qualification-v1.md)
+qualifient ouverture, revue, résolution concurrente, appel autorisé et les deux
+chemins de clôture. Audit/notification restent uniques et les écritures Ledger
+inchangées ; aucune compensation financière ni clôture de tontine n'est présumée.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

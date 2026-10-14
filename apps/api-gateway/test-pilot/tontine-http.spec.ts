@@ -15,6 +15,7 @@ import { exerciseAutomaticRefund } from "./support/tontine-automatic-refund.js";
 import { exerciseReplacementHttp } from "./support/tontine-replacement-http.js";
 import { exerciseIncidentsHttp } from "./support/tontine-incidents-http.js";
 import { startIncidentStorage } from "./support/tontine-storage-http.js";
+import { exerciseDisputesHttp } from "./support/tontine-disputes-http.js";
 import { TontineRefundSettlementService } from "../src/tontine/tontine-refund-settlement.service.js";
 
 void test(
@@ -582,6 +583,22 @@ void test(
       request,
     });
     await exerciseIncidentsHttp({
+      prisma,
+      ledger,
+      base,
+      creator,
+      member,
+      compliance,
+      fraud,
+      stranger,
+      walletA,
+      walletB,
+      pricingId: pricing.id,
+      fundingId: funding.id,
+      actor,
+      request,
+    });
+    await exerciseDisputesHttp({
       prisma,
       ledger,
       base,

@@ -8,6 +8,8 @@ Décision, audit et notification persistante utilisent la même transaction sér
 
 Les tests couvrent la matrice complète actions/états, les entrées invalides, les conflits et les échecs atomiques avec des doubles transactionnels. Ils ne constituent pas une validation de concurrence sur PostgreSQL réel ni de livraison push par un fournisseur.
 
+La [qualification HTTP complémentaire](tontine-disputes-http-qualification-v1.md) exerce désormais les deux chemins de clôture et deux résolutions concurrentes sur PostgreSQL temporaire. Elle vérifie l'unicité audit/notification et l'invariance du Ledger ; la livraison fournisseur reste distincte.
+
 ## Raccordement Mansa Control
 
 La section « Litiges Tontine » est montée uniquement après MFA avec la permission `tontine.admin.resolve_dispute`. Le formulaire consulte un dossier par ses deux références ; détail et métadonnées des preuves sont chargés en parallèle depuis les routes protégées. Le détail expose le motif, le statut et la référence d’opération, sans identifiant utilisateur ni clé de stockage.
