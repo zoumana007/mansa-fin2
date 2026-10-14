@@ -4,7 +4,10 @@ import {
   voteClientTontineRoundReplan,
   type ClientTontineDecisionRecord,
 } from "../src/api/tontines";
-import { tontineRoundReplanPayload } from "../src/services/tontine-round-replan";
+import {
+  tontineRoundReplanPayload,
+  tontineRoundReplanPresentation,
+} from "../src/services/tontine-round-replan";
 const session = {
   apiBaseUrl: "https://api.mansa.test",
   accessToken: "test-token",
@@ -97,4 +100,35 @@ void test("Client uses dedicated consent route and refuses a substituted hash or
         Promise.resolve(Response.json(bad)),
       ),
     );
+});
+void test("Client distinguishes consent from executed date-only deferral and reduced payment", () => {
+  const deferred = {
+    ...decision,
+    payload: { ...payload, mode: "DEFER", newDueAt: "2099-01-01T00:00:00Z" },
+  };
+  const pending = tontineRoundReplanPresentation(deferred);
+  assert.ok(pending);
+  assert.equal(pending.dateLabel, "Nouvelle date proposée");
+  assert.equal(pending.result, null);
+  assert.equal(
+    tontineRoundReplanPresentation({ ...deferred, status: "APPROVED" })?.result,
+    "Consentement enregistré — non exécuté",
+  );
+  const applied = tontineRoundReplanPresentation({ ...deferred, status: "EXECUTED" });
+  assert.ok(applied);
+  assert.equal(applied.dateLabel, "Nouvelle date appliquée");
+  assert.equal(applied.result, "Report appliqué — aucun paiement");
+  assert.match(applied.description, /distribution reste bloquée/);
+  assert.doesNotMatch(applied.description, /restent nécessaires/);
+  assert.equal(
+    tontineRoundReplanPresentation({ ...decision, status: "EXECUTED" })?.result,
+    "Versement réduit effectué",
+  );
+  assert.equal(
+    tontineRoundReplanPresentation({
+      ...deferred,
+      payload: { ...deferred.payload, snapshotHash: "invalid" },
+    }),
+    null,
+  );
 });

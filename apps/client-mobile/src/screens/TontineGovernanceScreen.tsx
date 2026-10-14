@@ -15,7 +15,10 @@ import {
 import { useTontineAction } from "../hooks/useTontineAction";
 import { tontineDate, tontineLabel } from "../services/tontine-journey";
 import { tontineVoteProgress } from "../services/tontine-rotation";
-import { tontineRoundReplanPayload } from "../services/tontine-round-replan";
+import {
+  tontineRoundReplanPayload,
+  tontineRoundReplanPresentation,
+} from "../services/tontine-round-replan";
 import {
   loadTontineGovernance,
   prepareTontineGovernance,
@@ -396,6 +399,7 @@ export function TontineGovernanceScreen({
               {context.decisions.map((decision) => {
                 const refund = tontineRefundConsentPayload(decision);
                 const replan = tontineRoundReplanPayload(decision);
+                const replanPresentation = tontineRoundReplanPresentation(decision);
                 const progress = tontineVoteProgress(decision);
                 const payload = decision.payload;
                 const duePayload =
@@ -448,16 +452,12 @@ export function TontineGovernanceScreen({
                           />
                           {replan.newDueAt === null ? null : (
                             <TontineFact
-                              label="Nouvelle date proposée"
+                              label={replanPresentation?.dateLabel ?? "Nouvelle date proposée"}
                               value={tontineDate(replan.newDueAt)}
                             />
                           )}
                           <TontineFact label="Motif" value={replan.reason} />
-                          <Text style={styles.subtitle}>
-                            L’accord est enregistré séparément. Aucun paiement ni changement de
-                            calendrier n’est exécuté par ce vote ; de nouvelles validations
-                            financières restent nécessaires.
-                          </Text>
+                          <Text style={styles.subtitle}>{replanPresentation?.description}</Text>
                         </>
                       )
                     ) : null}
@@ -490,20 +490,15 @@ export function TontineGovernanceScreen({
                       value={
                         decision.status === "VOTING" && !tontineGovernanceOpen(decision)
                           ? "Vote expiré ou date invalide"
-                          : decision.type === "REFUND_ROUND_REPLAN" &&
-                              decision.status === "EXECUTED"
-                            ? replan?.mode === "REDUCED_PAYOUT"
-                              ? "Versement réduit effectué"
-                              : replan?.mode === "DEFER"
-                                ? "Report appliqué — aucun paiement"
-                                : "Décision appliquée"
+                          : decision.type === "REFUND_ROUND_REPLAN" && replanPresentation?.result
+                            ? replanPresentation.result
                             : decision.type === "REFUND_FUND_RELEASE" &&
                                 decision.status === "APPROVED"
                               ? "Consentement enregistré — non payé"
                               : tontineLabel(decision.status)
                       }
                     />
-                    {duePayload === null ? null : (
+                    {duePayload === null || decision.type === "REFUND_ROUND_REPLAN" ? null : (
                       <>
                         <Text style={styles.subtitle}>Tour {String(number)}</Text>
                         <TontineFact label="Avant" value={tontineDate(previous ?? "")} />

@@ -56,6 +56,12 @@ Sous `/v1/tontines/:reference` :
 Le Client distingue « Report appliqué — aucun paiement » du consentement.
 Son calendrier existant lit la nouvelle date serveur après actualisation ; aucun
 nouvel écran ni refonte visuelle n'est ajouté.
+L'historique Client distingue la date proposée de la date appliquée, affiche un
+consentement APPROVED comme non exécuté et ne demande plus de nouvelles validations
+pour un report déjà EXECUTED. Le résumé rappelle alors l'absence de paiement et le
+blocage de la distribution. Les dates du plan ne sont plus affichées deux fois dans
+la même ligne de décision. Ces contrôles de présentation ne constituent pas une
+validation interactive sur simulateur.
 
 ## Migration et vérifications
 

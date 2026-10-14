@@ -1,4 +1,26 @@
 import type { ClientTontineDecisionRecord } from "../api/tontines";
+export function tontineRoundReplanPresentation(
+  decision: Pick<ClientTontineDecisionRecord, "type" | "status" | "payload">,
+) {
+  const plan = tontineRoundReplanPayload(decision);
+  if (plan === null) return null;
+  if (decision.status === "EXECUTED")
+    return {
+      dateLabel: "Nouvelle date appliquée",
+      result:
+        plan.mode === "DEFER" ? "Report appliqué — aucun paiement" : "Versement réduit effectué",
+      description:
+        plan.mode === "DEFER"
+          ? "Le report a été appliqué après les validations requises. Aucun paiement n’a été effectué ; le montant contractuel est conservé et la distribution reste bloquée. Actualisez le calendrier pour consulter la nouvelle échéance."
+          : "Le versement réduit a été effectué après les validations requises. Le montant initial et le remboursement restent conservés dans l’historique.",
+    };
+  return {
+    dateLabel: "Nouvelle date proposée",
+    result: decision.status === "APPROVED" ? "Consentement enregistré — non exécuté" : null,
+    description:
+      "L’accord est enregistré séparément. Aucun paiement ni changement de calendrier n’est exécuté par ce vote ; de nouvelles validations financières restent nécessaires.",
+  };
+}
 export function tontineRoundReplanPayload(
   decision: Pick<ClientTontineDecisionRecord, "type" | "status" | "payload">,
 ) {
