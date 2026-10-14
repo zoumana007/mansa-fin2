@@ -86,7 +86,7 @@ test("project calculator uses its own capability and cannot imply credit availab
   const plan = await service.calculate("user-a", {
     targetAmount: "100000",
     currentAmount: "0",
-    targetDate: "2026-10-14T12:00:00.000Z",
+    targetDate: new Date(Date.now() + 14 * 86_400_000).toISOString(),
     countryCode: "ML",
   });
   assert.equal(key, "projectCalculator");
