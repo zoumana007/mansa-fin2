@@ -111,6 +111,12 @@ avant conditions, contrôles de consentement/droits, deux processors simultanés
 reprise et reçu privé. Le déclenchement cron, le déploiement réel et les autres cas
 de succession/réconciliation restent distincts.
 
+Mise à jour suivante : [sorties et remplacements HTTP](tontine-replacement-http-qualification-v1.md)
+qualifient le transfert futur partagé, son consentement et sa concurrence, ainsi
+que la revue manuelle après tour reçu et pour le créateur. La preuve temporelle des
+nouvelles exécutions est stabilisée ; aucun historique réécrit. Décès/incapacité
+et résolution financière des dossiers ne sont pas déclarés terminés.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

@@ -378,11 +378,16 @@ function fixture(shared = false) {
                 details: { commitmentHash: state.consentHashOverride ?? commitmentHash },
               },
         ),
-      create: (input: { data: { action: string; details: { executedAt?: string } } }) => {
+      create: (input: {
+        data: { action: string; createdAt?: Date; details: { executedAt?: string } };
+      }) => {
         if (control.failure === "audit") throw new Error("audit unavailable");
         state.audits.push(input.data.action);
-        if (input.data.details.executedAt !== undefined)
-          state.executedAt = new Date(input.data.details.executedAt);
+        if (input.data.details.executedAt !== undefined) {
+          assert.ok(input.data.createdAt instanceof Date);
+          assert.equal(input.data.createdAt.toISOString(), input.data.details.executedAt);
+          state.executedAt = input.data.createdAt;
+        }
         return Promise.resolve({});
       },
     },

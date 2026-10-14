@@ -22,4 +22,9 @@ La résolution du dossier ne contourne pas les contrôles d’exécution. Un tra
 
 L’exécution est réservée au créateur, après approbation collective, sur une route authentifiée avec MFA. Le client ne fournit ni montant, ni preuve de règlement, ni nouveau bénéficiaire à cette route.
 
-Les tests unitaires simulent les pertes de claims, les échecs d’audit et de notifications, le rollback, les réessais, les parts partagées et les dossiers de revue. La concurrence réelle et les contraintes PostgreSQL doivent encore être vérifiées sur une base de test dédiée avant activation en production.
+Les tests unitaires simulent les pertes de claims, les échecs d’audit et de notifications,
+le rollback, les réessais, les parts partagées et les dossiers de revue. La concurrence
+réelle et les contraintes PostgreSQL sont maintenant exercées dans le
+[scénario HTTP de remplacement](tontine-replacement-http-qualification-v1.md), avec
+transfert futur partagé et deux cas routés en revue manuelle. Cela ne qualifie pas
+la résolution de successions/litiges ni l'activation en production.
