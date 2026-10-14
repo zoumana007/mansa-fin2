@@ -8,10 +8,10 @@ import { AppModule } from "../src/app.module.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { LedgerService } from "../src/ledger/ledger.service.js";
 import { TokenService } from "../src/identity/token.service.js";
-import { exerciseReducedHttp } from "./support/tontine-reduced-http.js";
+import { exerciseRefundReplanHttp } from "./support/tontine-reduced-http.js";
 
 void test(
-  "authenticated HTTP standard and reduced Tontine distributions preserve consent, roles, accounting and private receipts",
+  "authenticated HTTP standard, reduced and deferred Tontine flows preserve consent, roles and accounting",
   {
     skip: process.env.RUN_TONTINE_HTTP_INTEGRATION !== "1",
     timeout: 60_000,
@@ -470,7 +470,7 @@ void test(
         .toString(),
       "%PDF-",
     );
-    await exerciseReducedHttp({
+    await exerciseRefundReplanHttp({
       prisma,
       ledger,
       base,
@@ -486,6 +486,25 @@ void test(
       actor,
       request,
     });
+    await exerciseRefundReplanHttp(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      "DEFER",
+    );
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

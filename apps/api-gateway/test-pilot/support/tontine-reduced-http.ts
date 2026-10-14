@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { PrismaService } from "../../src/database/prisma.service.js";
 import type { LedgerService } from "../../src/ledger/ledger.service.js";
+import { exerciseDeferredApplicationHttp } from "./tontine-deferred-http.js";
 
 interface Actor {
   user: { id: string };
@@ -12,7 +13,7 @@ interface Wallet {
   id: string;
   ledgerAccountId: string;
 }
-interface Fixture {
+export interface Fixture {
   prisma: PrismaService;
   ledger: LedgerService;
   base: string;
@@ -44,21 +45,24 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 /** All workflow mutations use production HTTP routes. Only the initial fixture is seeded. */
-export async function exerciseReducedHttp(f: Fixture) {
+export async function exerciseRefundReplanHttp(
+  f: Fixture,
+  mode: "REDUCED_PAYOUT" | "DEFER" = "REDUCED_PAYOUT",
+) {
   const { prisma, ledger, request, creator, member, compliance, fraud } = f;
+  const prefix = mode === "DEFER" ? "deferred" : "reduced";
+  const walletBBefore = BigInt((await ledger.getBalance(f.walletB.ledgerAccountId)).balance);
   const context = { countryCode: "ML", environment: "SANDBOX" },
     moneyContext = { ...context, currencyCode: "XOF" };
   const past = new Date(Date.now() - 60_000),
     expiresAt = new Date(Date.now() + 600_000).toISOString();
-  const checker = await f.actor("refund_checker", ["tontine.compliance.review"]);
-  const refundExecutor = await f.actor("refund_executor", ["tontine.refund.execute"]);
-  const maker = await f.actor("reduced_maker", ["tontine.compliance.review"]);
-  const executor = await f.actor("reduced_executor", ["tontine.payout.reduced.execute"]);
-  const noMfa = await f.actor("reduced_password", ["tontine.payout.reduced.execute"], false);
+  const checker = await f.actor(`${prefix}_refund_checker`, ["tontine.compliance.review"]);
+  const refundExecutor = await f.actor(`${prefix}_refund_executor`, ["tontine.refund.execute"]);
+  const maker = await f.actor(`${prefix}_maker`, ["tontine.compliance.review"]);
   const id = randomUUID();
   const collection = await prisma.ledgerAccount.create({
     data: {
-      publicReference: "http_reduced_collection",
+      publicReference: `http_${prefix}_collection`,
       ownerType: "TECHNICAL",
       ownerId: id,
       subtype: "TONTINE_COLLECTION",
@@ -70,8 +74,8 @@ export async function exerciseReducedHttp(f: Fixture) {
   const group = await prisma.tontine.create({
     data: {
       id,
-      publicReference: "tnt_http_reduced",
-      name: "Reduced HTTP fixture",
+      publicReference: `tnt_http_${prefix}`,
+      name: `${prefix} HTTP fixture`,
       type: "ROTATING_STANDARD",
       status: "ACTIVE",
       creatorUserId: creator.user.id,
@@ -82,7 +86,7 @@ export async function exerciseReducedHttp(f: Fixture) {
       memberTargetCount: 2,
       minMemberCount: 2,
       maxMemberCount: 20,
-      termsVersion: "reduced_http_v1",
+      termsVersion: `${prefix}_http_v1`,
     },
   });
   await prisma.tontineRuleVersion.create({
@@ -106,7 +110,7 @@ export async function exerciseReducedHttp(f: Fixture) {
           status: "ACTIVE",
           rotationPosition: i + 1,
           role: i === 0 ? "CREATOR" : "MEMBER",
-          termsVersionAccepted: "reduced_http_v1",
+          termsVersionAccepted: `${prefix}_http_v1`,
           termsAcceptedAt: past,
           joinedAt: past,
         },
@@ -121,6 +125,7 @@ export async function exerciseReducedHttp(f: Fixture) {
       beneficiaryMemberId: a.id,
       opensAt: past,
       dueAt: past,
+      ...(mode === "DEFER" ? { graceEndsAt: new Date(past.getTime() + 30_000) } : {}),
       expectedGrossAmount: 20000n,
       confirmedGrossAmount: 20000n,
       payoutStatus: "PENDING_REVIEW",
@@ -140,14 +145,14 @@ export async function exerciseReducedHttp(f: Fixture) {
     journalCode: "GENERAL",
     ...moneyContext,
     effectiveAt: past.toISOString(),
-    source: "isolated-reduced-http",
-    description: "Isolated reduced HTTP funds",
+    source: `isolated-${prefix}-http`,
+    description: `Isolated ${prefix} HTTP funds`,
   };
   await ledger.postTransaction(
     {
       ...posting,
       type: "TEST_FUNDING",
-      idempotencyKey: "http-reduced-funding",
+      idempotencyKey: `http-${prefix}-funding`,
       entries: [
         { accountId: f.fundingId, direction: "DEBIT", amount: "20000", label: "Synthetic funding" },
         {
@@ -177,7 +182,7 @@ export async function exerciseReducedHttp(f: Fixture) {
         ...posting,
         type: "TONTINE_CONTRIBUTION",
         businessReference: reference,
-        idempotencyKey: `reduced-http-${m.id}`,
+        idempotencyKey: `${prefix}-http-${m.id}`,
         entries: [
           {
             accountId: wallet.ledgerAccountId,
@@ -219,7 +224,7 @@ export async function exerciseReducedHttp(f: Fixture) {
     {
       ...context,
       amount: "5000",
-      idempotencyKey: "reduced-http-refund",
+      idempotencyKey: `${prefix}-http-refund`,
       note: "Partial principal refund",
     },
   );
@@ -259,7 +264,8 @@ export async function exerciseReducedHttp(f: Fixture) {
   );
   assert.equal(refunded.payload.status, "PAID");
   assert.equal((await ledger.getBalance(collection.id)).balance, "15000");
-  assert.equal((await ledger.getBalance(f.walletB.ledgerAccountId)).balance, "5000");
+  const walletBBalance = (await ledger.getBalance(f.walletB.ledgerAccountId)).balance;
+  assert.equal(walletBBalance, (walletBBefore + 5000n).toString());
   const refundReplay = await request(
     refundPath + "/settlement",
     refundExecutor.token,
@@ -275,10 +281,11 @@ export async function exerciseReducedHttp(f: Fixture) {
   assert.equal(preview.payload.remainingGross, "15000");
   const proposed = await request(root + "/rounds/1/refund-replans", compliance.token, 201, {
     ...context,
-    mode: "REDUCED_PAYOUT",
+    mode,
+    ...(mode === "DEFER" ? { newDueAt: new Date(Date.now() + 43_200_000).toISOString() } : {}),
     expectedEvidenceHash: field(preview.payload, "evidenceHash"),
     expiresAt,
-    note: "Reduce after refunded principal",
+    note: `${prefix} after refunded principal`,
   });
   const decisionRef = field(proposed.payload, "publicReference"),
     planHash = field(object(proposed.payload.payload), "snapshotHash");
@@ -293,6 +300,27 @@ export async function exerciseReducedHttp(f: Fixture) {
   const votesPath = `${root}/refund-replans/${decisionRef}/votes`,
     vote = { ...context, choice: "APPROVE", expectedSnapshotHash: planHash };
   await request(votesPath, creator.token, 201, vote);
+  if (mode === "DEFER") {
+    await exerciseDeferredApplicationHttp(f, {
+      root,
+      query,
+      context,
+      decisionRef,
+      planHash,
+      votesPath,
+      vote,
+      maker,
+      checker,
+      refundExecutor,
+      roundId: round.id,
+      groupId: group.id,
+      collectionId: collection.id,
+      historical,
+    });
+    return;
+  }
+  const executor = await f.actor("reduced_executor", ["tontine.payout.reduced.execute"]);
+  const noMfa = await f.actor("reduced_password", ["tontine.payout.reduced.execute"], false);
   const preparePath = `${root}/refund-replans/${decisionRef}/reduced-preparation`,
     prepareIntent = { ...context, expectedSnapshotHash: planHash, note: "Prepare reduced payout" };
   await request(preparePath, maker.token, 409, prepareIntent);
@@ -374,7 +402,7 @@ export async function exerciseReducedHttp(f: Fixture) {
   );
   assert.equal((await ledger.getBalance(collection.id)).balance, "0");
   assert.equal((await ledger.getBalance(f.walletA.ledgerAccountId)).balance, "34120");
-  assert.equal((await ledger.getBalance(f.walletB.ledgerAccountId)).balance, "5000");
+  assert.equal((await ledger.getBalance(f.walletB.ledgerAccountId)).balance, walletBBalance);
   assert.equal(
     (await prisma.tontineDecision.findUniqueOrThrow({ where: { publicReference: decisionRef } }))
       .status,

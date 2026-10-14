@@ -1,8 +1,9 @@
 # Application contrôlée d'un report après remboursement
 
 Ce lot applique uniquement la branche **report** du plan validé collectivement.
-La branche montant réduit reste un futur lot de préparation de distribution
-versionnée, pricing, revues et règlement Ledger. Cette note ne modifie pas le
+La branche montant réduit possède désormais sa propre préparation de distribution
+versionnée, pricing, revues et règlement Ledger ; voir la qualification HTTP réduite.
+Cette note ne modifie pas le
 cahier des charges officiel et n'introduit aucune avance ni cotisation nouvelle.
 
 ## Fonctionnement livré
@@ -57,9 +58,10 @@ APPLIED correspondante ; les autres protections de consentement restent présent
 La permission critique est enregistrée, jamais attribuée automatiquement.
 
 Les tests couvrent moteur, rollback, reprise, contrats Control, MFA et protections
-SQL sur un PostgreSQL temporaire privé. Les tests transactionnels applicatifs
-utilisent des doubles ; ils ne remplacent pas un parcours API/Prisma réel ou une
-validation native. Le test SQL utilise des tables parentes minimales, pas toute
-la chaîne historique des migrations. Aucun déploiement ni mouvement réel de fonds
+SQL sur un PostgreSQL temporaire privé. Les tests transactionnels unitaires
+utilisent des doubles ; le parcours API/Prisma réel est désormais qualifié séparément
+avec la chaîne complète des migrations, voir [la qualification HTTP du report](tontine-http-deferred-round-v1.md).
+Les tests SQL ciblés utilisent toujours des tables parentes minimales. Ces preuves
+ne remplacent pas une validation native. Aucun déploiement ni mouvement réel de fonds
 n'est effectué ; aucune migration n'est appliquée à une base utilisateur.
 Drainer les anciennes instances avant déploiement des nouvelles transitions.
