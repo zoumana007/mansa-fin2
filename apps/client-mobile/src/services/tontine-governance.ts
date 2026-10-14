@@ -419,7 +419,7 @@ export async function submitTontineGovernanceVote(
         item.myVote === choice &&
         (replan === null ||
           (JSON.stringify(tontineRoundReplanPayload(item)) === JSON.stringify(replan) &&
-            ["VOTING", "APPROVED", "REJECTED"].includes(item.status))) &&
+            ["VOTING", "APPROVED", "REJECTED", "EXECUTED"].includes(item.status))) &&
         (refund === null ||
           JSON.stringify(tontineRefundConsentPayload(item)) === JSON.stringify(refund)) &&
         (refund === null || ["VOTING", "APPROVED", "REJECTED"].includes(item.status)),

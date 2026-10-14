@@ -92,27 +92,82 @@ const pause: TontineGovernanceProposal = {
 
 void test("round replan vote uses displayed immutable plan and verifies persisted own vote", async () => {
   const current = context();
-  const plan = { ...decision("REFUND_ROUND_REPLAN"), payload: { version: 1, roundNumber: 1,
-    countryCode: "ML", environment: "SANDBOX", currencyCode: "XOF", originalGross: "20000", remainingGross: "15000",
-    refundedPrincipal: "5000", previousDueAt: "2026-01-01T00:00:00Z", evidenceHash: "a".repeat(64), snapshotHash: "b".repeat(64),
-    mode: "REDUCED_PAYOUT", newDueAt: null, reason: "Montant réduit consenti" } };
+  const plan = {
+    ...decision("REFUND_ROUND_REPLAN"),
+    payload: {
+      version: 1,
+      roundNumber: 1,
+      countryCode: "ML",
+      environment: "SANDBOX",
+      currencyCode: "XOF",
+      originalGross: "20000",
+      remainingGross: "15000",
+      refundedPrincipal: "5000",
+      previousDueAt: "2026-01-01T00:00:00Z",
+      evidenceHash: "a".repeat(64),
+      snapshotHash: "b".repeat(64),
+      mode: "REDUCED_PAYOUT",
+      newDueAt: null,
+      reason: "Montant réduit consenti",
+    },
+  };
   current.decisions = [plan];
   let posts = 0;
   const client: typeof fetch = (input, init) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     if (init?.method === "POST") {
-      posts += 1; assert.match(url, /refund-replans\/tnd_vote\/votes$/);
+      posts += 1;
+      assert.match(url, /refund-replans\/tnd_vote\/votes$/);
       assert.deepEqual(JSON.parse(typeof init.body === "string" ? init.body : "{}"), {
-        countryCode: "ML", environment: "SANDBOX", choice: "APPROVE", expectedSnapshotHash: plan.payload.snapshotHash });
+        countryCode: "ML",
+        environment: "SANDBOX",
+        choice: "APPROVE",
+        expectedSnapshotHash: plan.payload.snapshotHash,
+      });
       plan.myVote = "APPROVE";
-      return Promise.resolve(Response.json({ publicReference: plan.publicReference, status: "VOTING", payload: plan.payload, executionAvailable: false, requiresNewPayoutReviews: true }));
+      return Promise.resolve(
+        Response.json({
+          publicReference: plan.publicReference,
+          status: "VOTING",
+          payload: plan.payload,
+          executionAvailable: false,
+          requiresNewPayoutReviews: true,
+        }),
+      );
     }
-    return Promise.resolve(Response.json(url.endsWith("/decisions") ? current.decisions : url.endsWith("/rounds") ? current.rounds : current.detail));
+    return Promise.resolve(
+      Response.json(
+        url.endsWith("/decisions")
+          ? current.decisions
+          : url.endsWith("/rounds")
+            ? current.rounds
+            : current.detail,
+      ),
+    );
   };
-  await assert.rejects(submitTontineGovernanceVote(session, "tnt_test", "amina", plan.publicReference, "APPROVE", client, "c".repeat(64)));
+  await assert.rejects(
+    submitTontineGovernanceVote(
+      session,
+      "tnt_test",
+      "amina",
+      plan.publicReference,
+      "APPROVE",
+      client,
+      "c".repeat(64),
+    ),
+  );
   assert.equal(posts, 0);
-  const result = await submitTontineGovernanceVote(session, "tnt_test", "amina", plan.publicReference, "APPROVE", client, plan.payload.snapshotHash);
-  assert.equal(posts, 1); assert.equal(result.decisions[0]?.myVote, "APPROVE");
+  const result = await submitTontineGovernanceVote(
+    session,
+    "tnt_test",
+    "amina",
+    plan.publicReference,
+    "APPROVE",
+    client,
+    plan.payload.snapshotHash,
+  );
+  assert.equal(posts, 1);
+  assert.equal(result.decisions[0]?.myVote, "APPROVE");
 });
 function refundDecision() {
   return {
@@ -131,6 +186,98 @@ function refundDecision() {
     },
   };
 }
+void test("persisted replan vote survives rapid execution but rejects substituted plan or missing vote", async () => {
+  for (const scenario of [
+    "DEFER",
+    "REDUCED_PAYOUT",
+    "CHANGED_HASH",
+    "MISSING_VOTE",
+    "EXPIRED",
+  ] as const) {
+    const current = context();
+    const payload = {
+      version: 1,
+      roundNumber: 1,
+      countryCode: "ML",
+      environment: "SANDBOX",
+      currencyCode: "XOF",
+      originalGross: "20000",
+      remainingGross: "15000",
+      refundedPrincipal: "5000",
+      previousDueAt: "2026-01-01T00:00:00Z",
+      evidenceHash: "a".repeat(64),
+      snapshotHash: "b".repeat(64),
+      mode: scenario === "REDUCED_PAYOUT" ? "REDUCED_PAYOUT" : "DEFER",
+      newDueAt: scenario === "REDUCED_PAYOUT" ? null : "2099-01-10T00:00:00Z",
+      reason: "Plan collectif après remboursement",
+    };
+    const original = { ...decision("REFUND_ROUND_REPLAN"), payload };
+    current.decisions = [original];
+    let posts = 0;
+    const client: typeof fetch = (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      if (init?.method === "POST") {
+        posts++;
+        current.decisions = [
+          {
+            ...original,
+            status: scenario === "EXPIRED" ? "EXPIRED" : "EXECUTED",
+            myVote: scenario === "MISSING_VOTE" ? null : "APPROVE",
+            payload:
+              scenario === "CHANGED_HASH" ? { ...payload, snapshotHash: "c".repeat(64) } : payload,
+          },
+        ];
+        if (scenario === "DEFER") {
+          const round = current.rounds[0];
+          assert.ok(round);
+          current.rounds[0] = {
+            ...round,
+            dueAt: payload.newDueAt ?? round.dueAt,
+            payoutStatus: "BLOCKED",
+          };
+        }
+        return Promise.resolve(
+          Response.json({
+            publicReference: original.publicReference,
+            status: "APPROVED",
+            payload,
+            executionAvailable: false,
+            requiresNewPayoutReviews: true,
+          }),
+        );
+      }
+      return Promise.resolve(
+        Response.json(
+          url.endsWith("/decisions")
+            ? current.decisions
+            : url.endsWith("/rounds")
+              ? current.rounds
+              : current.detail,
+        ),
+      );
+    };
+    const run = () =>
+      submitTontineGovernanceVote(
+        session,
+        "tnt_test",
+        "amina",
+        original.publicReference,
+        "APPROVE",
+        client,
+        payload.snapshotHash,
+      );
+    if (scenario === "DEFER" || scenario === "REDUCED_PAYOUT") {
+      const result = await run();
+      assert.equal(result.decisions[0]?.status, "EXECUTED");
+      assert.equal(result.decisions[0].myVote, "APPROVE");
+      if (scenario === "DEFER") {
+        assert.equal(result.rounds[0]?.dueAt, payload.newDueAt);
+        assert.equal(result.rounds[0].payoutStatus, "BLOCKED");
+      }
+    } else await assert.rejects(run(), /vote n’est pas confirmé/);
+    assert.equal(posts, 1);
+  }
+});
 void test("refund proposal freezes preview, submits no amount and reconciles persisted decision", async () => {
   const current = context();
   const refund = refundDecision();

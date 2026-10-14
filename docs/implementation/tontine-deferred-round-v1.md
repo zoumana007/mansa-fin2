@@ -62,6 +62,12 @@ pour un report déjà EXECUTED. Le résumé rappelle alors l'absence de paiement
 blocage de la distribution. Les dates du plan ne sont plus affichées deux fois dans
 la même ligne de décision. Ces contrôles de présentation ne constituent pas une
 validation interactive sur simulateur.
+Lors de la confirmation d'un vote, une relecture peut déjà voir le plan EXECUTED
+si les opérateurs ont appliqué la décision entre le POST et le GET. Le Client
+accepte cette progression uniquement avec le même plan validé et son propre vote
+persisté. Une empreinte substituée, un vote absent ou un état EXPIRED sont refusés.
+Les tests de service relisent aussi les tours ; ils ne simulent pas les interactions
+du calendrier natif ni un raccordement fournisseur.
 
 ## Migration et vérifications
 
