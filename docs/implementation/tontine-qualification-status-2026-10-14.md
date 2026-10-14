@@ -117,6 +117,12 @@ que la revue manuelle après tour reçu et pour le créateur. La preuve temporel
 nouvelles exécutions est stabilisée ; aucun historique réécrit. Décès/incapacité
 et résolution financière des dossiers ne sont pas déclarés terminés.
 
+Mise à jour suivante : [incidents et justificatifs HTTP](tontine-incidents-http-qualification-v1.md)
+qualifient décès et incapacité, rejet/clôture sans preuve, puis dépôt d'octets via
+le SDK S3 réel vers un double HTTP local, confirmation et rattachement persistants,
+approbation sans paiement automatique et téléchargement privé. Cela ne certifie
+ni le stockage externe, ni son chiffrement/signature, ni une succession réelle.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

@@ -14,6 +14,7 @@ import { exerciseSharedPayoutHttp } from "./support/tontine-shared-payout-http.j
 import { exerciseAutomaticRefund } from "./support/tontine-automatic-refund.js";
 import { exerciseReplacementHttp } from "./support/tontine-replacement-http.js";
 import { exerciseIncidentsHttp } from "./support/tontine-incidents-http.js";
+import { startIncidentStorage } from "./support/tontine-storage-http.js";
 import { TontineRefundSettlementService } from "../src/tontine/tontine-refund-settlement.service.js";
 
 void test(
@@ -28,6 +29,7 @@ void test(
     assert.equal(url.hostname, "localhost");
     assert.equal(url.pathname, "/postgres");
     assert.match(url.searchParams.get("host") ?? "", /\/mansa-tontine-pg-[A-Za-z0-9]+$/);
+    await startIncidentStorage(t);
     const app = await NestFactory.create(AppModule, { logger: ["error"], abortOnError: false });
     t.after(async () => {
       await app.close();

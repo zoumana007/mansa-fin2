@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import type { Fixture } from "./tontine-reduced-http.js";
 
 /** Real HTTP review; no fabricated document or succession payment. */
@@ -58,6 +59,58 @@ export async function exerciseIncidentsHttp(f: Fixture) {
     await request(path + "/review", compliance.token, 201, { action: "CLOSE" });
     await request(path + "/review", compliance.token, 409, { action: "BEGIN_REVIEW" });
     assert.equal((await request(path + "/review", compliance.token, 200)).payload.status, "CLOSED");
+    const verified = await request(report, creator.token, 201, {
+      type,
+      reason: "Document transport qualification only",
+    });
+    const verifiedPath = `${root}/member-incidents/${String(verified.payload.publicReference)}`;
+    const bytes = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=",
+      "base64",
+    );
+    const input = {
+      contentType: "image/png",
+      byteSize: bytes.length,
+      contentHash: createHash("sha256").update(bytes).digest("hex"),
+    };
+    await request(verifiedPath + "/documents/upload", stranger.token, 401, input);
+    const upload = await request(verifiedPath + "/documents/upload", creator.token, 201, input);
+    assert.equal(typeof upload.payload.uploadUrl, "string");
+    const document = String(upload.payload.documentReference);
+    const confirmation = `${verifiedPath}/documents/${document}/confirm`;
+    const stored = await fetch(String(upload.payload.uploadUrl), {
+      method: "PUT",
+      headers: upload.payload.headers as Record<string, string>,
+      body: bytes,
+    });
+    assert.equal(stored.status, 200);
+    await request(confirmation, member.token, 404, {});
+    assert.equal((await request(confirmation, creator.token, 201, {})).payload.status, "UPLOADED");
+    assert.equal((await request(confirmation, creator.token, 201, {})).payload.status, "UPLOADED");
+    const evidence = await request(verifiedPath + "/evidence", creator.token, 201, {
+      secureDocumentReference: document,
+      description: "Synthetic PNG, not a legal document",
+    });
+    await request(verifiedPath + "/review", compliance.token, 201, { action: "BEGIN_REVIEW" });
+    const approval = await request(verifiedPath + "/review", compliance.token, 201, {
+      action: "APPROVE",
+      note: "Test only; no succession payment authorized",
+    });
+    assert.equal(approval.payload.status, "APPROVED");
+    const nextAction = approval.payload.nextAction as Record<string, unknown>;
+    assert.equal(nextAction.automaticPayment, false);
+    assert.equal(nextAction.execution, "REQUIRES_SEPARATE_SUCCESSION_OR_REPLACEMENT_WORKFLOW");
+    const download = `${verifiedPath}/evidence/${String(evidence.payload.publicReference)}/download`;
+    await request(download, stranger.token, 401);
+    const result = await fetch(f.base + download, {
+      headers: { authorization: `Bearer ${member.token}` },
+    });
+    assert.equal(result.status, 200);
+    assert.equal(result.headers.get("cache-control"), "private, no-store");
+    assert.equal(result.headers.get("x-content-type-options"), "nosniff");
+    assert.deepEqual(Buffer.from(await result.arrayBuffer()), bytes);
+    await request(verifiedPath + "/review", compliance.token, 201, { action: "CLOSE" });
+    await request(verifiedPath + "/documents/upload", creator.token, 409, input);
   }
   assert.deepEqual(
     await prisma.tontineMember.findMany({
@@ -78,6 +131,6 @@ export async function exerciseIncidentsHttp(f: Fixture) {
     await prisma.tontineMemberIncidentEvidence.count({
       where: { incident: { tontineId: group.id } },
     }),
-    0,
+    2,
   );
 }
