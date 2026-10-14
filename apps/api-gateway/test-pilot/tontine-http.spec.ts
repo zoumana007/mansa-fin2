@@ -11,9 +11,11 @@ import { TokenService } from "../src/identity/token.service.js";
 import { exerciseRefundReplanHttp } from "./support/tontine-reduced-http.js";
 import { exerciseSharedCycleHttp } from "./support/tontine-shared-cycle-http.js";
 import { exerciseSharedPayoutHttp } from "./support/tontine-shared-payout-http.js";
+import { exerciseAutomaticRefund } from "./support/tontine-automatic-refund.js";
+import { TontineRefundSettlementService } from "../src/tontine/tontine-refund-settlement.service.js";
 
 void test(
-  "authenticated HTTP standard, reduced, deferred and shared creation/collection Tontine flows preserve consent and accounting",
+  "authenticated HTTP and automatic worker Tontine flows preserve consent and accounting",
   {
     skip: process.env.RUN_TONTINE_HTTP_INTEGRATION !== "1",
     timeout: 60_000,
@@ -507,7 +509,7 @@ void test(
       },
       "DEFER",
     );
-    await exerciseSharedCycleHttp({
+    const cycle = await exerciseSharedCycleHttp({
       prisma,
       ledger,
       base,
@@ -539,6 +541,26 @@ void test(
       actor,
       request,
     });
+    await exerciseAutomaticRefund(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      cycle.reference,
+      app.get(TontineRefundSettlementService),
+    );
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

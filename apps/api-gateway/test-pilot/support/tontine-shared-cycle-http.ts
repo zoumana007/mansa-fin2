@@ -57,6 +57,13 @@ export async function exerciseSharedCycleHttp(f: Fixture) {
   await request(root, f.stranger.token, 401);
   await request(root + "/start", creator.token, 409, {});
   await request(root + "/membership/refresh-kyc", creator.token, 409, {});
+  await request(root + "/refund-mode", f.compliance.token, 201, {
+    countryCode: "ML",
+    environment: "SANDBOX",
+    mode: "AUTOMATIC",
+    enableAutomaticExecution: true,
+    note: "Explicit isolated automatic refund opt-in before terms",
+  });
   await request(root + "/payout-pricing", f.compliance.token, 201, {
     pricingRuleId: f.pricingId,
     note: "Configure shared cycle payout policy",
@@ -245,4 +252,5 @@ export async function exerciseSharedCycleHttp(f: Fixture) {
   await request(root + "/rounds/1/payout-prepare", creator.token, 409, {});
   assert.equal(await prisma.tontinePayout.count({ where: { roundId: first.id } }), 0);
   assert.equal((await ledger.getBalance(group.collectionLedgerAccountId)).balance, "30000");
+  return { reference };
 }

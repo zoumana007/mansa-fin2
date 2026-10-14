@@ -105,6 +105,12 @@ avec cotisations HTTP, KYC revérifié, double revue, concurrence, écritures et
 personnels. Cela clôt cette lacune de qualification ciblée ; trois titulaires,
 arrondis non divisibles, succession et clôture complète ne sont pas certifiés.
 
+Mise à jour suivante : [le remboursement automatique](tontine-automatic-refund-qualification-v1.md)
+dispose maintenant d'un scénario HTTP + processor + Prisma/Ledger réel, avec opt-in
+avant conditions, contrôles de consentement/droits, deux processors simultanés,
+reprise et reçu privé. Le déclenchement cron, le déploiement réel et les autres cas
+de succession/réconciliation restent distincts.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation
