@@ -29,10 +29,12 @@ Le consentement seul ne change rien ; sa branche report peut maintenant être
 appliquée après deux nouvelles revues, via [le lot report](tontine-deferred-round-v1.md),
 sans paiement et sans modifier les cotisations ou anciennes distributions.
 
-Restent bloquants pour déclarer ce périmètre complet : la préparation versionnée et
-le règlement du plan à montant réduit, les restitutions historiques/partielles à
-rapprocher, les cas de succession/incidents et la validation intégrée réelle
-API + Prisma + Ledger. Le tour source ne doit pas être débloqué par une simple
+La préparation versionnée et le règlement à montant réduit sont maintenant livrés,
+ainsi que les parcours intégrés réels API + Prisma + Ledger standard, réduit et report.
+Restent à qualifier les restitutions historiques particulières, les successions/incidents,
+les parts partagées via HTTP et le mode automatique de bout en bout ; voir le
+[bilan de qualification](tontine-qualification-status-2026-10-14.md).
+Le tour source ne doit pas être débloqué par une simple
 mise à jour de statut. Les tests SQL isolés ne valident pas la chaîne historique
 complète des migrations ; les tests mobiles ne remplacent pas une validation native.
 
