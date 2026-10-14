@@ -116,7 +116,13 @@ export class TontineDeferredRoundService {
     const row = await database.tontineDeferredRoundApplication.findFirst({
       where: {
         publicReference: applicationReference,
-        round: { tontine: { publicReference: reference, ...context } },
+        round: {
+          tontine: {
+            publicReference: reference,
+            countryCode: context.countryCode,
+            environment: context.environment,
+          },
+        },
       },
       include,
     });
@@ -219,7 +225,13 @@ export class TontineDeferredRoundService {
       const existing = await database.tontineDeferredRoundApplication.findFirst({
         where: {
           decision: { publicReference: decisionReference, type: ROUND_REPLAN_TYPE },
-          round: { tontine: { publicReference: reference, ...context } },
+          round: {
+            tontine: {
+              publicReference: reference,
+              countryCode: context.countryCode,
+              environment: context.environment,
+            },
+          },
         },
         include,
       });

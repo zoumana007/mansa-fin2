@@ -120,7 +120,14 @@ function setup() {
       },
     },
     tontineDeferredRoundApplication: {
-      findFirst: () => Promise.resolve(hydrate()),
+      findFirst: (query: { where: { round: { tontine: Record<string, unknown> } } }) => {
+        assert.deepEqual(query.where.round.tontine, {
+          publicReference: "tnt_test",
+          countryCode: "ML",
+          environment: "SANDBOX",
+        });
+        return Promise.resolve(hydrate());
+      },
       findUnique: () => Promise.resolve(hydrate()),
       create: (query: {
         data: Omit<
