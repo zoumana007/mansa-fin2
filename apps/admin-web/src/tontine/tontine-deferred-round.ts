@@ -1,5 +1,6 @@
 import type { ControlSession } from "../auth/control-session";
 import type { RefundContext } from "./tontine-refund-mode";
+import type { RoundReplanDecision } from "./tontine-round-replan";
 export type DeferredPhase = "COMPLIANCE" | "FRAUD" | "EXECUTION";
 const permissions = {
   COMPLIANCE: "tontine.compliance.review",
@@ -21,6 +22,49 @@ export interface DeferredApplication {
   appliedAt: string | null;
   moneyMoved: false;
   payoutStillBlocked: true;
+}
+export type DeferredIntent =
+  | { kind: "prepare"; plan: RoundReplanDecision }
+  | { kind: "review"; proof: DeferredApplication; phase: "COMPLIANCE" | "FRAUD"; approve: boolean }
+  | { kind: "apply"; proof: DeferredApplication };
+
+/** A GET is not confirmation unless it proves the original operation on the same dossier. */
+export function deferredIntentConfirmed(
+  intent: DeferredIntent,
+  result: DeferredApplication | null,
+) {
+  if (result === null) return false;
+  const checked = parseDeferredApplication(result);
+  if (intent.kind === "prepare")
+    return (
+      intent.plan.payload.mode === "DEFER" &&
+      checked.decisionReference === intent.plan.publicReference &&
+      checked.roundNumber === intent.plan.payload.roundNumber &&
+      checked.previousDueAt === intent.plan.payload.previousDueAt &&
+      checked.newDueAt === intent.plan.payload.newDueAt
+    );
+  const original = parseDeferredApplication(intent.proof);
+  if (
+    checked.publicReference !== original.publicReference ||
+    checked.decisionReference !== original.decisionReference ||
+    checked.snapshotHash !== original.snapshotHash ||
+    checked.roundNumber !== original.roundNumber ||
+    checked.previousDueAt !== original.previousDueAt ||
+    checked.newDueAt !== original.newDueAt ||
+    checked.previousGraceEndsAt !== original.previousGraceEndsAt ||
+    checked.newGraceEndsAt !== original.newGraceEndsAt
+  )
+    return false;
+  if (intent.kind === "apply") return checked.status === "APPLIED";
+  if (!intent.approve)
+    return (
+      checked.status === "REJECTED" &&
+      (intent.phase === "COMPLIANCE" ? checked.complianceReviewed : checked.fraudReviewed)
+    );
+  return (
+    checked.status !== "REJECTED" &&
+    (intent.phase === "COMPLIANCE" ? checked.complianceReviewed : checked.fraudReviewed)
+  );
 }
 export function canReadDeferredApplication(session: ControlSession, phase: DeferredPhase) {
   return (

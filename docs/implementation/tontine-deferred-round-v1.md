@@ -37,6 +37,15 @@ Une réponse incertaine bloque les mutations. La préparation peut être retrouv
 par référence de décision, sans connaître son identifiant après perte de réponse.
 Un changement de session remonte le panneau et invalide son contenu.
 
+Une intention de préparation, revue ou application est conservée en mémoire avant
+le POST. Après une réponse incertaine, seules les lectures du dossier ou le lookup
+par décision restent permis. Une absence, un état antérieur, un refus opposé à une
+approbation demandée ou une preuve substituée ne libèrent pas cette quarantaine.
+La relecture doit confirmer la même opération, référence, empreinte, dates et grâce.
+La préparation est rapprochée de sa décision, de son tour et des dates consenties.
+Cette protection est locale au panneau monté ; elle n'est pas une file persistante
+sur disque et ne remplace pas les contrôles serveur après rechargement de page.
+
 Sous `/v1/tontines/:reference` :
 
 - GET/POST `refund-replans/:decision/deferred-application` : lookup/préparation conformité ;

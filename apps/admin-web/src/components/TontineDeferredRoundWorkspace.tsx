@@ -5,6 +5,8 @@ import {
   canReadDeferredApplication,
   requestDeferredApplication,
   readDeferredForDecision,
+  deferredIntentConfirmed,
+  type DeferredIntent,
   type DeferredApplication,
   type DeferredPhase,
 } from "../tontine/tontine-deferred-round";
@@ -26,6 +28,7 @@ export function TontineDeferredRoundWorkspace({ session }: { session: ControlSes
   const [message, setMessage] = useState("");
   const alive = useRef(true);
   const running = useRef(false);
+  const pending = useRef<DeferredIntent | null>(null);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -48,6 +51,18 @@ export function TontineDeferredRoundWorkspace({ session }: { session: ControlSes
       (mutation && (!confirmed || uncertain))
     )
       return;
+    if (pending.current !== null && operation !== "read" && operation !== "lookup") return;
+    if (mutation) {
+      if (operation === "prepare" && plan) pending.current = { kind: "prepare", plan };
+      else if (operation === "apply" && proof) pending.current = { kind: "apply", proof };
+      else if (
+        (operation === "approve" || operation === "reject") &&
+        proof &&
+        phase !== "EXECUTION"
+      )
+        pending.current = { kind: "review", proof, phase, approve: operation === "approve" };
+      else return;
+    }
     running.current = true;
     setBusy(true);
     setConfirmed(false);
@@ -75,6 +90,8 @@ export function TontineDeferredRoundWorkspace({ session }: { session: ControlSes
         }
       } else if (operation === "lookup" && plan) {
         const found = await readDeferredForDecision(session, context, plan.publicReference);
+        if (pending.current !== null && !deferredIntentConfirmed(pending.current, found))
+          throw new Error("L’opération initiale reste non confirmée.");
         if (alive.current) {
           if (found) {
             setApplication(found.publicReference);
@@ -120,6 +137,8 @@ export function TontineDeferredRoundWorkspace({ session }: { session: ControlSes
           : result;
         if (read.snapshotHash !== result.snapshotHash || read.status !== result.status)
           throw new Error("Réponse non confirmée.");
+        if (pending.current !== null && !deferredIntentConfirmed(pending.current, read))
+          throw new Error("L’opération initiale reste non confirmée.");
         if (alive.current) {
           setProof(read);
           setPlan(null);
@@ -130,7 +149,10 @@ export function TontineDeferredRoundWorkspace({ session }: { session: ControlSes
           );
         }
       }
-      if (alive.current) setUncertain(false);
+      if (alive.current) {
+        pending.current = null;
+        setUncertain(false);
+      }
     } catch {
       if (alive.current)
         setMessage(
