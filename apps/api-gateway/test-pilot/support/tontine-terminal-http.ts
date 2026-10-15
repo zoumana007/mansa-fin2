@@ -7,6 +7,86 @@ function field(row: Record<string, unknown>, key: string) {
   return value;
 }
 
+/** Exercise real guards and service ABAC without changing a financial fixture. */
+async function terminalAccessMatrix(f: Fixture, root: string) {
+  const permissions = ["tontine.cancellation.execute", "tontine.archive.execute"];
+  const cancelOnly = await f.actor("terminal_cancel_only", ["tontine.cancellation.execute"]);
+  const archiveOnly = await f.actor("terminal_archive_only", ["tontine.archive.execute"]);
+  const restricted = await f.actor("terminal_restricted", permissions);
+  const context = { countryCode: "ML", environment: "SANDBOX" };
+  const query = "?countryCode=ML&environment=SANDBOX";
+  for (const [kind, wrongActor] of [
+    ["cancellation", archiveOnly],
+    ["archive", cancelOnly],
+  ] as const) {
+    const path = `${root}/${kind}`;
+    for (const token of [null, wrongActor.token, f.stranger.token]) {
+      const status = token === null ? 401 : 403;
+      await f.request(path + query, token, status);
+      await f.request(path, token, status, { ...context, note: "Must not mutate" });
+    }
+  }
+  const baseline = await f.prisma.roleAssignment.findUniqueOrThrow({
+    where: { id: restricted.assignment.id },
+  });
+  const now = Date.now();
+  const restrictions = [
+    { data: { revokedAt: new Date(now - 1_000) }, expected: 403 },
+    { data: { expiresAt: new Date(now - 1_000) }, expected: 403 },
+    { data: { validFrom: new Date(now + 86_400_000) }, expected: 403 },
+    { data: { scopeType: "SELF" as const, scopeId: restricted.user.id }, expected: 403 },
+    { data: { countryCode: "FR" }, expected: 401 },
+    { data: { environment: "PRODUCTION" }, expected: 401 },
+  ];
+  for (const restriction of restrictions) {
+    await f.prisma.roleAssignment.update({
+      where: { id: restricted.assignment.id },
+      data: {
+        revokedAt: baseline.revokedAt,
+        expiresAt: baseline.expiresAt,
+        validFrom: baseline.validFrom,
+        scopeType: baseline.scopeType,
+        scopeId: baseline.scopeId,
+        countryCode: baseline.countryCode,
+        environment: baseline.environment,
+        ...restriction.data,
+      },
+    });
+    for (const kind of ["cancellation", "archive"]) {
+      await f.request(`${root}/${kind}` + query, restricted.token, restriction.expected);
+      await f.request(`${root}/${kind}`, restricted.token, restriction.expected, {
+        ...context,
+        note: "Restricted assignment cannot finalize",
+      });
+    }
+  }
+  await f.prisma.roleAssignment.update({
+    where: { id: restricted.assignment.id },
+    data: { environment: baseline.environment },
+  });
+  const denied = async (expected: number) => {
+    for (const kind of ["cancellation", "archive"]) {
+      await f.request(`${root}/${kind}` + query, restricted.token, expected);
+      await f.request(`${root}/${kind}`, restricted.token, expected, {
+        ...context,
+        note: "Disabled identity cannot finalize",
+      });
+    }
+  };
+  await f.request(`${root}/cancellation` + query, restricted.token, 200);
+  await f.prisma.role.update({ where: { id: baseline.roleId }, data: { status: "ARCHIVED" } });
+  await denied(403);
+  await f.prisma.role.update({ where: { id: baseline.roleId }, data: { status: "ACTIVE" } });
+  await f.prisma.user.update({ where: { id: restricted.user.id }, data: { status: "SUSPENDED" } });
+  await denied(401);
+  await f.prisma.user.update({ where: { id: restricted.user.id }, data: { status: "ACTIVE" } });
+  await f.prisma.userSession.updateMany({
+    where: { userId: restricted.user.id },
+    data: { status: "REVOKED", revokedAt: new Date() },
+  });
+  await denied(401);
+}
+
 /** Initial group is seeded; cotisations, unanimous vote, refunds and terminal actions are HTTP. */
 export async function exerciseTerminalHttp(f: Fixture) {
   const { prisma, request, creator, member } = f;
@@ -151,6 +231,7 @@ export async function exerciseTerminalHttp(f: Fixture) {
     ...context,
     note: "Confirmed principal has not been returned",
   });
+  const refundReferences: string[] = [];
   for (const index of [0, 1]) {
     const created = await request(
       `${root}/contributions/tnc_cancel_${String(index)}/refund-instructions`,
@@ -163,7 +244,9 @@ export async function exerciseTerminalHttp(f: Fixture) {
         note: "Return complete original principal",
       },
     );
-    const refund = `${root}/refund-instructions/${field(created.payload, "publicReference")}`;
+    const refundReference = field(created.payload, "publicReference");
+    refundReferences.push(refundReference);
+    const refund = `${root}/refund-instructions/${refundReference}`;
     const review = {
       ...context,
       choice: "APPROVE",
@@ -206,10 +289,47 @@ export async function exerciseTerminalHttp(f: Fixture) {
     where: { tontineId: id },
     orderBy: { id: "asc" },
   });
+  const audits = await prisma.tontineAudit.findMany({
+    where: { tontineId: id },
+    orderBy: { id: "asc" },
+  });
+  const notifications = await prisma.notification.findMany({
+    where: { businessReference: reference },
+    orderBy: { id: "asc" },
+  });
+  await terminalAccessMatrix(f, root);
+  assert.deepEqual(
+    await prisma.tontineAudit.findMany({ where: { tontineId: id }, orderBy: { id: "asc" } }),
+    audits,
+  );
+  assert.equal(
+    (await prisma.tontine.findUniqueOrThrow({ where: { id } })).status,
+    "CANCEL_PENDING",
+  );
+  assert.deepEqual(
+    await prisma.notification.findMany({
+      where: { businessReference: reference },
+      orderBy: { id: "asc" },
+    }),
+    notifications,
+  );
   for (const kind of ["cancellation", "archive"]) {
     await request(`${root}/${kind}` + query, creator.token, 403);
     await request(`${root}/${kind}` + query, password.token, 403);
+    await request(`${root}/${kind}`, password.token, 403, {
+      ...context,
+      note: "Password assurance is insufficient",
+    });
     await request(`${root}/${kind}?countryCode=FR&environment=SANDBOX`, operator.token, 401);
+    await request(`${root}/${kind}?countryCode=ML&environment=PRODUCTION`, operator.token, 401);
+    await request(`/v1/tontines/tnt_not_found/${kind}` + query, operator.token, 401);
+    for (const body of [
+      { ...context, note: " " },
+      { ...context, note: "x".repeat(501) },
+      { ...context, note: "Valid reason", amount: "1" },
+      { ...context, note: "Valid reason", mode: "AUTOMATIC" },
+    ])
+      await request(`${root}/${kind}`, operator.token, 400, body);
     assert.deepEqual(
       (await request(`${root}/${kind}` + query, operator.token, 200)).payload.blockers,
       [],
@@ -263,4 +383,32 @@ export async function exerciseTerminalHttp(f: Fixture) {
     200,
   );
   assert.equal(receipt.response.headers.get("cache-control"), "private, no-store");
+  await request(
+    `/v1/tontines/tnt_http_completed_manual/rounds/1/payout-receipt`,
+    f.stranger.token,
+    409,
+  );
+  for (const [index, refundReference] of refundReferences.entries()) {
+    const owner = index === 0 ? creator : member;
+    const other = index === 0 ? member : creator;
+    const path = `${root}/refund-instructions/${refundReference}/receipt`;
+    const document = await request(path, owner.token, 200);
+    assert.equal(document.response.headers.get("cache-control"), "private, no-store");
+    await request(path, other.token, 401);
+    await request(path, f.stranger.token, 401);
+    const pdf = await fetch(f.base + path + "/pdf", {
+      headers: { Authorization: `Bearer ${owner.token}` },
+    });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("cache-control"), "private, no-store");
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+    assert.equal(
+      Buffer.from(await pdf.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+      "%PDF-",
+    );
+    await request(path + "/pdf", other.token, 401);
+    await request(path + "/pdf", f.stranger.token, 401);
+  }
 }

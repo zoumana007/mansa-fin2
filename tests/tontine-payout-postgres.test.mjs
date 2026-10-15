@@ -51,6 +51,24 @@ void test(
         assert.match(sql("SELECT count(*) FROM role_permissions;"), /\b0\b/);
       },
     );
+    await t.test("terminal permissions are critical, repeatable and never grant a role", () => {
+      const migration = readFileSync(
+        new URL(
+          "../database/prisma/migrations/20261226000000_add_tontine_terminal_permissions/migration.sql",
+          import.meta.url,
+        ),
+        "utf8",
+      );
+      sql(migration);
+      sql(migration);
+      for (const code of ["tontine.cancellation.execute", "tontine.archive.execute"]) {
+        assert.match(
+          sql(`SELECT count(*) FROM permissions WHERE code='${code}' AND critical=true;`),
+          /\b1\b/,
+        );
+      }
+      assert.match(sql("SELECT count(*) FROM role_permissions;"), /\b0\b/);
+    });
     // Minimal referenced tables isolate the actual payout migration, not the entire Prisma schema.
     sql(`CREATE TYPE "TontinePayoutStatus" AS ENUM ('PENDING_REVIEW','APPROVED','PROCESSING','PAID','BLOCKED');
     CREATE TABLE users(id UUID PRIMARY KEY);

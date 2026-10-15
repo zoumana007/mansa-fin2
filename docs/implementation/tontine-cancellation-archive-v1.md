@@ -34,3 +34,25 @@ Le test refuse la finalisation avant vote, avant remboursements et après rembou
 Les tests unitaires complètent ces preuves pour non-unanimité, bénéfice antérieur, engagement de distribution, décision en attente, groupe non terminal et opérateur non autorisé. Les tests Control vérifient séparation des permissions, contrat HTTP et refus de configuration automatique sur les variantes terminales.
 
 Il ne s'agit pas d'une certification de tous rails, types de tontine ou règles juridiques pays. Les comptes/KYC sont des fixtures ; les interfaces ne sont pas qualifiées par un navigateur interactif ou un appareil. Aucun simulateur, déploiement, transfert réel ou migration de base utilisateur n'a été lancé.
+
+## Complément de qualification sécurité
+
+La matrice HTTP couvre les lectures et commandes d'annulation/archivage : absence
+de session, utilisateur étranger sans permission, permission de l'autre opération,
+attribution révoquée, expirée ou pas encore effective, portée SELF au lieu de GLOBAL,
+pays/environnement incompatibles, rôle archivé, utilisateur suspendu et session
+révoquée. Le même jeton est réutilisé après restriction pour vérifier la relecture
+des droits. Ces refus ne créent ni transition, ni audit métier de finalisation,
+ni notification ; les contrôles Ledger et historiques existants restent appliqués.
+
+Les commandes refusent aussi une assurance PASSWORD, un motif vide/trop long et
+les champs inattendus `amount`/`mode`. Les lectures refusent un dossier inexistant
+ou un contexte incompatible. La migration des deux permissions critiques est
+rejouée deux fois sur PostgreSQL isolé, sans attribution automatique à un rôle.
+
+Après archivage du groupe annulé, chacun des deux bénéficiaires récupère son reçu
+de remboursement JSON et un véritable PDF (`%PDF-`, type `application/pdf`, réponse
+`private, no-store`). Le co-membre et un tiers ne peuvent consulter ni le reçu
+JSON ni son PDF. Le reçu de distribution du groupe terminé/archivé reste lui aussi
+inaccessible au tiers. Ce périmètre ne vaut pas pentest exhaustif de toutes les
+routes Tontine ni qualification du téléchargement sur appareil.

@@ -147,6 +147,14 @@ précèdent la finalisation ; les transitions terminales ne déplacent pas d'arg
 et le reçu reste consultable après archivage. Cela ne certifie pas tous les rails,
 types de groupes, interactions natives ou procédures juridiques.
 
+Complément sécurité : la matrice HTTP des deux transitions terminales couvre
+désormais révocation/expiration/prise d'effet des droits, portée, pays/environnement,
+rôle archivé, compte suspendu, session révoquée et séparation des permissions.
+Les reçus de remboursement JSON/PDF restent privés après archivage. Voir le
+[périmètre de qualification](tontine-cancellation-archive-v1.md) ; les refus
+n'altèrent pas l'état du groupe, les audits métier ou les notifications. Cela ne
+transforme pas ces tests ciblés en certification globale de sécurité.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation
