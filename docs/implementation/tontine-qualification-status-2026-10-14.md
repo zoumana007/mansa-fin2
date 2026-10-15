@@ -162,6 +162,12 @@ nouvelle vérification. La préparation reste distincte du débit. Les 296 tests
 Client, TypeScript/ESLint et exports Expo Android/iOS passent ; aucun parcours
 interactif sur appareil n'est revendiqué et aucun écran n'est redessiné.
 
+Complément justificatif : le [reçu personnel de cotisation](tontine-contribution-receipt-v1.md)
+rend consultable et téléchargeable le document déjà créé au paiement, avec preuve
+Ledger/pricing et hash historique vérifiés. Le reçu initial est distingué du
+remboursement, l'accès reste réservé au payeur après archivage, et aucun mouvement
+financier n'est créé par cette consultation.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

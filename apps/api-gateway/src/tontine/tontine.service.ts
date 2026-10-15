@@ -127,7 +127,7 @@ function activationEligibility(members: readonly {
   };
 }
 
-function contributionPricingSnapshot(value: unknown): ContributionPricing | null {
+export function contributionPricingSnapshot(value: unknown): ContributionPricing | null {
   if (typeof value !== "object" || value === null) return null;
   const snapshot = value as Record<string, unknown>;
   const bigint = (key: string) => typeof snapshot[key] === "string" && /^\d+$/.test(snapshot[key]) ? BigInt(snapshot[key]) : null;

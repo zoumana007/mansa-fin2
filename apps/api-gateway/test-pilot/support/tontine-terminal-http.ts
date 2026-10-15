@@ -411,4 +411,37 @@ export async function exerciseTerminalHttp(f: Fixture) {
     await request(path + "/pdf", other.token, 401);
     await request(path + "/pdf", f.stranger.token, 401);
   }
+  for (const [index, actor] of [creator, member].entries()) {
+    const path = `/v1/tontines/contributions/tnc_cancel_${String(index)}/receipt`;
+    const results = await Promise.all([
+      request(path, actor.token, 200),
+      request(path, actor.token, 200),
+    ]);
+    assert.deepEqual(results[0].payload, results[1].payload);
+    assert.equal(results[0].payload.status, "AVAILABLE");
+    assert.equal(results[0].response.headers.get("cache-control"), "private, no-store");
+    await request(path, index === 0 ? member.token : creator.token, 401);
+    await request(path, f.stranger.token, 401);
+    await request(path, null, 401);
+    await request(path + "/pdf", f.stranger.token, 401);
+    const pdf = await fetch(f.base + path + "/pdf", {
+      headers: { Authorization: `Bearer ${actor.token}` },
+    });
+    assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("content-type"), "application/pdf");
+    assert.equal(pdf.headers.get("cache-control"), "private, no-store");
+    assert.equal(
+      Buffer.from(await pdf.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+      "%PDF-",
+    );
+  }
+  assert.deepEqual(
+    await prisma.ledgerTransaction.findMany({
+      orderBy: { id: "asc" },
+      include: { entries: { orderBy: { id: "asc" } } },
+    }),
+    before,
+  );
 }

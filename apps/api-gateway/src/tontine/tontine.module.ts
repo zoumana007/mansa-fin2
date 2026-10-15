@@ -25,10 +25,12 @@ import { TontineIncidentDocumentService } from "./tontine-incident-document.serv
 import { TontineCompletionService } from "./tontine-completion.service.js";
 import { TontineCompletionController } from "./tontine-completion.controller.js";
 import { TontineCompletionProcessor } from "./tontine-completion.processor.js";
+import { TontineContributionReceiptService } from "./tontine-contribution-receipt.service.js";
+import { TontineContributionReceiptController } from "./tontine-contribution-receipt.controller.js";
 
 @Module({
   imports: [NotificationModule, LedgerModule],
-  controllers: [TontineCompletionController, TontineController, TontineRefundSettlementController, TontineRefundReceiptController, TontineRoundReplanController, TontineDeferredRoundController, TontineReducedPayoutController],
-  providers: [TontineCompletionService, TontineCompletionProcessor, PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineReducedPayoutSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
+  controllers: [TontineContributionReceiptController, TontineCompletionController, TontineController, TontineRefundSettlementController, TontineRefundReceiptController, TontineRoundReplanController, TontineDeferredRoundController, TontineReducedPayoutController],
+  providers: [TontineContributionReceiptService, TontineCompletionService, TontineCompletionProcessor, PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineReducedPayoutSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
 })
 export class TontineModule {}

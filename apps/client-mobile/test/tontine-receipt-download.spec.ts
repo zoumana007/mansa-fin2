@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { tontineReceiptPdfUrl, tontineReceiptPdfFileName } from "../src/api/tontine-receipt-pdf";
+import {
+  tontineReceiptPdfUrl,
+  tontineReceiptPdfFileName,
+  tontineContributionReceiptPdfUrl,
+  tontineContributionReceiptPdfFileName,
+} from "../src/api/tontine-receipt-pdf";
 import { downloadPrivatePdf, type PrivatePdfDevice } from "../src/services/private-pdf-download";
 
 const session = {
@@ -13,6 +18,21 @@ const input = {
   fileName: "mansa-recu.pdf",
   dialogTitle: "Reçu Mansa",
 };
+
+void test("cotisation PDF uses the dedicated authenticated route and a bounded filename", () => {
+  assert.equal(
+    tontineContributionReceiptPdfUrl(session, "tnc_test"),
+    "https://api.example.test/v1/tontines/contributions/tnc_test/receipt/pdf",
+  );
+  assert.equal(
+    tontineContributionReceiptPdfFileName("tnc_test"),
+    "mansa-recu-cotisation-tnc_test.pdf",
+  );
+  for (const invalid of ["", "../other", "a/b", "a?token=secret", "x".repeat(101)]) {
+    assert.throws(() => tontineContributionReceiptPdfUrl(session, invalid));
+    assert.throws(() => tontineContributionReceiptPdfFileName(invalid));
+  }
+});
 
 function device(failure = "") {
   const created: string[] = [],

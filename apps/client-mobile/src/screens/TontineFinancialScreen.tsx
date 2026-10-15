@@ -194,6 +194,27 @@ export function TontineContributionScreen({
         {record.confirmedAt === null ? null : (
           <TontineFact label="Confirmée le" value={tontineDate(record.confirmedAt)} />
         )}
+        {record.status === "CONFIRMED" && record.confirmedAt !== null ? (
+          <TontineButton
+            disabled={!online || loading || error !== "" || action.busy}
+            onPress={() => {
+              void action.run(
+                async () => {
+                  const { downloadAndShareTontineContributionReceiptPdf } =
+                    await import("../services/tontine-receipt-pdf");
+                  return downloadAndShareTontineContributionReceiptPdf(
+                    session,
+                    record.publicReference,
+                  );
+                },
+                () => undefined,
+                "Reçu PDF téléchargé. Vous pouvez l’enregistrer ou le partager depuis votre téléphone.",
+              );
+            }}
+          >
+            Télécharger mon reçu de cotisation
+          </TontineButton>
+        ) : null}
       </ScrollView>
     </View>
   );

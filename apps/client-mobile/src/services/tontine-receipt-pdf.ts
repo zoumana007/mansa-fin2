@@ -1,10 +1,26 @@
 import type { ClientSession } from "../api/client-session";
-import { tontineReceiptPdfFileName, tontineReceiptPdfUrl } from "../api/tontine-receipt-pdf";
+import {
+  tontineReceiptPdfFileName,
+  tontineReceiptPdfUrl,
+  tontineContributionReceiptPdfUrl,
+  tontineContributionReceiptPdfFileName,
+} from "../api/tontine-receipt-pdf";
 import { downloadAndSharePrivatePdf } from "./private-pdf";
 import {
   tontineRefundReceiptPdfUrl,
   tontineRefundReceiptPdfFileName,
 } from "../api/tontine-refund-receipt";
+
+export function downloadAndShareTontineContributionReceiptPdf(
+  session: ClientSession,
+  reference: string,
+): Promise<string> {
+  return downloadAndSharePrivatePdf(session, {
+    url: tontineContributionReceiptPdfUrl(session, reference),
+    fileName: tontineContributionReceiptPdfFileName(reference),
+    dialogTitle: "Enregistrer ou partager le reçu de cotisation Tontine",
+  });
+}
 
 export function downloadAndShareTontineRefundReceiptPdf(
   session: ClientSession,
