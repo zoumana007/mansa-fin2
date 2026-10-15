@@ -36,7 +36,7 @@ Les fixtures HTTP réutilisent des groupes à une part partagée 75/25 déjà à
 
 Les essais couvrent mode manuel implicite, cycle incomplet refusé, permissions/MFA/pays, configuration automatique explicite, refus de la route manuelle dans ce mode, déploiement automatique désactivé, acteur révoqué, concurrence de deux processors et de deux requêtes manuelles, rejeu stable, audit unique et deux notifications uniques. Les tours et toutes les écritures Ledger sont comparés avant/après. Les migrations sont rejouées et l'alignement Prisma global vérifié dans l'environnement isolé.
 
-Les tests Control vérifient transport privé, validation, absence de succès fabriqué et refus de dossier substitué. Le build ne vaut pas test navigateur interactif. Aucun aperçu, simulateur, livraison push réelle ou fournisseur externe n'est qualifié par ce lot. L'annulation après remboursement intégral et l'archivage restent distincts : ce lot ne déclare pas toute la Tontine terminée.
+Les tests Control vérifient transport privé, validation, absence de succès fabriqué et refus de dossier substitué. Le build ne vaut pas test navigateur interactif. Aucun aperçu, simulateur, livraison push réelle ou fournisseur externe n'est qualifié par ce lot. L'[annulation après remboursement intégral et l'archivage](tontine-cancellation-archive-v1.md) disposent désormais de leur parcours distinct : cela ne déclare pas toute la Tontine terminée.
 
 ## Complément : cycle réduit après remboursement partiel
 

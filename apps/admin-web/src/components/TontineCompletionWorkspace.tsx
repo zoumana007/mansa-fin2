@@ -1,13 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import type { ControlSession } from "../auth/control-session";
-import { completionRequest, type CompletionStatus } from "../tontine/tontine-completion";
+import {
+  completionRequest,
+  type CompletionStatus,
+  type TerminalKind,
+} from "../tontine/tontine-completion";
 
-export function TontineCompletionWorkspace({ session }: { session: ControlSession }) {
+export function TontineCompletionWorkspace({
+  session,
+  kind = "completion",
+}: {
+  session: ControlSession;
+  kind?: TerminalKind;
+}) {
+  const permission =
+    kind === "completion"
+      ? "tontine.completion.execute"
+      : kind === "cancellation"
+        ? "tontine.cancellation.execute"
+        : "tontine.archive.execute";
+  const target =
+    kind === "completion" ? "COMPLETED" : kind === "cancellation" ? "CANCELLED" : "ARCHIVED";
+  const title =
+    kind === "completion"
+      ? "Clôture naturelle Tontine"
+      : kind === "cancellation"
+        ? "Annulation Tontine remboursée"
+        : "Archivage Tontine";
   const allowed =
     session.access.authenticated &&
     session.access.mfaVerified &&
-    session.access.permissions.has("tontine.completion.execute");
-  const scope = `${session.apiBaseUrl}:${session.accessToken}:${String(allowed)}`;
+    session.access.permissions.has(permission);
+  const scope = `${session.apiBaseUrl}:${session.accessToken}:${kind}:${String(allowed)}`;
   const live = useRef<string | null>(scope);
   live.current = scope;
   const running = useRef(false);
@@ -43,12 +67,13 @@ export function TontineCompletionWorkspace({ session }: { session: ControlSessio
     setConfirmed(false);
     setError("");
     try {
-      if (action !== "READ") await completionRequest(session, context, action, { mode, note });
-      const result = await completionRequest(session, context, "READ");
+      if (action !== "READ")
+        await completionRequest(session, context, action, { mode, note }, fetch, kind);
+      const result = await completionRequest(session, context, "READ", undefined, fetch, kind);
       if (
         !result ||
         (action === "CONFIGURE" && result.mode !== mode) ||
-        (action === "COMPLETE" && result.status !== "COMPLETED")
+        (action === "COMPLETE" && result.status !== target)
       )
         throw new Error("Résultat divergent");
       if (live.current === scope && version === revision.current) {
@@ -68,8 +93,8 @@ export function TontineCompletionWorkspace({ session }: { session: ControlSessio
   }
   if (!allowed) return null;
   return (
-    <section aria-labelledby="tontine-completion-title">
-      <h2 id="tontine-completion-title">Clôture naturelle Tontine</h2>
+    <section aria-labelledby={`tontine-${kind}-title`}>
+      <h2 id={`tontine-${kind}-title`}>{title}</h2>
       <p>Aucun paiement ni remboursement. L’historique reste conservé.</p>
       <fieldset disabled={busy}>
         <legend>Dossier et contexte</legend>
@@ -124,19 +149,21 @@ export function TontineCompletionWorkspace({ session }: { session: ControlSessio
             </ul>
           </div>
         ) : null}
-        <label>
-          Mode
-          <select
-            value={mode}
-            onChange={(event) => {
-              setMode(event.target.value as "MANUAL" | "AUTOMATIC");
-              setConfirmed(false);
-            }}
-          >
-            <option value="MANUAL">Manuel</option>
-            <option value="AUTOMATIC">Automatique</option>
-          </select>
-        </label>
+        {kind === "completion" ? (
+          <label>
+            Mode
+            <select
+              value={mode}
+              onChange={(event) => {
+                setMode(event.target.value as "MANUAL" | "AUTOMATIC");
+                setConfirmed(false);
+              }}
+            >
+              <option value="MANUAL">Manuel</option>
+              <option value="AUTOMATIC">Automatique</option>
+            </select>
+          </label>
+        ) : null}
         <label>
           Motif
           <textarea
@@ -158,40 +185,52 @@ export function TontineCompletionWorkspace({ session }: { session: ControlSessio
           />
           Je confirme l’action sur ce dossier.
         </label>
+        {kind === "completion" ? (
+          <button
+            type="button"
+            disabled={
+              !visible ||
+              !confirmed ||
+              note.trim().length < 3 ||
+              !session.access.permissions.has("tontine.completion.configure") ||
+              visible.status === "COMPLETED"
+            }
+            onClick={() => {
+              void act("CONFIGURE");
+            }}
+          >
+            Enregistrer le mode
+          </button>
+        ) : null}
         <button
           type="button"
           disabled={
             !visible ||
             !confirmed ||
             note.trim().length < 3 ||
-            !session.access.permissions.has("tontine.completion.configure") ||
-            visible.status === "COMPLETED"
-          }
-          onClick={() => {
-            void act("CONFIGURE");
-          }}
-        >
-          Enregistrer le mode
-        </button>
-        <button
-          type="button"
-          disabled={
-            !visible ||
-            !confirmed ||
-            note.trim().length < 3 ||
-            visible.status !== "ACTIVE" ||
-            visible.mode !== "MANUAL" ||
-            mode !== visible.mode ||
+            (kind === "completion"
+              ? visible.status !== "ACTIVE" || visible.mode !== "MANUAL" || mode !== visible.mode
+              : kind === "cancellation"
+                ? visible.status !== "CANCEL_PENDING"
+                : !["COMPLETED", "CANCELLED"].includes(visible.status)) ||
             visible.blockers.length > 0
           }
           onClick={() => {
             void act("COMPLETE");
           }}
         >
-          Clôturer le cycle réglé
+          {kind === "completion"
+            ? "Clôturer le cycle réglé"
+            : kind === "cancellation"
+              ? "Finaliser l’annulation remboursée"
+              : "Archiver sans supprimer"}
         </button>
       </fieldset>
-      <p>L’automatisation nécessite aussi une activation serveur et un acteur autorisé.</p>
+      {kind === "completion" ? (
+        <p>L’automatisation nécessite aussi une activation serveur et un acteur autorisé.</p>
+      ) : (
+        <p>Opération manuelle uniquement, avec contrôles serveur et conservation des preuves.</p>
+      )}
       {error ? <p role="alert">{error}</p> : null}
     </section>
   );

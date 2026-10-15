@@ -4,6 +4,7 @@ export interface CompletionContext {
   countryCode: string;
   environment: string;
 }
+export type TerminalKind = "completion" | "cancellation" | "archive";
 export interface CompletionStatus {
   publicReference: string;
   status: string;
@@ -44,9 +45,21 @@ export async function completionRequest(
   action: "READ" | "CONFIGURE" | "COMPLETE",
   decision?: { mode: "MANUAL" | "AUTOMATIC"; note: string },
   fetcher: typeof fetch = fetch,
+  kind: TerminalKind = "completion",
 ) {
+  if (
+    !["completion", "cancellation", "archive"].includes(kind) ||
+    (kind !== "completion" && action === "CONFIGURE")
+  )
+    throw new Error("Action terminale invalide.");
   const permission =
-    action === "CONFIGURE" ? "tontine.completion.configure" : "tontine.completion.execute";
+    kind === "archive"
+      ? "tontine.archive.execute"
+      : kind === "cancellation"
+        ? "tontine.cancellation.execute"
+        : action === "CONFIGURE"
+          ? "tontine.completion.configure"
+          : "tontine.completion.execute";
   if (
     !session.access.authenticated ||
     !session.access.mfaVerified ||
@@ -78,7 +91,7 @@ export async function completionRequest(
   )
     throw new Error("Confirmation motivée requise.");
   const payload = { countryCode: context.countryCode, environment: context.environment };
-  const path = `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${encodeURIComponent(context.reference)}/completion`;
+  const path = `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${encodeURIComponent(context.reference)}/${kind}`;
   const url =
     action === "READ"
       ? `${path}?${new URLSearchParams(payload)}`

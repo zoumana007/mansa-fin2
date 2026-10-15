@@ -280,53 +280,9 @@ export class TontineCompletionService {
           )
             throw new Error("Reduced consent mismatch");
           for (const refund of refunds) {
-            const instruction = await db.tontineRefundInstruction.findUniqueOrThrow({
-              where: { publicReference: refund.refundReference },
-              include: { settlement: { include: { decision: { include: { votes: true } } } } },
-            });
-            const settlement = instruction.settlement;
-            if (settlement?.status !== "PAID") throw new Error("Refund not paid");
-            const consent = settlement.decision;
-            const payload = consent.payload;
-            const approvedVoters = assertRoundReplanElectorate(
-              consent.quorumRule,
-              consent.votes.map((vote) => vote.voterUserId),
-            );
-            if (
-              consent.tontineId !== group.id ||
-              consent.type !== "REFUND_FUND_RELEASE" ||
-              !["APPROVED", "EXECUTED"].includes(consent.status) ||
-              approvedVoters.some(
-                (voter) =>
-                  !consent.votes.some(
-                    (vote) => vote.voterUserId === voter && vote.choice === "APPROVE",
-                  ),
-              ) ||
-              typeof payload !== "object" ||
-              payload === null ||
-              Array.isArray(payload) ||
-              payload.refundReference !== refund.refundReference ||
-              payload.snapshotHash !== refund.snapshotHash ||
-              payload.amount !== refund.amount ||
-              payload.sourceRoundNumber !== round.roundNumber ||
-              payload.countryCode !== group.countryCode ||
-              payload.environment !== group.environment ||
-              payload.currencyCode !== group.currencyCode
-            )
-              throw new Error("Paid refund consent mismatch");
-            const entries = await db.ledgerEntry.findMany({
-              where: { accountId: settlement.reserveAccountId, status: "POSTED" },
-              select: { direction: true, amount: true },
-            });
-            if (
-              entries.reduce(
-                (sum, entry) => sum + (entry.direction === "CREDIT" ? entry.amount : -entry.amount),
-                0n,
-              ) !== 0n
-            )
-              throw new Error("Refund reserve not empty");
+            const consentId = await this.verifyPaidRefund(db, group, round.roundNumber, refund);
             reconciledRefunds.add(refund.refundReference);
-            consumedRefundDecisions.add(consent.id);
+            consumedRefundDecisions.add(consentId);
           }
         } catch {
           blockers.push("REDUCED_RECONCILIATION_INVALID");
@@ -373,6 +329,68 @@ export class TontineCompletionService {
         blockers.push("PAYOUT_PROOF_INVALID");
       }
     }
+    await this.collectionBlockers(db, group, blockers);
+    await this.dossierBlockers(db, group.id, reconciledRefunds, consumedRefundDecisions, blockers);
+    return { blockers: [...new Set(blockers)], roundCount: rounds.length, members };
+  }
+  private async verifyPaidRefund(
+    db: Prisma.TransactionClient,
+    group: Awaited<ReturnType<TontineCompletionService["load"]>>,
+    roundNumber: number,
+    refund: Awaited<
+      ReturnType<TontineRefundSettlementService["verifiedRoundRefundsWithClient"]>
+    >[number],
+  ) {
+    const instruction = await db.tontineRefundInstruction.findUniqueOrThrow({
+      where: { publicReference: refund.refundReference },
+      include: { settlement: { include: { decision: { include: { votes: true } } } } },
+    });
+    const settlement = instruction.settlement;
+    if (settlement?.status !== "PAID") throw new Error("Refund not paid");
+    const consent = settlement.decision;
+    const payload = consent.payload;
+    const approvedVoters = assertRoundReplanElectorate(
+      consent.quorumRule,
+      consent.votes.map((vote) => vote.voterUserId),
+    );
+    if (
+      consent.tontineId !== group.id ||
+      consent.type !== "REFUND_FUND_RELEASE" ||
+      !["APPROVED", "EXECUTED"].includes(consent.status) ||
+      approvedVoters.some(
+        (voter) =>
+          !consent.votes.some((vote) => vote.voterUserId === voter && vote.choice === "APPROVE"),
+      ) ||
+      typeof payload !== "object" ||
+      payload === null ||
+      Array.isArray(payload) ||
+      payload.refundReference !== refund.refundReference ||
+      payload.snapshotHash !== refund.snapshotHash ||
+      payload.amount !== refund.amount ||
+      payload.sourceRoundNumber !== roundNumber ||
+      payload.countryCode !== group.countryCode ||
+      payload.environment !== group.environment ||
+      payload.currencyCode !== group.currencyCode
+    )
+      throw new Error("Paid refund consent mismatch");
+    const entries = await db.ledgerEntry.findMany({
+      where: { accountId: settlement.reserveAccountId, status: "POSTED" },
+      select: { direction: true, amount: true },
+    });
+    if (
+      entries.reduce(
+        (sum, entry) => sum + (entry.direction === "CREDIT" ? entry.amount : -entry.amount),
+        0n,
+      ) !== 0n
+    )
+      throw new Error("Refund reserve not empty");
+    return consent.id;
+  }
+  private async collectionBlockers(
+    db: Prisma.TransactionClient,
+    group: Awaited<ReturnType<TontineCompletionService["load"]>>,
+    blockers: string[],
+  ) {
     if (!group.collectionLedgerAccountId) blockers.push("COLLECTION_ACCOUNT_MISSING");
     else {
       const account = await db.ledgerAccount.findUnique({
@@ -397,27 +415,317 @@ export class TontineCompletionService {
       )
         blockers.push("COLLECTION_NOT_ZERO");
     }
+  }
+  private async dossierBlockers(
+    db: Prisma.TransactionClient,
+    tontineId: string,
+    reconciledRefunds: Set<string>,
+    consumedRefundDecisions: Set<string>,
+    blockers: string[],
+  ) {
     const pending = await Promise.all([
-      db.tontineDispute.count({ where: { tontineId: group.id, status: { not: "FINAL" } } }),
-      db.tontineMemberIncident.count({ where: { tontineId: group.id, status: { not: "CLOSED" } } }),
-      db.tontineExitRequest.count({ where: { tontineId: group.id, status: "PENDING" } }),
+      db.tontineDispute.count({ where: { tontineId, status: { not: "FINAL" } } }),
+      db.tontineMemberIncident.count({ where: { tontineId, status: { not: "CLOSED" } } }),
+      db.tontineExitRequest.count({ where: { tontineId, status: "PENDING" } }),
       db.tontineDecision.count({
         where: {
-          tontineId: group.id,
+          tontineId,
           status: { in: ["PROPOSED", "VOTING", "APPROVED"] },
           id: { notIn: [...consumedRefundDecisions] },
         },
       }),
       db.tontineRefundInstruction.count({
         where: {
-          tontineId: group.id,
+          tontineId,
           status: { not: "REJECTED" },
           publicReference: { notIn: [...reconciledRefunds] },
         },
       }),
     ]);
     if (pending.some((count) => count > 0)) blockers.push("OPEN_DOSSIERS");
+  }
+  private async cancellationReadiness(
+    db: Prisma.TransactionClient,
+    group: Awaited<ReturnType<TontineCompletionService["load"]>>,
+  ) {
+    const blockers: string[] = [];
+    const members = await db.tontineMember.findMany({
+      where: { tontineId: group.id, status: "ACTIVE" },
+      select: { userId: true, receivedTurnAt: true },
+    });
+    const vote = await db.tontineDecision.findFirst({
+      where: { tontineId: group.id, type: "LIFECYCLE_CANCEL", status: "EXECUTED" },
+      orderBy: { createdAt: "desc" },
+      include: { votes: true },
+    });
+    try {
+      if (!vote) throw new Error("No cancellation vote");
+      const voters = assertRoundReplanElectorate(
+        vote.quorumRule,
+        members.map((member) => member.userId),
+      );
+      if (
+        typeof vote.payload !== "object" ||
+        vote.payload === null ||
+        Array.isArray(vote.payload) ||
+        vote.payload.action !== "CANCEL" ||
+        vote.payload.targetStatus !== "CANCEL_PENDING" ||
+        vote.votes.length !== voters.length ||
+        voters.some(
+          (voter) =>
+            !vote.votes.some((item) => item.voterUserId === voter && item.choice === "APPROVE"),
+        )
+      )
+        throw new Error("Cancellation consent unavailable");
+    } catch {
+      blockers.push("CANCELLATION_CONSENT_INVALID");
+    }
+    const paidRounds = await db.tontineRound.count({
+      where: {
+        tontineId: group.id,
+        payoutStatus: { notIn: ["NOT_READY", "BLOCKED", "CANCELLED"] },
+      },
+    });
+    const payouts = await db.tontinePayout.count({
+      where: {
+        round: { tontineId: group.id },
+        OR: [
+          { status: { notIn: ["BLOCKED", "CANCELLED"] } },
+          { ledgerTransactionId: { not: null } },
+          { paidAt: { not: null } },
+        ],
+      },
+    });
+    const reduced = await db.tontineReducedPayoutSettlement.count({
+      where: { round: { tontineId: group.id } },
+    });
+    const previousBeneficiaries = await db.tontineMember.count({
+      where: { tontineId: group.id, receivedTurnAt: { not: null } },
+    });
+    if (
+      paidRounds > 0 ||
+      payouts > 0 ||
+      reduced > 0 ||
+      previousBeneficiaries > 0 ||
+      members.some((member) => member.receivedTurnAt !== null)
+    )
+      blockers.push("PAYOUT_OR_COMMITMENT_EXISTS");
+    const rounds = await db.tontineRound.findMany({
+      where: { tontineId: group.id },
+      include: { contributions: true },
+    });
+    const refunded = new Set<string>(),
+      consumed = new Set<string>();
+    for (const round of rounds) {
+      const confirmed = round.contributions.filter((item) => item.status === "CONFIRMED");
+      if (
+        round.contributions.some(
+          (item) =>
+            item.status !== "CONFIRMED" &&
+            (item.status !== "EXPECTED" ||
+              item.ledgerTransactionId !== null ||
+              item.paymentIntentReference !== null),
+        ) ||
+        confirmed.reduce((sum, item) => sum + item.amountBase, 0n) !== round.confirmedGrossAmount
+      )
+        blockers.push("CONTRIBUTION_REQUIRES_RECONCILIATION");
+      if (confirmed.length === 0) continue;
+      try {
+        const refunds = await this.refunds.verifiedRoundRefundsWithClient(
+          db,
+          group.id,
+          round.roundNumber,
+          contextOf(group),
+        );
+        const sums = new Map<string, bigint>();
+        for (const refund of refunds) {
+          consumed.add(await this.verifyPaidRefund(db, group, round.roundNumber, refund));
+          refunded.add(refund.refundReference);
+          sums.set(
+            refund.contributionReference,
+            (sums.get(refund.contributionReference) ?? 0n) + BigInt(refund.amount),
+          );
+        }
+        if (
+          sums.size !== confirmed.length ||
+          confirmed.some(
+            (item) =>
+              !item.ledgerTransactionId ||
+              item.confirmedAt === null ||
+              sums.get(item.publicReference) !== item.amountBase,
+          )
+        )
+          throw new Error("Principal not fully refunded");
+      } catch {
+        blockers.push("PRINCIPAL_NOT_FULLY_REFUNDED");
+      }
+    }
+    await this.collectionBlockers(db, group, blockers);
+    await this.dossierBlockers(db, group.id, refunded, consumed, blockers);
     return { blockers: [...new Set(blockers)], roundCount: rounds.length, members };
+  }
+  private async archiveReadiness(
+    db: Prisma.TransactionClient,
+    group: Awaited<ReturnType<TontineCompletionService["load"]>>,
+  ) {
+    let source: string = group.status;
+    if (source === "ARCHIVED") {
+      const archive = await db.tontineAudit.findFirst({
+        where: { tontineId: group.id, action: "tontine.archived" },
+      });
+      const details = archive?.details;
+      source =
+        typeof details === "object" &&
+        details !== null &&
+        !Array.isArray(details) &&
+        typeof details.from === "string"
+          ? details.from
+          : "UNKNOWN";
+    }
+    if (source !== "COMPLETED" && source !== "CANCELLED")
+      return { blockers: ["VERIFIED_TERMINAL_STATE_REQUIRED"], roundCount: 0, members: [] };
+    const proof = await db.tontineAudit.findFirst({
+      where: {
+        tontineId: group.id,
+        action: source === "COMPLETED" ? "tontine.completed" : "tontine.cancelled",
+      },
+    });
+    const result =
+      source === "COMPLETED"
+        ? await this.readiness(db, group)
+        : await this.cancellationReadiness(db, group);
+    if (!proof) result.blockers.push("TERMINAL_PROOF_MISSING");
+    return result;
+  }
+  async inspectTerminal(
+    actor: string,
+    reference: string,
+    context: CompletionContext,
+    action: "CANCELLATION" | "ARCHIVE",
+  ) {
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (db) => {
+          await this.authorize(
+            db,
+            actor,
+            context,
+            action === "CANCELLATION"
+              ? TONTINE_PERMISSIONS.cancellationExecute
+              : TONTINE_PERMISSIONS.archiveExecute,
+          );
+          const group = await this.load(db, reference, context);
+          const result =
+            action === "CANCELLATION"
+              ? await this.cancellationReadiness(db, group)
+              : await this.archiveReadiness(db, group);
+          if (action === "CANCELLATION" && !["CANCEL_PENDING", "CANCELLED"].includes(group.status))
+            result.blockers.push("CANCEL_PENDING_REQUIRED");
+          return {
+            publicReference: reference,
+            status: group.status,
+            mode: "MANUAL" as const,
+            blockers: result.blockers,
+            roundCount: result.roundCount,
+          };
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
+  }
+  async terminal(
+    actor: string,
+    reference: string,
+    context: CompletionContext,
+    action: "CANCELLATION" | "ARCHIVE",
+    note: string,
+  ) {
+    if (typeof note !== "string" || note.trim().length < 3 || note.length > 500)
+      throw new BadRequestException("Terminal operation reason required");
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (db) => {
+          await this.authorize(
+            db,
+            actor,
+            context,
+            action === "CANCELLATION"
+              ? TONTINE_PERMISSIONS.cancellationExecute
+              : TONTINE_PERMISSIONS.archiveExecute,
+          );
+          const group = await this.load(db, reference, context);
+          const target = action === "CANCELLATION" ? "CANCELLED" : "ARCHIVED";
+          const event = action === "CANCELLATION" ? "tontine.cancelled" : "tontine.archived";
+          const result =
+            action === "CANCELLATION"
+              ? await this.cancellationReadiness(db, group)
+              : await this.archiveReadiness(db, group);
+          if (result.blockers.length > 0)
+            throw new ConflictException({
+              message: "Terminal verification blocked",
+              blockers: result.blockers,
+            });
+          if (group.status === target) {
+            const audit = await db.tontineAudit.findFirst({
+              where: { tontineId: group.id, action: event },
+              orderBy: { createdAt: "asc" },
+            });
+            if (!audit) throw new ConflictException("Terminal proof missing");
+            return { publicReference: reference, status: target, recordedAt: audit.createdAt };
+          }
+          if (
+            (action === "CANCELLATION" && group.status !== "CANCEL_PENDING") ||
+            (action === "ARCHIVE" && !["COMPLETED", "CANCELLED"].includes(group.status))
+          )
+            throw new ConflictException("Terminal transition unavailable");
+          const claim = await db.tontine.updateMany({
+            where: { id: group.id, status: group.status },
+            data: { status: target },
+          });
+          if (claim.count !== 1)
+            throw new ConflictException("Terminal transition changed concurrently");
+          const now = new Date();
+          await db.tontineAudit.create({
+            data: {
+              tontineId: group.id,
+              actorUserId: actor,
+              action: event,
+              createdAt: now,
+              details: {
+                from: group.status,
+                to: target,
+                note: note.trim(),
+                recordedAt: now.toISOString(),
+                countryCode: group.countryCode,
+                environment: group.environment,
+              },
+            },
+          });
+          for (const member of result.members)
+            await this.notifications.createWithClient(
+              db,
+              {
+                recipientUserId: member.userId,
+                type: event,
+                category: "INFORMATION",
+                priority: "NORMAL",
+                sensitivity: "PRIVATE",
+                title: target === "CANCELLED" ? "Tontine annulée" : "Tontine archivée",
+                body: "L’historique et les reçus restent disponibles. Aucun mouvement d’argent n’est effectué par cette action.",
+                locale: "fr-FR",
+                countryCode: group.countryCode,
+                environment: group.environment,
+                idempotencyKey: `${event}-${group.id}-${member.userId}`,
+                source: "tontine-terminal",
+                businessReference: reference,
+              },
+              actor,
+            );
+          return { publicReference: reference, status: target, recordedAt: now };
+        },
+        { isolationLevel: "Serializable" },
+      ),
+    );
   }
   async inspect(actor: string, reference: string, context: CompletionContext) {
     return withSerializationRetry(() =>

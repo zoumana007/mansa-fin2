@@ -140,6 +140,13 @@ paiements, consentements et réserves vérifiés. Le dernier tour est cotisé et
 via HTTP avant clôture ; ni les montants historiques ni les dates ne sont réécrits.
 L'annulation après remboursement intégral et l'archivage restent distincts.
 
+Complément suivant : [annulation remboursée et archivage](tontine-cancellation-archive-v1.md)
+implémentés selon les conditions validées, avec permissions critiques dédiées,
+commandes Control et qualification HTTP/PostgreSQL. Le vote et les remboursements
+précèdent la finalisation ; les transitions terminales ne déplacent pas d'argent
+et le reçu reste consultable après archivage. Cela ne certifie pas tous les rails,
+types de groupes, interactions natives ou procédures juridiques.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

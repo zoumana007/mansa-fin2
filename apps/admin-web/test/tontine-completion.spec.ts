@@ -83,3 +83,60 @@ void test("a failed completion never fabricates a successful response", async ()
     ),
   );
 });
+void test("terminal commands require their dedicated permission and never offer automatic configuration", async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = (url, init) => {
+    calls++;
+    assert.ok(typeof url === "string" && url.endsWith("/archive"));
+    assert.ok(init && typeof init.body === "string");
+    assert.deepEqual(JSON.parse(init.body), {
+      countryCode: "ML",
+      environment: "SANDBOX",
+      note: "Keep all history",
+    });
+    return Promise.resolve(Response.json({ status: "ARCHIVED" }));
+  };
+  await assert.rejects(
+    completionRequest(
+      session,
+      context,
+      "COMPLETE",
+      { mode: "MANUAL", note: "Keep all history" },
+      fetcher,
+      "archive",
+    ),
+  );
+  const archiveSession = {
+    ...session,
+    access: { ...session.access, permissions: new Set(["tontine.archive.execute"]) },
+  };
+  await completionRequest(
+    archiveSession,
+    context,
+    "COMPLETE",
+    { mode: "MANUAL", note: "Keep all history" },
+    fetcher,
+    "archive",
+  );
+  await assert.rejects(
+    completionRequest(
+      archiveSession,
+      context,
+      "CONFIGURE",
+      { mode: "AUTOMATIC", note: "No automatic archive" },
+      fetcher,
+      "archive",
+    ),
+  );
+  await assert.rejects(
+    completionRequest(
+      archiveSession,
+      context,
+      "COMPLETE",
+      { mode: "MANUAL", note: "Different action" },
+      fetcher,
+      "cancellation",
+    ),
+  );
+  assert.equal(calls, 1);
+});

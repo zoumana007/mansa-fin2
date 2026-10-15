@@ -23,6 +23,68 @@ class ConfigureDto extends CompleteDto {
 @RequireMfa()
 export class TontineCompletionController {
   constructor(private readonly completion: TontineCompletionService) {}
+  @Get(":reference/cancellation")
+  @RequirePermissions(TONTINE_PERMISSIONS.cancellationExecute)
+  @Header("Cache-Control", "private, no-store")
+  cancellationRead(
+    @Param("reference") reference: string,
+    @Query() input: ContextDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.completion.inspectTerminal(
+      request.authentication.userId,
+      reference,
+      input,
+      "CANCELLATION",
+    );
+  }
+  @Post(":reference/cancellation")
+  @RequirePermissions(TONTINE_PERMISSIONS.cancellationExecute)
+  @Header("Cache-Control", "private, no-store")
+  cancel(
+    @Param("reference") reference: string,
+    @Body() input: CompleteDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.completion.terminal(
+      request.authentication.userId,
+      reference,
+      input,
+      "CANCELLATION",
+      input.note,
+    );
+  }
+  @Get(":reference/archive")
+  @RequirePermissions(TONTINE_PERMISSIONS.archiveExecute)
+  @Header("Cache-Control", "private, no-store")
+  archiveRead(
+    @Param("reference") reference: string,
+    @Query() input: ContextDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.completion.inspectTerminal(
+      request.authentication.userId,
+      reference,
+      input,
+      "ARCHIVE",
+    );
+  }
+  @Post(":reference/archive")
+  @RequirePermissions(TONTINE_PERMISSIONS.archiveExecute)
+  @Header("Cache-Control", "private, no-store")
+  archive(
+    @Param("reference") reference: string,
+    @Body() input: CompleteDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.completion.terminal(
+      request.authentication.userId,
+      reference,
+      input,
+      "ARCHIVE",
+      input.note,
+    );
+  }
   @Get(":reference/completion")
   @RequirePermissions(TONTINE_PERMISSIONS.completionExecute)
   @Header("Cache-Control", "private, no-store")

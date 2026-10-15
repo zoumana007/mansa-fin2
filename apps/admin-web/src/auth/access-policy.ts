@@ -17,6 +17,8 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Incidents Tontine", "tontine.compliance.review"],
     ["Litiges Tontine", "tontine.admin.resolve_dispute"],
     ["Clôture Tontine", "tontine.completion.execute"],
+    ["Annulation Tontine", "tontine.cancellation.execute"],
+    ["Archivage Tontine", "tontine.archive.execute"],
     ["Support", "support.operator.read"],
     ["Rôles", "rbac.role.read"],
     ["Paiements", "payment.read"],

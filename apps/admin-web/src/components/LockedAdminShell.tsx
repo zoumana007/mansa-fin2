@@ -216,6 +216,8 @@ export function LockedAdminShell() {
         <KycWorkspace session={session} />
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.completion.execute") ? <TontineCompletionWorkspace key={`completion:${session.apiBaseUrl}:${session.accessToken}`} session={session} /> : null}
+      {isAuthorized && session.access.permissions.has("tontine.cancellation.execute") ? <TontineCompletionWorkspace key={`cancellation:${session.apiBaseUrl}:${session.accessToken}`} session={session} kind="cancellation" /> : null}
+      {isAuthorized && session.access.permissions.has("tontine.archive.execute") ? <TontineCompletionWorkspace key={`archive:${session.apiBaseUrl}:${session.accessToken}`} session={session} kind="archive" /> : null}
       {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
         <TontineRefundModeWorkspace
           key={`refund:${session.apiBaseUrl}:${session.accessToken}`}

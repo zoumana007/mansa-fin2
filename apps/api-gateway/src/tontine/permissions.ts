@@ -1,4 +1,6 @@
 export const TONTINE_PERMISSIONS = {
+  cancellationExecute: "tontine.cancellation.execute",
+  archiveExecute: "tontine.archive.execute",
   completionConfigure: "tontine.completion.configure",
   completionExecute: "tontine.completion.execute",
   disputeResolve: "tontine.admin.resolve_dispute",
