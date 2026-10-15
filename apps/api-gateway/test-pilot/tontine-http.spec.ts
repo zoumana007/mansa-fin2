@@ -16,6 +16,8 @@ import { exerciseReplacementHttp } from "./support/tontine-replacement-http.js";
 import { exerciseIncidentsHttp } from "./support/tontine-incidents-http.js";
 import { startIncidentStorage } from "./support/tontine-storage-http.js";
 import { exerciseDisputesHttp } from "./support/tontine-disputes-http.js";
+import { exerciseCompletionHttp } from "./support/tontine-completion-http.js";
+import { TontineCompletionService } from "../src/tontine/tontine-completion.service.js";
 import { TontineRefundSettlementService } from "../src/tontine/tontine-refund-settlement.service.js";
 
 void test(
@@ -614,6 +616,25 @@ void test(
       actor,
       request,
     });
+    await exerciseCompletionHttp(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      app.get(TontineCompletionService),
+    );
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

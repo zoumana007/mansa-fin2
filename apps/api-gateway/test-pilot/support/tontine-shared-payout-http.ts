@@ -13,14 +13,14 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 /** Seed a separate already-due group; all collection/review/payment mutations use HTTP. */
-export async function exerciseSharedPayoutHttp(f: Fixture) {
+export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due") {
   const { prisma, ledger, creator, member, request } = f;
   const id = randomUUID(),
     past = new Date(Date.now() - 60_000);
   const context = { countryCode: "ML", currencyCode: "XOF", environment: "SANDBOX" };
   const collection = await prisma.ledgerAccount.create({
     data: {
-      publicReference: "http_shared_payout_collection",
+      publicReference: `http_${suffix}_collection`,
       ownerType: "TECHNICAL",
       ownerId: id,
       subtype: "TONTINE_COLLECTION",
@@ -32,7 +32,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
   await prisma.tontine.create({
     data: {
       id,
-      publicReference: "tnt_http_shared_due",
+      publicReference: `tnt_http_${suffix}`,
       name: "Shared payout due fixture",
       ...context,
       type: "ROTATING_STANDARD",
@@ -79,7 +79,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
   const share = await prisma.tontineParticipationShare.create({
     data: {
       tontineId: id,
-      publicReference: "tns_http_shared_due",
+      publicReference: `tns_http_${suffix}`,
       shareNumber: 1,
       payoutMode: "SHARED",
       status: "ACTIVE",
@@ -111,7 +111,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
           {
             tontineId: id,
             memberId: a.id,
-            publicReference: "tcn_http_shared_a",
+            publicReference: `tcn_http_${suffix}_a`,
             amountBase: 7500n,
             amountDue: 7500n,
             dueAt: past,
@@ -119,7 +119,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
           {
             tontineId: id,
             memberId: b.id,
-            publicReference: "tcn_http_shared_b",
+            publicReference: `tcn_http_${suffix}_b`,
             amountBase: 2500n,
             amountDue: 2500n,
             dueAt: past,
@@ -128,7 +128,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
       },
     },
   });
-  const root = "/v1/tontines/tnt_http_shared_due/rounds/1/";
+  const root = `/v1/tontines/tnt_http_${suffix}/rounds/1/`;
   await request(root + "payout-prepare", creator.token, 409, {});
   const before = await Promise.all(
     [f.walletA, f.walletB].map(async (wallet) =>
@@ -142,7 +142,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
       journalCode: "GENERAL",
       ...context,
       type: "TEST_FUNDING",
-      idempotencyKey: "http-shared-payout-funding",
+      idempotencyKey: `http-${suffix}-funding`,
       source: "isolated-http",
       description: "Synthetic co-holder funding",
       effectiveAt: past.toISOString(),
@@ -165,8 +165,8 @@ export async function exerciseSharedPayoutHttp(f: Fixture) {
     creator.user.id,
   );
   for (const [actor, wallet, ref] of [
-    [creator, f.walletA, "tcn_http_shared_a"],
-    [member, f.walletB, "tcn_http_shared_b"],
+    [creator, f.walletA, `tcn_http_${suffix}_a`],
+    [member, f.walletB, `tcn_http_${suffix}_b`],
   ] as const) {
     const path = `/v1/tontines/contributions/${ref}`;
     await request(path + "/initiate", actor.token, 201, {

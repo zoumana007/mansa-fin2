@@ -152,6 +152,7 @@ void test(
           WEBAUTHN_RP_ID: "localhost",
           PORT: "3000",
           TONTINE_REFUND_AUTOMATION_ENABLED: "false",
+          TONTINE_COMPLETION_AUTOMATION_ENABLED: "false",
         },
       },
     );

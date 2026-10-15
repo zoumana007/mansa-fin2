@@ -22,10 +22,13 @@ import { TontineRefundService } from "./tontine-refund.service.js";
 import { TontineRefundSettlementService } from "./tontine-refund-settlement.service.js";
 import { TontineDocumentStorageService } from "./tontine-document-storage.service.js";
 import { TontineIncidentDocumentService } from "./tontine-incident-document.service.js";
+import { TontineCompletionService } from "./tontine-completion.service.js";
+import { TontineCompletionController } from "./tontine-completion.controller.js";
+import { TontineCompletionProcessor } from "./tontine-completion.processor.js";
 
 @Module({
   imports: [NotificationModule, LedgerModule],
-  controllers: [TontineController, TontineRefundSettlementController, TontineRefundReceiptController, TontineRoundReplanController, TontineDeferredRoundController, TontineReducedPayoutController],
-  providers: [PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineReducedPayoutSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
+  controllers: [TontineCompletionController, TontineController, TontineRefundSettlementController, TontineRefundReceiptController, TontineRoundReplanController, TontineDeferredRoundController, TontineReducedPayoutController],
+  providers: [TontineCompletionService, TontineCompletionProcessor, PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineReducedPayoutSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
 })
 export class TontineModule {}

@@ -128,6 +128,12 @@ qualifient ouverture, revue, résolution concurrente, appel autorisé et les deu
 chemins de clôture. Audit/notification restent uniques et les écritures Ledger
 inchangées ; aucune compensation financière ni clôture de tontine n'est présumée.
 
+Mise à jour du 15 octobre : [clôture naturelle manuelle/automatique](tontine-natural-completion-v1.md)
+implémentée avec contrôles communs, permissions critiques non attribuées, panneau
+Control et automatisation désactivée par défaut. Les fixtures de cycles réglés
+partagés sont qualifiées via HTTP/Ledger ; les cycles réduits/remboursés et
+l'archivage ne sont pas déclarés clos par ce parcours.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

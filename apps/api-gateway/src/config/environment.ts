@@ -5,6 +5,8 @@ export interface Environment {
   WEBAUTHN_ORIGIN: string;
   WEBAUTHN_RP_ID: string;
   PORT: number;
+  TONTINE_COMPLETION_AUTOMATION_ENABLED?: boolean;
+  TONTINE_COMPLETION_AUTOMATION_ACTOR_ID?: string;
   TONTINE_REFUND_AUTOMATION_ENABLED?: boolean;
   TONTINE_REFUND_AUTOMATION_ACTOR_ID?: string;
   KYC_STORAGE_ENDPOINT?: string;
@@ -18,6 +20,23 @@ export interface Environment {
 }
 
 export function validateEnvironment(input: Record<string, unknown>): Environment {
+  const completionEnabled = input.TONTINE_COMPLETION_AUTOMATION_ENABLED;
+  const completionActor = input.TONTINE_COMPLETION_AUTOMATION_ACTOR_ID;
+  if (
+    completionEnabled !== undefined &&
+    completionEnabled !== "true" &&
+    completionEnabled !== "false"
+  )
+    throw new Error("TONTINE_COMPLETION_AUTOMATION_ENABLED must be true or false");
+  if (
+    (completionActor !== undefined &&
+      (typeof completionActor !== "string" ||
+        !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+          completionActor,
+        ))) ||
+    (completionEnabled === "true" && completionActor === undefined)
+  )
+    throw new Error("Tontine completion automation requires an explicitly provisioned actor UUID");
   const refundAutomation = input.TONTINE_REFUND_AUTOMATION_ENABLED;
   const refundActor = input.TONTINE_REFUND_AUTOMATION_ACTOR_ID;
   if (refundAutomation !== undefined && refundAutomation !== "true" && refundAutomation !== "false")
@@ -130,6 +149,12 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
     WEBAUTHN_ORIGIN: webAuthnOrigin.origin,
     WEBAUTHN_RP_ID: webAuthnRpId,
     PORT: port,
+    ...(completionEnabled === undefined
+      ? {}
+      : { TONTINE_COMPLETION_AUTOMATION_ENABLED: completionEnabled === "true" }),
+    ...(typeof completionActor === "string"
+      ? { TONTINE_COMPLETION_AUTOMATION_ACTOR_ID: completionActor }
+      : {}),
     ...(evidenceConfigured
       ? {
           TONTINE_EVIDENCE_STORAGE_ENDPOINT: (
