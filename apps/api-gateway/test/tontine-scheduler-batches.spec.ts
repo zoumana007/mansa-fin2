@@ -33,6 +33,8 @@ function fixture(size: number, failFirst = false) {
         );
       },
       updateMany: () => Promise.resolve({ count: 1 }),
+      findFirst: (input: { where: { id: string } }) =>
+        Promise.resolve(rows.find((row) => row.id === input.where.id) ?? null),
     },
     tontineAudit: { create: () => Promise.resolve({}) },
   };

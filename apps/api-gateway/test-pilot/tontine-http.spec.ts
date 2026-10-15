@@ -20,6 +20,8 @@ import { exerciseCompletionHttp } from "./support/tontine-completion-http.js";
 import { exerciseTerminalHttp } from "./support/tontine-terminal-http.js";
 import { TontineCompletionService } from "../src/tontine/tontine-completion.service.js";
 import { TontineRefundSettlementService } from "../src/tontine/tontine-refund-settlement.service.js";
+import { TontineContributionProcessor } from "../src/tontine/tontine-contribution.processor.js";
+import { exerciseSchedulerLifecycle } from "./support/tontine-scheduler-lifecycle.js";
 
 void test(
   "authenticated HTTP and automatic worker Tontine flows preserve consent and accounting",
@@ -656,6 +658,7 @@ void test(
       actor,
       request,
     });
+    await exerciseSchedulerLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineContributionProcessor));
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

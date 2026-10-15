@@ -168,6 +168,12 @@ Ledger/pricing et hash historique vérifiés. Le reçu initial est distingué du
 remboursement, l'accès reste réservé au payeur après archivage, et aucun mouvement
 financier n'est créé par cette consultation.
 
+Complément automatisation : les [traitements de retard et rappels](tontine-scheduler-lifecycle-v1.md)
+revérifient groupe/membre ACTIVE avant écriture. Les états annulés, archivés et
+autres états inactifs ne voient plus leurs cotisations reclassées par ce worker.
+La qualification vérifie concurrence/rejeu et invariance du Ledger/calendrier sur
+PostgreSQL ; elle ne certifie pas l'ordonnancement ou la livraison externe.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

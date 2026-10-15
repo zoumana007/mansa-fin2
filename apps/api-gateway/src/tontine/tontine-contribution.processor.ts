@@ -2,6 +2,7 @@ import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { PrismaService } from "../database/prisma.service.js";
 import { NotificationService } from "../notification/notification.service.js";
+import { withSerializationRetry } from "../database/serialization-retry.js";
 
 @Injectable()
 export class TontineContributionProcessor {
@@ -40,44 +41,61 @@ export class TontineContributionProcessor {
             member: { status: "ACTIVE" },
             tontine: { status: "ACTIVE" },
           },
-          select: {
-            id: true,
-            publicReference: true,
-            amountDue: true,
-            dueAt: true,
-            member: { select: { userId: true } },
-            tontine: { select: { countryCode: true, currencyCode: true, environment: true } },
-          },
+          select: { id: true },
           orderBy: { id: "asc" },
           take: 500,
         }),
       )) {
         for (const contribution of contributions) {
-          await this.notifications
-            .create(
-              {
-                recipientUserId: contribution.member.userId,
-                type: "tontine.contribution.upcoming",
-                category: "REMINDER",
-                priority: "NORMAL",
-                sensitivity: "PRIVATE",
-                title: "Cotisation Tontine à venir",
-                body: `Votre cotisation de ${contribution.amountDue.toString()} ${contribution.tontine.currencyCode} arrive à échéance dans les prochaines 24 heures.`,
-                locale: "fr-FR",
-                countryCode: contribution.tontine.countryCode,
-                environment: contribution.tontine.environment,
-                idempotencyKey: `tontine-upcoming-${contribution.publicReference}`,
-                source: "tontine-scheduler",
-                businessReference: contribution.publicReference,
+          await withSerializationRetry(() =>
+            this.prisma.$transaction(
+              async (database) => {
+                const current = await database.tontineContribution.findFirst({
+                  where: {
+                    id: contribution.id,
+                    status: "EXPECTED",
+                    dueAt: { gt: now, lte: reminderWindowEndsAt },
+                    member: { status: "ACTIVE" },
+                    tontine: { status: "ACTIVE" },
+                  },
+                  select: {
+                    publicReference: true,
+                    amountDue: true,
+                    member: { select: { userId: true } },
+                    tontine: {
+                      select: { countryCode: true, currencyCode: true, environment: true },
+                    },
+                  },
+                });
+                if (current === null) return;
+                await this.notifications.createWithClient(
+                  database,
+                  {
+                    recipientUserId: current.member.userId,
+                    type: "tontine.contribution.upcoming",
+                    category: "REMINDER",
+                    priority: "NORMAL",
+                    sensitivity: "PRIVATE",
+                    title: "Cotisation Tontine à venir",
+                    body: `Votre cotisation de ${current.amountDue.toString()} ${current.tontine.currencyCode} arrive à échéance dans les prochaines 24 heures.`,
+                    locale: "fr-FR",
+                    countryCode: current.tontine.countryCode,
+                    environment: current.tontine.environment,
+                    idempotencyKey: `tontine-upcoming-${current.publicReference}`,
+                    source: "tontine-scheduler",
+                    businessReference: current.publicReference,
+                  },
+                  current.member.userId,
+                );
               },
-              contribution.member.userId,
-            )
-            .catch((error: unknown) => {
-              this.logger.error(
-                "Unable to send a tontine contribution reminder",
-                error instanceof Error ? error.stack : undefined,
-              );
-            });
+              { isolationLevel: "Serializable" },
+            ),
+          ).catch((error: unknown) => {
+            this.logger.error(
+              "Unable to send a tontine contribution reminder",
+              error instanceof Error ? error.stack : undefined,
+            );
+          });
         }
       }
     } catch (error) {
@@ -97,6 +115,8 @@ export class TontineContributionProcessor {
           where: {
             ...(after === undefined ? {} : { id: { gt: after } }),
             status: { in: ["EXPECTED", "GRACE_PERIOD"] },
+            member: { status: "ACTIVE" },
+            tontine: { status: "ACTIVE" },
             round: { dueAt: { lte: now } },
             OR: [
               { status: "EXPECTED" },
@@ -121,13 +141,15 @@ export class TontineContributionProcessor {
             contribution.round.graceEndsAt !== null && contribution.round.graceEndsAt > now
               ? "GRACE_PERIOD"
               : "LATE";
-          await this.prisma
-            .$transaction(
+          await withSerializationRetry(() =>
+            this.prisma.$transaction(
               async (database) => {
                 const updated = await database.tontineContribution.updateMany({
                   where: {
                     id: contribution.id,
                     status: contribution.status,
+                    member: { status: "ACTIVE", userId: contribution.member.userId },
+                    tontine: { status: "ACTIVE" },
                     round: {
                       dueAt: { lte: now },
                       ...(target === "LATE"
@@ -173,13 +195,13 @@ export class TontineContributionProcessor {
                 );
               },
               { isolationLevel: "Serializable" },
-            )
-            .catch((error: unknown) => {
-              this.logger.error(
-                "Unable to refresh a tontine contribution due state",
-                error instanceof Error ? error.stack : undefined,
-              );
-            });
+            ),
+          ).catch((error: unknown) => {
+            this.logger.error(
+              "Unable to refresh a tontine contribution due state",
+              error instanceof Error ? error.stack : undefined,
+            );
+          });
         }
       }
     } catch (error) {

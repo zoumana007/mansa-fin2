@@ -125,15 +125,29 @@ void test("absent or expired grace periods transition directly to late with matc
       notifications as never,
     ).refreshDueContributionStates();
     const selection = query as {
-      where: { status: { in: string[] }; round: { dueAt: { lte: Date } } };
+      where: {
+        status: { in: string[] };
+        round: { dueAt: { lte: Date } };
+        member: { status: string };
+        tontine: { status: string };
+      };
     };
     assert.deepEqual(selection.where.status.in, ["EXPECTED", "GRACE_PERIOD"]);
+    assert.equal(selection.where.member.status, "ACTIVE");
+    assert.equal(selection.where.tontine.status, "ACTIVE");
     assert.ok(selection.where.round.dueAt.lte instanceof Date);
     const update = claim as {
-      where: { status: string; round: { dueAt: { lte: Date }; OR: unknown[] } };
+      where: {
+        status: string;
+        round: { dueAt: { lte: Date }; OR: unknown[] };
+        member: { status: string };
+        tontine: { status: string };
+      };
       data: { status: string };
     };
     assert.equal(update.where.status, "EXPECTED");
+    assert.equal(update.where.member.status, "ACTIVE");
+    assert.equal(update.where.tontine.status, "ACTIVE");
     assert.equal(update.data.status, "LATE");
     assert.deepEqual(update.where.round.OR, [
       { graceEndsAt: null },
@@ -246,4 +260,103 @@ void test("upcoming reminders are restricted to active groups and do not change 
   assert.equal(selection.where.status, "EXPECTED");
   assert.equal(selection.where.tontine.status, "ACTIVE");
   assert.equal(selection.where.member.status, "ACTIVE");
+});
+
+void test("an upcoming reminder is discarded when the fresh active-context lookup no longer matches", async () => {
+  let lookup: unknown;
+  const db = {
+    tontineContribution: {
+      findMany: () => Promise.resolve([contribution("EXPECTED", null)]),
+      findFirst: (input: unknown) => {
+        lookup = input;
+        return Promise.resolve(null);
+      },
+    },
+  };
+  const prisma = {
+    ...db,
+    $transaction: (
+      run: (client: typeof db) => Promise<void>,
+      options: { isolationLevel: string },
+    ) => {
+      assert.equal(options.isolationLevel, "Serializable");
+      return run(db);
+    },
+  };
+  const processor = new TontineContributionProcessor(
+    prisma as never,
+    {
+      createWithClient: () => {
+        throw new Error("Must not send stale reminder");
+      },
+    } as never,
+  );
+  let errors = 0;
+  Object.defineProperty(processor, "logger", {
+    value: {
+      error: () => {
+        errors++;
+      },
+    },
+  });
+  await processor.sendUpcomingContributionReminders();
+  const selection = lookup as {
+    where: {
+      id: string;
+      status: string;
+      member: { status: string };
+      tontine: { status: string };
+      dueAt: { gt: Date; lte: Date };
+    };
+  };
+  assert.equal(selection.where.id, "contribution-id");
+  assert.equal(selection.where.status, "EXPECTED");
+  assert.equal(selection.where.member.status, "ACTIVE");
+  assert.equal(selection.where.tontine.status, "ACTIVE");
+  assert.equal(
+    selection.where.dueAt.lte.getTime() - selection.where.dueAt.gt.getTime(),
+    86_400_000,
+  );
+  assert.equal(errors, 0);
+});
+
+void test("upcoming reminders use the fresh member and amounts instead of the earlier batch", async () => {
+  const db = {
+    tontineContribution: {
+      findMany: () => Promise.resolve([contribution("EXPECTED", null)]),
+      findFirst: () =>
+        Promise.resolve({
+          publicReference: "tnc_fresh",
+          amountDue: 12345n,
+          member: { userId: "current-member" },
+          tontine: { countryCode: "ML", currencyCode: "XOF", environment: "SANDBOX" },
+        }),
+    },
+  };
+  let attempts = 0;
+  const notices: { recipientUserId: string; body: string }[] = [];
+  const prisma = {
+    ...db,
+    $transaction: (run: (client: typeof db) => Promise<void>) => {
+      attempts++;
+      return attempts === 1
+        ? Promise.reject(Object.assign(new Error("Serialization conflict"), { code: "P2034" }))
+        : run(db);
+    },
+  };
+  await new TontineContributionProcessor(
+    prisma as never,
+    {
+      createWithClient: (_db: unknown, value: { recipientUserId: string; body: string }) => {
+        notices.push(value);
+        return Promise.resolve({});
+      },
+    } as never,
+  ).sendUpcomingContributionReminders();
+  assert.equal(attempts, 2);
+  assert.equal(notices.length, 1);
+  const notice = notices[0];
+  assert.ok(notice);
+  assert.equal(notice.recipientUserId, "current-member");
+  assert.match(notice.body, /12345 XOF/);
 });
