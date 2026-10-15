@@ -2,13 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
-  getClientTontineContributionSchedule,
   getClientTontinePayoutReceipt,
-  initiateClientTontineContribution,
-  quoteClientTontineContribution,
-  settleClientTontineContribution,
-  executeClientTontinePayout,
-  type ClientTontineContributionQuote,
   type ClientTontineContributionScheduleItem,
   type ClientTontineReceipt,
   type ClientTontinePayout,
@@ -23,12 +17,14 @@ import {
   tontineStyles as styles,
 } from "../components/TontinePrimitives";
 import { useTontineAction } from "../hooks/useTontineAction";
+import { contributionAction, tontineDate, tontineLabel } from "../services/tontine-journey";
 import {
-  contributionAction,
-  tontineDate,
-  tontineLabel,
-  verifyTontineConfirmation,
-} from "../services/tontine-journey";
+  loadTontineContributionContext,
+  prepareTontineContribution,
+  confirmTontineContribution,
+  confirmTontineDistribution,
+  type TontineContributionContext,
+} from "../services/tontine-financial-confirmation";
 
 type FinancialRuntime = ClientRuntime & {
   session: ClientSession;
@@ -43,41 +39,30 @@ export function TontineContributionScreen({
   onBack,
   initial,
   currencyCode,
-  groupStatus,
 }: FinancialRuntime & {
   initial: ClientTontineContributionScheduleItem;
   currencyCode: string;
-  groupStatus: string;
 }) {
-  const [record, setRecord] = useState(initial);
-  const [quote, setQuote] = useState<ClientTontineContributionQuote | null>(null);
+  const [context, setContext] = useState<TontineContributionContext | null>(null);
+  const record = context?.record ?? initial;
+  const quote = context?.quote ?? null;
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const key = useRef<string | null>(null);
   const online = connectionState === "online";
-  const action = useTontineAction(`${session.accessToken}:${initial.publicReference}`, online);
+  const action = useTontineAction(
+    `${session.apiBaseUrl}:${session.accessToken}:${session.payerWalletId}:${initial.publicReference}`,
+    online,
+  );
   useEffect(() => {
     if (!online) return;
     let cancelled = false;
     setLoading(true);
     setError("");
-    void getClientTontineContributionSchedule(session, reference)
-      .then(async (items) => {
-        const current = items.find((item) => item.publicReference === initial.publicReference);
-        if (current === undefined) throw new Error("Missing contribution");
-        const nextQuote =
-          contributionAction(current.status, groupStatus, online) === "quote"
-            ? await quoteClientTontineContribution(
-                session,
-                current.publicReference,
-                session.payerWalletId,
-              )
-            : null;
-        if (!cancelled) {
-          setRecord(current);
-          setQuote(nextQuote);
-        }
+    void loadTontineContributionContext(session, reference, initial.publicReference)
+      .then((value) => {
+        if (!cancelled) setContext(value);
       })
       .catch(() => {
         if (!cancelled)
@@ -91,28 +76,21 @@ export function TontineContributionScreen({
     return () => {
       cancelled = true;
     };
-  }, [session, reference, initial.publicReference, groupStatus, online, revision]);
-  const mode = contributionAction(record.status, groupStatus, online && !loading && error === "");
-  const money = (amount: string) => formatMinorAmount(amount, currencyCode);
+  }, [session, reference, initial.publicReference, online, revision]);
+  const mode = contributionAction(
+    record.status,
+    context?.group.status ?? "UNKNOWN",
+    online && !loading && error === "",
+  );
+  const money = (amount: string) =>
+    formatMinorAmount(amount, context?.group.currencyCode ?? currencyCode);
   const prepare = () => {
-    if (mode !== "quote" || quote === null) return;
+    if (mode !== "quote" || quote === null || context === null) return;
     key.current ??= `tontine-mobile-${randomUUID()}`;
     const idempotencyKey = key.current;
     void action.run(
-      async () => {
-        await initiateClientTontineContribution(session, record.publicReference, {
-          sourceWalletId: session.payerWalletId,
-          idempotencyKey,
-        });
-        const items = await getClientTontineContributionSchedule(session, reference);
-        const prepared = items.find((item) => item.publicReference === record.publicReference);
-        if (prepared?.status !== "INITIATED") throw new Error("Preparation unavailable");
-        return prepared;
-      },
-      (prepared) => {
-        setRecord(prepared);
-        setQuote(null);
-      },
+      () => prepareTontineContribution(session, reference, context, idempotencyKey),
+      setContext,
       "Tarif préparé. Vérifiez le total ci-dessous, puis confirmez le débit.",
     );
   };
@@ -188,19 +166,22 @@ export function TontineContributionScreen({
               onPress={() => {
                 void action.run(
                   async () => {
-                    const result = await settleClientTontineContribution(
-                      session,
-                      record.publicReference,
-                    );
-                    verifyTontineConfirmation(result, record.publicReference, "CONFIRMED");
-                    return result;
+                    if (context === null) throw new Error("Cotisation à actualiser");
+                    return confirmTontineContribution(session, reference, context);
                   },
                   (result) => {
-                    setRecord((previous) => ({
-                      ...previous,
-                      status: result.status,
-                      confirmedAt: result.confirmedAt,
-                    }));
+                    setContext((previous) =>
+                      previous === null
+                        ? null
+                        : {
+                            ...previous,
+                            record: {
+                              ...previous.record,
+                              status: result.status,
+                              confirmedAt: result.confirmedAt,
+                            },
+                          },
+                    );
                   },
                   "Cotisation confirmée par le serveur.",
                 );
@@ -347,7 +328,10 @@ export function TontineDistributionScreen({
 }: FinancialRuntime & { payout: ClientTontinePayout; currencyCode: string; onPaid: () => void }) {
   const [paid, setPaid] = useState(false);
   const online = connectionState === "online";
-  const action = useTontineAction(`${session.accessToken}:${payout.publicReference}`, online);
+  const action = useTontineAction(
+    `${session.apiBaseUrl}:${session.accessToken}:${session.payerWalletId}:${payout.publicReference}`,
+    online,
+  );
   return (
     <View style={styles.screen}>
       <TontineHeader title="Confirmer le versement" onBack={onBack} />
@@ -386,13 +370,7 @@ export function TontineDistributionScreen({
           onPress={() => {
             void action.run(
               async () => {
-                const result = await executeClientTontinePayout(
-                  session,
-                  reference,
-                  payout.roundNumber,
-                );
-                verifyTontineConfirmation(result, payout.publicReference, "PAID");
-                return result;
+                return confirmTontineDistribution(session, reference, payout, currencyCode);
               },
               () => {
                 setPaid(true);

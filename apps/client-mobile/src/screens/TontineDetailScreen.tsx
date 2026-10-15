@@ -153,7 +153,6 @@ export function TontineDetailScreen({
         {...runtime}
         initial={page.record}
         currencyCode={data.detail.currencyCode}
-        groupStatus={data.detail.status}
       />
     );
   if (data !== null && page?.kind === "distribution")
@@ -592,7 +591,7 @@ export function TontineDetailScreen({
                         payout === undefined ? (
                           <TontineButton
                             secondary
-                            disabled={!safe}
+                            disabled={!safe || data.detail.status !== "ACTIVE"}
                             onPress={() => {
                               void action.run(
                                 () =>
@@ -611,7 +610,7 @@ export function TontineDetailScreen({
                         ) : null}
                         {creator && payout?.status === "APPROVED" ? (
                           <TontineButton
-                            disabled={!safe}
+                            disabled={!safe || data.detail.status !== "ACTIVE"}
                             onPress={() => {
                               setPage({ kind: "distribution", payout });
                             }}

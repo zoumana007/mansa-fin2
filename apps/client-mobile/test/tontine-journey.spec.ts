@@ -67,6 +67,8 @@ void test("unknown dates and statuses do not leak technical values", () => {
   assert.equal(tontineDate(null), "À définir");
   assert.equal(tontineDate("bad"), "Date indisponible");
   assert.equal(tontineLabel("INTERNAL_UNKNOWN"), "Statut à vérifier");
+  assert.equal(tontineLabel("CANCEL_PENDING"), "Annulation en cours");
+  assert.equal(tontineLabel("COMPLETING"), "Clôture en cours");
 });
 void test("financial success requires matching reference, date, status and payout ledger", () => {
   const paid = {

@@ -50,7 +50,10 @@ export function TontineScreen({
   const [selected, setSelected] = useState<{ scope: string; group: ClientTontineSummary } | null>(
     null,
   );
-  const scope = session?.accessToken ?? "signed-out";
+  const scope =
+    session === null
+      ? "signed-out"
+      : JSON.stringify([session.apiBaseUrl, session.accessToken, session.payerWalletId]);
   const online = session !== null && connectionState === "online";
   const action = useTontineAction(scope, online);
   const refresh = () => {

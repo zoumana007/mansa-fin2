@@ -155,6 +155,13 @@ Les reçus de remboursement JSON/PDF restent privés après archivage. Voir le
 n'altèrent pas l'état du groupe, les audits métier ou les notifications. Cela ne
 transforme pas ces tests ciblés en certification globale de sécurité.
 
+Complément Client : la [revalidation des confirmations financières](tontine-client-financial-revalidation-v1.md)
+relit le groupe, les cotisations/devis et les distributions avant soumission. Un
+statut devenu inactif, un montant, wallet ou bénéficiaire modifié impose une
+nouvelle vérification. La préparation reste distincte du débit. Les 296 tests
+Client, TypeScript/ESLint et exports Expo Android/iOS passent ; aucun parcours
+interactif sur appareil n'est revendiqué et aucun écran n'est redessiné.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

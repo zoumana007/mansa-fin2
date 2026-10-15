@@ -59,6 +59,8 @@ export function tontineLabel(value: string): string {
         READY_TO_START: "Prête à démarrer",
         PAUSED: "En pause",
         SUSPENDED_RISK: "Suspendue",
+        COMPLETING: "Clôture en cours",
+        CANCEL_PENDING: "Annulation en cours",
         COMPLETED: "Terminée",
         CANCELLED: "Annulée",
         ARCHIVED: "Archivée",
