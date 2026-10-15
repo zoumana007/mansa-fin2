@@ -155,6 +155,33 @@ export class TontineReducedPayoutSettlementService {
       executionAvailable: false,
     };
   }
+  /** Read-only closure proof. Authorization belongs to the completion service. */
+  async verifiedRoundCompletionWithClient(
+    database: Prisma.TransactionClient,
+    reference: string,
+    roundId: string,
+    context: RefundContext,
+  ) {
+    const settlement = await database.tontineReducedPayoutSettlement.findUnique({
+      where: { roundId },
+      select: { preparation: { select: { publicReference: true } } },
+    });
+    if (settlement === null) return null;
+    const dossier = await this.preparations.executionPreparationWithClient(
+      database,
+      reference,
+      settlement.preparation.publicReference,
+      context,
+    );
+    if (dossier.row.roundId !== roundId || !(await this.paid(database, dossier)))
+      throw new ConflictException("Reduced round closure evidence unavailable");
+    return {
+      originalGross: dossier.snapshot.plan.originalGross,
+      remainingGross: dossier.snapshot.plan.remainingGross,
+      refundedPrincipal: dossier.snapshot.plan.refundedPrincipal,
+      decisionId: dossier.row.decisionId,
+    };
+  }
   async read(
     actor: string,
     reference: string,

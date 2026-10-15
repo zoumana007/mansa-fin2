@@ -481,22 +481,26 @@ void test(
         .toString(),
       "%PDF-",
     );
-    await exerciseRefundReplanHttp({
-      prisma,
-      ledger,
-      base,
-      creator,
-      member,
-      compliance,
-      fraud,
-      stranger,
-      walletA,
-      walletB,
-      pricingId: pricing.id,
-      fundingId: funding.id,
-      actor,
-      request,
-    });
+    await exerciseRefundReplanHttp(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      "REDUCED_PAYOUT",
+      true,
+    );
     await exerciseRefundReplanHttp(
       {
         prisma,

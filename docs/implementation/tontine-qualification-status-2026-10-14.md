@@ -134,6 +134,12 @@ Control et automatisation désactivée par défaut. Les fixtures de cycles régl
 partagés sont qualifiées via HTTP/Ledger ; les cycles réduits/remboursés et
 l'archivage ne sont pas déclarés clos par ce parcours.
 
+Complément suivant : la même [clôture naturelle](tontine-natural-completion-v1.md)
+reconnaît désormais les tours réduits après remboursement partiel, uniquement avec
+paiements, consentements et réserves vérifiés. Le dernier tour est cotisé et payé
+via HTTP avant clôture ; ni les montants historiques ni les dates ne sont réécrits.
+L'annulation après remboursement intégral et l'archivage restent distincts.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

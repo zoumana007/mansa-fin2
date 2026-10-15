@@ -12,6 +12,9 @@ import { payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { assertTontinePayoutPosting } from "./tontine-payout-ledger-entries.js";
 import type { Snapshot } from "./tontine-payout.service.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
+import { TontineReducedPayoutSettlementService } from "./tontine-reduced-payout-settlement.service.js";
+import { TontineRefundSettlementService } from "./tontine-refund-settlement.service.js";
+import { assertRoundReplanElectorate } from "./tontine-round-replan-policy.js";
 
 export interface CompletionContext {
   countryCode: string;
@@ -41,6 +44,8 @@ export class TontineCompletionService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationService,
+    private readonly reduced: TontineReducedPayoutSettlementService,
+    private readonly refunds: TontineRefundSettlementService,
   ) {}
   private async authorize(
     db: Prisma.TransactionClient,
@@ -139,6 +144,8 @@ export class TontineCompletionService {
     group: Awaited<ReturnType<TontineCompletionService["load"]>>,
   ) {
     const blockers: string[] = [];
+    const reconciledRefunds = new Set<string>();
+    const consumedRefundDecisions = new Set<string>();
     const rounds = await db.tontineRound.findMany({
       where: { tontineId: group.id },
       orderBy: { roundNumber: "asc" },
@@ -227,6 +234,105 @@ export class TontineCompletionService {
           blockers.push("CONTRIBUTION_PROOF_INVALID");
       }
       const payout = round.payout;
+      const reducedSettlement = await db.tontineReducedPayoutSettlement.findUnique({
+        where: { roundId: round.id },
+        select: { id: true },
+      });
+      if (reducedSettlement !== null) {
+        try {
+          const reduced = await this.reduced.verifiedRoundCompletionWithClient(
+            db,
+            group.publicReference,
+            round.id,
+            contextOf(group),
+          );
+          if (!reduced || BigInt(reduced.originalGross) !== round.confirmedGrossAmount)
+            throw new Error("Reduced gross mismatch");
+          const refunds = await this.refunds.verifiedRoundRefundsWithClient(
+            db,
+            group.id,
+            round.roundNumber,
+            contextOf(group),
+          );
+          if (
+            refunds.reduce((sum, refund) => sum + BigInt(refund.amount), 0n) !==
+              BigInt(reduced.refundedPrincipal) ||
+            BigInt(reduced.remainingGross) + BigInt(reduced.refundedPrincipal) !==
+              round.confirmedGrossAmount
+          )
+            throw new Error("Refund principal mismatch");
+          const decision = await db.tontineDecision.findUniqueOrThrow({
+            where: { id: reduced.decisionId },
+            include: { votes: true },
+          });
+          const voters = assertRoundReplanElectorate(
+            decision.quorumRule,
+            decision.votes.map((vote) => vote.voterUserId),
+          );
+          if (
+            decision.status !== "EXECUTED" ||
+            voters.some(
+              (voter) =>
+                !decision.votes.some(
+                  (vote) => vote.voterUserId === voter && vote.choice === "APPROVE",
+                ),
+            )
+          )
+            throw new Error("Reduced consent mismatch");
+          for (const refund of refunds) {
+            const instruction = await db.tontineRefundInstruction.findUniqueOrThrow({
+              where: { publicReference: refund.refundReference },
+              include: { settlement: { include: { decision: { include: { votes: true } } } } },
+            });
+            const settlement = instruction.settlement;
+            if (settlement?.status !== "PAID") throw new Error("Refund not paid");
+            const consent = settlement.decision;
+            const payload = consent.payload;
+            const approvedVoters = assertRoundReplanElectorate(
+              consent.quorumRule,
+              consent.votes.map((vote) => vote.voterUserId),
+            );
+            if (
+              consent.tontineId !== group.id ||
+              consent.type !== "REFUND_FUND_RELEASE" ||
+              !["APPROVED", "EXECUTED"].includes(consent.status) ||
+              approvedVoters.some(
+                (voter) =>
+                  !consent.votes.some(
+                    (vote) => vote.voterUserId === voter && vote.choice === "APPROVE",
+                  ),
+              ) ||
+              typeof payload !== "object" ||
+              payload === null ||
+              Array.isArray(payload) ||
+              payload.refundReference !== refund.refundReference ||
+              payload.snapshotHash !== refund.snapshotHash ||
+              payload.amount !== refund.amount ||
+              payload.sourceRoundNumber !== round.roundNumber ||
+              payload.countryCode !== group.countryCode ||
+              payload.environment !== group.environment ||
+              payload.currencyCode !== group.currencyCode
+            )
+              throw new Error("Paid refund consent mismatch");
+            const entries = await db.ledgerEntry.findMany({
+              where: { accountId: settlement.reserveAccountId, status: "POSTED" },
+              select: { direction: true, amount: true },
+            });
+            if (
+              entries.reduce(
+                (sum, entry) => sum + (entry.direction === "CREDIT" ? entry.amount : -entry.amount),
+                0n,
+              ) !== 0n
+            )
+              throw new Error("Refund reserve not empty");
+            reconciledRefunds.add(refund.refundReference);
+            consumedRefundDecisions.add(consent.id);
+          }
+        } catch {
+          blockers.push("REDUCED_RECONCILIATION_INVALID");
+        }
+        continue;
+      }
       if (
         !payout?.ledgerTransaction ||
         !payout.paidAt ||
@@ -296,10 +402,18 @@ export class TontineCompletionService {
       db.tontineMemberIncident.count({ where: { tontineId: group.id, status: { not: "CLOSED" } } }),
       db.tontineExitRequest.count({ where: { tontineId: group.id, status: "PENDING" } }),
       db.tontineDecision.count({
-        where: { tontineId: group.id, status: { in: ["PROPOSED", "VOTING", "APPROVED"] } },
+        where: {
+          tontineId: group.id,
+          status: { in: ["PROPOSED", "VOTING", "APPROVED"] },
+          id: { notIn: [...consumedRefundDecisions] },
+        },
       }),
       db.tontineRefundInstruction.count({
-        where: { tontineId: group.id, status: { not: "REJECTED" } },
+        where: {
+          tontineId: group.id,
+          status: { not: "REJECTED" },
+          publicReference: { notIn: [...reconciledRefunds] },
+        },
       }),
     ]);
     if (pending.some((count) => count > 0)) blockers.push("OPEN_DOSSIERS");

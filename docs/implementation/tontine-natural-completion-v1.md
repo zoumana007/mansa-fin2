@@ -14,7 +14,7 @@ Il ne s'agit ni d'une fermeture anticipée, ni d'une annulation, ni d'un effacem
 - Snapshots de payout intacts et écritures conformes au vérificateur de distribution partagé.
 - Compte technique de collecte dans le bon contexte et solde posté nul.
 - Aucun litige non FINAL, incident non CLOSED, sortie PENDING ou décision proposée/en vote/approuvée en attente.
-- Les instructions de remboursement non rejetées bloquent ce parcours conservateur : les cycles réduits/remboursés nécessitent encore une qualification de clôture réconciliée dédiée. Aucun opérateur ne peut forcer une clôture à leur place.
+- Les instructions de remboursement non rejetées restent bloquantes sauf si elles sont liées à un tour réduit payé dont la réconciliation complète est vérifiée. Voir le complément ci-dessous. Aucun opérateur ne peut forcer la clôture d'un dossier non réglé.
 
 ## Accès et automatisation
 
@@ -36,4 +36,14 @@ Les fixtures HTTP réutilisent des groupes à une part partagée 75/25 déjà à
 
 Les essais couvrent mode manuel implicite, cycle incomplet refusé, permissions/MFA/pays, configuration automatique explicite, refus de la route manuelle dans ce mode, déploiement automatique désactivé, acteur révoqué, concurrence de deux processors et de deux requêtes manuelles, rejeu stable, audit unique et deux notifications uniques. Les tours et toutes les écritures Ledger sont comparés avant/après. Les migrations sont rejouées et l'alignement Prisma global vérifié dans l'environnement isolé.
 
-Les tests Control vérifient transport privé, validation, absence de succès fabriqué et refus de dossier substitué. Le build ne vaut pas test navigateur interactif. Aucun aperçu, simulateur, livraison push réelle ou fournisseur externe n'est qualifié par ce lot. La clôture des cycles réduits/remboursés et l'archivage restent distincts : ce lot ne déclare pas toute la Tontine terminée.
+Les tests Control vérifient transport privé, validation, absence de succès fabriqué et refus de dossier substitué. Le build ne vaut pas test navigateur interactif. Aucun aperçu, simulateur, livraison push réelle ou fournisseur externe n'est qualifié par ce lot. L'annulation après remboursement intégral et l'archivage restent distincts : ce lot ne déclare pas toute la Tontine terminée.
+
+## Complément : cycle réduit après remboursement partiel
+
+La clôture réutilise le vérificateur de distribution réduite et le vérificateur de remboursement payé. Elle exige la correspondance entre brut historique, principal remboursé et brut réduit, le vote unanime du replan exécuté, les consentements de remboursement liés aux règlements, leurs empreintes et leur contexte, ainsi qu'une réserve de remboursement soldée. Une simple instruction approuvée ou une réserve constituée ne suffit pas.
+
+Le consentement de remboursement peut rester historiquement APPROVED alors que son règlement unique est PAID. Seuls les identifiants des consentements ainsi vérifiés sont exclus de la liste des décisions en attente. Aucun statut historique n'est réécrit pour rendre la clôture possible ; les autres décisions approuvées restent bloquantes.
+
+Le scénario PostgreSQL prépare dès l'origine deux tours déjà échus : les cotisations historiques du premier sont postées directement par la fixture via Ledger ; remboursement partiel, consentements et versement réduit passent par HTTP. Les cotisations et le versement du dernier tour passent ensuite par HTTP, avant deux demandes concurrentes de clôture. Aucune date exécutée n'est déplacée. Les transactions/écritures, cotisations et tours sont comparés avant/après la clôture.
+
+Les tests unitaires de combinaison utilisent des doubles transactionnels pour les refus : principal incohérent, brut historique modifié, absence d'unanimité, remboursement seulement réservé, réserve résiduelle et instruction supplémentaire non résolue. Ils complètent le parcours réel, sans prétendre remplacer sa vérification financière.

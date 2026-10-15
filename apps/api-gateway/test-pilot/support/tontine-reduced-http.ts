@@ -48,6 +48,7 @@ function object(value: unknown): Record<string, unknown> {
 export async function exerciseRefundReplanHttp(
   f: Fixture,
   mode: "REDUCED_PAYOUT" | "DEFER" = "REDUCED_PAYOUT",
+  secondRoundAlreadyDue = false,
 ) {
   const { prisma, ledger, request, creator, member, compliance, fraud } = f;
   const prefix = mode === "DEFER" ? "deferred" : "reduced";
@@ -136,9 +137,23 @@ export async function exerciseRefundReplanHttp(
       tontineId: id,
       roundNumber: 2,
       beneficiaryMemberId: b.id,
-      opensAt: new Date(Date.now() + 86400000),
-      dueAt: new Date(Date.now() + 172800000),
+      opensAt: new Date(Date.now() + (secondRoundAlreadyDue ? -40_000 : 86400000)),
+      dueAt: new Date(Date.now() + (secondRoundAlreadyDue ? -30_000 : 172800000)),
       expectedGrossAmount: 20000n,
+      ...(secondRoundAlreadyDue
+        ? {
+            contributions: {
+              create: [a, b].map((member) => ({
+                tontineId: id,
+                memberId: member.id,
+                publicReference: `tnc_reduced_last_${member.id.replaceAll("-", "")}`,
+                amountBase: 10000n,
+                amountDue: 10000n,
+                dueAt: new Date(Date.now() - 30_000),
+              })),
+            },
+          }
+        : {}),
     },
   });
   const posting = {
