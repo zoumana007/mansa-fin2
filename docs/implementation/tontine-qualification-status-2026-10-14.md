@@ -174,6 +174,12 @@ autres états inactifs ne voient plus leurs cotisations reclassées par ce worke
 La qualification vérifie concurrence/rejeu et invariance du Ledger/calendrier sur
 PostgreSQL ; elle ne certifie pas l'ordonnancement ou la livraison externe.
 
+Complément expiration : [invitations et décisions](tontine-expiry-batches-v1.md)
+sont traitées par lots bornés et transactions individuelles, sans qu'une erreur
+d'audit annule tout le lot. Référence/statut/date sont revérifiés et la pagination
+est partagée avec les cotisations. Les fixtures PostgreSQL couvrent concurrence,
+rejeu et conservation des adhésions actives, votes, calendrier et Ledger.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

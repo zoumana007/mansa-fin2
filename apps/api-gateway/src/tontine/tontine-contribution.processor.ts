@@ -3,6 +3,7 @@ import { Cron, CronExpression } from "@nestjs/schedule";
 import { PrismaService } from "../database/prisma.service.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
+import { tontineSchedulerBatches } from "./tontine-scheduler-batches.js";
 
 @Injectable()
 export class TontineContributionProcessor {
@@ -13,26 +14,12 @@ export class TontineContributionProcessor {
     private readonly notifications: NotificationService,
   ) {}
 
-  private async *batches<T extends { id: string }>(
-    read: (after: string | undefined) => Promise<T[]>,
-  ) {
-    let after: string | undefined;
-    for (;;) {
-      const rows = await read(after);
-      yield rows;
-      if (rows.length < 500) return;
-      const next = rows.at(-1)?.id;
-      if (next === undefined || next === after) return;
-      after = next;
-    }
-  }
-
   @Cron(CronExpression.EVERY_MINUTE)
   async sendUpcomingContributionReminders() {
     const now = new Date();
     const reminderWindowEndsAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
     try {
-      for await (const contributions of this.batches((after) =>
+      for await (const contributions of tontineSchedulerBatches((after) =>
         this.prisma.tontineContribution.findMany({
           where: {
             ...(after === undefined ? {} : { id: { gt: after } }),
@@ -110,7 +97,7 @@ export class TontineContributionProcessor {
   async refreshDueContributionStates() {
     const now = new Date();
     try {
-      for await (const candidates of this.batches((after) =>
+      for await (const candidates of tontineSchedulerBatches((after) =>
         this.prisma.tontineContribution.findMany({
           where: {
             ...(after === undefined ? {} : { id: { gt: after } }),

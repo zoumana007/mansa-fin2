@@ -1,6 +1,8 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { PrismaService } from "../database/prisma.service.js";
+import { withSerializationRetry } from "../database/serialization-retry.js";
+import { tontineSchedulerBatches } from "./tontine-scheduler-batches.js";
 
 @Injectable()
 export class TontineDecisionProcessor {
@@ -9,27 +11,60 @@ export class TontineDecisionProcessor {
 
   @Cron(CronExpression.EVERY_MINUTE)
   async expireOpenDecisions() {
+    const now = new Date();
     try {
-      const now = new Date();
-      const decisions = await this.prisma.tontineDecision.findMany({
-        where: { status: "VOTING", expiresAt: { lte: now } },
-        select: { id: true, tontineId: true, publicReference: true },
-      });
-      if (decisions.length === 0) return;
-      await this.prisma.$transaction(async (database) => {
-        for (const decision of decisions) {
-          const expired = await database.tontineDecision.updateMany({
-            where: { id: decision.id, status: "VOTING", expiresAt: { lte: now } },
-            data: { status: "EXPIRED" },
-          });
-          if (expired.count !== 1) continue;
-          await database.tontineAudit.create({
-            data: { tontineId: decision.tontineId, action: "tontine.decision.expired", details: { decisionReference: decision.publicReference } },
-          });
+      for await (const rows of tontineSchedulerBatches((after) =>
+        this.prisma.tontineDecision.findMany({
+          where: {
+            ...(after === undefined ? {} : { id: { gt: after } }),
+            status: "VOTING",
+            expiresAt: { lte: now },
+          },
+          select: { id: true, tontineId: true, publicReference: true },
+          orderBy: { id: "asc" },
+          take: 500,
+        }),
+      )) {
+        for (const row of rows) {
+          try {
+            await withSerializationRetry(() =>
+              this.prisma.$transaction(
+                async (database) => {
+                  const expired = await database.tontineDecision.updateMany({
+                    where: {
+                      id: row.id,
+                      publicReference: row.publicReference,
+                      status: "VOTING",
+                      expiresAt: { lte: now },
+                    },
+                    data: { status: "EXPIRED" },
+                  });
+                  if (expired.count !== 1) return;
+
+                  await database.tontineAudit.create({
+                    data: {
+                      tontineId: row.tontineId,
+                      action: "tontine.decision.expired",
+                      details: { decisionReference: row.publicReference },
+                    },
+                  });
+                },
+                { isolationLevel: "Serializable" },
+              ),
+            );
+          } catch (error) {
+            this.logger.error(
+              "Unable to expire a tontine decision",
+              error instanceof Error ? error.stack : undefined,
+            );
+          }
         }
-      });
+      }
     } catch (error) {
-      this.logger.error("Unable to expire tontine decisions", error instanceof Error ? error.stack : undefined);
+      this.logger.error(
+        "Unable to load expired tontine decisions",
+        error instanceof Error ? error.stack : undefined,
+      );
     }
   }
 }
