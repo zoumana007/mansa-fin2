@@ -12,6 +12,7 @@ import {
   type ClientTontinePayout,
 } from "../api/tontines";
 import { contributionAction, verifyTontineConfirmation } from "./tontine-journey";
+import { assertTontinePayout, currentTontinePayouts } from "./tontine-payout-history";
 
 const api = {
   detail: getClientTontine,
@@ -167,6 +168,7 @@ export async function confirmTontineContribution(
 }
 
 function payoutSnapshot(payout: ClientTontinePayout) {
+  assertTontinePayout(payout);
   return JSON.stringify([
     payout.publicReference,
     payout.roundNumber,
@@ -175,7 +177,7 @@ function payoutSnapshot(payout: ClientTontinePayout) {
     payout.amounts.fee,
     payout.amounts.tax,
     payout.amounts.net,
-    [...payout.amounts.allocations].sort((a, b) => a.memberId.localeCompare(b.memberId)),
+    payout.amounts.allocations,
   ]);
 }
 export async function confirmTontineDistribution(
@@ -189,7 +191,10 @@ export async function confirmTontineDistribution(
     client.detail(session, reference),
     client.payouts(session, reference),
   ]);
-  const matches = rows.filter((item) => item.roundNumber === expected.roundNumber);
+  assertTontinePayout(expected);
+  const matches = currentTontinePayouts(rows).filter(
+    (item) => item.roundNumber === expected.roundNumber,
+  );
   const current = matches[0];
   if (
     group.publicReference !== reference ||
@@ -197,6 +202,10 @@ export async function confirmTontineDistribution(
     group.currencyCode !== currencyCode ||
     matches.length !== 1 ||
     current?.status !== "APPROVED" ||
+    current.paidAt !== null ||
+    current.ledgerTransactionId !== null ||
+    expected.paidAt !== null ||
+    expected.ledgerTransactionId !== null ||
     payoutSnapshot(current) !== payoutSnapshot(expected)
   )
     return changed();

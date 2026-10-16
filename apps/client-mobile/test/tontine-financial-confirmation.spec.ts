@@ -261,12 +261,71 @@ void test("payout requires unchanged approval, totals, beneficiaries, group and 
     assert.equal(f.calls.includes("execute"), false);
   }
 });
-void test("allocation order alone does not change a reviewed distribution", async () => {
+void test("changed beneficiary order requires a new review because remainder ties use frozen order", async () => {
   const f = setup();
   const expected = structuredClone(f.payout);
   f.payout.amounts.allocations.reverse();
-  await confirmTontineDistribution(session, reference, expected, "XOF", f.client);
+  await assert.rejects(confirmTontineDistribution(session, reference, expected, "XOF", f.client));
+  assert.deepEqual(f.calls, []);
+});
+void test("equal credits do not make frozen beneficiary order interchangeable", async () => {
+  const f = setup();
+  for (const allocation of f.payout.amounts.allocations) {
+    allocation.allocationBps = 5000;
+    allocation.amount = "9940";
+  }
+  const expected = structuredClone(f.payout);
+  f.payout.amounts.allocations.reverse();
+  await assert.rejects(confirmTontineDistribution(session, reference, expected, "XOF", f.client));
+  assert.deepEqual(f.calls, []);
+});
+void test("an approved status with an existing payment marker cannot trigger execution", async () => {
+  for (const patch of [
+    { paidAt: "2026-10-16T00:00:00Z" },
+    { ledgerTransactionId: "already-posted" },
+  ]) {
+    const f = setup();
+    Object.assign(f.payout, patch);
+    await assert.rejects(
+      confirmTontineDistribution(session, reference, structuredClone(f.payout), "XOF", f.client),
+    );
+    assert.deepEqual(f.calls, []);
+  }
+});
+void test("rounded payout confirmation preserves displayed ordered credits without recalculation", async () => {
+  const f = setup();
+  f.payout.amounts.gross = "20001";
+  f.payout.amounts.net = "19881";
+  const first = f.payout.amounts.allocations[0];
+  assert.ok(first);
+  first.amount = "14911";
+  await confirmTontineDistribution(session, reference, structuredClone(f.payout), "XOF", f.client);
   assert.deepEqual(f.calls, ["execute"]);
+});
+void test("identical but unbalanced expected and current amounts still prohibit execution", async () => {
+  const f = setup();
+  f.payout.amounts.net = "1";
+  await assert.rejects(
+    confirmTontineDistribution(session, reference, structuredClone(f.payout), "XOF", f.client),
+  );
+  assert.deepEqual(f.calls, []);
+});
+void test("a paid replacement prevents confirming its superseded original preparation", async () => {
+  const f = setup();
+  const paid = {
+    ...structuredClone(f.payout),
+    publicReference: "tnrpay_paid",
+    status: "PAID",
+    paidAt: f.record.dueAt,
+    ledgerTransactionId: "ledger-reduced",
+  };
+  await assert.rejects(
+    confirmTontineDistribution(session, reference, f.payout, "XOF", {
+      ...f.client,
+      payouts: () => Promise.resolve([f.payout, paid]),
+    }),
+  );
+  assert.deepEqual(f.calls, []);
 });
 void test("incomplete or mismatched confirmations never become successful payments", async () => {
   const f = setup();

@@ -1,4 +1,5 @@
 import type { ClientSession } from "../api/client-session";
+import { currentTontinePayouts } from "./tontine-payout-history";
 import {
   getClientTontine,
   getClientTontineRounds,
@@ -21,7 +22,7 @@ export async function loadTontineJourney(
     getClientTontinePayoutHistory(session, reference, fetcher),
     getClientTontineTerms(session, reference, fetcher),
   ]);
-  return { detail, rounds, contributions, shares, payouts, terms };
+  return { detail, rounds, contributions, shares, payouts: currentTontinePayouts(payouts), terms };
 }
 export type TontineJourney = Awaited<ReturnType<typeof loadTontineJourney>>;
 

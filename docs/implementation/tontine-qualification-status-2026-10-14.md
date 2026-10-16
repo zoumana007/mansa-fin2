@@ -212,3 +212,8 @@ Complément : le cycle [remboursement partiel → distribution réduite partagé
 est également qualifié sur PostgreSQL/HTTP avec net indivisible, blocage KYC après
 revues, reprise, concurrence, soldes individuels et deux reçus PDF privés. Il ne
 remplace pas les qualifications de création complète ou les revues juridiques.
+
+Complément Client : la [projection des distributions et leur confirmation](tontine-client-payout-evidence-v1.md)
+respectent l’ordre figé, privilégient le paiement réduit confirmé sur sa préparation
+historique et bloquent les réponses ambiguës ou déséquilibrées avant confirmation.
+Le backend et la direction visuelle ne changent pas.
