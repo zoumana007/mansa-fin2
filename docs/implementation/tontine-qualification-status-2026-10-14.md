@@ -182,9 +182,10 @@ rejeu et conservation des adhésions actives, votes, calendrier et Ledger.
 
 Complément parts partagées : [trois bénéficiaires 50/30/20](tontine-http-three-holders-v1.md)
 sont couverts par collecte/revues/distribution HTTP, blocage KYC du troisième,
-concurrence, soldes individuels et reçus PDF privés. La répartition indivisible
-33,33/33,33/33,34 est refusée sans mouvement de distribution. Une méthode d'arrondi
-reste à valider ; elle n'est pas déduite du simple support de trois titulaires.
+concurrence, soldes individuels et reçus PDF privés. Lors de cette qualification
+initiale, la répartition indivisible 33,33/33,33/33,34 était refusée. Cette limite
+a depuis été levée après validation utilisateur de l’arrondi, voir le complément
+du 16 octobre ci-dessous ; ce n’était pas une règle déduite implicitement.
 
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
@@ -217,3 +218,9 @@ Complément Client : la [projection des distributions et leur confirmation](tont
 respectent l’ordre figé, privilégient le paiement réduit confirmé sur sa préparation
 historique et bloquent les réponses ambiguës ou déséquilibrées avant confirmation.
 Le backend et la direction visuelle ne changent pas.
+
+Complément Control : le [contrat de versement réduit](tontine-reduced-payout-control-v1.md)
+expose et valide maintenant la politique exacte ou arrondie issue de la preuve
+persistée. Sans cette correction, Control refusait les nouveaux nets indivisibles.
+Les tests couvrent la parité avec le calcul backend et le refus de substitutions ;
+le parcours interactif navigateur reste à qualifier sur demande.

@@ -18,6 +18,7 @@ export interface ReducedPreparation {
   environment: string;
   currencyCode: string;
   version: 1;
+  allocationPolicy: "EXACT_V1" | "LARGEST_REMAINDER_V1";
   roundNumber: number;
   status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
   snapshotHash: string;
@@ -84,6 +85,10 @@ function scope(row: Record<string, unknown>) {
 }
 export function parseReducedPreparation(value: unknown): ReducedPreparation {
   const row = record(value);
+  // Older API responses omitted this field and only supported exact allocations.
+  const allocationPolicy = row.allocationPolicy === undefined ? "EXACT_V1" : row.allocationPolicy;
+  if (allocationPolicy !== "EXACT_V1" && allocationPolicy !== "LARGEST_REMAINDER_V1")
+    throw new Error("Règle de répartition inconnue.");
   const context = scope(row);
   const amounts = record(row.amounts);
   const gross = amount(amounts.gross, true),
@@ -122,8 +127,7 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
       typeof allocationBps !== "number" ||
       !Number.isInteger(allocationBps) ||
       allocationBps <= 0 ||
-      allocationBps > 10_000 ||
-      BigInt(part) * 10_000n !== BigInt(net) * BigInt(allocationBps)
+      allocationBps > 10_000
     )
       throw new Error("Répartition incohérente.");
     return { memberId: text(item.memberId, /^[A-Za-z0-9_-]{1,80}$/), allocationBps, amount: part };
@@ -133,9 +137,36 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
     allocations.reduce((sum, item) => sum + item.allocationBps, 0) !== 10_000
   )
     throw new Error("Parts incomplètes ou dupliquées.");
+  const ranked = allocations
+    .map((item, index) => {
+      const numerator = BigInt(net) * BigInt(item.allocationBps);
+      return {
+        index,
+        amount: item.amount,
+        base: numerator / 10_000n,
+        remainder: numerator % 10_000n,
+      };
+    })
+    .sort((left, right) =>
+      left.remainder === right.remainder
+        ? left.index - right.index
+        : left.remainder > right.remainder
+          ? -1
+          : 1,
+    );
+  const remaining = BigInt(net) - ranked.reduce((sum, item) => sum + item.base, 0n);
+  if (
+    ranked.some((item, priority) => {
+      if (allocationPolicy === "EXACT_V1")
+        return item.remainder !== 0n || BigInt(item.amount) !== item.base;
+      return BigInt(item.amount) !== item.base + (BigInt(priority) < remaining ? 1n : 0n);
+    })
+  )
+    throw new Error("Répartition incohérente.");
   return {
     ...context,
     version: 1,
+    allocationPolicy,
     publicReference: text(row.publicReference, /^tnrp_[A-Za-z0-9_-]{1,45}$/),
     decisionReference: text(row.decisionReference, /^tnd_[A-Za-z0-9_-]{1,45}$/),
     decisionSnapshotHash: text(row.decisionSnapshotHash, /^[a-f0-9]{64}$/),
@@ -315,6 +346,7 @@ export function reducedFinancialFingerprint(row: ReducedPreparation) {
     row.refundedPrincipal,
     row.remainingGross,
     row.originalPayoutReference,
+    row.allocationPolicy,
     row.amounts,
   ]);
 }

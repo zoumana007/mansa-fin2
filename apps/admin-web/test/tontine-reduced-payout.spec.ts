@@ -20,6 +20,7 @@ import {
   type ReducedPreparation,
 } from "../src/tontine/tontine-reduced-payout";
 import { parseRoundReplanDecision } from "../src/tontine/tontine-round-replan";
+import { calculateTontinePayout } from "../../api-gateway/src/tontine/tontine-payout-policy";
 const session = {
   apiBaseUrl: "https://api.mansa.test",
   accessToken: "test-token",
@@ -39,6 +40,7 @@ const preparation: ReducedPreparation = {
   decisionReference: "tnd_test",
   decisionSnapshotHash: "a".repeat(64),
   version: 1,
+  allocationPolicy: "EXACT_V1",
   ...context,
   currencyCode: "XOF",
   roundNumber: 1,
@@ -122,6 +124,155 @@ const plan = parseRoundReplanDecision({
 function urlOf(value: string | URL | Request) {
   return typeof value === "string" ? value : value instanceof URL ? value.href : value.url;
 }
+void test("Control validates backend exact and largest-remainder results, including ties and BIGINT precision", () => {
+  const free = {
+    fixedFeeAmount: 0n,
+    variableFeeBps: 0,
+    minimumFeeAmount: null,
+    maximumFeeAmount: null,
+    taxBps: 0,
+    mansaCommissionBps: 0,
+    merchantCommissionBps: 0,
+    partnerCommissionBps: 0,
+  };
+  for (const [net, bps] of [
+    [14559n, [7500, 2500]],
+    [3n, [5000, 5000]],
+    [9560n, [3333, 3333, 3334]],
+    [9223372036854775806n, [3333, 3333, 3334]],
+  ] as const) {
+    const amounts = calculateTontinePayout(
+      net,
+      free,
+      bps.map((allocationBps, index) => ({
+        memberId: `m${String(index)}`,
+        userId: `u${String(index)}`,
+        walletId: `w${String(index)}`,
+        accountId: `a${String(index)}`,
+        allocationBps,
+      })),
+      true,
+    );
+    const proof = {
+      ...preparation,
+      allocationPolicy: "LARGEST_REMAINDER_V1",
+      originalGross: (net + 1n).toString(),
+      refundedPrincipal: "1",
+      remainingGross: net.toString(),
+      amounts,
+    };
+    const parsed = parseReducedPreparation(proof);
+    assert.equal(parsed.allocationPolicy, "LARGEST_REMAINDER_V1");
+    assert.deepEqual(
+      parsed.amounts.allocations.map((item) => item.amount),
+      amounts.allocations.map((item) => item.amount),
+    );
+    assert.deepEqual(
+      parsed.amounts.allocations.map((item) => item.memberId),
+      amounts.allocations.map((item) => item.memberId),
+    );
+    assert.equal(JSON.stringify(parsed).includes("walletId"), false);
+    assert.throws(() => parseReducedPreparation({ ...proof, allocationPolicy: "EXACT_V1" }));
+    assert.throws(() => parseReducedPreparation({ ...proof, allocationPolicy: undefined }));
+  }
+  assert.equal(
+    parseReducedPreparation({ ...preparation, allocationPolicy: undefined }).allocationPolicy,
+    "EXACT_V1",
+  );
+  assert.throws(() => parseReducedPreparation({ ...preparation, allocationPolicy: "UNKNOWN" }));
+});
+void test("rounded Control evidence rejects a balanced but wrong recipient or tie winner", () => {
+  const proof = {
+    ...preparation,
+    allocationPolicy: "LARGEST_REMAINDER_V1",
+    amounts: {
+      ...preparation.amounts,
+      allocations: [
+        { memberId: "a", allocationBps: 3333, amount: "4853" },
+        { memberId: "b", allocationBps: 6667, amount: "9707" },
+      ],
+    },
+  };
+  assert.equal(parseReducedPreparation(proof).amounts.net, "14560");
+  assert.throws(() =>
+    parseReducedPreparation({
+      ...proof,
+      amounts: {
+        ...proof.amounts,
+        allocations: [
+          { memberId: "a", allocationBps: 3333, amount: "4852" },
+          { memberId: "b", allocationBps: 6667, amount: "9708" },
+        ],
+      },
+    }),
+  );
+  const tie = {
+    ...proof,
+    amounts: {
+      gross: "15000",
+      fee: "14997",
+      tax: "0",
+      commission: "0",
+      net: "3",
+      allocations: [
+        { memberId: "a", allocationBps: 5000, amount: "2" },
+        { memberId: "b", allocationBps: 5000, amount: "1" },
+      ],
+    },
+  };
+  assert.equal(parseReducedPreparation(tie).amounts.net, "3");
+  assert.throws(() =>
+    parseReducedPreparation({
+      ...tie,
+      amounts: { ...tie.amounts, allocations: [...tie.amounts.allocations].reverse() },
+    }),
+  );
+});
+void test("allocation policy changes cannot be reconciled as the displayed intent even when amounts match", () => {
+  assert.throws(() =>
+    reducedIntentConfirmed(
+      { kind: "execute", phase: "EXECUTION", preparation: approved },
+      { preparation: { ...approved, allocationPolicy: "LARGEST_REMAINDER_V1" }, settlement: null },
+    ),
+  );
+});
+void test("rounded execution posts only the frozen hash and reconciles the same paid proof", async () => {
+  const rounded: ReducedPreparation = {
+    ...approved,
+    allocationPolicy: "LARGEST_REMAINDER_V1",
+    amounts: {
+      ...approved.amounts,
+      allocations: [
+        { memberId: "a", allocationBps: 3333, amount: "4853" },
+        { memberId: "b", allocationBps: 6667, amount: "9707" },
+      ],
+    },
+  };
+  let posts = 0;
+  const result = await performReducedIntent(
+    session,
+    context,
+    { kind: "execute", phase: "EXECUTION", preparation: rounded },
+    "Exécuter le versement vérifié",
+    (_url, input) => {
+      if (input?.method === "POST") {
+        posts++;
+        const body = JSON.parse(input.body as string) as Record<string, unknown>;
+        assert.deepEqual(body, {
+          countryCode: "ML",
+          environment: "SANDBOX",
+          expectedSnapshotHash: rounded.snapshotHash,
+          note: "Exécuter le versement vérifié",
+        });
+        return Promise.resolve(Response.json(paid));
+      }
+      return Promise.resolve(Response.json({ ...paid, preparation: rounded }));
+    },
+  );
+  assert.equal(result.settlement?.publicReference, paid.publicReference);
+  assert.equal(result.preparation.allocationPolicy, "LARGEST_REMAINDER_V1");
+  assert.equal(posts, 1);
+});
 void test("Control preparation validates every amount and shared part without equating approved dossier with paid funds", () => {
   const parsed = parseReducedPreparation(preparation);
   assert.equal(parsed.moneyMoved, false);

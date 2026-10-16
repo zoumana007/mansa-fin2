@@ -373,6 +373,7 @@ export async function exerciseRefundReplanHttp(
     dossier = `${root}/reduced-preparations/${preparationRef}`;
   assert.equal(prepared.payload.remainingGross, "15000");
   assert.equal(prepared.payload.moneyMoved, false);
+  assert.equal(prepared.payload.allocationPolicy, "LARGEST_REMAINDER_V1");
   const replayPreparation = await request(preparePath, maker.token, 201, prepareIntent);
   assert.equal(replayPreparation.payload.publicReference, preparationRef);
   const reviewIntent = {

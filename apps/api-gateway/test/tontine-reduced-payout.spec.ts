@@ -281,6 +281,7 @@ void test("reduced preparation preserves history, shared destinations and exact 
   });
   const first = await f.prepare();
   assert.equal(first.amounts.gross, "15000");
+  assert.equal(first.allocationPolicy, "EXACT_V1");
   assert.equal(first.amounts.net, "14560");
   assert.deepEqual(
     first.amounts.allocations.map((item) => item.amount),
@@ -303,6 +304,26 @@ void test("reduced preparation preserves history, shared destinations and exact 
   assert.equal((await f.prepare()).snapshotHash, first.snapshotHash);
   assert.equal(f.controls.quotes, calls);
   await assert.rejects(f.prepare("proposer"), /original intent/);
+});
+void test("new public reduced views expose the frozen rounding rule through prepare and reviews", async () => {
+  const f = setup();
+  Object.assign(f.state.quote, {
+    version: 2,
+    amounts: calculateTontinePayout(15000n, { ...rule, fixedFeeAmount: 401n }, recipients, true),
+  });
+  const prepared = await f.prepare();
+  assert.equal(prepared.allocationPolicy, "LARGEST_REMAINDER_V1");
+  assert.equal(prepared.version, 1); // Envelope version is not the nested payout version.
+  assert.deepEqual(
+    prepared.amounts.allocations.map((item) => item.amount),
+    ["10919", "3640"],
+  );
+  assert.equal(
+    (await f.review("compliance", "COMPLIANCE")).allocationPolicy,
+    "LARGEST_REMAINDER_V1",
+  );
+  assert.equal((await f.review("fraud", "FRAUD")).allocationPolicy, "LARGEST_REMAINDER_V1");
+  assert.equal((await f.prepare()).allocationPolicy, "LARGEST_REMAINDER_V1");
 });
 void test("new reduced proofs round deterministically while legacy exact proofs remain unchanged", () => {
   const f = setup();

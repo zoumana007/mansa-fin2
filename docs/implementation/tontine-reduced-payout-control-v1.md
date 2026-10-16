@@ -22,3 +22,30 @@ Ce verrou est en mémoire, pas un journal durable. Un changement de session, MFA
 Tests des contrats et parcours avec réponses HTTP simulées : montants exacts, parts, ordre des revues, permissions/MFA/TLS, substitutions et réponses perdues. Rendu statique testé pour les faits, états et accès ; ce n’est pas un test interactif navigateur.
 
 La validation ne constitue pas un E2E avec API, Prisma et Ledger réels. Aucun paiement réel, migration de production, déploiement ou simulateur n’est lancé pour ce lot. La qualification E2E et opérationnelle reste nécessaire avant production.
+
+## Compatibilité avec l’arrondi validé — 16 octobre 2026
+
+L’API expose désormais `allocationPolicy`, dérivée uniquement de la version du
+snapshot de distribution persistant : `EXACT_V1` pour la version 1,
+`LARGEST_REMAINDER_V1` pour la version 2. La version de l’enveloppe de préparation
+réduite reste 1 ; elle ne doit pas être confondue avec cette version imbriquée.
+Ce champ de lecture ne peut pas être choisi dans le corps d’une revue ou d’un paiement.
+
+Control accepte les anciens contrats sans ce champ uniquement comme une preuve
+exacte. Une valeur inconnue, une attribution d’unité incorrecte ou un mauvais
+départage des restes égaux est refusé, même si le total paraît équilibré. La liste
+des bénéficiaires affichée conserve son ordre. Aucun montant n’est recalculé puis
+substitué à celui du serveur ; le validateur vérifie la preuve et ne modifie pas
+la répartition.
+
+La politique fait partie de la comparaison locale des intentions : un changement
+de règle entre affichage, revue et rapprochement interdit de confirmer la même
+opération. Le POST ne transmet toujours que contexte, justification et empreinte
+figée, avec le choix de revue quand nécessaire.
+
+Tests de parité avec le calcul backend : deux et trois bénéficiaires, restes
+égaux, grands entiers `BIGINT`, montants erronés, ancien contrat et politique
+substituée. Le scénario HTTP/PostgreSQL réel vérifie le champ émis ; les tests
+Control vérifient lecture, validation et rapprochement avec réponses simulées.
+Ce rapprochement de contrats n’est pas une validation interactive du navigateur.
+Aucun écran ou schéma n’est modifié dans cette correction.
