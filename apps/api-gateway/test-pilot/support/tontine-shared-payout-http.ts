@@ -13,11 +13,66 @@ function object(value: unknown): Record<string, unknown> {
 }
 
 /** Seed a separate already-due group; all collection/review/payment mutations use HTTP. */
-export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due") {
+export async function exerciseSharedPayoutHttp(
+  f: Fixture,
+  suffix = "shared_due",
+  mode: "TWO" | "THREE" | "INDIVISIBLE" = "TWO",
+) {
   const { prisma, ledger, creator, member, request } = f;
   const id = randomUUID(),
     past = new Date(Date.now() - 60_000);
   const context = { countryCode: "ML", currencyCode: "XOF", environment: "SANDBOX" };
+  const participants = [
+    {
+      actor: creator,
+      wallet: f.walletA,
+      key: "a",
+      bps: mode === "TWO" ? 7500 : mode === "THREE" ? 5000 : 3333,
+      funding: mode === "TWO" ? 8000n : 6000n,
+    },
+    {
+      actor: member,
+      wallet: f.walletB,
+      key: "b",
+      bps: mode === "TWO" ? 2500 : mode === "THREE" ? 3000 : 3333,
+      funding: mode === "TWO" ? 4000n : 6000n,
+    },
+  ];
+  if (mode !== "TWO") {
+    const third = await f.actor(`${suffix}_third`);
+    await prisma.kycProfile.create({
+      data: { userId: third.user.id, countryCode: "ML", level: "LEVEL_1", status: "APPROVED" },
+    });
+    const account = await prisma.ledgerAccount.create({
+      data: {
+        publicReference: `http_${suffix}_third`,
+        ownerType: "USER",
+        ownerId: third.user.id,
+        type: "LIABILITY",
+        normalBalance: "CREDIT",
+        ...context,
+      },
+    });
+    const wallet = await prisma.wallet.create({
+      data: {
+        publicReference: `wal_${suffix}_third`,
+        ownerType: "USER",
+        ownerId: third.user.id,
+        ownerUserId: third.user.id,
+        type: "MAIN",
+        status: "ACTIVE",
+        ledgerAccountId: account.id,
+        ...context,
+      },
+    });
+    participants.push({
+      actor: third,
+      wallet,
+      key: "c",
+      bps: mode === "THREE" ? 2000 : 3334,
+      funding: 6000n,
+    });
+  }
   const collection = await prisma.ledgerAccount.create({
     data: {
       publicReference: `http_${suffix}_collection`,
@@ -41,7 +96,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
       collectionLedgerAccountId: collection.id,
       contributionAmount: 10000n,
       frequency: "MONTHLY",
-      memberTargetCount: 2,
+      memberTargetCount: participants.length,
       minMemberCount: 2,
       maxMemberCount: 20,
       termsVersion: "shared_due_v1",
@@ -60,7 +115,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
     },
   });
   const members = await Promise.all(
-    [creator, member].map((actor, index) =>
+    participants.map(({ actor }, index) =>
       prisma.tontineMember.create({
         data: {
           tontineId: id,
@@ -74,8 +129,11 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
       }),
     ),
   );
-  const [a, b] = members;
-  assert.ok(a && b);
+  const allocation = members.map((row, index) => {
+    const participant = participants[index];
+    assert.ok(participant);
+    return { memberId: row.id, allocationBps: participant.bps };
+  });
   const share = await prisma.tontineParticipationShare.create({
     data: {
       tontineId: id,
@@ -85,17 +143,10 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
       status: "ACTIVE",
       createdByUserId: creator.user.id,
       holders: {
-        create: [
-          { memberId: a.id, allocationBps: 7500, acceptedAt: past },
-          { memberId: b.id, allocationBps: 2500, acceptedAt: past },
-        ],
+        create: allocation.map((item) => ({ ...item, acceptedAt: past })),
       },
     },
   });
-  const allocation = [
-    { memberId: a.id, allocationBps: 7500 },
-    { memberId: b.id, allocationBps: 2500 },
-  ];
   const round = await prisma.tontineRound.create({
     data: {
       tontineId: id,
@@ -107,36 +158,28 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
       beneficiaryAllocationSnapshot: allocation,
       payoutStatus: "PENDING_REVIEW",
       contributions: {
-        create: [
-          {
+        create: members.map((row, index) => {
+          const participant = participants[index];
+          assert.ok(participant);
+          return {
             tontineId: id,
-            memberId: a.id,
-            publicReference: `tcn_http_${suffix}_a`,
-            amountBase: 7500n,
-            amountDue: 7500n,
+            memberId: row.id,
+            publicReference: `tcn_http_${suffix}_${participant.key}`,
+            amountBase: BigInt(participant.bps),
+            amountDue: BigInt(participant.bps),
             dueAt: past,
-          },
-          {
-            tontineId: id,
-            memberId: b.id,
-            publicReference: `tcn_http_${suffix}_b`,
-            amountBase: 2500n,
-            amountDue: 2500n,
-            dueAt: past,
-          },
-        ],
+          };
+        }),
       },
     },
   });
   const root = `/v1/tontines/tnt_http_${suffix}/rounds/1/`;
   await request(root + "payout-prepare", creator.token, 409, {});
   const before = await Promise.all(
-    [f.walletA, f.walletB].map(async (wallet) =>
+    participants.map(async ({ wallet }) =>
       BigInt((await ledger.getBalance(wallet.ledgerAccountId)).balance),
     ),
   );
-  const [initialA, initialB] = before;
-  assert.ok(typeof initialA === "bigint" && typeof initialB === "bigint");
   await ledger.postTransaction(
     {
       journalCode: "GENERAL",
@@ -147,27 +190,24 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
       description: "Synthetic co-holder funding",
       effectiveAt: past.toISOString(),
       entries: [
-        { accountId: f.fundingId, direction: "DEBIT", amount: "12000", label: "Synthetic funding" },
         {
-          accountId: f.walletA.ledgerAccountId,
-          direction: "CREDIT",
-          amount: "8000",
-          label: "Synthetic wallet",
+          accountId: f.fundingId,
+          direction: "DEBIT",
+          amount: participants.reduce((sum, item) => sum + item.funding, 0n).toString(),
+          label: "Synthetic funding",
         },
-        {
-          accountId: f.walletB.ledgerAccountId,
-          direction: "CREDIT",
-          amount: "4000",
+        ...participants.map(({ wallet, funding }) => ({
+          accountId: wallet.ledgerAccountId,
+          direction: "CREDIT" as const,
+          amount: funding.toString(),
           label: "Synthetic wallet",
-        },
+        })),
       ],
     },
     creator.user.id,
   );
-  for (const [actor, wallet, ref] of [
-    [creator, f.walletA, `tcn_http_${suffix}_a`],
-    [member, f.walletB, `tcn_http_${suffix}_b`],
-  ] as const) {
+  for (const { actor, wallet, key } of participants) {
+    const ref = `tcn_http_${suffix}_${key}`;
     const path = `/v1/tontines/contributions/${ref}`;
     await request(path + "/initiate", actor.token, 201, {
       sourceWalletId: wallet.id,
@@ -177,6 +217,24 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
   }
   const collected = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
   assert.equal(collected.confirmedGrossAmount, 10000n);
+  if (mode === "INDIVISIBLE") {
+    const ledgerBefore = await prisma.ledgerTransaction.findMany({
+      orderBy: { id: "asc" },
+      include: { entries: { orderBy: { id: "asc" } } },
+    });
+    await request(root + "payout-prepare", creator.token, 409, {});
+    await request(root + "payout-execute", creator.token, 409, {});
+    assert.equal(await prisma.tontinePayout.count({ where: { roundId: round.id } }), 0);
+    assert.equal((await ledger.getBalance(collection.id)).balance, "10000");
+    assert.deepEqual(
+      await prisma.ledgerTransaction.findMany({
+        orderBy: { id: "asc" },
+        include: { entries: { orderBy: { id: "asc" } } },
+      }),
+      ledgerBefore,
+    );
+    return;
+  }
   const prepared = await request(root + "payout-prepare", creator.token, 201, {});
   const reference = field(prepared.payload, "publicReference");
   const review = { choice: "APPROVE", note: "Independent shared payout review" };
@@ -185,8 +243,10 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
   await request(root + "payout-compliance-review", creator.token, 401, review);
   await request(root + "payout-compliance-review", f.compliance.token, 201, review);
   await request(root + "payout-fraud-review", f.fraud.token, 201, review);
+  const restricted = participants.at(-1);
+  assert.ok(restricted);
   await prisma.kycProfile.update({
-    where: { userId: member.user.id },
+    where: { userId: restricted.actor.user.id },
     data: { status: "SUSPENDED" },
   });
   await request(root + "payout-execute", creator.token, 409, {});
@@ -198,7 +258,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
     0,
   );
   await prisma.kycProfile.update({
-    where: { userId: member.user.id },
+    where: { userId: restricted.actor.user.id },
     data: { status: "APPROVED" },
   });
   const [paid, concurrent] = await Promise.all([
@@ -222,21 +282,21 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
     await prisma.financialDocument.count({
       where: { sourceSnapshot: { path: ["payoutReference"], equals: reference } },
     }),
-    2,
+    participants.length,
   );
   assert.equal(
     await prisma.notification.count({
       where: { businessReference: reference, type: "tontine.payout.paid" },
     }),
-    2,
+    participants.length,
   );
   const paidRound = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
   assert.equal(paidRound.payoutStatus, "PAID");
   assert.deepEqual(paidRound.beneficiaryAllocationSnapshot, allocation);
-  for (const [actor, amount, bps] of [
-    [creator, "7170", 7500],
-    [member, "2390", 2500],
-  ] as const) {
+  const expectedReceived = mode === "TWO" ? ["7170", "2390"] : ["4780", "2868", "1912"];
+  for (const [index, { actor, wallet, bps, funding }] of participants.entries()) {
+    const amount = expectedReceived[index];
+    assert.ok(typeof amount === "string");
     const receipt = await request(root + "payout-receipt", actor.token, 200);
     const snapshot = object(receipt.payload.sourceSnapshot);
     assert.equal(snapshot.amountReceived, amount);
@@ -247,6 +307,7 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
       headers: { authorization: `Bearer ${actor.token}` },
     });
     assert.equal(pdf.status, 200);
+    assert.equal(pdf.headers.get("cache-control"), "private, no-store");
     assert.match(pdf.headers.get("content-type") ?? "", /application\/pdf/);
     assert.equal(
       Buffer.from(await pdf.arrayBuffer())
@@ -254,14 +315,12 @@ export async function exerciseSharedPayoutHttp(f: Fixture, suffix = "shared_due"
         .toString(),
       "%PDF-",
     );
+    const initial = before[index];
+    assert.ok(typeof initial === "bigint");
+    assert.equal(
+      (await ledger.getBalance(wallet.ledgerAccountId)).balance,
+      (initial + funding - BigInt(bps) - 440n + BigInt(amount)).toString(),
+    );
   }
   await request(root + "payout-receipt", f.stranger.token, 409);
-  assert.equal(
-    (await ledger.getBalance(f.walletA.ledgerAccountId)).balance,
-    (initialA + 7230n).toString(),
-  );
-  assert.equal(
-    (await ledger.getBalance(f.walletB.ledgerAccountId)).balance,
-    (initialB + 3450n).toString(),
-  );
 }

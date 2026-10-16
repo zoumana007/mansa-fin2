@@ -180,6 +180,12 @@ d'audit annule tout le lot. Référence/statut/date sont revérifiés et la pagi
 est partagée avec les cotisations. Les fixtures PostgreSQL couvrent concurrence,
 rejeu et conservation des adhésions actives, votes, calendrier et Ledger.
 
+Complément parts partagées : [trois bénéficiaires 50/30/20](tontine-http-three-holders-v1.md)
+sont couverts par collecte/revues/distribution HTTP, blocage KYC du troisième,
+concurrence, soldes individuels et reçus PDF privés. La répartition indivisible
+33,33/33,33/33,34 est refusée sans mouvement de distribution. Une méthode d'arrondi
+reste à valider ; elle n'est pas déduite du simple support de trois titulaires.
+
 1. Qualification HTTP du cycle création/adhésion/parts/calendrier/cotisation et
    distribution avec parts partagées, en réutilisant le harness PostgreSQL privé.
 2. Qualification du worker de remboursement automatique : droits, activation

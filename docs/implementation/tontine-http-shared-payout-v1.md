@@ -42,3 +42,7 @@ pas validés. Aucun audit réglementaire externe ou readiness production n'est r
 
 Aucun écran, document officiel, migration utilisateur, aperçu, déploiement ou
 argent réel modifié. Les artefacts de test et dépendances sont supprimés ensuite.
+
+Complément ultérieur : la [qualification à trois bénéficiaires](tontine-http-three-holders-v1.md)
+réutilise ce scénario pour 50/30/20 et vérifie aussi le refus sans distribution
+d'une répartition indivisible. Elle n'ajoute aucune règle d'arrondi non validée.

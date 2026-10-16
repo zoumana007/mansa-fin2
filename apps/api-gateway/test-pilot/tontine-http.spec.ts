@@ -542,6 +542,9 @@ void test(
       actor,
       request,
     });
+    for (const [suffix, mode] of [["shared_three", "THREE"], ["shared_indivisible", "INDIVISIBLE"]] as const) {
+      await exerciseSharedPayoutHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, suffix, mode);
+    }
     await exerciseSharedPayoutHttp({
       prisma,
       ledger,
