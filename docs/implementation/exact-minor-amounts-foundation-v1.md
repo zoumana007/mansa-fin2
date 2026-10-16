@@ -80,3 +80,40 @@ Validation du lot : 885 tests API réussis et un ignoré, 83 tests Control réus
 build NestJS, TypeScript/ESLint et scénario HTTP/PostgreSQL avec historique complet
 des migrations. Ces résultats ne constituent pas une qualification du crédit
 fractionnaire persistant ni une validation interactive sur appareil.
+
+## Adaptateur de précision comptable — préparation, non activée
+
+`exact-ledger-precision.ts` prépare une représentation séparant l'entier dans
+l'unité minimale existante et un entier de 0 à 9 999 pour sa fraction. Cette
+échelle technique représente exactement les droits des contrats en points de
+base actuels, sans transformer les anciennes unités en nouvelles unités.
+
+L'adaptateur refuse un montant négatif, une partie entière hors capacité du
+`BIGINT` PostgreSQL ou une fraction non représentable (par exemple `1/3`). Il ne
+l'arrondit pas. Les sommes utilisent exclusivement `bigint` et peuvent dépasser
+la capacité d'une écriture individuelle. La conversion en `number` porte seulement
+sur la fraction bornée à 9 999, jamais sur le montant financier complet.
+
+Le réducteur de soldes cumule les fractions avant toute décomposition : deux
+crédits de 0,5 donnent 1 ; un crédit de 50,5 suivi d'un débit de 50 conserve 0,5.
+Il contrôle les directions et la devise. Son appelant devra encore garantir la
+portée du compte, le statut comptabilisé et le contexte d'environnement.
+
+**Ce code n'est pas branché aux écritures ni aux soldes utilisateurs.** Il ne
+constitue pas une migration de stockage achevée et n'autorise aucun retrait.
+Les contrôles existants continuent de refuser les paiements indivisibles.
+
+L'inspection a identifié des agrégations entières dans Ledger, Wallet, Transfer,
+Merchant, Payment, Savings, Agent et plusieurs services Tontine (distribution,
+remboursement et replanification). Le déclencheur SQL de comptabilisation contrôle
+également les sommes entières. Ces consommateurs devront évoluer ensemble avant
+d'activer une écriture fractionnaire ; modifier seulement la distribution serait
+insuffisant et risquerait des soldes incohérents. Les anciens mouvements doivent
+rester immuables. Aucun schéma, déclencheur ou historique n'est modifié dans cette
+préparation.
+
+Vérifications de cette préparation : 890 tests API réussis, un ignoré ; les six
+tests ciblés de l'adaptateur réussissent également après ajout du contrôle de
+conservation par bénéficiaire sur 200 montants. Build NestJS, vérification
+TypeScript pilote, ESLint et formatage réussis. Aucun test de persistance
+fractionnaire n'est revendiqué : celle-ci reste à implémenter.
