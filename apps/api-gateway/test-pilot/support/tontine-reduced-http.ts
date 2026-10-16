@@ -49,9 +49,12 @@ export async function exerciseRefundReplanHttp(
   f: Fixture,
   mode: "REDUCED_PAYOUT" | "DEFER" = "REDUCED_PAYOUT",
   secondRoundAlreadyDue = false,
+  shared = false,
 ) {
   const { prisma, ledger, request, creator, member, compliance, fraud } = f;
-  const prefix = mode === "DEFER" ? "deferred" : "reduced";
+  assert.ok(!shared || mode === "REDUCED_PAYOUT");
+  const prefix = mode === "DEFER" ? "deferred" : shared ? "reduced_shared" : "reduced";
+  const walletABefore = BigInt((await ledger.getBalance(f.walletA.ledgerAccountId)).balance);
   const walletBBefore = BigInt((await ledger.getBalance(f.walletB.ledgerAccountId)).balance);
   const context = { countryCode: "ML", environment: "SANDBOX" },
     moneyContext = { ...context, currencyCode: "XOF" };
@@ -119,11 +122,34 @@ export async function exerciseRefundReplanHttp(
     ),
   );
   assert.ok(a && b);
+  const allocations = [
+    { memberId: a.id, allocationBps: 3333 },
+    { memberId: b.id, allocationBps: 6667 },
+  ];
+  const share = shared
+    ? await prisma.tontineParticipationShare.create({
+        data: {
+          tontineId: id,
+          publicReference: `tns_http_${prefix}`,
+          shareNumber: 1,
+          payoutMode: "SHARED",
+          status: "ACTIVE",
+          createdByUserId: creator.user.id,
+          holders: { create: allocations.map((item) => ({ ...item, acceptedAt: past })) },
+        },
+      })
+    : null;
   const round = await prisma.tontineRound.create({
     data: {
       tontineId: id,
       roundNumber: 1,
-      beneficiaryMemberId: a.id,
+      beneficiaryMemberId: share === null ? a.id : null,
+      ...(share === null
+        ? {}
+        : {
+            beneficiaryParticipationShareId: share.id,
+            beneficiaryAllocationSnapshot: allocations,
+          }),
       opensAt: past,
       dueAt: past,
       ...(mode === "DEFER" ? { graceEndsAt: new Date(past.getTime() + 30_000) } : {}),
@@ -334,8 +360,8 @@ export async function exerciseRefundReplanHttp(
     });
     return;
   }
-  const executor = await f.actor("reduced_executor", ["tontine.payout.reduced.execute"]);
-  const noMfa = await f.actor("reduced_password", ["tontine.payout.reduced.execute"], false);
+  const executor = await f.actor(`${prefix}_executor`, ["tontine.payout.reduced.execute"]);
+  const noMfa = await f.actor(`${prefix}_password`, ["tontine.payout.reduced.execute"], false);
   const preparePath = `${root}/refund-replans/${decisionRef}/reduced-preparation`,
     prepareIntent = { ...context, expectedSnapshotHash: planHash, note: "Prepare reduced payout" };
   await request(preparePath, maker.token, 409, prepareIntent);
@@ -383,6 +409,47 @@ export async function exerciseRefundReplanHttp(
   );
   const before = await request(dossier + "/execution" + query, executor.token, 200);
   assert.equal(before.payload.moneyMoved, false);
+  if (shared) {
+    const preparation = await prisma.tontineReducedPayoutPreparation.findUniqueOrThrow({
+      where: { publicReference: preparationRef },
+    });
+    const beforeEntries = await prisma.ledgerTransaction.findMany({
+      orderBy: { id: "asc" },
+      include: { entries: { orderBy: { id: "asc" } } },
+    });
+    const frozenRound = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
+    await prisma.kycProfile.update({
+      where: { userId: member.user.id },
+      data: { status: "SUSPENDED" },
+    });
+    await request(dossier + "/execute", executor.token, 409, intent);
+    assert.equal(
+      await prisma.tontineReducedPayoutSettlement.count({ where: { roundId: round.id } }),
+      0,
+    );
+    assert.equal((await ledger.getBalance(collection.id)).balance, "15000");
+    assert.deepEqual(
+      await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } }),
+      frozenRound,
+    );
+    assert.deepEqual(
+      await prisma.tontineReducedPayoutPreparation.findUniqueOrThrow({
+        where: { id: preparation.id },
+      }),
+      preparation,
+    );
+    assert.deepEqual(
+      await prisma.ledgerTransaction.findMany({
+        orderBy: { id: "asc" },
+        include: { entries: { orderBy: { id: "asc" } } },
+      }),
+      beforeEntries,
+    );
+    await prisma.kycProfile.update({
+      where: { userId: member.user.id },
+      data: { status: "APPROVED" },
+    });
+  }
   const [actual, concurrent] = await Promise.all([
     request(dossier + "/execute", executor.token, 201, intent),
     request(dossier + "/execute", executor.token, 201, intent),
@@ -403,21 +470,27 @@ export async function exerciseRefundReplanHttp(
     await prisma.financialDocument.count({
       where: { sourceSnapshot: { path: ["payoutReference"], equals: settlementReference } },
     }),
-    1,
+    shared ? 2 : 1,
   );
   assert.equal(
     await prisma.notification.count({
       where: { type: "tontine.payout.paid", businessReference: settlementReference },
     }),
-    1,
+    shared ? 2 : 1,
   );
   assert.equal(
     await prisma.tontineReducedPayoutSettlement.count({ where: { roundId: round.id } }),
     1,
   );
   assert.equal((await ledger.getBalance(collection.id)).balance, "0");
-  assert.equal((await ledger.getBalance(f.walletA.ledgerAccountId)).balance, "34120");
-  assert.equal((await ledger.getBalance(f.walletB.ledgerAccountId)).balance, walletBBalance);
+  assert.equal(
+    (await ledger.getBalance(f.walletA.ledgerAccountId)).balance,
+    (walletABefore + (shared ? 4853n : 14560n)).toString(),
+  );
+  assert.equal(
+    (await ledger.getBalance(f.walletB.ledgerAccountId)).balance,
+    (BigInt(walletBBalance) + (shared ? 9707n : 0n)).toString(),
+  );
   assert.equal(
     (await prisma.tontineDecision.findUniqueOrThrow({ where: { publicReference: decisionRef } }))
       .status,
@@ -433,9 +506,37 @@ export async function exerciseRefundReplanHttp(
   );
   await request(root + "/rounds/1/payout-execute", creator.token, 409, {});
   const receipt = await request(dossier + "/receipt", creator.token, 200);
-  assert.equal(field(object(receipt.payload.sourceSnapshot), "amountReceived"), "14560");
+  assert.equal(
+    field(object(receipt.payload.sourceSnapshot), "amountReceived"),
+    shared ? "4853" : "14560",
+  );
   assert.equal(receipt.response.headers.get("cache-control"), "private, no-store");
-  await request(dossier + "/receipt", member.token, 401);
+  if (shared) {
+    const otherReceipt = await request(dossier + "/receipt", member.token, 200);
+    const proof = object(otherReceipt.payload.sourceSnapshot);
+    assert.equal(proof.amountReceived, "9707");
+    assert.equal(proof.allocationPolicy, "LARGEST_REMAINDER_V1");
+    assert.equal(proof.netAmount, "14560");
+    assert.equal(otherReceipt.response.headers.get("cache-control"), "private, no-store");
+    assert.notEqual(otherReceipt.payload.publicReference, receipt.payload.publicReference);
+    const otherPdf = await fetch(f.base + dossier + "/receipt/pdf", {
+      headers: { authorization: `Bearer ${member.token}` },
+    });
+    assert.equal(otherPdf.status, 200);
+    assert.equal(
+      Buffer.from(await otherPdf.arrayBuffer())
+        .subarray(0, 5)
+        .toString(),
+      "%PDF-",
+    );
+    assert.equal(
+      (await request(dossier + "/receipt", member.token, 200)).payload.publicReference,
+      otherReceipt.payload.publicReference,
+    );
+    const paidRound = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
+    assert.deepEqual(paidRound.beneficiaryAllocationSnapshot, allocations);
+    assert.equal(paidRound.beneficiaryParticipationShareId, share?.id);
+  } else await request(dossier + "/receipt", member.token, 401);
   await request(dossier + "/receipt", f.stranger.token, 401);
   const pdf = await fetch(f.base + dossier + "/receipt/pdf", {
     headers: { authorization: `Bearer ${creator.token}` },

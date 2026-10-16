@@ -207,3 +207,8 @@ sans validation si le cahier des charges et les décisions existantes ne les dé
 La règle des plus grands restes, départagée par l’ordre figé, est désormais
 implémentée pour les nouvelles preuves version 2. Les preuves version 1 restent
 exactes et immuables. Voir [le périmètre, les garanties et la migration](tontine-payout-rounding-v1.md).
+
+Complément : le cycle [remboursement partiel → distribution réduite partagée](tontine-reduced-shared-http-v1.md)
+est également qualifié sur PostgreSQL/HTTP avec net indivisible, blocage KYC après
+revues, reprise, concurrence, soldes individuels et deux reçus PDF privés. Il ne
+remplace pas les qualifications de création complète ou les revues juridiques.

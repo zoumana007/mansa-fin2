@@ -526,6 +526,27 @@ void test(
       },
       "DEFER",
     );
+    await exerciseRefundReplanHttp(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      "REDUCED_PAYOUT",
+      false,
+      true,
+    );
     const cycle = await exerciseSharedCycleHttp({
       prisma,
       ledger,
