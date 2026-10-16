@@ -217,6 +217,24 @@ export async function exerciseSharedPayoutHttp(
   }
   const collected = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
   assert.equal(collected.confirmedGrossAmount, 10000n);
+  if (mode === "INDIVISIBLE") {
+    const before = await prisma.ledgerTransaction.findMany({
+      orderBy: { id: "asc" },
+      include: { entries: { orderBy: { id: "asc" } } },
+    });
+    await request(root + "payout-prepare", creator.token, 409, {});
+    await request(root + "payout-execute", creator.token, 409, {});
+    assert.equal(await prisma.tontinePayout.count({ where: { roundId: round.id } }), 0);
+    assert.equal((await ledger.getBalance(collection.id)).balance, "10000");
+    assert.deepEqual(
+      await prisma.ledgerTransaction.findMany({
+        orderBy: { id: "asc" },
+        include: { entries: { orderBy: { id: "asc" } } },
+      }),
+      before,
+    );
+    return;
+  }
   const prepared = await request(root + "payout-prepare", creator.token, 201, {});
   const reference = field(prepared.payload, "publicReference");
   const review = { choice: "APPROVE", note: "Independent shared payout review" };
@@ -275,16 +293,7 @@ export async function exerciseSharedPayoutHttp(
   const paidRound = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
   assert.equal(paidRound.payoutStatus, "PAID");
   assert.deepEqual(paidRound.beneficiaryAllocationSnapshot, allocation);
-  assert.ok(members[0] && members[1]);
-  const firstTieWins = members[0].id.localeCompare(members[1].id) < 0;
-  const expectedReceived =
-    mode === "TWO"
-      ? ["7170", "2390"]
-      : mode === "THREE"
-        ? ["4780", "2868", "1912"]
-        : firstTieWins
-          ? ["3187", "3186", "3187"]
-          : ["3186", "3187", "3187"];
+  const expectedReceived = mode === "TWO" ? ["7170", "2390"] : ["4780", "2868", "1912"];
   for (const [index, { actor, wallet, bps, funding }] of participants.entries()) {
     const amount = expectedReceived[index];
     assert.ok(typeof amount === "string");

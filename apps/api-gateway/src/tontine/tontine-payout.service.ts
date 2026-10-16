@@ -503,7 +503,7 @@ export class TontinePayoutService {
     number: number,
     originalGross: bigint,
     remainingGross: bigint,
-    version: 1 | 2 = 2,
+    version: 1 | 2 = 1,
   ) {
     const round = await this.round(database, reference, number);
     if (
@@ -518,7 +518,7 @@ export class TontinePayoutService {
     const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
     let amounts: ReturnType<typeof calculateTontinePayout>;
     try {
-      amounts = calculateTontinePayout(remainingGross, rule, position.recipients, version === 2);
+      amounts = calculateTontinePayout(remainingGross, rule, position.recipients);
     } catch (error) {
       throw new ConflictException(
         error instanceof Error ? error.message : "Invalid reduced pricing",
@@ -561,7 +561,7 @@ export class TontinePayoutService {
       const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
       let amounts: ReturnType<typeof calculateTontinePayout>;
       try {
-        amounts = calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients, true);
+        amounts = calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients);
       } catch (error) {
         throw new ConflictException(
           error instanceof Error ? error.message : "Invalid distribution calculation",
@@ -573,7 +573,7 @@ export class TontinePayoutService {
       )
         throw new ConflictException("Distribution fee accounts are missing");
       const snapshot: Snapshot = {
-        version: 2,
+        version: 1,
         evidenceHash: position.evidenceHash,
         pricingRuleId: rule.id,
         pricingVersion: rule.version,
@@ -667,7 +667,7 @@ export class TontinePayoutService {
       const expectedCredits = allocateTontineNet(
         net,
         position.recipients.map((item) => item.allocationBps),
-        snapshot.version === 2,
+        false,
       );
       for (const [index, recipient] of position.recipients.entries()) {
         const matches = amounts.allocations.filter((item) => item.memberId === recipient.memberId);
@@ -756,7 +756,7 @@ export class TontinePayoutService {
       const position = await this.eligiblePosition(database, round, new Date());
       if (position.evidenceHash !== snapshot.evidenceHash)
         throw new ConflictException("Distribution position changed since preparation");
-      this.assertAmounts(snapshot, position, round);
+      if (approve) this.assertAmounts(snapshot, position, round);
       await this.pricing(database, round, snapshot.pricingRuleId, new Date());
       const status = !approve ? "BLOCKED" : phase === "FRAUD" ? "APPROVED" : "PENDING_REVIEW";
       const claimed = await database.tontinePayout.updateMany({

@@ -123,8 +123,8 @@ export async function exerciseRefundReplanHttp(
   );
   assert.ok(a && b);
   const allocations = [
-    { memberId: a.id, allocationBps: 3333 },
-    { memberId: b.id, allocationBps: 6667 },
+    { memberId: a.id, allocationBps: 7500 },
+    { memberId: b.id, allocationBps: 2500 },
   ];
   const share = shared
     ? await prisma.tontineParticipationShare.create({
@@ -373,7 +373,7 @@ export async function exerciseRefundReplanHttp(
     dossier = `${root}/reduced-preparations/${preparationRef}`;
   assert.equal(prepared.payload.remainingGross, "15000");
   assert.equal(prepared.payload.moneyMoved, false);
-  assert.equal(prepared.payload.allocationPolicy, "LARGEST_REMAINDER_V1");
+  assert.equal(prepared.payload.allocationPolicy, "EXACT_V1");
   const replayPreparation = await request(preparePath, maker.token, 201, prepareIntent);
   assert.equal(replayPreparation.payload.publicReference, preparationRef);
   const reviewIntent = {
@@ -486,11 +486,11 @@ export async function exerciseRefundReplanHttp(
   assert.equal((await ledger.getBalance(collection.id)).balance, "0");
   assert.equal(
     (await ledger.getBalance(f.walletA.ledgerAccountId)).balance,
-    (walletABefore + (shared ? 4853n : 14560n)).toString(),
+    (walletABefore + (shared ? 10920n : 14560n)).toString(),
   );
   assert.equal(
     (await ledger.getBalance(f.walletB.ledgerAccountId)).balance,
-    (BigInt(walletBBalance) + (shared ? 9707n : 0n)).toString(),
+    (BigInt(walletBBalance) + (shared ? 3640n : 0n)).toString(),
   );
   assert.equal(
     (await prisma.tontineDecision.findUniqueOrThrow({ where: { publicReference: decisionRef } }))
@@ -509,14 +509,14 @@ export async function exerciseRefundReplanHttp(
   const receipt = await request(dossier + "/receipt", creator.token, 200);
   assert.equal(
     field(object(receipt.payload.sourceSnapshot), "amountReceived"),
-    shared ? "4853" : "14560",
+    shared ? "10920" : "14560",
   );
   assert.equal(receipt.response.headers.get("cache-control"), "private, no-store");
   if (shared) {
     const otherReceipt = await request(dossier + "/receipt", member.token, 200);
     const proof = object(otherReceipt.payload.sourceSnapshot);
-    assert.equal(proof.amountReceived, "9707");
-    assert.equal(proof.allocationPolicy, "LARGEST_REMAINDER_V1");
+    assert.equal(proof.amountReceived, "3640");
+    assert.equal(proof.allocationPolicy, undefined);
     assert.equal(proof.netAmount, "14560");
     assert.equal(otherReceipt.response.headers.get("cache-control"), "private, no-store");
     assert.notEqual(otherReceipt.payload.publicReference, receipt.payload.publicReference);

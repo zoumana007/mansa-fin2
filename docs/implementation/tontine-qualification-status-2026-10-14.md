@@ -224,3 +224,12 @@ expose et valide maintenant la politique exacte ou arrondie issue de la preuve
 persistée. Sans cette correction, Control refusait les nouveaux nets indivisibles.
 Les tests couvrent la parité avec le calcul backend et le refus de substitutions ;
 le parcours interactif navigateur reste à qualifier sur demande.
+
+## Décision suivante — conserver chaque part exacte
+
+La dernière consigne utilisateur [remplace l’arrondi par la conservation des parts exactes](tontine-exact-entitlements-decision.md).
+L’arrondi n’est plus utilisé pour les nouvelles préparations ; les dossiers
+arrondis non payés ne peuvent pas obtenir une nouvelle approbation ou distribution.
+Les preuves historiques payées restent lisibles. Le crédit des fractions dans
+les comptes individuels nécessite encore une évolution transversale du Ledger :
+il n’est pas déclaré implémenté par le simple refus des calculs indivisibles.

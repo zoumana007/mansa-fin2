@@ -12,6 +12,7 @@ import type { RefundContext } from "./tontine-refund.service.js";
 import { TONTINE_PERMISSIONS } from "./permissions.js";
 import { TontineRoundReplanService } from "./tontine-round-replan.service.js";
 import { TontinePayoutService } from "./tontine-payout.service.js";
+import { requireExactTontineCredits } from "./tontine-exact-credit-guard.js";
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { ROUND_REPLAN_TYPE, parseRoundReplan } from "./tontine-round-replan-policy.js";
 import {
@@ -325,6 +326,7 @@ export class TontineReducedPayoutService {
         BigInt(live.payload.originalGross),
         BigInt(live.payload.remainingGross),
       );
+      requireExactTontineCredits(quote.snapshot.amounts);
       const snapshot = buildReducedPayoutSnapshot(
         decisionReference,
         live.payload,
@@ -378,6 +380,7 @@ export class TontineReducedPayoutService {
       )
         throw new ConflictException("Reduced payout review is stale or out of order");
       if (input.approve) {
+        requireExactTontineCredits(snapshot.payout.amounts);
         const live = await this.replans.approvedPlanWithClient(
           database,
           actor,

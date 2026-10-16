@@ -1,5 +1,9 @@
 # Tontine — unités indivisibles de distribution
 
+> Décision remplacée : la [dernière consigne de parts exactes](tontine-exact-entitlements-decision.md)
+> interdit toute nouvelle réattribution des fractions. Ce document décrit la
+> version historique, conservée uniquement pour l’intégrité et la lecture des preuves.
+
 Décision utilisateur validée le 16 octobre 2026 : attribuer les unités monétaires
 restantes aux plus grands restes, avec départage selon l’ordre figé des bénéficiaires.
 Cette note d’implémentation ne remplace pas la documentation fonctionnelle officielle.

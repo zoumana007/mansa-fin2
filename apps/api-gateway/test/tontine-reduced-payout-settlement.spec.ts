@@ -9,6 +9,7 @@ import {
   payoutSnapshotHash,
 } from "../src/tontine/tontine-payout-policy.js";
 import type { PostLedgerTransactionDto } from "../src/ledger/dto/ledger.dto.js";
+import { tontinePayoutLedgerEntries } from "../src/tontine/tontine-payout-ledger-entries.js";
 const context = { countryCode: "ML", environment: "SANDBOX" };
 function setup() {
   const plan = buildRoundReplan(
@@ -406,6 +407,47 @@ function setup() {
   const execute = (actor = "executor") => service.execute(actor, "tnt_test", "tnrp_test", input());
   return { service, state, controls, execute, input };
 }
+void test("an unpaid historical rounded reduced dossier is refused before any new movement", async () => {
+  const f = setup();
+  const snapshot = f.state.preparation.snapshot;
+  snapshot.payout.version = 2;
+  snapshot.payout.amounts.fee = "401";
+  snapshot.payout.amounts.net = "14559";
+  const [first, second] = snapshot.payout.amounts.allocations;
+  assert.ok(first && second);
+  first.amount = "10919";
+  second.amount = "3640";
+  f.state.preparation.snapshotHash = payoutSnapshotHash(snapshot);
+  const before = structuredClone(f.state);
+  await assert.rejects(f.execute(), /Ledger precision/);
+  assert.deepEqual(f.state, before);
+});
+void test("already paid historical rounded evidence can be replayed without a new posting", async () => {
+  const f = setup();
+  await f.execute();
+  // Construct a historical paid fixture, not a migration or rewrite of a real record.
+  const snapshot = f.state.preparation.snapshot;
+  snapshot.payout.version = 2;
+  snapshot.payout.amounts.fee = "401";
+  snapshot.payout.amounts.net = "14559";
+  const [first, second] = snapshot.payout.amounts.allocations;
+  assert.ok(first && second && f.state.payment && f.state.posting);
+  first.amount = "10919";
+  second.amount = "3640";
+  f.state.preparation.snapshotHash = payoutSnapshotHash(snapshot);
+  f.state.payment.preparationSnapshotHash = f.state.preparation.snapshotHash;
+  f.state.posting.entries = tontinePayoutLedgerEntries(snapshot.payout, "collection").map(
+    (entry) => ({
+      ...entry,
+      amount: BigInt(entry.amount),
+      currencyCode: "XOF",
+      status: "POSTED",
+    }),
+  );
+  const before = structuredClone(f.state);
+  assert.equal((await f.execute()).publicReference, f.state.payment.publicReference);
+  assert.deepEqual(f.state, before);
+});
 void test("reduced settlement posts one balanced distribution, consumes consent and persists private receipts atomically", async () => {
   const f = setup();
   const original = structuredClone(f.state.original);

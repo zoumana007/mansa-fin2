@@ -305,27 +305,39 @@ void test("reduced preparation preserves history, shared destinations and exact 
   assert.equal(f.controls.quotes, calls);
   await assert.rejects(f.prepare("proposer"), /original intent/);
 });
-void test("new public reduced views expose the frozen rounding rule through prepare and reviews", async () => {
+void test("new reduced preparations reject historical rounding calculations rather than assigning another member's fraction", async () => {
   const f = setup();
   Object.assign(f.state.quote, {
     version: 2,
     amounts: calculateTontinePayout(15000n, { ...rule, fixedFeeAmount: 401n }, recipients, true),
   });
-  const prepared = await f.prepare();
-  assert.equal(prepared.allocationPolicy, "LARGEST_REMAINDER_V1");
-  assert.equal(prepared.version, 1); // Envelope version is not the nested payout version.
-  assert.deepEqual(
-    prepared.amounts.allocations.map((item) => item.amount),
-    ["10919", "3640"],
-  );
-  assert.equal(
-    (await f.review("compliance", "COMPLIANCE")).allocationPolicy,
-    "LARGEST_REMAINDER_V1",
-  );
-  assert.equal((await f.review("fraud", "FRAUD")).allocationPolicy, "LARGEST_REMAINDER_V1");
-  assert.equal((await f.prepare()).allocationPolicy, "LARGEST_REMAINDER_V1");
+  await assert.rejects(f.prepare(), /Ledger precision/);
+  assert.equal(f.state.row, null);
+  assert.deepEqual(f.state.audits, []);
 });
-void test("new reduced proofs round deterministically while legacy exact proofs remain unchanged", () => {
+void test("an unpaid rounded reduced proof cannot gain new approval but remains refusable", async () => {
+  const f = setup();
+  await f.prepare();
+  assert.ok(f.state.row);
+  const snapshot = buildReducedPayoutSnapshot(
+    "tnd_test",
+    plan,
+    {
+      ...f.state.quote,
+      version: 2,
+      amounts: calculateTontinePayout(15000n, { ...rule, fixedFeeAmount: 401n }, recipients, true),
+    },
+    f.state.oldPayout,
+    ["proposer", "payer", "creator"],
+  );
+  f.state.row.snapshot = snapshot;
+  f.state.row.snapshotHash = payoutSnapshotHash(snapshot);
+  const before = structuredClone(f.state);
+  await assert.rejects(f.review("compliance", "COMPLIANCE"), /Ledger precision/);
+  assert.deepEqual(f.state, before);
+  assert.equal((await f.review("compliance", "COMPLIANCE", false)).status, "REJECTED");
+});
+void test("historical rounded proof remains parseable without authorizing a new settlement", () => {
   const f = setup();
   const quote = {
     ...f.state.quote,

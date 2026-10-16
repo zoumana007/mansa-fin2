@@ -22,6 +22,7 @@ import {
 } from "./tontine-payout-ledger-entries.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 import { tontineAllocationReceiptProof } from "./tontine-allocation.js";
+import { requireExactTontineCredits } from "./tontine-exact-credit-guard.js";
 
 type Dossier = Awaited<ReturnType<TontineReducedPayoutService["executionPreparationWithClient"]>>;
 
@@ -241,6 +242,7 @@ export class TontineReducedPayoutSettlementService {
         throw new ConflictException("Displayed reduced preparation changed");
       const replay = await this.paid(database, dossier);
       if (replay !== null) return replay;
+      requireExactTontineCredits(snapshot.payout.amounts);
       if (
         row.status !== "APPROVED" ||
         row.complianceReviewerId === null ||

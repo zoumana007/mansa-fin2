@@ -1,5 +1,10 @@
 # Tontine — distribution réduite partagée et arrondi : qualification HTTP
 
+> Révision de politique : le scénario courant conserve désormais une répartition
+> exacte 75/25 (10 920 / 3 640). Les montants arrondis décrits ci-dessous étaient
+> ceux de la qualification historique, pas une autorisation actuelle de paiement.
+> Voir la [décision de parts exactes](tontine-exact-entitlements-decision.md).
+
 ## Périmètre
 
 Le scénario `reduced_shared` complète le parcours existant de remboursement partiel

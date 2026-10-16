@@ -512,6 +512,68 @@ void test("reduced quote reuses live pricing and beneficiaries without changing 
     /source/,
   );
 });
+void test("new standard and reduced preparations refuse fractional credits without writing or moving funds", async () => {
+  const f = setup();
+  f.pricing.fixedFeeAmount = 401n;
+  const before = structuredClone(f.state);
+  await assert.rejects(f.service.prepare("creator", "tnt_test", 1), /exactly/);
+  await assert.rejects(
+    f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n),
+    /exactly/,
+  );
+  assert.deepEqual(f.state, before);
+});
+void test("an approved historical rounded preparation cannot create a new payout", async () => {
+  const f = setup();
+  await f.service.prepare("creator", "tnt_test", 1);
+  await f.approve();
+  assert.ok(f.state.payout);
+  const snapshot = f.state.payout.snapshot;
+  snapshot.version = 2;
+  snapshot.amounts.fee = "401";
+  snapshot.amounts.net = "19559";
+  const [first, second] = snapshot.amounts.allocations;
+  assert.ok(first && second);
+  first.amount = "14669";
+  second.amount = "4890";
+  f.state.payout.snapshotHash = payoutSnapshotHash(snapshot);
+  const before = structuredClone(f.state);
+  await assert.rejects(f.service.execute("creator", "tnt_test", 1), /exactly/);
+  assert.deepEqual(f.state, before);
+});
+void test("an obsolete rounded preparation can be refused without approving or paying it", async () => {
+  const f = setup();
+  await f.service.prepare("creator", "tnt_test", 1);
+  assert.ok(f.state.payout);
+  const snapshot = f.state.payout.snapshot;
+  snapshot.version = 2;
+  snapshot.amounts.fee = "401";
+  snapshot.amounts.net = "19559";
+  const [first, second] = snapshot.amounts.allocations;
+  assert.ok(first && second);
+  first.amount = "14669";
+  second.amount = "4890";
+  f.state.payout.snapshotHash = payoutSnapshotHash(snapshot);
+  await assert.rejects(
+    f.service.review("compliance", "tnt_test", 1, "COMPLIANCE", true, "Nouvelle revue"),
+    /exactly/,
+  );
+  assert.equal(
+    (
+      await f.service.review(
+        "compliance",
+        "tnt_test",
+        1,
+        "COMPLIANCE",
+        false,
+        "Répartition non exacte",
+      )
+    ).status,
+    "BLOCKED",
+  );
+  assert.deepEqual(f.state.ledger, []);
+  assert.deepEqual(f.state.documents, []);
+});
 void test("individual distribution credits the entire net amount and preparation replay freezes pricing", async () => {
   const { service, state, pricing, approve } = setup(false);
   const first = await service.prepare("creator", "tnt_test", 1);
