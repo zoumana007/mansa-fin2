@@ -233,3 +233,8 @@ arrondis non payés ne peuvent pas obtenir une nouvelle approbation ou distribut
 Les preuves historiques payées restent lisibles. Le crédit des fractions dans
 les comptes individuels nécessite encore une évolution transversale du Ledger :
 il n’est pas déclaré implémenté par le simple refus des calculs indivisibles.
+
+Complément : le [socle exact et la lecture API des droits](exact-minor-amounts-foundation-v1.md)
+calculent désormais les parts fractionnaires sans réattribution ni flottant.
+Cette lecture auditée ne crée pas de paiement ou de solde ; les fractions ne sont
+pas encore créditées dans le Ledger persistant.

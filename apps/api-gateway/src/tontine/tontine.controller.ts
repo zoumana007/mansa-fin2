@@ -283,6 +283,12 @@ export class TontineController {
   preparePayout(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
     return this.payouts.prepare(request.authentication.userId, reference, Number(number));
   }
+  @Get(":publicReference/rounds/:roundNumber/payout-entitlements")
+  @RequireMfa()
+  @Header("Cache-Control", "private, no-store")
+  exactPayoutEntitlements(@Param("publicReference") reference: string, @Param("roundNumber") number: string, @Req() request: AuthenticatedRequest) {
+    return this.payouts.exactEntitlements(request.authentication.userId, reference, Number(number));
+  }
   @Post(":publicReference/rounds/:roundNumber/payout-compliance-review")
   @RequireMfa()
   @RequirePermissions(TONTINE_PERMISSIONS.complianceReview)

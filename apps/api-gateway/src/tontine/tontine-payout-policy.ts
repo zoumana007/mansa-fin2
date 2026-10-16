@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { allocateTontineNet } from "./tontine-allocation.js";
+import { exactMinorAmount, exactMinorUnits } from "../ledger/exact-minor-amount.js";
 
 /** PostgreSQL BIGINT and Ledger use signed 64-bit amounts, not arbitrary JS bigint. */
 export const MAX_TONTINE_LEDGER_AMOUNT = 9_223_372_036_854_775_807n;
@@ -17,7 +18,7 @@ export function payoutSnapshotHash(snapshot: unknown): string {
   return createHash("sha256").update(canonical(snapshot)).digest("hex");
 }
 
-export function calculateTontinePayout(
+export function calculateExactTontineEntitlements(
   gross: bigint,
   rule: {
     fixedFeeAmount: bigint;
@@ -36,7 +37,6 @@ export function calculateTontinePayout(
     accountId: string;
     allocationBps: number;
   }[],
-  rounded = false,
 ) {
   const bps = [
     rule.variableFeeBps,
@@ -84,22 +84,48 @@ export function calculateTontinePayout(
     recipients.reduce((sum, item) => sum + item.allocationBps, 0) !== 10_000
   )
     throw new Error("Invalid payout recipients");
-  const credits = allocateTontineNet(
-    net,
-    recipients.map((item) => item.allocationBps),
-    rounded,
-  );
-  const allocations = recipients.map((item, index) => {
-    const amount = credits[index];
-    if (amount === undefined) throw new Error("Missing payout credit");
-    return { ...item, amount };
-  });
+  const allocations = recipients.map((item) => ({
+    ...item,
+    entitlement: exactMinorAmount(net * BigInt(item.allocationBps), 10_000n),
+  }));
   return {
     gross: gross.toString(),
     fee: fee.toString(),
     tax: tax.toString(),
     commission: commission.toString(),
     net: net.toString(),
+    allocations,
+  };
+}
+
+/** Current posting contract stays integer-only. rounded=true is retained for
+ * historical fixtures/compatibility, never selected by new preparation services.
+ */
+export function calculateTontinePayout(
+  gross: bigint,
+  rule: Parameters<typeof calculateExactTontineEntitlements>[1],
+  recipients: Parameters<typeof calculateExactTontineEntitlements>[2],
+  rounded = false,
+) {
+  const exact = calculateExactTontineEntitlements(gross, rule, recipients);
+  const credits = rounded
+    ? allocateTontineNet(
+        BigInt(exact.net),
+        recipients.map((item) => item.allocationBps),
+        true,
+      )
+    : exact.allocations.map((item) => exactMinorUnits(item.entitlement));
+  const allocations = recipients.map((item, index) => {
+    const amount = credits[index];
+    if (amount === undefined) throw new Error("Missing payout credit");
+    return { ...item, amount };
+  });
+  return {
+    gross: exact.gross,
+    fee: exact.fee,
+    tax: exact.tax,
+    commission: exact.commission,
+    net: exact.net,
     allocations,
   };
 }

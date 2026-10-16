@@ -512,6 +512,60 @@ void test("reduced quote reuses live pricing and beneficiaries without changing 
     /source/,
   );
 });
+void test("exact entitlement preview exposes rights but creates neither a preparation nor a balance", async () => {
+  const f = setup();
+  f.pricing.fixedFeeAmount = 401n;
+  const before = structuredClone(f.state);
+  const result = await f.service.exactEntitlements("creator", "tnt_test", 1);
+  assert.equal(result.kind, "EXACT_ENTITLEMENT_PREVIEW");
+  assert.equal(result.requiresPrecisionLedger, true);
+  assert.equal(result.moneyMoved, false);
+  assert.equal(result.persistedCredit, false);
+  assert.equal(result.executionAvailable, false);
+  assert.deepEqual(
+    result.amounts.allocations.map((item) => item.entitlement),
+    [
+      { version: 1, unit: "MINOR_UNIT", numerator: "58677", denominator: "4" },
+      { version: 1, unit: "MINOR_UNIT", numerator: "19559", denominator: "4" },
+    ],
+  );
+  assert.equal(JSON.stringify(result).includes("accountId"), false);
+  assert.equal(JSON.stringify(result).includes("walletId"), false);
+  assert.equal(JSON.stringify(result).includes("userId"), false);
+  assert.equal(f.state.audits.length, before.audits.length + 1);
+  assert.deepEqual({ ...f.state, audits: [] }, { ...before, audits: [] });
+});
+void test("exact entitlement preview preserves all existing eligibility and history boundaries", async () => {
+  for (const change of [
+    "actor",
+    "kyc",
+    "wallet",
+    "pricing",
+    "audit",
+    "PAID",
+    "PROCESSING",
+    "PAUSED",
+  ]) {
+    const f = setup();
+    if (change === "kyc") f.controls.usersEligible = false;
+    else if (change === "wallet") f.controls.walletsAvailable = false;
+    else if (change === "pricing") f.pricing.status = "DRAFT";
+    else if (change === "audit") f.controls.failEffect = "audit";
+    else if (change === "PAUSED") f.state.round.tontine.status = "PAUSED";
+    else if (change === "PAID" || change === "PROCESSING") f.state.round.payoutStatus = change;
+    const before = structuredClone(f.state);
+    await assert.rejects(
+      f.service.exactEntitlements(change === "actor" ? "outsider" : "creator", "tnt_test", 1),
+    );
+    assert.deepEqual(f.state, before);
+  }
+  const f = setup();
+  await assert.rejects(f.service.exactEntitlements("creator", "tnt_test", 0));
+  const preview = await f.service.exactEntitlements("creator", "tnt_test", 1);
+  assert.equal(preview.requiresPrecisionLedger, false);
+  assert.equal(preview.executionAvailable, false);
+  assert.equal(preview.amounts.allocations[0]?.entitlement.denominator, "1");
+});
 void test("new standard and reduced preparations refuse fractional credits without writing or moving funds", async () => {
   const f = setup();
   f.pricing.fixedFeeAmount = 401n;

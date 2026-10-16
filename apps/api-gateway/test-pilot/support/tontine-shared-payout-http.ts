@@ -222,6 +222,33 @@ export async function exerciseSharedPayoutHttp(
       orderBy: { id: "asc" },
       include: { entries: { orderBy: { id: "asc" } } },
     });
+    await request(root + "payout-entitlements", null, 401);
+    await request(root + "payout-entitlements", f.stranger.token, 401);
+    await request(root + "payout-entitlements", f.member.token, 401);
+    const password = await f.actor(`${suffix}_password`, [], false);
+    await request(root + "payout-entitlements", password.token, 403);
+    const preview = await request(root + "payout-entitlements", creator.token, 200);
+    assert.equal(preview.response.headers.get("cache-control"), "private, no-store");
+    assert.equal(preview.payload.kind, "EXACT_ENTITLEMENT_PREVIEW");
+    assert.equal(preview.payload.moneyMoved, false);
+    assert.equal(preview.payload.persistedCredit, false);
+    assert.equal(preview.payload.executionAvailable, false);
+    assert.equal(preview.payload.requiresPrecisionLedger, true);
+    const amounts = object(preview.payload.amounts);
+    assert.equal(amounts.net, "9560");
+    assert.ok(Array.isArray(amounts.allocations));
+    for (const item of amounts.allocations) {
+      const row = object(item),
+        entitlement = object(row.entitlement);
+      assert.equal(entitlement.unit, "MINOR_UNIT");
+      assert.equal(entitlement.version, 1);
+      assert.equal(
+        BigInt(field(entitlement, "numerator")) * 10000n,
+        9560n * BigInt(row.allocationBps as number) * BigInt(field(entitlement, "denominator")),
+      );
+    }
+    assert.equal(JSON.stringify(preview.payload).includes('"accountId"'), false);
+    assert.equal(JSON.stringify(preview.payload).includes('"walletId"'), false);
     await request(root + "payout-prepare", creator.token, 409, {});
     await request(root + "payout-execute", creator.token, 409, {});
     assert.equal(await prisma.tontinePayout.count({ where: { roundId: round.id } }), 0);

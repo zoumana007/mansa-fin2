@@ -12,7 +12,8 @@ import { NotificationService } from "../notification/notification.service.js";
 import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.service.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
-import { calculateTontinePayout, payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { calculateTontinePayout, calculateExactTontineEntitlements, payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { assertExactMinorBalanced, exactMinorAmount } from "../ledger/exact-minor-amount.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 import { assessTontineFundProtection } from "./tontine-fund-protection.js";
 import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
@@ -546,6 +547,66 @@ export class TontinePayoutService {
     )
       throw new ConflictException("Existing distribution requires financial resolution");
     return { roundId: round.id, snapshot, originalPayout: original };
+  }
+  /** Read-only entitlement calculation, not a preparation, credit, receipt or wallet balance. */
+  async exactEntitlements(actor: string, reference: string, number: number) {
+    return this.transaction(async (database) => {
+      const round = await this.round(database, reference, number, actor);
+      if (round === null)
+        throw new UnauthorizedException("Exact entitlement preview is unavailable");
+      if (
+        ["PAID", "PROCESSING", "PARTIALLY_PAID", "REVERSED", "CANCELLED"].includes(round.payoutStatus)
+      )
+        throw new ConflictException("A new entitlement preview cannot replace financial history");
+      const now = new Date();
+      const position = await this.eligiblePosition(database, round, now);
+      const { rule } = await this.pricing(database, round, position.pricingRuleId, now);
+      let amounts: ReturnType<typeof calculateExactTontineEntitlements>;
+      try {
+        amounts = calculateExactTontineEntitlements(round.expectedGrossAmount, rule, position.recipients);
+      } catch (error) {
+        throw new ConflictException(
+          error instanceof Error ? error.message : "Invalid exact entitlement calculation",
+        );
+      }
+      assertExactMinorBalanced([
+        {
+          direction: "DEBIT",
+          currencyCode: round.tontine.currencyCode,
+          amount: exactMinorAmount(BigInt(amounts.net)),
+        },
+        ...amounts.allocations.map((item) => ({
+          direction: "CREDIT" as const,
+          currencyCode: round.tontine.currencyCode,
+          amount: item.entitlement,
+        })),
+      ]);
+      await this.audit(database, round, actor, "tontine.payout.exact_entitlements_viewed", {
+        roundNumber: number, moneyMoved: false,
+      });
+      return {
+        kind: "EXACT_ENTITLEMENT_PREVIEW" as const,
+        version: 1,
+        tontineReference: reference,
+        roundNumber: number,
+        currencyCode: round.tontine.currencyCode,
+        moneyMoved: false,
+        persistedCredit: false,
+        executionAvailable: false,
+        requiresPrecisionLedger: amounts.allocations.some((item) => item.entitlement.denominator !== "1"),
+        amounts: {
+          gross: amounts.gross,
+          fee: amounts.fee,
+          tax: amounts.tax,
+          net: amounts.net,
+          allocations: amounts.allocations.map((item) => ({
+            memberId: item.memberId,
+            allocationBps: item.allocationBps,
+            entitlement: item.entitlement,
+          })),
+        },
+      };
+    });
   }
   async prepare(actor: string, reference: string, number: number) {
     return this.transaction(async (database) => {

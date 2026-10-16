@@ -68,3 +68,11 @@ est un contrat distinct à spécifier, sans introduire un nouvel arrondi caché.
 
 Aucune mutation de la base utilisateur, migration de précision, écriture
 compensatrice ni activation production n’est réalisée par cette correction.
+
+## Avancement suivant — calcul exact, sans crédit fictif
+
+Le [socle de calcul rationnel](exact-minor-amounts-foundation-v1.md) et une lecture
+privée des droits sont maintenant implémentés. Ils préservent les fractions dans
+les résultats du calcul, mais ne les créditent pas encore dans les comptes.
+Le stockage comptable, les agrégations et les rails restent le chantier suivant ;
+aucune nouvelle règle de partage en tiers n’est déduite du seul outil arithmétique.
