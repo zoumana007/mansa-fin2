@@ -402,6 +402,7 @@ export class TontineReducedPayoutService {
           live.payload.roundNumber,
           BigInt(live.payload.originalGross),
           BigInt(live.payload.remainingGross),
+          snapshot.payout.version,
         );
         if (
           quote.roundId !== row.roundId ||

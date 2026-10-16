@@ -201,3 +201,9 @@ Le lot récent « remboursement manuel → replan réduit ou report » peut êtr
 comme qualification backend ciblée. La Tontine complète n'est pas déclarée terminée.
 Les points ci-dessus ne doivent pas être transformés en nouveaux choix produit
 sans validation si le cahier des charges et les décisions existantes ne les définissent pas.
+
+## Complément — arrondi des distributions validé le 16 octobre 2026
+
+La règle des plus grands restes, départagée par l’ordre figé, est désormais
+implémentée pour les nouvelles preuves version 2. Les preuves version 1 restent
+exactes et immuables. Voir [le périmètre, les garanties et la migration](tontine-payout-rounding-v1.md).

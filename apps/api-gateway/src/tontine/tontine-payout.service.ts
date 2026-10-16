@@ -18,6 +18,7 @@ import { assessTontineFundProtection } from "./tontine-fund-protection.js";
 import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
 import { TONTINE_REFUND_FORMULA } from "./tontine-refund-formula.js";
 import { tontinePayoutLedgerEntries } from "./tontine-payout-ledger-entries.js";
+import { allocateTontineNet, tontineAllocationReceiptProof } from "./tontine-allocation.js";
 
 const roundSelect = {
   id: true,
@@ -52,7 +53,7 @@ const roundSelect = {
 } as const;
 type Round = Prisma.TontineRoundGetPayload<{ select: typeof roundSelect }>;
 export interface Snapshot {
-  version: 1;
+  version: 1 | 2;
   evidenceHash: string;
   pricingRuleId: string;
   pricingVersion: number;
@@ -502,6 +503,7 @@ export class TontinePayoutService {
     number: number,
     originalGross: bigint,
     remainingGross: bigint,
+    version: 1 | 2 = 2,
   ) {
     const round = await this.round(database, reference, number);
     if (
@@ -516,14 +518,14 @@ export class TontinePayoutService {
     const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
     let amounts: ReturnType<typeof calculateTontinePayout>;
     try {
-      amounts = calculateTontinePayout(remainingGross, rule, position.recipients);
+      amounts = calculateTontinePayout(remainingGross, rule, position.recipients, version === 2);
     } catch (error) {
       throw new ConflictException(
         error instanceof Error ? error.message : "Invalid reduced pricing",
       );
     }
     const snapshot: Snapshot = {
-      version: 1,
+      version,
       evidenceHash: position.evidenceHash,
       pricingRuleId: rule.id,
       pricingVersion: rule.version,
@@ -559,7 +561,7 @@ export class TontinePayoutService {
       const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
       let amounts: ReturnType<typeof calculateTontinePayout>;
       try {
-        amounts = calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients);
+        amounts = calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients, true);
       } catch (error) {
         throw new ConflictException(
           error instanceof Error ? error.message : "Invalid distribution calculation",
@@ -571,7 +573,7 @@ export class TontinePayoutService {
       )
         throw new ConflictException("Distribution fee accounts are missing");
       const snapshot: Snapshot = {
-        version: 1,
+        version: 2,
         evidenceHash: position.evidenceHash,
         pricingRuleId: rule.id,
         pricingVersion: rule.version,
@@ -603,7 +605,7 @@ export class TontinePayoutService {
       typeof payout.snapshot !== "object" ||
       payout.snapshot === null ||
       !("version" in payout.snapshot) ||
-      payout.snapshot.version !== 1
+      (payout.snapshot.version !== 1 && payout.snapshot.version !== 2)
     )
       throw new ConflictException("Distribution snapshot evidence is invalid");
     // Created only by prepare(), inaccessible to client input; hash is checked before every use.
@@ -662,7 +664,12 @@ export class TontinePayoutService {
         amounts.allocations.length !== position.recipients.length
       )
         throw new Error("Unbalanced payout snapshot");
-      for (const recipient of position.recipients) {
+      const expectedCredits = allocateTontineNet(
+        net,
+        position.recipients.map((item) => item.allocationBps),
+        snapshot.version === 2,
+      );
+      for (const [index, recipient] of position.recipients.entries()) {
         const matches = amounts.allocations.filter((item) => item.memberId === recipient.memberId);
         const item = matches[0];
         if (item === undefined) throw new Error("Missing payout allocation");
@@ -673,7 +680,8 @@ export class TontinePayoutService {
           item.accountId !== recipient.accountId ||
           item.allocationBps !== recipient.allocationBps ||
           !/^[1-9]\d*$/.test(item.amount) ||
-          net * BigInt(item.allocationBps) !== BigInt(item.amount) * 10_000n
+          item.amount !== expectedCredits[index] ||
+          amounts.allocations[index]?.memberId !== recipient.memberId
         )
           throw new Error("Changed payout allocation");
       }
@@ -972,6 +980,7 @@ export class TontinePayoutService {
           netAmount: amounts.net,
           allocationBps: recipient.allocationBps,
           amountReceived: recipient.amount,
+          ...tontineAllocationReceiptProof(snapshot.version, amounts.allocations, recipient.memberId),
           ledgerTransactionId: transaction.id,
           paidAt: now.toISOString(),
         };
@@ -1135,7 +1144,18 @@ export class TontinePayoutService {
         receipt.taxAmount !== preparation.amounts.tax ||
         receipt.netAmount !== preparation.amounts.net ||
         receipt.amountReceived !== allocation.amount ||
-        receipt.allocationBps !== allocation.allocationBps
+        receipt.allocationBps !== allocation.allocationBps ||
+        payoutSnapshotHash({
+          allocationPolicy: receipt.allocationPolicy ?? null,
+          allocationShares: receipt.allocationShares ?? null,
+          allocationIndex: receipt.allocationIndex ?? null,
+        }) !== payoutSnapshotHash({
+          allocationPolicy: preparation.version === 2 ? "LARGEST_REMAINDER_V1" : null,
+          allocationShares: preparation.version === 2
+            ? preparation.amounts.allocations.map((item) => item.allocationBps) : null,
+          allocationIndex: preparation.version === 2
+            ? preparation.amounts.allocations.indexOf(allocation) : null,
+        })
       )
         throw new Error("Receipt differs from paid allocation");
     } catch {

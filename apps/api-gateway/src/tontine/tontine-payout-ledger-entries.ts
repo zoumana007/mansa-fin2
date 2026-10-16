@@ -1,5 +1,6 @@
 import type { Snapshot } from "./tontine-payout.service.js";
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { allocateTontineNet } from "./tontine-allocation.js";
 
 /** Same balanced accounting for original and revised internal distributions. */
 export function tontinePayoutLedgerEntries(snapshot: Snapshot, collectionId: string) {
@@ -79,6 +80,14 @@ export function assertTontinePayoutPosting(
     environment: string;
   },
 ) {
+  if (![1, 2].includes(snapshot.version)) throw new Error("Invalid payout snapshot version");
+  const credits = allocateTontineNet(
+    BigInt(snapshot.amounts.net),
+    snapshot.amounts.allocations.map((item) => item.allocationBps),
+    snapshot.version === 2,
+  );
+  if (snapshot.amounts.allocations.some((item, index) => item.amount !== credits[index]))
+    throw new Error("Invalid payout allocation evidence");
   const expected = tontinePayoutLedgerEntries(snapshot, collectionId);
   const shape = (entry: { accountId: string; direction: string; amount: string | bigint }) =>
     `${entry.accountId}:${entry.direction}:${entry.amount.toString()}`;

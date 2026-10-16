@@ -1,5 +1,6 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { allocateTontineNet } from "./tontine-allocation.js";
 
 export interface TontineReceiptSnapshot {
   payoutReference: string;
@@ -13,6 +14,9 @@ export interface TontineReceiptSnapshot {
   amountReceived: string;
   ledgerTransactionId: string;
   paidAt: string;
+  allocationPolicy?: "LARGEST_REMAINDER_V1";
+  allocationShares?: number[];
+  allocationIndex?: number;
 }
 
 export function parseTontineReceipt(value: unknown): TontineReceiptSnapshot {
@@ -40,13 +44,37 @@ export function parseTontineReceipt(value: unknown): TontineReceiptSnapshot {
   )
     throw new Error("Invalid receipt distribution");
   const receipt = data as unknown as TontineReceiptSnapshot;
+  let expected: string;
+  if (data.allocationPolicy === undefined) {
+    if (data.allocationShares !== undefined || data.allocationIndex !== undefined)
+      throw new Error("Invalid legacy receipt allocation");
+    const numerator = BigInt(receipt.netAmount) * BigInt(receipt.allocationBps);
+    if (numerator % 10000n !== 0n) throw new Error("Unbalanced receipt amounts");
+    expected = (numerator / 10000n).toString();
+  } else {
+    if (
+      data.allocationPolicy !== "LARGEST_REMAINDER_V1" ||
+      !Array.isArray(data.allocationShares) ||
+      !Number.isSafeInteger(data.allocationIndex) ||
+      (data.allocationIndex as number) < 0 ||
+      data.allocationShares[data.allocationIndex as number] !== receipt.allocationBps
+    )
+      throw new Error("Invalid receipt allocation proof");
+    const credits = allocateTontineNet(
+      BigInt(receipt.netAmount),
+      data.allocationShares as number[],
+      true,
+    );
+    const credit = credits[data.allocationIndex as number];
+    if (credit === undefined) throw new Error("Missing receipt allocation");
+    expected = credit;
+  }
   if (
     BigInt(receipt.grossAmount) !==
       BigInt(receipt.netAmount) + BigInt(receipt.feeAmount) + BigInt(receipt.taxAmount) ||
     BigInt(receipt.netAmount) <= 0n ||
     BigInt(receipt.amountReceived) <= 0n ||
-    BigInt(receipt.amountReceived) * 10000n !==
-      BigInt(receipt.netAmount) * BigInt(receipt.allocationBps)
+    receipt.amountReceived !== expected
   )
     throw new Error("Unbalanced receipt amounts");
   return receipt;

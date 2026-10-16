@@ -47,6 +47,52 @@ void test(
       return result.stdout;
     };
     prisma(["migrate", "deploy"]);
+    // Cross-runtime parity: SQL guard must enforce exact tie-breaking, not merely balance.
+    /** @type {Array<[number, Array<{allocationBps: number, amount: string}>, boolean]>} */
+    const roundingCases = [
+      [
+        9560,
+        [
+          { allocationBps: 3333, amount: "3187" },
+          { allocationBps: 3333, amount: "3186" },
+          { allocationBps: 3334, amount: "3187" },
+        ],
+        true,
+      ],
+      [
+        9560,
+        [
+          { allocationBps: 3333, amount: "3186" },
+          { allocationBps: 3333, amount: "3186" },
+          { allocationBps: 3334, amount: "3188" },
+        ],
+        false,
+      ],
+      [
+        3,
+        [
+          { allocationBps: 5000, amount: "2" },
+          { allocationBps: 5000, amount: "1" },
+        ],
+        true,
+      ],
+      [
+        3,
+        [
+          { allocationBps: 5000, amount: "1" },
+          { allocationBps: 5000, amount: "2" },
+        ],
+        false,
+      ],
+    ];
+    for (const [net, allocations, valid] of roundingCases) {
+      assert.match(
+        database.sql(
+          `SELECT tontine_largest_remainder_valid(${String(net)}, '${JSON.stringify(allocations)}'::jsonb);`,
+        ),
+        valid ? /\bt\b/ : /\bf\b/,
+      );
+    }
     const expected = readdirSync(new URL("../database/prisma/migrations/", import.meta.url), {
       withFileTypes: true,
     }).filter((entry) => entry.isDirectory()).length;

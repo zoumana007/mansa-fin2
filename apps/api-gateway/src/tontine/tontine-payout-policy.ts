@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { allocateTontineNet } from "./tontine-allocation.js";
 
 /** PostgreSQL BIGINT and Ledger use signed 64-bit amounts, not arbitrary JS bigint. */
 export const MAX_TONTINE_LEDGER_AMOUNT = 9_223_372_036_854_775_807n;
@@ -35,6 +36,7 @@ export function calculateTontinePayout(
     accountId: string;
     allocationBps: number;
   }[],
+  rounded = false,
 ) {
   const bps = [
     rule.variableFeeBps,
@@ -82,11 +84,15 @@ export function calculateTontinePayout(
     recipients.reduce((sum, item) => sum + item.allocationBps, 0) !== 10_000
   )
     throw new Error("Invalid payout recipients");
-  const allocations = recipients.map((item) => {
-    const numerator = net * BigInt(item.allocationBps);
-    if (numerator % 10_000n !== 0n)
-      throw new Error("Payout allocation cannot be represented exactly");
-    return { ...item, amount: (numerator / 10_000n).toString() };
+  const credits = allocateTontineNet(
+    net,
+    recipients.map((item) => item.allocationBps),
+    rounded,
+  );
+  const allocations = recipients.map((item, index) => {
+    const amount = credits[index];
+    if (amount === undefined) throw new Error("Missing payout credit");
+    return { ...item, amount };
   });
   return {
     gross: gross.toString(),

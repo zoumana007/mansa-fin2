@@ -305,7 +305,7 @@ export class TontineCompletionService {
           typeof payout.snapshot !== "object" ||
           payout.snapshot === null ||
           !("version" in payout.snapshot) ||
-          payout.snapshot.version !== 1
+          (payout.snapshot.version !== 1 && payout.snapshot.version !== 2)
         )
           throw new Error("snapshot version mismatch");
         const snapshot = payout.snapshot as unknown as Snapshot;

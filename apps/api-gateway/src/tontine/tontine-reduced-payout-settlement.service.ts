@@ -21,6 +21,7 @@ import {
   tontinePayoutLedgerEntries,
 } from "./tontine-payout-ledger-entries.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
+import { tontineAllocationReceiptProof } from "./tontine-allocation.js";
 
 type Dossier = Awaited<ReturnType<TontineReducedPayoutService["executionPreparationWithClient"]>>;
 
@@ -266,6 +267,7 @@ export class TontineReducedPayoutSettlementService {
         snapshot.plan.roundNumber,
         BigInt(snapshot.plan.originalGross),
         BigInt(snapshot.plan.remainingGross),
+        snapshot.payout.version,
       );
       if (
         quote.roundId !== row.roundId ||
@@ -384,6 +386,7 @@ export class TontineReducedPayoutSettlementService {
           netAmount: amounts.net,
           allocationBps: recipient.allocationBps,
           amountReceived: recipient.amount,
+          ...tontineAllocationReceiptProof(snapshot.payout.version, amounts.allocations, recipient.memberId),
           ledgerTransactionId: transaction.id,
           paidAt: now.toISOString(),
           preparationReference: row.publicReference,
@@ -534,6 +537,7 @@ export class TontineReducedPayoutSettlementService {
         netAmount: dossier.snapshot.payout.amounts.net,
         allocationBps: recipient.allocationBps,
         amountReceived: recipient.amount,
+        ...tontineAllocationReceiptProof(dossier.snapshot.payout.version, dossier.snapshot.payout.amounts.allocations, recipient.memberId),
         ledgerTransactionId: (
           await database.tontineReducedPayoutSettlement.findUniqueOrThrow({
             where: { preparationId: dossier.row.id },

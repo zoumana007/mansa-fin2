@@ -304,6 +304,33 @@ void test("reduced preparation preserves history, shared destinations and exact 
   assert.equal(f.controls.quotes, calls);
   await assert.rejects(f.prepare("proposer"), /original intent/);
 });
+void test("new reduced proofs round deterministically while legacy exact proofs remain unchanged", () => {
+  const f = setup();
+  const quote = {
+    ...f.state.quote,
+    version: 2 as const,
+    amounts: calculateTontinePayout(15000n, { ...rule, fixedFeeAmount: 401n }, recipients, true),
+  };
+  const proof = buildReducedPayoutSnapshot("tnd_test", plan, quote, f.state.oldPayout, [
+    "proposer",
+    "payer",
+    "creator",
+  ]);
+  assert.deepEqual(
+    proof.payout.amounts.allocations.map((item) => item.amount),
+    ["10919", "3640"],
+  );
+  const changed = structuredClone(proof);
+  assert.ok(changed.payout.amounts.allocations[0] && changed.payout.amounts.allocations[1]);
+  changed.payout.amounts.allocations[0].amount = "10920";
+  changed.payout.amounts.allocations[1].amount = "3639";
+  assert.throws(
+    () => parseReducedPayoutSnapshot(changed, payoutSnapshotHash(changed)),
+    /allocation/,
+  );
+  const legacy = { ...proof, payout: { ...proof.payout, version: 1 as const } };
+  assert.throws(() => parseReducedPayoutSnapshot(legacy, payoutSnapshotHash(legacy)), /exactly/);
+});
 void test("own maker, proposer, members, wrong phase and mismatched fingerprint cannot approve", async () => {
   const f = setup();
   await f.prepare();

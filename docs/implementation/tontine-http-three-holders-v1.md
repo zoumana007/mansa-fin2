@@ -42,3 +42,6 @@ succession, rails partenaires et interactions natives ne sont pas certifiés par
 ce scénario. Les heures/dates persistantes ne sont pas modifiées pour forcer un
 versement. Aucun écran, règle financière, document officiel ou migration n'est
 modifié ; aucun simulateur ou transfert réel n'est lancé.
+> Mise à jour du 16 octobre 2026 : après validation utilisateur, le refus historique
+> des distributions indivisibles est remplacé, pour les nouvelles preuves version 2,
+> par la règle des [plus grands restes](tontine-payout-rounding-v1.md).
