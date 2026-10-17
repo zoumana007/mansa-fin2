@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
+import { withSerializationRetry } from "../database/serialization-retry.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
@@ -14,13 +15,14 @@ import { NotificationService } from "../notification/notification.service.js";
 import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.service.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
-import { calculateTontinePayout, calculateExactTontineEntitlements, payoutSnapshotHash } from "./tontine-payout-policy.js";
+import { calculateTontinePayout, calculatePrecisionTontinePayout, calculateExactTontineEntitlements, payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { assertExactMinorBalanced, exactMinorAmount } from "../ledger/exact-minor-amount.js";
+import { encodeExactLedgerMagnitude } from "../ledger/exact-ledger-precision.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 import { assessTontineFundProtection } from "./tontine-fund-protection.js";
 import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
 import { TONTINE_REFUND_FORMULA } from "./tontine-refund-formula.js";
-import { tontinePayoutLedgerEntries } from "./tontine-payout-ledger-entries.js";
+import { tontinePayoutLedgerEntries, assertTontinePayoutPosting } from "./tontine-payout-ledger-entries.js";
 import { allocateTontineNet, tontineAllocationReceiptProof } from "./tontine-allocation.js";
 
 const roundSelect = {
@@ -56,11 +58,13 @@ const roundSelect = {
 } as const;
 type Round = Prisma.TontineRoundGetPayload<{ select: typeof roundSelect }>;
 export interface Snapshot {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
   evidenceHash: string;
   pricingRuleId: string;
   pricingVersion: number;
-  amounts: ReturnType<typeof calculateTontinePayout>;
+  amounts: Omit<ReturnType<typeof calculateTontinePayout>, "allocations"> & {
+    allocations: (ReturnType<typeof calculateTontinePayout>["allocations"][number] & { fractionalAtoms?: number })[];
+  };
   feeAccountId: string;
   commissionAccountId: string | null;
   taxAccountId: string | null;
@@ -77,21 +81,7 @@ export class TontinePayoutService {
   private async transaction<T>(
     operation: (database: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.prisma.$transaction(operation, { isolationLevel: "Serializable" });
-      } catch (error) {
-        if (
-          typeof error === "object" &&
-          error !== null &&
-          "code" in error &&
-          error.code === "P2034" &&
-          attempt < 2
-        )
-          continue;
-        throw error;
-      }
-    }
+    return withSerializationRetry(() => this.prisma.$transaction(operation, { isolationLevel: "Serializable" }));
   }
   private round(
     database: Prisma.TransactionClient,
@@ -505,8 +495,9 @@ export class TontinePayoutService {
     number: number,
     originalGross: bigint,
     remainingGross: bigint,
-    version: 1 | 2 = 1,
+    version: 1 | 2 | 3 = 1,
   ) {
+    if (version === 3) throw new ConflictException("Exact reduced distributions require their dedicated qualification");
     const round = await this.round(database, reference, number);
     if (
       round?.expectedGrossAmount !== originalGross ||
@@ -621,9 +612,12 @@ export class TontinePayoutService {
       const now = new Date();
       const position = await this.eligiblePosition(database, round, now);
       const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
-      let amounts: ReturnType<typeof calculateTontinePayout>;
+      const journal = await database.ledgerJournal.findUnique({ where: { code: "GENERAL" }, select: { active: true, fractionalPostingEnabled: true } });
+      const precision = journal?.active === true && journal.fractionalPostingEnabled;
+      let amounts: Snapshot["amounts"];
       try {
-        amounts = calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients);
+        amounts = precision ? calculatePrecisionTontinePayout(round.expectedGrossAmount, rule, position.recipients)
+          : calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients);
       } catch (error) {
         throw new ConflictException(
           error instanceof Error ? error.message : "Invalid distribution calculation",
@@ -635,7 +629,7 @@ export class TontinePayoutService {
       )
         throw new ConflictException("Distribution fee accounts are missing");
       const snapshot: Snapshot = {
-        version: 1,
+        version: precision ? 3 : 1,
         evidenceHash: position.evidenceHash,
         pricingRuleId: rule.id,
         pricingVersion: rule.version,
@@ -667,7 +661,7 @@ export class TontinePayoutService {
       typeof payout.snapshot !== "object" ||
       payout.snapshot === null ||
       !("version" in payout.snapshot) ||
-      (payout.snapshot.version !== 1 && payout.snapshot.version !== 2)
+      (payout.snapshot.version !== 1 && payout.snapshot.version !== 2 && payout.snapshot.version !== 3)
     )
       throw new ConflictException("Distribution snapshot evidence is invalid");
     // Created only by prepare(), inaccessible to client input; hash is checked before every use.
@@ -696,6 +690,7 @@ export class TontinePayoutService {
           memberId: item.memberId,
           allocationBps: item.allocationBps,
           amount: item.amount,
+          ...(snapshot.version === 3 ? { fractionalAtoms: item.fractionalAtoms } : {}),
         })),
       },
     };
@@ -726,23 +721,26 @@ export class TontinePayoutService {
         amounts.allocations.length !== position.recipients.length
       )
         throw new Error("Unbalanced payout snapshot");
-      const expectedCredits = allocateTontineNet(
+      const expectedCredits = snapshot.version === 3 ? position.recipients.map((item) =>
+        encodeExactLedgerMagnitude(exactMinorAmount(net * BigInt(item.allocationBps), 10000n))) : allocateTontineNet(
         net,
         position.recipients.map((item) => item.allocationBps),
         false,
-      );
+      ).map((amount) => ({ amount, fractionalAtoms: 0 }));
       for (const [index, recipient] of position.recipients.entries()) {
         const matches = amounts.allocations.filter((item) => item.memberId === recipient.memberId);
         const item = matches[0];
-        if (item === undefined) throw new Error("Missing payout allocation");
+        const expected = expectedCredits[index];
+        if (item === undefined || expected === undefined) throw new Error("Missing payout allocation");
         if (
           matches.length !== 1 ||
           item.userId !== recipient.userId ||
           item.walletId !== recipient.walletId ||
           item.accountId !== recipient.accountId ||
           item.allocationBps !== recipient.allocationBps ||
-          !/^[1-9]\d*$/.test(item.amount) ||
-          item.amount !== expectedCredits[index] ||
+          !(snapshot.version === 3 ? /^(0|[1-9]\d*)$/ : /^[1-9]\d*$/).test(item.amount) ||
+          item.amount !== expected.amount ||
+          (snapshot.version === 3 ? item.fractionalAtoms : item.fractionalAtoms ?? 0) !== expected.fractionalAtoms ||
           amounts.allocations[index]?.memberId !== recipient.memberId
         )
           throw new Error("Changed payout allocation");
@@ -869,6 +867,13 @@ export class TontinePayoutService {
           round.payoutStatus !== "PAID"
         )
           throw new ConflictException("Paid distribution evidence is incomplete");
+        const snapshot = this.snapshot(payout);
+        if (snapshot.version === 3) {
+          const posting = await database.ledgerTransaction.findUnique({ where: { id: payout.ledgerTransactionId }, include: { entries: true } });
+          if (posting === null || round.tontine.collectionLedgerAccountId === null) throw new ConflictException("Exact payout evidence is unavailable");
+          try { assertTontinePayoutPosting(snapshot, round.tontine.collectionLedgerAccountId, posting, { reference: payout.publicReference, actor, paidAt: payout.paidAt, countryCode: round.tontine.countryCode, currencyCode: round.tontine.currencyCode, environment: round.tontine.environment }); }
+          catch { throw new ConflictException("Exact payout evidence is invalid"); }
+        }
         return {
           publicReference: payout.publicReference,
           status: "PAID",
@@ -985,6 +990,7 @@ export class TontinePayoutService {
         {
           journalCode: "GENERAL",
           type: "TONTINE_PAYOUT",
+          ...(snapshot.version === 3 ? { precisionVersion: 2 as const } : {}),
           businessReference: payout.publicReference,
           idempotencyKey: `tontine-payout:${payout.publicReference}`,
           currencyCode: round.tontine.currencyCode,
@@ -1151,10 +1157,11 @@ export class TontinePayoutService {
         snapshot: true,
         paidAt: true,
         snapshotHash: true,
+        ledgerTransaction: { include: { entries: true } },
         round: {
           select: {
             roundNumber: true,
-            tontine: { select: { publicReference: true, currencyCode: true, countryCode: true } },
+            tontine: { select: { publicReference: true, currencyCode: true, countryCode: true, environment: true, creatorUserId: true, collectionLedgerAccountId: true } },
           },
         },
       },
@@ -1189,6 +1196,15 @@ export class TontinePayoutService {
       const receipt = parseTontineReceipt(document.sourceSnapshot);
       const preparation = this.snapshot(payout);
       const allocation = preparation.amounts.allocations.find((item) => item.userId === actor);
+      if (preparation.version === 3) {
+        const group = payout.round.tontine;
+        if (payout.ledgerTransaction === null || group.collectionLedgerAccountId === null || payout.paidAt === null)
+          throw new Error("Exact receipt Ledger evidence is missing");
+        assertTontinePayoutPosting(preparation, group.collectionLedgerAccountId, payout.ledgerTransaction, {
+          reference: payout.publicReference, actor: group.creatorUserId, paidAt: payout.paidAt,
+          countryCode: group.countryCode, currencyCode: group.currencyCode, environment: group.environment,
+        });
+      }
       if (
         allocation === undefined ||
         receipt.payoutReference !== payout.publicReference ||
@@ -1209,12 +1225,14 @@ export class TontinePayoutService {
           allocationPolicy: receipt.allocationPolicy ?? null,
           allocationShares: receipt.allocationShares ?? null,
           allocationIndex: receipt.allocationIndex ?? null,
+          amountReceivedFractionalAtoms: receipt.amountReceivedFractionalAtoms ?? null,
         }) !== payoutSnapshotHash({
-          allocationPolicy: preparation.version === 2 ? "LARGEST_REMAINDER_V1" : null,
+          allocationPolicy: preparation.version === 3 ? "EXACT_FRACTIONAL_V1" : preparation.version === 2 ? "LARGEST_REMAINDER_V1" : null,
           allocationShares: preparation.version === 2
             ? preparation.amounts.allocations.map((item) => item.allocationBps) : null,
           allocationIndex: preparation.version === 2
             ? preparation.amounts.allocations.indexOf(allocation) : null,
+          amountReceivedFractionalAtoms: preparation.version === 3 ? allocation.fractionalAtoms : null,
         })
       )
         throw new Error("Receipt differs from paid allocation");

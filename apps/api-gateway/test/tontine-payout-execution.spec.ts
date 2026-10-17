@@ -98,6 +98,7 @@ function setup(shared = true) {
     benefits: [] as string[],
   };
   const controls = {
+    precisionEnabled: false,
     conflicts: 0,
     attempts: 0,
     failedClaim: "",
@@ -187,6 +188,7 @@ function setup(shared = true) {
     ],
   }));
   const database = {
+    ledgerJournal: { findUnique: () => Promise.resolve({ active: true, fractionalPostingEnabled: controls.precisionEnabled }) },
     $queryRaw: () => Promise.resolve([{ available: false }]),
     payPricingRule: { findUnique: () => Promise.resolve(pricing) },
     tontineRound: {

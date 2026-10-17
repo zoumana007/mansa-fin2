@@ -1,5 +1,10 @@
 # Ledger : persistance exacte, version 2 sous verrou d'activation
 
+Évolution ultérieure : les [distributions standard Tontine v3](tontine-exact-standard-payout-v3.md)
+disposent désormais d'un parcours exact qualifié sous verrou, avec preuve Ledger
+et reçu/PDF. Les limites du présent bilan décrivent son état initial ; les
+distributions réduites fractionnaires et l'activation partagée restent exclues.
+
 Complément : le [raccordement des contrôles financiers](ledger-exact-balance-consumers-v1.md)
 adapte désormais les lectures de fonds de Payment, Transfer, Savings, Agent et
 Tontine. Les limites d'activation ci-dessous restent applicables aux preuves,

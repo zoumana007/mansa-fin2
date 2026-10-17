@@ -16,7 +16,7 @@ function object(value: unknown): Record<string, unknown> {
 export async function exerciseSharedPayoutHttp(
   f: Fixture,
   suffix = "shared_due",
-  mode: "TWO" | "THREE" | "INDIVISIBLE" = "TWO",
+  mode: "TWO" | "THREE" | "INDIVISIBLE" | "EXACT" = "TWO",
 ) {
   const { prisma, ledger, creator, member, request } = f;
   const id = randomUUID(),
@@ -262,6 +262,11 @@ export async function exerciseSharedPayoutHttp(
     );
     return;
   }
+  if (mode === "EXACT")
+    await prisma.ledgerJournal.update({
+      where: { code: "GENERAL" },
+      data: { fractionalPostingEnabled: true },
+    });
   const prepared = await request(root + "payout-prepare", creator.token, 201, {});
   const reference = field(prepared.payload, "publicReference");
   const review = { choice: "APPROVE", note: "Independent shared payout review" };
@@ -270,6 +275,33 @@ export async function exerciseSharedPayoutHttp(
   await request(root + "payout-compliance-review", creator.token, 401, review);
   await request(root + "payout-compliance-review", f.compliance.token, 201, review);
   await request(root + "payout-fraud-review", f.fraud.token, 201, review);
+  if (mode === "EXACT") {
+    const dossier = await prisma.tontinePayout.findUniqueOrThrow({ where: { roundId: round.id } });
+    const unrelated = await prisma.ledgerTransaction.findFirstOrThrow({
+      where: { type: "TONTINE_CONTRIBUTION" },
+    });
+    await assert.rejects(
+      prisma.tontinePayout.update({
+        where: { id: dossier.id },
+        data: {
+          status: "PAID",
+          paidAt: new Date(),
+          ledgerTransactionId: unrelated.id,
+        },
+      }),
+      /Exact payout Ledger proof is invalid/,
+    );
+    await prisma.ledgerJournal.update({
+      where: { code: "GENERAL" },
+      data: { fractionalPostingEnabled: false },
+    });
+    await request(root + "payout-execute", creator.token, 409, {});
+    assert.equal((await ledger.getBalance(collection.id)).balance, "10000");
+    await prisma.ledgerJournal.update({
+      where: { code: "GENERAL" },
+      data: { fractionalPostingEnabled: true },
+    });
+  }
   const restricted = participants.at(-1);
   assert.ok(restricted);
   await prisma.kycProfile.update({
@@ -320,7 +352,13 @@ export async function exerciseSharedPayoutHttp(
   const paidRound = await prisma.tontineRound.findUniqueOrThrow({ where: { id: round.id } });
   assert.equal(paidRound.payoutStatus, "PAID");
   assert.deepEqual(paidRound.beneficiaryAllocationSnapshot, allocation);
-  const expectedReceived = mode === "TWO" ? ["7170", "2390"] : ["4780", "2868", "1912"];
+  const expectedReceived =
+    mode === "EXACT"
+      ? ["3186", "3186", "3187"]
+      : mode === "TWO"
+        ? ["7170", "2390"]
+        : ["4780", "2868", "1912"];
+  const fractions = mode === "EXACT" ? [3480, 3480, 3040] : [0, 0, 0];
   for (const [index, { actor, wallet, bps, funding }] of participants.entries()) {
     const amount = expectedReceived[index];
     assert.ok(typeof amount === "string");
@@ -329,6 +367,10 @@ export async function exerciseSharedPayoutHttp(
     assert.equal(snapshot.amountReceived, amount);
     assert.equal(snapshot.allocationBps, bps);
     assert.equal(snapshot.netAmount, "9560");
+    if (mode === "EXACT") {
+      assert.equal(snapshot.allocationPolicy, "EXACT_FRACTIONAL_V1");
+      assert.equal(snapshot.amountReceivedFractionalAtoms, fractions[index]);
+    }
     assert.equal(receipt.response.headers.get("cache-control"), "private, no-store");
     const pdf = await fetch(f.base + root + "payout-receipt/pdf", {
       headers: { authorization: `Bearer ${actor.token}` },
@@ -348,6 +390,18 @@ export async function exerciseSharedPayoutHttp(
       (await ledger.getBalance(wallet.ledgerAccountId)).balance,
       (initial + funding - BigInt(bps) - 440n + BigInt(amount)).toString(),
     );
+    if (mode === "EXACT") {
+      const exact = (await ledger.getBalance(wallet.ledgerAccountId)).exactBalance;
+      const atoms =
+        (initial + funding - BigInt(bps) - 440n + BigInt(amount)) * 10000n +
+        BigInt(fractions[index] ?? 0);
+      assert.equal(BigInt(exact.numerator) * 10000n, atoms * BigInt(exact.denominator));
+    }
   }
   await request(root + "payout-receipt", f.stranger.token, 409);
+  if (mode === "EXACT")
+    await prisma.ledgerJournal.update({
+      where: { code: "GENERAL" },
+      data: { fractionalPostingEnabled: false },
+    });
 }

@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
 import { payoutSnapshotHash } from "./tontine-payout-policy.js";
 import { allocateTontineNet } from "./tontine-allocation.js";
+import { decodeExactLedgerMagnitude } from "../ledger/exact-ledger-precision.js";
 
 export interface TontineReceiptSnapshot {
   payoutReference: string;
@@ -14,7 +15,8 @@ export interface TontineReceiptSnapshot {
   amountReceived: string;
   ledgerTransactionId: string;
   paidAt: string;
-  allocationPolicy?: "LARGEST_REMAINDER_V1";
+  allocationPolicy?: "LARGEST_REMAINDER_V1" | "EXACT_FRACTIONAL_V1";
+  amountReceivedFractionalAtoms?: number;
   allocationShares?: number[];
   allocationIndex?: number;
 }
@@ -46,14 +48,37 @@ export function parseTontineReceipt(value: unknown): TontineReceiptSnapshot {
   const receipt = data as unknown as TontineReceiptSnapshot;
   let expected: string;
   if (data.allocationPolicy === undefined) {
-    if (data.allocationShares !== undefined || data.allocationIndex !== undefined)
+    if (
+      data.allocationShares !== undefined ||
+      data.allocationIndex !== undefined ||
+      data.amountReceivedFractionalAtoms !== undefined
+    )
       throw new Error("Invalid legacy receipt allocation");
     const numerator = BigInt(receipt.netAmount) * BigInt(receipt.allocationBps);
     if (numerator % 10000n !== 0n) throw new Error("Unbalanced receipt amounts");
     expected = (numerator / 10000n).toString();
+  } else if (data.allocationPolicy === "EXACT_FRACTIONAL_V1") {
+    if (
+      typeof data.amountReceivedFractionalAtoms !== "number" ||
+      data.allocationShares !== undefined ||
+      data.allocationIndex !== undefined
+    )
+      throw new Error("Invalid exact receipt allocation");
+    const exact = decodeExactLedgerMagnitude({
+      amount: receipt.amountReceived,
+      fractionalAtoms: data.amountReceivedFractionalAtoms,
+    });
+    if (
+      BigInt(exact.numerator) <= 0n ||
+      BigInt(exact.numerator) * 10000n !==
+        BigInt(receipt.netAmount) * BigInt(receipt.allocationBps) * BigInt(exact.denominator)
+    )
+      throw new Error("Unbalanced exact receipt amount");
+    expected = receipt.amountReceived;
   } else {
     if (
       data.allocationPolicy !== "LARGEST_REMAINDER_V1" ||
+      data.amountReceivedFractionalAtoms !== undefined ||
       !Array.isArray(data.allocationShares) ||
       !Number.isSafeInteger(data.allocationIndex) ||
       (data.allocationIndex as number) < 0 ||
@@ -73,7 +98,7 @@ export function parseTontineReceipt(value: unknown): TontineReceiptSnapshot {
     BigInt(receipt.grossAmount) !==
       BigInt(receipt.netAmount) + BigInt(receipt.feeAmount) + BigInt(receipt.taxAmount) ||
     BigInt(receipt.netAmount) <= 0n ||
-    BigInt(receipt.amountReceived) <= 0n ||
+    (data.allocationPolicy !== "EXACT_FRACTIONAL_V1" && BigInt(receipt.amountReceived) <= 0n) ||
     receipt.amountReceived !== expected
   )
     throw new Error("Unbalanced receipt amounts");
@@ -88,6 +113,25 @@ export function formatReceiptAmount(amount: string, currency: string): string {
   const whole = digits === 0 ? padded : padded.slice(0, -digits);
   const fraction = digits === 0 ? "" : `,${padded.slice(-digits)}`;
   return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}${fraction} ${currency}`;
+}
+
+export function formatExactReceiptAmount(
+  amount: string,
+  fractionalAtoms: number,
+  currency: string,
+): string {
+  decodeExactLedgerMagnitude({ amount, fractionalAtoms });
+  if (!/^[A-Z]{3}$/.test(currency)) throw new Error("Invalid receipt currency");
+  const digits =
+    new Intl.NumberFormat("fr-FR", { style: "currency", currency }).resolvedOptions()
+      .maximumFractionDigits ?? 2;
+  const encoded = (BigInt(amount) * 10000n + BigInt(fractionalAtoms))
+    .toString()
+    .padStart(digits + 5, "0");
+  const whole = encoded.slice(0, -(digits + 4));
+  let fraction = encoded.slice(-(digits + 4));
+  while (fraction.length > digits && fraction.endsWith("0")) fraction = fraction.slice(0, -1);
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}${fraction ? `,${fraction}` : ""} ${currency}`;
 }
 
 /** Render immutable financial evidence; never invent a legal invoice number. */
@@ -138,6 +182,16 @@ export async function renderTontineReceiptPdf(input: {
     thickness: 0.6,
   });
   const money = (amount: string) => formatReceiptAmount(amount, input.currencyCode);
+  let received = money(receipt.amountReceived);
+  if (receipt.allocationPolicy === "EXACT_FRACTIONAL_V1") {
+    if (receipt.amountReceivedFractionalAtoms === undefined)
+      throw new Error("Missing receipt fraction");
+    received = formatExactReceiptAmount(
+      receipt.amountReceived,
+      receipt.amountReceivedFractionalAtoms,
+      input.currencyCode,
+    );
+  }
   const facts: [string, string][] = [
     ["Référence du reçu", input.publicReference],
     ["Tontine", receipt.tontineReference],
@@ -150,7 +204,7 @@ export async function renderTontineReceiptPdf(input: {
     ["Taxes du tour", money(receipt.taxAmount)],
     ["Montant net du tour", money(receipt.netAmount)],
     ["Votre répartition", `${String(receipt.allocationBps / 100).replace(".", ",")} %`],
-    ["Montant reçu sur votre wallet", money(receipt.amountReceived)],
+    ["Montant reçu sur votre wallet", received],
     ["Transaction Ledger", receipt.ledgerTransactionId],
   ];
   let y = 681;

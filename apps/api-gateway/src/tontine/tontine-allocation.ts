@@ -31,10 +31,19 @@ export function allocateTontineNet(net: bigint, shares: number[], rounded: boole
 }
 
 export function tontineAllocationReceiptProof(
-  version: 1 | 2,
-  allocations: { memberId: string; allocationBps: number }[],
+  version: 1 | 2 | 3,
+  allocations: { memberId: string; allocationBps: number; fractionalAtoms?: number }[],
   memberId: string,
 ) {
+  if (version === 3) {
+    const fraction = allocations.find((item) => item.memberId === memberId)?.fractionalAtoms;
+    if (fraction === undefined || !Number.isInteger(fraction) || fraction < 0 || fraction > 9999)
+      throw new Error("Invalid receipt fraction");
+    return {
+      allocationPolicy: "EXACT_FRACTIONAL_V1" as const,
+      amountReceivedFractionalAtoms: fraction,
+    };
+  }
   return version === 1
     ? {}
     : {

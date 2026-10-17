@@ -8,6 +8,7 @@ import {
   renderTontineReceiptPdf,
   parseTontineReceipt,
   formatReceiptAmount,
+  formatExactReceiptAmount,
 } from "../src/tontine/tontine-receipt-pdf.js";
 import { payoutSnapshotHash } from "../src/tontine/tontine-payout-policy.js";
 import { serializeBigInts } from "../src/http/bigint-json.interceptor.js";
@@ -25,6 +26,71 @@ const snapshot = {
   ledgerTransactionId: "ledger-test",
   paidAt: "2026-10-09T12:00:00.000Z",
 };
+
+void test("fractional receipts preserve exact contractual ownership including sub-unit credits", () => {
+  const exact = {
+    ...snapshot,
+    grossAmount: "101",
+    feeAmount: "0",
+    taxAmount: "0",
+    netAmount: "101",
+    allocationBps: 5000,
+    amountReceived: "50",
+    allocationPolicy: "EXACT_FRACTIONAL_V1",
+    amountReceivedFractionalAtoms: 5000,
+  };
+  assert.equal(parseTontineReceipt(exact).amountReceivedFractionalAtoms, 5000);
+  assert.equal(
+    parseTontineReceipt({ ...exact, grossAmount: "1", netAmount: "1", amountReceived: "0" })
+      .amountReceived,
+    "0",
+  );
+  for (const changed of [
+    { amountReceivedFractionalAtoms: 4999 },
+    { amountReceivedFractionalAtoms: -1 },
+    { amountReceivedFractionalAtoms: 10000 },
+    { amountReceivedFractionalAtoms: "5000" },
+    { amountReceivedFractionalAtoms: null },
+    { allocationPolicy: undefined },
+    { allocationShares: [5000, 5000] },
+  ])
+    assert.throws(() => parseTontineReceipt({ ...exact, ...changed }));
+  assert.throws(() => parseTontineReceipt({ ...snapshot, amountReceivedFractionalAtoms: 0 }));
+});
+
+void test("fractional receipt formatting never rounds across XOF, EUR and KWD minor units", () => {
+  assert.equal(formatExactReceiptAmount("50", 5000, "XOF"), "50,5 XOF");
+  assert.equal(formatExactReceiptAmount("0", 1, "XOF"), "0,0001 XOF");
+  assert.equal(formatExactReceiptAmount("50", 5000, "EUR"), "0,505 EUR");
+  assert.equal(formatExactReceiptAmount("50", 0, "EUR"), "0,50 EUR");
+  assert.equal(formatExactReceiptAmount("50", 1, "KWD"), "0,0500001 KWD");
+  assert.equal(
+    formatExactReceiptAmount("9223372036854775807", 9999, "XOF"),
+    "9 223 372 036 854 775 807,9999 XOF",
+  );
+});
+
+void test("exact fractional receipt remains a one-page PDF without changing its existing design", async () => {
+  const exact = {
+    ...snapshot,
+    grossAmount: "101",
+    feeAmount: "0",
+    taxAmount: "0",
+    netAmount: "101",
+    allocationBps: 5000,
+    amountReceived: "50",
+    allocationPolicy: "EXACT_FRACTIONAL_V1",
+    amountReceivedFractionalAtoms: 5000,
+  };
+  const bytes = await renderTontineReceiptPdf({
+    publicReference: "fnd_exact_test",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    sourceSnapshot: exact,
+    sourceSnapshotHash: payoutSnapshotHash(exact),
+  });
+  assert.equal((await PDFDocument.load(bytes)).getPageCount(), 1);
+});
 
 void test("receipt PDF is a readable single-page document with a confirmed financial snapshot", async () => {
   const bytes = await renderTontineReceiptPdf({

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { allocateTontineNet } from "./tontine-allocation.js";
 import { exactMinorAmount, exactMinorUnits } from "../ledger/exact-minor-amount.js";
+import { encodeExactLedgerMagnitude } from "../ledger/exact-ledger-precision.js";
 
 /** PostgreSQL BIGINT and Ledger use signed 64-bit amounts, not arbitrary JS bigint. */
 export const MAX_TONTINE_LEDGER_AMOUNT = 9_223_372_036_854_775_807n;
@@ -127,5 +128,20 @@ export function calculateTontinePayout(
     commission: exact.commission,
     net: exact.net,
     allocations,
+  };
+}
+
+export function calculatePrecisionTontinePayout(
+  gross: bigint,
+  rule: Parameters<typeof calculateExactTontineEntitlements>[1],
+  recipients: Parameters<typeof calculateExactTontineEntitlements>[2],
+) {
+  const exact = calculateExactTontineEntitlements(gross, rule, recipients);
+  return {
+    ...exact,
+    allocations: exact.allocations.map(({ entitlement, ...recipient }) => ({
+      ...recipient,
+      ...encodeExactLedgerMagnitude(entitlement),
+    })),
   };
 }
