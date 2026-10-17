@@ -16,6 +16,7 @@ test("annotation search is wallet scoped, owner scoped and cursor paginated", as
             id: "11111111-1111-4111-8111-111111111111",
             direction: "DEBIT",
             amount: 1500n,
+            fractionalAtoms: 5000,
             currencyCode: "XOF",
             label: "Restaurant",
             reference: null,
@@ -67,6 +68,7 @@ test("annotation search is wallet scoped, owner scoped and cursor paginated", as
   assert.ok(item);
   assert.ok(item.transaction.personalNote);
   assert.equal(item.amount, "1500");
+  assert.deepEqual(item.exactAmount, { version: 1, unit: "MINOR_UNIT", numerator: "3001", denominator: "2" });
   assert.equal(item.transaction.personalNote.body, "Équipe");
   assert.equal(result.nextCursor, "11111111-1111-4111-8111-111111111111");
   const serialized = JSON.stringify(searchQuery);

@@ -313,6 +313,7 @@ export class WalletService {
         return {
           ...entry,
           amount: entry.amount.toString(),
+          exactAmount: exactLedgerAmountFromAtoms(entry.amount * EXACT_LEDGER_SCALE + BigInt(entry.fractionalAtoms)),
           transaction: {
             ...transaction,
             personalNote: transactionNotes[0] ?? null,

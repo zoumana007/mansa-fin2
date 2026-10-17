@@ -17,6 +17,7 @@ import { getClientPaymentReceipts } from "../api/payments";
 import { getClientTransferReceipts } from "../api/transfers";
 import {
   formatMinorAmount,
+  formatWalletAmount,
   getWalletSnapshot,
   searchWalletAnnotations,
   type WalletBalance,
@@ -479,9 +480,10 @@ export function WalletHistoryScreen({
               : "Solde après l’opération visible"}
           </Text>
           <Text style={styles.balanceValue}>
-            {formatMinorAmount(
+            {formatWalletAmount(
               historicalBalance ?? balance.accountingBalance,
               historicalCurrency ?? balance.currencyCode,
+              historicalBalance === null ? balance.exactAccountingBalance : historicalEntry?.exactAccountingBalanceAfter,
             )}
           </Text>
           <Text style={styles.balanceHint}>
@@ -557,7 +559,7 @@ export function WalletHistoryScreen({
               >
                 <GlassPanel accentColor={activityTheme.accent}>
                   <MotionPressable
-                    accessibilityLabel={`${entry.transaction.description || entry.label}, ${entry.direction === "CREDIT" ? "entrée" : "sortie"} ${formatMinorAmount(entry.amount, entry.currencyCode)}`}
+                    accessibilityLabel={`${entry.transaction.description || entry.label}, ${entry.direction === "CREDIT" ? "entrée" : "sortie"} ${formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}`}
                     accessibilityHint="Ouvre le détail de cette opération"
                     onPress={() => {
                       setDetailActionsOpen(false);
@@ -571,7 +573,7 @@ export function WalletHistoryScreen({
                     </Text>
                     <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
                       {entry.direction === "CREDIT" ? "+" : "−"}
-                      {formatMinorAmount(entry.amount, entry.currencyCode)}
+                      {formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
                     </Text>
                     <Text style={styles.body}>
                       {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
@@ -613,7 +615,7 @@ export function WalletHistoryScreen({
             <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
             <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
               {entry.direction === "CREDIT" ? "+" : "−"}
-              {formatMinorAmount(entry.amount, entry.currencyCode)}
+              {formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
             </Text>
             <Text style={styles.body}>
               {new Date(entry.transaction.effectiveAt).toLocaleString()}
@@ -805,7 +807,7 @@ export function WalletHistoryScreen({
                   </Text>
                   <Text style={selectedEntry.direction === "CREDIT" ? styles.credit : styles.debit}>
                     {selectedEntry.direction === "CREDIT" ? "+" : "−"}
-                    {formatMinorAmount(selectedEntry.amount, selectedEntry.currencyCode)}
+                    {formatWalletAmount(selectedEntry.amount, selectedEntry.currencyCode, selectedEntry.exactAmount)}
                   </Text>
                   <Text style={styles.body}>
                     Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
@@ -884,9 +886,10 @@ export function WalletHistoryScreen({
                     <Text style={styles.heading}>
                       {selectedEntry.accountingBalanceAfter === undefined
                         ? "Non disponible"
-                        : formatMinorAmount(
+                        : formatWalletAmount(
                             selectedEntry.accountingBalanceAfter,
                             selectedEntry.currencyCode,
+                            selectedEntry.exactAccountingBalanceAfter,
                           )}
                     </Text>
                   </GlassPanel>

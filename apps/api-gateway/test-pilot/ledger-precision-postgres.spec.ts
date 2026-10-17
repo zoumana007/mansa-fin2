@@ -138,6 +138,11 @@ void test(
     assert.deepEqual(history.exactAmount, exactMinorAmount(101n, 2n));
     assert.deepEqual(history.exactAccountingBalanceBefore, exactMinorAmount(0n));
     assert.deepEqual(history.exactAccountingBalanceAfter, exactMinorAmount(101n, 2n));
+    await prisma.userTransactionNote.create({ data: { ownerUserId: actor.id, transactionId: first.id, body: "exact-search-proof" } });
+    const annotated = await wallets.searchSelfAnnotations(wallet.id, actor.id, { query: "exact-search-proof", limit: 25 });
+    assert.equal(annotated.items.length, 1);
+    assert.deepEqual(annotated.items[0]?.exactAmount, exactMinorAmount(101n, 2n));
+    await assert.rejects(wallets.searchSelfAnnotations(wallet.id, outsider.id, { query: "exact-search-proof" }), /not found/);
 
     await ledger.postTransaction({ ...input, idempotencyKey: "exact-posting-second" }, actor.id);
     assert.equal((await ledger.getBalance(alice.id)).balance, "101");

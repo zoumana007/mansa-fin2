@@ -19,7 +19,7 @@ import {
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
-import { formatMinorAmount, getWalletSnapshot, type WalletBalance } from "../api/wallet";
+import { formatMinorAmount, formatWalletAmount, getWalletSnapshot, type WalletBalance } from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
@@ -223,8 +223,8 @@ function FinanceOverview({
 }) {
   const spendingTotal = spendingSummary.reduce((total, item) => total + BigInt(item.amount), 0n);
   const spendingCurrency = spendingSummary[0]?.currencyCode ?? null;
-  const displayAmount = (amount: string, currencyCode: string) =>
-    balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
+  const displayAmount = (amount: string, currencyCode: string, exact?: WalletBalance["exactAccountingBalance"]) =>
+    balanceVisible ? formatWalletAmount(amount, currencyCode, exact) : "••••••";
   const entries: {
     description: string;
     icon: MansaIconName;
@@ -313,7 +313,7 @@ function FinanceOverview({
             <View style={styles.balanceDetails}>
               <Text style={styles.balanceDetail}>
                 Comptable{" "}
-                {displayAmount(walletBalance.accountingBalance, walletBalance.currencyCode)}
+                {displayAmount(walletBalance.accountingBalance, walletBalance.currencyCode, walletBalance.exactAccountingBalance)}
               </Text>
               <Text style={styles.balanceDetail}>
                 Réservé {displayAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}

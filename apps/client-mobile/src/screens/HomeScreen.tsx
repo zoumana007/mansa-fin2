@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import mansaPrimaryMark from "../../assets/mansa-primary-mark.png";
 import type { ClientRuntime } from "../api/client-session";
-import { formatMinorAmount, getWalletSnapshot, type WalletSnapshot } from "../api/wallet";
+import { formatMinorAmount, formatWalletAmount, getWalletSnapshot, type WalletSnapshot } from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
@@ -150,8 +150,8 @@ export function HomeScreen({
     });
   };
 
-  const amount = (value: string, currencyCode: string) =>
-    balanceVisible ? formatMinorAmount(value, currencyCode) : "••••••";
+  const amount = (value: string, currencyCode: string, exact?: WalletSnapshot["balance"]["exactAccountingBalance"]) =>
+    balanceVisible ? formatWalletAmount(value, currencyCode, exact) : "••••••";
 
   useEffect(() => {
     void load();
@@ -214,7 +214,7 @@ export function HomeScreen({
             <View style={styles.balanceDetail}>
               <Text style={styles.detailLabel}>Comptable</Text>
               <Text style={styles.detailValue}>
-                {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode)}
+                {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode, snapshot.balance.exactAccountingBalance)}
               </Text>
             </View>
             {snapshot.balance.reservedBalance === "0" ? null : (
@@ -336,7 +336,7 @@ export function HomeScreen({
               </View>
               <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
                 {entry.direction === "CREDIT" ? "+" : "−"}
-                {amount(entry.amount, entry.currencyCode)}
+                {amount(entry.amount, entry.currencyCode, entry.exactAmount)}
               </Text>
             </MotionPressable>
           ))}

@@ -1,4 +1,5 @@
 import type { WalletHistoryEntry } from "../api/wallet";
+import { exactMinorAtoms } from "../api/wallet-exact";
 
 export type WalletHistoryDirectionFilter = "ALL" | "CREDIT" | "DEBIT";
 export type WalletHistorySort = "NEWEST" | "OLDEST" | "AMOUNT_DESC" | "AMOUNT_ASC";
@@ -62,12 +63,15 @@ export function filterWalletHistory(
         return (
           asTimestamp(left.transaction.effectiveAt) - asTimestamp(right.transaction.effectiveAt)
         );
-      const order =
-        asMinorAmount(left.amount) > asMinorAmount(right.amount)
-          ? 1
-          : asMinorAmount(left.amount) < asMinorAmount(right.amount)
-            ? -1
-            : 0;
+      const leftAmount =
+        left.exactAmount === undefined
+          ? asMinorAmount(left.amount) * 10000n
+          : exactMinorAtoms(left.exactAmount);
+      const rightAmount =
+        right.exactAmount === undefined
+          ? asMinorAmount(right.amount) * 10000n
+          : exactMinorAtoms(right.exactAmount);
+      const order = leftAmount > rightAmount ? 1 : leftAmount < rightAmount ? -1 : 0;
       return filters.sort === "AMOUNT_DESC" ? -order : order;
     });
 }
