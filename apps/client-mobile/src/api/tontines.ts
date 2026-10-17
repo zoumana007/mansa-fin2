@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { parseClientPayoutHistory, parseClientPayoutReceipt } from "./tontine-exact-display";
 import { parseClientTontineRefunds, parseClientTontineRefundReceipt, type ClientTontineRefund } from "./tontine-refund-receipt";
 
 export async function getClientTontineRefunds(session: ClientSession, group: string, fetcher?: Fetcher) {
@@ -113,13 +114,14 @@ export interface ClientTontineRound {
   beneficiaryParticipationShare: { publicReference: string; payoutMode: string; holders: { allocationBps: number; member: { user: { profile: { firstName: string | null; mansaIdentifier: string | null } | null } } }[] } | null;
 }
 export interface ClientTontinePayout {
+  allocationPolicy?: "EXACT_FRACTIONAL_V1";
   publicReference: string; status: string; paidAt: string | null; ledgerTransactionId: string | null;
-  amounts: { gross: string; fee: string; tax: string; net: string; allocations: { memberId: string; allocationBps: number; amount: string }[] };
+  amounts: { gross: string; fee: string; tax: string; net: string; allocations: { memberId: string; allocationBps: number; amount: string; fractionalAtoms?: number }[] };
   roundNumber: number; createdAt: string;
 }
 export interface ClientTontineReceipt {
   publicReference: string; status: string; currencyCode: string; countryCode: string;
-  sourceSnapshot: { payoutReference: string; tontineReference: string; roundNumber: number; grossAmount: string; feeAmount: string; taxAmount: string; netAmount: string; amountReceived: string; allocationBps: number; ledgerTransactionId: string; paidAt: string };
+  sourceSnapshot: { payoutReference: string; tontineReference: string; roundNumber: number; grossAmount: string; feeAmount: string; taxAmount: string; netAmount: string; amountReceived: string; allocationBps: number; allocationPolicy?: "LARGEST_REMAINDER_V1" | "EXACT_FRACTIONAL_V1"; amountReceivedFractionalAtoms?: number; ledgerTransactionId: string; paidAt: string };
 }
 
 export interface ClientTontineContributionInitiation {
@@ -656,11 +658,11 @@ export function prepareClientTontinePayout(session: ClientSession, publicReferen
 export function executeClientTontinePayout(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
   return request<unknown>(session, `${tontinePath(publicReference)}/rounds/${String(roundNumber)}/payout-execute`, "POST", {}, fetcher);
 }
-export function getClientTontinePayoutHistory(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
-  return request<ClientTontinePayout[]>(session, `${tontinePath(publicReference)}/payouts`, "GET", undefined, fetcher);
+export async function getClientTontinePayoutHistory(session: ClientSession, publicReference: string, fetcher?: Fetcher) {
+  return parseClientPayoutHistory(await request<unknown>(session, `${tontinePath(publicReference)}/payouts`, "GET", undefined, fetcher));
 }
-export function getClientTontinePayoutReceipt(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
-  return request<ClientTontineReceipt>(session, `${tontinePath(publicReference)}/rounds/${String(roundNumber)}/payout-receipt`, "GET", undefined, fetcher);
+export async function getClientTontinePayoutReceipt(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {
+  return parseClientPayoutReceipt(await request<unknown>(session, `${tontinePath(publicReference)}/rounds/${String(roundNumber)}/payout-receipt`, "GET", undefined, fetcher), publicReference, roundNumber);
 }
 
 export function getClientTontinePayoutReadiness(session: ClientSession, publicReference: string, roundNumber: number, fetcher?: Fetcher) {

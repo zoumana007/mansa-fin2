@@ -73,6 +73,32 @@ const approved: ReducedPreparation = {
   fraudReviewed: true,
   executionAvailable: true,
 };
+void test("Control validates and renders exact reduced shares without rounding or losing sub-units", () => {
+  const exact = structuredClone(preparation);
+  exact.allocationPolicy = "EXACT_FRACTIONAL_V1";
+  exact.amounts.allocations = [
+    { memberId: "a", allocationBps: 3333, amount: "4852", fractionalAtoms: 8480 },
+    { memberId: "b", allocationBps: 6667, amount: "9707", fractionalAtoms: 1520 },
+  ];
+  const parsed = parseReducedPreparation(exact);
+  const html = renderToStaticMarkup(createElement(TontineReducedPayoutFacts, { view: { preparation: parsed, settlement: null } }));
+  assert.match(html, /4 852,848 XOF/);
+  assert.match(html, /9 707,152 XOF/);
+  assert.equal(formatReducedAmount("0", "XOF", 5000), "0,5 XOF");
+  assert.equal(formatReducedAmount("50", "EUR", 5000), "0,505 EUR");
+  assert.equal(formatReducedAmount("50", "KWD", 1), "0,0500001 KWD");
+  const subUnit = structuredClone(exact);
+  subUnit.originalGross = "2"; subUnit.refundedPrincipal = "1"; subUnit.remainingGross = "1";
+  subUnit.amounts = { gross: "1", fee: "0", tax: "0", commission: "0", net: "1", allocations: ["a", "b"].map((memberId) => ({ memberId, allocationBps: 5000, amount: "0", fractionalAtoms: 5000 })) };
+  assert.equal(parseReducedPreparation(subUnit).amounts.allocations[0]?.amount, "0");
+  for (const fraction of [undefined, 8481, -1, 10000, 0.5]) {
+    const changed = structuredClone(exact);
+    Object.assign(changed.amounts.allocations[0] ?? {}, { fractionalAtoms: fraction });
+    assert.throws(() => parseReducedPreparation(changed));
+  }
+  const downgraded = { ...exact, allocationPolicy: "EXACT_V1" };
+  assert.throws(() => parseReducedPreparation(downgraded));
+});
 const paid = {
   publicReference: "tnrpay_test",
   preparationReference: "tnrp_test",

@@ -548,6 +548,17 @@ export async function exerciseRefundReplanHttp(
     exact ? "4852" : shared ? "10920" : "14560",
   );
   if (exact) assert.equal(object(receipt.payload.sourceSnapshot).amountReceivedFractionalAtoms, 8480);
+  if (exact) {
+    const history = await fetch(f.base + root + "/payouts", { headers: { authorization: `Bearer ${creator.token}` } });
+    assert.equal(history.status, 200);
+    const rows: unknown = await history.json(); assert.ok(Array.isArray(rows));
+    const paid = rows.map(object).find((item) => item.publicReference === settlementReference); assert.ok(paid);
+    assert.equal(paid.allocationPolicy, "EXACT_FRACTIONAL_V1");
+    const allocations = object(paid.amounts).allocations; assert.ok(Array.isArray(allocations));
+    const byMember = new Map(allocations.map((item) => { const part = object(item); return [part.memberId, part.fractionalAtoms]; }));
+    assert.equal(byMember.get(a.id), 8480);
+    assert.equal(byMember.get(b.id), 1520);
+  }
   assert.equal(receipt.response.headers.get("cache-control"), "private, no-store");
   if (shared) {
     const otherReceipt = await request(dossier + "/receipt", member.token, 200);

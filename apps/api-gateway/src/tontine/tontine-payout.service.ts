@@ -687,6 +687,7 @@ export class TontinePayoutService {
       status: payout.status,
       paidAt: payout.paidAt,
       ledgerTransactionId: payout.ledgerTransactionId,
+      ...(snapshot.version === 3 ? { allocationPolicy: "EXACT_FRACTIONAL_V1" as const } : {}),
       amounts: {
         gross: snapshot.amounts.gross,
         fee: snapshot.amounts.fee,

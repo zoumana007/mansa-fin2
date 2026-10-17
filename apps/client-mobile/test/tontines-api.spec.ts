@@ -10,7 +10,8 @@ void test("distribution preparation, execution, history and receipt stay authent
     assert.equal(init?.method, method);
     assert.equal(new Headers(init.headers).get("Authorization"), "Bearer test-token");
     assert.equal(init.body, method === "POST" ? "{}" : undefined);
-    return Promise.resolve(new Response(JSON.stringify({ status: "PAID" }), { status: 200 }));
+    const response = suffix === "payouts" ? [] : suffix.endsWith("payout-receipt") ? { currencyCode: "XOF", sourceSnapshot: { tontineReference: "tontine/reference", roundNumber: 1, grossAmount: "100", feeAmount: "0", taxAmount: "0", netAmount: "100", amountReceived: "100" } } : { status: "PAID" };
+    return Promise.resolve(new Response(JSON.stringify(response), { status: 200 }));
   };
   await prepareClientTontinePayout(session, "tontine/reference", 1, fetcher("rounds/1/payout-prepare", "POST"));
   await executeClientTontinePayout(session, "tontine/reference", 1, fetcher("rounds/1/payout-execute", "POST"));

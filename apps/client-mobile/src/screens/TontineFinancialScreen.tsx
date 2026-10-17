@@ -288,7 +288,7 @@ export function TontineReceiptScreen({
         {receipt === null ? null : (
           <>
             <Text style={styles.amount}>
-              {formatMinorAmount(receipt.sourceSnapshot.amountReceived, receipt.currencyCode)}
+              {formatMinorAmount(receipt.sourceSnapshot.amountReceived, receipt.currencyCode, receipt.sourceSnapshot.amountReceivedFractionalAtoms)}
             </Text>
             <Text style={styles.subtitle}>
               Reçu sur votre wallet · {tontineDate(receipt.sourceSnapshot.paidAt)}
@@ -369,7 +369,7 @@ export function TontineDistributionScreen({
           <TontineFact
             key={allocation.memberId}
             label={`Part du bénéficiaire ${String(index + 1)} · ${String(allocation.allocationBps / 100)} %`}
-            value={formatMinorAmount(allocation.amount, currencyCode)}
+            value={formatMinorAmount(allocation.amount, currencyCode, allocation.fractionalAtoms)}
           />
         ))}
         <Text style={styles.subtitle}>

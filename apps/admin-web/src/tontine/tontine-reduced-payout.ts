@@ -18,7 +18,7 @@ export interface ReducedPreparation {
   environment: string;
   currencyCode: string;
   version: 1;
-  allocationPolicy: "EXACT_V1" | "LARGEST_REMAINDER_V1";
+  allocationPolicy: "EXACT_V1" | "LARGEST_REMAINDER_V1" | "EXACT_FRACTIONAL_V1";
   roundNumber: number;
   status: "PENDING_REVIEW" | "APPROVED" | "REJECTED";
   snapshotHash: string;
@@ -36,7 +36,12 @@ export interface ReducedPreparation {
     tax: string;
     commission: string;
     net: string;
-    allocations: { memberId: string; allocationBps: number; amount: string }[];
+    allocations: {
+      memberId: string;
+      allocationBps: number;
+      amount: string;
+      fractionalAtoms?: number;
+    }[];
   };
 }
 export interface ReducedPaidProof {
@@ -87,7 +92,11 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
   const row = record(value);
   // Older API responses omitted this field and only supported exact allocations.
   const allocationPolicy = row.allocationPolicy === undefined ? "EXACT_V1" : row.allocationPolicy;
-  if (allocationPolicy !== "EXACT_V1" && allocationPolicy !== "LARGEST_REMAINDER_V1")
+  if (
+    allocationPolicy !== "EXACT_V1" &&
+    allocationPolicy !== "LARGEST_REMAINDER_V1" &&
+    allocationPolicy !== "EXACT_FRACTIONAL_V1"
+  )
     throw new Error("Règle de répartition inconnue.");
   const context = scope(row);
   const amounts = record(row.amounts);
@@ -122,7 +131,18 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
   const allocations = amounts.allocations.map((value: unknown) => {
     const item = record(value);
     const allocationBps = item.allocationBps;
-    const part = amount(item.amount, true);
+    const part = amount(item.amount, allocationPolicy !== "EXACT_FRACTIONAL_V1");
+    const fraction = item.fractionalAtoms;
+    if (allocationPolicy === "EXACT_FRACTIONAL_V1") {
+      if (
+        typeof fraction !== "number" ||
+        !Number.isInteger(fraction) ||
+        fraction < 0 ||
+        fraction > 9999 ||
+        BigInt(part) * 10000n + BigInt(fraction) <= 0n
+      )
+        throw new Error("Fraction invalide.");
+    } else if (fraction !== undefined) throw new Error("Fraction sans contrat exact.");
     if (
       typeof allocationBps !== "number" ||
       !Number.isInteger(allocationBps) ||
@@ -130,7 +150,12 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
       allocationBps > 10_000
     )
       throw new Error("Répartition incohérente.");
-    return { memberId: text(item.memberId, /^[A-Za-z0-9_-]{1,80}$/), allocationBps, amount: part };
+    return {
+      memberId: text(item.memberId, /^[A-Za-z0-9_-]{1,80}$/),
+      allocationBps,
+      amount: part,
+      ...(typeof fraction === "number" ? { fractionalAtoms: fraction } : {}),
+    };
   });
   if (
     new Set(allocations.map((item) => item.memberId)).size !== allocations.length ||
@@ -143,6 +168,7 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
       return {
         index,
         amount: item.amount,
+        fractionalAtoms: item.fractionalAtoms,
         base: numerator / 10_000n,
         remainder: numerator % 10_000n,
       };
@@ -157,6 +183,11 @@ export function parseReducedPreparation(value: unknown): ReducedPreparation {
   const remaining = BigInt(net) - ranked.reduce((sum, item) => sum + item.base, 0n);
   if (
     ranked.some((item, priority) => {
+      if (allocationPolicy === "EXACT_FRACTIONAL_V1")
+        return (
+          BigInt(item.amount) * 10000n + BigInt(item.fractionalAtoms ?? -1) !==
+          item.base * 10000n + item.remainder
+        );
       if (allocationPolicy === "EXACT_V1")
         return item.remainder !== 0n || BigInt(item.amount) !== item.base;
       return BigInt(item.amount) !== item.base + (BigInt(priority) < remaining ? 1n : 0n);
@@ -480,13 +511,25 @@ export async function performReducedIntent(
     throw new Error("Résultat non rapproché.");
   return read.view;
 }
-export function formatReducedAmount(value: string, currency: string) {
+export function formatReducedAmount(value: string, currency: string, fractionalAtoms?: number) {
   amount(value);
   text(currency, /^[A-Z]{3}$/);
-  const digits =
+  if (
+    fractionalAtoms !== undefined &&
+    (!Number.isInteger(fractionalAtoms) || fractionalAtoms < 0 || fractionalAtoms > 9999)
+  )
+    throw new Error("Fraction invalide.");
+  const currencyDigits =
     new Intl.NumberFormat("fr-FR", { style: "currency", currency }).resolvedOptions()
       .maximumFractionDigits ?? 2;
-  const padded = value.padStart(digits + 1, "0");
+  const digits = currencyDigits + (fractionalAtoms === undefined ? 0 : 4);
+  const padded = (
+    fractionalAtoms === undefined ? value : value + String(fractionalAtoms).padStart(4, "0")
+  ).padStart(digits + 1, "0");
   const whole = digits === 0 ? padded : padded.slice(0, -digits);
-  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}${digits === 0 ? "" : `,${padded.slice(-digits)}`} ${currency}`;
+  let fraction = digits === 0 ? "" : padded.slice(-digits);
+  if (fractionalAtoms !== undefined)
+    while (fraction.length > currencyDigits && fraction.endsWith("0"))
+      fraction = fraction.slice(0, -1);
+  return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, " ")}${fraction ? `,${fraction}` : ""} ${currency}`;
 }

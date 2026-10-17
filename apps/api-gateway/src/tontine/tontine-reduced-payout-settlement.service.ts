@@ -624,6 +624,7 @@ export class TontineReducedPayoutSettlementService {
           ...paid,
           ledgerTransactionId: payment.ledgerTransactionId,
           createdAt: payment.createdAt,
+          ...(dossier.snapshot.payout.version === 3 ? { allocationPolicy: "EXACT_FRACTIONAL_V1" as const } : {}),
           amounts: {
             gross: amounts.gross,
             fee: amounts.fee,
@@ -633,6 +634,7 @@ export class TontineReducedPayoutSettlementService {
               memberId: item.memberId,
               allocationBps: item.allocationBps,
               amount: item.amount,
+              ...(dossier.snapshot.payout.version === 3 ? { fractionalAtoms: item.fractionalAtoms } : {}),
             })),
           },
         });

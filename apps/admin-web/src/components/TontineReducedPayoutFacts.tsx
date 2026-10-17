@@ -55,7 +55,7 @@ export function TontineReducedPayoutFacts({ view }: { view: ReducedView }) {
             <tr key={item.memberId}>
               <th scope="row">{item.memberId}</th>
               <td>{String(item.allocationBps / 100).replace(".", ",")} %</td>
-              <td>{formatReducedAmount(item.amount, proof.currencyCode)}</td>
+              <td>{formatReducedAmount(item.amount, proof.currencyCode, item.fractionalAtoms)}</td>
             </tr>
           ))}
         </tbody>
