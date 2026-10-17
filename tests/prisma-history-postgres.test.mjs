@@ -152,7 +152,15 @@ void test(
     delete childEnv.NODE_TEST_CONTEXT;
     const integration = spawnSync(
       process.execPath,
-      ["--import", "tsx", "--test", "--test-reporter=spec", "test-pilot/tontine-postgres.spec.ts"],
+      [
+        "--import",
+        "tsx",
+        "--test",
+        "--test-concurrency=1",
+        "--test-reporter=spec",
+        "test-pilot/tontine-postgres.spec.ts",
+        "test-pilot/ledger-precision-postgres.spec.ts",
+      ],
       {
         cwd: new URL("../apps/api-gateway/", import.meta.url),
         env: childEnv,
@@ -163,7 +171,7 @@ void test(
     );
     assert.equal(integration.error, undefined);
     assert.equal(integration.status, 0, integration.stderr + integration.stdout);
-    assert.match(integration.stdout, /pass 1/);
+    assert.match(integration.stdout, /pass 2/);
     const compile = spawnSync(
       process.execPath,
       [

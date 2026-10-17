@@ -4,8 +4,12 @@ import {
   calculateExactLedgerBalance,
   decodeExactLedgerMagnitude,
   encodeExactLedgerMagnitude,
+  exactLedgerAggregateAtoms,
+  exactLedgerAmountFromAtoms,
+  wholeLedgerUnitsFromAtoms,
 } from "../src/ledger/exact-ledger-precision.js";
 import { exactMinorAmount } from "../src/ledger/exact-minor-amount.js";
+import { assertBalanced } from "../src/ledger/ledger-policy.js";
 
 const entry = (
   amount: string,
@@ -124,4 +128,47 @@ void test("invalid magnitudes and cross-currency balances fail closed", () => {
     /context/,
   );
   assert.throws(() => calculateExactLedgerBalance("CREDIT", "xof", []), /context/);
+});
+
+void test("aggregate carry is retained before a conservative whole-unit compatibility projection", () => {
+  const atoms = exactLedgerAggregateAtoms({ amount: 100n, fractionalAtoms: 15000 });
+  assert.deepEqual(exactLedgerAmountFromAtoms(atoms), exactMinorAmount(203n, 2n));
+  assert.equal(wholeLedgerUnitsFromAtoms(atoms), 101n);
+  assert.equal(wholeLedgerUnitsFromAtoms(-1n), -1n);
+  assert.equal(wholeLedgerUnitsFromAtoms(-10000n), -1n);
+  assert.equal(exactLedgerAggregateAtoms(), 0n);
+  assert.equal(exactLedgerAggregateAtoms({ amount: 50n }), 500000n);
+  for (const fractionalAtoms of [-1, 0.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])
+    assert.throws(() => exactLedgerAggregateAtoms({ amount: 0n, fractionalAtoms }), /Unsafe/);
+});
+
+void test("posting precision is explicit and exact: legacy writes cannot silently carry fractions", () => {
+  const halves = [entry("101", 0, "DEBIT"), entry("50", 5000), entry("50", 5000)];
+  assert.throws(() => {
+    assertBalanced(halves);
+  }, /version 2/);
+  assert.doesNotThrow(() => {
+    assertBalanced(halves, 2);
+  });
+  assert.doesNotThrow(() => {
+    assertBalanced([entry("0", 1, "DEBIT"), entry("0", 1)], 2);
+  });
+  assert.throws(() => {
+    assertBalanced([entry("50", 5000, "DEBIT"), entry("50", 4999)], 2);
+  }, /not balanced/);
+  assert.throws(() => {
+    assertBalanced(halves, 3);
+  }, /precision version/);
+  assert.throws(() => {
+    assertBalanced([entry("0", 0, "DEBIT"), entry("0", 0)], 2);
+  }, /positive/);
+  assert.throws(() => {
+    assertBalanced([
+      { ...entry("1", 0), direction: "INVALID" as "CREDIT" },
+      entry("1", 0, "DEBIT"),
+    ]);
+  }, /direction/);
+  assert.throws(() => {
+    assertBalanced([entry("9223372036854775808", 0, "DEBIT"), entry("9223372036854775808", 0)]);
+  }, /magnitude/);
 });

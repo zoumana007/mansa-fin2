@@ -10,7 +10,27 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CreateLedgerAccountDto, PostLedgerTransactionDto } from "./dto/ledger.dto.js";
-import { assertBalanced, calculateBalance } from "./ledger-policy.js";
+import { assertBalanced } from "./ledger-policy.js";
+import {
+  decodeExactLedgerMagnitude,
+  exactLedgerAggregateAtoms,
+  exactLedgerAmountFromAtoms,
+  wholeLedgerUnitsFromAtoms,
+} from "./exact-ledger-precision.js";
+
+// Internal-only contract. The public DTO intentionally remains integer-only
+// until the consuming applications and financial documents support precision 2.
+export type LedgerPostingInput = Omit<PostLedgerTransactionDto, "entries"> & {
+  precisionVersion?: 1 | 2;
+  entries: {
+    accountId: string;
+    direction: "DEBIT" | "CREDIT";
+    amount: string;
+    label: string;
+    reference?: string;
+    fractionalAtoms?: number;
+  }[];
+};
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -23,7 +43,7 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-function requestHash(input: PostLedgerTransactionDto): string {
+function requestHash(input: LedgerPostingInput): string {
   return createHash("sha256").update(stableJson(input)).digest("hex");
 }
 
@@ -32,7 +52,11 @@ function isUniqueConstraintError(error: unknown): boolean {
 }
 
 function isSerializationError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+  if (typeof error !== "object" || error === null) return false;
+  if ("code" in error && error.code === "P2034") return true;
+  // The PostgreSQL adapter can surface commit-time SSI failures directly.
+  if (!("cause" in error) || typeof error.cause !== "object" || error.cause === null) return false;
+  return "originalCode" in error.cause && error.cause.originalCode === "40001";
 }
 
 @Injectable()
@@ -84,25 +108,29 @@ export class LedgerService {
 
   async getBalance(accountId: string) {
     const account = await this.getAccount(accountId);
-    const [debits, credits] = await Promise.all([
-      this.prisma.ledgerEntry.aggregate({
-        where: { accountId, status: "POSTED", direction: "DEBIT" },
-        _sum: { amount: true },
-      }),
-      this.prisma.ledgerEntry.aggregate({
-        where: { accountId, status: "POSTED", direction: "CREDIT" },
-        _sum: { amount: true },
-      }),
-    ]);
-    const debitTotal = debits._sum.amount ?? 0n;
-    const creditTotal = credits._sum.amount ?? 0n;
+    const totals = await this.prisma.ledgerEntry.groupBy({
+      by: ["direction"],
+      where: { accountId, status: "POSTED" },
+      _sum: { amount: true, fractionalAtoms: true },
+    });
+    const debitAtoms = exactLedgerAggregateAtoms(
+      totals.find((row) => row.direction === "DEBIT")?._sum,
+    );
+    const creditAtoms = exactLedgerAggregateAtoms(
+      totals.find((row) => row.direction === "CREDIT")?._sum,
+    );
+    const balanceAtoms =
+      account.normalBalance === "DEBIT" ? debitAtoms - creditAtoms : creditAtoms - debitAtoms;
     return {
       accountId,
       currencyCode: account.currencyCode,
       normalBalance: account.normalBalance,
-      debits: debitTotal.toString(),
-      credits: creditTotal.toString(),
-      balance: calculateBalance(account.normalBalance, debitTotal, creditTotal).toString(),
+      debits: wholeLedgerUnitsFromAtoms(debitAtoms).toString(),
+      credits: wholeLedgerUnitsFromAtoms(creditAtoms).toString(),
+      balance: wholeLedgerUnitsFromAtoms(balanceAtoms).toString(),
+      exactDebits: exactLedgerAmountFromAtoms(debitAtoms),
+      exactCredits: exactLedgerAmountFromAtoms(creditAtoms),
+      exactBalance: exactLedgerAmountFromAtoms(balanceAtoms),
     };
   }
 
@@ -113,16 +141,23 @@ export class LedgerService {
       orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
       take: 100,
     });
-    return entries.map((entry) => ({ ...entry, amount: entry.amount.toString() }));
+    return entries.map((entry) => ({
+      ...entry,
+      amount: entry.amount.toString(),
+      exactAmount: decodeExactLedgerMagnitude({
+        amount: entry.amount.toString(),
+        fractionalAtoms: entry.fractionalAtoms,
+      }),
+    }));
   }
 
   listAudit() {
     return this.prisma.ledgerAudit.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
   }
 
-  async postTransaction(input: PostLedgerTransactionDto, actorUserId: string) {
+  async postTransaction(input: LedgerPostingInput, actorUserId: string) {
     try {
-      assertBalanced(input.entries);
+      assertBalanced(input.entries, input.precisionVersion);
     } catch (error) {
       throw new BadRequestException(
         error instanceof Error ? error.message : "Invalid ledger entries",
@@ -158,16 +193,18 @@ export class LedgerService {
 
   async postTransactionWithClient(
     database: Prisma.TransactionClient,
-    input: PostLedgerTransactionDto,
+    input: LedgerPostingInput,
     actorUserId: string,
     hash = requestHash(input),
   ) {
-    assertBalanced(input.entries);
+    assertBalanced(input.entries, input.precisionVersion);
     const journal = await database.ledgerJournal.findUnique({
       where: { code: input.journalCode },
-      select: { id: true, active: true },
+      select: { id: true, active: true, fractionalPostingEnabled: true },
     });
     if (!journal?.active) throw new BadRequestException("Ledger journal is unavailable");
+    if (input.precisionVersion === 2 && !journal.fractionalPostingEnabled)
+      throw new ConflictException("Fractional Ledger posting is not enabled for this journal");
     const accountIds = [...new Set(input.entries.map(({ accountId }) => accountId))];
     const accounts = await database.ledgerAccount.findMany({
       where: {
@@ -196,6 +233,7 @@ export class LedgerService {
         businessReference: input.businessReference ?? null,
         idempotencyKey: input.idempotencyKey,
         requestHash: hash,
+        precisionVersion: input.precisionVersion ?? 1,
         status: "PREPARED",
         currencyCode: input.currencyCode,
         countryCode: input.countryCode,
@@ -214,6 +252,7 @@ export class LedgerService {
             accountId: entry.accountId,
             direction: entry.direction,
             amount: BigInt(entry.amount),
+            fractionalAtoms: entry.fractionalAtoms ?? 0,
             currencyCode: input.currencyCode,
             sequence: index + 1,
             label: entry.label,
@@ -239,7 +278,9 @@ export class LedgerService {
         details: { idempotencyKey: input.idempotencyKey, requestHash: hash },
       },
     });
-    return this.getTransactionWithClient(database, created.id);
+    const posted = await this.getTransactionWithClient(database, created.id);
+    if (posted === null) throw new ConflictException("Posted Ledger transaction is unavailable");
+    return posted;
   }
 
   async getTransaction(transactionId: string) {
@@ -281,10 +322,19 @@ export class LedgerService {
     return transaction === null ? null : this.serializeTransaction(transaction);
   }
 
-  private serializeTransaction<T extends { entries: { amount: bigint }[] }>(transaction: T) {
+  private serializeTransaction(
+    transaction: NonNullable<Awaited<ReturnType<LedgerService["findIdempotent"]>>>,
+  ) {
     return {
       ...transaction,
-      entries: transaction.entries.map((entry) => ({ ...entry, amount: entry.amount.toString() })),
+      entries: transaction.entries.map((entry) => ({
+        ...entry,
+        amount: entry.amount.toString(),
+        exactAmount: decodeExactLedgerMagnitude({
+          amount: entry.amount.toString(),
+          fractionalAtoms: entry.fractionalAtoms,
+        }),
+      })),
     };
   }
 }

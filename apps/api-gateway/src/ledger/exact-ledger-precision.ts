@@ -4,8 +4,8 @@ import {
   type ExactMinorAmount,
 } from "./exact-minor-amount.js";
 
-/** Encoding candidate for contractual basis-point entitlements, not a schema or
- * authorization to post. Existing Ledger amounts retain their original unit.
+/** Encoding for contractual basis-point entitlements, not an authorization to
+ * post. Existing Ledger amounts retain their original unit.
  */
 export const EXACT_LEDGER_SCALE = 10_000n;
 const MAX_WHOLE = 9_223_372_036_854_775_807n;
@@ -13,6 +13,31 @@ const MAX_WHOLE = 9_223_372_036_854_775_807n;
 export interface ExactLedgerMagnitude {
   readonly amount: string;
   readonly fractionalAtoms: number;
+}
+
+/** Prisma SUM(Int) is a safe integer or fails explicitly; never accept an
+ * imprecise Number as a monetary aggregate. Unlike one entry, sums may exceed 9999.
+ */
+export function exactLedgerAggregateAtoms(sum?: {
+  amount: bigint | null;
+  fractionalAtoms?: number | null;
+}): bigint {
+  const fraction = sum?.fractionalAtoms ?? 0;
+  if (!Number.isSafeInteger(fraction) || fraction < 0)
+    throw new Error("Unsafe fractional Ledger aggregate");
+  return (sum?.amount ?? 0n) * EXACT_LEDGER_SCALE + BigInt(fraction);
+}
+
+export function exactLedgerAmountFromAtoms(atoms: bigint): ExactMinorAmount {
+  return exactMinorAmount(atoms, EXACT_LEDGER_SCALE);
+}
+
+/** Compatibility projection only, not the full accounting balance. Floor AFTER
+ * netting and toward negative infinity so a negative fraction cannot appear zero.
+ */
+export function wholeLedgerUnitsFromAtoms(atoms: bigint): bigint {
+  const whole = atoms / EXACT_LEDGER_SCALE;
+  return atoms < 0n && atoms % EXACT_LEDGER_SCALE !== 0n ? whole - 1n : whole;
 }
 
 export function decodeExactLedgerMagnitude(value: ExactLedgerMagnitude): ExactMinorAmount {

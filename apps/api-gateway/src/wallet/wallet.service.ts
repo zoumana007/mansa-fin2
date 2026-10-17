@@ -9,7 +9,12 @@ import {
 
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
-import { calculateBalance } from "../ledger/ledger-policy.js";
+import {
+  exactLedgerAggregateAtoms,
+  exactLedgerAmountFromAtoms,
+  wholeLedgerUnitsFromAtoms,
+  EXACT_LEDGER_SCALE,
+} from "../ledger/exact-ledger-precision.js";
 import type {
   CreateSelfWalletDto,
   SearchWalletAnnotationsDto,
@@ -112,90 +117,91 @@ export class WalletService {
 
   async getSelfBalance(walletId: string, userId: string) {
     const wallet = await this.getSelf(walletId, userId);
-    const [debits, credits] = await Promise.all([
-      this.prisma.ledgerEntry.aggregate({
-        where: { accountId: wallet.ledgerAccountId, status: "POSTED", direction: "DEBIT" },
-        _sum: { amount: true },
-      }),
-      this.prisma.ledgerEntry.aggregate({
-        where: { accountId: wallet.ledgerAccountId, status: "POSTED", direction: "CREDIT" },
-        _sum: { amount: true },
-      }),
-    ]);
-    const debitTotal = debits._sum.amount ?? 0n;
-    const creditTotal = credits._sum.amount ?? 0n;
+    const totals = await this.prisma.ledgerEntry.groupBy({
+      by: ["direction"],
+      where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
+      _sum: { amount: true, fractionalAtoms: true },
+    });
+    const atoms = (direction: "CREDIT" | "DEBIT") =>
+      exactLedgerAggregateAtoms(totals.find((row) => row.direction === direction)?._sum);
+    const balanceAtoms = atoms("CREDIT") - atoms("DEBIT");
     return {
       walletId,
       currencyCode: wallet.currencyCode,
-      accountingBalance: calculateBalance("CREDIT", debitTotal, creditTotal).toString(),
-      availableBalance: calculateBalance("CREDIT", debitTotal, creditTotal).toString(),
+      accountingBalance: wholeLedgerUnitsFromAtoms(balanceAtoms).toString(),
+      availableBalance: wholeLedgerUnitsFromAtoms(balanceAtoms).toString(),
+      exactAccountingBalance: exactLedgerAmountFromAtoms(balanceAtoms),
       reservedBalance: "0",
     };
   }
 
   async getSelfHistory(walletId: string, userId: string) {
     const wallet = await this.getSelf(walletId, userId);
-    const [balances, entries] = await Promise.all([
-      this.prisma.ledgerEntry.groupBy({
-        by: ["direction"],
-        where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
-        _sum: { amount: true },
-      }),
-      this.prisma.ledgerEntry.findMany({
-        where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
-        include: {
-          transaction: {
-            select: {
-              id: true,
-              type: true,
-              description: true,
-              effectiveAt: true,
-              postedAt: true,
-              businessReference: true,
-              transactionNotes: {
-                where: { ownerUserId: userId },
-                take: 1,
-                select: {
-                  id: true,
-                  transactionId: true,
-                  body: true,
-                  createdAt: true,
-                  updatedAt: true,
+    const [balances, entries] = await this.prisma.$transaction(
+      [
+        this.prisma.ledgerEntry.groupBy({
+          by: ["direction"],
+          where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
+          _sum: { amount: true, fractionalAtoms: true },
+        }),
+        this.prisma.ledgerEntry.findMany({
+          where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
+          include: {
+            transaction: {
+              select: {
+                id: true,
+                type: true,
+                description: true,
+                effectiveAt: true,
+                postedAt: true,
+                businessReference: true,
+                transactionNotes: {
+                  where: { ownerUserId: userId },
+                  take: 1,
+                  select: {
+                    id: true,
+                    transactionId: true,
+                    body: true,
+                    createdAt: true,
+                    updatedAt: true,
+                  },
                 },
-              },
-              transactionTags: {
-                where: { ownerUserId: userId },
-                orderBy: { createdAt: "desc" },
-                select: { id: true, transactionId: true, tag: true, createdAt: true },
-              },
-              payment: {
-                select: {
-                  publicReference: true,
-                  type: true,
-                  status: true,
-                  feeAmount: true,
-                  receipt: { select: { publicReference: true } },
-                  transfer: {
-                    select: {
-                      publicReference: true,
-                      status: true,
-                      receipt: { select: { publicReference: true } },
+                transactionTags: {
+                  where: { ownerUserId: userId },
+                  orderBy: { createdAt: "desc" },
+                  select: { id: true, transactionId: true, tag: true, createdAt: true },
+                },
+                payment: {
+                  select: {
+                    publicReference: true,
+                    type: true,
+                    status: true,
+                    feeAmount: true,
+                    receipt: { select: { publicReference: true } },
+                    transfer: {
+                      select: {
+                        publicReference: true,
+                        status: true,
+                        receipt: { select: { publicReference: true } },
+                      },
                     },
                   },
                 },
               },
             },
           },
-        },
-        orderBy: [{ createdAt: "desc" }, { sequence: "desc" }],
-        take: 100,
-      }),
-    ]);
+          orderBy: [{ createdAt: "desc" }, { sequence: "desc" }, { id: "desc" }],
+          take: 100,
+        }),
+      ],
+      { isolationLevel: "RepeatableRead" },
+    );
     const total = (direction: "CREDIT" | "DEBIT") =>
-      balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
+      exactLedgerAggregateAtoms(balances.find((item) => item.direction === direction)?._sum);
     let balanceAfter = total("CREDIT") - total("DEBIT");
     return entries.map((entry) => {
-      const signedAmount = entry.direction === "CREDIT" ? entry.amount : -entry.amount;
+      const entryAtoms = entry.amount * EXACT_LEDGER_SCALE + BigInt(entry.fractionalAtoms);
+      const signedAmount = entry.direction === "CREDIT" ? entryAtoms : -entryAtoms;
       const balanceBefore = balanceAfter - signedAmount;
       const { payment, transactionNotes, transactionTags, ...transaction } = entry.transaction;
       const operation =
@@ -225,19 +231,18 @@ export class WalletService {
         },
         operation,
         amount: entry.amount.toString(),
-        accountingBalanceBefore: balanceBefore.toString(),
-        accountingBalanceAfter: balanceAfter.toString(),
+        exactAmount: exactLedgerAmountFromAtoms(entryAtoms),
+        accountingBalanceBefore: wholeLedgerUnitsFromAtoms(balanceBefore).toString(),
+        accountingBalanceAfter: wholeLedgerUnitsFromAtoms(balanceAfter).toString(),
+        exactAccountingBalanceBefore: exactLedgerAmountFromAtoms(balanceBefore),
+        exactAccountingBalanceAfter: exactLedgerAmountFromAtoms(balanceAfter),
       };
       balanceAfter = balanceBefore;
       return result;
     });
   }
 
-  async searchSelfAnnotations(
-    walletId: string,
-    userId: string,
-    input: SearchWalletAnnotationsDto,
-  ) {
+  async searchSelfAnnotations(walletId: string, userId: string, input: SearchWalletAnnotationsDto) {
     const wallet = await this.getSelf(walletId, userId);
     const query = input.query.trim();
     const limit = input.limit ?? 25;
@@ -264,6 +269,7 @@ export class WalletService {
         id: true,
         direction: true,
         amount: true,
+        fractionalAtoms: true,
         currencyCode: true,
         label: true,
         reference: true,
@@ -314,7 +320,7 @@ export class WalletService {
           },
         };
       }),
-      nextCursor: hasMore ? page.at(-1)?.id ?? null : null,
+      nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null,
     };
   }
 

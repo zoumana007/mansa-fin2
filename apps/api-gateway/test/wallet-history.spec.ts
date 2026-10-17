@@ -8,6 +8,10 @@ import { WalletService } from "../src/wallet/wallet.service.js";
 test("wallet history exposes only the linked operation summary for an owned ledger entry", async () => {
   let historyQuery: unknown;
   const prisma = {
+    $transaction: (queries: Promise<unknown>[], options: { isolationLevel: string }) => {
+      assert.equal(options.isolationLevel, "RepeatableRead");
+      return Promise.all(queries);
+    },
     ledgerEntry: {
       groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 1500n } }]),
       findMany: (input: unknown) => {
@@ -17,6 +21,7 @@ test("wallet history exposes only the linked operation summary for an owned ledg
             id: "entry-id",
             direction: "CREDIT",
             amount: 1500n,
+            fractionalAtoms: 0,
             currencyCode: "XOF",
             label: "Paiement reçu",
             reference: "entry-reference",

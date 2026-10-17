@@ -1,16 +1,25 @@
+import { decodeExactLedgerMagnitude, EXACT_LEDGER_SCALE } from "./exact-ledger-precision.js";
+
 export interface LedgerEntryInput {
   amount: string;
   direction: "CREDIT" | "DEBIT";
+  fractionalAtoms?: number;
 }
 
-export function assertBalanced(entries: readonly LedgerEntryInput[]): void {
+export function assertBalanced(entries: readonly LedgerEntryInput[], precisionVersion = 1): void {
+  if (precisionVersion !== 1 && precisionVersion !== 2)
+    throw new Error("Invalid Ledger precision version");
   if (entries.length < 2) throw new Error("A ledger transaction requires at least two entries");
   let debits = 0n;
   let credits = 0n;
   for (const entry of entries) {
-    if (!/^[1-9]\d*$/.test(entry.amount))
-      throw new Error("Ledger amounts must be positive integers");
-    const amount = BigInt(entry.amount);
+    if (!["DEBIT", "CREDIT"].includes(entry.direction)) throw new Error("Invalid Ledger direction");
+    const fractionalAtoms = entry.fractionalAtoms ?? 0;
+    if (precisionVersion === 1 && fractionalAtoms !== 0)
+      throw new Error("Fractional entries require precision version 2");
+    const exact = decodeExactLedgerMagnitude({ amount: entry.amount, fractionalAtoms });
+    if (exact.numerator === "0") throw new Error("Ledger amounts must be positive");
+    const amount = BigInt(entry.amount) * EXACT_LEDGER_SCALE + BigInt(fractionalAtoms);
     if (entry.direction === "DEBIT") debits += amount;
     else credits += amount;
   }

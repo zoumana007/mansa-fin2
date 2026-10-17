@@ -2391,6 +2391,7 @@ model LedgerJournal {
   name         String              @db.VarChar(150)
   description  String?             @db.Text
   active       Boolean             @default(true)
+  fractionalPostingEnabled Boolean @default(false) @map("fractional_posting_enabled")
   createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   transactions LedgerTransaction[]
 
@@ -2787,6 +2788,7 @@ model LedgerTransaction {
   businessReference           String?                          @map("business_reference") @db.VarChar(100)
   idempotencyKey              String                           @map("idempotency_key") @db.VarChar(150)
   requestHash                 String                           @map("request_hash") @db.Char(64)
+  precisionVersion            Int                              @default(1) @map("precision_version")
   status                      LedgerTransactionStatus          @default(DRAFT)
   currencyCode                String                           @map("currency_code") @db.Char(3)
   countryCode                 String                           @map("country_code") @db.Char(2)
@@ -2831,6 +2833,7 @@ model LedgerEntry {
   accountId     String               @map("account_id") @db.Uuid
   direction     LedgerEntryDirection
   amount        BigInt               @db.BigInt
+  fractionalAtoms Int                @default(0) @map("fractional_atoms")
   currencyCode  String               @map("currency_code") @db.Char(3)
   sequence      Int
   status        LedgerEntryStatus    @default(PENDING)

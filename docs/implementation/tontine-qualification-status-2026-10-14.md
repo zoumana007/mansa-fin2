@@ -238,3 +238,10 @@ Complément : le [socle exact et la lecture API des droits](exact-minor-amounts-
 calculent désormais les parts fractionnaires sans réattribution ni flottant.
 Cette lecture auditée ne crée pas de paiement ou de solde ; les fractions ne sont
 pas encore créditées dans le Ledger persistant.
+
+Complément suivant : la [persistance centrale version 2 sous verrou](ledger-fractional-persistence-v2.md)
+ajoute les fractions aux écritures, aux soldes Ledger/Wallet et à l'historique,
+avec des garde-fous PostgreSQL. Elle est qualifiée sur une base jetable et reste
+désactivée sur tous les journaux existants. Les distributions Tontine, preuves,
+reçus et autres consommateurs financiers doivent encore être raccordés avant
+activation ; le lot Tontine fractionnaire n'est donc pas déclaré terminé.

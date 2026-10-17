@@ -1,5 +1,11 @@
 # Socle de calcul monétaire exact — version 1
 
+Ce document décrit les étapes de calcul et d'adaptation initiales. La persistance
+centrale sous verrou d'activation est désormais décrite dans
+[Ledger fractionnaire v2](ledger-fractional-persistence-v2.md). Les mentions
+« pas encore implémenté » ci-dessous décrivent ces étapes antérieures, pas le
+nouveau stockage ; les paiements Tontine fractionnaires restent toutefois bloqués.
+
 ## Statut et périmètre
 
 Ce socle prépare la conservation exacte des droits individuels validée par
