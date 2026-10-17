@@ -9,6 +9,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
 import { LedgerService } from "../ledger/ledger.service.js";
+import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { TontineReducedPayoutService } from "./tontine-reduced-payout.service.js";
 import { TontineRoundReplanService } from "./tontine-round-replan.service.js";
@@ -242,7 +243,7 @@ export class TontineReducedPayoutSettlementService {
         throw new ConflictException("Displayed reduced preparation changed");
       const replay = await this.paid(database, dossier);
       if (replay !== null) return replay;
-      requireExactTontineCredits(snapshot.payout.amounts);
+      requireExactTontineCredits(snapshot.payout.amounts, snapshot.payout.version);
       if (
         row.status !== "APPROVED" ||
         row.complianceReviewerId === null ||
@@ -320,6 +321,7 @@ export class TontineReducedPayoutSettlementService {
         {
           journalCode: "GENERAL",
           type: "TONTINE_PAYOUT",
+          ...(snapshot.payout.version === 3 ? { precisionVersion: 2 as const } : {}),
           businessReference: settlementReference,
           idempotencyKey: `tontine-reduced-payout:${row.publicReference}`,
           currencyCode: snapshot.plan.currencyCode,
@@ -333,7 +335,7 @@ export class TontineReducedPayoutSettlementService {
         },
         actor,
       );
-      if (transaction?.status !== "POSTED")
+      if (!isPostedLedgerResult(transaction))
         throw new ConflictException("Reduced Ledger posting unconfirmed");
       const confirmed = await database.tontineRound.updateMany({
         where: { id: row.roundId, payoutStatus: "PROCESSING" },

@@ -495,9 +495,14 @@ export class TontinePayoutService {
     number: number,
     originalGross: bigint,
     remainingGross: bigint,
-    version: 1 | 2 | 3 = 1,
+    version?: 1 | 2 | 3,
   ) {
-    if (version === 3) throw new ConflictException("Exact reduced distributions require their dedicated qualification");
+    if (version === undefined || version === 3) {
+      const journal = await database.ledgerJournal.findUnique({ where: { code: "GENERAL" }, select: { active: true, fractionalPostingEnabled: true } });
+      const enabled = journal?.active === true && journal.fractionalPostingEnabled;
+      if (version === 3 && !enabled) throw new ConflictException("Exact reduced journal is disabled");
+      version ??= enabled ? 3 : 1;
+    }
     const round = await this.round(database, reference, number);
     if (
       round?.expectedGrossAmount !== originalGross ||
@@ -509,9 +514,10 @@ export class TontinePayoutService {
     const now = new Date();
     const position = await this.eligiblePosition(database, round, now);
     const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
-    let amounts: ReturnType<typeof calculateTontinePayout>;
+    let amounts: Snapshot["amounts"];
     try {
-      amounts = calculateTontinePayout(remainingGross, rule, position.recipients);
+      amounts = version === 3 ? calculatePrecisionTontinePayout(remainingGross, rule, position.recipients)
+        : calculateTontinePayout(remainingGross, rule, position.recipients);
     } catch (error) {
       throw new ConflictException(
         error instanceof Error ? error.message : "Invalid reduced pricing",

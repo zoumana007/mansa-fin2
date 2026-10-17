@@ -482,6 +482,20 @@ void test("shared distribution traverses preparation, two independent approvals 
   assert.equal(JSON.stringify(history).includes("account-user"), false);
 });
 
+void test("reduced exact quote selects v3 only under the journal gate and rechecks it on fresh validation", async () => {
+  const f = setup();
+  f.controls.precisionEnabled = true;
+  f.pricing.fixedFeeAmount = 401n;
+  const before = structuredClone(f.state);
+  const quote = await f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n);
+  assert.equal(quote.snapshot.version, 3);
+  assert.equal(quote.snapshot.amounts.allocations[0]?.fractionalAtoms, 2500);
+  assert.deepEqual(f.state, before);
+  f.controls.precisionEnabled = false;
+  await assert.rejects(f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n, 3), /journal is disabled/);
+  await assert.rejects(f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n));
+  assert.deepEqual(f.state, before);
+});
 void test("reduced quote reuses live pricing and beneficiaries without changing any historical preparation", async () => {
   const { service, state, pricing, database } = setup();
   await service.prepare("creator", "tnt_test", 1);

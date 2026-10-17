@@ -687,6 +687,7 @@ void test(
     });
     await exerciseSchedulerLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineContributionProcessor));
     await exerciseExpiryLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineInvitationProcessor), app.get(TontineDecisionProcessor));
+    await exerciseRefundReplanHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, "REDUCED_PAYOUT", false, true, true);
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

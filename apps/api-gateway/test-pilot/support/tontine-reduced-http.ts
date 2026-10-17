@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { PrismaService } from "../../src/database/prisma.service.js";
 import type { LedgerService } from "../../src/ledger/ledger.service.js";
+import type { Prisma } from "../../src/generated/prisma/client.js";
+import { payoutSnapshotHash } from "../../src/tontine/tontine-payout-policy.js";
 import { exerciseDeferredApplicationHttp } from "./tontine-deferred-http.js";
 
 interface Actor {
@@ -50,10 +52,16 @@ export async function exerciseRefundReplanHttp(
   mode: "REDUCED_PAYOUT" | "DEFER" = "REDUCED_PAYOUT",
   secondRoundAlreadyDue = false,
   shared = false,
+  exact = false,
 ) {
   const { prisma, ledger, request, creator, member, compliance, fraud } = f;
   assert.ok(!shared || mode === "REDUCED_PAYOUT");
-  const prefix = mode === "DEFER" ? "deferred" : shared ? "reduced_shared" : "reduced";
+  assert.ok(!exact || shared);
+  const prefix = exact ? "reduced_exact" : mode === "DEFER" ? "deferred" : shared ? "reduced_shared" : "reduced";
+  const initialExactA = (await ledger.getBalance(f.walletA.ledgerAccountId)).exactBalance;
+  const initialExactB = (await ledger.getBalance(f.walletB.ledgerAccountId)).exactBalance;
+  const initialAtomsA = BigInt(initialExactA.numerator) * 10000n / BigInt(initialExactA.denominator);
+  const initialAtomsB = BigInt(initialExactB.numerator) * 10000n / BigInt(initialExactB.denominator);
   const walletABefore = BigInt((await ledger.getBalance(f.walletA.ledgerAccountId)).balance);
   const walletBBefore = BigInt((await ledger.getBalance(f.walletB.ledgerAccountId)).balance);
   const context = { countryCode: "ML", environment: "SANDBOX" },
@@ -123,8 +131,8 @@ export async function exerciseRefundReplanHttp(
   );
   assert.ok(a && b);
   const allocations = [
-    { memberId: a.id, allocationBps: 7500 },
-    { memberId: b.id, allocationBps: 2500 },
+    { memberId: a.id, allocationBps: exact ? 3333 : 7500 },
+    { memberId: b.id, allocationBps: exact ? 6667 : 2500 },
   ];
   const share = shared
     ? await prisma.tontineParticipationShare.create({
@@ -256,6 +264,7 @@ export async function exerciseRefundReplanHttp(
   }
   const root = `/v1/tontines/${group.publicReference}`,
     query = `?${new URLSearchParams(context)}`;
+  if (exact) await prisma.ledgerJournal.update({ where: { code: "GENERAL" }, data: { fractionalPostingEnabled: true } });
   await request(root + "/rounds/1/payout-prepare", creator.token, 201, {});
   const historical = await prisma.tontinePayout.findUniqueOrThrow({ where: { roundId: round.id } });
   const preparedRefund = await request(
@@ -373,7 +382,7 @@ export async function exerciseRefundReplanHttp(
     dossier = `${root}/reduced-preparations/${preparationRef}`;
   assert.equal(prepared.payload.remainingGross, "15000");
   assert.equal(prepared.payload.moneyMoved, false);
-  assert.equal(prepared.payload.allocationPolicy, "EXACT_V1");
+  assert.equal(prepared.payload.allocationPolicy, exact ? "EXACT_FRACTIONAL_V1" : "EXACT_V1");
   const replayPreparation = await request(preparePath, maker.token, 201, prepareIntent);
   assert.equal(replayPreparation.payload.publicReference, preparationRef);
   const reviewIntent = {
@@ -410,10 +419,28 @@ export async function exerciseRefundReplanHttp(
   );
   const before = await request(dossier + "/execution" + query, executor.token, 200);
   assert.equal(before.payload.moneyMoved, false);
+  if (exact) {
+    await prisma.ledgerJournal.update({ where: { code: "GENERAL" }, data: { fractionalPostingEnabled: false } });
+    await request(dossier + "/execute", executor.token, 409, intent);
+    assert.equal((await ledger.getBalance(collection.id)).balance, "15000");
+    assert.equal(await prisma.tontineReducedPayoutSettlement.count({ where: { roundId: round.id } }), 0);
+    await prisma.ledgerJournal.update({ where: { code: "GENERAL" }, data: { fractionalPostingEnabled: true } });
+  }
   if (shared) {
     const preparation = await prisma.tontineReducedPayoutPreparation.findUniqueOrThrow({
       where: { publicReference: preparationRef },
     });
+    if (exact) {
+      const changed = object(structuredClone(preparation.snapshot));
+      const amounts = object(object(changed.payout).amounts);
+      assert.ok(Array.isArray(amounts.allocations));
+      object(amounts.allocations[0]).fractionalAtoms = 8481;
+      await assert.rejects(prisma.tontineReducedPayoutPreparation.create({ data: {
+        id: randomUUID(), publicReference: "tnrp_http_exact_forged", decisionId: preparation.decisionId,
+        roundId: round.id, preparedByUserId: preparation.preparedByUserId,
+        snapshot: changed as Prisma.InputJsonObject, snapshotHash: payoutSnapshotHash(changed),
+      } }), /Invalid reduced shared allocation/);
+    }
     const beforeEntries = await prisma.ledgerTransaction.findMany({
       orderBy: { id: "asc" },
       include: { entries: { orderBy: { id: "asc" } } },
@@ -486,12 +513,21 @@ export async function exerciseRefundReplanHttp(
   assert.equal((await ledger.getBalance(collection.id)).balance, "0");
   assert.equal(
     (await ledger.getBalance(f.walletA.ledgerAccountId)).balance,
-    (walletABefore + (shared ? 10920n : 14560n)).toString(),
+    (exact ? (initialAtomsA + 48528480n) / 10000n : walletABefore + (shared ? 10920n : 14560n)).toString(),
   );
   assert.equal(
     (await ledger.getBalance(f.walletB.ledgerAccountId)).balance,
-    (BigInt(walletBBalance) + (shared ? 3640n : 0n)).toString(),
+    (exact ? (initialAtomsB + 50000000n + 97071520n) / 10000n : BigInt(walletBBalance) + (shared ? 3640n : 0n)).toString(),
   );
+  if (exact) {
+    for (const [wallet, expected] of [[f.walletA, initialAtomsA + 48528480n], [f.walletB, initialAtomsB + 50000000n + 97071520n]] as const) {
+      const balance = (await ledger.getBalance(wallet.ledgerAccountId)).exactBalance;
+      assert.equal(BigInt(balance.numerator) * 10000n, expected * BigInt(balance.denominator));
+    }
+    // Confirmed history must remain readable and idempotent after the gate closes.
+    await prisma.ledgerJournal.update({ where: { code: "GENERAL" }, data: { fractionalPostingEnabled: false } });
+    assert.equal((await request(dossier + "/execute", executor.token, 201, intent)).payload.publicReference, settlementReference);
+  }
   assert.equal(
     (await prisma.tontineDecision.findUniqueOrThrow({ where: { publicReference: decisionRef } }))
       .status,
@@ -509,14 +545,16 @@ export async function exerciseRefundReplanHttp(
   const receipt = await request(dossier + "/receipt", creator.token, 200);
   assert.equal(
     field(object(receipt.payload.sourceSnapshot), "amountReceived"),
-    shared ? "10920" : "14560",
+    exact ? "4852" : shared ? "10920" : "14560",
   );
+  if (exact) assert.equal(object(receipt.payload.sourceSnapshot).amountReceivedFractionalAtoms, 8480);
   assert.equal(receipt.response.headers.get("cache-control"), "private, no-store");
   if (shared) {
     const otherReceipt = await request(dossier + "/receipt", member.token, 200);
     const proof = object(otherReceipt.payload.sourceSnapshot);
-    assert.equal(proof.amountReceived, "3640");
-    assert.equal(proof.allocationPolicy, undefined);
+    assert.equal(proof.amountReceived, exact ? "9707" : "3640");
+    assert.equal(proof.allocationPolicy, exact ? "EXACT_FRACTIONAL_V1" : undefined);
+    if (exact) assert.equal(proof.amountReceivedFractionalAtoms, 1520);
     assert.equal(proof.netAmount, "14560");
     assert.equal(otherReceipt.response.headers.get("cache-control"), "private, no-store");
     assert.notEqual(otherReceipt.payload.publicReference, receipt.payload.publicReference);

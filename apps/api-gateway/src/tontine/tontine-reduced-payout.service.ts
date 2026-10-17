@@ -161,7 +161,7 @@ export class TontineReducedPayoutService {
       environment: snapshot.plan.environment,
       status: row.status,
       version: snapshot.version,
-      allocationPolicy: snapshot.payout.version === 2
+      allocationPolicy: snapshot.payout.version === 3 ? "EXACT_FRACTIONAL_V1" as const : snapshot.payout.version === 2
         ? "LARGEST_REMAINDER_V1" as const : "EXACT_V1" as const,
       roundNumber: snapshot.plan.roundNumber,
       originalGross: snapshot.plan.originalGross,
@@ -182,6 +182,7 @@ export class TontineReducedPayoutService {
           memberId: item.memberId,
           allocationBps: item.allocationBps,
           amount: item.amount,
+          ...(snapshot.payout.version === 3 ? { fractionalAtoms: item.fractionalAtoms } : {}),
         })),
       },
       moneyMoved: false,
@@ -326,7 +327,7 @@ export class TontineReducedPayoutService {
         BigInt(live.payload.originalGross),
         BigInt(live.payload.remainingGross),
       );
-      requireExactTontineCredits(quote.snapshot.amounts);
+      requireExactTontineCredits(quote.snapshot.amounts, quote.snapshot.version);
       const snapshot = buildReducedPayoutSnapshot(
         decisionReference,
         live.payload,
@@ -380,7 +381,7 @@ export class TontineReducedPayoutService {
       )
         throw new ConflictException("Reduced payout review is stale or out of order");
       if (input.approve) {
-        requireExactTontineCredits(snapshot.payout.amounts);
+        requireExactTontineCredits(snapshot.payout.amounts, snapshot.payout.version);
         const live = await this.replans.approvedPlanWithClient(
           database,
           actor,

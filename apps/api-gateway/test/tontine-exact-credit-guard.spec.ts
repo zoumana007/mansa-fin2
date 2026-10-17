@@ -44,3 +44,33 @@ void test("exact proportions continue to work without allocating another member'
     });
   });
 });
+
+void test("precision v3 retains each exact fraction, including sub-unit rights, and rejects tampering", () => {
+  for (const net of ["1", "101", "9007199254740993"]) {
+    const whole = (BigInt(net) / 2n).toString();
+    const amounts = {
+      net,
+      allocations: [0, 1].map(() => ({
+        amount: whole,
+        fractionalAtoms: 5000,
+        allocationBps: 5000,
+      })),
+    };
+    assert.doesNotThrow(() => {
+      requireExactTontineCredits(amounts, 3);
+    });
+    assert.throws(() => {
+      requireExactTontineCredits(amounts);
+    });
+    for (const fraction of [undefined, -1, 10000, 5001, 0.5]) {
+      const changed = structuredClone(amounts);
+      Object.assign(changed.allocations[0] ?? {}, { fractionalAtoms: fraction });
+      assert.throws(() => {
+        requireExactTontineCredits(changed, 3);
+      });
+    }
+  }
+  assert.throws(() => {
+    requireExactTontineCredits({ net: "1", allocations: [] }, 3);
+  });
+});

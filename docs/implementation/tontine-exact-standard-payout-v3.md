@@ -44,6 +44,10 @@ Control ne sont pas relancées pour ce lot exclusivement backend.
 
 ## Limites conservées
 
+Mise à jour suivante : le [versement réduit exact](tontine-exact-reduced-payout-v3.md)
+dispose désormais de son raccordement sous verrou et de sa qualification propre.
+Les restrictions ci-dessous décrivent l'état initial de ce lot standard.
+
 Les distributions réduites fractionnaires restent explicitement refusées : leur
 chaîne de remboursement et de preuve nécessite sa qualification propre. L'affichage
 mobile/Control et les exports doivent être adaptés avant toute activation partagée.
