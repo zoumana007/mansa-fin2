@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { ledgerBalanceSum, wholeLedgerBalance } from "../ledger/ledger-balance.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { TontineRefundSettlementService } from "./tontine-refund-settlement.service.js";
 import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
@@ -274,12 +275,10 @@ export class TontineRoundReplanService {
     const entries = await database.ledgerEntry.groupBy({
       by: ["direction"],
       where: { accountId: group.collectionLedgerAccountId, status: "POSTED" },
-      _sum: { amount: true },
+      _sum: ledgerBalanceSum,
     });
-    const amount = (direction: string) =>
-      entries.find((item) => item.direction === direction)?._sum.amount ?? 0n;
     const protection = assessTontineFundProtection(
-      amount("CREDIT") - amount("DEBIT"),
+      wholeLedgerBalance(entries),
       projected,
       number,
       remaining,

@@ -4,7 +4,8 @@ import { PrismaService } from "../database/prisma.service.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { LedgerService } from "../ledger/ledger.service.js";
-import { hasSufficientBalance } from "../payment/payment-policy.js";
+import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
+import { hasSufficientExactLedgerBalance, ledgerBalanceSum } from "../ledger/ledger-balance.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { buildTontineCalendar } from "./tontine-calendar.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
@@ -1295,9 +1296,8 @@ export class TontineService {
       if (pricing.feeAmount !== contribution.feeAmount || pricing.taxAmount !== contribution.taxAmount) throw new ConflictException("Contribution pricing evidence is inconsistent");
       const totalDebit = contribution.amountBase + pricing.feeAmount + pricing.taxAmount;
       if (contribution.amountBase <= 0n || contribution.amountDue !== totalDebit || pricing.commissionAmount > pricing.feeAmount || (pricing.taxAmount > 0n && pricing.taxLedgerAccountId === null) || (pricing.commissionAmount > 0n && pricing.commissionLedgerAccountId === null)) throw new ConflictException("Contribution pricing evidence is inconsistent");
-      const totals = await database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: contribution.sourceWallet.ledgerAccountId, status: "POSTED" }, _sum: { amount: true } });
-      const total = (direction: "CREDIT" | "DEBIT") => totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-      if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit)) throw new ConflictException("Insufficient available balance");
+      const totals = await database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: contribution.sourceWallet.ledgerAccountId, status: "POSTED" }, _sum: ledgerBalanceSum });
+      if (!hasSufficientExactLedgerBalance(totals, totalDebit)) throw new ConflictException("Insufficient available balance");
       const ledgerTransaction = await this.ledger.postTransactionWithClient(database, {
         journalCode: "GENERAL", type: "TONTINE_CONTRIBUTION", businessReference: contribution.publicReference,
         idempotencyKey: `tontine:${contribution.publicReference}`, currencyCode: contribution.tontine.currencyCode, countryCode: contribution.tontine.countryCode, environment: contribution.tontine.environment,
@@ -1310,7 +1310,7 @@ export class TontineService {
           ...(pricing.taxAmount > 0n && pricing.taxLedgerAccountId !== null ? [{ accountId: pricing.taxLedgerAccountId, direction: "CREDIT" as const, amount: pricing.taxAmount.toString(), label: "Taxe cotisation tontine" }] : []),
         ],
       }, userId);
-      if (ledgerTransaction === null) throw new ConflictException("Ledger transaction could not be reloaded");
+      if (!isPostedLedgerResult(ledgerTransaction)) throw new ConflictException("Ledger transaction could not be reloaded");
       const confirmedAt = new Date();
       const claimed = await database.tontineContribution.updateMany({ where: { id: contribution.id, status: "INITIATED", idempotencyKey: contribution.idempotencyKey, member: { userId, status: "ACTIVE" }, tontine: { status: "ACTIVE" } }, data: { status: "CONFIRMED", confirmedAt, ledgerTransactionId: ledgerTransaction.id } });
       if (claimed.count !== 1) throw new ConflictException("Contribution confirmation was already claimed or is no longer permitted");

@@ -8,6 +8,7 @@ import {
 } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { isSerializationConflict } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { CreateLedgerAccountDto, PostLedgerTransactionDto } from "./dto/ledger.dto.js";
 import { assertBalanced } from "./ledger-policy.js";
@@ -49,14 +50,6 @@ function requestHash(input: LedgerPostingInput): string {
 
 function isUniqueConstraintError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
-}
-
-function isSerializationError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  if ("code" in error && error.code === "P2034") return true;
-  // The PostgreSQL adapter can surface commit-time SSI failures directly.
-  if (!("cause" in error) || typeof error.cause !== "object" || error.cause === null) return false;
-  return "originalCode" in error.cause && error.cause.originalCode === "40001";
 }
 
 @Injectable()
@@ -178,7 +171,7 @@ export class LedgerService {
       );
       return transaction;
     } catch (error) {
-      if (isSerializationError(error))
+      if (isSerializationConflict(error))
         throw new ConflictException("Ledger transaction was modified concurrently; retry safely");
       if (!isUniqueConstraintError(error)) throw error;
       const concurrent = await this.findIdempotent(

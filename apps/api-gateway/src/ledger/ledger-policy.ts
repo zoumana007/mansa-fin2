@@ -6,6 +6,19 @@ export interface LedgerEntryInput {
   fractionalAtoms?: number;
 }
 
+/** Defensive boundary for business callers, including unexpected adapter results. */
+export function isPostedLedgerResult(value: unknown): value is { id: string; status: "POSTED" } {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "id" in value &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    "status" in value &&
+    value.status === "POSTED"
+  );
+}
+
 export function assertBalanced(entries: readonly LedgerEntryInput[], precisionVersion = 1): void {
   if (precisionVersion !== 1 && precisionVersion !== 2)
     throw new Error("Invalid Ledger precision version");

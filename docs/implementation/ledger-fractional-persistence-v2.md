@@ -1,5 +1,10 @@
 # Ledger : persistance exacte, version 2 sous verrou d'activation
 
+Complément : le [raccordement des contrôles financiers](ledger-exact-balance-consumers-v1.md)
+adapte désormais les lectures de fonds de Payment, Transfer, Savings, Agent et
+Tontine. Les limites d'activation ci-dessous restent applicables aux preuves,
+documents et parcours non encore adaptés de bout en bout.
+
 ## Portée
 
 Ce lot implémente le stockage et la lecture centrale des fractions. Il ne met

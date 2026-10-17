@@ -47,7 +47,7 @@ test("savings vault funding posts a balanced transfer from the source wallet", a
     {
       postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => {
         posted = input;
-        return Promise.resolve({ id: "ledger-a" });
+        return Promise.resolve({ id: "ledger-a", status: "POSTED" });
       },
     } as never,
   );
@@ -93,7 +93,7 @@ test("savings vault withdrawal posts the inverse balanced transfer", async () =>
     {
       postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => {
         posted = input;
-        return Promise.resolve({ id: "ledger-a" });
+        return Promise.resolve({ id: "ledger-a", status: "POSTED" });
       },
     } as never,
   );
@@ -144,7 +144,7 @@ test("a shared vault viewer cannot create a Ledger contribution", async () => {
     {
       postTransactionWithClient: () => {
         ledgerCalled = true;
-        return Promise.resolve({ id: "ledger-a" });
+        return Promise.resolve({ id: "ledger-a", status: "POSTED" });
       },
     } as never,
   );

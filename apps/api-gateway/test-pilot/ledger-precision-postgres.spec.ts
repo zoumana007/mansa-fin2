@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomUUID } from "node:crypto";
 import { ConfigService } from "@nestjs/config";
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import type { Environment } from "../src/config/environment.js";
 import { PrismaService } from "../src/database/prisma.service.js";
 import { LedgerService, type LedgerPostingInput } from "../src/ledger/ledger.service.js";
 import { exactMinorAmount } from "../src/ledger/exact-minor-amount.js";
 import { WalletService } from "../src/wallet/wallet.service.js";
+import { PaymentService } from "../src/payment/payment.service.js";
+import { NotificationService } from "../src/notification/notification.service.js";
 
 void test(
   "gated Ledger precision persists fractions, carries, replay, rollback and immutable history",
@@ -364,6 +366,131 @@ void test(
     assert.deepEqual(
       (await ledger.getBalance(largeAccount.id)).exactBalance,
       exactMinorAmount(2n * (9223372036854775807n * 10000n + 9999n), 10000n),
+    );
+    // Real business payment: accumulated sub-unit credits must become spendable
+    // exactly once, without enabling fractional payments on the ordinary rail.
+    const carriedAccount = await prisma.ledgerAccount.create({
+      data: {
+        publicReference: "precision_carried",
+        ownerType: "USER",
+        ownerId: actor.id,
+        type: "LIABILITY",
+        normalBalance: "CREDIT",
+        currencyCode: "XOF",
+        countryCode: "ML",
+        environment: "SANDBOX",
+      },
+    });
+    const carriedWallet = await prisma.wallet.create({
+      data: {
+        publicReference: "precision_carried_wallet",
+        ownerType: "USER",
+        ownerId: actor.id,
+        ownerUserId: actor.id,
+        type: "SECONDARY",
+        status: "ACTIVE",
+        verificationLevel: "VERIFIED",
+        ledgerAccountId: carriedAccount.id,
+        currencyCode: "XOF",
+        countryCode: "ML",
+        environment: "SANDBOX",
+      },
+    });
+    const receiverWallet = await prisma.wallet.create({
+      data: {
+        publicReference: "precision_receiver_wallet",
+        ownerType: "USER",
+        ownerId: outsider.id,
+        ownerUserId: outsider.id,
+        type: "MAIN",
+        status: "ACTIVE",
+        verificationLevel: "VERIFIED",
+        ledgerAccountId: bob.id,
+        currencyCode: "XOF",
+        countryCode: "ML",
+        environment: "SANDBOX",
+      },
+    });
+    const payments = new PaymentService(
+      prisma,
+      ledger,
+      new ConfigService<Environment, true>({ DATABASE_URL: url.toString() }),
+      new NotificationService(prisma),
+    );
+    const creditHalf = (idempotencyKey: string) =>
+      ledger.postTransaction(
+        {
+          ...half,
+          idempotencyKey,
+          entries: half.entries.map((row) =>
+            row.direction === "CREDIT" ? { ...row, accountId: carriedAccount.id } : row,
+          ),
+        },
+        actor.id,
+      );
+    await creditHalf("carried-credit-first");
+    await creditHalf("carried-credit-second");
+    const paymentInput = {
+      payerWalletId: carriedWallet.id,
+      payeeWalletId: receiverWallet.id,
+      amount: "1",
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "SANDBOX",
+      description: "Spend accumulated fractions",
+      idempotencyKey: "carried-payment-first",
+    };
+    const payment = await payments.createInternal(paymentInput, actor.id);
+    assert.equal(payment.status, "COMPLETED");
+    assert.equal((await payments.createInternal(paymentInput, actor.id)).id, payment.id);
+    assert.deepEqual(
+      (await ledger.getBalance(carriedAccount.id)).exactBalance,
+      exactMinorAmount(0n),
+    );
+    await creditHalf("carried-credit-third");
+    await assert.rejects(
+      payments.createInternal(
+        { ...paymentInput, idempotencyKey: "carried-insufficient" },
+        actor.id,
+      ),
+      /Insufficient available balance/,
+    );
+    assert.equal(
+      await prisma.payment.count({
+        where: { idempotencyKey: "carried-insufficient", initiatedByUserId: actor.id },
+      }),
+      0,
+    );
+    assert.deepEqual(
+      (await ledger.getBalance(carriedAccount.id)).exactBalance,
+      exactMinorAmount(1n, 2n),
+    );
+    await creditHalf("carried-credit-fourth");
+    const spends = await Promise.allSettled([
+      payments.createInternal(
+        { ...paymentInput, idempotencyKey: "carried-concurrent-a" },
+        actor.id,
+      ),
+      payments.createInternal(
+        { ...paymentInput, idempotencyKey: "carried-concurrent-b" },
+        actor.id,
+      ),
+    ]);
+    assert.equal(spends.filter((row) => row.status === "fulfilled").length, 1);
+    for (const row of spends)
+      if (row.status === "rejected")
+        assert.ok(
+          row.reason instanceof ConflictException || row.reason instanceof BadRequestException,
+        );
+    assert.deepEqual(
+      (await ledger.getBalance(carriedAccount.id)).exactBalance,
+      exactMinorAmount(0n),
+    );
+    assert.equal(
+      await prisma.payment.count({
+        where: { payerWalletId: carriedWallet.id, status: "COMPLETED" },
+      }),
+      2,
     );
     await prisma.ledgerJournal.update({
       where: { id: journal.id },

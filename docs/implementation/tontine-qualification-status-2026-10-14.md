@@ -245,3 +245,10 @@ avec des garde-fous PostgreSQL. Elle est qualifiée sur une base jetable et rest
 désactivée sur tous les journaux existants. Les distributions Tontine, preuves,
 reçus et autres consommateurs financiers doivent encore être raccordés avant
 activation ; le lot Tontine fractionnaire n'est donc pas déclaré terminé.
+
+Complément suivant : les [contrôles financiers fondés sur les soldes exacts](ledger-exact-balance-consumers-v1.md)
+comptent maintenant les fractions lors des paiements, devis, opérations d'épargne,
+cash, cotisations et contrôles de financement Tontine. Un paiement métier réel
+sur PostgreSQL vérifie le cumul de deux demi-unités et l'absence de double dépense.
+L'activation des distributions fractionnaires reste bloquée jusqu'au raccordement
+des snapshots, preuves de paiement, reçus et interfaces.

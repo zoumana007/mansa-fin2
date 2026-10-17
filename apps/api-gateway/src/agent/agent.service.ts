@@ -8,8 +8,14 @@ import {
 } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
-import { calculateBalance } from "../ledger/ledger-policy.js";
+import {
+  exactLedgerBalance,
+  hasSufficientExactLedgerBalance,
+  ledgerBalanceSum,
+  wholeLedgerBalance,
+} from "../ledger/ledger-balance.js";
 import { LedgerService } from "../ledger/ledger.service.js";
+import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
 import type {
@@ -555,25 +561,17 @@ export class AgentService {
     if (agent === null) throw new NotFoundException("Cash Agent not found");
     const positions = await Promise.all(
       agent.floatAccounts.map(async (account) => {
-        const [debits, credits] = await Promise.all([
-          this.prisma.ledgerEntry.aggregate({
-            where: { accountId: account.ledgerAccountId, status: "POSTED", direction: "DEBIT" },
-            _sum: { amount: true },
-          }),
-          this.prisma.ledgerEntry.aggregate({
-            where: { accountId: account.ledgerAccountId, status: "POSTED", direction: "CREDIT" },
-            _sum: { amount: true },
-          }),
-        ]);
+        const totals = await this.prisma.ledgerEntry.groupBy({
+          by: ["direction"],
+          where: { accountId: account.ledgerAccountId, status: "POSTED" },
+          _sum: ledgerBalanceSum,
+        });
         return {
           id: account.id,
           currencyCode: account.currencyCode,
           status: account.status,
-          availableAmount: calculateBalance(
-            "DEBIT",
-            debits._sum.amount ?? 0n,
-            credits._sum.amount ?? 0n,
-          ).toString(),
+          availableAmount: wholeLedgerBalance(totals, "DEBIT").toString(),
+          exactAccountingBalance: exactLedgerBalance(totals, "DEBIT"),
           reservedAmount: "0",
         };
       }),
@@ -847,11 +845,9 @@ export class AgentService {
           const balances = await database.ledgerEntry.groupBy({
             by: ["direction"],
             where: { accountId: float.ledgerAccountId, status: "POSTED" },
-            _sum: { amount: true },
+            _sum: ledgerBalanceSum,
           });
-          const total = (direction: "CREDIT" | "DEBIT") =>
-            balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-          if (total("CREDIT") - total("DEBIT") < BigInt(input.amount))
+          if (!hasSufficientExactLedgerBalance(balances, BigInt(input.amount)))
             throw new BadRequestException("Insufficient Agent float");
           const deposit = await database.cashDeposit.create({
             data: {
@@ -933,7 +929,7 @@ export class AgentService {
             },
             userId,
           );
-          if (ledgerTransaction === null)
+          if (!isPostedLedgerResult(ledgerTransaction))
             throw new ConflictException("Ledger transaction could not be reloaded");
           await database.cashAgentCashRegister.update({
             where: { id: register.id },
@@ -1119,10 +1115,8 @@ export class AgentService {
         const balances = await database.ledgerEntry.groupBy({
           by: ["direction"],
           where: { accountId: wallet.ledgerAccountId, status: "POSTED" },
-          _sum: { amount: true },
+          _sum: ledgerBalanceSum,
         });
-        const total = (direction: "CREDIT" | "DEBIT") =>
-          balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
         const feeRule = await this.resolveActiveFeeRule(
           database,
           "WITHDRAWAL",
@@ -1139,7 +1133,7 @@ export class AgentService {
           BigInt(input.amount),
         );
         const fee = calculateCashFee(BigInt(input.amount), feeRule);
-        if (total("CREDIT") - total("DEBIT") < fee.totalCustomerDebit)
+        if (!hasSufficientExactLedgerBalance(balances, fee.totalCustomerDebit))
           throw new BadRequestException("Insufficient customer balance including fees");
         const token = `wdr_${randomBytes(32).toString("base64url")}`;
         const authorization = await database.cashWithdrawalAuthorization.create({
@@ -1257,11 +1251,14 @@ export class AgentService {
         const walletBalances = await database.ledgerEntry.groupBy({
           by: ["direction"],
           where: { accountId: authorization.customerWallet.ledgerAccountId, status: "POSTED" },
-          _sum: { amount: true },
+          _sum: ledgerBalanceSum,
         });
-        const total = (direction: "CREDIT" | "DEBIT") =>
-          walletBalances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-        if (total("CREDIT") - total("DEBIT") < authorization.amount + authorization.feeAmount)
+        if (
+          !hasSufficientExactLedgerBalance(
+            walletBalances,
+            authorization.amount + authorization.feeAmount,
+          )
+        )
           throw new BadRequestException("Insufficient customer balance");
         if (authorization.feeRule === null || authorization.feeRuleVersion === null)
           throw new BadRequestException("Withdrawal authorization has no fee snapshot");
@@ -1363,7 +1360,7 @@ export class AgentService {
           },
           userId,
         );
-        if (ledgerTransaction === null)
+        if (!isPostedLedgerResult(ledgerTransaction))
           throw new ConflictException("Ledger transaction could not be reloaded");
         await database.cashAgentCashRegister.update({
           where: { id: register.id },

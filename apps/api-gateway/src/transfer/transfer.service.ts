@@ -11,7 +11,12 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { PaymentService } from "../payment/payment.service.js";
 import { PaymentConversationService } from "../payment-conversation/payment-conversation.service.js";
-import { hasSufficientBalance } from "../payment/payment-policy.js";
+import {
+  exactLedgerBalance,
+  hasSufficientExactLedgerBalance,
+  ledgerBalanceSum,
+  wholeLedgerBalance,
+} from "../ledger/ledger-balance.js";
 import { maskFamilyName } from "../profile/profile-policy.js";
 import type {
   AcceptClientPaymentRequestDto,
@@ -473,7 +478,7 @@ export class TransferService {
       this.prisma.ledgerEntry.groupBy({
         by: ["direction"],
         where: { accountId: senderWallet.ledgerAccountId, status: "POSTED" },
-        _sum: { amount: true },
+        _sum: ledgerBalanceSum,
       }),
     ]);
     if (recipient === null || recipient.userId === userId)
@@ -483,9 +488,7 @@ export class TransferService {
     if (recipient.user.wallets.length !== 1)
       throw new BadRequestException("A unique compatible recipient wallet is required");
 
-    const total = (direction: "CREDIT" | "DEBIT") =>
-      balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-    const availableBalance = total("CREDIT") - total("DEBIT");
+    const availableBalance = wholeLedgerBalance(balances);
     const amount = BigInt(input.amount);
     const pricing = await this.resolveInternalTransferPricing(this.prisma, {
       amount: input.amount,
@@ -508,6 +511,7 @@ export class TransferService {
         id: senderWallet.id,
         publicReference: senderWallet.publicReference,
         availableBalance: availableBalance.toString(),
+        exactAccountingBalance: exactLedgerBalance(balances),
       },
       recipient: {
         mansaIdentifier: recipient.mansaIdentifier,
@@ -531,8 +535,7 @@ export class TransferService {
       limitRuleId: p2pLimit.ruleId,
       limitRuleVersion: p2pLimit.ruleVersion,
       canProceed:
-        p2pLimit.decision === "ALLOW" &&
-        hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit),
+        p2pLimit.decision === "ALLOW" && hasSufficientExactLedgerBalance(balances, totalDebit),
     };
   }
 
@@ -1394,8 +1397,7 @@ export class TransferService {
   }
   async reportBeneficiary(id: string, input: CreateBeneficiaryReportDto, userId: string) {
     const beneficiary = await this.prisma.clientBeneficiary.findFirst({ where: { id } });
-    if (beneficiary?.ownerUserId !== userId)
-      throw new NotFoundException("Beneficiary not found");
+    if (beneficiary?.ownerUserId !== userId) throw new NotFoundException("Beneficiary not found");
     return this.prisma.clientBeneficiaryReport.create({
       data: {
         publicReference: `cbr_${randomUUID().replaceAll("-", "")}`,
@@ -1584,15 +1586,20 @@ export class TransferService {
     });
   }
   async createExpenseGroup(input: CreateExpenseGroupDto, userId: string) {
-    const handles = input.memberHandles.map((handle) => handle.trim().toLowerCase()).filter(Boolean);
+    const handles = input.memberHandles
+      .map((handle) => handle.trim().toLowerCase())
+      .filter(Boolean);
     if (new Set(handles).size !== handles.length)
       throw new BadRequestException("Each expense-group member must be unique");
-    const profiles = handles.length === 0
-      ? []
-      : await this.prisma.userProfile.findMany({
-          where: { OR: handles.flatMap((handle) => [{ username: handle }, { mansaIdentifier: handle }]) },
-          select: { userId: true },
-        });
+    const profiles =
+      handles.length === 0
+        ? []
+        : await this.prisma.userProfile.findMany({
+            where: {
+              OR: handles.flatMap((handle) => [{ username: handle }, { mansaIdentifier: handle }]),
+            },
+            select: { userId: true },
+          });
     if (profiles.length !== handles.length)
       throw new NotFoundException("Every expense-group member must be on Mansa");
     if (profiles.some((profile) => profile.userId === userId))
@@ -1631,7 +1638,9 @@ export class TransferService {
       where: { memberships: { some: { userId } } },
       include: {
         memberships: {
-          include: { user: { include: { profile: { select: { firstName: true, mansaIdentifier: true } } } } },
+          include: {
+            user: { include: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+          },
         },
       },
       orderBy: { updatedAt: "desc" },

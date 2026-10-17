@@ -10,8 +10,13 @@ import {
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
-import { hasSufficientBalance } from "../payment/payment-policy.js";
+import {
+  hasSufficientExactLedgerBalance,
+  ledgerBalanceSum,
+  wholeLedgerBalance,
+} from "../ledger/ledger-balance.js";
 import { LedgerService } from "../ledger/ledger.service.js";
+import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import { NotificationService } from "../notification/notification.service.js";
 import type {
   AddSavingsVaultParticipantDto,
@@ -411,7 +416,7 @@ export class SavingsService {
         ),
       { isolationLevel: "Serializable" },
     );
-    if (transaction === null)
+    if (!isPostedLedgerResult(transaction))
       throw new ConflictException("Savings vault Ledger transaction is unavailable");
     return this.prisma.clientSavingsVaultWithdrawalRequest.update({
       where: { id: request.id },
@@ -617,7 +622,7 @@ export class SavingsService {
           ),
         { isolationLevel: "Serializable" },
       );
-      if (transaction === null)
+      if (!isPostedLedgerResult(transaction))
         throw new ConflictException("Savings rule Ledger transaction is unavailable");
       const next = this.nextRuleOccurrence(rule, occurrenceAt);
       await this.prisma.$transaction((database) =>
@@ -695,11 +700,9 @@ export class SavingsService {
     const totals = await database.ledgerEntry.groupBy({
       by: ["direction"],
       where: { accountId: debitWallet.ledgerAccountId, status: "POSTED" },
-      _sum: { amount: true },
+      _sum: ledgerBalanceSum,
     });
-    const total = (direction: "CREDIT" | "DEBIT") =>
-      totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-    if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), amount))
+    if (!hasSufficientExactLedgerBalance(totals, amount))
       throw new BadRequestException("Insufficient available balance");
     return this.ledger.postTransactionWithClient(
       database,
@@ -739,11 +742,9 @@ export class SavingsService {
     const totals = await this.prisma.ledgerEntry.groupBy({
       by: ["direction"],
       where: { accountId, status: "POSTED" },
-      _sum: { amount: true },
+      _sum: ledgerBalanceSum,
     });
-    const total = (direction: "CREDIT" | "DEBIT") =>
-      totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-    return (total("CREDIT") - total("DEBIT")).toString();
+    return wholeLedgerBalance(totals).toString();
   }
 
   private async vault(userId: string, vaultId: string): Promise<VaultWithWallet> {

@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
+import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
+import { hasSufficientExactLedgerBalance, ledgerBalanceSum, wholeLedgerBalance } from "../ledger/ledger-balance.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.service.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
@@ -423,16 +425,15 @@ export class TontinePayoutService {
       const [rounds, totals] = await Promise.all([
         database.tontineRound.findMany({ where: { tontineId: contribution.tontine.id }, orderBy: { roundNumber: "asc" }, take: 10_001,
           select: { roundNumber: true, payoutStatus: true, confirmedGrossAmount: true, expectedGrossAmount: true } }),
-        database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: account.id, status: "POSTED" }, _sum: { amount: true } }),
+        database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: account.id, status: "POSTED" }, _sum: ledgerBalanceSum }),
       ]);
-      const total = (direction: string) => totals.find((entry) => entry.direction === direction)?._sum.amount ?? 0n;
       let fundProtection: ReturnType<typeof assessTontineFundProtection>;
       try {
         const reconciled = await readTontineRefundCommitments(database, rounds, {
           tontineId: contribution.tontine.id, collectionAccountId: account.id,
           countryCode, environment, currencyCode: contribution.tontine.currencyCode,
         });
-        fundProtection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), reconciled, contribution.round.roundNumber, contribution.amountBase);
+        fundProtection = assessTontineFundProtection(wholeLedgerBalance(totals), reconciled, contribution.round.roundNumber, contribution.amountBase);
       }
       catch { throw new ConflictException("Refund funds require reconciliation"); }
       const [disputes, incidents, priorRefunds] = await Promise.all([
@@ -948,11 +949,9 @@ export class TontinePayoutService {
       const totals = await database.ledgerEntry.groupBy({
         by: ["direction"],
         where: { accountId: collectionId, status: "POSTED" },
-        _sum: { amount: true },
+        _sum: ledgerBalanceSum,
       });
-      const total = (direction: string) =>
-        totals.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-      if (total("CREDIT") - total("DEBIT") < BigInt(snapshot.amounts.gross))
+      if (!hasSufficientExactLedgerBalance(totals, BigInt(snapshot.amounts.gross)))
         throw new ConflictException("Insufficient collected funds for distribution");
       const committedRounds = await database.tontineRound.findMany({
         where: { tontineId: round.tontine.id }, orderBy: { roundNumber: "asc" }, take: 10_001,
@@ -965,7 +964,7 @@ export class TontinePayoutService {
           countryCode: round.tontine.countryCode, environment: round.tontine.environment,
           currencyCode: round.tontine.currencyCode,
         });
-        protection = assessTontineFundProtection(total("CREDIT") - total("DEBIT"), reconciled, number, BigInt(snapshot.amounts.gross));
+        protection = assessTontineFundProtection(wholeLedgerBalance(totals), reconciled, number, BigInt(snapshot.amounts.gross));
       }
       catch { throw new ConflictException("Distribution commitments require reconciliation"); }
       if (protection.fundingShortfall !== "0" || protection.sourceRoundStatus === "PAID")
@@ -999,7 +998,7 @@ export class TontinePayoutService {
         },
         actor,
       );
-      if (transaction?.status !== "POSTED")
+      if (!isPostedLedgerResult(transaction))
         throw new ConflictException("Distribution ledger posting is unconfirmed");
       const paid = await database.tontinePayout.updateMany({
         where: { id: payout.id, status: "PROCESSING" },

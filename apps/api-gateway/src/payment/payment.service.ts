@@ -10,8 +10,10 @@ import { ConfigService } from "@nestjs/config";
 
 import type { Environment } from "../config/environment.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { isSerializationConflict } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
+import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import { hashMerchantQrNonce, verifyMerchantQr } from "../merchant/merchant-qr.js";
 import { NotificationService } from "../notification/notification.service.js";
 
@@ -21,7 +23,7 @@ function requiredLedgerAccount(accountId: string | undefined): string {
   return accountId;
 }
 import type { CreateInternalPaymentDto, CreateQrPaymentDto } from "./dto/payment.dto.js";
-import { hasSufficientBalance } from "./payment-policy.js";
+import { hasSufficientExactLedgerBalance, ledgerBalanceSum } from "../ledger/ledger-balance.js";
 import { buildQrPaymentNotification } from "./payment-qr-notification.js";
 import { isPaymentReceiptVerificationCode, serializePaymentReceipt } from "./payment-receipt.js";
 
@@ -70,10 +72,6 @@ function uniqueError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
 
-function serializationError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
-}
-
 @Injectable()
 export class PaymentService {
   constructor(
@@ -95,7 +93,7 @@ export class PaymentService {
         { isolationLevel: "Serializable" },
       );
     } catch (error) {
-      if (serializationError(error))
+      if (isSerializationConflict(error))
         throw new ConflictException("Payment was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
@@ -143,10 +141,8 @@ export class PaymentService {
     const balances = await database.ledgerEntry.groupBy({
       by: ["direction"],
       where: { accountId: payer.ledgerAccountId, status: "POSTED" },
-      _sum: { amount: true },
+      _sum: ledgerBalanceSum,
     });
-    const total = (direction: "CREDIT" | "DEBIT") =>
-      balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
     const feeAmount = BigInt(input.feeAmount ?? "0");
     const taxAmount = BigInt(input.taxAmount ?? "0");
     const commissionAmount = BigInt(input.commissionAmount ?? "0");
@@ -161,7 +157,7 @@ export class PaymentService {
     )
       throw new BadRequestException("Invalid internal payment pricing configuration");
     const totalDebit = BigInt(input.amount) + feeAmount + taxAmount;
-    if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), totalDebit))
+    if (!hasSufficientExactLedgerBalance(balances, totalDebit))
       throw new BadRequestException("Insufficient available balance");
     const payment = await database.payment.create({
       data: {
@@ -242,7 +238,7 @@ export class PaymentService {
       },
       userId,
     );
-    if (ledgerTransaction === null)
+    if (!isPostedLedgerResult(ledgerTransaction))
       throw new ConflictException("Ledger transaction could not be reloaded");
     const completed = await database.payment.update({
       where: { id: payment.id },
@@ -321,11 +317,9 @@ export class PaymentService {
           const balances = await database.ledgerEntry.groupBy({
             by: ["direction"],
             where: { accountId: payer.ledgerAccountId, status: "POSTED" },
-            _sum: { amount: true },
+            _sum: ledgerBalanceSum,
           });
-          const total = (direction: "CREDIT" | "DEBIT") =>
-            balances.find((item) => item.direction === direction)?._sum.amount ?? 0n;
-          if (!hasSufficientBalance(total("CREDIT"), total("DEBIT"), qr.amount))
+          if (!hasSufficientExactLedgerBalance(balances, qr.amount))
             throw new BadRequestException("Insufficient available balance");
           const payment = await database.payment.create({
             data: {
@@ -381,7 +375,7 @@ export class PaymentService {
             },
             userId,
           );
-          if (ledgerTransaction === null)
+          if (!isPostedLedgerResult(ledgerTransaction))
             throw new ConflictException("Ledger transaction could not be reloaded");
           const consumedAt = new Date();
           const consumed = await database.merchantQrCode.updateMany({
@@ -484,7 +478,7 @@ export class PaymentService {
         { isolationLevel: "Serializable" },
       );
     } catch (error) {
-      if (serializationError(error))
+      if (isSerializationConflict(error))
         throw new ConflictException("QR payment was modified concurrently; retry safely");
       if (!uniqueError(error)) throw error;
       const concurrent = await this.findQrIdempotent(

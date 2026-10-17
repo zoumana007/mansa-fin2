@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { TransferService } from "../src/transfer/transfer.service.js";
 
-function createService(credits: bigint, debits: bigint) {
+function createService(credits: bigint, debits: bigint, fractions = { credit: 0, debit: 0 }) {
   const prisma = {
     kycProfile: {
       findUnique: () => Promise.resolve({ status: "APPROVED", expiresAt: null }),
@@ -36,8 +36,8 @@ function createService(credits: bigint, debits: bigint) {
     ledgerEntry: {
       groupBy: () =>
         Promise.resolve([
-          { direction: "CREDIT", _sum: { amount: credits } },
-          { direction: "DEBIT", _sum: { amount: debits } },
+          { direction: "CREDIT", _sum: { amount: credits, fractionalAtoms: fractions.credit } },
+          { direction: "DEBIT", _sum: { amount: debits, fractionalAtoms: fractions.debit } },
         ]),
     },
     p2pLimitRule: {
@@ -138,4 +138,36 @@ void test("transfer quote reports insufficient balance without creating a debit"
 
   assert.equal(quote.senderWallet.availableBalance, "3000");
   assert.equal(quote.canProceed, false);
+});
+
+void test("transfer quote counts accumulated fractions without presenting a half-unit as a whole spendable unit", async () => {
+  const input = {
+    senderWalletId: "00000000-0000-4000-8000-000000000001",
+    recipientHandle: "recipient",
+    amount: "1",
+  };
+  const carried = await createService(0n, 0n, { credit: 10000, debit: 0 }).quoteMansa(
+    input,
+    "sender-user-id",
+  );
+  assert.equal(carried.canProceed, true);
+  assert.equal(carried.senderWallet.availableBalance, "1");
+  assert.deepEqual(carried.senderWallet.exactAccountingBalance, {
+    version: 1,
+    unit: "MINOR_UNIT",
+    numerator: "1",
+    denominator: "1",
+  });
+  const half = await createService(1n, 0n, { credit: 0, debit: 5000 }).quoteMansa(
+    input,
+    "sender-user-id",
+  );
+  assert.equal(half.canProceed, false);
+  assert.equal(half.senderWallet.availableBalance, "0");
+  assert.deepEqual(half.senderWallet.exactAccountingBalance, {
+    version: 1,
+    unit: "MINOR_UNIT",
+    numerator: "1",
+    denominator: "2",
+  });
 });
