@@ -19,6 +19,7 @@ import {
   validateStatement,
   type WalletStatementSnapshot,
 } from "./wallet-statement-policy.js";
+import { PRIVATE_WALLET_ARCHIVE_REASON } from "./wallet-statement-archive-policy.js";
 
 export interface StatementRequest {
   periodStart: string;
@@ -77,6 +78,7 @@ export class WalletStatementService {
         status: "GENERATING",
         wallet: { ownerUserId: actor },
       },
+      include: { versions: { where: { reason: PRIVATE_WALLET_ARCHIVE_REASON }, take: 1 } },
     });
     if (document === null) throw new NotFoundException("Wallet statement not found");
     let snapshot: WalletStatementSnapshot;
@@ -97,7 +99,7 @@ export class WalletStatementService {
     return { document, snapshot };
   }
   private present(
-    document: { id: string; publicReference: string; sourceSnapshotHash: string | null },
+    document: { id: string; publicReference: string; sourceSnapshotHash: string | null; versions?: { reason: string | null }[] },
     snapshot: WalletStatementSnapshot,
   ) {
     return {
@@ -106,7 +108,7 @@ export class WalletStatementService {
       sourceSnapshotHash: document.sourceSnapshotHash,
       status: "GENERATING" as const,
       officiallyIssued: false,
-      artifactArchived: false,
+      artifactArchived: (document.versions?.length ?? 0) > 0,
       ...snapshot,
     };
   }
@@ -296,6 +298,11 @@ export class WalletStatementService {
   }
   async csv(actor: string, reference: string) {
     return this.download(actor, reference, "csv");
+  }
+  privateArchiveSource(actor: string, reference: string, database?: Prisma.TransactionClient) {
+    return database === undefined
+      ? this.prisma.$transaction((client) => this.readWithClient(client, actor, reference))
+      : this.readWithClient(database, actor, reference);
   }
   async pdf(actor: string, reference: string) {
     return this.download(actor, reference, "pdf");

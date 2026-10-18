@@ -18,6 +18,52 @@ const evidenceStorage = {
   TONTINE_EVIDENCE_STORAGE_SECRET_KEY: "test-only-not-a-secret",
 };
 
+test("financial PDF storage is separate, optional, complete and HTTPS-only outside loopback", () => {
+  const storage = {
+    FINANCIAL_DOCUMENT_STORAGE_ENDPOINT: "https://archive.example",
+    FINANCIAL_DOCUMENT_STORAGE_BUCKET: "financial-private",
+    FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY: "fixture-only",
+    FINANCIAL_DOCUMENT_STORAGE_SECRET_KEY: "fixture-only-not-a-secret",
+  };
+  assert.equal(
+    validateEnvironment({ ...evidenceBase, ...evidenceStorage }).FINANCIAL_DOCUMENT_STORAGE_BUCKET,
+    undefined,
+  );
+  assert.equal(
+    validateEnvironment({ ...evidenceBase, ...storage }).FINANCIAL_DOCUMENT_STORAGE_BUCKET,
+    "financial-private",
+  );
+  for (const key of Object.keys(storage)) {
+    for (const value of [undefined, " ", 12])
+      assert.throws(() => validateEnvironment({ ...evidenceBase, ...storage, [key]: value }));
+  }
+  for (const endpoint of [
+    "http://remote.example",
+    "https://u:p@archive.example",
+    "https://archive.example?secret=x",
+    "https://archive.example#x",
+    "file:///tmp/archive",
+  ]) {
+    assert.throws(() =>
+      validateEnvironment({
+        ...evidenceBase,
+        ...storage,
+        FINANCIAL_DOCUMENT_STORAGE_ENDPOINT: endpoint,
+      }),
+    );
+  }
+  for (const endpoint of ["http://127.0.0.1:9000", "http://localhost:9000", "http://[::1]:9000"]) {
+    assert.equal(
+      validateEnvironment({
+        ...evidenceBase,
+        ...storage,
+        FINANCIAL_DOCUMENT_STORAGE_ENDPOINT: endpoint,
+      }).FINANCIAL_DOCUMENT_STORAGE_ENDPOINT,
+      endpoint,
+    );
+  }
+});
+
 test("Tontine storage can be absent but must be complete when enabled", () => {
   assert.equal(validateEnvironment(evidenceBase).TONTINE_EVIDENCE_STORAGE_BUCKET, undefined);
   assert.equal(

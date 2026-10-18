@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 import type { Fixture } from "./tontine-reduced-http.js";
 import { statementContentHash } from "../../src/financial-document/wallet-statement-policy.js";
 
-export async function exerciseWalletStatementHttp(f: Fixture) {
+export async function exerciseWalletStatementHttp(
+  f: Fixture,
+  objects: Map<string, { bytes: Buffer; type: string; checksum: string }>,
+) {
   const { prisma, ledger, request } = f;
   const codes = ["statement.generate.self", "statement.read.self", "statement.export.self"];
   const owner = await f.actor("statement_owner", codes),
@@ -193,12 +196,115 @@ export async function exerciseWalletStatementHttp(f: Fixture) {
     }),
     /archived artifact version/,
   );
+  const archiveUrl = url + "/archive";
+  await request(archiveUrl, null, 401, {});
+  await request(archiveUrl, password.token, 403, {});
+  await request(archiveUrl, f.stranger.token, 403, {});
+  await request(archiveUrl, outsider.token, 404, {});
+  const [archived, duplicate] = await Promise.all([
+    request(archiveUrl, owner.token, 201, {}),
+    request(archiveUrl, owner.token, 201, {}),
+  ]);
+  assert.deepEqual(archived.payload, duplicate.payload);
+  assert.equal(archived.payload.artifactArchived, true);
+  assert.equal(archived.payload.officiallyIssued, false);
+  assert.equal(archived.payload.status, "GENERATING");
+  assert.equal(archived.payload.artifactStorageKey, undefined);
+  const versions = await prisma.financialDocumentVersion.findMany({
+    where: { documentId: document.id },
+  });
+  assert.equal(versions.length, 1);
+  const version = versions[0];
+  assert.ok(version);
+  assert.equal(version.templateVersion, "wallet-private-pdf-v2");
+  assert.equal(version.reason, "PRIVATE_WALLET_PDF_ARCHIVE_V1");
+  const archivedPdf = await downloadPdf();
+  assert.notDeepEqual(archivedPdf, pdf);
+  assert.equal(statementContentHash(archivedPdf), version.contentHash);
+  assert.equal(BigInt(archivedPdf.length), version.artifactByteSize);
+  assert.deepEqual(await downloadPdf(), archivedPdf);
+  assert.deepEqual(await download(), csv);
+  assert.equal((await request(url, owner.token, 200)).payload.artifactArchived, true);
+  assert.equal((await request(path, owner.token, 201, body)).payload.artifactArchived, true);
+  assert.equal(
+    await prisma.financialDocumentAudit.count({
+      where: { documentId: document.id, action: "wallet_statement.private_pdf_archived" },
+    }),
+    1,
+  );
+  for (const status of ["AVAILABLE", "ISSUED"] as const) {
+    await assert.rejects(
+      prisma.financialDocument.update({
+        where: { id: document.id },
+        data: { status, issuedAt: new Date() },
+      }),
+      /not official issuance/,
+    );
+  }
+  await assert.rejects(
+    prisma.financialDocumentVersion.update({
+      where: { id: version.id },
+      data: { contentHash: "f".repeat(64) },
+    }),
+    /immutable/,
+  );
+  await assert.rejects(
+    prisma.financialDocumentVersion.delete({ where: { id: version.id } }),
+    /immutable/,
+  );
+  const stored = objects.get(`/isolated-financial-fixture/${version.artifactStorageKey}`);
+  assert.ok(stored);
+  const original = stored.bytes;
+  const downloadsBeforeCorruption = await prisma.financialDocumentAudit.count({
+    where: { documentId: document.id, action: "wallet_statement.pdf_downloaded" },
+  });
+  stored.bytes = Buffer.from(original);
+  stored.bytes[10] = (stored.bytes[10] ?? 0) ^ 1;
+  await request(url + "/pdf", owner.token, 503);
+  await request(archiveUrl, owner.token, 503, {});
+  assert.equal(
+    await prisma.financialDocumentAudit.count({
+      where: { documentId: document.id, action: "wallet_statement.pdf_downloaded" },
+    }),
+    downloadsBeforeCorruption,
+  );
+  assert.equal(
+    await prisma.financialDocumentVersion.count({ where: { documentId: document.id } }),
+    1,
+  );
+  stored.bytes = original;
+  assert.deepEqual(await downloadPdf(), archivedPdf);
+  // Storage success followed by DB rollback must not report an archived version.
+  // Keep the deterministic object: deleting it could race a successful retry.
+  await prisma.$executeRaw`CREATE FUNCTION fail_private_archive_audit_fixture() RETURNS trigger AS $$ BEGIN IF NEW.action='wallet_statement.private_pdf_archived' THEN RAISE EXCEPTION 'isolated audit failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`;
+  await prisma.$executeRaw`CREATE TRIGGER fail_private_archive_audit_fixture BEFORE INSERT ON financial_document_audit FOR EACH ROW EXECUTE FUNCTION fail_private_archive_audit_fixture()`;
+  const correctedId = String(corrected.payload.documentId);
+  const correctedArchive = `${root}/wallet-statements/${String(corrected.payload.publicReference)}/archive`;
+  const objectsBeforeFailure = objects.size;
+  try {
+    await request(correctedArchive, owner.token, 500, {});
+    assert.equal(
+      await prisma.financialDocumentVersion.count({ where: { documentId: correctedId } }),
+      0,
+    );
+    assert.equal(objects.size, objectsBeforeFailure + 1);
+  } finally {
+    await prisma.$executeRaw`DROP TRIGGER fail_private_archive_audit_fixture ON financial_document_audit`;
+    await prisma.$executeRaw`DROP FUNCTION fail_private_archive_audit_fixture()`;
+  }
+  await request(correctedArchive, owner.token, 201, {});
+  assert.equal(objects.size, objectsBeforeFailure + 1);
+  assert.equal(
+    await prisma.financialDocumentVersion.count({ where: { documentId: correctedId } }),
+    1,
+  );
   await prisma.financialDocument.update({
     where: { id: document.id },
     data: { status: "VOIDED", voidedAt: new Date() },
   });
   await request(url + "/csv", owner.token, 404);
   await request(url + "/pdf", owner.token, 404);
+  await request(archiveUrl, owner.token, 404, {});
   await prisma.ledgerJournal.update({
     where: { code: "GENERAL" },
     data: { fractionalPostingEnabled: false },

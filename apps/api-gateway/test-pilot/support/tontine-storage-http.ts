@@ -23,6 +23,10 @@ export async function startIncidentStorage(t: TestContext) {
           checksum,
         );
         assert.equal(req.headers["if-none-match"], "*");
+        if (objects.has(url.pathname)) {
+          res.writeHead(412).end();
+          return;
+        }
         objects.set(url.pathname, { bytes, type: String(req.headers["content-type"]), checksum });
         res.writeHead(200, { "x-amz-checksum-sha256": checksum }).end();
         return;
@@ -51,6 +55,10 @@ export async function startIncidentStorage(t: TestContext) {
     TONTINE_EVIDENCE_STORAGE_BUCKET: "isolated-fixture",
     TONTINE_EVIDENCE_STORAGE_ACCESS_KEY: randomBytes(16).toString("hex"),
     TONTINE_EVIDENCE_STORAGE_SECRET_KEY: randomBytes(32).toString("hex"),
+    FINANCIAL_DOCUMENT_STORAGE_ENDPOINT: `http://127.0.0.1:${String(address.port)}`,
+    FINANCIAL_DOCUMENT_STORAGE_BUCKET: "isolated-financial-fixture",
+    FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY: randomBytes(16).toString("hex"),
+    FINANCIAL_DOCUMENT_STORAGE_SECRET_KEY: randomBytes(32).toString("hex"),
   };
   const previous = new Map(Object.keys(values).map((key) => [key, process.env[key]]));
   Object.assign(process.env, values);
@@ -67,4 +75,5 @@ export async function startIncidentStorage(t: TestContext) {
       }),
     );
   });
+  return { objects };
 }

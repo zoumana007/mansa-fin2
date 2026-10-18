@@ -1,5 +1,11 @@
 # Relevés Wallet — bilan consolidé au 18 octobre 2026
 
+> Mise à jour : le [raccordement privé stockage/version](wallet-private-pdf-archive-v1.md)
+> est maintenant implémenté. Le bilan historique ci-dessous décrit l'état antérieur.
+> L'archivage explicite utilise le PDF v2 et garde `officiallyIssued: false` ;
+> sans archivage, le PDF v1 reste disponible. La conservation gouvernée et
+> l'émission officielle ne sont pas closes par ce raccordement.
+
 ## Portée et preuves
 
 Code inspecté : `ce6356af7ef04d36cc8801f8b154cbd1d4b634c5`.

@@ -36,6 +36,19 @@ function memory() {
   return { store, raw: () => raw };
 }
 
+void test("an archived private confirmation survives restart without becoming official", async () => {
+  const { store } = memory();
+  const archived = { ...result, artifactArchived: true };
+  const flow = createWalletStatementRequestFlow(session, store, newKey, () =>
+    Promise.resolve(archived),
+  );
+  await flow.submit(period);
+  const restored = await createWalletStatementRequestFlow(session, store, newKey).restore();
+  assert.ok(restored?.confirmed);
+  assert.equal(restored.confirmed.artifactArchived, true);
+  assert.equal(restored.confirmed.officiallyIssued, false);
+});
+
 void test("intent is persisted before POST, uncertain failure survives restart without a new key", async () => {
   const { store, raw } = memory();
   const intents: WalletStatementRequest[] = [];

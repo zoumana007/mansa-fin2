@@ -39,7 +39,7 @@ void test(
     assert.equal(url.hostname, "localhost");
     assert.equal(url.pathname, "/postgres");
     assert.match(url.searchParams.get("host") ?? "", /\/mansa-tontine-pg-[A-Za-z0-9]+$/);
-    await startIncidentStorage(t);
+    const storage = await startIncidentStorage(t);
     const app = await NestFactory.create(AppModule, { logger: ["error"], abortOnError: false });
     t.after(async () => {
       await app.close();
@@ -689,7 +689,7 @@ void test(
     await exerciseSchedulerLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineContributionProcessor));
     await exerciseExpiryLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineInvitationProcessor), app.get(TontineDecisionProcessor));
     await exerciseRefundReplanHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, "REDUCED_PAYOUT", false, true, true);
-    await exerciseWalletStatementHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request });
+    await exerciseWalletStatementHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, storage.objects);
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

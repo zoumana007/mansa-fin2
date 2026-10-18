@@ -13,6 +13,7 @@ import { IsString, IsUUID, Matches } from "class-validator";
 import { RequireMfa, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { WalletStatementService } from "./wallet-statement.service.js";
+import { WalletStatementArchiveService } from "./wallet-statement-archive.service.js";
 
 export class CreateWalletStatementDto {
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) periodStart!: string;
@@ -22,7 +23,14 @@ export class CreateWalletStatementDto {
 @Controller("v1/financial-documents/me")
 @RequireMfa()
 export class WalletStatementController {
-  constructor(private readonly statements: WalletStatementService) {}
+  constructor(private readonly statements: WalletStatementService, private readonly archives: WalletStatementArchiveService) {}
+  @Post("wallet-statements/:reference/archive")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireSelfPermissions("statement.generate.self", "statement.export.self")
+  archive(@Param("reference") reference: string, @Req() request: AuthenticatedRequest) {
+    return this.archives.archive(request.authentication.userId, reference);
+  }
   @Post("wallets/:walletId/statements")
   @Header("Cache-Control", "private, no-store")
   @Header("X-Content-Type-Options", "nosniff")
@@ -57,7 +65,7 @@ export class WalletStatementController {
   @Header("X-Content-Type-Options", "nosniff")
   @RequireSelfPermissions("statement.export.self")
   async pdf(@Param("reference") reference: string, @Req() request: AuthenticatedRequest) {
-    const result = await this.statements.pdf(request.authentication.userId, reference);
+    const result = await this.archives.pdf(request.authentication.userId, reference);
     return new StreamableFile(result.bytes, {
       type: "application/pdf",
       disposition: `attachment; filename="${result.fileName}"`,

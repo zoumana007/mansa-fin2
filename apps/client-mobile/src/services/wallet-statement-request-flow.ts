@@ -77,7 +77,7 @@ export function createWalletStatementRequestFlow(
           !/^[a-f0-9]{64}$/.test(saved.sourceSnapshotHash) ||
           saved.status !== "GENERATING" ||
           saved.officiallyIssued !== false ||
-          saved.artifactArchived !== false
+          typeof saved.artifactArchived !== "boolean"
         ) {
           throw new Error("confirmation");
         }
@@ -87,7 +87,7 @@ export function createWalletStatementRequestFlow(
           sourceSnapshotHash: saved.sourceSnapshotHash,
           status: "GENERATING",
           officiallyIssued: false,
-          artifactArchived: false,
+          artifactArchived: saved.artifactArchived,
         };
       }
       return { version: 1, apiBaseUrl: base, intent, confirmed };

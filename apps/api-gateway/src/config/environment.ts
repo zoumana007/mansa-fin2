@@ -1,4 +1,8 @@
 export interface Environment {
+  FINANCIAL_DOCUMENT_STORAGE_ENDPOINT?: string;
+  FINANCIAL_DOCUMENT_STORAGE_BUCKET?: string;
+  FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY?: string;
+  FINANCIAL_DOCUMENT_STORAGE_SECRET_KEY?: string;
   ACCESS_TOKEN_SECRET: string;
   DATABASE_URL: string;
   TOKEN_HASH_SECRET: string;
@@ -139,6 +143,7 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   }
 
   return {
+    ...validateFinancialDocumentStorage(input),
     ...(refundAutomation !== undefined
       ? { TONTINE_REFUND_AUTOMATION_ENABLED: refundAutomation === "true" }
       : {}),
@@ -175,5 +180,47 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
           KYC_STORAGE_SECRET_KEY: input.KYC_STORAGE_SECRET_KEY as string,
         }
       : {}),
+  };
+}
+
+function validateFinancialDocumentStorage(input: Record<string, unknown>): Partial<Environment> {
+  const keys = [
+    "FINANCIAL_DOCUMENT_STORAGE_ENDPOINT",
+    "FINANCIAL_DOCUMENT_STORAGE_BUCKET",
+    "FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY",
+    "FINANCIAL_DOCUMENT_STORAGE_SECRET_KEY",
+  ] as const;
+  if (keys.every((key) => input[key] === undefined)) return {};
+  if (keys.some((key) => typeof input[key] !== "string" || !input[key].trim())) {
+    throw new Error("Financial document storage requires endpoint, bucket and both credentials");
+  }
+  let endpoint: URL;
+  try {
+    endpoint = new URL((input.FINANCIAL_DOCUMENT_STORAGE_ENDPOINT as string).trim());
+  } catch {
+    throw new Error("Financial document storage endpoint is invalid");
+  }
+  if (
+    endpoint.username ||
+    endpoint.password ||
+    endpoint.search ||
+    endpoint.hash ||
+    (endpoint.protocol !== "https:" &&
+      !(
+        endpoint.protocol === "http:" &&
+        ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)
+      ))
+  ) {
+    throw new Error(
+      "Financial document storage requires HTTPS outside loopback and a private endpoint",
+    );
+  }
+  return {
+    FINANCIAL_DOCUMENT_STORAGE_ENDPOINT: endpoint.toString().replace(/\/$/, ""),
+    FINANCIAL_DOCUMENT_STORAGE_BUCKET: (input.FINANCIAL_DOCUMENT_STORAGE_BUCKET as string).trim(),
+    FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY: (
+      input.FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY as string
+    ).trim(),
+    FINANCIAL_DOCUMENT_STORAGE_SECRET_KEY: input.FINANCIAL_DOCUMENT_STORAGE_SECRET_KEY as string,
   };
 }

@@ -119,7 +119,7 @@ export function WalletStatementRequestPanel({
         Créer un relevé
       </Text>
       <Text style={styles.notice}>
-        Compte principal · copie privée non signée et non archivée. Période en UTC, date de fin
+        Compte principal · copie privée non signée. Période en UTC, date de fin
         exclue ; 366 jours maximum.
       </Text>
       {period === null ? (

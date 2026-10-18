@@ -20,7 +20,7 @@ export interface RequestedWalletStatement {
   sourceSnapshotHash: string;
   status: "GENERATING";
   officiallyIssued: false;
-  artifactArchived: false;
+  artifactArchived: boolean;
 }
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -139,7 +139,7 @@ async function requestWalletStatementWithSignal(
     value.periodEnd !== intent.periodEnd ||
     value.status !== "GENERATING" ||
     value.officiallyIssued !== false ||
-    value.artifactArchived !== false ||
+    typeof value.artifactArchived !== "boolean" ||
     typeof value.publicReference !== "string" ||
     !/^fnd_[a-f0-9]{40}$/.test(value.publicReference) ||
     typeof value.sourceSnapshotHash !== "string" ||
@@ -153,6 +153,6 @@ async function requestWalletStatementWithSignal(
     sourceSnapshotHash: value.sourceSnapshotHash,
     status: "GENERATING",
     officiallyIssued: false,
-    artifactArchived: false,
+    artifactArchived: value.artifactArchived,
   };
 }

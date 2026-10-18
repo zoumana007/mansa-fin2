@@ -93,7 +93,7 @@ void test("statement response cannot fabricate issuance, switch scope or return 
     { periodStart: input.periodEnd },
     { periodEnd: input.periodStart },
     { officiallyIssued: true },
-    { artifactArchived: true },
+    { artifactArchived: "true" },
     { status: "AVAILABLE" },
     { kind: "OTHER" },
     { version: 2 },
@@ -103,6 +103,17 @@ void test("statement response cannot fabricate issuance, switch scope or return 
     await assert.rejects(requestWalletStatement(session, input, reply({ ...result, ...patch })));
   for (const payload of [null, [], "invalid"])
     await assert.rejects(requestWalletStatement(session, input, reply(payload)));
+});
+
+void test("an archived private PDF remains explicitly unofficial", async () => {
+  const archived = await requestWalletStatement(
+    session,
+    input,
+    reply({ ...result, artifactArchived: true }),
+  );
+  assert.equal(archived.artifactArchived, true);
+  assert.equal(archived.officiallyIssued, false);
+  assert.equal(archived.status, "GENERATING");
 });
 
 void test("HTTP failures never leak backend messages or count as confirmed documents", async () => {

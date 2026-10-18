@@ -152,7 +152,7 @@ function FinancialDocumentsContent({
             ) : null}
             <Text style={styles.notice}>
               {canRequestPrivateWalletStatement(selected)
-                ? "Copie privée non signée et non archivée : ce relevé ne constitue pas une attestation officielle. Choisissez ensuite où l’enregistrer ou le partager."
+                ? "Copie privée non signée : ce relevé ne constitue pas une attestation officielle. Choisissez ensuite où l’enregistrer ou le partager."
                 : "La facture est téléchargée dans Mansa, puis vous choisissez « Enregistrer dans Fichiers » ou une autre destination sûre."}
             </Text>
           </>
