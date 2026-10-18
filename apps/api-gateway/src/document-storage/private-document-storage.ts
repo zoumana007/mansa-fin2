@@ -12,6 +12,7 @@ import { createHash } from "node:crypto";
 export class PrivateDocumentStorage {
   private readonly client: S3Client | null;
   private readonly bucket: string | null;
+  private readonly immutableWriteAllowed: boolean;
   constructor(options: {
     endpoint?: string | undefined;
     bucket?: string | undefined;
@@ -19,6 +20,19 @@ export class PrivateDocumentStorage {
     secretAccessKey?: string | undefined;
   }) {
     this.bucket = options.bucket ?? null;
+    try {
+      const endpoint = new URL(options.endpoint ?? "");
+      this.immutableWriteAllowed =
+        !endpoint.username &&
+        !endpoint.password &&
+        !endpoint.search &&
+        !endpoint.hash &&
+        (endpoint.protocol === "https:" ||
+          (endpoint.protocol === "http:" &&
+            ["localhost", "127.0.0.1", "[::1]"].includes(endpoint.hostname)));
+    } catch {
+      this.immutableWriteAllowed = false;
+    }
     this.client =
       options.endpoint && options.bucket && options.accessKeyId && options.secretAccessKey
         ? new S3Client({
@@ -65,6 +79,53 @@ export class PrivateDocumentStorage {
       checksumSha256: object.ChecksumSHA256 ?? null,
       encryption: object.ServerSideEncryption ?? null,
     };
+  }
+  /** Conditional server-side write followed by a full integrity read, never overwrite. */
+  async writeImmutableObject(storageKey: string, bytes: Buffer, contentType: string) {
+    if (this.client === null || this.bucket === null)
+      throw new ServiceUnavailableException("Private document storage is not configured");
+    if (
+      !this.immutableWriteAllowed ||
+      typeof storageKey !== "string" ||
+      storageKey.length > 500 ||
+      !/^[A-Za-z0-9_/-]+\.(pdf|csv)$/.test(storageKey) ||
+      storageKey.startsWith("/") ||
+      storageKey.includes("//") ||
+      !Buffer.isBuffer(bytes) ||
+      bytes.length < 1 ||
+      bytes.length > 32 * 1024 * 1024 ||
+      !["application/pdf", "text/csv; charset=utf-8"].includes(contentType) ||
+      !storageKey.endsWith(contentType === "application/pdf" ? ".pdf" : ".csv")
+    ) {
+      throw new ServiceUnavailableException("Private document archive input is invalid");
+    }
+    // Copy before any await so the caller cannot change the bytes after hashing.
+    const body = Buffer.from(bytes);
+    const expected = {
+      contentType,
+      byteSize: body.length,
+      contentHash: createHash("sha256").update(body).digest("hex"),
+    };
+    try {
+      await this.client.send(
+        new PutObjectCommand({
+          Bucket: this.bucket,
+          Key: storageKey,
+          Body: body,
+          ContentType: contentType,
+          ContentLength: body.length,
+          ChecksumSHA256: Buffer.from(expected.contentHash, "hex").toString("base64"),
+          ServerSideEncryption: "AES256",
+          IfNoneMatch: "*",
+        }),
+        { abortSignal: AbortSignal.timeout(30_000) },
+      );
+    } catch {
+      // A conditional conflict or uncertain PUT is successful only if exact bytes
+      // can be read back. Never retry with an unconditional overwriting PUT.
+    }
+    await this.readVerifiedObject(storageKey, expected);
+    return expected;
   }
   async readVerifiedObject(
     storageKey: string,

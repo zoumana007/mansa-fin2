@@ -65,6 +65,10 @@ serveur `GENERATING`. Un bouton utilisable ne constitue pas une émission offici
 
 ## Prochain bloc technique cohérent : archivage privé versionné
 
+Avancée après ce bilan : le [transport d'écriture objet immuable](private-document-immutable-write-v1.md)
+est désormais implémenté et testé isolément. Le raccordement des relevés et des
+versions en base n'est pas encore réalisé ; ce progrès ne clôt pas les points 7 à 9.
+
 Points d'appui déjà présents :
 
 - `PrivateDocumentStorage` pour transport S3-compatible, chiffrement AES256 demandé,
