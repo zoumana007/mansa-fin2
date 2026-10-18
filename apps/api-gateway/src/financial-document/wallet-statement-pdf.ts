@@ -2,6 +2,7 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import { statementDecimal, validateStatement } from "./wallet-statement-policy.js";
 
 export const WALLET_PDF_TEMPLATE = "wallet-pdf-v1";
+export const WALLET_ARCHIVE_PDF_TEMPLATE = "wallet-private-pdf-v2";
 const width = 841.89,
   height = 595.28,
   margin = 40;
@@ -26,16 +27,39 @@ export async function renderWalletStatementPdf(
   hash: string,
   reference: string,
 ): Promise<Buffer> {
+  return renderPrivateWalletPdf(value, hash, reference, false);
+}
+
+/** Eligible for private archival; rendering alone never certifies persistence. */
+export async function renderArchiveReadyWalletStatementPdf(
+  value: unknown,
+  hash: string,
+  reference: string,
+): Promise<Buffer> {
+  return renderPrivateWalletPdf(value, hash, reference, true);
+}
+
+async function renderPrivateWalletPdf(
+  value: unknown,
+  hash: string,
+  reference: string,
+  archiveReady: boolean,
+): Promise<Buffer> {
   const snapshot = validateStatement(value, hash);
   if (!/^fnd_[a-f0-9]{40}$/.test(reference))
     throw new Error("Invalid statement document reference");
   const pdf = await PDFDocument.create();
   pdf.setTitle("Relevé Wallet Mansa - copie privée");
   pdf.setAuthor("Mansa");
-  pdf.setSubject("Capture comptable privée, non signée et non archivée");
+  const template = archiveReady ? WALLET_ARCHIVE_PDF_TEMPLATE : WALLET_PDF_TEMPLATE;
+  pdf.setSubject(
+    archiveReady
+      ? "Capture comptable privée non signée - ne constitue pas une attestation officielle"
+      : "Capture comptable privée, non signée et non archivée",
+  );
   pdf.setCreationDate(new Date(snapshot.capturedAt));
   pdf.setModificationDate(new Date(snapshot.capturedAt));
-  pdf.setProducer(`Mansa ${WALLET_PDF_TEMPLATE}`);
+  pdf.setProducer(`Mansa ${template}`);
   pdf.setCreator("Mansa");
   const regular = await pdf.embedFont(StandardFonts.Helvetica);
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
@@ -59,7 +83,9 @@ export async function renderWalletStatementPdf(
       color: ink,
     });
     page.drawText(
-      "Capture comptable non signée et non archivée - ne constitue pas une attestation officielle.",
+      archiveReady
+        ? "Copie comptable privée non signée - ne constitue pas une attestation officielle."
+        : "Capture comptable non signée et non archivée - ne constitue pas une attestation officielle.",
       { x: margin, y: 538, size: 8, font: regular, color: muted },
     );
     page.drawText(`Référence : ${reference}`, {
@@ -171,7 +197,7 @@ export async function renderWalletStatementPdf(
       color: muted,
     });
     page.drawText(
-      `${WALLET_PDF_TEMPLATE} | Mouvements comptabilisés uniquement | Disponibilité et réserves non attestées`,
+      `${template} | Mouvements comptabilisés uniquement | Disponibilité et réserves non attestées`,
       { x: margin, y: 24, size: 6.5, font: regular, color: muted },
     );
     const number = `${String(index + 1)} / ${String(pages.length)}`;

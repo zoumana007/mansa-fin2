@@ -1,10 +1,13 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHash } from "node:crypto";
 import { PDFDocument } from "pdf-lib";
 import {
   renderWalletStatementPdf,
   WALLET_PDF_TEMPLATE,
+  renderArchiveReadyWalletStatementPdf,
+  WALLET_ARCHIVE_PDF_TEMPLATE,
 } from "../src/financial-document/wallet-statement-pdf.js";
 import {
   renderStatementCsv,
@@ -19,6 +22,10 @@ void test("private Wallet PDF paginates exact frozen movements and renders repro
     hash = statementHash(snapshot),
     reference = `fnd_${"a".repeat(40)}`;
   const bytes = await renderWalletStatementPdf(snapshot, hash, reference);
+  assert.equal(
+    createHash("sha256").update(bytes).digest("hex"),
+    "3527d872a2472911082a9b0088172e7dcfae383c0575657b92e352cdd14eb270",
+  );
   const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
   assert.equal(bytes.subarray(0, 5).toString(), "%PDF-");
   assert.ok(pdf.getPageCount() >= 3);
@@ -81,5 +88,63 @@ void test("PDF route keeps the same dedicated self export permission and class M
       Reflect.get(WalletStatementController.prototype, "pdf"),
     ),
     ["statement.export.self"],
+  );
+});
+
+void test("archive-ready private PDF has a separate reproducible template without claiming official or completed archival issuance", async () => {
+  const snapshot = walletStatementFixture();
+  const hash = statementHash(snapshot),
+    reference = `fnd_${"a".repeat(40)}`;
+  const before = structuredClone(snapshot);
+  const bytes = await renderArchiveReadyWalletStatementPdf(snapshot, hash, reference);
+  const pdf = await PDFDocument.load(bytes, { updateMetadata: false });
+  assert.equal(pdf.getProducer(), `Mansa ${WALLET_ARCHIVE_PDF_TEMPLATE}`);
+  assert.match(pdf.getSubject() ?? "", /non signée/);
+  assert.ok(!(pdf.getSubject() ?? "").includes("non archivée"));
+  assert.match(pdf.getSubject() ?? "", /ne constitue pas une attestation officielle/);
+  assert.equal(pdf.getCreationDate()?.toISOString(), snapshot.capturedAt);
+  assert.equal(
+    pdf.getPageCount(),
+    (
+      await PDFDocument.load(await renderWalletStatementPdf(snapshot, hash, reference))
+    ).getPageCount(),
+  );
+  assert.deepEqual(await renderArchiveReadyWalletStatementPdf(snapshot, hash, reference), bytes);
+  assert.notDeepEqual(await renderWalletStatementPdf(snapshot, hash, reference), bytes);
+  assert.deepEqual(snapshot, before);
+});
+
+void test("archive-ready rendering keeps exact extreme values and rejects invalid sources before producing bytes", async () => {
+  const empty = walletStatementFixture(0),
+    reference = `fnd_${"c".repeat(40)}`;
+  assert.equal(
+    (
+      await PDFDocument.load(
+        await renderArchiveReadyWalletStatementPdf(empty, statementHash(empty), reference),
+      )
+    ).getPageCount(),
+    1,
+  );
+  const large = walletStatementFixture(1);
+  const line = large.lines[0];
+  assert.ok(line);
+  large.openingAtoms = "8".repeat(78);
+  line.balanceAtoms = (BigInt(large.openingAtoms) + BigInt(line.amountAtoms)).toString();
+  large.closingAtoms = line.balanceAtoms;
+  assert.equal(
+    (
+      await PDFDocument.load(
+        await renderArchiveReadyWalletStatementPdf(large, statementHash(large), reference),
+      )
+    ).getPageCount(),
+    1,
+  );
+  await assert.rejects(
+    renderArchiveReadyWalletStatementPdf(large, "f".repeat(64), reference),
+    /fingerprint/,
+  );
+  await assert.rejects(
+    renderArchiveReadyWalletStatementPdf(empty, statementHash(empty), "../other"),
+    /reference/,
   );
 });

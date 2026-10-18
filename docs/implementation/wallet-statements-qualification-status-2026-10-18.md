@@ -68,6 +68,8 @@ serveur `GENERATING`. Un bouton utilisable ne constitue pas une émission offici
 Avancée après ce bilan : le [transport d'écriture objet immuable](private-document-immutable-write-v1.md)
 est désormais implémenté et testé isolément. Le raccordement des relevés et des
 versions en base n'est pas encore réalisé ; ce progrès ne clôt pas les points 7 à 9.
+Le [modèle PDF privé v2](wallet-private-pdf-v2.md) est également préparé et contrôlé
+visuellement ; il n'est pas encore utilisé par les routes ni déclaré archivé.
 
 Points d'appui déjà présents :
 
