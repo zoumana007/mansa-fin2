@@ -97,10 +97,11 @@ export class WalletStatementService {
     return { document, snapshot };
   }
   private present(
-    document: { publicReference: string; sourceSnapshotHash: string | null },
+    document: { id: string; publicReference: string; sourceSnapshotHash: string | null },
     snapshot: WalletStatementSnapshot,
   ) {
     return {
+      documentId: document.id,
       publicReference: document.publicReference,
       sourceSnapshotHash: document.sourceSnapshotHash,
       status: "GENERATING" as const,

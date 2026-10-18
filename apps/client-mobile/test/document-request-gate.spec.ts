@@ -45,9 +45,12 @@ void test("document integration refreshes only after persisted confirmation and 
     new URL("../src/components/WalletStatementRequestPanel.tsx", import.meta.url),
     "utf8",
   );
-  assert.ok(screen.includes("onConfirmed={load}"));
+  assert.ok(screen.includes("onConfirmed={handleConfirmed}"));
+  assert.ok(screen.includes("open({ id: result.documentId }, result.publicReference)"));
   assert.ok(screen.includes("<FinancialDocumentsContent key="));
   assert.match(screen, /return \(\) => \{\s*requests.invalidate\(\)/);
   assert.ok(!screen.includes("setDocuments(null)"));
-  assert.ok(panel.indexOf("await flow.submit(requested)") < panel.indexOf("await onConfirmed()"));
+  assert.ok(
+    panel.indexOf("await flow.submit(requested)") < panel.indexOf("await onConfirmed(result)"),
+  );
 });

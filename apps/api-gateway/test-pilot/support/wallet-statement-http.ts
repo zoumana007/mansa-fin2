@@ -88,6 +88,11 @@ export async function exerciseWalletStatementHttp(f: Fixture) {
     request(path, owner.token, 201, body),
   ]);
   assert.equal(created.payload.publicReference, concurrent.payload.publicReference);
+  assert.equal(created.payload.documentId, concurrent.payload.documentId);
+  assert.ok(typeof created.payload.documentId === "string");
+  const metadata = await request(`${root}/${created.payload.documentId}`, owner.token, 200);
+  assert.equal(metadata.payload.publicReference, created.payload.publicReference);
+  await request(`${root}/${created.payload.documentId}`, outsider.token, 404);
   assert.equal(created.payload.openingAtoms, "0");
   assert.equal(created.payload.closingAtoms, "505000");
   assert.equal(created.payload.officiallyIssued, false);

@@ -14,6 +14,7 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { WalletStatementRequestPanel } from "../components/WalletStatementRequestPanel";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
+import type { RequestedWalletStatement } from "../api/wallet-statements";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
 import { downloadAndShareWalletStatementCsv } from "../services/wallet-statement-csv";
@@ -63,7 +64,7 @@ function FinancialDocumentsContent({
     return () => { requests.invalidate(); };
   }, [load, requests]);
 
-  const open = async (document: ClientFinancialDocument) => {
+  const open = useCallback(async (document: Pick<ClientFinancialDocument, "id">, reference?: string) => {
     if (session === null) return;
     const current = requests.begin("detail");
     requests.invalidate("download");
@@ -71,11 +72,18 @@ function FinancialDocumentsContent({
     try {
       const result = await getClientFinancialDocument(session, document.id);
       if (result.id !== document.id) throw new Error("Le document retourné ne correspond pas à votre sélection.");
+      if (reference !== undefined && result.publicReference !== reference) throw new Error("Le relevé retourné ne correspond pas à la confirmation.");
       if (current()) setSelected(result);
     } catch (caught) {
       if (current()) setError(caught instanceof Error ? caught.message : "Document indisponible.");
     }
-  };
+  }, [session, requests]);
+
+  const handleConfirmed = useCallback(async (result: RequestedWalletStatement) => {
+    const current = requests.begin("confirmed");
+    await load();
+    if (current() && result.documentId !== undefined) await open({ id: result.documentId }, result.publicReference);
+  }, [load, open, requests]);
 
   const downloadDocument = async (format: "pdf" | "csv" = "pdf") => {
     if (session === null || selected === null || downloadLock.current) return;
@@ -162,7 +170,7 @@ function FinancialDocumentsContent({
       <Text accessibilityRole="header" style={styles.title}>Mes documents</Text>
       <Text style={styles.intro}>Relevés, reçus et documents de votre compte.</Text>
       <ActionButton accessibilityHint="Retourne au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
-      <WalletStatementRequestPanel key={`${session.apiBaseUrl}:${session.payerWalletId}`} session={session} onConfirmed={load} />
+      <WalletStatementRequestPanel key={`${session.apiBaseUrl}:${session.payerWalletId}`} session={session} onConfirmed={handleConfirmed} />
       {loading && documents === null ? <ContentState message="Chargement des documents…" state="loading" /> : null}
       {error === null ? null : <ContentState message={error} state="error" />}
       {documents?.length === 0 ? <ContentState message="Aucun document pour le moment." state="empty" /> : null}

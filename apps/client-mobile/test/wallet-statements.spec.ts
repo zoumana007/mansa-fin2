@@ -139,3 +139,17 @@ void test("invalid destinations and requests fail before credentials are sent", 
   await assert.rejects(requestWalletStatement(session, { ...input, walletId: "bad" }, fetcher));
   assert.equal(calls, 0);
 });
+
+void test("new confirmations retain a validated document ID while older response contracts remain readable", async () => {
+  const documentId = "33333333-3333-4333-8333-333333333333";
+  assert.equal(
+    (await requestWalletStatement(session, input, reply({ ...result, documentId }))).documentId,
+    documentId,
+  );
+  assert.equal((await requestWalletStatement(session, input, reply(result))).documentId, undefined);
+  for (const invalid of ["../other", "", 123, null]) {
+    await assert.rejects(
+      requestWalletStatement(session, input, reply({ ...result, documentId: invalid })),
+    );
+  }
+});

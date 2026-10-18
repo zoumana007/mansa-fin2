@@ -26,7 +26,7 @@ export function WalletStatementRequestPanel({
   onConfirmed,
 }: {
   session: ClientSession;
-  onConfirmed: () => Promise<void>;
+  onConfirmed: (result: RequestedWalletStatement) => Promise<void>;
 }) {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [start, setStart] = useState("");
@@ -85,7 +85,7 @@ export function WalletStatementRequestPanel({
         const result = await flow.submit(requested);
         if (epoch.current === current) {
           setConfirmed(result);
-          await onConfirmed();
+          await onConfirmed(result);
         }
       } else if (action === "download" && confirmed !== null) {
         await downloadAndShareWalletStatementPdf(session, confirmed.publicReference);

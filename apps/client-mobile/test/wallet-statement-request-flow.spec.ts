@@ -184,3 +184,17 @@ void test("stored confirmations are scoped and parsed as untrusted data", async 
     assert.equal(raw(), JSON.stringify(saved));
   }
 });
+
+void test("document identity survives recovery without a new capture or loss of older confirmations", async () => {
+  const { store } = memory();
+  const confirmed = { ...result, documentId: "33333333-3333-4333-8333-333333333333" };
+  await createWalletStatementRequestFlow(session, store, newKey, () =>
+    Promise.resolve(confirmed),
+  ).submit(period);
+  const restored = await createWalletStatementRequestFlow(session, store, newKey).restore();
+  assert.deepEqual(restored?.confirmed, confirmed);
+  const raw = await store.read();
+  assert.ok(raw !== null);
+  await store.write(raw.replace(confirmed.documentId, "../outside"));
+  await assert.rejects(createWalletStatementRequestFlow(session, store, newKey).restore());
+});

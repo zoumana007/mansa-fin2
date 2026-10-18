@@ -10,6 +10,8 @@ export interface WalletStatementRequest {
 
 /** Only identity is exposed here: monetary values remain in the verified PDF. */
 export interface RequestedWalletStatement {
+  /** Optional for confirmations saved by previous application versions. */
+  documentId?: string;
   publicReference: string;
   sourceSnapshotHash: string;
   status: "GENERATING";
@@ -109,6 +111,8 @@ export async function requestWalletStatement(
   }
   const value = payload as Record<string, unknown>;
   if (
+    (value.documentId !== undefined &&
+      (typeof value.documentId !== "string" || !uuid.test(value.documentId))) ||
     value.kind !== "WALLET_LEDGER_STATEMENT_V1" ||
     value.version !== 1 ||
     value.walletId !== intent.walletId ||
@@ -125,6 +129,7 @@ export async function requestWalletStatement(
     throw new Error("Le relevé retourné ne correspond pas à la demande.");
   }
   return {
+    ...(typeof value.documentId === "string" ? { documentId: value.documentId } : {}),
     publicReference: value.publicReference,
     sourceSnapshotHash: value.sourceSnapshotHash,
     status: "GENERATING",

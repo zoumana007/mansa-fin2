@@ -63,6 +63,14 @@ export function createWalletStatementRequestFlow(
       if (value.confirmed !== null) {
         const saved = object(value.confirmed);
         if (
+          saved.documentId !== undefined &&
+          (typeof saved.documentId !== "string" ||
+            !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+              saved.documentId,
+            ))
+        )
+          throw new Error("document identity");
+        if (
           typeof saved.publicReference !== "string" ||
           !/^fnd_[a-f0-9]{40}$/.test(saved.publicReference) ||
           typeof saved.sourceSnapshotHash !== "string" ||
@@ -74,6 +82,7 @@ export function createWalletStatementRequestFlow(
           throw new Error("confirmation");
         }
         confirmed = {
+          ...(typeof saved.documentId === "string" ? { documentId: saved.documentId } : {}),
           publicReference: saved.publicReference,
           sourceSnapshotHash: saved.sourceSnapshotHash,
           status: "GENERATING",
