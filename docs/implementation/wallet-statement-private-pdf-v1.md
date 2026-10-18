@@ -1,5 +1,10 @@
 # Wallet — PDF privé du relevé capturé v1
 
+> État historique du lot PDF initial. Le raccordement Client a depuis été livré ;
+> consulter le [bilan consolidé au 18 octobre 2026](wallet-statements-qualification-status-2026-10-18.md)
+> pour l'état actuel et les restes. Les résultats de qualification ci-dessous
+> restent ceux du lot initial.
+
 ## Portée
 
 Complément du [parcours CSV](wallet-statement-csv-capture-v1.md), dans le domaine
