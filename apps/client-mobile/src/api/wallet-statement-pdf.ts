@@ -6,6 +6,9 @@ export function walletStatementPdfFileName(reference: string): string {
 }
 export function walletStatementPdfUrl(session: ClientSession, reference: string): string {
   walletStatementPdfFileName(reference);
+  return `${walletStatementApiBaseUrl(session)}/v1/financial-documents/me/wallet-statements/${reference}/pdf`;
+}
+export function walletStatementApiBaseUrl(session: ClientSession): string {
   const base = new URL(session.apiBaseUrl);
   if (
     base.username ||
@@ -16,5 +19,5 @@ export function walletStatementPdfUrl(session: ClientSession, reference: string)
       !(base.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname)))
   )
     throw new Error("Destination du relevé invalide.");
-  return `${session.apiBaseUrl.replace(/\/$/, "")}/v1/financial-documents/me/wallet-statements/${reference}/pdf`;
+  return session.apiBaseUrl.replace(/\/$/, "");
 }
