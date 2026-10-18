@@ -29,15 +29,24 @@ export class WalletStatementArchiveService {
     >`SELECT to_regprocedure('public.protect_private_wallet_pdf_version()') IS NOT NULL AS available`;
     if (schema.length !== 1 || schema[0]?.available !== true)
       throw new ConflictException("Private archive migration required");
-    const bytes = await renderArchiveReadyWalletStatementPdf(
-      source.snapshot,
-      source.document.sourceSnapshotHash ?? "",
-      reference,
-    );
+    const existing = source.document.versions[0];
+    // A replay verifies the immutable stored version, not a new renderer invocation.
+    const bytes =
+      existing === undefined
+        ? await renderArchiveReadyWalletStatementPdf(
+            source.snapshot,
+            source.document.sourceSnapshotHash ?? "",
+            reference,
+          )
+        : await this.storage.readVerifiedObject(
+            existing.artifactStorageKey,
+            validateWalletArchiveVersion(existing, source.document.id, source.snapshot.capturedAt),
+          );
     const contentHash = statementContentHash(bytes);
     const storageKey = walletArchiveKey(source.document.id, contentHash);
     // No DB transaction is held across an external storage request.
-    await this.storage.writeImmutableObject(storageKey, bytes, "application/pdf");
+    if (existing === undefined)
+      await this.storage.writeImmutableObject(storageKey, bytes, "application/pdf");
     return withSerializationRetry(() =>
       this.prisma.$transaction(
         async (database) => {
@@ -108,9 +117,15 @@ export class WalletStatementArchiveService {
   }
 
   async pdf(actor: string, reference: string) {
-    const source = await this.statements.privateArchiveSource(actor, reference);
+    let source = await this.statements.privateArchiveSource(actor, reference);
+    if (source.document.versions.length === 0) {
+      const transient = await this.statements.pdf(actor, reference);
+      if (transient !== null) return transient;
+      // Archival won the row lock: never return the old v1 PDF or silently retry it.
+      source = await this.statements.privateArchiveSource(actor, reference);
+    }
     const version = source.document.versions[0];
-    if (version === undefined) return this.statements.pdf(actor, reference);
+    if (version === undefined) throw new ConflictException("Private archive version disappeared");
     const expected = validateWalletArchiveVersion(
       version,
       source.document.id,

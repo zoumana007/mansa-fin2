@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Fixture } from "./tontine-reduced-http.js";
 import { statementContentHash } from "../../src/financial-document/wallet-statement-policy.js";
+import type { WalletStatementService } from "../../src/financial-document/wallet-statement.service.js";
+import { exerciseWalletStatementDownloadRace } from "./wallet-statement-download-race-http.js";
 
 export async function exerciseWalletStatementHttp(
   f: Fixture,
   objects: Map<string, { bytes: Buffer; type: string; checksum: string }>,
+  statements: WalletStatementService,
 ) {
   const { prisma, ledger, request } = f;
   const codes = ["statement.generate.self", "statement.read.self", "statement.export.self"];
@@ -274,6 +277,7 @@ export async function exerciseWalletStatementHttp(
   );
   stored.bytes = original;
   assert.deepEqual(await downloadPdf(), archivedPdf);
+  assert.deepEqual((await request(archiveUrl, owner.token, 201, {})).payload, archived.payload);
   // Storage success followed by DB rollback must not report an archived version.
   // Keep the deterministic object: deleting it could race a successful retry.
   await prisma.$executeRaw`CREATE FUNCTION fail_private_archive_audit_fixture() RETURNS trigger AS $$ BEGIN IF NEW.action='wallet_statement.private_pdf_archived' THEN RAISE EXCEPTION 'isolated audit failure'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`;
@@ -305,6 +309,7 @@ export async function exerciseWalletStatementHttp(
   await request(url + "/csv", owner.token, 404);
   await request(url + "/pdf", owner.token, 404);
   await request(archiveUrl, owner.token, 404, {});
+  await exerciseWalletStatementDownloadRace(f, statements, owner.token, path, body);
   await prisma.ledgerJournal.update({
     where: { code: "GENERAL" },
     data: { fractionalPostingEnabled: false },

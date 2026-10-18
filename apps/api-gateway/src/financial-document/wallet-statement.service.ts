@@ -99,7 +99,12 @@ export class WalletStatementService {
     return { document, snapshot };
   }
   private present(
-    document: { id: string; publicReference: string; sourceSnapshotHash: string | null; versions?: { reason: string | null }[] },
+    document: {
+      id: string;
+      publicReference: string;
+      sourceSnapshotHash: string | null;
+      versions?: { reason: string | null }[];
+    },
     snapshot: WalletStatementSnapshot,
   ) {
     return {
@@ -307,10 +312,27 @@ export class WalletStatementService {
   async pdf(actor: string, reference: string) {
     return this.download(actor, reference, "pdf");
   }
+  private download(
+    actor: string,
+    reference: string,
+    format: "csv",
+  ): Promise<{ bytes: Buffer; fileName: string }>;
+  private download(
+    actor: string,
+    reference: string,
+    format: "pdf",
+  ): Promise<{ bytes: Buffer; fileName: string } | null>;
   private async download(actor: string, reference: string, format: "csv" | "pdf") {
     return this.prisma.$transaction(
       async (database) => {
-        const { document, snapshot } = await this.readWithClient(database, actor, reference);
+        let { document, snapshot } = await this.readWithClient(database, actor, reference);
+        if (format === "pdf") {
+          // Serialize the transient-v1 choice with archive finalization and revocation.
+          // This transaction uses READ COMMITTED so the reread sees a concurrent commit.
+          await database.$queryRaw`SELECT id FROM financial_documents WHERE id=${document.id}::uuid FOR UPDATE`;
+          ({ document, snapshot } = await this.readWithClient(database, actor, reference));
+          if (document.versions.length > 0) return null;
+        }
         const bytes =
           format === "csv"
             ? renderStatementCsv(snapshot, reference)
@@ -334,7 +356,7 @@ export class WalletStatementService {
         });
         return { bytes, fileName: `mansa-wallet-${reference}.${format}` };
       },
-      { isolationLevel: "RepeatableRead", timeout: 15000 },
+      { isolationLevel: format === "pdf" ? "ReadCommitted" : "RepeatableRead", timeout: 15000 },
     );
   }
 }

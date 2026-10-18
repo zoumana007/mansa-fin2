@@ -1,5 +1,7 @@
 # Archivage privé versionné des PDF Wallet
 
+> Suite : [cohérence des téléchargements concurrents et reprise sans réécriture](wallet-private-pdf-download-consistency-v1.md).
+
 ## Contrat livré
 
 `POST /v1/financial-documents/me/wallet-statements/:reference/archive` exige le

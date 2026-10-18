@@ -26,6 +26,7 @@ import { exerciseExpiryLifecycle } from "./support/tontine-expiry-lifecycle.js";
 import { TontineInvitationProcessor } from "../src/tontine/tontine-invitation.processor.js";
 import { TontineDecisionProcessor } from "../src/tontine/tontine-decision.processor.js";
 import { exerciseWalletStatementHttp } from "./support/wallet-statement-http.js";
+import { WalletStatementService } from "../src/financial-document/wallet-statement.service.js";
 
 void test(
   "authenticated HTTP and automatic worker Tontine flows preserve consent and accounting",
@@ -689,7 +690,7 @@ void test(
     await exerciseSchedulerLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineContributionProcessor));
     await exerciseExpiryLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineInvitationProcessor), app.get(TontineDecisionProcessor));
     await exerciseRefundReplanHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, "REDUCED_PAYOUT", false, true, true);
-    await exerciseWalletStatementHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, storage.objects);
+    await exerciseWalletStatementHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, storage.objects, app.get(WalletStatementService));
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },
