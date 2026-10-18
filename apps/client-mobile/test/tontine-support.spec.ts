@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { financialDocumentFixture } from "./support/financial-document-fixture";
 import {
   loadTontineSupport,
   submitTontineSupport,
@@ -35,7 +36,7 @@ void test("dispute evidence rejects invented documents, stale states and unconfi
     await Promise.resolve();
     const path = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
     let payload: unknown = [];
-    if (path.endsWith("/financial-documents/me")) payload = [{ publicReference: "doc_owned" }];
+    if (path.endsWith("/financial-documents/me")) payload = [financialDocumentFixture()];
     else if (path.endsWith("/disputes")) payload = [{ publicReference: "dispute", status }];
     else if (init?.method === "POST") {
       posts++;

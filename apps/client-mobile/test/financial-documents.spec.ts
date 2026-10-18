@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ClientSession } from "../src/api/client-session";
+import { financialDocumentFixture } from "./support/financial-document-fixture";
 import {
   financialDocumentStatusLabel,
   financialDocumentTypeLabel,
@@ -26,7 +27,7 @@ void test("financial documents use only authenticated self-service routes", asyn
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
     calls.push(url);
-    return Promise.resolve(new Response("[]", { status: 200, headers: { "content-type": "application/json" } }));
+    return Promise.resolve(new Response(JSON.stringify(url.endsWith("/me") ? [] : financialDocumentFixture()), { status: 200, headers: { "content-type": "application/json" } }));
   }) as typeof fetch;
   await listClientFinancialDocuments(session, fetcher);
   await getClientFinancialDocument(session, "document/id", fetcher);
