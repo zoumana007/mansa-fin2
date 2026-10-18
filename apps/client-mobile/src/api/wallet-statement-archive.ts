@@ -1,0 +1,96 @@
+import type { ClientSession } from "./client-session";
+import type { RequestedWalletStatement } from "./wallet-statements";
+import { walletStatementApiBaseUrl, walletStatementPdfFileName } from "./wallet-statement-pdf";
+import {
+  DOCUMENT_REQUEST_TIMEOUT_MS,
+  withDocumentRequestDeadline,
+} from "./document-request-deadline";
+
+const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+/** Explicit, repeatable archival of an existing private capture, never a new statement. */
+export function archiveWalletStatement(
+  session: ClientSession,
+  confirmed: RequestedWalletStatement,
+  fetcher: typeof fetch = fetch,
+  timeoutMs = DOCUMENT_REQUEST_TIMEOUT_MS,
+): Promise<RequestedWalletStatement> {
+  // Copy before awaiting: caller changes must not retarget an authenticated operation.
+  const expected = { ...confirmed };
+  const lifecycle: Record<string, unknown> = expected;
+  return withDocumentRequestDeadline(async (signal) => {
+    walletStatementPdfFileName(expected.publicReference);
+    if (
+      lifecycle.status !== "GENERATING" ||
+      lifecycle.officiallyIssued !== false ||
+      typeof expected.artifactArchived !== "boolean" ||
+      !/^[a-f0-9]{64}$/.test(expected.sourceSnapshotHash) ||
+      (expected.documentId !== undefined && !uuid.test(expected.documentId))
+    ) {
+      throw new Error("La confirmation du relevé est invalide. Ne créez pas de nouvelle demande.");
+    }
+    const base = walletStatementApiBaseUrl(session);
+    const response = await fetcher(
+      `${base}/v1/financial-documents/me/wallet-statements/${expected.publicReference}/archive`,
+      {
+        method: "POST",
+        signal,
+        redirect: "error",
+        headers: {
+          authorization: `Bearer ${session.accessToken}`,
+          "content-type": "application/json",
+        },
+        body: "{}",
+      },
+    ).catch(() => {
+      throw new Error("Connexion interrompue. Réessayez l’archivage du même relevé.");
+    });
+    if (!response.ok) {
+      if (response.status === 401) throw new Error("Reconnectez-vous pour archiver votre relevé.");
+      if (response.status === 403)
+        throw new Error(
+          "L’archivage nécessite une authentification renforcée et les autorisations adaptées.",
+        );
+      if (response.status === 404)
+        throw new Error("Ce relevé n’est plus accessible. Actualisez vos documents.");
+      throw new Error("L’archivage n’a pas pu être confirmé. Réessayez sur le même relevé.");
+    }
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("La confirmation d’archivage est invalide. Réessayez sur le même relevé.");
+    }
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload))
+      throw new Error("La confirmation d’archivage est invalide.");
+    const value = payload as Record<string, unknown>;
+    if (
+      typeof value.documentId !== "string" ||
+      !uuid.test(value.documentId) ||
+      (expected.documentId !== undefined && value.documentId !== expected.documentId) ||
+      value.publicReference !== expected.publicReference ||
+      value.versionNumber !== 1 ||
+      value.templateVersion !== "wallet-private-pdf-v2" ||
+      value.status !== "GENERATING" ||
+      value.officiallyIssued !== false ||
+      value.artifactArchived !== true ||
+      typeof value.contentHash !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.contentHash) ||
+      typeof value.byteSize !== "number" ||
+      !Number.isSafeInteger(value.byteSize) ||
+      value.byteSize <= 5 ||
+      value.byteSize > 33554432
+    ) {
+      throw new Error("L’archive retournée ne correspond pas au relevé confirmé.");
+    }
+    // Artifact hash and snapshot hash have different meanings. Do not replace one by the other.
+    return {
+      documentId: value.documentId,
+      publicReference: expected.publicReference,
+      sourceSnapshotHash: expected.sourceSnapshotHash,
+      status: "GENERATING",
+      officiallyIssued: false,
+      artifactArchived: true,
+    };
+  }, timeoutMs);
+}

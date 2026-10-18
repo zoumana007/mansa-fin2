@@ -1,4 +1,5 @@
 import type { ClientSession } from "../api/client-session";
+import { archiveWalletStatement } from "../api/wallet-statement-archive";
 import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
 import {
   prepareWalletStatementRequest,
@@ -19,6 +20,8 @@ interface RecordV1 {
   intent: WalletStatementRequest;
   confirmed: RequestedWalletStatement | null;
 }
+const documentIdPattern =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -33,6 +36,7 @@ export function createWalletStatementRequestFlow(
   newKey: () => string,
   send: typeof requestWalletStatement = requestWalletStatement,
   lock = { busy: false },
+  archive: typeof archiveWalletStatement = archiveWalletStatement,
 ) {
   const base = walletStatementApiBaseUrl(session);
   const read = async (): Promise<RecordV1 | null> => {
@@ -64,10 +68,7 @@ export function createWalletStatementRequestFlow(
         const saved = object(value.confirmed);
         if (
           saved.documentId !== undefined &&
-          (typeof saved.documentId !== "string" ||
-            !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
-              saved.documentId,
-            ))
+          (typeof saved.documentId !== "string" || !documentIdPattern.test(saved.documentId))
         )
           throw new Error("document identity");
         if (
@@ -138,6 +139,43 @@ export function createWalletStatementRequestFlow(
         const result = await send(session, record.intent);
         await store.write(JSON.stringify({ ...record, confirmed: result }));
         return result;
+      } finally {
+        lock.busy = false;
+      }
+    },
+    /** Explicit only: restore and submit never start archival in the background. */
+    async archive(reference: string): Promise<RequestedWalletStatement> {
+      if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
+      lock.busy = true;
+      try {
+        const record = await read();
+        if (record === null || record.confirmed?.publicReference !== reference) {
+          throw new Error("Confirmez le relevé avant de demander son archivage.");
+        }
+        const returned = object(await archive(session, { ...record.confirmed }));
+        if (
+          typeof returned.documentId !== "string" ||
+          !documentIdPattern.test(returned.documentId) ||
+          returned.publicReference !== reference ||
+          returned.sourceSnapshotHash !== record.confirmed.sourceSnapshotHash ||
+          (record.confirmed.documentId !== undefined &&
+            returned.documentId !== record.confirmed.documentId) ||
+          returned.status !== "GENERATING" ||
+          returned.officiallyIssued !== false ||
+          returned.artifactArchived !== true
+        ) {
+          throw new Error("L’archive retournée ne correspond pas au relevé confirmé.");
+        }
+        const confirmed: RequestedWalletStatement = {
+          documentId: returned.documentId,
+          publicReference: record.confirmed.publicReference,
+          sourceSnapshotHash: record.confirmed.sourceSnapshotHash,
+          status: "GENERATING",
+          officiallyIssued: false,
+          artifactArchived: true,
+        };
+        await store.write(JSON.stringify({ ...record, confirmed }));
+        return { ...confirmed };
       } finally {
         lock.busy = false;
       }

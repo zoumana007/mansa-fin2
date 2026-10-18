@@ -1,6 +1,8 @@
 # Archivage privé versionné des PDF Wallet
 
 > Suite : [cohérence des téléchargements concurrents et reprise sans réécriture](wallet-private-pdf-download-consistency-v1.md).
+> Le [transport Client et sa reprise persistante](wallet-statement-client-archive-v1.md)
+> sont également disponibles, sans ajout de déclencheur visuel.
 
 ## Contrat livré
 
