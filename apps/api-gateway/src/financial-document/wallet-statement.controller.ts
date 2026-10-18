@@ -1,0 +1,55 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  StreamableFile,
+} from "@nestjs/common";
+import { IsString, IsUUID, Matches } from "class-validator";
+import { RequireMfa, RequireSelfPermissions } from "../security/access.decorators.js";
+import type { AuthenticatedRequest } from "../security/authenticated-request.js";
+import { WalletStatementService } from "./wallet-statement.service.js";
+
+export class CreateWalletStatementDto {
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) periodStart!: string;
+  @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) periodEnd!: string;
+  @IsUUID("4") requestKey!: string;
+}
+@Controller("v1/financial-documents/me")
+@RequireMfa()
+export class WalletStatementController {
+  constructor(private readonly statements: WalletStatementService) {}
+  @Post("wallets/:walletId/statements")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireSelfPermissions("statement.generate.self")
+  request(
+    @Param("walletId", new ParseUUIDPipe()) walletId: string,
+    @Body() input: CreateWalletStatementDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.statements.request(request.authentication.userId, walletId, input);
+  }
+  @Get("wallet-statements/:reference")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireSelfPermissions("statement.read.self")
+  read(@Param("reference") reference: string, @Req() request: AuthenticatedRequest) {
+    return this.statements.read(request.authentication.userId, reference);
+  }
+  @Get("wallet-statements/:reference/csv")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireSelfPermissions("statement.export.self")
+  async csv(@Param("reference") reference: string, @Req() request: AuthenticatedRequest) {
+    const result = await this.statements.csv(request.authentication.userId, reference);
+    return new StreamableFile(result.bytes, {
+      type: "text/csv; charset=utf-8",
+      disposition: `attachment; filename="${result.fileName}"`,
+    });
+  }
+}

@@ -2,9 +2,11 @@ import { Module } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import { FinancialDocumentController } from "./financial-document.controller.js";
 import { FinancialDocumentService } from "./financial-document.service.js";
+import { WalletStatementController } from "./wallet-statement.controller.js";
+import { WalletStatementService } from "./wallet-statement.service.js";
 
 @Module({
-  controllers: [FinancialDocumentController],
-  providers: [FinancialDocumentService, PrismaService],
+  controllers: [FinancialDocumentController, WalletStatementController],
+  providers: [FinancialDocumentService, WalletStatementService, PrismaService],
 })
 export class FinancialDocumentModule {}
