@@ -1,5 +1,9 @@
 # Appel explicite d'archivage privé côté Client
 
+> Suite : le [bouton validé et son raccordement dans Mes documents](wallet-statement-archive-ui-v1.md)
+> sont maintenant intégrés. Le périmètre décrit ci-dessous est celui du lot de
+> transport précédent.
+
 ## Portée
 
 Le transport Client et le flux persistant savent maintenant appeler l'archivage

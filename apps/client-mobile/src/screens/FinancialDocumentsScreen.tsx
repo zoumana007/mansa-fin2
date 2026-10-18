@@ -15,6 +15,8 @@ import { ContentState } from "../components/ContentState";
 import { WalletStatementRequestPanel } from "../components/WalletStatementRequestPanel";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import type { RequestedWalletStatement } from "../api/wallet-statements";
+import { archiveWalletStatement, readWalletStatementConfirmation } from "../api/wallet-statement-archive";
+import { createPrivateWalletStatementRequest } from "../services/wallet-statement-request";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
 import { downloadAndShareWalletStatementCsv } from "../services/wallet-statement-csv";
@@ -43,6 +45,8 @@ function FinancialDocumentsContent({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
   const downloadLock = useRef(false);
   const [requests] = useState(createDocumentRequestGate);
   const load = useCallback(async () => {
@@ -60,14 +64,19 @@ function FinancialDocumentsContent({
     }
   }, [connectionState, session, requests]);
   useEffect(() => {
+    setArchiving(false);
+    setArchiveNotice(null);
     void load();
     return () => { requests.invalidate(); };
   }, [load, requests]);
 
   const open = useCallback(async (document: Pick<ClientFinancialDocument, "id">, reference?: string) => {
     if (session === null) return;
+    if (reference === undefined) requests.invalidate("confirmed");
     const current = requests.begin("detail");
     requests.invalidate("download");
+    requests.invalidate("archive");
+    setArchiveNotice(null);
     setError(null);
     try {
       const result = await getClientFinancialDocument(session, document.id);
@@ -82,7 +91,10 @@ function FinancialDocumentsContent({
   const handleConfirmed = useCallback(async (result: RequestedWalletStatement) => {
     const current = requests.begin("confirmed");
     await load();
-    if (current() && result.documentId !== undefined) await open({ id: result.documentId }, result.publicReference);
+    if (current() && result.documentId !== undefined) {
+      await open({ id: result.documentId }, result.publicReference);
+      if (current() && result.artifactArchived) setArchiveNotice("Copie privée archivée et vérifiée. Elle reste non signée et non officielle.");
+    }
   }, [load, open, requests]);
 
   const downloadDocument = async (format: "pdf" | "csv" = "pdf") => {
@@ -109,6 +121,41 @@ function FinancialDocumentsContent({
     }
   };
 
+  const archiveDocument = async () => {
+    if (session === null || selected === null || !canRequestPrivateWalletStatement(selected) || downloadLock.current) return;
+    downloadLock.current = true;
+    const current = requests.begin("archive");
+    const document = selected;
+    setArchiving(true);
+    setArchiveNotice(null);
+    setError(null);
+    try {
+      const flow = await createPrivateWalletStatementRequest(session);
+      if (!current()) return;
+      const saved = await flow.restore();
+      if (!current()) return;
+      if (saved?.confirmed?.publicReference === document.publicReference) {
+        if (saved.confirmed.documentId !== undefined && saved.confirmed.documentId !== document.id) throw new Error("Le relevé enregistré ne correspond pas à votre sélection.");
+        await flow.archive(document.publicReference);
+      } else {
+        const confirmation = await readWalletStatementConfirmation(session, document);
+        if (!current()) return;
+        await archiveWalletStatement(session, confirmation);
+      }
+      if (!current()) return;
+      setArchiveNotice("Copie privée archivée et vérifiée. Elle reste non signée et non officielle.");
+      const refreshed = await getClientFinancialDocument(session, document.id);
+      if (refreshed.publicReference !== document.publicReference) throw new Error("Le document actualisé ne correspond pas à votre sélection.");
+      if (current()) setSelected(refreshed);
+      if (current()) await load();
+    } catch (caught) {
+      if (current()) setError(caught instanceof Error ? caught.message : "Archivage non confirmé. Réessayez sur le même relevé.");
+    } finally {
+      if (current()) setArchiving(false);
+      downloadLock.current = false;
+    }
+  };
+
   if (session === null || connectionState !== "online") {
     return <ContentState message="Connectez-vous pour consulter vos documents." state="empty" />;
   }
@@ -119,7 +166,7 @@ function FinancialDocumentsContent({
         <Text accessibilityRole="header" style={styles.title}>
           {financialDocumentTypeLabel(selected.documentType)}
         </Text>
-        <ActionButton accessibilityHint="Retourne à la liste des documents" onPress={() => { requests.invalidate("detail"); requests.invalidate("download"); setDownloading(false); setSelected(null); setError(null); }} variant="secondary">
+        <ActionButton accessibilityHint="Retourne à la liste des documents" disabled={archiving || downloading} onPress={() => { requests.invalidate("detail"); requests.invalidate("download"); requests.invalidate("archive"); setArchiveNotice(null); setDownloading(false); setSelected(null); setError(null); }} variant="secondary">
           Retour aux documents
         </ActionButton>
         <GlassPanel accentColor={theme.accent} style={styles.card}>
@@ -140,16 +187,22 @@ function FinancialDocumentsContent({
           <>
             <ActionButton
               accessibilityHint="Télécharge le document puis ouvre les options d’enregistrement ou de partage de l’appareil"
-              disabled={downloading}
+              disabled={downloading || archiving}
               onPress={() => void downloadDocument()}
             >
               {downloading ? "Téléchargement…" : canRequestPrivateWalletStatement(selected) ? "Télécharger la copie privée PDF" : "Télécharger le PDF"}
             </ActionButton>
             {canRequestPrivateWalletStatement(selected) ? (
-              <ActionButton accessibilityHint="Télécharge le relevé CSV puis ouvre le partage natif" disabled={downloading} onPress={() => void downloadDocument("csv")} variant="secondary">
+              <ActionButton accessibilityHint="Télécharge le relevé CSV puis ouvre le partage natif" disabled={downloading || archiving} onPress={() => void downloadDocument("csv")} variant="secondary">
                 Exporter la copie privée CSV
               </ActionButton>
             ) : null}
+            {canRequestPrivateWalletStatement(selected) ? (
+              <ActionButton accessibilityHint="Archive ou vérifie cette copie privée sans créer un nouveau relevé" disabled={downloading || archiving} onPress={() => void archiveDocument()} variant="secondary">
+                {archiving ? "Archivage…" : version?.templateVersion === "wallet-private-pdf-v2" ? "Vérifier l’archive privée" : "Archiver la copie privée"}
+              </ActionButton>
+            ) : null}
+            {archiveNotice === null ? null : <Text accessibilityLiveRegion="polite" style={styles.notice}>{archiveNotice}</Text>}
             <Text style={styles.notice}>
               {canRequestPrivateWalletStatement(selected)
                 ? "Copie privée non signée : ce relevé ne constitue pas une attestation officielle. Choisissez ensuite où l’enregistrer ou le partager."

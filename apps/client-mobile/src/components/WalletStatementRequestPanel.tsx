@@ -34,6 +34,7 @@ export function WalletStatementRequestPanel({
   const [period, setPeriod] = useState<Period | null>(null);
   const [confirmed, setConfirmed] = useState<RequestedWalletStatement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const epoch = useRef(0);
   const operation = useRef(false);
@@ -46,6 +47,7 @@ export function WalletStatementRequestPanel({
     setStart("");
     setEnd("");
     setBusy(false);
+    setArchiving(false);
     operation.current = false;
     void (async () => {
       try {
@@ -67,11 +69,12 @@ export function WalletStatementRequestPanel({
     };
   }, [session]);
 
-  const run = async (action: "submit" | "download" | "csv" | "new") => {
+  const run = async (action: "submit" | "download" | "csv" | "archive" | "new") => {
     if (flow === null || operation.current) return;
     operation.current = true;
     const current = epoch.current;
     setBusy(true);
+    setArchiving(action === "archive");
     setError(null);
     try {
       if (action === "submit") {
@@ -83,6 +86,12 @@ export function WalletStatementRequestPanel({
         // Freeze the exact interval before an uncertain network response.
         setPeriod(requested);
         const result = await flow.submit(requested);
+        if (epoch.current === current) {
+          setConfirmed(result);
+          await onConfirmed(result);
+        }
+      } else if (action === "archive" && confirmed !== null) {
+        const result = await flow.archive(confirmed.publicReference);
         if (epoch.current === current) {
           setConfirmed(result);
           await onConfirmed(result);
@@ -109,6 +118,7 @@ export function WalletStatementRequestPanel({
       if (epoch.current === current) {
         operation.current = false;
         setBusy(false);
+        setArchiving(false);
       }
     }
   };
@@ -163,6 +173,14 @@ export function WalletStatementRequestPanel({
             variant="secondary"
           >
             Exporter le CSV
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Archive ou vérifie la même copie privée sans créer un nouveau relevé"
+            disabled={busy}
+            onPress={() => void run("archive")}
+            variant="secondary"
+          >
+            {archiving ? "Archivage…" : confirmed.artifactArchived ? "Vérifier l’archive privée" : "Archiver la copie privée"}
           </ActionButton>
           <ActionButton
             accessibilityHint="Clôt la demande confirmée pour choisir une nouvelle période"

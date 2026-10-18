@@ -1,5 +1,9 @@
 import type { ClientSession } from "./client-session";
 import type { RequestedWalletStatement } from "./wallet-statements";
+import {
+  canRequestPrivateWalletStatement,
+  type ClientFinancialDocument,
+} from "./financial-documents";
 import { walletStatementApiBaseUrl, walletStatementPdfFileName } from "./wallet-statement-pdf";
 import {
   DOCUMENT_REQUEST_TIMEOUT_MS,
@@ -7,6 +11,69 @@ import {
 } from "./document-request-deadline";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+
+/** Retrieve only the confirmation needed to archive a document from the list. */
+export function readWalletStatementConfirmation(
+  session: ClientSession,
+  document: ClientFinancialDocument,
+  fetcher: typeof fetch = fetch,
+  timeoutMs = DOCUMENT_REQUEST_TIMEOUT_MS,
+): Promise<RequestedWalletStatement> {
+  const expected = { ...document };
+  return withDocumentRequestDeadline(async (signal) => {
+    if (!canRequestPrivateWalletStatement(expected) || !uuid.test(expected.id))
+      throw new Error("Ce document ne peut pas être archivé comme copie privée.");
+    const response = await fetcher(
+      `${walletStatementApiBaseUrl(session)}/v1/financial-documents/me/wallet-statements/${expected.publicReference}`,
+      {
+        signal,
+        redirect: "error",
+        headers: { authorization: `Bearer ${session.accessToken}` },
+      },
+    ).catch(() => {
+      throw new Error("Connexion interrompue. Réessayez sur le même relevé.");
+    });
+    if (!response.ok)
+      throw new Error(
+        "La confirmation du relevé est inaccessible. Reconnectez-vous ou actualisez vos documents.",
+      );
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("La confirmation du relevé est invalide.");
+    }
+    if (typeof payload !== "object" || payload === null || Array.isArray(payload))
+      throw new Error("La confirmation du relevé est invalide.");
+    const value = payload as Record<string, unknown>;
+    if (
+      value.documentId !== expected.id ||
+      value.publicReference !== expected.publicReference ||
+      value.kind !== "WALLET_LEDGER_STATEMENT_V1" ||
+      value.version !== 1 ||
+      value.status !== "GENERATING" ||
+      value.officiallyIssued !== false ||
+      typeof value.artifactArchived !== "boolean" ||
+      value.countryCode !== expected.countryCode ||
+      value.currencyCode !== expected.currencyCode ||
+      expected.periodStart === null ||
+      expected.periodEnd === null ||
+      value.periodStart !== expected.periodStart ||
+      value.periodEnd !== expected.periodEnd ||
+      typeof value.sourceSnapshotHash !== "string" ||
+      !/^[a-f0-9]{64}$/.test(value.sourceSnapshotHash)
+    )
+      throw new Error("Le relevé retourné ne correspond pas au document sélectionné.");
+    return {
+      documentId: expected.id,
+      publicReference: expected.publicReference,
+      sourceSnapshotHash: value.sourceSnapshotHash,
+      status: "GENERATING",
+      officiallyIssued: false,
+      artifactArchived: value.artifactArchived,
+    };
+  }, timeoutMs);
+}
 
 /** Explicit, repeatable archival of an existing private capture, never a new statement. */
 export function archiveWalletStatement(
