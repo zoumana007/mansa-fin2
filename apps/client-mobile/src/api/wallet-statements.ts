@@ -1,5 +1,9 @@
 import type { ClientSession } from "./client-session";
 import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
+import {
+  DOCUMENT_REQUEST_TIMEOUT_MS,
+  withDocumentRequestDeadline,
+} from "./document-request-deadline";
 
 export interface WalletStatementRequest {
   readonly walletId: string;
@@ -61,10 +65,23 @@ export function validateWalletStatementPeriod(
   }
 }
 
-export async function requestWalletStatement(
+export function requestWalletStatement(
   session: ClientSession,
   input: WalletStatementRequest,
   fetcher: typeof fetch = fetch,
+  timeoutMs = DOCUMENT_REQUEST_TIMEOUT_MS,
+): Promise<RequestedWalletStatement> {
+  return withDocumentRequestDeadline(
+    (signal) => requestWalletStatementWithSignal(session, input, fetcher, signal),
+    timeoutMs,
+  );
+}
+
+async function requestWalletStatementWithSignal(
+  session: ClientSession,
+  input: WalletStatementRequest,
+  fetcher: typeof fetch,
+  signal: AbortSignal,
 ): Promise<RequestedWalletStatement> {
   const intent = prepareWalletStatementRequest(input);
   // Reuse the PDF destination checks; never send credentials to arbitrary protocols.
@@ -73,6 +90,8 @@ export async function requestWalletStatement(
     `${base}/v1/financial-documents/me/wallets/${intent.walletId}/statements`,
     {
       method: "POST",
+      signal,
+      redirect: "error",
       headers: {
         authorization: `Bearer ${session.accessToken}`,
         "content-type": "application/json",

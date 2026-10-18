@@ -1,6 +1,7 @@
 import type { ClientSession } from "./client-session";
 import { parseClientFinancialDocument, parseClientFinancialDocuments } from "./financial-document-contract";
 import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
+import { DOCUMENT_REQUEST_TIMEOUT_MS, withDocumentRequestDeadline } from "./document-request-deadline";
 
 export interface ClientFinancialDocumentVersion {
   versionNumber: number;
@@ -38,10 +39,15 @@ export function canRequestPrivateWalletStatement(document: ClientFinancialDocume
     && /^fnd_[a-f0-9]{40}$/.test(document.publicReference);
 }
 
-async function request(session: ClientSession, path: string, fetcher: Fetcher): Promise<unknown> {
+function request(session: ClientSession, path: string, fetcher: Fetcher, timeoutMs: number): Promise<unknown> {
+  return withDocumentRequestDeadline((signal) => requestWithSignal(session, path, fetcher, signal), timeoutMs);
+}
+
+async function requestWithSignal(session: ClientSession, path: string, fetcher: Fetcher, signal: AbortSignal): Promise<unknown> {
   const response = await fetcher(`${walletStatementApiBaseUrl(session)}${path}`, {
     headers: { authorization: `Bearer ${session.accessToken}` },
     redirect: "error",
+    signal,
   }).catch(() => {
     throw new Error("Connexion interrompue. Réessayez de charger vos documents.");
   });
@@ -61,16 +67,18 @@ async function request(session: ClientSession, path: string, fetcher: Fetcher): 
 export async function listClientFinancialDocuments(
   session: ClientSession,
   fetcher: Fetcher = fetch,
+  timeoutMs = DOCUMENT_REQUEST_TIMEOUT_MS,
 ): Promise<ClientFinancialDocument[]> {
-  return parseClientFinancialDocuments(await request(session, "/v1/financial-documents/me", fetcher));
+  return parseClientFinancialDocuments(await request(session, "/v1/financial-documents/me", fetcher, timeoutMs));
 }
 
 export async function getClientFinancialDocument(
   session: ClientSession,
   documentId: string,
   fetcher: Fetcher = fetch,
+  timeoutMs = DOCUMENT_REQUEST_TIMEOUT_MS,
 ): Promise<ClientFinancialDocument> {
-  const document = parseClientFinancialDocument(await request(session, `/v1/financial-documents/me/${encodeURIComponent(documentId)}`, fetcher));
+  const document = parseClientFinancialDocument(await request(session, `/v1/financial-documents/me/${encodeURIComponent(documentId)}`, fetcher, timeoutMs));
   if (document.id !== documentId) throw new Error("Le document retourné ne correspond pas à votre sélection.");
   return document;
 }
