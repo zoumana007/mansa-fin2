@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
+import { renderWalletStatementPdf, WALLET_PDF_TEMPLATE } from "./wallet-statement-pdf.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { exactLedgerAggregateAtoms, EXACT_LEDGER_SCALE } from "../ledger/exact-ledger-precision.js";
@@ -293,25 +294,39 @@ export class WalletStatementService {
     );
   }
   async csv(actor: string, reference: string) {
+    return this.download(actor, reference, "csv");
+  }
+  async pdf(actor: string, reference: string) {
+    return this.download(actor, reference, "pdf");
+  }
+  private async download(actor: string, reference: string, format: "csv" | "pdf") {
     return this.prisma.$transaction(
       async (database) => {
         const { document, snapshot } = await this.readWithClient(database, actor, reference);
-        const bytes = renderStatementCsv(snapshot, reference);
+        const bytes =
+          format === "csv"
+            ? renderStatementCsv(snapshot, reference)
+            : await renderWalletStatementPdf(
+                snapshot,
+                document.sourceSnapshotHash ?? "",
+                reference,
+              );
         await database.financialDocumentAudit.create({
           data: {
             documentId: document.id,
             actorUserId: actor,
-            action: "wallet_statement.csv_downloaded",
+            action: `wallet_statement.${format}_downloaded`,
             details: {
               sourceSnapshotHash: document.sourceSnapshotHash,
               contentHash: statementContentHash(bytes),
               byteSize: bytes.length,
+              templateVersion: format === "pdf" ? WALLET_PDF_TEMPLATE : snapshot.templateVersion,
             },
           },
         });
-        return { bytes, fileName: `mansa-wallet-${reference}.csv` };
+        return { bytes, fileName: `mansa-wallet-${reference}.${format}` };
       },
-      { isolationLevel: "RepeatableRead" },
+      { isolationLevel: "RepeatableRead", timeout: 15000 },
     );
   }
 }

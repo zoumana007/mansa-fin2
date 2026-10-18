@@ -89,6 +89,10 @@ Un document invalidé n'est plus téléchargeable par ce parcours.
 
 ## Restes explicites
 
+Évolution suivante : le [PDF privé v1](wallet-statement-private-pdf-v1.md) est
+désormais disponible côté serveur avec un adaptateur Client, sans émission
+officielle ni changement d'écran. Les restes ci-dessous décrivent le lot CSV initial.
+
 Branchement Client dans un écran validé, PDF et contrôle visuel, rendu/localisation
 et identité titulaire autorisée, artefacts chiffrés/versionnés, émission officielle,
 vérification publique limitée, politiques pays/fuseau/rétention, jobs volumineux

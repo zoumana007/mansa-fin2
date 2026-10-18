@@ -103,6 +103,9 @@ export async function exerciseWalletStatementHttp(f: Fixture) {
   });
   await request(url, outsider.token, 404);
   await request(url + "/csv", outsider.token, 404);
+  await request(url + "/pdf", outsider.token, 404);
+  await request(url + "/pdf", password.token, 403);
+  await request(url + "/pdf", f.stranger.token, 403);
   await request(url, password.token, 403);
   const download = async () => {
     const response = await fetch(f.base + url + "/csv", {
@@ -118,6 +121,22 @@ export async function exerciseWalletStatementHttp(f: Fixture) {
     return Buffer.from(await response.arrayBuffer());
   };
   const csv = await download();
+  const downloadPdf = async () => {
+    const response = await fetch(f.base + url + "/pdf", {
+      headers: { authorization: `Bearer ${owner.token}` },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("cache-control"), "private, no-store");
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.match(response.headers.get("content-type") ?? "", /application\/pdf/);
+    assert.match(
+      response.headers.get("content-disposition") ?? "",
+      /^attachment; filename="mansa-wallet-fnd_[a-f0-9]{40}\.pdf"$/,
+    );
+    return Buffer.from(await response.arrayBuffer());
+  };
+  const pdf = await downloadPdf();
+  assert.equal(pdf.subarray(0, 5).toString(), "%PDF-");
   assert.match(csv.toString(), /50\.5/);
   const document = await prisma.financialDocument.findUniqueOrThrow({
     where: { publicReference: reference },
@@ -134,8 +153,19 @@ export async function exerciseWalletStatementHttp(f: Fixture) {
     audit.details !== null && typeof audit.details === "object" && !Array.isArray(audit.details),
   );
   assert.equal(audit.details.contentHash, statementContentHash(csv));
+  const pdfAudit = await prisma.financialDocumentAudit.findFirstOrThrow({
+    where: { documentId: document.id, action: "wallet_statement.pdf_downloaded" },
+  });
+  assert.ok(
+    pdfAudit.details !== null &&
+      typeof pdfAudit.details === "object" &&
+      !Array.isArray(pdfAudit.details),
+  );
+  assert.equal(pdfAudit.details.contentHash, statementContentHash(pdf));
+  assert.equal(pdfAudit.details.templateVersion, "wallet-pdf-v1");
   await post("late", "0");
   assert.deepEqual(await download(), csv);
+  assert.deepEqual(await downloadPdf(), pdf);
   const replay = await request(path, owner.token, 201, body);
   assert.equal(replay.payload.sourceSnapshotHash, created.payload.sourceSnapshotHash);
   const corrected = await request(path, owner.token, 201, { ...body, requestKey: randomUUID() });
@@ -151,12 +181,19 @@ export async function exerciseWalletStatementHttp(f: Fixture) {
     prisma.financialDocument.delete({ where: { id: document.id } }),
     /immutable/,
   );
-  await assert.rejects(prisma.financialDocument.update({ where: { id: document.id }, data: { status: "AVAILABLE", issuedAt: new Date() } }), /archived artifact version/);
+  await assert.rejects(
+    prisma.financialDocument.update({
+      where: { id: document.id },
+      data: { status: "AVAILABLE", issuedAt: new Date() },
+    }),
+    /archived artifact version/,
+  );
   await prisma.financialDocument.update({
     where: { id: document.id },
     data: { status: "VOIDED", voidedAt: new Date() },
   });
   await request(url + "/csv", owner.token, 404);
+  await request(url + "/pdf", owner.token, 404);
   await prisma.ledgerJournal.update({
     where: { code: "GENERAL" },
     data: { fractionalPostingEnabled: false },

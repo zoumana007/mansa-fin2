@@ -52,4 +52,15 @@ export class WalletStatementController {
       disposition: `attachment; filename="${result.fileName}"`,
     });
   }
+  @Get("wallet-statements/:reference/pdf")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireSelfPermissions("statement.export.self")
+  async pdf(@Param("reference") reference: string, @Req() request: AuthenticatedRequest) {
+    const result = await this.statements.pdf(request.authentication.userId, reference);
+    return new StreamableFile(result.bytes, {
+      type: "application/pdf",
+      disposition: `attachment; filename="${result.fileName}"`,
+    });
+  }
 }
