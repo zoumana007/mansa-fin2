@@ -6,13 +6,20 @@ import { WalletStatementController } from "./wallet-statement.controller.js";
 import { WalletStatementService } from "./wallet-statement.service.js";
 import { FinancialDocumentStorageService } from "./financial-document-storage.service.js";
 import { WalletStatementArchiveService } from "./wallet-statement-archive.service.js";
+import { WalletStatementPeriodService } from "./wallet-statement-period.service.js";
+import { WalletStatementPeriodController } from "./wallet-statement-period.controller.js";
 
 @Module({
-  controllers: [FinancialDocumentController, WalletStatementController],
+  controllers: [
+    FinancialDocumentController,
+    WalletStatementController,
+    WalletStatementPeriodController,
+  ],
   providers: [
     FinancialDocumentService,
     WalletStatementService,
     WalletStatementArchiveService,
+    WalletStatementPeriodService,
     FinancialDocumentStorageService,
     PrismaService,
   ],

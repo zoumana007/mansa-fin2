@@ -9,21 +9,46 @@ import {
   Req,
   StreamableFile,
 } from "@nestjs/common";
-import { IsString, IsUUID, Matches } from "class-validator";
+import {
+  IsDefined,
+  IsInt,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Min,
+  ValidateNested,
+} from "class-validator";
+import { Type } from "class-transformer";
+import { ResolveStatementPeriodDto } from "./wallet-statement-period.controller.js";
 import { RequireMfa, RequireSelfPermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { WalletStatementService } from "./wallet-statement.service.js";
 import { WalletStatementArchiveService } from "./wallet-statement-archive.service.js";
 
+export class StatementCalendarOptionsDto {
+  @IsInt() @Min(1) expectedVersion!: number;
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => ResolveStatementPeriodDto)
+  period!: ResolveStatementPeriodDto;
+}
 export class CreateWalletStatementDto {
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) periodStart!: string;
   @IsString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/) periodEnd!: string;
   @IsUUID("4") requestKey!: string;
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => StatementCalendarOptionsDto)
+  calendar?: StatementCalendarOptionsDto;
 }
 @Controller("v1/financial-documents/me")
 @RequireMfa()
 export class WalletStatementController {
-  constructor(private readonly statements: WalletStatementService, private readonly archives: WalletStatementArchiveService) {}
+  constructor(
+    private readonly statements: WalletStatementService,
+    private readonly archives: WalletStatementArchiveService,
+  ) {}
   @Post("wallet-statements/:reference/archive")
   @Header("Cache-Control", "private, no-store")
   @Header("X-Content-Type-Options", "nosniff")

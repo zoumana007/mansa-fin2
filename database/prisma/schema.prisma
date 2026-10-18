@@ -2879,6 +2879,8 @@ model Wallet {
   verificationLevel        WalletVerificationLevel       @default(UNVERIFIED) @map("verification_level")
   ledgerAccountId          String                        @unique @map("ledger_account_id") @db.Uuid
   limits                   Json?
+  statementTimeZone        String                        @default("UTC") @map("statement_time_zone") @db.VarChar(100)
+  statementTimeZoneVersion Int                           @default(1) @map("statement_time_zone_version")
   statusReason             String?                       @map("status_reason") @db.VarChar(500)
   frozenAt                 DateTime?                     @map("frozen_at") @db.Timestamptz(6)
   closedAt                 DateTime?                     @map("closed_at") @db.Timestamptz(6)

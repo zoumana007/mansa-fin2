@@ -1,4 +1,8 @@
 import { createHash } from "node:crypto";
+import {
+  validateStoredStatementCalendar,
+  type StatementCalendarContext,
+} from "./wallet-statement-calendar.js";
 
 export const STATEMENT_KIND = "WALLET_LEDGER_STATEMENT_V1";
 export const STATEMENT_MAX_LINES = 5000;
@@ -29,6 +33,7 @@ export interface WalletStatementSnapshot {
   creditAtoms: string;
   debitAtoms: string;
   lines: StatementLine[];
+  calendarPeriod?: StatementCalendarContext;
 }
 export function statementHash(value: unknown): string {
   const canonical = (item: unknown): unknown => {
@@ -95,6 +100,7 @@ export function validateStatement(value: unknown, hash: string): WalletStatement
   )
     throw new Error("Invalid statement contract");
   const captured = new Date(snapshot.capturedAt);
+  if (raw.calendarPeriod !== undefined) validateStoredStatementCalendar(raw.calendarPeriod);
   if (!Number.isFinite(captured.getTime()) || captured.toISOString() !== snapshot.capturedAt)
     throw new Error("Invalid capture date");
   statementPeriod(snapshot.periodStart, snapshot.periodEnd, captured);

@@ -20,11 +20,17 @@ import {
   type WalletStatementSnapshot,
 } from "./wallet-statement-policy.js";
 import { PRIVATE_WALLET_ARCHIVE_REASON } from "./wallet-statement-archive-policy.js";
+import {
+  resolveStatementCalendar,
+  type CalendarPeriodRequest,
+  type StatementCalendarContext,
+} from "./wallet-statement-calendar.js";
 
 export interface StatementRequest {
   periodStart: string;
   periodEnd: string;
   requestKey: string;
+  calendar?: { expectedVersion: number; period: CalendarPeriodRequest };
 }
 @Injectable()
 export class WalletStatementService {
@@ -37,6 +43,21 @@ export class WalletStatementService {
       throw new ConflictException("Wallet statement migration required");
   }
   private intent(actor: string, walletId: string, input: StatementRequest) {
+    const calendar: unknown = input.calendar;
+    if (calendar !== undefined) {
+      if (typeof calendar !== "object" || calendar === null || Array.isArray(calendar))
+        throw new BadRequestException("Invalid calendar request");
+      const value = calendar as Record<string, unknown>;
+      if (
+        typeof value.expectedVersion !== "number" ||
+        !Number.isSafeInteger(value.expectedVersion) ||
+        value.expectedVersion < 1 ||
+        typeof value.period !== "object" ||
+        value.period === null ||
+        Array.isArray(value.period)
+      )
+        throw new BadRequestException("Invalid calendar request");
+    }
     if (
       ![actor, walletId, input.requestKey].every(
         (value) =>
@@ -58,6 +79,7 @@ export class WalletStatementService {
       periodStart: input.periodStart,
       periodEnd: input.periodEnd,
       version: 1,
+      ...(input.calendar === undefined ? {} : { calendar: input.calendar }),
     });
     const reference = `fnd_${statementHash({ actor, requestKey: input.requestKey, kind: STATEMENT_KIND }).slice(0, 40)}`;
     return { requestHash, reference };
@@ -134,11 +156,37 @@ export class WalletStatementService {
                 throw new ConflictException("Statement key was used for another request");
               return this.present(document, snapshot);
             }
+            if (input.calendar !== undefined)
+              await database.$queryRaw`SELECT id FROM wallets WHERE id=${walletId}::uuid AND owner_user_id=${actor}::uuid FOR SHARE`;
             const wallet = await database.wallet.findFirst({
               where: { id: walletId, ownerUserId: actor },
               include: { ledgerAccount: true },
             });
             if (wallet === null) throw new NotFoundException("Wallet not found");
+            let calendarPeriod: StatementCalendarContext | undefined;
+            if (input.calendar !== undefined) {
+              if (input.calendar.expectedVersion !== wallet.statementTimeZoneVersion)
+                throw new ConflictException(
+                  "Account calendar policy changed; resolve the period again",
+                );
+              try {
+                const resolved = resolveStatementCalendar(
+                  input.calendar.period,
+                  wallet.statementTimeZone,
+                  wallet.statementTimeZoneVersion,
+                );
+                if (
+                  resolved.periodStart !== input.periodStart ||
+                  resolved.periodEnd !== input.periodEnd
+                )
+                  throw new Error("Calendar bounds differ");
+                calendarPeriod = resolved.calendarPeriod;
+              } catch {
+                throw new BadRequestException(
+                  "UTC bounds do not match the account calendar period",
+                );
+              }
+            }
             if (
               wallet.ledgerAccount.currencyCode !== wallet.currencyCode ||
               wallet.ledgerAccount.countryCode !== wallet.countryCode ||
@@ -238,6 +286,7 @@ export class WalletStatementService {
               creditAtoms: credits.toString(),
               debitAtoms: debits.toString(),
               lines,
+              ...(calendarPeriod === undefined ? {} : { calendarPeriod }),
             };
             const hash = statementHash(snapshot);
             validateStatement(snapshot, hash);
