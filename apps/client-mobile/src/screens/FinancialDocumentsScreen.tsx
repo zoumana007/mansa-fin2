@@ -13,6 +13,7 @@ import {
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { WalletStatementRequestPanel } from "../components/WalletStatementRequestPanel";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
@@ -23,7 +24,14 @@ function dateLabel(value: string | null) {
   return value === null ? "—" : new Date(value).toLocaleDateString("fr-FR");
 }
 
-export function FinancialDocumentsScreen({
+export function FinancialDocumentsScreen(props: ClientRuntime & { onBack: () => void }) {
+  if (props.session === null || props.connectionState !== "online") {
+    return <ContentState message="Connectez-vous pour consulter vos documents." state="empty" />;
+  }
+  return <FinancialDocumentsContent key={`${props.session.apiBaseUrl}:${props.session.payerWalletId}`} {...props} />;
+}
+
+function FinancialDocumentsContent({
   connectionState,
   onBack,
   session,
@@ -34,31 +42,37 @@ export function FinancialDocumentsScreen({
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const downloadLock = useRef(false);
+  const [requests] = useState(createDocumentRequestGate);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
+    const current = requests.begin("list");
     setLoading(true);
     setError(null);
     try {
-      setDocuments(await listClientFinancialDocuments(session));
+      const result = await listClientFinancialDocuments(session);
+      if (current()) setDocuments(result);
     } catch (caught) {
-      setDocuments(null);
-      setError(caught instanceof Error ? caught.message : "Documents indisponibles.");
+      if (current()) setError(caught instanceof Error ? caught.message : "Documents indisponibles.");
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
-  }, [connectionState, session]);
-  useEffect(() => void load(), [load]);
+  }, [connectionState, session, requests]);
+  useEffect(() => {
+    void load();
+    return () => { requests.invalidate(); };
+  }, [load, requests]);
 
   const open = async (document: ClientFinancialDocument) => {
     if (session === null) return;
-    setLoading(true);
+    const current = requests.begin("detail");
+    requests.invalidate("download");
     setError(null);
     try {
-      setSelected(await getClientFinancialDocument(session, document.id));
+      const result = await getClientFinancialDocument(session, document.id);
+      if (result.id !== document.id) throw new Error("Le document retourné ne correspond pas à votre sélection.");
+      if (current()) setSelected(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Document indisponible.");
-    } finally {
-      setLoading(false);
+      if (current()) setError(caught instanceof Error ? caught.message : "Document indisponible.");
     }
   };
 
@@ -67,6 +81,7 @@ export function FinancialDocumentsScreen({
     const privateStatement = canRequestPrivateWalletStatement(selected);
     if (!privateStatement && (selected.documentType !== "SUBSCRIPTION_INVOICE" || selected.subscriptionInvoice === null)) return;
     downloadLock.current = true;
+    const current = requests.begin("download");
     setDownloading(true);
     setError(null);
     try {
@@ -76,7 +91,7 @@ export function FinancialDocumentsScreen({
         await downloadAndShareSubscriptionInvoicePdf(session, selected.subscriptionInvoice.publicReference);
       }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Le document PDF est indisponible.");
+      if (current()) setError(caught instanceof Error ? caught.message : "Le document PDF est indisponible.");
     } finally {
       setDownloading(false);
       downloadLock.current = false;
@@ -86,7 +101,6 @@ export function FinancialDocumentsScreen({
   if (session === null || connectionState !== "online") {
     return <ContentState message="Connectez-vous pour consulter vos documents." state="empty" />;
   }
-  if (loading && documents === null) return <ContentState message="Chargement des documents…" state="loading" />;
   if (selected !== null) {
     const version = selected.versions[0] ?? null;
     return (
@@ -94,7 +108,7 @@ export function FinancialDocumentsScreen({
         <Text accessibilityRole="header" style={styles.title}>
           {financialDocumentTypeLabel(selected.documentType)}
         </Text>
-        <ActionButton accessibilityHint="Retourne à la liste des documents" onPress={() => { setSelected(null); }} variant="secondary">
+        <ActionButton accessibilityHint="Retourne à la liste des documents" onPress={() => { requests.invalidate("detail"); requests.invalidate("download"); setDownloading(false); setSelected(null); setError(null); }} variant="secondary">
           Retour aux documents
         </ActionButton>
         <GlassPanel accentColor={theme.accent} style={styles.card}>
@@ -140,7 +154,8 @@ export function FinancialDocumentsScreen({
       <Text accessibilityRole="header" style={styles.title}>Mes documents</Text>
       <Text style={styles.intro}>Relevés, reçus et documents de votre compte.</Text>
       <ActionButton accessibilityHint="Retourne au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
-      <WalletStatementRequestPanel key={`${session.apiBaseUrl}:${session.payerWalletId}`} session={session} />
+      <WalletStatementRequestPanel key={`${session.apiBaseUrl}:${session.payerWalletId}`} session={session} onConfirmed={load} />
+      {loading && documents === null ? <ContentState message="Chargement des documents…" state="loading" /> : null}
       {error === null ? null : <ContentState message={error} state="error" />}
       {documents?.length === 0 ? <ContentState message="Aucun document pour le moment." state="empty" /> : null}
       {documents?.map((document) => (

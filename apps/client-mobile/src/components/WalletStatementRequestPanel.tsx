@@ -20,7 +20,7 @@ interface Period {
   periodEnd: string;
 }
 
-export function WalletStatementRequestPanel({ session }: { session: ClientSession }) {
+export function WalletStatementRequestPanel({ session, onConfirmed }: { session: ClientSession; onConfirmed: () => Promise<void> }) {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -76,7 +76,10 @@ export function WalletStatementRequestPanel({ session }: { session: ClientSessio
         // Freeze the exact interval before an uncertain network response.
         setPeriod(requested);
         const result = await flow.submit(requested);
-        if (epoch.current === current) setConfirmed(result);
+        if (epoch.current === current) {
+          setConfirmed(result);
+          await onConfirmed();
+        }
       } else if (action === "download" && confirmed !== null) {
         await downloadAndShareWalletStatementPdf(session, confirmed.publicReference);
       } else if (action === "new" && confirmed !== null) {
