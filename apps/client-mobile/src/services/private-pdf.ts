@@ -1,13 +1,20 @@
 import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 import type { ClientSession } from "../api/client-session";
-import { downloadPrivatePdf } from "./private-pdf-download";
+import { downloadPrivateDocument } from "./private-pdf-download";
 
 export function downloadAndSharePrivatePdf(
   session: ClientSession,
   input: { url: string; fileName: string; dialogTitle: string },
 ): Promise<string> {
-  return downloadPrivatePdf(session, input, {
+  return downloadAndSharePrivateDocument(session, { ...input, format: "pdf" });
+}
+
+export function downloadAndSharePrivateDocument(
+  session: ClientSession,
+  input: { url: string; fileName: string; dialogTitle: string; format: "pdf" | "csv" },
+): Promise<string> {
+  return downloadPrivateDocument(session, input, {
     documentDirectory: FileSystem.documentDirectory,
     isSharingAvailable: () => Sharing.isAvailableAsync(),
     makeDirectory: (directory) => FileSystem.makeDirectoryAsync(directory, { intermediates: true }),
@@ -24,7 +31,11 @@ export function downloadAndSharePrivatePdf(
       return info.exists && !info.isDirectory ? info.size : 0;
     },
     share: (uri, dialogTitle) =>
-      Sharing.shareAsync(uri, { UTI: "com.adobe.pdf", mimeType: "application/pdf", dialogTitle }),
+      Sharing.shareAsync(uri, {
+        UTI: input.format === "pdf" ? "com.adobe.pdf" : "public.comma-separated-values-text",
+        mimeType: input.format === "pdf" ? "application/pdf" : "text/csv",
+        dialogTitle,
+      }),
     removeDirectory: (directory) => FileSystem.deleteAsync(directory, { idempotent: true }),
   });
 }

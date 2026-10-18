@@ -9,6 +9,7 @@ import {
 import { statementCalendarDay } from "../api/wallet-statement-calendar";
 import { createPrivateWalletStatementRequest } from "../services/wallet-statement-request";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
+import { downloadAndShareWalletStatementCsv } from "../services/wallet-statement-csv";
 import { colors, spacing, typography } from "../theme/tokens";
 import { ActionButton } from "./ActionButton";
 import { ContentState } from "./ContentState";
@@ -20,7 +21,13 @@ interface Period {
   periodEnd: string;
 }
 
-export function WalletStatementRequestPanel({ session, onConfirmed }: { session: ClientSession; onConfirmed: () => Promise<void> }) {
+export function WalletStatementRequestPanel({
+  session,
+  onConfirmed,
+}: {
+  session: ClientSession;
+  onConfirmed: () => Promise<void>;
+}) {
   const [flow, setFlow] = useState<Flow | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -60,7 +67,7 @@ export function WalletStatementRequestPanel({ session, onConfirmed }: { session:
     };
   }, [session]);
 
-  const run = async (action: "submit" | "download" | "new") => {
+  const run = async (action: "submit" | "download" | "csv" | "new") => {
     if (flow === null || operation.current) return;
     operation.current = true;
     const current = epoch.current;
@@ -82,6 +89,8 @@ export function WalletStatementRequestPanel({ session, onConfirmed }: { session:
         }
       } else if (action === "download" && confirmed !== null) {
         await downloadAndShareWalletStatementPdf(session, confirmed.publicReference);
+      } else if (action === "csv" && confirmed !== null) {
+        await downloadAndShareWalletStatementCsv(session, confirmed.publicReference);
       } else if (action === "new" && confirmed !== null) {
         await flow.acknowledge(confirmed.publicReference);
         if (epoch.current === current) {
@@ -146,6 +155,14 @@ export function WalletStatementRequestPanel({ session, onConfirmed }: { session:
             onPress={() => void run("download")}
           >
             Télécharger le PDF
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Exporte le CSV comptable sans modifier les montants"
+            disabled={busy}
+            onPress={() => void run("csv")}
+            variant="secondary"
+          >
+            Exporter le CSV
           </ActionButton>
           <ActionButton
             accessibilityHint="Clôt la demande confirmée pour choisir une nouvelle période"

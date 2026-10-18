@@ -16,6 +16,7 @@ import { WalletStatementRequestPanel } from "../components/WalletStatementReques
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
+import { downloadAndShareWalletStatementCsv } from "../services/wallet-statement-csv";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const theme = clientSpaceThemes.home;
@@ -76,9 +77,10 @@ function FinancialDocumentsContent({
     }
   };
 
-  const downloadPdf = async () => {
+  const downloadDocument = async (format: "pdf" | "csv" = "pdf") => {
     if (session === null || selected === null || downloadLock.current) return;
     const privateStatement = canRequestPrivateWalletStatement(selected);
+    if (format === "csv" && !privateStatement) return;
     if (!privateStatement && (selected.documentType !== "SUBSCRIPTION_INVOICE" || selected.subscriptionInvoice === null)) return;
     downloadLock.current = true;
     const current = requests.begin("download");
@@ -86,12 +88,13 @@ function FinancialDocumentsContent({
     setError(null);
     try {
       if (privateStatement) {
-        await downloadAndShareWalletStatementPdf(session, selected.publicReference);
+        if (format === "csv") await downloadAndShareWalletStatementCsv(session, selected.publicReference);
+        else await downloadAndShareWalletStatementPdf(session, selected.publicReference);
       } else if (selected.subscriptionInvoice !== null) {
         await downloadAndShareSubscriptionInvoicePdf(session, selected.subscriptionInvoice.publicReference);
       }
     } catch (caught) {
-      if (current()) setError(caught instanceof Error ? caught.message : "Le document PDF est indisponible.");
+      if (current()) setError(caught instanceof Error ? caught.message : "Le document est indisponible.");
     } finally {
       setDownloading(false);
       downloadLock.current = false;
@@ -130,10 +133,15 @@ function FinancialDocumentsContent({
             <ActionButton
               accessibilityHint="Télécharge le document puis ouvre les options d’enregistrement ou de partage de l’appareil"
               disabled={downloading}
-              onPress={() => void downloadPdf()}
+              onPress={() => void downloadDocument()}
             >
               {downloading ? "Téléchargement…" : canRequestPrivateWalletStatement(selected) ? "Télécharger la copie privée PDF" : "Télécharger le PDF"}
             </ActionButton>
+            {canRequestPrivateWalletStatement(selected) ? (
+              <ActionButton accessibilityHint="Télécharge le relevé CSV puis ouvre le partage natif" disabled={downloading} onPress={() => void downloadDocument("csv")} variant="secondary">
+                Exporter la copie privée CSV
+              </ActionButton>
+            ) : null}
             <Text style={styles.notice}>
               {canRequestPrivateWalletStatement(selected)
                 ? "Copie privée non signée et non archivée : ce relevé ne constitue pas une attestation officielle. Choisissez ensuite où l’enregistrer ou le partager."

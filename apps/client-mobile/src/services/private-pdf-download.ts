@@ -3,7 +3,8 @@ import { isValidInvoicePdfDownload } from "../api/subscription-invoice-pdf";
 import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
 
 // Technical device protection, not a server retention or document-generation policy.
-export const PRIVATE_PDF_MAX_BYTES = 32 * 1024 * 1024;
+export const PRIVATE_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
+export const PRIVATE_PDF_MAX_BYTES = PRIVATE_DOCUMENT_MAX_BYTES;
 
 export interface PrivatePdfDevice {
   documentDirectory: string | null;
@@ -25,8 +26,19 @@ export async function downloadPrivatePdf(
   input: { url: string; fileName: string; dialogTitle: string },
   device: PrivatePdfDevice,
 ): Promise<string> {
-  if (!/^[A-Za-z0-9_-]+\.pdf$/.test(input.fileName))
-    throw new Error("Nom de fichier PDF invalide.");
+  return downloadPrivateDocument(session, { ...input, format: "pdf" }, device);
+}
+
+export async function downloadPrivateDocument(
+  session: ClientSession,
+  input: { url: string; fileName: string; dialogTitle: string; format: "pdf" | "csv" },
+  device: PrivatePdfDevice,
+): Promise<string> {
+  if (
+    !/^[A-Za-z0-9_-]+\.(pdf|csv)$/.test(input.fileName) ||
+    !input.fileName.endsWith(`.${input.format}`)
+  )
+    throw new Error("Nom de fichier documentaire invalide.");
   const base = new URL(walletStatementApiBaseUrl(session)),
     download = new URL(input.url);
   if (
@@ -36,23 +48,21 @@ export async function downloadPrivatePdf(
     download.search ||
     download.hash
   )
-    throw new Error("Destination du téléchargement PDF invalide.");
+    throw new Error("Destination du téléchargement documentaire invalide.");
   if (device.documentDirectory === null)
     throw new Error("Le stockage sécurisé de cet appareil n’est pas disponible.");
   if (!(await device.isSharingAvailable()))
     throw new Error("Le partage de fichiers n’est pas disponible sur cet appareil.");
-  const directory = `${device.documentDirectory}pdf-${String(Date.now())}-${Math.random().toString(36).slice(2)}/`;
+  const directory = `${device.documentDirectory}${input.format}-${String(Date.now())}-${Math.random().toString(36).slice(2)}/`;
   try {
     await device.makeDirectory(directory);
     const destination = `${directory}${input.fileName}`;
     const result = await device.download(input.url, destination, `Bearer ${session.accessToken}`);
     if (result.uri !== destination || result.status !== 200)
-      throw new Error("Le PDF n’a pas pu être téléchargé.");
+      throw new Error("Le document n’a pas pu être téléchargé.");
     const size = await device.fileSize(result.uri);
-    if (!Number.isSafeInteger(size) || size <= 5 || size > PRIVATE_PDF_MAX_BYTES)
-      throw new Error(
-        "La taille du fichier PDF est invalide ou dépasse la limite de téléchargement.",
-      );
+    if (!Number.isSafeInteger(size) || size <= 5 || size > PRIVATE_DOCUMENT_MAX_BYTES)
+      throw new Error("La taille du document est invalide ou dépasse la limite de téléchargement.");
     const header = (name: string) =>
       Object.entries(result.headers).find(([key]) => key.toLowerCase() === name)?.[1];
     const length = header("content-length");
@@ -64,11 +74,15 @@ export async function downloadPrivatePdf(
         !Number.isSafeInteger(Number(length)) ||
         Number(length) !== size
       )
-        throw new Error("Le téléchargement PDF est incomplet. Réessayez.");
+        throw new Error("Le téléchargement documentaire est incomplet. Réessayez.");
     }
     const prefix = await device.readPrefix(result.uri);
-    if (!isValidInvoicePdfDownload(result.status, result.headers, prefix))
-      throw new Error("Le fichier reçu n’est pas un PDF valide. Réessayez.");
+    const valid =
+      input.format === "pdf"
+        ? isValidInvoicePdfDownload(result.status, result.headers, prefix)
+        : header("content-type")?.split(";")[0]?.trim().toLowerCase() === "text/csv" &&
+          prefix === "c2NoZW0=";
+    if (!valid) throw new Error("Le fichier reçu ne correspond pas au format demandé. Réessayez.");
     await device.share(result.uri, input.dialogTitle);
     return result.uri;
   } catch (error) {
