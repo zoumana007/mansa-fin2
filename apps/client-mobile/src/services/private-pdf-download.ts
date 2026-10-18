@@ -1,5 +1,9 @@
 import type { ClientSession } from "../api/client-session";
 import { isValidInvoicePdfDownload } from "../api/subscription-invoice-pdf";
+import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
+
+// Technical device protection, not a server retention or document-generation policy.
+export const PRIVATE_PDF_MAX_BYTES = 32 * 1024 * 1024;
 
 export interface PrivatePdfDevice {
   documentDirectory: string | null;
@@ -11,6 +15,7 @@ export interface PrivatePdfDevice {
     authorization: string,
   ): Promise<{ status: number; headers: Record<string, string>; uri: string }>;
   readPrefix(uri: string): Promise<string>;
+  fileSize(uri: string): Promise<number>;
   share(uri: string, title: string): Promise<void>;
   removeDirectory(directory: string): Promise<void>;
 }
@@ -22,9 +27,15 @@ export async function downloadPrivatePdf(
 ): Promise<string> {
   if (!/^[A-Za-z0-9_-]+\.pdf$/.test(input.fileName))
     throw new Error("Nom de fichier PDF invalide.");
-  const base = new URL(session.apiBaseUrl),
+  const base = new URL(walletStatementApiBaseUrl(session)),
     download = new URL(input.url);
-  if (download.origin !== base.origin || download.username !== "" || download.password !== "")
+  if (
+    download.origin !== base.origin ||
+    download.username !== "" ||
+    download.password !== "" ||
+    download.search ||
+    download.hash
+  )
     throw new Error("Destination du téléchargement PDF invalide.");
   if (device.documentDirectory === null)
     throw new Error("Le stockage sécurisé de cet appareil n’est pas disponible.");
@@ -37,6 +48,24 @@ export async function downloadPrivatePdf(
     const result = await device.download(input.url, destination, `Bearer ${session.accessToken}`);
     if (result.uri !== destination || result.status !== 200)
       throw new Error("Le PDF n’a pas pu être téléchargé.");
+    const size = await device.fileSize(result.uri);
+    if (!Number.isSafeInteger(size) || size <= 5 || size > PRIVATE_PDF_MAX_BYTES)
+      throw new Error(
+        "La taille du fichier PDF est invalide ou dépasse la limite de téléchargement.",
+      );
+    const header = (name: string) =>
+      Object.entries(result.headers).find(([key]) => key.toLowerCase() === name)?.[1];
+    const length = header("content-length");
+    const encoding = header("content-encoding")?.trim().toLowerCase();
+    // Compressed wire length differs from the decoded local file length.
+    if (length !== undefined && (encoding === undefined || encoding === "identity")) {
+      if (
+        !/^[1-9]\d*$/.test(length) ||
+        !Number.isSafeInteger(Number(length)) ||
+        Number(length) !== size
+      )
+        throw new Error("Le téléchargement PDF est incomplet. Réessayez.");
+    }
     const prefix = await device.readPrefix(result.uri);
     if (!isValidInvoicePdfDownload(result.status, result.headers, prefix))
       throw new Error("Le fichier reçu n’est pas un PDF valide. Réessayez.");

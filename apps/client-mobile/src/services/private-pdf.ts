@@ -19,6 +19,10 @@ export function downloadAndSharePrivatePdf(
         position: 0,
         length: 5,
       }),
+    fileSize: async (uri) => {
+      const info = await FileSystem.getInfoAsync(uri);
+      return info.exists && !info.isDirectory ? info.size : 0;
+    },
     share: (uri, dialogTitle) =>
       Sharing.shareAsync(uri, { UTI: "com.adobe.pdf", mimeType: "application/pdf", dialogTitle }),
     removeDirectory: (directory) => FileSystem.deleteAsync(directory, { idempotent: true }),

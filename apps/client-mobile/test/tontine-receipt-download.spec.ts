@@ -6,7 +6,11 @@ import {
   tontineContributionReceiptPdfUrl,
   tontineContributionReceiptPdfFileName,
 } from "../src/api/tontine-receipt-pdf";
-import { downloadPrivatePdf, type PrivatePdfDevice } from "../src/services/private-pdf-download";
+import {
+  downloadPrivatePdf,
+  PRIVATE_PDF_MAX_BYTES,
+  type PrivatePdfDevice,
+} from "../src/services/private-pdf-download";
 
 const session = {
   apiBaseUrl: "https://api.example.test",
@@ -59,6 +63,8 @@ function device(failure = "") {
       failure === "read"
         ? Promise.reject(new Error("Read failed"))
         : Promise.resolve(failure === "signature" ? "eyJlc" : "JVBERi0="),
+    fileSize: () =>
+      failure === "size" ? Promise.reject(new Error("Size read failed")) : Promise.resolve(100),
     share: (uri) => {
       if (failure === "share") return Promise.reject(new Error("Share failed"));
       shared.push(uri);
@@ -90,6 +96,7 @@ void test("failed or invalid downloads cannot be shared and only the current att
     "read",
     "share",
     "path",
+    "size",
   ]) {
     const state = device(failure);
     await assert.rejects(downloadPrivatePdf(session, input, state.transport));
@@ -109,10 +116,98 @@ void test("missing device capabilities and unsafe destinations fail before any f
     { url: "https://evil.example/pdf" },
     { fileName: "../receipt.pdf" },
     { url: "https://user:pass@api.example.test/pdf" },
+    { url: `${input.url}?token=secret` },
+    { url: `${input.url}#secret` },
   ]) {
     const state = device();
     await assert.rejects(downloadPrivatePdf(session, { ...input, ...changed }, state.transport));
     assert.equal(state.created.length, 0);
+  }
+});
+
+void test("remote HTTP and unsafe API contexts never receive an authorization header or create files", async () => {
+  for (const apiBaseUrl of [
+    "http://api.example.test",
+    "file:///private",
+    "https://user:pass@api.example.test",
+    "https://api.example.test?token=secret",
+  ]) {
+    const state = device();
+    await assert.rejects(
+      downloadPrivatePdf(
+        { ...session, apiBaseUrl },
+        { ...input, url: `${apiBaseUrl}/file.pdf` },
+        state.transport,
+      ),
+    );
+    assert.equal(state.created.length, 0);
+  }
+});
+
+void test("local loopback development stays supported without permitting remote HTTP", async () => {
+  const state = device();
+  const url = "http://127.0.0.1:3000/v1/receipt/pdf";
+  state.transport.download = (actual, destination, authorization) => {
+    assert.equal(actual, url);
+    assert.equal(authorization, "Bearer test-token");
+    return Promise.resolve({
+      uri: destination,
+      status: 200,
+      headers: { "Content-Type": "application/pdf" },
+    });
+  };
+  await downloadPrivatePdf(
+    { ...session, apiBaseUrl: "http://127.0.0.1:3000" },
+    { ...input, url },
+    state.transport,
+  );
+  assert.equal(state.shared.length, 1);
+});
+
+void test("empty, truncated, oversized and non-integral PDF sizes cannot be shared", async () => {
+  for (const size of [
+    0,
+    5,
+    -1,
+    1.5,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    PRIVATE_PDF_MAX_BYTES + 1,
+  ]) {
+    const state = device();
+    state.transport.fileSize = () => Promise.resolve(size);
+    await assert.rejects(downloadPrivatePdf(session, input, state.transport));
+    assert.equal(state.shared.length, 0);
+    assert.deepEqual(state.removed, state.created);
+  }
+});
+
+void test("uncompressed Content-Length must match actual bytes; compressed lengths are not compared to decoded bytes", async () => {
+  for (const length of ["99", "101", "0", "-1", "1.5", "99999999999999999999", "invalid"]) {
+    const state = device();
+    state.transport.download = (_url, destination) =>
+      Promise.resolve({
+        uri: destination,
+        status: 200,
+        headers: { "content-type": "application/pdf", "content-length": length },
+      });
+    await assert.rejects(downloadPrivatePdf(session, input, state.transport));
+    assert.equal(state.shared.length, 0);
+    assert.deepEqual(state.removed, state.created);
+  }
+  for (const headers of [
+    { "Content-Length": "100" },
+    { "Content-Length": "50", "Content-Encoding": "gzip" },
+  ]) {
+    const state = device();
+    state.transport.download = (_url, destination) =>
+      Promise.resolve({
+        uri: destination,
+        status: 200,
+        headers: { "content-type": "application/pdf", ...headers },
+      });
+    await downloadPrivatePdf(session, input, state.transport);
+    assert.equal(state.shared.length, 1);
   }
 });
 
