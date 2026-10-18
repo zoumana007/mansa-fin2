@@ -89,6 +89,16 @@ export function createWalletStatementRequestFlow(
     }
   };
   return {
+    async restore() {
+      if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
+      const record = await read();
+      return record === null
+        ? null
+        : {
+            period: { periodStart: record.intent.periodStart, periodEnd: record.intent.periodEnd },
+            confirmed: record.confirmed === null ? null : { ...record.confirmed },
+          };
+    },
     async submit(period: Period): Promise<RequestedWalletStatement> {
       if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
       lock.busy = true;

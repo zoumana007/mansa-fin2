@@ -39,17 +39,24 @@ export function prepareWalletStatementRequest(
   if (!uuid.test(input.walletId) || !uuid4.test(input.requestKey)) {
     throw new Error("La référence du compte ou de la demande est invalide.");
   }
-  const start = utc(input.periodStart);
-  const end = utc(input.periodEnd);
-  if (!Number.isFinite(now) || end <= start || end > now || end - start > 366 * 86_400_000) {
-    throw new Error("Choisissez une période passée de 366 jours au maximum.");
-  }
+  validateWalletStatementPeriod(input, now);
   return Object.freeze({
     walletId: input.walletId,
     periodStart: input.periodStart,
     periodEnd: input.periodEnd,
     requestKey: input.requestKey,
   });
+}
+
+export function validateWalletStatementPeriod(
+  input: Pick<WalletStatementRequest, "periodStart" | "periodEnd">,
+  now = Date.now(),
+): void {
+  const start = utc(input.periodStart);
+  const end = utc(input.periodEnd);
+  if (!Number.isFinite(now) || end <= start || end > now || end - start > 366 * 86_400_000) {
+    throw new Error("Choisissez une période passée de 366 jours au maximum.");
+  }
 }
 
 export async function requestWalletStatement(

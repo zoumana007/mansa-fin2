@@ -47,6 +47,7 @@ void test("intent is persisted before POST, uncertain failure survives restart w
   };
   const first = createWalletStatementRequestFlow(session, store, newKey, send);
   await assert.rejects(first.submit(period));
+  assert.deepEqual(await first.restore(), { period, confirmed: null });
   await assert.rejects(first.acknowledge(result.publicReference));
   const restarted = createWalletStatementRequestFlow(
     { ...session, accessToken: "refreshed" },
@@ -57,11 +58,13 @@ void test("intent is persisted before POST, uncertain failure survives restart w
     send,
   );
   assert.deepEqual(await restarted.submit(period), result);
+  assert.deepEqual(await restarted.restore(), { period, confirmed: result });
   assert.deepEqual(intents[0], intents[1]);
   assert.deepEqual(await restarted.submit(period), result);
   assert.equal(intents.length, 2);
   await restarted.acknowledge(result.publicReference);
   assert.equal(raw(), null);
+  assert.equal(await restarted.restore(), null);
 });
 
 void test("storage failure prevents POST and corrupt/cross-account records are never overwritten", async () => {

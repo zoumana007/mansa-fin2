@@ -12,6 +12,7 @@ import {
 } from "../api/financial-documents";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { WalletStatementRequestPanel } from "../components/WalletStatementRequestPanel";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
@@ -139,6 +140,7 @@ export function FinancialDocumentsScreen({
       <Text accessibilityRole="header" style={styles.title}>Mes documents</Text>
       <Text style={styles.intro}>Relevés, reçus et documents de votre compte.</Text>
       <ActionButton accessibilityHint="Retourne au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
+      <WalletStatementRequestPanel key={`${session.apiBaseUrl}:${session.payerWalletId}`} session={session} />
       {error === null ? null : <ContentState message={error} state="error" />}
       {documents?.length === 0 ? <ContentState message="Aucun document pour le moment." state="empty" /> : null}
       {documents?.map((document) => (
