@@ -26,6 +26,16 @@ export interface ClientFinancialDocument {
 
 type Fetcher = typeof fetch;
 
+// An offer to request a private copy, never proof of official issuance.
+// The download endpoint still validates ownership, MFA, permissions and snapshot.
+export function canRequestPrivateWalletStatement(document: ClientFinancialDocument): boolean {
+  return document.documentType === "WALLET_ACTIVITY_STATEMENT"
+    && document.status === "GENERATING"
+    && document.issuedAt === null
+    && document.voidedAt === null
+    && /^fnd_[a-f0-9]{40}$/.test(document.publicReference);
+}
+
 async function request<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
     headers: { authorization: `Bearer ${session.accessToken}` },

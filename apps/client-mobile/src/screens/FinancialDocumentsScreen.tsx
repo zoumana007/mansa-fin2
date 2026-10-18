@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
   financialDocumentStatusLabel,
+  canRequestPrivateWalletStatement,
   financialDocumentTypeLabel,
   getClientFinancialDocument,
   listClientFinancialDocuments,
@@ -12,6 +13,7 @@ import {
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
+import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const theme = clientSpaceThemes.home;
@@ -30,6 +32,7 @@ export function FinancialDocumentsScreen({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
+  const downloadLock = useRef(false);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -59,15 +62,23 @@ export function FinancialDocumentsScreen({
   };
 
   const downloadPdf = async () => {
-    if (session === null || selected?.subscriptionInvoice === null || selected === null) return;
+    if (session === null || selected === null || downloadLock.current) return;
+    const privateStatement = canRequestPrivateWalletStatement(selected);
+    if (!privateStatement && (selected.documentType !== "SUBSCRIPTION_INVOICE" || selected.subscriptionInvoice === null)) return;
+    downloadLock.current = true;
     setDownloading(true);
     setError(null);
     try {
-      await downloadAndShareSubscriptionInvoicePdf(session, selected.subscriptionInvoice.publicReference);
+      if (privateStatement) {
+        await downloadAndShareWalletStatementPdf(session, selected.publicReference);
+      } else if (selected.subscriptionInvoice !== null) {
+        await downloadAndShareSubscriptionInvoicePdf(session, selected.subscriptionInvoice.publicReference);
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La facture PDF est indisponible.");
+      setError(caught instanceof Error ? caught.message : "Le document PDF est indisponible.");
     } finally {
       setDownloading(false);
+      downloadLock.current = false;
     }
   };
 
@@ -99,17 +110,19 @@ export function FinancialDocumentsScreen({
             </>
           )}
         </GlassPanel>
-        {selected.documentType === "SUBSCRIPTION_INVOICE" && selected.subscriptionInvoice !== null ? (
+        {canRequestPrivateWalletStatement(selected) || (selected.documentType === "SUBSCRIPTION_INVOICE" && selected.subscriptionInvoice !== null) ? (
           <>
             <ActionButton
-              accessibilityHint="Télécharge la facture puis ouvre les options d’enregistrement ou de partage de l’appareil"
+              accessibilityHint="Télécharge le document puis ouvre les options d’enregistrement ou de partage de l’appareil"
               disabled={downloading}
               onPress={() => void downloadPdf()}
             >
-              {downloading ? "Téléchargement…" : "Télécharger le PDF"}
+              {downloading ? "Téléchargement…" : canRequestPrivateWalletStatement(selected) ? "Télécharger la copie privée PDF" : "Télécharger le PDF"}
             </ActionButton>
             <Text style={styles.notice}>
-              La facture est téléchargée dans Mansa, puis vous choisissez « Enregistrer dans Fichiers » ou une autre destination sûre.
+              {canRequestPrivateWalletStatement(selected)
+                ? "Copie privée non signée et non archivée : ce relevé ne constitue pas une attestation officielle. Choisissez ensuite où l’enregistrer ou le partager."
+                : "La facture est téléchargée dans Mansa, puis vous choisissez « Enregistrer dans Fichiers » ou une autre destination sûre."}
             </Text>
           </>
         ) : (
@@ -124,10 +137,10 @@ export function FinancialDocumentsScreen({
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>Mes documents</Text>
-      <Text style={styles.intro}>Relevés, reçus et documents émis pour votre compte.</Text>
+      <Text style={styles.intro}>Relevés, reçus et documents de votre compte.</Text>
       <ActionButton accessibilityHint="Retourne au profil" onPress={onBack} variant="secondary">Retour</ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
-      {documents?.length === 0 ? <ContentState message="Aucun document émis pour le moment." state="empty" /> : null}
+      {documents?.length === 0 ? <ContentState message="Aucun document pour le moment." state="empty" /> : null}
       {documents?.map((document) => (
         <MotionPressable accessibilityHint="Ouvre les informations du document" accessibilityRole="button" key={document.id} onPress={() => void open(document)} style={styles.pressable}>
           <GlassPanel accentColor={theme.accent} style={styles.card}>
@@ -136,7 +149,7 @@ export function FinancialDocumentsScreen({
               <Text style={styles.status}>{financialDocumentStatusLabel(document.status)}</Text>
             </View>
             <Text style={styles.reference}>{document.publicReference}</Text>
-            <Text style={styles.caption}>Émis le {dateLabel(document.issuedAt ?? document.createdAt)}</Text>
+            <Text style={styles.caption}>{document.issuedAt === null ? "Créé le" : "Émis le"} {dateLabel(document.issuedAt ?? document.createdAt)}</Text>
           </GlassPanel>
         </MotionPressable>
       ))}

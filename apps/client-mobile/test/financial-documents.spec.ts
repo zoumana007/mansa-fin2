@@ -6,6 +6,8 @@ import {
   financialDocumentTypeLabel,
   getClientFinancialDocument,
   listClientFinancialDocuments,
+  canRequestPrivateWalletStatement,
+  type ClientFinancialDocument,
 } from "../src/api/financial-documents";
 import {
   subscriptionInvoicePdfFileName,
@@ -47,4 +49,23 @@ void test("subscription invoice PDF keeps credentials out of the URL", () => {
     "https://api.mansa.test/v1/subscriptions/invoices/invoice%20%2F%20%231/pdf",
   );
   assert.equal(subscriptionInvoicePdfFileName("invoice / #1"), "mansa-facture-invoice-1.pdf");
+});
+
+void test("private statement download is limited to unissued live Wallet captures", () => {
+  const document: ClientFinancialDocument = {
+    id: "document", publicReference: `fnd_${"a".repeat(40)}`,
+    documentType: "WALLET_ACTIVITY_STATEMENT", status: "GENERATING",
+    countryCode: "ML", currencyCode: "XOF", periodStart: null, periodEnd: null,
+    createdAt: "2026-10-18T00:00:00.000Z", issuedAt: null, voidedAt: null,
+    subscriptionInvoice: null, versions: [],
+  };
+  assert.equal(canRequestPrivateWalletStatement(document), true);
+  for (const status of ["DRAFT", "AVAILABLE", "ISSUED", "VOIDED", "REPLACED", "EXPIRED"]) {
+    assert.equal(canRequestPrivateWalletStatement({ ...document, status }), false);
+  }
+  for (const change of [
+    { documentType: "SUBSCRIPTION_INVOICE" },
+    { issuedAt: document.createdAt }, { voidedAt: document.createdAt },
+    { publicReference: "../private" }, { publicReference: "legacy-reference" },
+  ]) assert.equal(canRequestPrivateWalletStatement({ ...document, ...change }), false);
 });
