@@ -36,6 +36,113 @@ function memory() {
   return { store, raw: () => raw };
 }
 
+void test("explicit reconciliation replays the durable intent after restart without a new key", async () => {
+  const { store, raw } = memory();
+  let original: WalletStatementRequest | undefined;
+  await assert.rejects(
+    createWalletStatementRequestFlow(session, store, newKey, (_session, intent) => {
+      original = intent;
+      return Promise.reject(new Error("connection lost after commit"));
+    }).submit(period),
+  );
+  let calls = 0;
+  const restarted = createWalletStatementRequestFlow(
+    session,
+    store,
+    () => {
+      throw new Error("must not allocate a key");
+    },
+    (_session, intent) => {
+      calls++;
+      assert.deepEqual(intent, original);
+      return Promise.resolve(result);
+    },
+  );
+  assert.deepEqual(await restarted.reconcile(), result);
+  assert.ok(raw());
+  assert.deepEqual(await restarted.reconcile(), result);
+  assert.equal(calls, 1);
+  await restarted.acknowledge(result.publicReference);
+  assert.equal(await restarted.reconcile(), null);
+  assert.equal(calls, 1);
+});
+
+void test("reconciliation retains conflicts and failed confirmation writes without discarding intent", async () => {
+  const { store, raw } = memory();
+  await assert.rejects(
+    createWalletStatementRequestFlow(session, store, newKey, () =>
+      Promise.reject(new Error("timeout")),
+    ).submit(period),
+  );
+  const saved = raw();
+  const conflict = createWalletStatementRequestFlow(session, store, newKey, () =>
+    Promise.reject(new Error("409")),
+  );
+  await assert.rejects(conflict.reconcile(), /409/);
+  assert.equal(raw(), saved);
+  await assert.rejects(conflict.acknowledge(result.publicReference));
+  const failing = createWalletStatementRequestFlow(
+    session,
+    {
+      ...store,
+      write: () => Promise.reject(new Error("disk full")),
+    },
+    newKey,
+    () => Promise.resolve(result),
+  );
+  await assert.rejects(failing.reconcile(), /disk full/);
+  assert.equal(raw(), saved);
+  assert.deepEqual(await conflict.restore(), { period, confirmed: null });
+});
+
+void test("reconciliation rejects corrupt records and does nothing when no request exists", async () => {
+  const { store, raw } = memory();
+  const flow = createWalletStatementRequestFlow(
+    session,
+    store,
+    () => {
+      throw new Error("no new key");
+    },
+    () => {
+      throw new Error("no network");
+    },
+  );
+  assert.equal(await flow.reconcile(), null);
+  await store.write("corrupted record");
+  await assert.rejects(flow.reconcile(), /invalide/);
+  assert.equal(raw(), "corrupted record");
+});
+
+void test("restoration holds the shared lock while storage is read and releases it on failure", async () => {
+  let release: ((value: string | null) => void) | undefined;
+  const { store } = memory();
+  const lock = { busy: false };
+  const flow = createWalletStatementRequestFlow(
+    session,
+    {
+      ...store,
+      read: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    },
+    newKey,
+    undefined,
+    lock,
+  );
+  const pending = flow.restore();
+  assert.equal(lock.busy, true);
+  await assert.rejects(flow.submit(period), /déjà en cours/);
+  await assert.rejects(flow.reconcile(), /déjà en cours/);
+  await assert.rejects(flow.restore(), /déjà en cours/);
+  await assert.rejects(flow.acknowledge(result.publicReference), /déjà en cours/);
+  await assert.rejects(flow.archive(result.publicReference), /déjà en cours/);
+  assert.ok(release);
+  release("corrupted");
+  await assert.rejects(pending, /invalide/);
+  assert.equal(lock.busy, false);
+});
+
 void test("an archived private confirmation survives restart without becoming official", async () => {
   const { store } = memory();
   const archived = { ...result, artifactArchived: true };

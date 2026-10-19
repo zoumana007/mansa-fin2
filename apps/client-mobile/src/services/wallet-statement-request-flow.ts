@@ -104,16 +104,38 @@ export function createWalletStatementRequestFlow(
       );
     }
   };
+  const confirm = async (record: RecordV1): Promise<RequestedWalletStatement> => {
+    if (record.confirmed !== null) return { ...record.confirmed };
+    const result = await send(session, record.intent);
+    await store.write(JSON.stringify({ ...record, confirmed: result }));
+    return { ...result };
+  };
   return {
     async restore() {
       if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
-      const record = await read();
-      return record === null
-        ? null
-        : {
-            period: prepareWalletStatementPeriod(record.intent),
-            confirmed: record.confirmed === null ? null : { ...record.confirmed },
-          };
+      lock.busy = true;
+      try {
+        const record = await read();
+        return record === null
+          ? null
+          : {
+              period: prepareWalletStatementPeriod(record.intent),
+              confirmed: record.confirmed === null ? null : { ...record.confirmed },
+            };
+      } finally {
+        lock.busy = false;
+      }
+    },
+    /** Explicit replay only: never invent a key, resolve a new period or discard a conflict. */
+    async reconcile(): Promise<RequestedWalletStatement | null> {
+      if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
+      lock.busy = true;
+      try {
+        const record = await read();
+        return record === null ? null : await confirm(record);
+      } finally {
+        lock.busy = false;
+      }
     },
     async submit(period: Period): Promise<RequestedWalletStatement> {
       if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
@@ -141,10 +163,7 @@ export function createWalletStatementRequestFlow(
           // Never POST until the recoverable key is durably stored.
           await store.write(JSON.stringify(record));
         }
-        if (record.confirmed !== null) return { ...record.confirmed };
-        const result = await send(session, record.intent);
-        await store.write(JSON.stringify({ ...record, confirmed: result }));
-        return result;
+        return await confirm(record);
       } finally {
         lock.busy = false;
       }

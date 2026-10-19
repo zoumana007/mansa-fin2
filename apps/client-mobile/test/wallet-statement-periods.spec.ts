@@ -251,7 +251,7 @@ void test("calendar intent survives uncertain creation and restart without resol
   const saved = await flow.restore();
   assert.deepEqual(saved?.period, period);
   assert.ok(saved);
-  await flow.submit(saved.period);
+  assert.deepEqual(await flow.reconcile(), confirmation);
   assert.deepEqual(intents[0], intents[1]);
   assert.deepEqual((await flow.restore())?.period, period);
 });
