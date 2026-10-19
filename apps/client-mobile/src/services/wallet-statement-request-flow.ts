@@ -3,17 +3,20 @@ import { archiveWalletStatement } from "../api/wallet-statement-archive";
 import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
 import {
   prepareWalletStatementRequest,
+  prepareWalletStatementPeriod,
   requestWalletStatement,
   type RequestedWalletStatement,
   type WalletStatementRequest,
+  type WalletStatementPeriod,
 } from "../api/wallet-statements";
+import { parseAccountStatementCalendar } from "../api/wallet-statement-periods";
 
 export interface StatementIntentStore {
   read(): Promise<string | null>;
   write(value: string): Promise<void>;
   remove(): Promise<void>;
 }
-type Period = Pick<WalletStatementRequest, "periodStart" | "periodEnd">;
+type Period = WalletStatementPeriod;
 interface RecordV1 {
   version: 1;
   apiBaseUrl: string;
@@ -62,6 +65,9 @@ export function createWalletStatementRequestFlow(
         periodStart: savedIntent.periodStart,
         periodEnd: savedIntent.periodEnd,
         requestKey: savedIntent.requestKey,
+        ...(savedIntent.calendar === undefined
+          ? {}
+          : { calendar: parseAccountStatementCalendar(savedIntent.calendar) }),
       });
       let confirmed: RequestedWalletStatement | null = null;
       if (value.confirmed !== null) {
@@ -105,7 +111,7 @@ export function createWalletStatementRequestFlow(
       return record === null
         ? null
         : {
-            period: { periodStart: record.intent.periodStart, periodEnd: record.intent.periodEnd },
+            period: prepareWalletStatementPeriod(record.intent),
             confirmed: record.confirmed === null ? null : { ...record.confirmed },
           };
     },
@@ -113,11 +119,11 @@ export function createWalletStatementRequestFlow(
       if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
       lock.busy = true;
       try {
+        const requested = prepareWalletStatementPeriod(period);
         let record = await read();
         if (
           record !== null &&
-          (record.intent.periodStart !== period.periodStart ||
-            record.intent.periodEnd !== period.periodEnd)
+          JSON.stringify(prepareWalletStatementPeriod(record.intent)) !== JSON.stringify(requested)
         ) {
           throw new Error("Terminez la demande précédente avant de changer de période.");
         }
@@ -126,7 +132,7 @@ export function createWalletStatementRequestFlow(
             version: 1,
             apiBaseUrl: base,
             intent: prepareWalletStatementRequest({
-              ...period,
+              ...requested,
               walletId: session.payerWalletId,
               requestKey: newKey(),
             }),

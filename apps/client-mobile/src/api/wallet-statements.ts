@@ -1,4 +1,9 @@
 import type { ClientSession } from "./client-session";
+import {
+  parseAccountStatementCalendar,
+  parseStatementCalendarEvidence,
+  type AccountStatementCalendar,
+} from "./wallet-statement-periods";
 import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 import {
   DOCUMENT_REQUEST_TIMEOUT_MS,
@@ -10,6 +15,24 @@ export interface WalletStatementRequest {
   readonly periodStart: string;
   readonly periodEnd: string;
   readonly requestKey: string;
+  readonly calendar?: AccountStatementCalendar;
+}
+export type WalletStatementPeriod = Pick<
+  WalletStatementRequest,
+  "periodStart" | "periodEnd" | "calendar"
+>;
+export function prepareWalletStatementPeriod(
+  input: WalletStatementPeriod,
+  now = Date.now(),
+): Readonly<WalletStatementPeriod> {
+  validateWalletStatementPeriod(input, now);
+  return Object.freeze({
+    periodStart: input.periodStart,
+    periodEnd: input.periodEnd,
+    ...(input.calendar === undefined
+      ? {}
+      : { calendar: parseAccountStatementCalendar(input.calendar) }),
+  });
 }
 
 /** Only identity is exposed here: monetary values remain in the verified PDF. */
@@ -45,11 +68,10 @@ export function prepareWalletStatementRequest(
   if (!uuid.test(input.walletId) || !uuid4.test(input.requestKey)) {
     throw new Error("La référence du compte ou de la demande est invalide.");
   }
-  validateWalletStatementPeriod(input, now);
+  const period = prepareWalletStatementPeriod(input, now);
   return Object.freeze({
     walletId: input.walletId,
-    periodStart: input.periodStart,
-    periodEnd: input.periodEnd,
+    ...period,
     requestKey: input.requestKey,
   });
 }
@@ -65,14 +87,15 @@ export function validateWalletStatementPeriod(
   }
 }
 
-export function requestWalletStatement(
+export async function requestWalletStatement(
   session: ClientSession,
   input: WalletStatementRequest,
   fetcher: typeof fetch = fetch,
   timeoutMs = DOCUMENT_REQUEST_TIMEOUT_MS,
 ): Promise<RequestedWalletStatement> {
+  const intent = prepareWalletStatementRequest(input);
   return withDocumentRequestDeadline(
-    (signal) => requestWalletStatementWithSignal(session, input, fetcher, signal),
+    (signal) => requestWalletStatementWithSignal(session, intent, fetcher, signal),
     timeoutMs,
   );
 }
@@ -100,6 +123,14 @@ async function requestWalletStatementWithSignal(
         periodStart: intent.periodStart,
         periodEnd: intent.periodEnd,
         requestKey: intent.requestKey,
+        ...(intent.calendar === undefined
+          ? {}
+          : {
+              calendar: {
+                expectedVersion: intent.calendar.expectedVersion,
+                period: intent.calendar.period,
+              },
+            }),
       }),
     },
   ).catch(() => {
@@ -115,7 +146,7 @@ async function requestWalletStatementWithSignal(
       );
     if (response.status === 409)
       throw new Error(
-        "Cette demande ne peut pas être réutilisée avec une autre période ou un autre compte.",
+        "Cette demande ne correspond pas à la période ou à la configuration actuelle du compte. Conservez-la pour vérifier son état sans créer de doublon.",
       );
     throw new Error("Le relevé n’a pas pu être confirmé. Réessayez avec la même demande.");
   }
@@ -129,6 +160,12 @@ async function requestWalletStatementWithSignal(
     throw new Error("La réponse du relevé est invalide.");
   }
   const value = payload as Record<string, unknown>;
+  if (intent.calendar !== undefined) {
+    const calendar = parseStatementCalendarEvidence(value.calendarPeriod);
+    if (JSON.stringify(calendar) !== JSON.stringify(intent.calendar))
+      throw new Error("Le fuseau ou la période du relevé retourné ne correspond pas à la demande.");
+  } else if (value.calendarPeriod !== undefined)
+    throw new Error("Le relevé retourné comporte une période calendaire inattendue.");
   if (
     (value.documentId !== undefined &&
       (typeof value.documentId !== "string" || !uuid.test(value.documentId))) ||
