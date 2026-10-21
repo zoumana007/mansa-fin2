@@ -31,7 +31,7 @@ void test("calendar period rejects reversed, future and over-limit ranges before
     });
 });
 
-void test("existing document screen wires native calendars, persistent restore and private PDF without automatic submit", () => {
+void test("existing document screen wires native dates, server resolution, persistent restore and private PDF without automatic submit", () => {
   const screen = readFileSync(
     new URL("../src/screens/FinancialDocumentsScreen.tsx", import.meta.url),
     "utf8",
@@ -43,6 +43,8 @@ void test("existing document screen wires native calendars, persistent restore a
   assert.ok(screen.includes("<WalletStatementRequestPanel"));
   assert.equal((panel.match(/<DateField\b/g) ?? []).length, 2);
   assert.ok(panel.includes("await next.restore()"));
+  assert.ok(panel.includes("await resolveWalletStatementPeriod("));
+  assert.ok(panel.includes('"Vérifier la période"'));
   assert.ok(panel.includes("await flow.submit(requested)"));
   assert.ok(
     panel.indexOf("validateWalletStatementPeriod(requested)") <

@@ -1,5 +1,8 @@
 # Relevés : intention calendaire durable côté Client
 
+> Suite : le [sélecteur visuel validé](wallet-statement-calendar-selection-ui-v1.md)
+> raccorde maintenant les six périodes. La portée sans écran ci-dessous décrit le lot initial.
+
 ## Périmètre
 
 Complément du [contrat serveur](wallet-statement-account-calendar-v1.md).

@@ -1,4 +1,4 @@
-/** The native picker displays civil days locally; this form explicitly requests UTC days. */
+/** Encode the picker's displayed civil day at UTC midnight; this does not resolve account timezone offsets. */
 export function statementCalendarDay(value: string): string {
   const selected = new Date(value);
   if (!Number.isFinite(selected.getTime())) throw new Error("Choisissez les deux dates du relevé.");

@@ -1,17 +1,25 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientSession } from "../api/client-session";
 import {
   validateWalletStatementPeriod,
   type RequestedWalletStatement,
   type WalletStatementPeriod,
 } from "../api/wallet-statements";
-import { statementCalendarDay } from "../api/wallet-statement-calendar";
+import {
+  resolveWalletStatementPeriod,
+  type StatementCalendarRequest,
+} from "../api/wallet-statement-periods";
+import {
+  STATEMENT_PERIOD_CHOICES,
+  prepareStatementCalendarSelection,
+  describeWalletStatementPeriod,
+} from "../api/wallet-statement-selection";
 import { createPrivateWalletStatementRequest } from "../services/wallet-statement-request";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
 import { downloadAndShareWalletStatementCsv } from "../services/wallet-statement-csv";
-import { colors, spacing, typography } from "../theme/tokens";
+import { colors, radius, spacing, typography } from "../theme/tokens";
 import { ActionButton } from "./ActionButton";
 import { ContentState } from "./ContentState";
 import { DateField } from "./DateField";
@@ -31,6 +39,8 @@ export function WalletStatementRequestPanel({
   const [flow, setFlow] = useState<Flow | null>(null);
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
+  const [periodType, setPeriodType] = useState<StatementCalendarRequest["type"]>("CUSTOM_RANGE");
+  const [preview, setPreview] = useState<Period | null>(null);
   const [period, setPeriod] = useState<Period | null>(null);
   const [confirmed, setConfirmed] = useState<RequestedWalletStatement | null>(null);
   const [busy, setBusy] = useState(false);
@@ -47,6 +57,8 @@ export function WalletStatementRequestPanel({
     const current = ++epoch.current;
     setFlow(null);
     setPeriod(null);
+    setPreview(null);
+    setPeriodType("CUSTOM_RANGE");
     setConfirmed(null);
     setError(null);
     setNotice(null);
@@ -82,7 +94,7 @@ export function WalletStatementRequestPanel({
   }, [session, confirmationGate]);
 
   const run = async (
-    action: "submit" | "retry" | "abandon" | "download" | "csv" | "archive" | "new",
+    action: "resolve" | "submit" | "retry" | "abandon" | "download" | "csv" | "archive" | "new",
   ) => {
     if (flow === null || operation.current || confirmationOpen.current) return;
     operation.current = true;
@@ -93,11 +105,17 @@ export function WalletStatementRequestPanel({
     setError(null);
     setNotice(null);
     try {
-      if (action === "submit") {
-        const requested = period ?? {
-          periodStart: statementCalendarDay(start),
-          periodEnd: statementCalendarDay(end),
-        };
+      if (action === "resolve") {
+        const selection = prepareStatementCalendarSelection(periodType, start, end);
+        const resolved = await resolveWalletStatementPeriod(
+          session,
+          session.payerWalletId,
+          selection,
+        );
+        if (epoch.current === current) setPreview(resolved);
+      } else if (action === "submit") {
+        const requested = period ?? preview;
+        if (requested === null) throw new Error("Vérifiez d’abord la période du compte.");
         validateWalletStatementPeriod(requested);
         // Freeze the exact interval before an uncertain network response.
         setPeriod(requested);
@@ -111,6 +129,7 @@ export function WalletStatementRequestPanel({
         if (epoch.current !== current) return;
         if (result === null) {
           setPeriod(null);
+          setPreview(null);
           setNotice(
             "Aucune demande enregistrée. Vous pouvez choisir une période et créer une copie privée.",
           );
@@ -127,6 +146,7 @@ export function WalletStatementRequestPanel({
           await onConfirmed(result.statement);
         } else {
           setPeriod(null);
+          setPreview(null);
           setConfirmed(null);
           setStart("");
           setEnd("");
@@ -150,6 +170,7 @@ export function WalletStatementRequestPanel({
         await flow.acknowledge(confirmed.publicReference);
         if (epoch.current === current) {
           setPeriod(null);
+          setPreview(null);
           setConfirmed(null);
           setStart("");
           setEnd("");
@@ -168,6 +189,14 @@ export function WalletStatementRequestPanel({
         setRecoveryAction(null);
       }
     }
+  };
+
+  const changeSelection = (change: () => void) => {
+    if (period !== null || operation.current || confirmationOpen.current) return;
+    change();
+    setPreview(null);
+    setError(null);
+    setNotice(null);
   };
 
   const requestAbandonment = () => {
@@ -233,37 +262,104 @@ export function WalletStatementRequestPanel({
         Créer un relevé
       </Text>
       <Text style={styles.notice}>
-        Compte principal · copie privée non signée. Période en UTC, date de fin exclue ; 366 jours
-        maximum.
+        Compte principal · copie privée non signée. Choisissez une période terminée, date de fin
+        exclue ; 366 jours maximum. Le serveur vérifie le fuseau du compte. Horaires des exports en
+        UTC.
       </Text>
       {period === null ? (
-        <View style={styles.fields}>
-          <DateField accessibilityLabel="Date de début (UTC)" onChange={setStart} value={start} />
-          <DateField accessibilityLabel="Date de fin exclue (UTC)" onChange={setEnd} value={end} />
+        <View
+          style={styles.fields}
+          pointerEvents={busy ? "none" : "auto"}
+          accessibilityState={{ busy }}
+        >
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Période du relevé"
+            style={styles.choices}
+          >
+            {STATEMENT_PERIOD_CHOICES.map((choice) => (
+              <MotionPressable
+                key={choice.type}
+                accessibilityRole="radio"
+                accessibilityLabel={choice.label}
+                accessibilityState={{ selected: periodType === choice.type, disabled: busy }}
+                disabled={busy}
+                onPress={() => {
+                  if (periodType !== choice.type)
+                    changeSelection(() => {
+                      setPeriodType(choice.type);
+                      setStart("");
+                      setEnd("");
+                    });
+                }}
+                style={[styles.choice, periodType === choice.type ? styles.choiceActive : null]}
+              >
+                <Text style={styles.choiceText}>{choice.label}</Text>
+              </MotionPressable>
+            ))}
+          </View>
+          <DateField
+            accessibilityLabel={
+              periodType === "CUSTOM_RANGE" ? "Date de début" : "Date comprise dans la période"
+            }
+            onChange={(value) => {
+              changeSelection(() => {
+                setStart(value);
+              });
+            }}
+            value={start}
+          />
+          {periodType === "CUSTOM_RANGE" ? (
+            <DateField
+              accessibilityLabel="Date de fin exclue"
+              onChange={(value) => {
+                changeSelection(() => {
+                  setEnd(value);
+                });
+              }}
+              value={end}
+            />
+          ) : null}
+          {periodType === "WEEK" ? (
+            <Text style={styles.notice}>Semaine du lundi au lundi, fin exclue.</Text>
+          ) : null}
+          {preview === null ? null : (
+            <Text accessibilityLiveRegion="polite" style={styles.notice}>
+              {describeWalletStatementPeriod(preview)}
+            </Text>
+          )}
         </View>
       ) : (
-        <Text style={styles.notice}>
-          {period.periodStart} → {period.periodEnd}
-        </Text>
+        <Text style={styles.notice}>{describeWalletStatementPeriod(period)}</Text>
       )}
       {confirmed === null ? (
         <>
           <ActionButton
-            accessibilityHint="Crée ou reprend la même demande de copie privée pour la période choisie"
+            accessibilityHint={
+              period !== null
+                ? "Reprend la même demande enregistrée"
+                : preview === null
+                  ? "Vérifie les dates et le fuseau sans créer de relevé"
+                  : "Crée la copie privée pour la période vérifiée"
+            }
             disabled={
               flow === null ||
               busy ||
               confirmingAbandonment ||
-              (period === null && (!start || !end))
+              (period === null && (!start || (periodType === "CUSTOM_RANGE" && !end)))
             }
-            onPress={() => void run(period === null ? "submit" : "retry")}
+            onPress={() =>
+              void run(period !== null ? "retry" : preview === null ? "resolve" : "submit")
+            }
           >
             {busy
               ? recoveryAction === "abandon"
                 ? "Abandon en cours…"
                 : "Confirmation…"
               : period === null
-                ? "Créer la copie privée"
+                ? preview === null
+                  ? "Vérifier la période"
+                  : "Créer la copie privée"
                 : "Réessayer"}
           </ActionButton>
           {period === null ? null : (
@@ -332,6 +428,18 @@ export function WalletStatementRequestPanel({
 const styles = StyleSheet.create({
   panel: { gap: spacing.sm },
   fields: { gap: spacing.sm },
+  choices: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  choice: {
+    minHeight: 48,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: colors.surfaceGlass,
+  },
+  choiceActive: { borderColor: colors.text, backgroundColor: colors.surfaceRaised },
+  choiceText: { color: colors.text, fontSize: typography.caption, fontWeight: "600" },
   title: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   notice: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 18 },
 });

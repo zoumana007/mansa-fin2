@@ -75,7 +75,6 @@ void test("Mes documents recovery is explicit, confirmation-gated and preserves 
   );
   assert.ok(screen.includes("<WalletStatementRequestPanel"));
   for (const fragment of [
-    'run(period === null ? "submit" : "retry")',
     "await flow.reconcile()",
     "await flow.abandon()",
     "onPress={requestAbandonment}",
@@ -94,6 +93,7 @@ void test("Mes documents recovery is explicit, confirmation-gated and preserves 
     "confirmingAbandonment ||",
   ])
     assert.ok(panel.includes(fragment), fragment);
+  assert.match(panel, /period !== null\s*\? "retry"/);
   assert.ok(!panel.includes("SecureStore.deleteItemAsync"));
   for (const effect of panel.matchAll(/useEffect\(\(\) => \{([\s\S]*?)\}, \[/g)) {
     assert.ok(!effect[1]?.includes(".abandon("));
