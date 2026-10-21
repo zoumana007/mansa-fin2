@@ -41,6 +41,23 @@ const reply =
   () =>
     Promise.resolve(new Response(JSON.stringify(value), { status }));
 
+void test("refined PDF v5 archive keeps the identity checks and rejects future unrecognized models", async () => {
+  const refined = { ...payload, templateVersion: "wallet-private-refined-pdf-v5" };
+  assert.equal(isPrivateWalletPdfTemplate(refined.templateVersion), true);
+  assert.deepEqual(await archiveWalletStatement(session, confirmed, reply(refined)), {
+    ...confirmed,
+    artifactArchived: true,
+  });
+  for (const change of [
+    { templateVersion: "wallet-private-refined-pdf-v6" },
+    { contentHash: "invalid" },
+    { officiallyIssued: true },
+  ])
+    await assert.rejects(
+      archiveWalletStatement(session, confirmed, reply({ ...refined, ...change })),
+    );
+});
+
 void test("calendar PDF v3 is accepted with the same identity checks, but unknown models and issuance are rejected", async () => {
   const calendar = { ...payload, templateVersion: "wallet-private-calendar-pdf-v3" };
   assert.equal(isPrivateWalletPdfTemplate(calendar.templateVersion), true);

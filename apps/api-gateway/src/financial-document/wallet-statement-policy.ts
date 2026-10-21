@@ -18,7 +18,7 @@ export interface WalletStatementSnapshot {
   kind: typeof STATEMENT_KIND;
   version: 1;
   templateVersion: "wallet-csv-v1" | "wallet-csv-v2";
-  pdfPresentation?: "wallet-private-portrait-pdf-v4";
+  pdfPresentation?: "wallet-private-portrait-pdf-v4" | "wallet-private-refined-pdf-v5";
   requestHash: string;
   walletId: string;
   userId: string;
@@ -84,7 +84,9 @@ export function validateStatement(value: unknown, hash: string): WalletStatement
   if (
     raw.kind !== STATEMENT_KIND ||
     raw.version !== 1 ||
-    (raw.pdfPresentation !== undefined && raw.pdfPresentation !== "wallet-private-portrait-pdf-v4") ||
+    (raw.pdfPresentation !== undefined &&
+      raw.pdfPresentation !== "wallet-private-portrait-pdf-v4" &&
+      raw.pdfPresentation !== "wallet-private-refined-pdf-v5") ||
     (raw.templateVersion !== "wallet-csv-v1" && raw.templateVersion !== "wallet-csv-v2") ||
     (raw.templateVersion === "wallet-csv-v2" && raw.calendarPeriod === undefined) ||
     !/^[a-f0-9]{64}$/.test(snapshot.requestHash) ||

@@ -175,7 +175,7 @@ export async function exerciseWalletStatementHttp(
       !Array.isArray(pdfAudit.details),
   );
   assert.equal(pdfAudit.details.contentHash, statementContentHash(pdf));
-  assert.equal(pdfAudit.details.templateVersion, "wallet-private-portrait-pdf-v4");
+  assert.equal(pdfAudit.details.templateVersion, "wallet-private-refined-pdf-v5");
   await post("late", "0");
   assert.deepEqual(await download(), csv);
   assert.deepEqual(await downloadPdf(), pdf);
@@ -221,10 +221,10 @@ export async function exerciseWalletStatementHttp(
   assert.equal(versions.length, 1);
   const version = versions[0];
   assert.ok(version);
-  assert.equal(version.templateVersion, "wallet-private-portrait-pdf-v4");
-  assert.equal(version.reason, "PRIVATE_WALLET_PDF_ARCHIVE_V3");
+  assert.equal(version.templateVersion, "wallet-private-refined-pdf-v5");
+  assert.equal(version.reason, "PRIVATE_WALLET_PDF_ARCHIVE_V4");
   const archivedPdf = await downloadPdf();
-  // V4 pins a single private presentation before and after archival.
+  // V5 pins a single private presentation before and after archival.
   assert.deepEqual(archivedPdf, pdf);
   assert.equal(statementContentHash(archivedPdf), version.contentHash);
   assert.equal(BigInt(archivedPdf.length), version.artifactByteSize);

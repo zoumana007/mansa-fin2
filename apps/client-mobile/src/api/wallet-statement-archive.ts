@@ -15,7 +15,8 @@ export function isPrivateWalletPdfTemplate(value: unknown): boolean {
   return (
     value === "wallet-private-pdf-v2" ||
     value === "wallet-private-calendar-pdf-v3" ||
-    value === "wallet-private-portrait-pdf-v4"
+    value === "wallet-private-portrait-pdf-v4" ||
+    value === "wallet-private-refined-pdf-v5"
   );
 }
 

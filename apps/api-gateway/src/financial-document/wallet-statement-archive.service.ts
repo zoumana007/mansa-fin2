@@ -10,6 +10,10 @@ import {
 import { statementContentHash } from "./wallet-statement-policy.js";
 import { renderPortraitWalletStatementPdf } from "./wallet-statement-portrait-pdf.js";
 import {
+  renderRefinedWalletStatementPdf,
+  WALLET_REFINED_PDF_TEMPLATE,
+} from "./wallet-statement-refined-pdf.js";
+import {
   walletArchivePresentation,
   validateWalletArchiveVersion,
   walletArchiveKey,
@@ -36,11 +40,13 @@ export class WalletStatementArchiveService {
     const bytes =
       existing === undefined
         ? await (
-            source.snapshot.pdfPresentation !== undefined
-              ? renderPortraitWalletStatementPdf
-              : source.snapshot.templateVersion === "wallet-csv-v2"
-              ? renderCalendarWalletStatementPdf
-              : renderArchiveReadyWalletStatementPdf
+            source.snapshot.pdfPresentation === WALLET_REFINED_PDF_TEMPLATE
+              ? renderRefinedWalletStatementPdf
+              : source.snapshot.pdfPresentation !== undefined
+                ? renderPortraitWalletStatementPdf
+                : source.snapshot.templateVersion === "wallet-csv-v2"
+                  ? renderCalendarWalletStatementPdf
+                  : renderArchiveReadyWalletStatementPdf
           )(source.snapshot, source.document.sourceSnapshotHash ?? "", reference)
         : await this.storage.readVerifiedObject(
             existing.artifactStorageKey,
