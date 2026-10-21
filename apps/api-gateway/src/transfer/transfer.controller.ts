@@ -1,4 +1,16 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Req,
+  StreamableFile,
+} from "@nestjs/common";
+import { renderOperationReceiptPdf } from "../financial-document/operation-receipt-pdf.js";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import {
   Public,
@@ -306,6 +318,22 @@ export class TransferController {
   @ApiOkResponse()
   verifyReceipt(@Param("verificationCode") verificationCode: string) {
     return this.transfers.verifyReceipt(verificationCode);
+  }
+  @Get("me/receipts/:receiptId/pdf")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async receiptPdf(
+    @Param("receiptId", new ParseUUIDPipe()) receiptId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const value = await this.transfers.getSelfReceipt(receiptId, request.authentication.userId);
+    const bytes = await renderOperationReceiptPdf({ kind: "TRANSFER", value });
+    return new StreamableFile(bytes, {
+      type: "application/pdf",
+      disposition: 'attachment; filename="mansa-recu-transfert.pdf"',
+      length: bytes.length,
+    });
   }
   @Get("me/:transferId")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)

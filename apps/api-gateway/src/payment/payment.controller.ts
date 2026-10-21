@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  StreamableFile,
+} from "@nestjs/common";
+import { renderOperationReceiptPdf } from "../financial-document/operation-receipt-pdf.js";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import {
   Public,
@@ -53,6 +64,22 @@ export class PaymentController {
   @ApiOkResponse()
   verifyReceipt(@Param("verificationCode") verificationCode: string) {
     return this.payments.verifyReceipt(verificationCode);
+  }
+  @Get("me/receipts/:receiptId/pdf")
+  @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async receiptPdf(
+    @Param("receiptId", new ParseUUIDPipe()) receiptId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const value = await this.payments.getSelfReceipt(receiptId, request.authentication.userId);
+    const bytes = await renderOperationReceiptPdf({ kind: "PAYMENT", value });
+    return new StreamableFile(bytes, {
+      type: "application/pdf",
+      disposition: 'attachment; filename="mansa-recu-paiement.pdf"',
+      length: bytes.length,
+    });
   }
   @Get("me/:paymentId")
   @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfRead)

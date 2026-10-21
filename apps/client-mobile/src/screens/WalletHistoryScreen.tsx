@@ -420,6 +420,7 @@ export function WalletHistoryScreen({
           setSelectedReceipt(null);
         }}
         receipt={selectedReceipt}
+        session={session}
       />
     );
   }

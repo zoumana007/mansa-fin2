@@ -1,22 +1,35 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Share, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { ClientSession } from "../api/client-session";
 import { GlassActionButton, GlassPanel } from "@mansa/mobile-ui";
 import QRCode from "react-native-qrcode-svg";
 import { formatMinorAmount } from "../api/wallet";
 import { ContentState } from "../components/ContentState";
+import { ActionButton } from "../components/ActionButton";
+import { buildActivityReceiptShareMessage } from "../utils/activity-receipt";
 import { MansaIcon } from "../components/MansaIcon";
 import { colors, radius, spacing, typography } from "../theme/tokens";
-import { buildActivityReceiptShareMessage } from "../utils/activity-receipt";
 import type { ActivityReceipt } from "../utils/activity-receipt";
 
 export function ActivityReceiptScreen({
   onBack,
   receipt,
+  session,
 }: {
   onBack: () => void;
   receipt: ActivityReceipt;
+  session: ClientSession | null;
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const sharingRef = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const value = receipt.value;
   const display =
     receipt.kind === "PAYMENT"
@@ -40,14 +53,24 @@ export function ActivityReceiptScreen({
         };
 
   const share = async () => {
+    if (sharingRef.current) return;
+    sharingRef.current = true;
     try {
+      setSharing(true);
       setError(null);
-      await Share.share({
-        message: buildActivityReceiptShareMessage(receipt),
-        title: "Reçu Mansa",
-      });
-    } catch {
-      setError("Le partage du reçu n’a pas pu être ouvert.");
+      if (session === null) throw new Error("Reconnectez-vous pour télécharger le reçu.");
+      const { downloadAndShareOperationReceiptPdf } =
+        await import("../services/operation-receipt-pdf");
+      if (!mounted.current) return;
+      await downloadAndShareOperationReceiptPdf(session, receipt.kind, receipt.value.id);
+    } catch (caught) {
+      if (mounted.current)
+        setError(
+          caught instanceof Error ? caught.message : "Le partage du reçu n’a pas pu être ouvert.",
+        );
+    } finally {
+      sharingRef.current = false;
+      if (mounted.current) setSharing(false);
     }
   };
 
@@ -65,8 +88,11 @@ export function ActivityReceiptScreen({
           Reçu
         </Text>
         <GlassActionButton
-          accessibilityHint="Ouvre les options de partage disponibles sur cet appareil"
-          accessibilityLabel="Partager le reçu"
+          accessibilityHint="Télécharge la copie PDF et ouvre les options d’enregistrement ou de partage"
+          accessibilityLabel={
+            sharing ? "Préparation du PDF" : "Enregistrer ou partager le reçu PDF"
+          }
+          disabled={sharing}
           onPress={() => {
             void share();
           }}
@@ -75,7 +101,26 @@ export function ActivityReceiptScreen({
           <MansaIcon color={colors.text} name="share" />
         </GlassActionButton>
       </View>
-      {error === null ? null : <ContentState message={error} state="error" />}
+      {error === null ? null : (
+        <>
+          <ContentState message={error} state="error" />
+          <ActionButton
+            variant="secondary"
+            accessibilityHint="Partage les informations du reçu sans PDF"
+            onPress={() => {
+              void Share.share({
+                message: buildActivityReceiptShareMessage(receipt),
+                title: "Reçu Mansa",
+              }).catch(() => {
+                if (mounted.current)
+                  setError("Le partage des informations n’a pas pu être ouvert.");
+              });
+            }}
+          >
+            Partager les informations du reçu
+          </ActionButton>
+        </>
+      )}
       <View style={styles.receipt}>
         <Text style={styles.brand}>MANSA</Text>
         <Text style={styles.status}>{value.status}</Text>
