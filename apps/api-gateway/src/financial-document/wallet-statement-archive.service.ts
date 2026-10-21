@@ -5,11 +5,11 @@ import { FinancialDocumentStorageService } from "./financial-document-storage.se
 import { WalletStatementService } from "./wallet-statement.service.js";
 import {
   renderArchiveReadyWalletStatementPdf,
-  WALLET_ARCHIVE_PDF_TEMPLATE,
+  renderCalendarWalletStatementPdf,
 } from "./wallet-statement-pdf.js";
 import { statementContentHash } from "./wallet-statement-policy.js";
 import {
-  PRIVATE_WALLET_ARCHIVE_REASON,
+  walletArchivePresentation,
   validateWalletArchiveVersion,
   walletArchiveKey,
 } from "./wallet-statement-archive-policy.js";
@@ -24,6 +24,7 @@ export class WalletStatementArchiveService {
 
   async archive(actor: string, reference: string) {
     const source = await this.statements.privateArchiveSource(actor, reference);
+    const { templateVersion, reason } = walletArchivePresentation(source.snapshot);
     const schema = await this.prisma.$queryRaw<
       { available: boolean }[]
     >`SELECT to_regprocedure('public.protect_private_wallet_pdf_version()') IS NOT NULL AS available`;
@@ -33,17 +34,22 @@ export class WalletStatementArchiveService {
     // A replay verifies the immutable stored version, not a new renderer invocation.
     const bytes =
       existing === undefined
-        ? await renderArchiveReadyWalletStatementPdf(
-            source.snapshot,
-            source.document.sourceSnapshotHash ?? "",
-            reference,
-          )
+        ? await (
+            source.snapshot.templateVersion === "wallet-csv-v2"
+              ? renderCalendarWalletStatementPdf
+              : renderArchiveReadyWalletStatementPdf
+          )(source.snapshot, source.document.sourceSnapshotHash ?? "", reference)
         : await this.storage.readVerifiedObject(
             existing.artifactStorageKey,
-            validateWalletArchiveVersion(existing, source.document.id, source.snapshot.capturedAt),
+            validateWalletArchiveVersion(
+              existing,
+              source.document.id,
+              source.snapshot.capturedAt,
+              templateVersion,
+            ),
           );
     const contentHash = statementContentHash(bytes);
-    const storageKey = walletArchiveKey(source.document.id, contentHash);
+    const storageKey = walletArchiveKey(source.document.id, contentHash, templateVersion);
     // No DB transaction is held across an external storage request.
     if (existing === undefined)
       await this.storage.writeImmutableObject(storageKey, bytes, "application/pdf");
@@ -68,14 +74,14 @@ export class WalletStatementArchiveService {
               data: {
                 documentId: source.document.id,
                 versionNumber: 1,
-                templateVersion: WALLET_ARCHIVE_PDF_TEMPLATE,
+                templateVersion,
                 locale: "fr-FR",
                 contentHash,
                 artifactStorageKey: storageKey,
                 artifactContentType: "application/pdf",
                 artifactByteSize: BigInt(bytes.length),
                 generatedAt: new Date(source.snapshot.capturedAt),
-                reason: PRIVATE_WALLET_ARCHIVE_REASON,
+                reason,
               },
             });
             await database.financialDocumentAudit.create({
@@ -86,7 +92,7 @@ export class WalletStatementArchiveService {
                 details: {
                   contentHash,
                   byteSize: bytes.length,
-                  templateVersion: WALLET_ARCHIVE_PDF_TEMPLATE,
+                  templateVersion,
                   sourceSnapshotHash: source.document.sourceSnapshotHash,
                 },
               },
@@ -96,6 +102,7 @@ export class WalletStatementArchiveService {
             version,
             source.document.id,
             source.snapshot.capturedAt,
+            templateVersion,
           );
           if (checked.contentHash !== contentHash || checked.byteSize !== bytes.length)
             throw new ConflictException("Private archive version differs");
@@ -103,7 +110,7 @@ export class WalletStatementArchiveService {
             documentId: source.document.id,
             publicReference: reference,
             versionNumber: 1,
-            templateVersion: WALLET_ARCHIVE_PDF_TEMPLATE,
+            templateVersion,
             contentHash,
             byteSize: bytes.length,
             artifactArchived: true,
@@ -130,6 +137,7 @@ export class WalletStatementArchiveService {
       version,
       source.document.id,
       source.snapshot.capturedAt,
+      walletArchivePresentation(source.snapshot).templateVersion,
     );
     const bytes = await this.storage.readVerifiedObject(version.artifactStorageKey, expected);
     await this.prisma.$transaction(async (database) => {
@@ -146,6 +154,7 @@ export class WalletStatementArchiveService {
         active,
         current.document.id,
         current.snapshot.capturedAt,
+        walletArchivePresentation(current.snapshot).templateVersion,
       );
       if (checked.contentHash !== expected.contentHash || checked.byteSize !== bytes.length)
         throw new ConflictException("Private archive version changed");
@@ -157,7 +166,7 @@ export class WalletStatementArchiveService {
           details: {
             contentHash: expected.contentHash,
             byteSize: bytes.length,
-            templateVersion: WALLET_ARCHIVE_PDF_TEMPLATE,
+            templateVersion: version.templateVersion,
             artifactArchived: true,
             sourceSnapshotHash: source.document.sourceSnapshotHash,
           },

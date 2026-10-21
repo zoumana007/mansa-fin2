@@ -5,7 +5,12 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
-import { renderWalletStatementPdf, WALLET_PDF_TEMPLATE } from "./wallet-statement-pdf.js";
+import {
+  renderWalletStatementPdf,
+  renderCalendarWalletStatementPdf,
+  WALLET_PDF_TEMPLATE,
+  WALLET_CALENDAR_PDF_TEMPLATE,
+} from "./wallet-statement-pdf.js";
 import { withSerializationRetry } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { exactLedgerAggregateAtoms, EXACT_LEDGER_SCALE } from "../ledger/exact-ledger-precision.js";
@@ -19,7 +24,7 @@ import {
   validateStatement,
   type WalletStatementSnapshot,
 } from "./wallet-statement-policy.js";
-import { PRIVATE_WALLET_ARCHIVE_REASON } from "./wallet-statement-archive-policy.js";
+import { PRIVATE_WALLET_ARCHIVE_REASONS } from "./wallet-statement-archive-policy.js";
 import {
   resolveStatementCalendar,
   type CalendarPeriodRequest,
@@ -101,7 +106,7 @@ export class WalletStatementService {
         status: "GENERATING",
         wallet: { ownerUserId: actor },
       },
-      include: { versions: { where: { reason: PRIVATE_WALLET_ARCHIVE_REASON }, take: 1 } },
+      include: { versions: { where: { reason: { in: PRIVATE_WALLET_ARCHIVE_REASONS } }, take: 1 } },
     });
     if (document === null) throw new NotFoundException("Wallet statement not found");
     let snapshot: WalletStatementSnapshot;
@@ -242,6 +247,11 @@ export class WalletStatementService {
               throw new ConflictException("Statement request was explicitly abandoned");
             let calendarPeriod: StatementCalendarContext | undefined;
             if (input.calendar !== undefined) {
+              const model = await database.$queryRaw<
+                { available: boolean }[]
+              >`SELECT to_regprocedure('public.protect_calendar_wallet_statement_model()') IS NOT NULL AS available`;
+              if (model[0]?.available !== true)
+                throw new ConflictException("Calendar export migration required");
               if (input.calendar.expectedVersion !== wallet.statementTimeZoneVersion)
                 throw new ConflictException(
                   "Account calendar policy changed; resolve the period again",
@@ -343,7 +353,7 @@ export class WalletStatementService {
             const snapshot: WalletStatementSnapshot = {
               kind: STATEMENT_KIND,
               version: 1,
-              templateVersion: "wallet-csv-v1",
+              templateVersion: calendarPeriod === undefined ? "wallet-csv-v1" : "wallet-csv-v2",
               requestHash,
               userId: actor,
               walletId,
@@ -462,11 +472,11 @@ export class WalletStatementService {
         const bytes =
           format === "csv"
             ? renderStatementCsv(snapshot, reference)
-            : await renderWalletStatementPdf(
-                snapshot,
-                document.sourceSnapshotHash ?? "",
-                reference,
-              );
+            : await (
+                snapshot.templateVersion === "wallet-csv-v2"
+                  ? renderCalendarWalletStatementPdf
+                  : renderWalletStatementPdf
+              )(snapshot, document.sourceSnapshotHash ?? "", reference);
         await database.financialDocumentAudit.create({
           data: {
             documentId: document.id,
@@ -476,7 +486,12 @@ export class WalletStatementService {
               sourceSnapshotHash: document.sourceSnapshotHash,
               contentHash: statementContentHash(bytes),
               byteSize: bytes.length,
-              templateVersion: format === "pdf" ? WALLET_PDF_TEMPLATE : snapshot.templateVersion,
+              templateVersion:
+                format === "pdf"
+                  ? snapshot.templateVersion === "wallet-csv-v2"
+                    ? WALLET_CALENDAR_PDF_TEMPLATE
+                    : WALLET_PDF_TEMPLATE
+                  : snapshot.templateVersion,
             },
           },
         });

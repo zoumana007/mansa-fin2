@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Fixture } from "./tontine-reduced-http.js";
+import { statementContentHash } from "../../src/financial-document/wallet-statement-policy.js";
 
 export async function exerciseWalletStatementCalendar(
   f: Fixture,
@@ -56,6 +57,19 @@ export async function exerciseWalletStatementCalendar(
   };
   const path = `${root}/me/wallets/${walletId}/statements`;
   const created = await f.request(path, ownerToken, 201, body);
+  assert.equal(created.payload.templateVersion, "wallet-csv-v2");
+  const documentPath = `${root}/me/wallet-statements/${String(created.payload.publicReference)}`;
+  const readBytes = async (format: string) => {
+    const response = await fetch(f.base + documentPath + format, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    assert.equal(response.status, 200);
+    return Buffer.from(await response.arrayBuffer());
+  };
+  const initialPdf = await readBytes("/pdf");
+  const initialCsv = await readBytes("/csv");
+  assert.match(initialCsv.toString(), /,"Europe\/Paris",2,"2024-03-31","2024-04-01"/);
+  assert.ok(initialCsv.toString().startsWith("schema_version,"));
   await f.request(path, ownerToken, 400, {
     ...body,
     requestKey: randomUUID(),
@@ -70,6 +84,49 @@ export async function exerciseWalletStatementCalendar(
   const replay = await f.request(path, ownerToken, 201, body);
   assert.equal(replay.payload.sourceSnapshotHash, created.payload.sourceSnapshotHash);
   assert.deepEqual(replay.payload.calendarPeriod, evidence);
+  assert.deepEqual(await readBytes("/pdf"), initialPdf);
+  assert.deepEqual(await readBytes("/csv"), initialCsv);
+  const documentId = String(created.payload.documentId);
+  await assert.rejects(
+    f.prisma.financialDocumentVersion.create({
+      data: {
+        documentId,
+        versionNumber: 1,
+        templateVersion: "wallet-private-pdf-v2",
+        locale: "fr-FR",
+        contentHash: "a".repeat(64),
+        artifactStorageKey: `wallet-statements/${documentId}/wallet-private-pdf-v2/${"a".repeat(64)}.pdf`,
+        artifactContentType: "application/pdf",
+        artifactByteSize: 100n,
+        generatedAt: new Date(String(created.payload.capturedAt)),
+        reason: "PRIVATE_WALLET_PDF_ARCHIVE_V1",
+      },
+    }),
+    /Invalid private Wallet PDF version/,
+  );
+  const archived = await f.request(documentPath + "/archive", ownerToken, 201, {});
+  assert.equal(archived.payload.templateVersion, "wallet-private-calendar-pdf-v3");
+  assert.equal(archived.payload.contentHash, statementContentHash(initialPdf));
+  assert.deepEqual(
+    (await f.request(documentPath + "/archive", ownerToken, 201, {})).payload,
+    archived.payload,
+  );
+  assert.deepEqual(await readBytes("/pdf"), initialPdf);
+  const version = await f.prisma.financialDocumentVersion.findFirstOrThrow({
+    where: { documentId },
+  });
+  assert.match(version.artifactStorageKey, /wallet-private-calendar-pdf-v3/);
+  await assert.rejects(
+    f.prisma.financialDocumentVersion.update({
+      where: { id: version.id },
+      data: { contentHash: "b".repeat(64) },
+    }),
+    /immutable/,
+  );
+  await assert.rejects(
+    f.prisma.financialDocument.update({ where: { id: documentId }, data: { status: "ISSUED" } }),
+    /not official issuance/,
+  );
   const stale = { ...body, requestKey: randomUUID() };
   await f.request(path, ownerToken, 409, stale);
   const abandoned = await f.request(path + "/abandon", ownerToken, 201, stale);

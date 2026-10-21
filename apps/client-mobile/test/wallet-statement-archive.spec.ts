@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { archiveWalletStatement } from "../src/api/wallet-statement-archive";
+import {
+  archiveWalletStatement,
+  isPrivateWalletPdfTemplate,
+} from "../src/api/wallet-statement-archive";
 import type { RequestedWalletStatement } from "../src/api/wallet-statements";
 import {
   createWalletStatementRequestFlow,
@@ -37,6 +40,25 @@ const reply =
   (value: unknown, status = 200): typeof fetch =>
   () =>
     Promise.resolve(new Response(JSON.stringify(value), { status }));
+
+void test("calendar PDF v3 is accepted with the same identity checks, but unknown models and issuance are rejected", async () => {
+  const calendar = { ...payload, templateVersion: "wallet-private-calendar-pdf-v3" };
+  assert.equal(isPrivateWalletPdfTemplate(calendar.templateVersion), true);
+  assert.equal(isPrivateWalletPdfTemplate(payload.templateVersion), true);
+  assert.equal(isPrivateWalletPdfTemplate("wallet-pdf-v1"), false);
+  assert.deepEqual(await archiveWalletStatement(session, confirmed, reply(calendar)), {
+    ...confirmed,
+    artifactArchived: true,
+  });
+  for (const change of [
+    { templateVersion: "unknown-v4" },
+    { officiallyIssued: true },
+    { publicReference: `fnd_${"d".repeat(40)}` },
+  ])
+    await assert.rejects(
+      archiveWalletStatement(session, confirmed, reply({ ...calendar, ...change })),
+    );
+});
 
 void test("archive POST authenticates and binds the existing reference without sending a financial snapshot", async () => {
   const result = await archiveWalletStatement(session, confirmed, (url, init) => {

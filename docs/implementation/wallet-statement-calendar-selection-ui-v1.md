@@ -1,5 +1,8 @@
 # Mes documents : sélection des périodes du compte
 
+> Suite : les [nouveaux modèles d'export](wallet-calendar-exports-v1.md) ajoutent
+> la période locale ; les horaires de mouvements restent UTC et les archives historiques inchangées.
+
 Lot visuel validé par l'utilisateur, limité au panneau de création existant.
 Aucun autre écran, fournisseur, rôle ou schéma n'est modifié.
 

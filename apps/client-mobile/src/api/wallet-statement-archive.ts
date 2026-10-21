@@ -11,6 +11,9 @@ import {
 } from "./document-request-deadline";
 
 const uuid = /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+export function isPrivateWalletPdfTemplate(value: unknown): boolean {
+  return value === "wallet-private-pdf-v2" || value === "wallet-private-calendar-pdf-v3";
+}
 
 /** Retrieve only the confirmation needed to archive a document from the list. */
 export function readWalletStatementConfirmation(
@@ -137,7 +140,7 @@ export function archiveWalletStatement(
       (expected.documentId !== undefined && value.documentId !== expected.documentId) ||
       value.publicReference !== expected.publicReference ||
       value.versionNumber !== 1 ||
-      value.templateVersion !== "wallet-private-pdf-v2" ||
+      !isPrivateWalletPdfTemplate(value.templateVersion) ||
       value.status !== "GENERATING" ||
       value.officiallyIssued !== false ||
       value.artifactArchived !== true ||

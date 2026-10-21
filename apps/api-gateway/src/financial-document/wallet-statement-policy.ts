@@ -17,7 +17,7 @@ export interface StatementLine {
 export interface WalletStatementSnapshot {
   kind: typeof STATEMENT_KIND;
   version: 1;
-  templateVersion: "wallet-csv-v1";
+  templateVersion: "wallet-csv-v1" | "wallet-csv-v2";
   requestHash: string;
   walletId: string;
   userId: string;
@@ -83,7 +83,8 @@ export function validateStatement(value: unknown, hash: string): WalletStatement
   if (
     raw.kind !== STATEMENT_KIND ||
     raw.version !== 1 ||
-    raw.templateVersion !== "wallet-csv-v1" ||
+    (raw.templateVersion !== "wallet-csv-v1" && raw.templateVersion !== "wallet-csv-v2") ||
+    (raw.templateVersion === "wallet-csv-v2" && raw.calendarPeriod === undefined) ||
     !/^[a-f0-9]{64}$/.test(snapshot.requestHash) ||
     !/^[A-Z]{3}$/.test(snapshot.currencyCode) ||
     !/^[A-Z]{2}$/.test(snapshot.countryCode) ||
@@ -177,10 +178,26 @@ export function renderStatementCsv(snapshot: WalletStatementSnapshot, reference:
   if (!/^fnd_[a-f0-9]{40}$/.test(reference)) throw new Error("Invalid statement reference");
   const decimal = (value: string) => statementDecimal(value, snapshot.currencyDigits);
   const text = statementCsvCell;
+  const calendar =
+    snapshot.templateVersion === "wallet-csv-v2" ? snapshot.calendarPeriod : undefined;
+  const calendarHeaders =
+    calendar === undefined
+      ? ""
+      : ",account_time_zone,account_time_zone_version,period_start_local_date,period_end_local_date";
+  const calendarCells =
+    calendar === undefined
+      ? []
+      : [
+          text(calendar.timeZone),
+          String(calendar.timeZoneVersion),
+          text(calendar.startDate),
+          text(calendar.endDate),
+        ];
   const header =
-    "schema_version,document_reference,record_type,period_start_utc,period_end_utc,captured_at_utc,currency,entry_reference,effective_at_utc,posted_at_utc,direction,amount,balance";
+    "schema_version,document_reference,record_type,period_start_utc,period_end_utc,captured_at_utc,currency,entry_reference,effective_at_utc,posted_at_utc,direction,amount,balance" +
+    calendarHeaders;
   const common = [
-    "1",
+    calendar === undefined ? "1" : "2",
     text(reference),
     "",
     text(snapshot.periodStart),
@@ -189,7 +206,7 @@ export function renderStatementCsv(snapshot: WalletStatementSnapshot, reference:
     text(snapshot.currencyCode),
   ];
   const row = (kind: string, fields: string[]) =>
-    [...common.slice(0, 2), text(kind), ...common.slice(3), ...fields].join(",");
+    [...common.slice(0, 2), text(kind), ...common.slice(3), ...fields, ...calendarCells].join(",");
   const rows = [
     header,
     row("OPENING", ["", "", "", "", "", decimal(snapshot.openingAtoms)]),

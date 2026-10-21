@@ -15,7 +15,7 @@ import { ContentState } from "../components/ContentState";
 import { WalletStatementRequestPanel } from "../components/WalletStatementRequestPanel";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import type { RequestedWalletStatement } from "../api/wallet-statements";
-import { archiveWalletStatement, readWalletStatementConfirmation } from "../api/wallet-statement-archive";
+import { archiveWalletStatement, readWalletStatementConfirmation, isPrivateWalletPdfTemplate } from "../api/wallet-statement-archive";
 import { createPrivateWalletStatementRequest } from "../services/wallet-statement-request";
 import { downloadAndShareSubscriptionInvoicePdf } from "../services/subscription-invoice-pdf";
 import { downloadAndShareWalletStatementPdf } from "../services/wallet-statement-pdf";
@@ -199,7 +199,7 @@ function FinancialDocumentsContent({
             ) : null}
             {canRequestPrivateWalletStatement(selected) ? (
               <ActionButton accessibilityHint="Archive ou vérifie cette copie privée sans créer un nouveau relevé" disabled={downloading || archiving} onPress={() => void archiveDocument()} variant="secondary">
-                {archiving ? "Archivage…" : version?.templateVersion === "wallet-private-pdf-v2" ? "Vérifier l’archive privée" : "Archiver la copie privée"}
+                {archiving ? "Archivage…" : isPrivateWalletPdfTemplate(version?.templateVersion) ? "Vérifier l’archive privée" : "Archiver la copie privée"}
               </ActionButton>
             ) : null}
             {archiveNotice === null ? null : <Text accessibilityLiveRegion="polite" style={styles.notice}>{archiveNotice}</Text>}

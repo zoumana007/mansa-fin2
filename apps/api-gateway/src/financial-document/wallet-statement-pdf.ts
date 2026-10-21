@@ -3,6 +3,7 @@ import { statementDecimal, validateStatement } from "./wallet-statement-policy.j
 
 export const WALLET_PDF_TEMPLATE = "wallet-pdf-v1";
 export const WALLET_ARCHIVE_PDF_TEMPLATE = "wallet-private-pdf-v2";
+export const WALLET_CALENDAR_PDF_TEMPLATE = "wallet-private-calendar-pdf-v3";
 const width = 841.89,
   height = 595.28,
   margin = 40;
@@ -44,14 +45,21 @@ async function renderPrivateWalletPdf(
   hash: string,
   reference: string,
   archiveReady: boolean,
+  calendarPresentation = false,
 ): Promise<Buffer> {
   const snapshot = validateStatement(value, hash);
+  if ((snapshot.templateVersion === "wallet-csv-v2") !== calendarPresentation)
+    throw new Error("Statement presentation version differs");
   if (!/^fnd_[a-f0-9]{40}$/.test(reference))
     throw new Error("Invalid statement document reference");
   const pdf = await PDFDocument.create();
   pdf.setTitle("Relevé Wallet Mansa - copie privée");
   pdf.setAuthor("Mansa");
-  const template = archiveReady ? WALLET_ARCHIVE_PDF_TEMPLATE : WALLET_PDF_TEMPLATE;
+  const template = calendarPresentation
+    ? WALLET_CALENDAR_PDF_TEMPLATE
+    : archiveReady
+      ? WALLET_ARCHIVE_PDF_TEMPLATE
+      : WALLET_PDF_TEMPLATE;
   pdf.setSubject(
     archiveReady
       ? "Capture comptable privée non signée - ne constitue pas une attestation officielle"
@@ -99,13 +107,25 @@ async function renderPrivateWalletPdf(
       `Wallet masqué : ...${snapshot.walletId.slice(-8)} | ${snapshot.countryCode} | ${snapshot.currencyCode}`,
       { x: 470, y: 520, size: 8, font: regular, color: ink },
     );
+    if (calendarPresentation) {
+      const calendar = snapshot.calendarPeriod;
+      if (calendar === undefined) throw new Error("Calendar evidence missing");
+      const label = `Période du compte : ${calendar.startDate} inclus - ${calendar.endDate} exclu | ${calendar.timeZone} | révision ${String(calendar.timeZoneVersion)}`;
+      page.drawText(label, {
+        x: margin,
+        y: 504,
+        size: Math.min(8, (width - 2 * margin) / regular.widthOfTextAtSize(label, 1)),
+        font: regular,
+        color: muted,
+      });
+    }
     page.drawText(
       `Période UTC : ${date(snapshot.periodStart)} inclus - ${date(snapshot.periodEnd)} exclu`,
-      { x: margin, y: 504, size: 8, font: regular, color: muted },
+      { x: margin, y: calendarPresentation ? 492 : 504, size: 8, font: regular, color: muted },
     );
     page.drawText(
       `Capture UTC : ${date(snapshot.capturedAt)} | Montants exacts en ${snapshot.currencyCode}`,
-      { x: margin, y: 490, size: 8, font: regular, color: muted },
+      { x: margin, y: calendarPresentation ? 480 : 490, size: 8, font: regular, color: muted },
     );
     const totals = [
       ["Solde d'ouverture", snapshot.openingAtoms],
@@ -210,4 +230,13 @@ async function renderPrivateWalletPdf(
     });
   }
   return Buffer.from(await pdf.save());
+}
+
+/** Frozen civil period only: line timestamps stay UTC and historical timezone rules are never rerun. */
+export function renderCalendarWalletStatementPdf(
+  value: unknown,
+  hash: string,
+  reference: string,
+): Promise<Buffer> {
+  return renderPrivateWalletPdf(value, hash, reference, true, true);
 }
