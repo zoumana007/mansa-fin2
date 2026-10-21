@@ -60,6 +60,22 @@ void test("calendar PDF v3 is accepted with the same identity checks, but unknow
     );
 });
 
+void test("portrait PDF v4 preserves archive identity and rejects unknown presentations", async () => {
+  const portrait = { ...payload, templateVersion: "wallet-private-portrait-pdf-v4" };
+  assert.equal(isPrivateWalletPdfTemplate(portrait.templateVersion), true);
+  assert.deepEqual(await archiveWalletStatement(session, confirmed, reply(portrait)), {
+    ...confirmed,
+    artifactArchived: true,
+  });
+  await assert.rejects(
+    archiveWalletStatement(
+      session,
+      confirmed,
+      reply({ ...portrait, templateVersion: "wallet-private-portrait-pdf-v5" }),
+    ),
+  );
+});
+
 void test("archive POST authenticates and binds the existing reference without sending a financial snapshot", async () => {
   const result = await archiveWalletStatement(session, confirmed, (url, init) => {
     assert.equal(

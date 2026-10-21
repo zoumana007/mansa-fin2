@@ -73,7 +73,7 @@ export async function exerciseWalletStatementDownloadRace(
     assert.equal(audits.length, 1);
     const details = audits[0]?.details;
     assert.ok(details && typeof details === "object" && !Array.isArray(details));
-    assert.equal(details.templateVersion, "wallet-private-pdf-v2");
+    assert.equal(details.templateVersion, "wallet-private-portrait-pdf-v4");
     assert.equal(details.artifactArchived, true);
   } finally {
     resume.release();

@@ -8,6 +8,7 @@ import {
   renderCalendarWalletStatementPdf,
 } from "./wallet-statement-pdf.js";
 import { statementContentHash } from "./wallet-statement-policy.js";
+import { renderPortraitWalletStatementPdf } from "./wallet-statement-portrait-pdf.js";
 import {
   walletArchivePresentation,
   validateWalletArchiveVersion,
@@ -35,7 +36,9 @@ export class WalletStatementArchiveService {
     const bytes =
       existing === undefined
         ? await (
-            source.snapshot.templateVersion === "wallet-csv-v2"
+            source.snapshot.pdfPresentation !== undefined
+              ? renderPortraitWalletStatementPdf
+              : source.snapshot.templateVersion === "wallet-csv-v2"
               ? renderCalendarWalletStatementPdf
               : renderArchiveReadyWalletStatementPdf
           )(source.snapshot, source.document.sourceSnapshotHash ?? "", reference)

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { readFileSync, readdirSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { isolatedPostgres } from "./support/isolated-postgres.mjs";
 
@@ -190,6 +190,16 @@ void test(
     );
     assert.equal(compile.error, undefined);
     assert.equal(compile.status, 0, compile.stdout + compile.stderr);
+    const pdfAssets = new URL(
+      "../apps/api-gateway/.pilot-dist/src/financial-document/assets/",
+      import.meta.url,
+    );
+    mkdirSync(pdfAssets, { recursive: true });
+    cpSync(
+      new URL("../apps/api-gateway/src/financial-document/assets/", import.meta.url),
+      pdfAssets,
+      { recursive: true },
+    );
     const http = spawnSync(
       process.execPath,
       ["--test", "--test-reporter=spec", ".pilot-dist/test-pilot/tontine-http.spec.js"],

@@ -105,7 +105,7 @@ export async function exerciseWalletStatementCalendar(
     /Invalid private Wallet PDF version/,
   );
   const archived = await f.request(documentPath + "/archive", ownerToken, 201, {});
-  assert.equal(archived.payload.templateVersion, "wallet-private-calendar-pdf-v3");
+  assert.equal(archived.payload.templateVersion, "wallet-private-portrait-pdf-v4");
   assert.equal(archived.payload.contentHash, statementContentHash(initialPdf));
   assert.deepEqual(
     (await f.request(documentPath + "/archive", ownerToken, 201, {})).payload,
@@ -115,7 +115,7 @@ export async function exerciseWalletStatementCalendar(
   const version = await f.prisma.financialDocumentVersion.findFirstOrThrow({
     where: { documentId },
   });
-  assert.match(version.artifactStorageKey, /wallet-private-calendar-pdf-v3/);
+  assert.match(version.artifactStorageKey, /wallet-private-portrait-pdf-v4/);
   await assert.rejects(
     f.prisma.financialDocumentVersion.update({
       where: { id: version.id },

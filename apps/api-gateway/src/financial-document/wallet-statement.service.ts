@@ -6,6 +6,10 @@ import {
 } from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import {
+  renderPortraitWalletStatementPdf,
+  WALLET_PORTRAIT_PDF_TEMPLATE,
+} from "./wallet-statement-portrait-pdf.js";
+import {
   renderWalletStatementPdf,
   renderCalendarWalletStatementPdf,
   WALLET_PDF_TEMPLATE,
@@ -233,6 +237,10 @@ export class WalletStatementService {
                 throw new ConflictException("Statement key was used for another request");
               return this.present(document, snapshot);
             }
+            const presentationSchema = await database.$queryRaw<{ available: boolean }[]>`
+              SELECT to_regprocedure('public.protect_portrait_wallet_statement_model()') IS NOT NULL AS available`;
+            if (presentationSchema.length !== 1 || presentationSchema[0]?.available !== true)
+              throw new ConflictException("Portrait export migration required");
             if (input.calendar !== undefined)
               await database.$queryRaw`SELECT id FROM wallets WHERE id=${walletId}::uuid AND owner_user_id=${actor}::uuid FOR SHARE`;
             const wallet = await database.wallet.findFirst({
@@ -354,6 +362,7 @@ export class WalletStatementService {
               kind: STATEMENT_KIND,
               version: 1,
               templateVersion: calendarPeriod === undefined ? "wallet-csv-v1" : "wallet-csv-v2",
+              pdfPresentation: WALLET_PORTRAIT_PDF_TEMPLATE,
               requestHash,
               userId: actor,
               walletId,
@@ -473,9 +482,11 @@ export class WalletStatementService {
           format === "csv"
             ? renderStatementCsv(snapshot, reference)
             : await (
-                snapshot.templateVersion === "wallet-csv-v2"
-                  ? renderCalendarWalletStatementPdf
-                  : renderWalletStatementPdf
+                snapshot.pdfPresentation !== undefined
+                  ? renderPortraitWalletStatementPdf
+                  : snapshot.templateVersion === "wallet-csv-v2"
+                    ? renderCalendarWalletStatementPdf
+                    : renderWalletStatementPdf
               )(snapshot, document.sourceSnapshotHash ?? "", reference);
         await database.financialDocumentAudit.create({
           data: {
@@ -488,9 +499,11 @@ export class WalletStatementService {
               byteSize: bytes.length,
               templateVersion:
                 format === "pdf"
-                  ? snapshot.templateVersion === "wallet-csv-v2"
-                    ? WALLET_CALENDAR_PDF_TEMPLATE
-                    : WALLET_PDF_TEMPLATE
+                  ? snapshot.pdfPresentation !== undefined
+                    ? WALLET_PORTRAIT_PDF_TEMPLATE
+                    : snapshot.templateVersion === "wallet-csv-v2"
+                      ? WALLET_CALENDAR_PDF_TEMPLATE
+                      : WALLET_PDF_TEMPLATE
                   : snapshot.templateVersion,
             },
           },
