@@ -5,6 +5,7 @@ import { statementContentHash } from "../../src/financial-document/wallet-statem
 import type { WalletStatementService } from "../../src/financial-document/wallet-statement.service.js";
 import { exerciseWalletStatementDownloadRace } from "./wallet-statement-download-race-http.js";
 import { exerciseWalletStatementCalendar } from "./wallet-statement-calendar-http.js";
+import { exerciseWalletStatementAbandonment } from "./wallet-statement-abandonment-http.js";
 
 export async function exerciseWalletStatementHttp(
   f: Fixture,
@@ -311,6 +312,14 @@ export async function exerciseWalletStatementHttp(
   await request(url + "/pdf", owner.token, 404);
   await request(archiveUrl, owner.token, 404, {});
   await exerciseWalletStatementDownloadRace(f, statements, owner.token, path, body);
+  await exerciseWalletStatementAbandonment(
+    f,
+    wallet.id,
+    owner.token,
+    outsider.token,
+    password.token,
+    body,
+  );
   await exerciseWalletStatementCalendar(f, wallet.id, owner.token, outsider.token);
   await prisma.ledgerJournal.update({
     where: { code: "GENERAL" },

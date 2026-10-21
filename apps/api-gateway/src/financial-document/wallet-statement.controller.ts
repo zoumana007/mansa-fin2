@@ -74,6 +74,17 @@ export class WalletStatementController {
   read(@Param("reference") reference: string, @Req() request: AuthenticatedRequest) {
     return this.statements.read(request.authentication.userId, reference);
   }
+  @Post("wallets/:walletId/statements/abandon")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireSelfPermissions("statement.generate.self")
+  abandon(
+    @Param("walletId", new ParseUUIDPipe()) walletId: string,
+    @Body() input: CreateWalletStatementDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.statements.abandon(request.authentication.userId, walletId, input);
+  }
   @Get("wallet-statements/:reference/csv")
   @Header("Cache-Control", "private, no-store")
   @Header("X-Content-Type-Options", "nosniff")

@@ -1,5 +1,8 @@
 # Reprise explicite d'une demande de relevé
 
+> Suite : l'[arbitrage terminal](wallet-statement-abandonment-v1.md) ajoute le contrat
+> serveur et le flux d'abandon explicite. La limite décrite ici concerne ce lot antérieur.
+
 ## Portée
 
 Le flux Client expose maintenant `reconcile()` sans demander au consommateur de

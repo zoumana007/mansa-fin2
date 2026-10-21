@@ -38,7 +38,8 @@ export class WalletStatementService {
   private async schema(database: Prisma.TransactionClient) {
     const rows = await database.$queryRaw<
       { available: boolean }[]
-    >`SELECT to_regprocedure('public.protect_wallet_statement_snapshot()') IS NOT NULL AS available`;
+    >`SELECT to_regprocedure('public.protect_wallet_statement_snapshot()') IS NOT NULL
+      AND to_regprocedure('public.validate_wallet_statement_decision()') IS NOT NULL AS available`;
     if (rows.length !== 1 || rows[0]?.available !== true)
       throw new ConflictException("Wallet statement migration required");
   }
@@ -139,6 +140,77 @@ export class WalletStatementService {
       ...snapshot,
     };
   }
+  private async decide(
+    database: Prisma.TransactionClient,
+    actor: string,
+    walletId: string,
+    reference: string,
+    requestHash: string,
+    outcome: "CREATED" | "ABANDONED",
+  ) {
+    // Concurrent inserts serialize on the primary key; RepeatableRead retries a
+    // losing snapshot rather than interpreting an invisible decision as absence.
+    await database.walletStatementDecision.createMany({
+      data: [{ publicReference: reference, userId: actor, walletId, requestHash, outcome }],
+      skipDuplicates: true,
+    });
+    const decision = await database.walletStatementDecision.findUniqueOrThrow({
+      where: { publicReference: reference },
+    });
+    if (
+      decision.userId !== actor ||
+      decision.walletId !== walletId ||
+      decision.requestHash !== requestHash
+    )
+      throw new ConflictException("Statement key was used for another request");
+    return decision.outcome;
+  }
+  /** Terminal only after commit. If creation won, return its confirmation instead. */
+  async abandon(actor: string, walletId: string, input: StatementRequest) {
+    const { requestHash, reference } = this.intent(actor, walletId, input);
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(
+        async (database) => {
+          await this.schema(database);
+          const wallet = await database.wallet.findFirst({
+            where: { id: walletId, ownerUserId: actor },
+          });
+          if (wallet === null) throw new NotFoundException("Wallet not found");
+          const previous = await database.financialDocument.findUnique({
+            where: { publicReference: reference },
+            select: { id: true },
+          });
+          if (previous !== null) {
+            const { document, snapshot } = await this.readWithClient(database, actor, reference);
+            if (snapshot.requestHash !== requestHash)
+              throw new ConflictException("Statement key was used for another request");
+            return { outcome: "CREATED" as const, statement: this.present(document, snapshot) };
+          }
+          const outcome = await this.decide(
+            database,
+            actor,
+            walletId,
+            reference,
+            requestHash,
+            "ABANDONED",
+          );
+          if (outcome !== "ABANDONED")
+            throw new ConflictException("Statement decision requires reconciliation");
+          return {
+            outcome: "ABANDONED" as const,
+            walletId,
+            request: {
+              periodStart: input.periodStart,
+              periodEnd: input.periodEnd,
+              requestKey: input.requestKey,
+              ...(input.calendar === undefined ? {} : { calendar: input.calendar }),
+            },
+          };
+        },
+        { isolationLevel: "RepeatableRead", timeout: 15000 },
+      ),
+    );
+  }
   async request(actor: string, walletId: string, input: StatementRequest) {
     const { requestHash, reference } = this.intent(actor, walletId, input);
     try {
@@ -163,6 +235,11 @@ export class WalletStatementService {
               include: { ledgerAccount: true },
             });
             if (wallet === null) throw new NotFoundException("Wallet not found");
+            if (
+              (await this.decide(database, actor, walletId, reference, requestHash, "CREATED")) !==
+              "CREATED"
+            )
+              throw new ConflictException("Statement request was explicitly abandoned");
             let calendarPeriod: StatementCalendarContext | undefined;
             if (input.calendar !== undefined) {
               if (input.calendar.expectedVersion !== wallet.statementTimeZoneVersion)

@@ -1906,6 +1906,7 @@ model User {
   sentTransferReceipts                 TransferReceipt[]                     @relation("TransferReceiptSender")
   receivedTransferReceipts             TransferReceipt[]                     @relation("TransferReceiptRecipient")
   financialDocuments                   FinancialDocument[]
+  walletStatementDecisions             WalletStatementDecision[]
   subscriptionBillingProfiles           SubscriptionBillingProfile[]
   createdSubscriptionCreditNotes         SubscriptionCreditNote[]             @relation("SubscriptionCreditNoteCreatedBy")
   approvedSubscriptionCreditNotes        SubscriptionCreditNote[]             @relation("SubscriptionCreditNoteApprovedBy")
@@ -2904,6 +2905,7 @@ model Wallet {
   sentTransfers            Transfer[]
   scheduledTransfers       ScheduledTransfer[]
   financialDocuments       FinancialDocument[]
+  statementDecisions       WalletStatementDecision[]
   tontineContributionSources TontineContribution[] @relation("TontineContributionSourceWallet")
 
   @@unique([ownerType, ownerId, type, currencyCode, environment])
@@ -4503,6 +4505,21 @@ model FinancialDocument {
   @@index([walletId, createdAt])
   @@index([documentType, status, createdAt])
   @@map("financial_documents")
+}
+
+/// Terminal arbitration between statement creation and explicit abandonment.
+model WalletStatementDecision {
+  publicReference String   @id @map("public_reference") @db.VarChar(50)
+  userId          String   @map("user_id") @db.Uuid
+  walletId        String   @map("wallet_id") @db.Uuid
+  requestHash     String   @map("request_hash") @db.Char(64)
+  outcome         String   @db.VarChar(12)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user            User     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  wallet          Wallet   @relation(fields: [walletId], references: [id], onDelete: Restrict)
+
+  @@index([walletId, createdAt])
+  @@map("wallet_statement_decisions")
 }
 
 model FinancialDocumentVersion {

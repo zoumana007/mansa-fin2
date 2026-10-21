@@ -70,7 +70,12 @@ export async function exerciseWalletStatementCalendar(
   const replay = await f.request(path, ownerToken, 201, body);
   assert.equal(replay.payload.sourceSnapshotHash, created.payload.sourceSnapshotHash);
   assert.deepEqual(replay.payload.calendarPeriod, evidence);
-  await f.request(path, ownerToken, 409, { ...body, requestKey: randomUUID() });
+  const stale = { ...body, requestKey: randomUUID() };
+  await f.request(path, ownerToken, 409, stale);
+  const abandoned = await f.request(path + "/abandon", ownerToken, 201, stale);
+  assert.equal(abandoned.payload.outcome, "ABANDONED");
+  assert.deepEqual(abandoned.payload.request, stale);
+  await f.request(path, ownerToken, 409, stale);
   await configure(manager.token, "UTC", 2, 409);
   const current = await f.prisma.wallet.findUniqueOrThrow({ where: { id: walletId } });
   assert.equal(current.statementTimeZoneVersion, 3);

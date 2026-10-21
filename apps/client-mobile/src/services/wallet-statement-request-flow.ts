@@ -1,5 +1,9 @@
 import type { ClientSession } from "../api/client-session";
 import { archiveWalletStatement } from "../api/wallet-statement-archive";
+import {
+  abandonWalletStatement,
+  type StatementAbandonment,
+} from "../api/wallet-statement-abandonment";
 import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
 import {
   prepareWalletStatementRequest,
@@ -40,6 +44,7 @@ export function createWalletStatementRequestFlow(
   send: typeof requestWalletStatement = requestWalletStatement,
   lock = { busy: false },
   archive: typeof archiveWalletStatement = archiveWalletStatement,
+  abandon: typeof abandonWalletStatement = abandonWalletStatement,
 ) {
   const base = walletStatementApiBaseUrl(session);
   const read = async (): Promise<RecordV1 | null> => {
@@ -133,6 +138,27 @@ export function createWalletStatementRequestFlow(
       try {
         const record = await read();
         return record === null ? null : await confirm(record);
+      } finally {
+        lock.busy = false;
+      }
+    },
+    /** Explicit terminal request only; a failure never clears the durable key. */
+    async abandon(): Promise<StatementAbandonment | null> {
+      if (lock.busy) throw new Error("Une demande de relevé est déjà en cours.");
+      lock.busy = true;
+      try {
+        const record = await read();
+        if (record === null) return null;
+        if (record.confirmed !== null)
+          return { outcome: "CREATED", statement: { ...record.confirmed } };
+        const result = await abandon(session, record.intent);
+        if (result.outcome === "CREATED") {
+          await store.write(JSON.stringify({ ...record, confirmed: result.statement }));
+          return { outcome: "CREATED", statement: { ...result.statement } };
+        }
+        // The server has committed a terminal tombstone: this key can never create a document.
+        await store.remove();
+        return { outcome: "ABANDONED" };
       } finally {
         lock.busy = false;
       }

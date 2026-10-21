@@ -122,6 +122,7 @@ void test("statement routes require dedicated self permissions and MFA; request 
   assert.equal(Reflect.getMetadata(MFA_REQUIRED_KEY, WalletStatementController), true);
   for (const [method, code] of [
     ["request", "statement.generate.self"],
+    ["abandon", "statement.generate.self"],
     ["read", "statement.read.self"],
     ["csv", "statement.export.self"],
   ] as const)

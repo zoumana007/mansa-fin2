@@ -156,6 +156,14 @@ async function requestWalletStatementWithSignal(
   } catch {
     throw new Error("La réponse du relevé est invalide. Réessayez avec la même demande.");
   }
+  return parseRequestedWalletStatement(payload, intent);
+}
+
+/** Shared strict confirmation parser for creation and terminal recovery responses. */
+export function parseRequestedWalletStatement(
+  payload: unknown,
+  intent: WalletStatementRequest,
+): RequestedWalletStatement {
   if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
     throw new Error("La réponse du relevé est invalide.");
   }
