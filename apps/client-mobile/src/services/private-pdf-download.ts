@@ -34,13 +34,23 @@ export async function downloadPrivateDocument(
   input: { url: string; fileName: string; dialogTitle: string; format: "pdf" | "csv" },
   device: PrivatePdfDevice,
 ): Promise<string> {
+  // All authorization and file decisions use the same values, including after awaits.
+  const request = Object.freeze({
+    url: input.url,
+    fileName: input.fileName,
+    dialogTitle: input.dialogTitle,
+    format: input.format,
+  });
+  const authorization = `Bearer ${session.accessToken}`;
+  const storageDirectory = device.documentDirectory;
   if (
-    !/^[A-Za-z0-9_-]+\.(pdf|csv)$/.test(input.fileName) ||
-    !input.fileName.endsWith(`.${input.format}`)
+    !["pdf", "csv"].includes(request.format) ||
+    !/^[A-Za-z0-9_-]+\.(pdf|csv)$/.test(request.fileName) ||
+    !request.fileName.endsWith(`.${request.format}`)
   )
     throw new Error("Nom de fichier documentaire invalide.");
   const base = new URL(walletStatementApiBaseUrl(session)),
-    download = new URL(input.url);
+    download = new URL(request.url);
   if (
     download.origin !== base.origin ||
     download.username !== "" ||
@@ -49,15 +59,15 @@ export async function downloadPrivateDocument(
     download.hash
   )
     throw new Error("Destination du téléchargement documentaire invalide.");
-  if (device.documentDirectory === null)
+  if (storageDirectory === null)
     throw new Error("Le stockage sécurisé de cet appareil n’est pas disponible.");
   if (!(await device.isSharingAvailable()))
     throw new Error("Le partage de fichiers n’est pas disponible sur cet appareil.");
-  const directory = `${device.documentDirectory}${input.format}-${String(Date.now())}-${Math.random().toString(36).slice(2)}/`;
+  const directory = `${storageDirectory}${request.format}-${String(Date.now())}-${Math.random().toString(36).slice(2)}/`;
   try {
     await device.makeDirectory(directory);
-    const destination = `${directory}${input.fileName}`;
-    const result = await device.download(input.url, destination, `Bearer ${session.accessToken}`);
+    const destination = `${directory}${request.fileName}`;
+    const result = await device.download(request.url, destination, authorization);
     if (result.uri !== destination || result.status !== 200)
       throw new Error("Le document n’a pas pu être téléchargé.");
     const size = await device.fileSize(result.uri);
@@ -78,12 +88,12 @@ export async function downloadPrivateDocument(
     }
     const prefix = await device.readPrefix(result.uri);
     const valid =
-      input.format === "pdf"
+      request.format === "pdf"
         ? isValidInvoicePdfDownload(result.status, result.headers, prefix)
         : header("content-type")?.split(";")[0]?.trim().toLowerCase() === "text/csv" &&
           prefix === "c2NoZW0=";
     if (!valid) throw new Error("Le fichier reçu ne correspond pas au format demandé. Réessayez.");
-    await device.share(result.uri, input.dialogTitle);
+    await device.share(result.uri, request.dialogTitle);
     return result.uri;
   } catch (error) {
     await device.removeDirectory(directory).catch(() => undefined);

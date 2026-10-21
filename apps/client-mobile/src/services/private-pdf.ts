@@ -14,7 +14,13 @@ export function downloadAndSharePrivateDocument(
   session: ClientSession,
   input: { url: string; fileName: string; dialogTitle: string; format: "pdf" | "csv" },
 ): Promise<string> {
-  return downloadPrivateDocument(session, input, {
+  const request = Object.freeze({
+    url: input.url,
+    fileName: input.fileName,
+    dialogTitle: input.dialogTitle,
+    format: input.format,
+  });
+  return downloadPrivateDocument(session, request, {
     documentDirectory: FileSystem.documentDirectory,
     isSharingAvailable: () => Sharing.isAvailableAsync(),
     makeDirectory: (directory) => FileSystem.makeDirectoryAsync(directory, { intermediates: true }),
@@ -32,8 +38,8 @@ export function downloadAndSharePrivateDocument(
     },
     share: (uri, dialogTitle) =>
       Sharing.shareAsync(uri, {
-        UTI: input.format === "pdf" ? "com.adobe.pdf" : "public.comma-separated-values-text",
-        mimeType: input.format === "pdf" ? "application/pdf" : "text/csv",
+        UTI: request.format === "pdf" ? "com.adobe.pdf" : "public.comma-separated-values-text",
+        mimeType: request.format === "pdf" ? "application/pdf" : "text/csv",
         dialogTitle,
       }),
     removeDirectory: (directory) => FileSystem.deleteAsync(directory, { idempotent: true }),
