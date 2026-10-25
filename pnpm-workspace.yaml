@@ -25,6 +25,7 @@ trustPolicyExclude:
   - "semver@6.3.1"
 
 catalog:
+  "@pdf-lib/fontkit": 1.1.1
   "@eslint/js": 10.0.1
   "@nestjs/cli": 11.0.24
   "@nestjs/common": 11.1.28

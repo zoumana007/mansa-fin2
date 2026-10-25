@@ -4,8 +4,10 @@ import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont } fro
 import type { serializePaymentReceipt } from "../payment/payment-receipt.js";
 import type { serializeTransferReceipt } from "../transfer/transfer-receipt.js";
 import { statementHumanDate } from "./wallet-statement-portrait-pdf.js";
+import { embedReceiptUnicodeFonts, receiptUnicodeText } from "./receipt-unicode-fonts.js";
 
 export const OPERATION_RECEIPT_PDF_TEMPLATE = "operation-receipt-copy-pdf-v1";
+export const OPERATION_RECEIPT_UNICODE_PDF_TEMPLATE = "operation-receipt-copy-unicode-pdf-v2";
 type Receipt =
   | { kind: "PAYMENT"; value: ReturnType<typeof serializePaymentReceipt> }
   | { kind: "TRANSFER"; value: ReturnType<typeof serializeTransferReceipt> };
@@ -40,6 +42,14 @@ function wrap(value: string, font: PDFFont, size: number, width: number): string
 }
 /** A consultation copy of an authorized issued receipt, not a new official issuance or archive. */
 export async function renderOperationReceiptPdf(input: Receipt): Promise<Buffer> {
+  return renderReceipt(input, false);
+}
+
+export async function renderUnicodeOperationReceiptPdf(input: Receipt): Promise<Buffer> {
+  return renderReceipt(input, true);
+}
+
+async function renderReceipt(input: Receipt, unicode: boolean): Promise<Buffer> {
   // Capture before I/O; caller mutation cannot switch content partway through a download.
   const source = structuredClone(input),
     receipt = source.value;
@@ -74,15 +84,22 @@ export async function renderOperationReceiptPdf(input: Receipt): Promise<Buffer>
       : "Reçu de transfert Mansa - copie de consultation",
   );
   pdf.setAuthor("Mansa");
-  pdf.setProducer(`Mansa ${OPERATION_RECEIPT_PDF_TEMPLATE}`);
+  const template = unicode
+    ? OPERATION_RECEIPT_UNICODE_PDF_TEMPLATE
+    : OPERATION_RECEIPT_PDF_TEMPLATE;
+  pdf.setProducer(`Mansa ${template}`);
   pdf.setCreator("Mansa");
   pdf.setCreationDate(issued);
   pdf.setModificationDate(issued);
   pdf.setSubject(
     "Copie de consultation non signée. Ne constitue pas une nouvelle émission officielle.",
   );
-  const regular = await pdf.embedFont(StandardFonts.Helvetica),
-    bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const { regular, bold } = unicode
+    ? await embedReceiptUnicodeFonts(pdf)
+    : {
+        regular: await pdf.embedFont(StandardFonts.Helvetica),
+        bold: await pdf.embedFont(StandardFonts.HelveticaBold),
+      };
   const logo = await pdf.embedPng(
     await readFile(new URL("./assets/mansa-statement-mark-v4.png", import.meta.url)),
   );
@@ -104,6 +121,7 @@ export async function renderOperationReceiptPdf(input: Receipt): Promise<Buffer>
     end = false,
   ) => {
     const font = heavy ? bold : regular;
+    if (unicode) value = receiptUnicodeText(value, font);
     page.drawText(value, {
       x: end ? x - font.widthOfTextAtSize(value, size) : x,
       y,
@@ -151,6 +169,7 @@ export async function renderOperationReceiptPdf(input: Receipt): Promise<Buffer>
         ];
   if (source.kind === "TRANSFER" && source.value.message)
     facts.push(["Message", source.value.message]);
+  if (unicode) for (const fact of facts) fact[1] = receiptUnicodeText(fact[1], regular);
   const time = issued
     .toISOString()
     .slice(11, 23)
@@ -257,7 +276,7 @@ export async function renderOperationReceiptPdf(input: Receipt): Promise<Buffer>
     ["Opération", operationReference],
     ["Émission du reçu UTC", issued.toISOString()],
     ["Pays / devise", `${receipt.countryCode} / ${receipt.currencyCode}`],
-    ["Modèle de copie", OPERATION_RECEIPT_PDF_TEMPLATE],
+    ["Modèle de copie", template],
   ];
   if (source.kind === "PAYMENT")
     details.push(["Référence commerçant", source.value.merchant.reference]);

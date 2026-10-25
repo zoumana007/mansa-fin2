@@ -10,7 +10,7 @@ import {
   Req,
   StreamableFile,
 } from "@nestjs/common";
-import { renderOperationReceiptPdf } from "../financial-document/operation-receipt-pdf.js";
+import { renderUnicodeOperationReceiptPdf } from "../financial-document/operation-receipt-pdf.js";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import {
   Public,
@@ -328,7 +328,7 @@ export class TransferController {
     @Req() request: AuthenticatedRequest,
   ) {
     const value = await this.transfers.getSelfReceipt(receiptId, request.authentication.userId);
-    const bytes = await renderOperationReceiptPdf({ kind: "TRANSFER", value });
+    const bytes = await renderUnicodeOperationReceiptPdf({ kind: "TRANSFER", value });
     return new StreamableFile(bytes, {
       type: "application/pdf",
       disposition: 'attachment; filename="mansa-recu-transfert.pdf"',
