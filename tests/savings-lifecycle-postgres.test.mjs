@@ -1,0 +1,45 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import test from "node:test";
+import { isolatedPostgres } from "./support/isolated-postgres.mjs";
+
+void test(
+  "savings replay and empty-vault closure use real Prisma and Ledger on isolated PostgreSQL",
+  {
+    skip: process.env.RUN_SAVINGS_LIFECYCLE_POSTGRES_TEST !== "1",
+    timeout: 120000,
+  },
+  (t) => {
+    const db = isolatedPostgres(t);
+    db.sql("CREATE DATABASE savings_lifecycle_shadow");
+    const shadow = new URL(db.databaseUrl);
+    shadow.pathname = "/savings_lifecycle_shadow";
+    // Only this newly created cluster: never migrate/reset the user's database.
+    const schema = spawnSync(
+      process.execPath,
+      ["node_modules/prisma/build/index.js", "db", "push"],
+      {
+        cwd: new URL("../", import.meta.url),
+        env: {
+          ...process.env,
+          DATABASE_URL: db.databaseUrl,
+          SHADOW_DATABASE_URL: shadow.toString(),
+        },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.equal(schema.status, 0, schema.stdout + schema.stderr);
+    const run = spawnSync(
+      process.execPath,
+      ["--import", "tsx", "test/support/savings-lifecycle-postgres.ts"],
+      {
+        cwd: new URL("../apps/api-gateway/", import.meta.url),
+        env: { ...process.env, SAVINGS_LIFECYCLE_TEST_URL: db.databaseUrl },
+        encoding: "utf8",
+        timeout: 50000,
+      },
+    );
+    assert.equal(run.status, 0, run.stdout + run.stderr);
+  },
+);

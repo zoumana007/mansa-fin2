@@ -29,6 +29,8 @@ const source = {
 test("savings vault funding posts a balanced transfer from the source wallet", async () => {
   let posted: Record<string, unknown> | undefined;
   const database = {
+    clientSavingsVault: { updateMany: () => Promise.resolve({ count: 1 }) },
+    wallet: { findFirst: () => Promise.resolve(source) },
     ledgerEntry: {
       groupBy: () =>
         Promise.resolve([
@@ -40,6 +42,7 @@ test("savings vault funding posts a balanced transfer from the source wallet", a
   const service = new SavingsService(
     {
       clientSavingsVault: { findFirst: () => Promise.resolve(vault) },
+      ledgerTransaction: { findUnique: () => Promise.resolve(null) },
       wallet: { findFirst: () => Promise.resolve(source) },
       $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
     } as never,
@@ -79,6 +82,8 @@ test("savings vault funding posts a balanced transfer from the source wallet", a
 test("savings vault withdrawal posts the inverse balanced transfer", async () => {
   let posted: Record<string, unknown> | undefined;
   const database = {
+    clientSavingsVault: { updateMany: () => Promise.resolve({ count: 1 }) },
+    wallet: { findFirst: () => Promise.resolve(source) },
     ledgerEntry: {
       groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 300n } }]),
     },
@@ -86,6 +91,7 @@ test("savings vault withdrawal posts the inverse balanced transfer", async () =>
   const service = new SavingsService(
     {
       clientSavingsVault: { findFirst: () => Promise.resolve(vault) },
+      ledgerTransaction: { findUnique: () => Promise.resolve(null) },
       wallet: { findFirst: () => Promise.resolve(source) },
       $transaction: (callback: (client: typeof database) => Promise<unknown>) => callback(database),
     } as never,
@@ -162,6 +168,8 @@ test("a shared vault viewer cannot create a Ledger contribution", async () => {
 test("a shared vault contributor uses their own active wallet for a Ledger contribution", async () => {
   let posted: Record<string, unknown> | undefined;
   const database = {
+    clientSavingsVault: { updateMany: () => Promise.resolve({ count: 1 }) },
+    wallet: { findFirst: () => Promise.resolve(source) },
     ledgerEntry: {
       groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 800n } }]),
     },
@@ -169,6 +177,7 @@ test("a shared vault contributor uses their own active wallet for a Ledger contr
   const service = new SavingsService(
     {
       clientSavingsVault: { findFirst: () => Promise.resolve(null) },
+      ledgerTransaction: { findUnique: () => Promise.resolve(null) },
       clientSavingsVaultParticipant: {
         findFirst: () => Promise.resolve({ role: "CONTRIBUTOR", vault }),
       },
@@ -179,7 +188,7 @@ test("a shared vault contributor uses their own active wallet for a Ledger contr
     {
       postTransactionWithClient: (_database: unknown, input: Record<string, unknown>) => {
         posted = input;
-        return Promise.resolve({ id: "ledger-a" });
+        return Promise.resolve({ id: "ledger-a", status: "POSTED" });
       },
     } as never,
   );

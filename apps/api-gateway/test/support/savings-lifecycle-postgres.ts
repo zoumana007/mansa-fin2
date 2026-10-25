@@ -1,0 +1,460 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "../../src/generated/prisma/client.js";
+import { LedgerService } from "../../src/ledger/ledger.service.js";
+import { SavingsService } from "../../src/savings/savings.service.js";
+
+const url = process.env.SAVINGS_LIFECYCLE_TEST_URL;
+if (!url) throw Error("Isolated PostgreSQL URL required");
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+const allowed = {
+  evaluate: () =>
+    Promise.resolve({ allowed: true, servicingEnabled: true, newOperationsEnabled: true }),
+};
+const ledger = new LedgerService(prisma as never);
+const service = new SavingsService(prisma as never, allowed as never, ledger);
+const context = { currencyCode: "XOF", countryCode: "ML", environment: "SANDBOX" };
+
+async function fixture() {
+  const owner = await prisma.user.create({
+    data: { email: `${randomUUID()}@savings.test`, status: "ACTIVE", countryCode: "ML" },
+  });
+  const account = await prisma.ledgerAccount.create({
+    data: {
+      ...context,
+      publicReference: randomUUID(),
+      ownerType: "USER",
+      ownerId: owner.id,
+      type: "LIABILITY",
+      subtype: "WALLET_MAIN",
+      normalBalance: "CREDIT",
+    },
+  });
+  const treasury = await prisma.ledgerAccount.create({
+    data: {
+      ...context,
+      publicReference: randomUUID(),
+      ownerType: "TECHNICAL",
+      type: "ASSET",
+      normalBalance: "DEBIT",
+    },
+  });
+  const source = await prisma.wallet.create({
+    data: {
+      ...context,
+      publicReference: randomUUID(),
+      ownerType: "USER",
+      ownerId: owner.id,
+      ownerUserId: owner.id,
+      type: "MAIN",
+      status: "ACTIVE",
+      ledgerAccountId: account.id,
+    },
+  });
+  await ledger.postTransaction(
+    {
+      ...context,
+      journalCode: "GENERAL",
+      type: "TEST_INITIAL_BALANCE",
+      idempotencyKey: randomUUID(),
+      description: "Isolated test fixture",
+      source: "test",
+      effectiveAt: new Date().toISOString(),
+      entries: [
+        { accountId: treasury.id, direction: "DEBIT", amount: "10000", label: "test" },
+        { accountId: account.id, direction: "CREDIT", amount: "10000", label: "test" },
+      ],
+    },
+    owner.id,
+  );
+  const vault = await service.create(owner.id, {
+    sourceWalletId: source.id,
+    title: "Test",
+    category: "urgence",
+    idempotencyKey: randomUUID(),
+  });
+  const savingsWallet = await prisma.wallet.findUniqueOrThrow({ where: { id: vault.wallet.id } });
+  return { owner, source, vault, savingsWallet, treasury };
+}
+
+try {
+  await prisma.ledgerJournal.create({
+    data: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
+  });
+  const f = await fixture();
+  const fund = { walletId: f.source.id, amount: "300", idempotencyKey: randomUUID() };
+  const first = await service.fund(f.owner.id, f.vault.id, fund);
+  assert.equal(first.status, "POSTED");
+  await service.setStatus(f.owner.id, f.vault.id, "PAUSED");
+  const restarted = new SavingsService(
+    prisma as never,
+    { evaluate: () => Promise.resolve({ allowed: false }) } as never,
+    ledger,
+  );
+  assert.deepEqual(await restarted.fund(f.owner.id, f.vault.id, fund), first);
+  assert.equal(
+    await prisma.ledgerTransaction.count({
+      where: { businessReference: f.vault.id, type: "SAVINGS_VAULT_FUND" },
+    }),
+    1,
+  );
+  await prisma.wallet.update({ where: { id: f.source.id }, data: { status: "FROZEN" } });
+  assert.deepEqual(await restarted.fund(f.owner.id, f.vault.id, fund), first);
+  await prisma.wallet.update({ where: { id: f.source.id }, data: { status: "ACTIVE" } });
+  await assert.rejects(
+    service.fund(f.owner.id, f.vault.id, { ...fund, amount: "301" }),
+    /reconciliation|conflict/,
+  );
+  await assert.rejects(service.setStatus(f.owner.id, f.vault.id, "ARCHIVED"), /funds/);
+  assert.equal(
+    (await prisma.clientSavingsVault.findUniqueOrThrow({ where: { id: f.vault.id } })).status,
+    "PAUSED",
+  );
+  assert.equal(
+    (await prisma.wallet.findUniqueOrThrow({ where: { id: f.savingsWallet.id } })).status,
+    "ACTIVE",
+  );
+  await service.setStatus(f.owner.id, f.vault.id, "ACTIVE");
+  const withdrawal = { walletId: f.source.id, amount: "300", idempotencyKey: randomUUID() };
+  const out = await service.withdraw(f.owner.id, f.vault.id, withdrawal);
+  await service.setStatus(f.owner.id, f.vault.id, "ARCHIVED");
+  assert.equal(
+    (await prisma.wallet.findUniqueOrThrow({ where: { id: f.savingsWallet.id } })).status,
+    "CLOSED",
+  );
+  assert.equal(
+    (
+      await prisma.ledgerAccount.findUniqueOrThrow({
+        where: { id: f.savingsWallet.ledgerAccountId },
+      })
+    ).status,
+    "CLOSED",
+  );
+  assert.deepEqual(await restarted.withdraw(f.owner.id, f.vault.id, withdrawal), out);
+  assert.deepEqual(await restarted.fund(f.owner.id, f.vault.id, fund), first);
+  await assert.rejects(service.setStatus(f.owner.id, f.vault.id, "ACTIVE"), /reopened/);
+  await assert.rejects(
+    service.fund(f.owner.id, f.vault.id, { ...fund, idempotencyKey: randomUUID() }),
+    /not active/,
+  );
+  const auditsBefore = await prisma.accessAudit.count({ where: { targetId: f.vault.id } });
+  await service.setStatus(f.owner.id, f.vault.id, "ARCHIVED");
+  assert.equal(await prisma.accessAudit.count({ where: { targetId: f.vault.id } }), auditsBefore);
+  assert.equal(
+    await prisma.ledgerEntry.count({ where: { accountId: f.savingsWallet.ledgerAccountId } }),
+    2,
+  );
+
+  const fraction = await fixture();
+  await ledger.postTransaction(
+    {
+      ...context,
+      journalCode: "GENERAL",
+      type: "TEST_FRACTION",
+      precisionVersion: 2,
+      idempotencyKey: randomUUID(),
+      description: "Exact residual atom",
+      source: "test",
+      effectiveAt: new Date().toISOString(),
+      entries: [
+        {
+          accountId: fraction.treasury.id,
+          direction: "DEBIT",
+          amount: "0",
+          fractionalAtoms: 1,
+          label: "test",
+        },
+        {
+          accountId: fraction.savingsWallet.ledgerAccountId,
+          direction: "CREDIT",
+          amount: "0",
+          fractionalAtoms: 1,
+          label: "test",
+        },
+      ],
+    },
+    fraction.owner.id,
+  );
+  await assert.rejects(
+    service.setStatus(fraction.owner.id, fraction.vault.id, "ARCHIVED"),
+    /funds/,
+  );
+
+  const activeRule = await fixture();
+  await service.createRule(activeRule.owner.id, activeRule.vault.id, {
+    sourceWalletId: activeRule.source.id,
+    amount: "1",
+    frequency: "WEEKLY",
+    firstExecutionAt: new Date(Date.now() + 86400000).toISOString(),
+    idempotencyKey: randomUUID(),
+  });
+  await assert.rejects(
+    service.setStatus(activeRule.owner.id, activeRule.vault.id, "ARCHIVED"),
+    /unresolved/,
+  );
+
+  const request = await fixture();
+  await prisma.clientSavingsVaultWithdrawalRequest.create({
+    data: {
+      vaultId: request.vault.id,
+      requesterUserId: request.owner.id,
+      destinationWalletId: request.source.id,
+      amount: 1n,
+      idempotencyKey: randomUUID(),
+      requestHash: "a".repeat(64),
+    },
+  });
+  await assert.rejects(
+    service.setStatus(request.owner.id, request.vault.id, "ARCHIVED"),
+    /unresolved/,
+  );
+
+  const pending = await fixture();
+  await prisma.ledgerTransaction.create({
+    data: {
+      ...context,
+      journalId: (await prisma.ledgerJournal.findUniqueOrThrow({ where: { code: "GENERAL" } })).id,
+      type: "TEST_PENDING",
+      status: "PREPARED",
+      businessReference: pending.vault.id,
+      idempotencyKey: randomUUID(),
+      requestHash: "a".repeat(64),
+      createdByUserId: pending.owner.id,
+      description: "test",
+      source: "test",
+      effectiveAt: new Date(),
+    },
+  });
+  await assert.rejects(
+    service.setStatus(pending.owner.id, pending.vault.id, "ARCHIVED"),
+    /unresolved/,
+  );
+
+  const failedAudit = await fixture();
+  const broken = new SavingsService(
+    {
+      clientSavingsVault: prisma.clientSavingsVault,
+      $transaction: (
+        callback: (db: unknown) => Promise<unknown>,
+        options: { isolationLevel: "Serializable" },
+      ) =>
+        prisma.$transaction(
+          (db) =>
+            callback({
+              clientSavingsVault: db.clientSavingsVault,
+              clientSavingsRule: db.clientSavingsRule,
+              clientSavingsRuleRun: db.clientSavingsRuleRun,
+              clientSavingsVaultWithdrawalRequest: db.clientSavingsVaultWithdrawalRequest,
+              ledgerEntry: db.ledgerEntry,
+              ledgerTransaction: db.ledgerTransaction,
+              wallet: db.wallet,
+              ledgerAccount: db.ledgerAccount,
+              walletAudit: db.walletAudit,
+              ledgerAudit: db.ledgerAudit,
+              accessAudit: {
+                create: () => {
+                  throw Error("Injected audit failure");
+                },
+              },
+            }),
+          options,
+        ),
+    } as never,
+    allowed as never,
+    ledger,
+  );
+  await assert.rejects(
+    broken.setStatus(failedAudit.owner.id, failedAudit.vault.id, "ARCHIVED"),
+    /audit failure/,
+  );
+  assert.equal(
+    (await prisma.clientSavingsVault.findUniqueOrThrow({ where: { id: failedAudit.vault.id } }))
+      .status,
+    "ACTIVE",
+  );
+  assert.equal(
+    (await prisma.wallet.findUniqueOrThrow({ where: { id: failedAudit.savingsWallet.id } })).status,
+    "ACTIVE",
+  );
+  assert.equal(
+    (
+      await prisma.ledgerAccount.findUniqueOrThrow({
+        where: { id: failedAudit.savingsWallet.ledgerAccountId },
+      })
+    ).status,
+    "ACTIVE",
+  );
+  assert.equal(
+    await prisma.walletAudit.count({
+      where: { walletId: failedAudit.savingsWallet.id, action: "savings.vault.archive" },
+    }),
+    0,
+  );
+  assert.equal(
+    await prisma.ledgerAudit.count({
+      where: { actorUserId: failedAudit.owner.id, action: "savings.account.close" },
+    }),
+    0,
+  );
+
+  const foreign = await fixture();
+  await assert.rejects(service.setStatus(foreign.owner.id, f.vault.id, "ARCHIVED"), /not found/);
+  await assert.rejects(service.fund(foreign.owner.id, f.vault.id, fund), /access was not found/);
+  await prisma.wallet.update({
+    where: { id: foreign.savingsWallet.id },
+    data: { status: "FROZEN" },
+  });
+  await assert.rejects(service.setStatus(foreign.owner.id, foreign.vault.id, "ARCHIVED"), /review/);
+  assert.equal(
+    (await prisma.clientSavingsVault.findUniqueOrThrow({ where: { id: foreign.vault.id } })).status,
+    "ACTIVE",
+  );
+
+  const pendingEntry = await fixture();
+  await prisma.ledgerTransaction.create({
+    data: {
+      ...context,
+      journalId: (await prisma.ledgerJournal.findUniqueOrThrow({ where: { code: "GENERAL" } })).id,
+      type: "TEST_AMBIGUOUS_ENTRY",
+      status: "FAILED",
+      businessReference: pendingEntry.vault.id,
+      idempotencyKey: randomUUID(),
+      requestHash: "a".repeat(64),
+      createdByUserId: pendingEntry.owner.id,
+      description: "test",
+      source: "test",
+      effectiveAt: new Date(),
+      entries: {
+        create: {
+          accountId: pendingEntry.savingsWallet.ledgerAccountId,
+          direction: "CREDIT",
+          amount: 1n,
+          currencyCode: "XOF",
+          sequence: 1,
+          status: "PENDING",
+          label: "Ambiguous historic entry",
+        },
+      },
+    },
+  });
+  await assert.rejects(
+    service.setStatus(pendingEntry.owner.id, pendingEntry.vault.id, "ARCHIVED"),
+    /unresolved/,
+  );
+
+  // Each mutation must share the vault lock, not merely check its root snapshot.
+  for (const kind of ["rule", "request", "participant"] as const) {
+    const concurrent = await fixture();
+    if (kind === "request")
+      await prisma.clientSavingsVault.update({
+        where: { id: concurrent.vault.id },
+        data: { withdrawalPolicy: "OWNER_APPROVAL" },
+      });
+    const operation =
+      kind === "rule"
+        ? () =>
+            service.createRule(concurrent.owner.id, concurrent.vault.id, {
+              sourceWalletId: concurrent.source.id,
+              amount: "1",
+              frequency: "WEEKLY",
+              firstExecutionAt: new Date(Date.now() + 86400000).toISOString(),
+              idempotencyKey: randomUUID(),
+            })
+        : kind === "request"
+          ? () =>
+              service.requestWithdrawal(concurrent.owner.id, concurrent.vault.id, {
+                walletId: concurrent.source.id,
+                amount: "1",
+                idempotencyKey: randomUUID(),
+              })
+          : () =>
+              service.addParticipant(concurrent.owner.id, concurrent.vault.id, {
+                userId: f.owner.id,
+                role: "VIEWER",
+              });
+    await Promise.allSettled([
+      operation(),
+      service.setStatus(concurrent.owner.id, concurrent.vault.id, "ARCHIVED"),
+    ]);
+    const stored = await prisma.clientSavingsVault.findUniqueOrThrow({
+      where: { id: concurrent.vault.id },
+    });
+    if (stored.status === "ARCHIVED") {
+      assert.equal(
+        await prisma.clientSavingsRule.count({ where: { vaultId: stored.id, status: "ACTIVE" } }),
+        0,
+      );
+      assert.equal(
+        await prisma.clientSavingsVaultWithdrawalRequest.count({ where: { vaultId: stored.id } }),
+        0,
+      );
+      // A participant may have committed first; history is retained, but no later mutation is allowed.
+      await assert.rejects(operation(), /not active/);
+    }
+  }
+
+  const race = await fixture();
+  const ambiguous = await fixture();
+  const pausedRule = await prisma.clientSavingsRule.create({
+    data: {
+      vaultId: ambiguous.vault.id,
+      sourceWalletId: ambiguous.source.id,
+      amount: 1n,
+      frequency: "WEEKLY",
+      nextExecutionAt: new Date(),
+      status: "PAUSED",
+      idempotencyKey: randomUUID(),
+      requestHash: "a".repeat(64),
+    },
+  });
+  const oldRun = await prisma.clientSavingsRuleRun.create({
+    data: { ruleId: pausedRule.id, scheduledAt: new Date() },
+  });
+  await assert.rejects(
+    service.setStatus(ambiguous.owner.id, ambiguous.vault.id, "ARCHIVED"),
+    /unresolved/,
+  );
+  await prisma.clientSavingsRuleRun.update({
+    where: { id: oldRun.id },
+    data: { status: "FAILED", failureCode: "RECONCILIATION_REQUIRED" },
+  });
+  await assert.rejects(
+    service.setStatus(ambiguous.owner.id, ambiguous.vault.id, "ARCHIVED"),
+    /unresolved/,
+  );
+  const racedInput = { walletId: race.source.id, amount: "100", idempotencyKey: randomUUID() };
+  const results = await Promise.allSettled([
+    service.fund(race.owner.id, race.vault.id, racedInput),
+    service.setStatus(race.owner.id, race.vault.id, "ARCHIVED"),
+  ]);
+  assert.ok(results.some((r) => r.status === "fulfilled"));
+  const final = await prisma.clientSavingsVault.findUniqueOrThrow({ where: { id: race.vault.id } });
+  const movements = await prisma.ledgerTransaction.count({
+    where: { businessReference: race.vault.id, type: "SAVINGS_VAULT_FUND" },
+  });
+  if (final.status === "ARCHIVED") assert.equal(movements, 0);
+  else {
+    assert.equal(movements, 1);
+    await assert.rejects(service.setStatus(race.owner.id, race.vault.id, "ARCHIVED"), /funds/);
+  }
+
+  const double = await fixture();
+  const doubleInput = { walletId: double.source.id, amount: "100", idempotencyKey: randomUUID() };
+  await Promise.allSettled([
+    service.fund(double.owner.id, double.vault.id, doubleInput),
+    service.fund(double.owner.id, double.vault.id, doubleInput),
+  ]);
+  assert.equal(
+    await prisma.ledgerTransaction.count({
+      where: { businessReference: double.vault.id, type: "SAVINGS_VAULT_FUND" },
+    }),
+    1,
+  );
+  assert.equal(
+    (await service.fund(double.owner.id, double.vault.id, doubleInput)).status,
+    "POSTED",
+  );
+} finally {
+  await prisma.$disconnect();
+}

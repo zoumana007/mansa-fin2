@@ -8,6 +8,7 @@ import {
   listClientSavingsWithdrawalRequests,
   decideClientSavingsWithdrawal,
   updateClientSavingsRuleStatus,
+  updateClientSavingsVaultStatus,
   type ClientSavingsVault,
   type ClientSavingsRule,
   type ClientSavingsVaultParticipant,
@@ -27,11 +28,15 @@ export function SavingsVaultDetailsSheet({
   vault,
   onClose,
   onChanged,
+  canArchive = false,
+  onArchived,
 }: {
   session: ClientSession;
   vault: ClientSavingsVault;
   onClose: () => void;
   onChanged?: () => void;
+  canArchive?: boolean;
+  onArchived?: () => void;
 }) {
   const [requests] = useState(createDocumentRequestGate);
   const [action] = useState(() => createSavingsJourney(randomUUID));
@@ -44,6 +49,7 @@ export function SavingsVaultDetailsSheet({
   const [reason, setReason] = useState("");
   const [resumeRule, setResumeRule] = useState<string | null>(null);
   const [resumeDate, setResumeDate] = useState("");
+  const [archiveReview, setArchiveReview] = useState(false);
   const [data, setData] = useState<{
     rules: ClientSavingsRule[];
     participants: ClientSavingsVaultParticipant[];
@@ -74,6 +80,7 @@ export function SavingsVaultDetailsSheet({
     setReason("");
     setResumeRule(null);
     setResumeDate("");
+    setArchiveReview(false);
     setData(null);
     setNotice(null);
     void load();
@@ -204,7 +211,7 @@ export function SavingsVaultDetailsSheet({
                     >
                       Mettre cette programmation en pause
                     </ActionButton>
-                  ) : rule.status === "PAUSED" ? (
+                  ) : rule.status === "PAUSED" && vault.status !== "ARCHIVED" ? (
                     <>
                       <ActionButton
                         accessibilityHint="Choisit une prochaine date avant de reprendre cette programmation"
@@ -326,7 +333,7 @@ export function SavingsVaultDetailsSheet({
                       ? "Confirme explicitement le versement au demandeur"
                       : "Confirme le refus sans mouvement de fonds"
                   }
-                  disabled={busy}
+                  disabled={busy || (review.approved && vault.status !== "ACTIVE")}
                   onPress={() => {
                     void mutate(
                       () =>
@@ -360,6 +367,61 @@ export function SavingsVaultDetailsSheet({
               </View>
             )}
           </>
+        )}
+        {vault.status === "ARCHIVED" ? null : (
+          <View style={styles.request}>
+            <Text accessibilityRole="header" style={styles.heading}>
+              Archiver le coffre
+            </Text>
+            <Text style={styles.text}>
+              Le coffre doit être entièrement vide, sans programmation active ni opération en
+              attente. Son historique sera conservé ; l’archivage est définitif et ne transfère
+              aucun fonds.
+            </Text>
+            {!archiveReview ? (
+              <ActionButton
+                disabled={busy || !canArchive || data === null}
+                accessibilityHint="Affiche la confirmation d’archivage sans modifier le coffre"
+                variant="secondary"
+                onPress={() => {
+                  setArchiveReview(true);
+                }}
+              >
+                Examiner l’archivage
+              </ActionButton>
+            ) : (
+              <>
+                <ActionButton
+                  disabled={
+                    busy ||
+                    !canArchive ||
+                    data === null ||
+                    data.rules.some((rule) => rule.status === "ACTIVE") ||
+                    data.withdrawals.length > 0
+                  }
+                  accessibilityHint="Archive définitivement ce coffre uniquement si le serveur confirme qu’il est vide et sans opération en cours"
+                  onPress={() => {
+                    void mutate(async () => {
+                      await updateClientSavingsVaultStatus(session, vault.id, "ARCHIVED");
+                      onArchived?.();
+                    }, "Coffre archivé. L’historique reste conservé.");
+                  }}
+                >
+                  Confirmer l’archivage définitif
+                </ActionButton>
+                <ActionButton
+                  disabled={busy}
+                  accessibilityHint="Ferme cette confirmation sans archiver"
+                  variant="secondary"
+                  onPress={() => {
+                    setArchiveReview(false);
+                  }}
+                >
+                  Annuler l’archivage
+                </ActionButton>
+              </>
+            )}
+          </View>
         )}
       </ScrollView>
     </FinanceActionSheet>

@@ -12,6 +12,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import {
   hasSufficientExactLedgerBalance,
+  ledgerBalanceAtoms,
   ledgerBalanceSum,
   wholeLedgerBalance,
 } from "../ledger/ledger-balance.js";
@@ -19,6 +20,7 @@ import { LedgerService } from "../ledger/ledger.service.js";
 import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { nextSavingsRuleOccurrence } from "./savings-rule-calendar.js";
+import { confirmedSavingsMovementReplay, savingsMovementPosting } from "./savings-movement.js";
 import {
   savingsRuleSelection,
   savingsWithdrawalSelection,
@@ -269,58 +271,91 @@ export class SavingsService {
 
   async fund(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
     const vault = await this.vaultForContribution(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
-    if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
-    const source = await this.sourceWallet(userId, input.walletId);
-    if (
-      source.currencyCode !== vault.wallet.currencyCode ||
-      source.countryCode !== vault.wallet.countryCode ||
-      source.environment !== vault.wallet.environment
-    )
-      throw new BadRequestException("Funding wallet context must match savings vault");
-    return this.prisma.$transaction(
-      (database) =>
-        this.move(
-          database,
-          userId,
-          vault,
-          source,
-          BigInt(input.amount),
-          `savings:fund:${vault.id}:${input.idempotencyKey}`,
-          "SAVINGS_VAULT_FUND",
-          "Alimentation du coffre",
-        ),
-      { isolationLevel: "Serializable" },
-    );
+    return this.manualMovement(userId, vault, input, false);
   }
 
   async withdraw(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
     const vault = await this.vault(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
-    if (vault.status !== "ACTIVE" || vault.withdrawalPolicy !== "FREE")
-      throw new ConflictException("Savings vault withdrawal is not currently available");
-    const destination = await this.sourceWallet(userId, input.walletId);
+    return this.manualMovement(userId, vault, input, true);
+  }
+
+  private async manualMovement(
+    userId: string,
+    vault: VaultWithWallet,
+    input: SavingsVaultMovementDto,
+    withdraw: boolean,
+  ) {
+    if (!/^[1-9]\d{0,18}$/.test(input.amount) || BigInt(input.amount) > 9223372036854775807n)
+      throw new BadRequestException("Invalid savings movement amount");
+    const other = await this.sourceWallet(userId, input.walletId, true);
     if (
-      destination.currencyCode !== vault.wallet.currencyCode ||
-      destination.countryCode !== vault.wallet.countryCode ||
-      destination.environment !== vault.wallet.environment
+      other.currencyCode !== vault.wallet.currencyCode ||
+      other.countryCode !== vault.wallet.countryCode ||
+      other.environment !== vault.wallet.environment
     )
-      throw new BadRequestException("Destination wallet context must match savings vault");
-    return this.prisma.$transaction(
-      (database) =>
-        this.move(
-          database,
-          userId,
+      throw new BadRequestException("Wallet context must match savings vault");
+    const key = `savings:${withdraw ? "withdraw" : "fund"}:${vault.id}:${input.idempotencyKey}`;
+    if (key.length > 150) throw new BadRequestException("Savings movement replay key is too long");
+    const type = withdraw ? "SAVINGS_VAULT_WITHDRAWAL" : "SAVINGS_VAULT_FUND";
+    const description = withdraw ? "Retrait du coffre" : "Alimentation du coffre";
+    const existing = await this.prisma.ledgerTransaction.findUnique({
+      where: {
+        environment_createdByUserId_idempotencyKey: {
+          environment: vault.wallet.environment,
+          createdByUserId: userId,
+          idempotencyKey: key,
+        },
+      },
+      include: { entries: { orderBy: { sequence: "asc" } }, journal: { select: { code: true } } },
+    });
+    if (existing !== null)
+      return confirmedSavingsMovementReplay(
+        existing,
+        savingsMovementPosting(
           vault,
-          destination,
+          other,
           BigInt(input.amount),
-          `savings:withdraw:${vault.id}:${input.idempotencyKey}`,
-          "SAVINGS_VAULT_WITHDRAWAL",
-          "Retrait du coffre",
-          true,
+          key,
+          type,
+          description,
+          withdraw,
+          existing.effectiveAt,
         ),
-      { isolationLevel: "Serializable" },
-    );
+        userId,
+      );
+    await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
+    return this.atomic(async (database) => {
+      await this.lockActiveVault(database, vault.id, withdraw ? "FREE" : undefined);
+      const current = await database.wallet.findFirst({
+        where: {
+          id: input.walletId,
+          ownerUserId: userId,
+          status: "ACTIVE",
+          type: { in: ["MAIN", "SECONDARY"] },
+        },
+      });
+      if (
+        current?.ledgerAccountId !== other.ledgerAccountId ||
+        current.currencyCode !== other.currencyCode ||
+        current.countryCode !== other.countryCode ||
+        current.environment !== other.environment
+      )
+        throw new ConflictException("Savings funding context changed");
+      const posted = await this.move(
+        database,
+        userId,
+        vault,
+        other,
+        BigInt(input.amount),
+        key,
+        type,
+        description,
+        withdraw,
+      );
+      if (!isPostedLedgerResult(posted))
+        throw new ConflictException("Savings movement is not confirmed");
+      return { id: posted.id, status: "POSTED" as const };
+    });
   }
 
   async requestWithdrawal(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
@@ -337,26 +372,30 @@ export class SavingsService {
     const requestHash = createHash("sha256")
       .update(JSON.stringify([input.walletId, input.amount]))
       .digest("hex");
-    const request = await this.prisma.clientSavingsVaultWithdrawalRequest.upsert({
-      where: {
-        vaultId_requesterUserId_idempotencyKey: {
+    const request = await this.atomic(async (database) => {
+      await this.lockActiveVault(database, vaultId, "OWNER_APPROVAL");
+      const saved = await database.clientSavingsVaultWithdrawalRequest.upsert({
+        where: {
+          vaultId_requesterUserId_idempotencyKey: {
+            vaultId,
+            requesterUserId: userId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+        update: {},
+        create: {
           vaultId,
           requesterUserId: userId,
+          destinationWalletId: destination.id,
+          amount: BigInt(input.amount),
           idempotencyKey: input.idempotencyKey,
+          requestHash,
         },
-      },
-      update: {},
-      create: {
-        vaultId,
-        requesterUserId: userId,
-        destinationWalletId: destination.id,
-        amount: BigInt(input.amount),
-        idempotencyKey: input.idempotencyKey,
-        requestHash,
-      },
+      });
+      if (saved.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another request");
+      return saved;
     });
-    if (request.requestHash !== requestHash)
-      throw new ConflictException("Idempotency key was already used with another request");
     await this.notifications?.create(
       {
         recipientUserId: (
@@ -602,11 +641,135 @@ export class SavingsService {
   }
 
   async setStatus(userId: string, vaultId: string, status: VaultStatus) {
+    if (!["ACTIVE", "PAUSED", "ARCHIVED"].includes(status))
+      throw new BadRequestException("Invalid savings vault status");
     const vault = await this.vault(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, status === "ACTIVE", true, vault.wallet.environment);
-    if (vault.status === "ARCHIVED" && status !== "ARCHIVED")
-      throw new ConflictException("An archived savings vault cannot be reopened");
-    return this.prisma.clientSavingsVault.update({ where: { id: vault.id }, data: { status } });
+    if (status === "ACTIVE")
+      await this.guard(vault.wallet.countryCode, true, true, vault.wallet.environment);
+    return this.atomic(async (database) => {
+      const before = await database.clientSavingsVault.findFirst({
+        where: { id: vaultId, ownerUserId: userId },
+        select: { id: true, status: true },
+      });
+      if (before === null) throw new NotFoundException("Savings vault was not found");
+      if (before.status === "ARCHIVED") {
+        if (status === "ARCHIVED") return before;
+        throw new ConflictException("An archived savings vault cannot be reopened");
+      }
+      const changed = await database.clientSavingsVault.updateMany({
+        where: { id: vaultId, ownerUserId: userId, status: before.status },
+        data: { status },
+      });
+      if (changed.count !== 1) {
+        const current = await database.clientSavingsVault.findFirst({
+          where: { id: vaultId, ownerUserId: userId },
+          select: { id: true, status: true },
+        });
+        if (current?.status === "ARCHIVED" && status === "ARCHIVED") return current;
+        throw new ConflictException("An archived savings vault cannot be reopened");
+      }
+      if (status === "ARCHIVED") {
+        const totals = await database.ledgerEntry.groupBy({
+          by: ["direction"],
+          where: { accountId: vault.wallet.ledgerAccountId, status: "POSTED" },
+          _sum: ledgerBalanceSum,
+        });
+        if (ledgerBalanceAtoms(totals) !== 0n)
+          throw new ConflictException("Withdraw all funds before archiving this savings vault");
+        const [activeRules, pendingRequests, pendingEntries, pendingTransactions, ambiguousRuns] =
+          await Promise.all([
+            database.clientSavingsRule.count({ where: { vaultId, status: "ACTIVE" } }),
+            database.clientSavingsVaultWithdrawalRequest.count({
+              where: { vaultId, status: { in: ["PENDING", "APPROVED"] } },
+            }),
+            database.ledgerEntry.count({
+              where: { accountId: vault.wallet.ledgerAccountId, status: "PENDING" },
+            }),
+            database.ledgerTransaction.count({
+              where: {
+                status: { in: ["DRAFT", "PREPARED"] },
+                OR: [
+                  { businessReference: vaultId },
+                  { entries: { some: { accountId: vault.wallet.ledgerAccountId } } },
+                ],
+              },
+            }),
+            database.clientSavingsRuleRun.count({
+              where: {
+                rule: { vaultId },
+                OR: [{ status: "PROCESSING" }, { failureCode: "RECONCILIATION_REQUIRED" }],
+              },
+            }),
+          ]);
+        if (
+          activeRules + pendingRequests + pendingEntries + pendingTransactions + ambiguousRuns !==
+          0
+        )
+          throw new ConflictException("Savings vault has active rules or unresolved operations");
+        const wallet = await database.wallet.updateMany({
+          where: {
+            id: vault.wallet.id,
+            ownerUserId: userId,
+            type: "SAVINGS",
+            status: "ACTIVE",
+            ledgerAccountId: vault.wallet.ledgerAccountId,
+          },
+          data: { status: "CLOSED", closedAt: new Date(), version: { increment: 1 } },
+        });
+        const account = await database.ledgerAccount.updateMany({
+          where: {
+            id: vault.wallet.ledgerAccountId,
+            status: "ACTIVE",
+            ownerType: "USER",
+            ownerId: userId,
+            normalBalance: "CREDIT",
+            subtype: "WALLET_SAVINGS",
+            currencyCode: vault.wallet.currencyCode,
+            countryCode: vault.wallet.countryCode,
+            environment: vault.wallet.environment,
+          },
+          data: { status: "CLOSED", closedAt: new Date(), version: { increment: 1 } },
+        });
+        if (wallet.count !== 1 || account.count !== 1)
+          throw new ConflictException("Savings accounts require review before closure");
+        await database.walletAudit.create({
+          data: {
+            walletId: vault.wallet.id,
+            actorUserId: userId,
+            action: "savings.vault.archive",
+            reason: "Empty savings vault archived by its owner",
+            previousValue: { status: "ACTIVE" },
+            newValue: { status: "CLOSED" },
+          },
+        });
+        await database.ledgerAudit.create({
+          data: {
+            actorUserId: userId,
+            action: "savings.account.close",
+            reason: "Empty savings vault archived by its owner",
+            details: {
+              accountId: vault.wallet.ledgerAccountId,
+              savingsVaultId: vaultId,
+              status: "CLOSED",
+            },
+          },
+        });
+      }
+      await database.accessAudit.create({
+        data: {
+          actorUserId: userId,
+          action: "savings.vault.status",
+          targetType: "ClientSavingsVault",
+          targetId: vaultId,
+          previousValue: { status: before.status },
+          newValue: { status },
+        },
+      });
+      return database.clientSavingsVault.findUniqueOrThrow({
+        where: { id: vaultId },
+        select: { id: true, status: true },
+      });
+    });
   }
 
   async listParticipants(userId: string, vaultId: string) {
@@ -629,6 +792,7 @@ export class SavingsService {
     if (participantUser === null)
       throw new NotFoundException("Savings vault participant was not found");
     const participant = await this.prisma.$transaction(async (database) => {
+      await this.lockActiveVault(database, vaultId);
       const updated = await database.clientSavingsVault.update({
         where: { id: vault.id },
         data: { visibility: "SHARED", withdrawalPolicy: "OWNER_APPROVAL" },
@@ -714,19 +878,22 @@ export class SavingsService {
         throw new ConflictException("Idempotency key was already used with another request");
       return existing;
     }
-    return this.prisma.clientSavingsRule.create({
-      data: {
-        vaultId,
-        sourceWalletId: source.id,
-        amount: BigInt(input.amount),
-        frequency: input.frequency,
-        intervalDays,
-        nextExecutionAt: firstExecutionAt,
-        endsAt,
-        maxOccurrences: input.maxOccurrences === undefined ? null : Number(input.maxOccurrences),
-        idempotencyKey: input.idempotencyKey,
-        requestHash: hash,
-      },
+    return this.atomic(async (database) => {
+      await this.lockActiveVault(database, vaultId);
+      return database.clientSavingsRule.create({
+        data: {
+          vaultId,
+          sourceWalletId: source.id,
+          amount: BigInt(input.amount),
+          frequency: input.frequency,
+          intervalDays,
+          nextExecutionAt: firstExecutionAt,
+          endsAt,
+          maxOccurrences: input.maxOccurrences === undefined ? null : Number(input.maxOccurrences),
+          idempotencyKey: input.idempotencyKey,
+          requestHash: hash,
+        },
+      });
     });
   }
 
@@ -942,7 +1109,6 @@ export class SavingsService {
   ) {
     if (amount <= 0n) throw new BadRequestException("Savings vault amount must be positive");
     const debitWallet = withdraw ? vault.wallet : otherWallet;
-    const creditWallet = withdraw ? otherWallet : vault.wallet;
     const totals = await database.ledgerEntry.groupBy({
       by: ["direction"],
       where: { accountId: debitWallet.ledgerAccountId, status: "POSTED" },
@@ -952,34 +1118,16 @@ export class SavingsService {
       throw new BadRequestException("Insufficient available balance");
     return this.ledger.postTransactionWithClient(
       database,
-      {
-        journalCode: "GENERAL",
-        type,
-        businessReference: vault.id,
+      savingsMovementPosting(
+        vault,
+        otherWallet,
+        amount,
         idempotencyKey,
-        currencyCode: vault.wallet.currencyCode,
-        countryCode: vault.wallet.countryCode,
-        environment: vault.wallet.environment,
+        type,
         description,
-        correlationId: vault.id,
-        source: "savings-service",
-        effectiveAt: (effectiveAt ?? new Date()).toISOString(),
-        metadata: { savingsVaultId: vault.id },
-        entries: [
-          {
-            accountId: debitWallet.ledgerAccountId,
-            direction: "DEBIT",
-            amount: amount.toString(),
-            label: description,
-          },
-          {
-            accountId: creditWallet.ledgerAccountId,
-            direction: "CREDIT",
-            amount: amount.toString(),
-            label: description,
-          },
-        ],
-      },
+        withdraw,
+        effectiveAt ?? new Date(),
+      ),
       userId,
     );
   }
@@ -1089,12 +1237,16 @@ export class SavingsService {
     return membership.vault;
   }
 
-  private async sourceWallet(userId: string, walletId: string): Promise<SourceWallet> {
+  private async sourceWallet(
+    userId: string,
+    walletId: string,
+    allowInactive = false,
+  ): Promise<SourceWallet> {
     const wallet = await this.prisma.wallet.findFirst({
       where: {
         id: walletId,
         ownerUserId: userId,
-        status: "ACTIVE",
+        ...(allowInactive ? {} : { status: "ACTIVE" as const }),
         type: { in: ["MAIN", "SECONDARY"] },
       },
     });
@@ -1126,12 +1278,30 @@ export class SavingsService {
     return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
   }
 
+  private async lockActiveVault(
+    database: Prisma.TransactionClient,
+    vaultId: string,
+    withdrawalPolicy?: "FREE" | "OWNER_APPROVAL",
+  ) {
+    const claimed = await database.clientSavingsVault.updateMany({
+      where: {
+        id: vaultId,
+        status: "ACTIVE",
+        ...(withdrawalPolicy === undefined ? {} : { withdrawalPolicy }),
+      },
+      data: { status: "ACTIVE" },
+    });
+    if (claimed.count !== 1) throw new ConflictException("Savings vault is not active");
+  }
+
   private async atomic<T>(task: (database: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     try {
       return await this.prisma.$transaction(task, { isolationLevel: "Serializable" });
     } catch (error) {
       if (this.serializationConflict(error))
         throw new ConflictException("Savings state changed concurrently; refresh and retry");
+      if (uniqueError(error))
+        throw new ConflictException("Savings request key conflicts; retry the same request");
       throw error;
     }
   }

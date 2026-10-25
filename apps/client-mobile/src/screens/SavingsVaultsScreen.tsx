@@ -8,11 +8,9 @@ import {
   createClientSavingsVault,
   addClientSavingsVaultParticipant,
   createClientSavingsRule,
-  fundClientSavingsVault,
   listClientSavingsVaults,
   requestClientSavingsVaultWithdrawal,
   updateClientSavingsVaultStatus,
-  withdrawClientSavingsVault,
   type ClientSavingsVault,
   type ClientSavingsRule,
 } from "../api/savings";
@@ -31,6 +29,8 @@ import {
   savingsRuleSchedule,
 } from "../utils/savings-journey";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
+import { createPrivateSavingsMovement } from "../services/savings-movement";
+import type { SavingsMovementRecord } from "../services/savings-movement-flow";
 
 export function SavingsVaultsScreen(props: ClientRuntime) {
   if (props.session === null || props.connectionState !== "online")
@@ -65,6 +65,28 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [pendingMovement, setPendingMovement] = useState<SavingsMovementRecord | null>(null);
+  const [movementReady, setMovementReady] = useState(false);
+
+  const restoreMovement = useCallback(async () => {
+    if (session === null) return;
+    const current = requests.begin("movement-recovery");
+    try {
+      const flow = await createPrivateSavingsMovement(session);
+      const saved = await flow.restore();
+      if (current()) {
+        setPendingMovement(saved);
+        setMovementReady(true);
+      }
+    } catch {
+      if (current()) {
+        setMovementReady(false);
+        setError(
+          "Impossible de vérifier le mouvement enregistré. Aucun nouveau mouvement ne sera envoyé.",
+        );
+      }
+    }
+  }, [session, requests]);
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
@@ -78,11 +100,15 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   }, [connectionState, session, requests]);
 
   useEffect(() => {
+    setSubmitting(false);
+    setMovementReady(false);
+    setPendingMovement(null);
+    void restoreMovement();
     void load();
     return () => {
       requests.invalidate();
     };
-  }, [load, requests]);
+  }, [load, requests, restoreMovement]);
 
   const runAction = async (task: (current: () => boolean) => Promise<void>) => {
     if (journey.isBusy()) return;
@@ -163,11 +189,25 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         ...body,
         idempotencyKey: journey.key(operation, body),
       };
-      if (direction === "fund") await fundClientSavingsVault(session, vault.id, input);
-      else if (vault.withdrawalPolicy === "OWNER_APPROVAL")
+      if (direction === "withdraw" && vault.withdrawalPolicy === "OWNER_APPROVAL") {
         await requestClientSavingsVaultWithdrawal(session, vault.id, input);
-      else await withdrawClientSavingsVault(session, vault.id, input);
-      journey.confirmed(operation, body);
+        journey.confirmed(operation, body);
+      } else {
+        const flow = await createPrivateSavingsMovement(session);
+        if (!current()) return;
+        try {
+          const result = await flow.submit({
+            vaultId: vault.id,
+            walletId: wallet.id,
+            amount: minor,
+            direction,
+            currencyCode: vault.wallet.currencyCode,
+          });
+          if (current() && result.confirmed !== null) await flow.acknowledge(result.confirmed.id);
+        } finally {
+          if (current()) await restoreMovement();
+        }
+      }
       if (!current()) return;
       setMovementAmounts((current) => ({ ...current, [vault.id]: "" }));
       setNotice(
@@ -176,6 +216,37 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           : "Mouvement confirmé par Mansa. Actualisation du solde…",
       );
       await load();
+    });
+  };
+
+  const recoverMovement = async (acknowledge: boolean) => {
+    if (session === null) return;
+    await runAction(async (current) => {
+      const flow = await createPrivateSavingsMovement(session);
+      if (!current()) return;
+      try {
+        if (acknowledge) {
+          if (pendingMovement?.confirmed === null || pendingMovement === null) return;
+          await flow.acknowledge(pendingMovement.confirmed.id);
+          if (current()) {
+            setMovementAmounts((amounts) => ({ ...amounts, [pendingMovement.intent.vaultId]: "" }));
+            setNotice("Vérification terminée. Le mouvement confirmé reste dans l’historique.");
+          }
+        } else {
+          const result = await flow.reconcile();
+          if (current()) {
+            setPendingMovement(result);
+            setNotice(
+              result === null
+                ? "Aucun mouvement enregistré."
+                : "Mouvement confirmé par Mansa. Aucun second débit créé.",
+            );
+          }
+        }
+        await load();
+      } finally {
+        if (current()) await restoreMovement();
+      }
     });
   };
 
@@ -356,6 +427,11 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           key={detailsVault.id}
           session={session}
           vault={detailsVault}
+          canArchive={movementReady && pendingMovement === null}
+          onArchived={() => {
+            setDetailsVault(null);
+            void load();
+          }}
           onClose={() => {
             setDetailsVault(null);
           }}
@@ -379,6 +455,52 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         <Text accessibilityLiveRegion="polite" style={styles.text}>
           {notice}
         </Text>
+      )}
+      {!movementReady ? (
+        <ActionButton
+          disabled={submitting}
+          accessibilityHint="Relit le mouvement conservé sur cet appareil sans envoyer d’argent"
+          onPress={() => {
+            void restoreMovement();
+          }}
+          variant="secondary"
+        >
+          Vérifier le mouvement enregistré
+        </ActionButton>
+      ) : pendingMovement === null ? null : (
+        <GlassPanel>
+          <Text accessibilityRole="header" style={styles.name}>
+            {pendingMovement.confirmed === null ? "Mouvement à vérifier" : "Mouvement confirmé"}
+          </Text>
+          <Text style={styles.text}>
+            {pendingMovement.intent.direction === "fund"
+              ? "Versement au coffre"
+              : "Retrait du coffre"}{" "}
+            ·{" "}
+            {formatMinorAmount(pendingMovement.intent.amount, pendingMovement.intent.currencyCode)}
+          </Text>
+          <Text style={styles.text}>Coffre : {pendingMovement.intent.vaultId}</Text>
+          <Text style={styles.text}>
+            {pendingMovement.confirmed === null
+              ? "Le résultat n’est pas encore confirmé. La reprise conserve la même demande et la même clé ; elle peut terminer le mouvement s’il n’avait pas encore été exécuté."
+              : "Mansa a confirmé ce mouvement. Vous pouvez terminer cette vérification avant une nouvelle opération."}
+          </Text>
+          <ActionButton
+            disabled={submitting}
+            accessibilityHint={
+              pendingMovement.confirmed === null
+                ? "Reprend explicitement la même demande sans changer sa clé"
+                : "Ferme uniquement la vérification du mouvement confirmé"
+            }
+            onPress={() => {
+              void recoverMovement(pendingMovement.confirmed !== null);
+            }}
+          >
+            {pendingMovement.confirmed === null
+              ? "Reprendre la même demande"
+              : "Terminer la vérification"}
+          </ActionButton>
+        </GlassPanel>
       )}
       {vaults === null && error === null ? (
         <ContentState message="Chargement des coffres…" state="loading" />
@@ -496,7 +618,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                 />
                 <ActionButton
                   accessibilityHint="Alimente ce coffre"
-                  disabled={submitting}
+                  disabled={submitting || !movementReady || pendingMovement !== null}
                   onPress={() => void move(vault, "fund")}
                 >
                   Ajouter de l’argent
@@ -507,7 +629,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                       ? "Envoie une demande de retrait au créateur du coffre"
                       : "Retire les fonds de ce coffre vers votre wallet principal"
                   }
-                  disabled={submitting}
+                  disabled={submitting || !movementReady || pendingMovement !== null}
                   onPress={() => void move(vault, "withdraw")}
                   variant="secondary"
                 >

@@ -48,6 +48,10 @@ function requestHash(input: LedgerPostingInput): string {
   return createHash("sha256").update(stableJson(input)).digest("hex");
 }
 
+// Internal consumers may verify persisted evidence against the exact original
+// posting contract; this does not authorize or execute another transaction.
+export { requestHash as ledgerPostingRequestHash };
+
 function isUniqueConstraintError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }

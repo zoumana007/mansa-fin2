@@ -22,9 +22,17 @@ sont vérifiés sur PostgreSQL isolé ; le Ledger y est remplacé par une écrit
 transactionnelle de test, sans certification financière bout en bout.
 Référence : `docs/implementation/client-savings-atomic-execution-v1.md`.
 
-Prochaines priorités : réconciliation persistante des mouvements incertains,
-clôture sans fonds inaccessibles, découverte contributeur et politique complète
-permissions/MFA/Control. La validation native/visuelle reste distincte des tests.
+Le bloc de reprise suivant conserve désormais une intention privée avant chaque
+alimentation/retrait personnel et la réutilise explicitement après redémarrage.
+Le serveur vérifie la preuve Ledger avant de confirmer un replay. L’archivage
+définitif d’un coffre strictement vide ferme ses comptes dans la même transaction
+et bloque les opérations concurrentes. Référence et limites :
+`docs/implementation/client-savings-recovery-closure-v1.md`.
+
+Prochaines priorités : réconciliation opérateur des dossiers anciens/ambigus,
+reprise persistante des autres intentions (création, demandes partagées, règles),
+découverte contributeur et politique complète permissions/MFA/Control.
+La validation native/visuelle reste distincte des tests.
 
 ## Décisions utilisateur à conserver
 

@@ -24,7 +24,8 @@
     "prisma:migrations:check": "node scripts/verify-prisma-migrations.mjs",
     "prisma:status": "prisma migrate status",
     "prisma:validate": "prisma validate",
-    "test": "node --test tests/repository-structure.test.mjs tests/dependency-security.test.mjs tests/prisma-shadow-safety.test.mjs tests/prisma-schema-alignment.test.mjs tests/tontine-refund-commitments.test.mjs tests/tontine-payout-postgres.test.mjs tests/prisma-history-postgres.test.mjs tests/financial-document-pagination-postgres.test.mjs database/prisma/tests/tontine-foundation-migration.spec.ts && turbo run test",
+    "test": "node --test tests/repository-structure.test.mjs tests/dependency-security.test.mjs tests/prisma-shadow-safety.test.mjs tests/prisma-schema-alignment.test.mjs tests/tontine-refund-commitments.test.mjs tests/tontine-payout-postgres.test.mjs tests/prisma-history-postgres.test.mjs tests/financial-document-pagination-postgres.test.mjs tests/savings-atomic-postgres.test.mjs tests/savings-lifecycle-postgres.test.mjs database/prisma/tests/tontine-foundation-migration.spec.ts && turbo run test",
+    "test:savings:postgres": "RUN_SAVINGS_ATOMIC_POSTGRES_TEST=1 RUN_SAVINGS_LIFECYCLE_POSTGRES_TEST=1 node --test --test-concurrency=1 tests/savings-atomic-postgres.test.mjs tests/savings-lifecycle-postgres.test.mjs",
     "test:documents:postgres": "RUN_DOCUMENT_PAGINATION_POSTGRES_TEST=1 node --test tests/financial-document-pagination-postgres.test.mjs",
     "test:tontine:postgres": "RUN_TONTINE_POSTGRES_TEST=1 RUN_PRISMA_HISTORY_POSTGRES_TEST=1 node --test --test-concurrency=2 tests/tontine-payout-postgres.test.mjs tests/prisma-history-postgres.test.mjs",
     "typecheck": "tsc --project tsconfig.tools.json --noEmit && turbo run typecheck"
