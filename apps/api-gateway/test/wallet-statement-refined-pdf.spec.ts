@@ -7,6 +7,7 @@ import { walletStatementFixture } from "./support/wallet-statement-fixture.js";
 import {
   renderStatementCsv,
   statementHash,
+  type WalletStatementSnapshot,
 } from "../src/financial-document/wallet-statement-policy.js";
 import { renderPortraitWalletStatementPdf } from "../src/financial-document/wallet-statement-portrait-pdf.js";
 import {
@@ -20,7 +21,7 @@ import {
   PRIVATE_WALLET_REFINED_ARCHIVE_REASON,
 } from "../src/financial-document/wallet-statement-archive-policy.js";
 
-function refined(count = 4) {
+function refined(count = 4): WalletStatementSnapshot {
   return { ...walletStatementFixture(count), pdfPresentation: WALLET_REFINED_PDF_TEMPLATE };
 }
 const reference = `fnd_${"a".repeat(40)}`;

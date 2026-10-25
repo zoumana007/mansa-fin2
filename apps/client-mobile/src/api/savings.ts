@@ -6,6 +6,7 @@ import {
   parseSavingsParticipants,
   parseSavingsRules,
   parseSavingsVaults,
+  parseSavingsWithdrawals,
 } from "./savings-contract";
 
 export interface ClientSavingsVault {
@@ -40,7 +41,86 @@ export interface ClientSavingsRule {
   status: "ACTIVE" | "PAUSED" | "COMPLETED";
 }
 
+export interface ClientSavingsWithdrawal {
+  id: string;
+  requesterUserId: string;
+  amount: string;
+  status: "PENDING" | "APPROVED" | "REJECTED" | "EXECUTED" | "CANCELLED";
+  decisionReason: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  executedAt: string | null;
+}
+
 type Fetcher = typeof fetch;
+
+export async function listClientSavingsWithdrawalRequests(
+  session: ClientSession,
+  vaultId: string,
+  fetcher?: Fetcher,
+): Promise<ClientSavingsWithdrawal[]> {
+  const result = parseSavingsWithdrawals(
+    await request(
+      session,
+      `/v1/savings/${encodeURIComponent(vaultId)}/withdrawal-requests`,
+      "GET",
+      undefined,
+      fetcher,
+    ),
+  );
+  if (result.length > 100 || result.some((item) => item.status !== "PENDING"))
+    throw new Error("La file des retraits est invalide. Actualisez le coffre.");
+  return result;
+}
+
+export async function decideClientSavingsWithdrawal(
+  session: ClientSession,
+  vaultId: string,
+  requestId: string,
+  input: { approved: boolean; reason?: string },
+  fetcher?: Fetcher,
+): Promise<ClientSavingsWithdrawal> {
+  if (
+    typeof input.approved !== "boolean" ||
+    (input.reason !== undefined && (typeof input.reason !== "string" || input.reason.length > 280))
+  )
+    throw new Error("Vérifiez votre décision et son motif.");
+  const result = parseSavingsWithdrawals([
+    await request(
+      session,
+      `/v1/savings/${encodeURIComponent(vaultId)}/withdrawal-requests/${encodeURIComponent(requestId)}/decision`,
+      "POST",
+      input,
+      fetcher,
+    ),
+  ])[0];
+  if (result?.id !== requestId || result.status !== (input.approved ? "EXECUTED" : "REJECTED"))
+    throw new Error(
+      "La décision de retrait n’est pas confirmée. Actualisez le coffre avant de réessayer.",
+    );
+  return result;
+}
+
+export async function updateClientSavingsRuleStatus(
+  session: ClientSession,
+  vaultId: string,
+  ruleId: string,
+  input: { status: "ACTIVE" | "PAUSED"; resumeAt?: string },
+  fetcher?: Fetcher,
+): Promise<ClientSavingsRule> {
+  const result = parseSavingsRules([
+    await request(
+      session,
+      `/v1/savings/${encodeURIComponent(vaultId)}/rules/${encodeURIComponent(ruleId)}/status`,
+      "POST",
+      input,
+      fetcher,
+    ),
+  ])[0];
+  if (result?.id !== ruleId || result.status !== input.status)
+    throw new Error("Le statut de la programmation n’est pas confirmé. Actualisez le coffre.");
+  return result;
+}
 
 async function request<T>(
   session: ClientSession,

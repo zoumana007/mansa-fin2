@@ -15,11 +15,16 @@ pause/reprise du coffre, gardes d’action et validation des réponses. Le calen
 mensuel serveur est corrigé. Référence et limites :
 `docs/implementation/client-savings-management-v1.md`.
 
-Prochaine priorité de ce domaine : sécuriser la concurrence et l’atomicité des
-décisions de retrait partagé, le cycle pause/reprise des règles automatiques,
-la réconciliation persistante des mouvements incertains et la clôture sans fonds
-inaccessibles. Ne pas présenter ces éléments comme terminés ni ouvrir leur UI
-sur un moteur non qualifié. La validation native/visuelle reste distincte des tests.
+Le bloc suivant coordonne maintenant les décisions de retrait partagé et les
+échéances automatiques dans des transactions sérialisables, avec pause/reprise
+individuelle et contrôles Client dans le panneau existant. Les courses et rollbacks
+sont vérifiés sur PostgreSQL isolé ; le Ledger y est remplacé par une écriture
+transactionnelle de test, sans certification financière bout en bout.
+Référence : `docs/implementation/client-savings-atomic-execution-v1.md`.
+
+Prochaines priorités : réconciliation persistante des mouvements incertains,
+clôture sans fonds inaccessibles, découverte contributeur et politique complète
+permissions/MFA/Control. La validation native/visuelle reste distincte des tests.
 
 ## Décisions utilisateur à conserver
 

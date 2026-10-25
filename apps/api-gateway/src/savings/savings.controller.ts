@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";
@@ -10,6 +10,7 @@ import {
   CreateSavingsRuleDto,
   SavingsVaultMovementDto,
   UpdateSavingsVaultStatusDto,
+  UpdateSavingsRuleStatusDto,
 } from "./dto/savings.dto.js";
 import { SavingsService } from "./savings.service.js";
 
@@ -65,6 +66,25 @@ export class SavingsController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.savings.decideWithdrawal(request.authentication.userId, vaultId, requestId, input);
+  }
+
+  @Get(":vaultId/withdrawal-requests")
+  @Header("Cache-Control", "private, no-store")
+  withdrawalRequests(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.listWithdrawalRequests(request.authentication.userId, vaultId);
+  }
+
+  @Post(":vaultId/rules/:ruleId/status")
+  ruleStatus(
+    @Param("vaultId", new ParseUUIDPipe()) vaultId: string,
+    @Param("ruleId", new ParseUUIDPipe()) ruleId: string,
+    @Body() input: UpdateSavingsRuleStatusDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.savings.setRuleStatus(request.authentication.userId, vaultId, ruleId, input);
   }
 
   @Post(":vaultId/fund")

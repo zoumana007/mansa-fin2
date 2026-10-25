@@ -15,6 +15,8 @@ void test("savings worker preserves the first run's monthly anchor and rejects i
     };
     const rule = {
       id: "rule",
+      vaultId: "vault",
+      sourceWalletId: "source",
       nextExecutionAt: new Date("2026-02-28T17:45:12.123Z"),
       frequency: invalid ? "CUSTOM_DAYS" : "MONTHLY",
       intervalDays: invalid ? -1 : null,
@@ -30,8 +32,20 @@ void test("savings worker preserves the first run's monthly anchor and rejects i
       ledgerEntry: {
         groupBy: () => Promise.resolve([{ direction: "CREDIT", _sum: { amount: 1000n } }]),
       },
-      clientSavingsRuleRun: { update: () => Promise.resolve({}) },
+      ledgerTransaction: { findUnique: () => Promise.resolve(null) },
+      wallet: { findFirst: () => Promise.resolve(rule.sourceWallet) },
+      clientSavingsVault: { updateMany: () => Promise.resolve({ count: 1 }) },
+      accessAudit: { create: () => Promise.resolve({}) },
+      clientSavingsRuleRun: {
+        update: () => Promise.resolve({}),
+        findUnique: () => Promise.resolve(null),
+        upsert: () => Promise.resolve({ id: "run", status: "PROCESSING" }),
+      },
       clientSavingsRule: {
+        updateMany: ({ data }: { data: Record<string, unknown> }) => {
+          if (data.status === "PAUSED") changes.push(data);
+          return Promise.resolve({ count: 1 });
+        },
         update: ({ data }: { data: Record<string, unknown> }) => {
           changes.push(data);
           return Promise.resolve({});

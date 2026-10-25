@@ -2,6 +2,7 @@ import type {
   ClientSavingsRule,
   ClientSavingsVault,
   ClientSavingsVaultParticipant,
+  ClientSavingsWithdrawal,
 } from "./savings";
 const invalid = () =>
   new Error("La réponse du coffre est invalide. Actualisez-le avant toute nouvelle action.");
@@ -119,4 +120,29 @@ export function confirmedSavingsEntity(value: unknown, expectedId?: string, stat
     (status !== undefined && raw.status !== status)
   )
     throw invalid();
+}
+
+export function parseSavingsWithdrawals(value: unknown): ClientSavingsWithdrawal[] {
+  return list<ClientSavingsWithdrawal>(value, (raw) => {
+    const status = choice(raw.status, ["PENDING", "APPROVED", "REJECTED", "EXECUTED", "CANCELLED"]);
+    const decidedAt = raw.decidedAt === null ? null : date(raw.decidedAt);
+    const executedAt = raw.executedAt === null ? null : date(raw.executedAt);
+    if (
+      (status === "EXECUTED" && (decidedAt === null || executedAt === null)) ||
+      (status === "REJECTED" && (decidedAt === null || executedAt !== null)) ||
+      (status === "PENDING" && (decidedAt !== null || executedAt !== null))
+    )
+      throw invalid();
+    if (BigInt(money(raw.amount)) <= 0n) throw invalid();
+    return {
+      id: text(raw.id),
+      requesterUserId: text(raw.requesterUserId),
+      amount: money(raw.amount),
+      status,
+      decisionReason: raw.decisionReason === null ? null : text(raw.decisionReason),
+      createdAt: date(raw.createdAt),
+      decidedAt,
+      executedAt,
+    };
+  });
 }

@@ -359,6 +359,9 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           onClose={() => {
             setDetailsVault(null);
           }}
+          onChanged={() => {
+            void load();
+          }}
         />
       )}
       <ActionButton

@@ -19,12 +19,18 @@ import { LedgerService } from "../ledger/ledger.service.js";
 import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { nextSavingsRuleOccurrence } from "./savings-rule-calendar.js";
+import {
+  savingsRuleSelection,
+  savingsWithdrawalSelection,
+  serializeSavingsWithdrawal,
+} from "./savings-projection.js";
 import type {
   AddSavingsVaultParticipantDto,
   DecideSavingsVaultWithdrawalDto,
   CreateSavingsRuleDto,
   CreateSavingsVaultDto,
   SavingsVaultMovementDto,
+  UpdateSavingsRuleStatusDto,
 } from "./dto/savings.dto.js";
 
 type VaultStatus = "ACTIVE" | "PAUSED" | "ARCHIVED";
@@ -142,7 +148,7 @@ export class SavingsService {
     });
     if (existing !== null) return this.replay(existing, hash);
     const source = await this.sourceWallet(userId, input.sourceWalletId);
-    await this.guard(source.countryCode, true, false);
+    await this.guard(source.countryCode, true, false, source.environment);
     const targetDate = input.targetDate === undefined ? undefined : new Date(input.targetDate);
     if (
       targetDate !== undefined &&
@@ -263,7 +269,7 @@ export class SavingsService {
 
   async fund(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
     const vault = await this.vaultForContribution(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, false, true);
+    await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
     if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
     const source = await this.sourceWallet(userId, input.walletId);
     if (
@@ -290,7 +296,7 @@ export class SavingsService {
 
   async withdraw(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
     const vault = await this.vault(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, false, true);
+    await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
     if (vault.status !== "ACTIVE" || vault.withdrawalPolicy !== "FREE")
       throw new ConflictException("Savings vault withdrawal is not currently available");
     const destination = await this.sourceWallet(userId, input.walletId);
@@ -386,27 +392,70 @@ export class SavingsService {
     if (typeof input.approved !== "boolean")
       throw new BadRequestException("Withdrawal approval must be boolean");
     const vault = await this.vault(userId, vaultId);
-    const request = await this.prisma.clientSavingsVaultWithdrawalRequest.findFirst({
-      where: { id: requestId, vaultId, status: "PENDING" },
-    });
-    if (request === null)
-      throw new NotFoundException("Savings vault withdrawal request was not found");
-    if (!input.approved)
-      return this.prisma.clientSavingsVaultWithdrawalRequest.update({
-        where: { id: request.id },
+    if (
+      input.reason !== undefined &&
+      (typeof input.reason !== "string" || input.reason.length > 280)
+    )
+      throw new BadRequestException("Invalid withdrawal decision reason");
+    if (input.approved)
+      await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
+    return this.atomic(async (database) => {
+      const request = await database.clientSavingsVaultWithdrawalRequest.findFirst({
+        where: { id: requestId, vaultId, vault: { ownerUserId: userId } },
+      });
+      if (request === null)
+        throw new NotFoundException("Savings vault withdrawal request was not found");
+      if (request.status !== "PENDING")
+        throw new ConflictException("Withdrawal decision is final; refresh the queue");
+      const priorPosting = await database.ledgerTransaction.findUnique({
+        where: {
+          environment_createdByUserId_idempotencyKey: {
+            environment: vault.wallet.environment,
+            createdByUserId: userId,
+            idempotencyKey: `savings:withdrawal-request:${request.id}`,
+          },
+        },
+        select: { id: true },
+      });
+      if (priorPosting !== null || request.ledgerTransactionId !== null)
+        throw new ConflictException("Withdrawal requires Ledger reconciliation");
+      const claimed = await database.clientSavingsVaultWithdrawalRequest.updateMany({
+        where: { id: request.id, vaultId, status: "PENDING" },
         data: {
-          status: "REJECTED",
+          status: input.approved ? "APPROVED" : "REJECTED",
           decisionReason: optionalText(input.reason),
           decidedAt: new Date(),
         },
       });
-    const destination = await this.sourceWallet(
-      request.requesterUserId,
-      request.destinationWalletId,
-    );
-    const transaction = await this.prisma.$transaction(
-      (database) =>
-        this.move(
+      if (claimed.count !== 1)
+        throw new ConflictException("Withdrawal decision changed concurrently");
+      if (input.approved) {
+        const activeVault = await database.clientSavingsVault.updateMany({
+          where: {
+            id: vaultId,
+            ownerUserId: userId,
+            status: "ACTIVE",
+            withdrawalPolicy: "OWNER_APPROVAL",
+          },
+          data: { status: "ACTIVE" },
+        });
+        if (activeVault.count !== 1)
+          throw new ConflictException("Savings vault withdrawal is not active");
+        const destination = await database.wallet.findFirst({
+          where: {
+            id: request.destinationWalletId,
+            ownerUserId: request.requesterUserId,
+            status: "ACTIVE",
+            type: { in: ["MAIN", "SECONDARY"] },
+          },
+        });
+        if (
+          destination?.currencyCode !== vault.wallet.currencyCode ||
+          destination.countryCode !== vault.wallet.countryCode ||
+          destination.environment !== vault.wallet.environment
+        )
+          throw new ConflictException("Withdrawal destination is unavailable");
+        const posted = await this.move(
           database,
           userId,
           vault,
@@ -416,26 +465,145 @@ export class SavingsService {
           "SAVINGS_VAULT_SHARED_WITHDRAWAL",
           "Retrait approuvé du coffre partagé",
           true,
-        ),
-      { isolationLevel: "Serializable" },
-    );
-    if (!isPostedLedgerResult(transaction))
-      throw new ConflictException("Savings vault Ledger transaction is unavailable");
-    return this.prisma.clientSavingsVaultWithdrawalRequest.update({
-      where: { id: request.id },
-      data: {
-        status: "EXECUTED",
-        decisionReason: optionalText(input.reason),
-        decidedAt: new Date(),
-        executedAt: new Date(),
-        ledgerTransactionId: transaction.id,
-      },
+        );
+        if (!isPostedLedgerResult(posted))
+          throw new ConflictException("Savings vault Ledger transaction is unavailable");
+        await database.clientSavingsVaultWithdrawalRequest.update({
+          where: { id: request.id },
+          data: { status: "EXECUTED", executedAt: new Date(), ledgerTransactionId: posted.id },
+        });
+      }
+      await database.accessAudit.create({
+        data: {
+          actorUserId: userId,
+          action: input.approved ? "savings.withdrawal.execute" : "savings.withdrawal.reject",
+          targetType: "ClientSavingsVaultWithdrawalRequest",
+          targetId: request.id,
+          newValue: { status: input.approved ? "EXECUTED" : "REJECTED" },
+        },
+      });
+      const result = await database.clientSavingsVaultWithdrawalRequest.findUniqueOrThrow({
+        where: { id: request.id },
+        select: savingsWithdrawalSelection,
+      });
+      return serializeSavingsWithdrawal(result);
+    });
+  }
+
+  async listWithdrawalRequests(userId: string, vaultId: string) {
+    await this.vault(userId, vaultId);
+    const rows = await this.prisma.clientSavingsVaultWithdrawalRequest.findMany({
+      where: { vaultId, status: "PENDING", vault: { ownerUserId: userId } },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 100,
+      select: savingsWithdrawalSelection,
+    });
+    return rows.map(serializeSavingsWithdrawal);
+  }
+
+  async setRuleStatus(
+    userId: string,
+    vaultId: string,
+    ruleId: string,
+    input: UpdateSavingsRuleStatusDto,
+  ) {
+    if (
+      !["ACTIVE", "PAUSED"].includes(input.status) ||
+      (input.status === "PAUSED" && input.resumeAt !== undefined)
+    )
+      throw new BadRequestException("Invalid savings rule status request");
+    const vault = await this.vault(userId, vaultId);
+    if (input.status === "ACTIVE")
+      await this.guard(vault.wallet.countryCode, true, true, vault.wallet.environment);
+    return this.atomic(async (database) => {
+      const rule = await database.clientSavingsRule.findFirst({
+        where: { id: ruleId, vaultId, vault: { ownerUserId: userId } },
+      });
+      if (rule === null) throw new NotFoundException("Savings rule not found");
+      if (rule.status === "COMPLETED")
+        throw new ConflictException("A completed savings rule cannot restart");
+      const nextDate =
+        input.resumeAt === undefined ? rule.nextExecutionAt : new Date(input.resumeAt);
+      if (
+        input.status === "ACTIVE" &&
+        (!Number.isFinite(nextDate.getTime()) || nextDate <= new Date())
+      )
+        throw new BadRequestException("Choose a future execution date to resume");
+      if (
+        input.status === "ACTIVE" &&
+        ((rule.endsAt !== null && nextDate > rule.endsAt) ||
+          (rule.maxOccurrences !== null && rule.completedOccurrences >= rule.maxOccurrences))
+      )
+        throw new ConflictException("Savings rule contractual execution limit reached");
+      if (rule.status === input.status) {
+        if (nextDate.getTime() !== rule.nextExecutionAt.getTime())
+          throw new ConflictException("An active rule cannot be rescheduled by replay");
+        return database.clientSavingsRule.findUniqueOrThrow({
+          where: { id: rule.id },
+          select: savingsRuleSelection,
+        });
+      }
+      if (input.status === "ACTIVE") {
+        if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
+        const existing = await database.ledgerTransaction.findUnique({
+          where: {
+            environment_createdByUserId_idempotencyKey: {
+              environment: vault.wallet.environment,
+              createdByUserId: userId,
+              idempotencyKey: `savings:rule:${rule.id}:${rule.nextExecutionAt.toISOString()}`,
+            },
+          },
+          select: { id: true },
+        });
+        if (existing !== null)
+          throw new ConflictException("Savings rule requires Ledger reconciliation");
+        const priorRun = await database.clientSavingsRuleRun.findUnique({
+          where: { ruleId_scheduledAt: { ruleId, scheduledAt: rule.nextExecutionAt } },
+          select: { status: true, failureCode: true },
+        });
+        if (priorRun?.status === "COMPLETED" || priorRun?.failureCode === "RECONCILIATION_REQUIRED")
+          throw new ConflictException("Savings rule requires calendar reconciliation");
+      }
+      const changed = await database.clientSavingsRule.updateMany({
+        where: {
+          id: rule.id,
+          vaultId,
+          status: rule.status,
+          nextExecutionAt: rule.nextExecutionAt,
+          completedOccurrences: rule.completedOccurrences,
+        },
+        data: {
+          status: input.status,
+          ...(input.status === "ACTIVE" ? { nextExecutionAt: nextDate } : {}),
+        },
+      });
+      if (changed.count !== 1) throw new ConflictException("Savings rule changed concurrently");
+      if (input.status === "ACTIVE") {
+        const activeVault = await database.clientSavingsVault.updateMany({
+          where: { id: vaultId, ownerUserId: userId, status: "ACTIVE" },
+          data: { status: "ACTIVE" },
+        });
+        if (activeVault.count !== 1) throw new ConflictException("Savings vault is not active");
+      }
+      await database.accessAudit.create({
+        data: {
+          actorUserId: userId,
+          action: "savings.rule.status",
+          targetType: "ClientSavingsRule",
+          targetId: rule.id,
+          newValue: { status: input.status, nextExecutionAt: nextDate.toISOString() },
+        },
+      });
+      return database.clientSavingsRule.findUniqueOrThrow({
+        where: { id: rule.id },
+        select: savingsRuleSelection,
+      });
     });
   }
 
   async setStatus(userId: string, vaultId: string, status: VaultStatus) {
     const vault = await this.vault(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, status === "ACTIVE", true);
+    await this.guard(vault.wallet.countryCode, status === "ACTIVE", true, vault.wallet.environment);
     if (vault.status === "ARCHIVED" && status !== "ARCHIVED")
       throw new ConflictException("An archived savings vault cannot be reopened");
     return this.prisma.clientSavingsVault.update({ where: { id: vault.id }, data: { status } });
@@ -452,7 +620,7 @@ export class SavingsService {
 
   async addParticipant(userId: string, vaultId: string, input: AddSavingsVaultParticipantDto) {
     const vault = await this.vault(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, true, false);
+    await this.guard(vault.wallet.countryCode, true, false, vault.wallet.environment);
     if (input.userId === userId) throw new BadRequestException("Vault owner is already a member");
     const participantUser = await this.prisma.user.findFirst({
       where: { id: input.userId, status: "ACTIVE" },
@@ -517,7 +685,7 @@ export class SavingsService {
 
   async createRule(userId: string, vaultId: string, input: CreateSavingsRuleDto) {
     const vault = await this.vault(userId, vaultId);
-    await this.guard(vault.wallet.countryCode, true, false);
+    await this.guard(vault.wallet.countryCode, true, false, vault.wallet.environment);
     if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
     const source = await this.sourceWallet(userId, input.sourceWalletId);
     if (
@@ -602,48 +770,101 @@ export class SavingsService {
     });
     if (rule === null) return;
     const occurrenceAt = rule.nextExecutionAt;
-    const run = await this.prisma.clientSavingsRuleRun.upsert({
-      where: { ruleId_scheduledAt: { ruleId, scheduledAt: occurrenceAt } },
-      update: {},
-      create: { ruleId, scheduledAt: occurrenceAt },
-    });
-    if (run.status === "COMPLETED") return;
+    const claimWhere = {
+      id: rule.id,
+      status: "ACTIVE" as const,
+      nextExecutionAt: occurrenceAt,
+      completedOccurrences: rule.completedOccurrences,
+      amount: rule.amount,
+      frequency: rule.frequency,
+      intervalDays: rule.intervalDays,
+      sourceWalletId: rule.sourceWalletId,
+      endsAt: rule.endsAt,
+      maxOccurrences: rule.maxOccurrences,
+    };
+    const postingKey = `savings:rule:${rule.id}:${occurrenceAt.toISOString()}`;
+    const ledgerKey = {
+      environment: rule.vault.wallet.environment,
+      createdByUserId: rule.vault.ownerUserId,
+      idempotencyKey: postingKey,
+    };
     try {
-      await this.guard(rule.vault.wallet.countryCode, false, true);
-      if (rule.vault.status !== "ACTIVE")
-        throw new ConflictException("Savings vault is not active");
+      await this.guard(rule.vault.wallet.countryCode, false, true, rule.vault.wallet.environment);
+      if (
+        (rule.endsAt !== null && occurrenceAt > rule.endsAt) ||
+        (rule.maxOccurrences !== null && rule.completedOccurrences >= rule.maxOccurrences)
+      )
+        throw new ConflictException("Savings rule contractual execution limit reached");
       const next = nextSavingsRuleOccurrence(
         rule,
         occurrenceAt,
         rule.runs[0]?.scheduledAt ?? occurrenceAt,
       );
-      const transaction = await this.prisma.$transaction(
-        (database) =>
-          this.move(
+      await this.prisma.$transaction(
+        async (database) => {
+          // A real UPDATE acquires the rule row lock, shared with pause/resume.
+          const claimed = await database.clientSavingsRule.updateMany({
+            where: claimWhere,
+            data: { status: "ACTIVE" },
+          });
+          if (claimed.count !== 1) return;
+          const vaultClaim = await database.clientSavingsVault.updateMany({
+            where: { id: rule.vaultId, ownerUserId: rule.vault.ownerUserId, status: "ACTIVE" },
+            data: { status: "ACTIVE" },
+          });
+          if (vaultClaim.count !== 1) throw new ConflictException("Savings vault is not active");
+          const source = await database.wallet.findFirst({
+            where: {
+              id: rule.sourceWalletId,
+              ownerUserId: rule.vault.ownerUserId,
+              status: "ACTIVE",
+              type: { in: ["MAIN", "SECONDARY"] },
+            },
+          });
+          if (
+            source?.currencyCode !== rule.vault.wallet.currencyCode ||
+            source.countryCode !== rule.vault.wallet.countryCode ||
+            source.environment !== rule.vault.wallet.environment
+          )
+            throw new ConflictException("Savings rule funding context changed");
+          const existing = await database.ledgerTransaction.findUnique({
+            where: { environment_createdByUserId_idempotencyKey: ledgerKey },
+            select: { id: true },
+          });
+          if (existing !== null)
+            throw new ConflictException("Savings rule requires Ledger reconciliation");
+          const run = await database.clientSavingsRuleRun.upsert({
+            where: { ruleId_scheduledAt: { ruleId, scheduledAt: occurrenceAt } },
+            update: {},
+            create: { ruleId, scheduledAt: occurrenceAt },
+          });
+          if (run.status === "COMPLETED")
+            throw new ConflictException("Savings calendar requires reconciliation");
+          const posted = await this.move(
             database,
             rule.vault.ownerUserId,
             rule.vault,
-            rule.sourceWallet,
+            source,
             rule.amount,
-            `savings:rule:${rule.id}:${occurrenceAt.toISOString()}`,
+            postingKey,
             "SAVINGS_VAULT_RULE_FUND",
             "Alimentation automatique du coffre",
-          ),
-        { isolationLevel: "Serializable" },
-      );
-      if (!isPostedLedgerResult(transaction))
-        throw new ConflictException("Savings rule Ledger transaction is unavailable");
-      await this.prisma.$transaction((database) =>
-        Promise.all([
-          database.clientSavingsRuleRun.update({
+            false,
+            occurrenceAt,
+          );
+          if (!isPostedLedgerResult(posted))
+            throw new ConflictException("Savings rule Ledger transaction is unavailable");
+          await database.clientSavingsRuleRun.update({
             where: { id: run.id },
             data: {
               status: "COMPLETED",
-              ledgerTransactionId: transaction.id,
+              ledgerTransactionId: posted.id,
               completedAt: new Date(),
+              failureCode: null,
+              failureMessage: null,
             },
-          }),
-          database.clientSavingsRule.update({
+          });
+          await database.clientSavingsRule.update({
             where: { id: rule.id },
             data: {
               completedOccurrences: { increment: 1 },
@@ -651,24 +872,59 @@ export class SavingsService {
               nextExecutionAt: next ?? occurrenceAt,
               status: next === null ? "COMPLETED" : "ACTIVE",
             },
-          }),
-        ]),
+          });
+        },
+        { isolationLevel: "Serializable" },
       );
     } catch (error) {
-      const message =
-        error instanceof Error ? error.message.slice(0, 280) : "Savings rule execution failed";
-      await this.prisma.$transaction((database) =>
-        Promise.all([
-          database.clientSavingsRuleRun.update({
-            where: { id: run.id },
-            data: { status: "FAILED", failureCode: "EXECUTION_REJECTED", failureMessage: message },
-          }),
-          database.clientSavingsRule.update({
-            where: { id: rule.id },
-            data: { status: "PAUSED", failureAttempts: { increment: 1 } },
-          }),
-        ]),
-      );
+      // A known rollback conflict can be reconsidered on the next scheduler tick.
+      if (this.serializationConflict(error)) return;
+      await this.prisma
+        .$transaction(
+          async (database) => {
+            const claimed = await database.clientSavingsRule.updateMany({
+              where: claimWhere,
+              data: { status: "PAUSED", failureAttempts: { increment: 1 } },
+            });
+            if (claimed.count !== 1) return; // Never overwrite a pause or a completed occurrence.
+            const existing = await database.ledgerTransaction.findUnique({
+              where: { environment_createdByUserId_idempotencyKey: ledgerKey },
+              select: { id: true },
+            });
+            const oldRun = await database.clientSavingsRuleRun.findUnique({
+              where: { ruleId_scheduledAt: { ruleId, scheduledAt: occurrenceAt } },
+              select: { status: true },
+            });
+            const reconciliation = existing !== null || oldRun?.status === "COMPLETED";
+            if (oldRun?.status !== "COMPLETED") {
+              const failure = {
+                status: "FAILED" as const,
+                failureCode: reconciliation ? "RECONCILIATION_REQUIRED" : "EXECUTION_REJECTED",
+                failureMessage: "Savings execution not confirmed; review required",
+              };
+              await database.clientSavingsRuleRun.upsert({
+                where: { ruleId_scheduledAt: { ruleId, scheduledAt: occurrenceAt } },
+                update: failure,
+                create: { ruleId, scheduledAt: occurrenceAt, ...failure },
+              });
+            }
+            await database.accessAudit.create({
+              data: {
+                actorUserId: rule.vault.ownerUserId,
+                action: reconciliation
+                  ? "savings.rule.reconciliation_required"
+                  : "savings.rule.execution_paused",
+                targetType: "ClientSavingsRule",
+                targetId: rule.id,
+                newValue: { status: "PAUSED" },
+              },
+            });
+          },
+          { isolationLevel: "Serializable" },
+        )
+        .catch((failure: unknown) => {
+          if (!this.serializationConflict(failure)) throw failure;
+        });
     }
   }
 
@@ -682,6 +938,7 @@ export class SavingsService {
     type: string,
     description: string,
     withdraw = false,
+    effectiveAt?: Date,
   ) {
     if (amount <= 0n) throw new BadRequestException("Savings vault amount must be positive");
     const debitWallet = withdraw ? vault.wallet : otherWallet;
@@ -706,7 +963,7 @@ export class SavingsService {
         description,
         correlationId: vault.id,
         source: "savings-service",
-        effectiveAt: new Date().toISOString(),
+        effectiveAt: (effectiveAt ?? new Date()).toISOString(),
         metadata: { savingsVaultId: vault.id },
         entries: [
           {
@@ -845,11 +1102,16 @@ export class SavingsService {
     return wallet;
   }
 
-  private async guard(countryCode: string, creating: boolean, servicing: boolean) {
+  private async guard(
+    countryCode: string,
+    creating: boolean,
+    servicing: boolean,
+    environment: string,
+  ) {
     const decision = await this.capabilities.evaluate({
       capabilityKey: "savingsVaults",
       countryCode,
-      environment: "DEVELOPMENT",
+      environment,
       surface: "CLIENT",
     });
     if (
@@ -858,6 +1120,20 @@ export class SavingsService {
       (servicing && !decision.servicingEnabled)
     )
       throw new ConflictException("Savings vaults are not available");
+  }
+
+  private serializationConflict(error: unknown): boolean {
+    return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+  }
+
+  private async atomic<T>(task: (database: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    try {
+      return await this.prisma.$transaction(task, { isolationLevel: "Serializable" });
+    } catch (error) {
+      if (this.serializationConflict(error))
+        throw new ConflictException("Savings state changed concurrently; refresh and retry");
+      throw error;
+    }
   }
 
   private replay<

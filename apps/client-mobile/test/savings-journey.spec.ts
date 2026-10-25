@@ -236,7 +236,7 @@ void test("savings UI wires real detail sheets, pause/resume, dates and existing
     assert.ok(screen.includes(text), text);
   assert.ok(sheet.includes("listClientSavingsRules(session, vault.id)"));
   assert.ok(sheet.includes("listClientSavingsVaultParticipants(session, vault.id)"));
-  assert.ok(sheet.includes("active = false"));
+  assert.ok(sheet.includes("requests.invalidate()"));
   assert.ok(sheet.includes("Réessayer"));
   assert.ok(!screen.includes("Math.random()"));
 });

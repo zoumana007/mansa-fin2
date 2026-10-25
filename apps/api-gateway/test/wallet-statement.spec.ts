@@ -80,7 +80,9 @@ void test("statement snapshot reconciles exact opening, movements and closing an
       line.postedAt = "2027-01-01T00:00:00.000Z";
     },
     (s: WalletStatementSnapshot) => {
-      s.lines = Array.from({ length: 5001 }, () => structuredClone(snapshot.lines[0]));
+      const first = snapshot.lines[0];
+      assert.ok(first);
+      s.lines = Array.from({ length: 5001 }, () => structuredClone(first));
     },
   ]) {
     const changed = structuredClone(snapshot);
@@ -115,7 +117,7 @@ void test("UTC intervals are explicit and bounded; invalid dates and future or e
     ["2024-01-01T00:00:00.000Z", snapshot.periodEnd],
     [snapshot.periodStart, "2027-01-01T00:00:00.000Z"],
     ["2026-01-01", snapshot.periodEnd],
-  ])
+  ] as const)
     assert.throws(() => statementPeriod(start, end, new Date(snapshot.capturedAt)));
 });
 void test("statement routes require dedicated self permissions and MFA; request cannot submit monetary data", async () => {

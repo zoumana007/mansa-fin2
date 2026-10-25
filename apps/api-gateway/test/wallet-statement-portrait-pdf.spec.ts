@@ -9,6 +9,7 @@ import {
   statementHash,
   renderStatementCsv,
   validateStatement,
+  type WalletStatementSnapshot,
 } from "../src/financial-document/wallet-statement-policy.js";
 import {
   renderPortraitWalletStatementPdf,
@@ -27,7 +28,7 @@ import {
   PRIVATE_WALLET_PORTRAIT_ARCHIVE_REASON,
 } from "../src/financial-document/wallet-statement-archive-policy.js";
 
-function portrait(count = 4) {
+function portrait(count = 4): WalletStatementSnapshot {
   return { ...walletStatementFixture(count), pdfPresentation: WALLET_PORTRAIT_PDF_TEMPLATE };
 }
 const reference = `fnd_${"a".repeat(40)}`;

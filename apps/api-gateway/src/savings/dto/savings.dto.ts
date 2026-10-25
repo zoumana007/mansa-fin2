@@ -117,3 +117,12 @@ export class CreateSavingsRuleDto {
   @Length(8, 100)
   idempotencyKey!: string;
 }
+
+export class UpdateSavingsRuleStatusDto {
+  @Matches(/^(ACTIVE|PAUSED)$/)
+  status!: "ACTIVE" | "PAUSED";
+
+  @IsOptional()
+  @IsISO8601()
+  resumeAt?: string;
+}
