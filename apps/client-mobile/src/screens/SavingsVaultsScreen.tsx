@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { randomUUID } from "expo-crypto";
 import type { DimensionValue } from "react-native";
 
 import type { ClientRuntime } from "../api/client-session";
@@ -13,6 +14,7 @@ import {
   updateClientSavingsVaultStatus,
   withdrawClientSavingsVault,
   type ClientSavingsVault,
+  type ClientSavingsRule,
 } from "../api/savings";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
@@ -20,44 +22,92 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
+import { SavingsVaultDetailsSheet } from "../components/SavingsVaultDetailsSheet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import {
+  createSavingsJourney,
+  savingsFutureDate,
+  savingsRuleSchedule,
+} from "../utils/savings-journey";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
-export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime) {
+export function SavingsVaultsScreen(props: ClientRuntime) {
+  if (props.session === null || props.connectionState !== "online")
+    return <ContentState message="Connectez-vous pour gérer vos coffres." state="empty" />;
+  return (
+    <SavingsVaultsContent
+      key={`${props.session.apiBaseUrl}:${props.session.payerWalletId}`}
+      {...props}
+    />
+  );
+}
+
+function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   const [vaults, setVaults] = useState<ClientSavingsVault[] | null>(null);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
+  const [targetDate, setTargetDate] = useState("");
   const [initialContribution, setInitialContribution] = useState("");
   const [movementAmounts, setMovementAmounts] = useState<Record<string, string>>({});
   const [participantIds, setParticipantIds] = useState<Record<string, string>>({});
   const [ruleAmounts, setRuleAmounts] = useState<Record<string, string>>({});
   const [ruleDates, setRuleDates] = useState<Record<string, string>>({});
+  const [ruleFrequencies, setRuleFrequencies] = useState<
+    Record<string, ClientSavingsRule["frequency"]>
+  >({});
+  const [ruleIntervals, setRuleIntervals] = useState<Record<string, string>>({});
+  const [detailsVault, setDetailsVault] = useState<ClientSavingsVault | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [journey] = useState(() => createSavingsJourney(randomUUID));
+  const [requests] = useState(createDocumentRequestGate);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [creating, setCreating] = useState(false);
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
+    const current = requests.begin("list");
     try {
-      setVaults(await listClientSavingsVaults(session));
+      const result = await listClientSavingsVaults(session);
+      if (current()) setVaults(result);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Coffres indisponibles.");
+      if (current()) setError(caught instanceof Error ? caught.message : "Coffres indisponibles.");
     }
-  }, [connectionState, session]);
+  }, [connectionState, session, requests]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      requests.invalidate();
+    };
+  }, [load, requests]);
+
+  const runAction = async (task: (current: () => boolean) => Promise<void>) => {
+    if (journey.isBusy()) return;
+    const current = requests.begin("action");
+    setSubmitting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await journey.run(() => task(current));
+    } catch (caught) {
+      if (current()) setError(describeSavingsError(caught));
+    } finally {
+      if (current()) setSubmitting(false);
+    }
+  };
 
   const create = async () => {
     if (session === null || title.trim() === "" || category.trim() === "") {
       setError("Renseignez un nom, une catégorie et des montants valides.");
       return;
     }
-    setSubmitting(true);
-    try {
+    await runAction(async (current) => {
+      const date = savingsFutureDate(targetDate);
       const wallet = await getWalletContext(session);
+      if (!current()) return;
       const targetMinor =
         targetAmount.trim() === "" ? null : majorAmountToMinor(targetAmount, wallet.currencyCode);
       const initialMinor =
@@ -71,25 +121,29 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
         setError("Saisissez des montants valides dans la devise de votre wallet.");
         return;
       }
-      await createClientSavingsVault(session, {
+      const body = {
         sourceWalletId: wallet.id,
         title: title.trim(),
         category: category.trim(),
         ...(targetMinor === null ? {} : { targetAmount: targetMinor }),
         ...(initialMinor === null ? {} : { initialContribution: initialMinor }),
-        idempotencyKey: `mobile-vault-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+        ...(date === undefined ? {} : { targetDate: date }),
+      };
+      await createClientSavingsVault(session, {
+        ...body,
+        idempotencyKey: journey.key("create", body),
       });
+      journey.confirmed("create", body);
+      if (!current()) return;
       setTitle("");
       setCategory("");
       setTargetAmount("");
       setInitialContribution("");
+      setTargetDate("");
       setCreating(false);
+      setNotice("Coffre créé. Le solde affiché provient du Ledger.");
       await load();
-    } catch (caught) {
-      setError(describeSavingsError(caught));
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
   const move = async (vault: ClientSavingsVault, direction: "fund" | "withdraw") => {
@@ -100,28 +154,32 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       setError("Renseignez un montant positif.");
       return;
     }
-    setSubmitting(true);
-    try {
+    await runAction(async (current) => {
       const wallet = await getWalletContext(session);
+      if (!current()) return;
+      const body = { walletId: wallet.id, amount: minor };
+      const operation = `${vault.id}:${direction}:${vault.withdrawalPolicy ?? "FREE"}`;
       const input = {
-        walletId: wallet.id,
-        amount: minor,
-        idempotencyKey: `mobile-vault-${direction}-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+        ...body,
+        idempotencyKey: journey.key(operation, body),
       };
       if (direction === "fund") await fundClientSavingsVault(session, vault.id, input);
       else if (vault.withdrawalPolicy === "OWNER_APPROVAL")
         await requestClientSavingsVaultWithdrawal(session, vault.id, input);
       else await withdrawClientSavingsVault(session, vault.id, input);
+      journey.confirmed(operation, body);
+      if (!current()) return;
       setMovementAmounts((current) => ({ ...current, [vault.id]: "" }));
+      setNotice(
+        direction === "withdraw" && vault.withdrawalPolicy === "OWNER_APPROVAL"
+          ? "Demande de retrait transmise. Aucun retrait n’est confirmé à ce stade."
+          : "Mouvement confirmé par Mansa. Actualisation du solde…",
+      );
       await load();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Mouvement impossible.");
-    } finally {
-      setSubmitting(false);
-    }
+    });
   };
 
-  const createWeeklyRule = async (vault: ClientSavingsVault) => {
+  const createRule = async (vault: ClientSavingsVault) => {
     if (session === null) return;
     const amount = ruleAmounts[vault.id] ?? "";
     const firstExecutionAt = ruleDates[vault.id] ?? "";
@@ -130,23 +188,58 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       setError("Indiquez un montant positif et une première date valide.");
       return;
     }
-    setSubmitting(true);
-    try {
+    await runAction(async (current) => {
+      const schedule = savingsRuleSchedule(
+        ruleFrequencies[vault.id] ?? "WEEKLY",
+        firstExecutionAt,
+        ruleIntervals[vault.id] ?? "",
+      );
       const wallet = await getWalletContext(session);
-      await createClientSavingsRule(session, vault.id, {
+      if (!current()) return;
+      const body = {
         sourceWalletId: wallet.id,
         amount: minor,
-        frequency: "WEEKLY",
-        firstExecutionAt: new Date(firstExecutionAt).toISOString(),
-        idempotencyKey: `mobile-vault-rule-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+        ...schedule,
+      };
+      const operation = `${vault.id}:rule`;
+      await createClientSavingsRule(session, vault.id, {
+        ...body,
+        idempotencyKey: journey.key(operation, body),
       });
+      journey.confirmed(operation, body);
+      if (!current()) return;
       setRuleAmounts((current) => ({ ...current, [vault.id]: "" }));
       setRuleDates((current) => ({ ...current, [vault.id]: "" }));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Règle automatique impossible.");
-    } finally {
-      setSubmitting(false);
-    }
+      setNotice(
+        "Programmation enregistrée. Les versements restent soumis aux contrôles du serveur.",
+      );
+      setDetailsVault(vault);
+    });
+  };
+
+  const setVaultStatus = async (vault: ClientSavingsVault, status: "ACTIVE" | "PAUSED") => {
+    if (session === null) return;
+    await runAction(async (current) => {
+      await updateClientSavingsVaultStatus(session, vault.id, status);
+      if (!current()) return;
+      setNotice(status === "ACTIVE" ? "Coffre repris." : "Coffre mis en pause.");
+      await load();
+    });
+  };
+
+  const addParticipant = async (vault: ClientSavingsVault) => {
+    if (session === null) return;
+    await runAction(async (current) => {
+      await addClientSavingsVaultParticipant(session, vault.id, {
+        userId: (participantIds[vault.id] ?? "").trim(),
+        role: "CONTRIBUTOR",
+      });
+      if (!current()) return;
+      setParticipantIds((previous) => ({ ...previous, [vault.id]: "" }));
+      setNotice("Contributeur ajouté. Les retraits de ce coffre sont soumis à approbation.");
+      setDetailsVault(vault);
+      await load();
+    });
   };
 
   if (session === null)
@@ -170,6 +263,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
         </View>
         <ActionButton
           accessibilityHint="Ouvre la création d’un coffre"
+          disabled={submitting}
           onPress={() => {
             setError(null);
             setCreating(true);
@@ -180,7 +274,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
       </View>
       <FinanceActionSheet
         onClose={() => {
-          setCreating(false);
+          if (!submitting) setCreating(false);
         }}
         title="Nouveau coffre"
         visible={creating}
@@ -192,6 +286,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           {error === null ? null : <Text style={styles.error}>{error}</Text>}
           <TextInput
             accessibilityLabel="Nom du coffre"
+            editable={!submitting}
             onChangeText={setTitle}
             placeholder="Ex. Urgence"
             placeholderTextColor={colors.textMuted}
@@ -200,6 +295,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           />
           <TextInput
             accessibilityLabel="Catégorie du coffre"
+            editable={!submitting}
             onChangeText={setCategory}
             placeholder="Ex. urgence, voyage, études"
             placeholderTextColor={colors.textMuted}
@@ -208,6 +304,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           />
           <TextInput
             accessibilityLabel="Montant cible du coffre"
+            editable={!submitting}
             keyboardType="numeric"
             onChangeText={setTargetAmount}
             placeholder="Objectif (ex. 25 000,50, facultatif)"
@@ -217,6 +314,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           />
           <TextInput
             accessibilityLabel="Contribution initiale"
+            editable={!submitting}
             keyboardType="numeric"
             onChangeText={setInitialContribution}
             placeholder="Versement initial (facultatif)"
@@ -224,6 +322,26 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
             style={styles.input}
             value={initialContribution}
           />
+          <DateField
+            accessibilityLabel="Date cible du coffre (facultative)"
+            minimumDate={new Date()}
+            onChange={(value) => {
+              if (!submitting) setTargetDate(value);
+            }}
+            value={targetDate}
+          />
+          {targetDate === "" ? null : (
+            <ActionButton
+              accessibilityHint="Retire la date cible facultative"
+              disabled={submitting}
+              onPress={() => {
+                setTargetDate("");
+              }}
+              variant="secondary"
+            >
+              Sans date cible
+            </ActionButton>
+          )}
           <ActionButton
             accessibilityHint="Crée un coffre d’épargne privé avec un wallet dédié"
             disabled={submitting}
@@ -233,6 +351,38 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
           </ActionButton>
         </ScrollView>
       </FinanceActionSheet>
+      {detailsVault === null ? null : (
+        <SavingsVaultDetailsSheet
+          key={detailsVault.id}
+          session={session}
+          vault={detailsVault}
+          onClose={() => {
+            setDetailsVault(null);
+          }}
+        />
+      )}
+      <ActionButton
+        accessibilityHint="Relit les coffres et leur solde depuis Mansa"
+        disabled={submitting}
+        onPress={() => {
+          setError(null);
+          void load();
+        }}
+        variant="secondary"
+      >
+        Actualiser les coffres
+      </ActionButton>
+      {notice === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.text}>
+          {notice}
+        </Text>
+      )}
+      {vaults === null && error === null ? (
+        <ContentState message="Chargement des coffres…" state="loading" />
+      ) : null}
+      {vaults?.length === 0 ? (
+        <ContentState message="Aucun coffre pour le moment." state="empty" />
+      ) : null}
       {vaults?.map((vault) => {
         const targetPercent =
           vault.targetAmount === null || BigInt(vault.targetAmount) === 0n
@@ -260,6 +410,28 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
             <Text style={styles.amount}>
               {formatMinorAmount(vault.balance, vault.wallet.currencyCode)}
             </Text>
+            {vault.targetDate === null ? null : (
+              <Text style={styles.text}>
+                Objectif au{" "}
+                {new Intl.DateTimeFormat("fr-FR", {
+                  day: "numeric",
+                  month: "long",
+                  year: "numeric",
+                }).format(new Date(vault.targetDate))}
+              </Text>
+            )}
+            {vault.targetAmount === null ? null : (
+              <Text style={styles.text}>
+                Reste à épargner :{" "}
+                {formatMinorAmount(
+                  (BigInt(vault.targetAmount) > BigInt(vault.balance)
+                    ? BigInt(vault.targetAmount) - BigInt(vault.balance)
+                    : 0n
+                  ).toString(),
+                  vault.wallet.currencyCode,
+                )}
+              </Text>
+            )}
             {vault.targetAmount === null ? null : (
               <>
                 <View style={styles.progressTrack}>
@@ -285,10 +457,31 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                   : "Retrait libre"}
               </Text>
             </View>
+            <ActionButton
+              accessibilityHint="Consulte les participants et les programmations réelles de ce coffre"
+              disabled={submitting}
+              onPress={() => {
+                setDetailsVault(vault);
+              }}
+              variant="secondary"
+            >
+              Participants et programmations
+            </ActionButton>
+            {vault.status === "PAUSED" ? (
+              <ActionButton
+                accessibilityHint="Demande au serveur de reprendre ce coffre"
+                disabled={submitting}
+                onPress={() => void setVaultStatus(vault, "ACTIVE")}
+                variant="secondary"
+              >
+                Reprendre le coffre
+              </ActionButton>
+            ) : null}
             {vault.status !== "ACTIVE" ? null : (
               <>
                 <TextInput
                   accessibilityLabel={`Montant pour ${vault.title}`}
+                  editable={!submitting}
                   keyboardType="numeric"
                   onChangeText={(value) => {
                     setMovementAmounts((current) => ({ ...current, [vault.id]: value }));
@@ -317,9 +510,52 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                 >
                   {vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Demander un retrait" : "Retirer"}
                 </ActionButton>
-                <Text style={styles.sectionLabel}>Alimentation automatique hebdomadaire</Text>
+                <Text style={styles.sectionLabel}>Alimentation programmée</Text>
+                <View style={styles.frequencyRow}>
+                  {(
+                    [
+                      ["WEEKLY", "Semaine"],
+                      ["MONTHLY", "Mois"],
+                      ["CUSTOM_DAYS", "Personnalisée"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityState={{
+                        selected: (ruleFrequencies[vault.id] ?? "WEEKLY") === value,
+                        disabled: submitting,
+                      }}
+                      disabled={submitting}
+                      key={value}
+                      onPress={() => {
+                        setRuleFrequencies((previous) => ({ ...previous, [vault.id]: value }));
+                      }}
+                      style={styles.frequencyChoice}
+                    >
+                      <Text style={styles.text}>
+                        {(ruleFrequencies[vault.id] ?? "WEEKLY") === value ? "✓ " : ""}
+                        {label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                {ruleFrequencies[vault.id] !== "CUSTOM_DAYS" ? null : (
+                  <TextInput
+                    accessibilityLabel={`Nombre de jours entre versements pour ${vault.title}`}
+                    keyboardType="number-pad"
+                    editable={!submitting}
+                    onChangeText={(value) => {
+                      setRuleIntervals((previous) => ({ ...previous, [vault.id]: value }));
+                    }}
+                    placeholder="Nombre de jours"
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.input}
+                    value={ruleIntervals[vault.id] ?? ""}
+                  />
+                )}
                 <TextInput
                   accessibilityLabel={`Montant automatique pour ${vault.title}`}
+                  editable={!submitting}
                   keyboardType="numeric"
                   onChangeText={(value) => {
                     setRuleAmounts((current) => ({ ...current, [vault.id]: value }));
@@ -333,22 +569,23 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                   accessibilityLabel={`Première date automatique pour ${vault.title}`}
                   minimumDate={new Date()}
                   onChange={(value) => {
-                    setRuleDates((current) => ({ ...current, [vault.id]: value }));
+                    if (!submitting) setRuleDates((current) => ({ ...current, [vault.id]: value }));
                   }}
                   value={ruleDates[vault.id] ?? ""}
                 />
                 <ActionButton
-                  accessibilityHint="Crée une règle hebdomadaire à partir de la première date choisie"
+                  accessibilityHint="Enregistre la fréquence, le montant et la première date de versement choisis"
                   disabled={submitting}
-                  onPress={() => void createWeeklyRule(vault)}
+                  onPress={() => void createRule(vault)}
                   variant="secondary"
                 >
-                  Programmer chaque semaine
+                  Enregistrer la programmation
                 </ActionButton>
                 {
                   <>
                     <TextInput
                       accessibilityLabel={`Identifiant du participant pour ${vault.title}`}
+                      editable={!submitting}
                       onChangeText={(value) => {
                         setParticipantIds((current) => ({ ...current, [vault.id]: value }));
                       }}
@@ -364,24 +601,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                     <ActionButton
                       accessibilityHint="Ajoute cet utilisateur comme contributeur et transforme le coffre en coffre partagé si nécessaire"
                       disabled={submitting || !(participantIds[vault.id] ?? "").trim()}
-                      onPress={() => {
-                        setSubmitting(true);
-                        void addClientSavingsVaultParticipant(session, vault.id, {
-                          userId: (participantIds[vault.id] ?? "").trim(),
-                          role: "CONTRIBUTOR",
-                        })
-                          .then(() => {
-                            setParticipantIds((current) => ({ ...current, [vault.id]: "" }));
-                          })
-                          .catch((caught: unknown) => {
-                            setError(
-                              caught instanceof Error ? caught.message : "Ajout impossible.",
-                            );
-                          })
-                          .finally(() => {
-                            setSubmitting(false);
-                          });
-                      }}
+                      onPress={() => void addParticipant(vault)}
                       variant="secondary"
                     >
                       {vault.visibility === "SHARED"
@@ -393,15 +613,7 @@ export function SavingsVaultsScreen({ session, connectionState }: ClientRuntime)
                 <ActionButton
                   accessibilityHint="Met ce coffre en pause"
                   disabled={submitting}
-                  onPress={() => {
-                    void updateClientSavingsVaultStatus(session, vault.id, "PAUSED")
-                      .then(load)
-                      .catch((caught: unknown) => {
-                        setError(
-                          caught instanceof Error ? caught.message : "Mise à jour impossible.",
-                        );
-                      });
-                  }}
+                  onPress={() => void setVaultStatus(vault, "PAUSED")}
                   variant="secondary"
                 >
                   Mettre en pause
@@ -424,6 +636,13 @@ function describeSavingsError(caught: unknown) {
 }
 
 const styles = StyleSheet.create({
+  frequencyRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  frequencyChoice: {
+    borderColor: colors.border,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    padding: spacing.sm,
+  },
   container: { gap: spacing.md, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   subtitle: { color: colors.textMuted, fontSize: typography.body },

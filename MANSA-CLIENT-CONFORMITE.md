@@ -3,6 +3,24 @@
 Document de travail, distinct du cahier des charges officiel de `main`.
 Un élément n’est terminé qu’après vérification fonctionnelle et visuelle du parcours complet.
 
+## Reprise prioritaire — 25 octobre 2026
+
+Le bloc documentaire récent est livré sur `dev` (PDF privés paiement/transfert,
+latin étendu, partage depuis activité/historiques, pagination de Mes documents).
+Ne pas reprendre ces éléments comme s’ils étaient absents ; voir `docs/implementation/`.
+
+Le lot courant raccorde la gestion Client des coffres : date cible, programmation
+hebdomadaire/mensuelle/personnalisée, participants et règles dans un panneau dédié,
+pause/reprise du coffre, gardes d’action et validation des réponses. Le calendrier
+mensuel serveur est corrigé. Référence et limites :
+`docs/implementation/client-savings-management-v1.md`.
+
+Prochaine priorité de ce domaine : sécuriser la concurrence et l’atomicité des
+décisions de retrait partagé, le cycle pause/reprise des règles automatiques,
+la réconciliation persistante des mouvements incertains et la clôture sans fonds
+inaccessibles. Ne pas présenter ces éléments comme terminés ni ouvrir leur UI
+sur un moteur non qualifié. La validation native/visuelle reste distincte des tests.
+
 ## Décisions utilisateur à conserver
 
 Ces décisions produit validées priment sur les anciens passages documentaires qui les contredisent.

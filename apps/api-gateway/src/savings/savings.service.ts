@@ -18,6 +18,7 @@ import {
 import { LedgerService } from "../ledger/ledger.service.js";
 import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
 import { NotificationService } from "../notification/notification.service.js";
+import { nextSavingsRuleOccurrence } from "./savings-rule-calendar.js";
 import type {
   AddSavingsVaultParticipantDto,
   DecideSavingsVaultWithdrawalDto,
@@ -382,6 +383,8 @@ export class SavingsService {
     requestId: string,
     input: DecideSavingsVaultWithdrawalDto,
   ) {
+    if (typeof input.approved !== "boolean")
+      throw new BadRequestException("Withdrawal approval must be boolean");
     const vault = await this.vault(userId, vaultId);
     const request = await this.prisma.clientSavingsVaultWithdrawalRequest.findFirst({
       where: { id: requestId, vaultId, status: "PENDING" },
@@ -572,6 +575,7 @@ export class SavingsService {
     const rule = await this.prisma.clientSavingsRule.findFirst({
       where: { id: ruleId, status: "ACTIVE", nextExecutionAt: { lte: new Date() } },
       include: {
+        runs: { orderBy: { scheduledAt: "asc" }, take: 1, select: { scheduledAt: true } },
         vault: {
           include: {
             wallet: {
@@ -608,6 +612,11 @@ export class SavingsService {
       await this.guard(rule.vault.wallet.countryCode, false, true);
       if (rule.vault.status !== "ACTIVE")
         throw new ConflictException("Savings vault is not active");
+      const next = nextSavingsRuleOccurrence(
+        rule,
+        occurrenceAt,
+        rule.runs[0]?.scheduledAt ?? occurrenceAt,
+      );
       const transaction = await this.prisma.$transaction(
         (database) =>
           this.move(
@@ -624,7 +633,6 @@ export class SavingsService {
       );
       if (!isPostedLedgerResult(transaction))
         throw new ConflictException("Savings rule Ledger transaction is unavailable");
-      const next = this.nextRuleOccurrence(rule, occurrenceAt);
       await this.prisma.$transaction((database) =>
         Promise.all([
           database.clientSavingsRuleRun.update({
@@ -662,25 +670,6 @@ export class SavingsService {
         ]),
       );
     }
-  }
-
-  private nextRuleOccurrence(
-    rule: {
-      frequency: "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
-      intervalDays: number | null;
-      endsAt: Date | null;
-      maxOccurrences: number | null;
-      completedOccurrences: number;
-    },
-    occurrenceAt: Date,
-  ) {
-    if (rule.maxOccurrences !== null && rule.completedOccurrences + 1 >= rule.maxOccurrences)
-      return null;
-    const next = new Date(occurrenceAt);
-    if (rule.frequency === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
-    else if (rule.frequency === "MONTHLY") next.setUTCMonth(next.getUTCMonth() + 1);
-    else next.setUTCDate(next.getUTCDate() + (rule.intervalDays ?? 1));
-    return rule.endsAt !== null && next > rule.endsAt ? null : next;
   }
 
   private async move(

@@ -21,7 +21,18 @@ void test("savings API uses authenticated bounded vault routes", async () => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     requests.push(init === undefined ? { url } : { url, init });
-    return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify(
+          url.endsWith("/fund") || url.endsWith("/withdraw")
+            ? { id: "ledger-transaction", status: "POSTED" }
+            : init?.method === "POST"
+              ? { id: "created-vault" }
+              : [],
+        ),
+        { status: 200 },
+      ),
+    );
   }) as typeof fetch;
   assert.deepEqual(await listClientSavingsVaults(session, fetcher), []);
   await createClientSavingsVault(

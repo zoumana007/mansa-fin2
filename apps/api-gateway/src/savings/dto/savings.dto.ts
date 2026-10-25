@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsISO8601,
+  IsBoolean,
   IsOptional,
   IsString,
   IsUUID,
@@ -84,6 +85,7 @@ export class AddSavingsVaultParticipantDto {
 
 export class DecideSavingsVaultWithdrawalDto {
   @ApiProperty()
+  @IsBoolean()
   approved!: boolean;
 
   @ApiPropertyOptional()
