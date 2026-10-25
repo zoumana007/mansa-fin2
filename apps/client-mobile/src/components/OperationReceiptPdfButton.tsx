@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import type { ClientSession } from "../api/client-session";
+import { useOperationReceiptPdfShare } from "../hooks/useOperationReceiptPdfShare";
 import { ActionButton } from "./ActionButton";
 import { ContentState } from "./ContentState";
 
@@ -14,36 +14,7 @@ export function OperationReceiptPdfButton({
   kind: "PAYMENT" | "TRANSFER";
   receiptId: string;
 }) {
-  const locked = useRef(false);
-  const mounted = useRef(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  const share = async () => {
-    // State alone does not prevent two taps in the same render frame.
-    if (locked.current) return;
-    locked.current = true;
-    setBusy(true);
-    setError(null);
-    try {
-      const { downloadAndShareOperationReceiptPdf } =
-        await import("../services/operation-receipt-pdf");
-      if (!mounted.current) return;
-      await downloadAndShareOperationReceiptPdf(session, kind, receiptId);
-    } catch {
-      if (mounted.current)
-        setError("Le reçu PDF n’a pas pu être partagé. Réessayez ; le détail reste disponible.");
-    } finally {
-      locked.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  };
+  const { sharing: busy, error, share } = useOperationReceiptPdfShare(session, kind, receiptId);
 
   return (
     <View>

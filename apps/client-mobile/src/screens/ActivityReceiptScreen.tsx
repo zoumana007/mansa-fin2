@@ -10,6 +10,7 @@ import { buildActivityReceiptShareMessage } from "../utils/activity-receipt";
 import { MansaIcon } from "../components/MansaIcon";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { ActivityReceipt } from "../utils/activity-receipt";
+import { useOperationReceiptPdfShare } from "../hooks/useOperationReceiptPdfShare";
 
 export function ActivityReceiptScreen({
   onBack,
@@ -20,9 +21,13 @@ export function ActivityReceiptScreen({
   receipt: ActivityReceipt;
   session: ClientSession | null;
 }) {
-  const [error, setError] = useState<string | null>(null);
-  const [sharing, setSharing] = useState(false);
-  const sharingRef = useRef(false);
+  const [fallbackError, setFallbackError] = useState<string | null>(null);
+  const {
+    sharing,
+    error: pdfError,
+    share: sharePdf,
+  } = useOperationReceiptPdfShare(session, receipt.kind, receipt.value.id);
+  const error = fallbackError ?? pdfError;
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -52,26 +57,9 @@ export function ActivityReceiptScreen({
           type: "Virement Mansa",
         };
 
-  const share = async () => {
-    if (sharingRef.current) return;
-    sharingRef.current = true;
-    try {
-      setSharing(true);
-      setError(null);
-      if (session === null) throw new Error("Reconnectez-vous pour télécharger le reçu.");
-      const { downloadAndShareOperationReceiptPdf } =
-        await import("../services/operation-receipt-pdf");
-      if (!mounted.current) return;
-      await downloadAndShareOperationReceiptPdf(session, receipt.kind, receipt.value.id);
-    } catch (caught) {
-      if (mounted.current)
-        setError(
-          caught instanceof Error ? caught.message : "Le partage du reçu n’a pas pu être ouvert.",
-        );
-    } finally {
-      sharingRef.current = false;
-      if (mounted.current) setSharing(false);
-    }
+  const share = () => {
+    setFallbackError(null);
+    return sharePdf();
   };
 
   return (
@@ -113,7 +101,7 @@ export function ActivityReceiptScreen({
                 title: "Reçu Mansa",
               }).catch(() => {
                 if (mounted.current)
-                  setError("Le partage des informations n’a pas pu être ouvert.");
+                  setFallbackError("Le partage des informations n’a pas pu être ouvert.");
               });
             }}
           >

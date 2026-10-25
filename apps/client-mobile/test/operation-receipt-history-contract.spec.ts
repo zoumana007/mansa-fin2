@@ -19,13 +19,15 @@ void test("history PDF actions use the selected receipt identity, not the operat
 
 void test("shared receipt action is user initiated, single-flight, lazy and unmount guarded", () => {
   const source = read("components/OperationReceiptPdfButton.tsx");
-  assert.ok(source.indexOf("locked.current = true") < source.indexOf("await import("));
-  assert.ok(source.includes("if (locked.current) return"));
-  assert.ok(source.includes("if (!mounted.current) return"));
-  assert.ok(source.includes("if (mounted.current) setBusy(false)"));
+  const hook = read("hooks/useOperationReceiptPdfShare.ts");
+  const action = read("services/operation-receipt-share-action.ts");
+  assert.ok(source.includes("useOperationReceiptPdfShare(session, kind, receiptId)"));
+  assert.ok(read("screens/ActivityReceiptScreen.tsx").includes("useOperationReceiptPdfShare("));
+  assert.ok(action.includes('await import("./operation-receipt-pdf")'));
+  assert.ok(hook.includes("action.isBusy()"));
+  assert.ok(hook.includes("if (!isActive()) return"));
   assert.ok(source.includes("disabled={busy}"));
   assert.ok(source.includes("onPress={() => void share()}"));
-  assert.ok(source.includes("downloadAndShareOperationReceiptPdf(session, kind, receiptId)"));
   assert.ok(source.includes('state="error"'));
   assert.ok(!source.includes("console."));
 });
