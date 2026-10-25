@@ -11,6 +11,7 @@ import type { ClientTransfer, ClientTransferReceipt } from "../api/transfers";
 import { formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 export function TransferHistoryScreen({
@@ -120,6 +121,14 @@ export function TransferHistoryScreen({
           <Text selectable style={styles.body}>
             Vérification : {selectedReceipt.verificationPayload}
           </Text>
+          {selectedReceipt.status === "ISSUED" ? (
+            <OperationReceiptPdfButton
+              key={selectedReceipt.id}
+              session={session}
+              kind="TRANSFER"
+              receiptId={selectedReceipt.id}
+            />
+          ) : null}
           <ActionButton
             accessibilityHint="Ferme le détail du reçu"
             onPress={() => {

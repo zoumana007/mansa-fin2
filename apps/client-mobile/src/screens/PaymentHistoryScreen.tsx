@@ -7,6 +7,7 @@ import type { ClientPayment, ClientPaymentReceipt, PaymentsOverview } from "../a
 import { formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { SupportScreen } from "./SupportScreen";
 import { buildTransactionSupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
@@ -303,6 +304,14 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
             <Text selectable style={styles.proof}>
               {selected.receipt.verificationPayload}
             </Text>
+            {selected.receipt.status === "ISSUED" ? (
+              <OperationReceiptPdfButton
+                key={selected.receipt.id}
+                session={session}
+                kind="PAYMENT"
+                receiptId={selected.receipt.id}
+              />
+            ) : null}
           </GlassPanel>
         )}
 
