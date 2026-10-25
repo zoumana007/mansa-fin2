@@ -7,10 +7,12 @@ import { NotificationModule } from "../notification/notification.module.js";
 import { SavingsController } from "./savings.controller.js";
 import { SavingsService } from "./savings.service.js";
 import { SavingsRuleProcessor } from "./savings-rule.processor.js";
+import { SavingsReconciliationController } from "./savings-reconciliation.controller.js";
+import { SavingsReconciliationService } from "./savings-reconciliation.service.js";
 
 @Module({
   imports: [CapabilityModule, LedgerModule, NotificationModule],
-  controllers: [SavingsController],
-  providers: [SavingsService, SavingsRuleProcessor, PrismaService],
+  controllers: [SavingsController, SavingsReconciliationController],
+  providers: [SavingsService, SavingsRuleProcessor, SavingsReconciliationService, PrismaService],
 })
 export class SavingsModule {}

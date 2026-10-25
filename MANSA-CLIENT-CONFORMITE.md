@@ -36,7 +36,12 @@ et comptes Ledger distincts. Le test épargne rejoue maintenant les vraies migra
 et leurs gardes SQL, pas seulement le schéma Prisma. Référence et vérifications :
 `docs/implementation/client-savings-multi-vault-v1.md`.
 
-Prochaines priorités : réconciliation opérateur des dossiers anciens/ambigus,
+Le diagnostic opérateur en lecture seule des retraits et échéances anciens/ambigus
+vérifie maintenant les preuves Ledger dans un snapshot cohérent, sous MFA et
+permission d’audit Ledger. Aucun dossier n’est réparé automatiquement. Référence :
+`docs/implementation/client-savings-reconciliation-diagnostics-v1.md`.
+
+Prochaines priorités : dossiers persistants et résolution opérateur maker-checker,
 reprise persistante des autres intentions (création, demandes partagées, règles),
 découverte contributeur et politique complète permissions/MFA/Control.
 La validation native/visuelle reste distincte des tests.

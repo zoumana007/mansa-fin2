@@ -4,6 +4,8 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client.js";
 import { LedgerService } from "../../src/ledger/ledger.service.js";
 import { SavingsService } from "../../src/savings/savings.service.js";
+import { SavingsReconciliationService } from "../../src/savings/savings-reconciliation.service.js";
+import { savingsMovementPosting } from "../../src/savings/savings-movement.js";
 
 const url = process.env.SAVINGS_LIFECYCLE_TEST_URL;
 if (!url) throw Error("Isolated PostgreSQL URL required");
@@ -85,6 +87,107 @@ try {
     create: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
   });
   const f = await fixture();
+  {
+    // Reconstruct historical split commits with the real Ledger, in this isolated database only.
+    const legacy = await fixture();
+    const inspection = new SavingsReconciliationService(prisma as never);
+    await service.fund(legacy.owner.id, legacy.vault.id, {
+      walletId: legacy.source.id,
+      amount: "100",
+      idempotencyKey: randomUUID(),
+    });
+    const request = await prisma.clientSavingsVaultWithdrawalRequest.create({
+      data: {
+        vaultId: legacy.vault.id,
+        requesterUserId: legacy.owner.id,
+        destinationWalletId: legacy.source.id,
+        amount: 25n,
+        idempotencyKey: randomUUID(),
+        requestHash: "a".repeat(64),
+      },
+    });
+    assert.equal((await inspection.withdrawal(request.id)).proof, "ABSENT");
+    const instant = new Date("2026-01-31T12:00:00.000Z");
+    const posted = await ledger.postTransaction(
+      savingsMovementPosting(
+        { id: legacy.vault.id, wallet: legacy.savingsWallet },
+        legacy.source,
+        25n,
+        `savings:withdrawal-request:${request.id}`,
+        "SAVINGS_VAULT_SHARED_WITHDRAWAL",
+        "Retrait approuvé du coffre partagé",
+        true,
+        instant,
+      ),
+      legacy.owner.id,
+    );
+    const beforeCount = await prisma.ledgerTransaction.count();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const diagnosis = await inspection.withdrawal(request.id);
+      assert.equal(diagnosis.proof, "CONFIRMED");
+      assert.equal(diagnosis.requiresReview, true);
+      assert.equal(diagnosis.canRepairAutomatically, false);
+    }
+    assert.equal(
+      (
+        await prisma.clientSavingsVaultWithdrawalRequest.findUniqueOrThrow({
+          where: { id: request.id },
+        })
+      ).status,
+      "PENDING",
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), beforeCount);
+    await prisma.clientSavingsVaultWithdrawalRequest.update({
+      where: { id: request.id },
+      data: {
+        status: "EXECUTED",
+        ledgerTransactionId: posted.id,
+        decidedAt: instant,
+        executedAt: instant,
+      },
+    });
+    assert.equal((await inspection.withdrawal(request.id)).requiresReview, false);
+    const rule = await prisma.clientSavingsRule.create({
+      data: {
+        vaultId: legacy.vault.id,
+        sourceWalletId: legacy.source.id,
+        amount: 10n,
+        frequency: "MONTHLY",
+        nextExecutionAt: instant,
+        status: "PAUSED",
+        idempotencyKey: randomUUID(),
+        requestHash: "b".repeat(64),
+      },
+    });
+    const run = await prisma.clientSavingsRuleRun.create({
+      data: {
+        ruleId: rule.id,
+        scheduledAt: instant,
+        status: "FAILED",
+        failureCode: "RECONCILIATION_REQUIRED",
+      },
+    });
+    await ledger.postTransaction(
+      savingsMovementPosting(
+        { id: legacy.vault.id, wallet: legacy.savingsWallet },
+        legacy.source,
+        10n,
+        `savings:rule:${rule.id}:${instant.toISOString()}`,
+        "SAVINGS_VAULT_RULE_FUND",
+        "Alimentation automatique du coffre",
+        false,
+        instant,
+      ),
+      legacy.owner.id,
+    );
+    assert.equal((await inspection.ruleRun(run.id)).proof, "CONFIRMED");
+    assert.equal((await inspection.ruleRun(run.id)).requiresReview, true);
+    assert.equal(
+      (await prisma.clientSavingsRule.findUniqueOrThrow({ where: { id: rule.id } }))
+        .completedOccurrences,
+      0,
+    );
+  }
   // Several same-owner/same-currency vaults must have independent real accounts.
   const secondInput = {
     sourceWalletId: f.source.id,
