@@ -47,7 +47,7 @@ void test("document integration refreshes only after persisted confirmation and 
   );
   assert.ok(screen.includes("onConfirmed={handleConfirmed}"));
   assert.ok(screen.includes("open({ id: result.documentId }, result.publicReference)"));
-  assert.ok(screen.includes("<FinancialDocumentsContent key="));
+  assert.match(screen, /<FinancialDocumentsContent\s+key=/);
   assert.match(screen, /return \(\) => \{\s*requests.invalidate\(\)/);
   assert.ok(!screen.includes("setDocuments(null)"));
   assert.ok(
