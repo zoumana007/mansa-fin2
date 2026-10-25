@@ -199,3 +199,35 @@ test("a shared vault contributor uses their own active wallet for a Ledger contr
   });
   assert.equal(posted?.type, "SAVINGS_VAULT_FUND");
 });
+
+test("creation surfaces rolled-back Prisma and driver serialization conflicts as safe 409 responses", async () => {
+  for (const shape of [
+    { code: "P2034" },
+    { cause: { kind: "TransactionWriteConflict", originalCode: "40001" } },
+  ]) {
+    const error = Object.assign(new Error("Transaction rolled back"), shape);
+    let attempts = 0;
+    const service = new SavingsService(
+      {
+        clientSavingsVault: { findUnique: () => Promise.resolve(null) },
+        wallet: { findFirst: () => Promise.resolve(source) },
+        $transaction: () => {
+          attempts++;
+          return Promise.reject(error);
+        },
+      } as never,
+      { evaluate: () => Promise.resolve(allowed) } as never,
+      {} as never,
+    );
+    await assert.rejects(
+      service.create("user-a", {
+        sourceWalletId: "main-wallet",
+        title: "Urgence",
+        category: "urgence",
+        idempotencyKey: "create-vault-conflict",
+      }),
+      (caught: unknown) => caught instanceof ConflictException && caught.getStatus() === 409,
+    );
+    assert.equal(attempts, 1);
+  }
+});

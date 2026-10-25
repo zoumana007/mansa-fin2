@@ -14,10 +14,11 @@ void test(
     db.sql("CREATE DATABASE savings_lifecycle_shadow");
     const shadow = new URL(db.databaseUrl);
     shadow.pathname = "/savings_lifecycle_shadow";
-    // Only this newly created cluster: never migrate/reset the user's database.
+    // Replay the real SQL guards, including non-SAVINGS uniqueness. db push is
+    // insufficient: the project's custom indexes/triggers are migration-owned.
     const schema = spawnSync(
       process.execPath,
-      ["node_modules/prisma/build/index.js", "db", "push"],
+      ["node_modules/prisma/build/index.js", "migrate", "deploy"],
       {
         cwd: new URL("../", import.meta.url),
         env: {

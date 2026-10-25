@@ -2908,7 +2908,10 @@ model Wallet {
   statementDecisions       WalletStatementDecision[]
   tontineContributionSources TontineContribution[] @relation("TontineContributionSourceWallet")
 
-  @@unique([ownerType, ownerId, type, currencyCode, environment])
+  // Non-SAVINGS uniqueness is enforced by the SQL partial unique index
+  // wallets_non_savings_owner_context_key. SAVINGS wallets are per vault;
+  // ClientSavingsVault.walletId and Wallet.ledgerAccountId remain unique.
+  @@index([ownerType, ownerId, type, currencyCode, environment], map: "wallets_owner_context_idx")
   @@index([ownerUserId, status])
   @@index([countryCode, currencyCode, environment, status])
   @@map("wallets")

@@ -3,7 +3,7 @@
 Document de travail, distinct du cahier des charges officiel de `main`.
 Un élément n’est terminé qu’après vérification fonctionnelle et visuelle du parcours complet.
 
-## Reprise prioritaire — 25 octobre 2026
+## Reprise prioritaire — 26 octobre 2026
 
 Le bloc documentaire récent est livré sur `dev` (PDF privés paiement/transfert,
 latin étendu, partage depuis activité/historiques, pagination de Mes documents).
@@ -28,6 +28,13 @@ Le serveur vérifie la preuve Ledger avant de confirmer un replay. L’archivage
 définitif d’un coffre strictement vide ferme ses comptes dans la même transaction
 et bloque les opérations concurrentes. Référence et limites :
 `docs/implementation/client-savings-recovery-closure-v1.md`.
+
+La contrainte qui limitait un propriétaire à un seul wallet d’épargne par devise
+et environnement est corrigée par une migration dédiée, sans réécriture des lignes.
+L’unicité hors `SAVINGS` reste garantie en SQL ; les coffres conservent des wallets
+et comptes Ledger distincts. Le test épargne rejoue maintenant les vraies migrations
+et leurs gardes SQL, pas seulement le schéma Prisma. Référence et vérifications :
+`docs/implementation/client-savings-multi-vault-v1.md`.
 
 Prochaines priorités : réconciliation opérateur des dossiers anciens/ambigus,
 reprise persistante des autres intentions (création, demandes partagées, règles),

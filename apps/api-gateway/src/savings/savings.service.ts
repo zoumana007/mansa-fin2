@@ -9,6 +9,7 @@ import {
 
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import { isSerializationConflict } from "../database/serialization-retry.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import {
   hasSufficientExactLedgerBalance,
@@ -247,6 +248,10 @@ export class SavingsService {
         { isolationLevel: "Serializable" },
       );
     } catch (error) {
+      if (this.serializationConflict(error))
+        throw new ConflictException(
+          "Savings creation changed concurrently; retry the same request",
+        );
       if (!uniqueError(error)) throw error;
       const concurrent = await this.prisma.clientSavingsVault.findUnique({
         where: {
@@ -1275,7 +1280,7 @@ export class SavingsService {
   }
 
   private serializationConflict(error: unknown): boolean {
-    return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
+    return isSerializationConflict(error);
   }
 
   private async lockActiveVault(

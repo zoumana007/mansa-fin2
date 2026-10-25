@@ -79,10 +79,84 @@ async function fixture() {
 }
 
 try {
-  await prisma.ledgerJournal.create({
-    data: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
+  await prisma.ledgerJournal.upsert({
+    where: { code: "GENERAL" },
+    update: { fractionalPostingEnabled: true },
+    create: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
   });
   const f = await fixture();
+  // Several same-owner/same-currency vaults must have independent real accounts.
+  const secondInput = {
+    sourceWalletId: f.source.id,
+    title: "Second objectif",
+    category: "voyage",
+    initialContribution: "250",
+    idempotencyKey: randomUUID(),
+  };
+  const second = await service.create(f.owner.id, secondInput);
+  assert.notEqual(second.id, f.vault.id);
+  assert.notEqual(second.wallet.id, f.vault.wallet.id);
+  assert.notEqual(second.wallet.ledgerAccountId, f.savingsWallet.ledgerAccountId);
+  assert.equal(second.wallet.currencyCode, f.vault.wallet.currencyCode);
+  assert.equal((await service.create(f.owner.id, secondInput)).id, second.id);
+  await assert.rejects(
+    service.create(f.owner.id, { ...secondInput, initialContribution: "251" }),
+    /another request/,
+  );
+  const beforeConcurrent = await prisma.wallet.count({ where: { ownerUserId: f.owner.id } });
+  const accountsBefore = await prisma.ledgerAccount.count({ where: { ownerId: f.owner.id } });
+  const sameInput = {
+    ...secondInput,
+    initialContribution: "10",
+    title: "Concurrent",
+    idempotencyKey: randomUUID(),
+  };
+  await Promise.allSettled([
+    service.create(f.owner.id, sameInput),
+    service.create(f.owner.id, sameInput),
+  ]);
+  const same = await service.create(f.owner.id, sameInput);
+  assert.equal(
+    await prisma.clientSavingsVault.count({
+      where: { ownerUserId: f.owner.id, idempotencyKey: sameInput.idempotencyKey },
+    }),
+    1,
+  );
+  assert.equal(
+    await prisma.wallet.count({ where: { ownerUserId: f.owner.id } }),
+    beforeConcurrent + 1,
+  );
+  assert.equal(await prisma.ledgerTransaction.count({ where: { businessReference: same.id } }), 1);
+  assert.equal(
+    await prisma.ledgerAccount.count({ where: { ownerId: f.owner.id } }),
+    accountsBefore + 1,
+  );
+  const distinctInputs = [
+    {
+      sourceWalletId: f.source.id,
+      title: "Projet A",
+      category: "urgence",
+      idempotencyKey: randomUUID(),
+    },
+    {
+      sourceWalletId: f.source.id,
+      title: "Projet B",
+      category: "urgence",
+      idempotencyKey: randomUUID(),
+    },
+  ];
+  const attempts = await Promise.allSettled(
+    distinctInputs.map((input) => service.create(f.owner.id, input)),
+  );
+  for (const attempt of attempts)
+    if (attempt.status === "rejected")
+      assert.equal((attempt.reason as { getStatus(): number }).getStatus(), 409);
+  // Deliberately replay the exact inputs after all concurrent attempts settled.
+  const distinct = [];
+  for (const input of distinctInputs) distinct.push(await service.create(f.owner.id, input));
+  assert.equal(distinct.length, 2);
+  assert.ok(distinct[0] && distinct[1]);
+  assert.notEqual(distinct[0].wallet.id, distinct[1].wallet.id);
   const fund = { walletId: f.source.id, amount: "300", idempotencyKey: randomUUID() };
   const first = await service.fund(f.owner.id, f.vault.id, fund);
   assert.equal(first.status, "POSTED");
@@ -93,6 +167,8 @@ try {
     ledger,
   );
   assert.deepEqual(await restarted.fund(f.owner.id, f.vault.id, fund), first);
+  const independent = (await service.list(f.owner.id)).find((v) => v.id === second.id);
+  assert.equal(independent?.balance, "250");
   assert.equal(
     await prisma.ledgerTransaction.count({
       where: { businessReference: f.vault.id, type: "SAVINGS_VAULT_FUND" },
@@ -119,6 +195,23 @@ try {
   const withdrawal = { walletId: f.source.id, amount: "300", idempotencyKey: randomUUID() };
   const out = await service.withdraw(f.owner.id, f.vault.id, withdrawal);
   await service.setStatus(f.owner.id, f.vault.id, "ARCHIVED");
+  const next = await service.create(f.owner.id, {
+    sourceWalletId: f.source.id,
+    title: "Après archivage",
+    category: "urgence",
+    idempotencyKey: randomUUID(),
+  });
+  assert.notEqual(next.wallet.id, f.vault.wallet.id);
+  assert.equal(
+    (await prisma.wallet.findUniqueOrThrow({ where: { id: second.wallet.id } })).status,
+    "ACTIVE",
+  );
+  await service.fund(f.owner.id, second.id, {
+    walletId: f.source.id,
+    amount: "50",
+    idempotencyKey: randomUUID(),
+  });
+  assert.equal((await service.list(f.owner.id)).find((v) => v.id === second.id)?.balance, "300");
   assert.equal(
     (await prisma.wallet.findUniqueOrThrow({ where: { id: f.savingsWallet.id } })).status,
     "CLOSED",
