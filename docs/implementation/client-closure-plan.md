@@ -169,3 +169,38 @@ Vérifications du bloc : 468 tests Client réussis, dont 12 nouveaux scénarios 
 délai/reprise ; TypeScript, ESLint des fichiers modifiés et formatage validés.
 Les exports Expo iOS et Android réussissent sans ouverture d’aperçu. L’API et le
 schéma n’étant pas modifiés, aucun nouveau résultat de suite backend n’est revendiqué.
+
+## 7. Contrats et transport privé des Budgets Client
+
+Référence fonctionnelle : `docs/money-management/budgets-coffres-et-objectifs.md`,
+notamment §§3–5, 14, 16–18 et 23. Ce bloc ne transforme pas un budget indicatif
+en réserve comptable ni en blocage de paiement.
+
+Les listes, consommations et confirmations sont désormais validées avant leur
+utilisation par l’écran : montants décimaux entiers exacts, dates ISO cohérentes,
+devise, périmètre et statut reconnus, identifiants distincts. La consommation
+conserve l’égalité exacte limite/dépensé/reste et la cohérence du dépassement.
+Les champs internes supplémentaires ne sont pas projetés vers l’affichage.
+
+La création valide son intention avant transmission, ne transmet que les champs
+nécessaires et confirme le wallet, le titre, la devise, la limite, le périmètre,
+la période et le statut retournés. Les wallets autorisés autres que le wallet
+principal ne sont pas interdits arbitrairement : leur autorisation demeure serveur.
+Les changements de statut exigent le même budget et le statut demandé dans la
+réponse. Un simple HTTP 200 ou une réponse vide ne vaut plus confirmation.
+
+Le transport reprend la validation origine/TLS existante, refuse les redirections,
+évite le cache, borne en-têtes et JSON et ne révèle pas les erreurs techniques
+serveur. Aucune relance automatique d’une création non idempotente n’est ajoutée.
+
+Restes explicites : reprise persistante/idempotence serveur des créations de
+budgets, maîtrise des doubles soumissions et réponses périmées de l’écran,
+gestion serveur concurrente des statuts, configuration des alertes et conformité
+complète des périodes/icônes/couleurs. Le calcul de consommation actuel couvre
+PERIOD et CATEGORY ; les autres scopes existants ne sont pas déclarés complets.
+Les graphiques, le visuel et la qualification sur appareil ne sont pas validés
+par ce bloc. Aucun changement de schéma, de Ledger ou de design.
+
+Vérifications : 475 tests Client réussis, TypeScript Client, ESLint et formatage
+des fichiers du bloc validés, exports Expo iOS/Android réussis. Aucun aperçu ni
+validation visuelle sur appareil ; le serveur n’est pas modifié dans ce bloc.

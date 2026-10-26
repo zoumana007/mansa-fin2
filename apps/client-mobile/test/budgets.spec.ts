@@ -13,7 +13,21 @@ void test("budget API is authenticated and uses bounded self-service routes", as
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     requests.push(init === undefined ? { url } : { url, init });
-    return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    return Promise.resolve(
+      new Response(
+        JSON.stringify(
+          init?.method === "POST"
+            ? {
+                ...JSON.parse(init.body as string),
+                id: "budget-a",
+                status: "ACTIVE",
+                scopeValue: "transport",
+              }
+            : [],
+        ),
+        { status: 200 },
+      ),
+    );
   }) as typeof fetch;
   assert.deepEqual(await listClientBudgets(session, fetcher), []);
   assert.deepEqual(await getClientBudgetUsage(session, fetcher), []);
@@ -22,6 +36,7 @@ void test("budget API is authenticated and uses bounded self-service routes", as
     {
       title: "Transport",
       scope: "CATEGORY",
+      scopeValue: "transport",
       walletId: "wallet-a",
       currencyCode: "XOF",
       limitAmount: "12000",

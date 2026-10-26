@@ -1,4 +1,7 @@
 import type { ClientSession } from "./client-session";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { parseClientBudget, parseClientBudgets, parseClientBudgetUsage } from "./budgets-contract";
 
 export interface ClientBudget {
   id: string;
@@ -27,32 +30,64 @@ async function request<T>(
   method: "GET" | "POST",
   body?: unknown,
   fetcher: typeof fetch = fetch,
+  timeoutMs?: number,
 ): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok)
-    throw new Error(
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Les budgets sont indisponibles.",
-    );
-  return payload as T;
+  const url = `${walletStatementApiBaseUrl(session)}${path}`;
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(url, {
+      signal,
+      redirect: "error",
+      cache: "no-store",
+      method,
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch(() => {
+      throw new Error(
+        "Connexion interrompue. Le résultat peut être incertain : actualisez vos budgets avant de créer une nouvelle demande.",
+      );
+    });
+    if (!response.ok)
+      throw new Error(
+        response.status === 401
+          ? "Reconnectez-vous pour gérer vos budgets."
+          : response.status === 403
+            ? "Cette action n’est pas autorisée. Vérifiez l’activation des budgets dans Mansa Control."
+            : response.status === 400 || response.status === 422
+              ? "Vérifiez les informations et la période du budget."
+              : response.status === 409
+                ? "Le budget a changé ou la demande est incompatible. Actualisez avant de réessayer."
+                : "Le résultat n’a pas pu être confirmé. Actualisez vos budgets avant de réessayer.",
+      );
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new Error("Réponse illisible. Actualisez vos budgets avant de réessayer.");
+    }
+  }, timeoutMs);
 }
 
-export function listClientBudgets(session: ClientSession, fetcher?: typeof fetch) {
-  return request<ClientBudget[]>(session, "/v1/budgets", "GET", undefined, fetcher);
+export async function listClientBudgets(
+  session: ClientSession,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  return parseClientBudgets(
+    await request(session, "/v1/budgets", "GET", undefined, fetcher, timeoutMs),
+  );
 }
-export function getClientBudgetUsage(session: ClientSession, fetcher?: typeof fetch) {
-  return request<ClientBudgetUsage[]>(session, "/v1/budgets/usage", "GET", undefined, fetcher);
+export async function getClientBudgetUsage(
+  session: ClientSession,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  return parseClientBudgetUsage(
+    await request(session, "/v1/budgets/usage", "GET", undefined, fetcher, timeoutMs),
+  );
 }
-export function createClientBudget(
+export async function createClientBudget(
   session: ClientSession,
   input: Omit<ClientBudget, "id" | "status" | "scopeValue" | "walletId"> & {
     walletId: string;
@@ -60,20 +95,73 @@ export function createClientBudget(
     countryCode?: string;
   },
   fetcher?: typeof fetch,
+  timeoutMs?: number,
 ) {
-  return request<ClientBudget>(session, "/v1/budgets", "POST", input, fetcher);
+  // Validate/project the intent before sending. A budget remains an indicative
+  // spending limit, not an instruction to debit or block funds.
+  const scopeValue = input.scopeValue?.trim();
+  const expected = parseClientBudget({
+    ...input,
+    id: "new-budget",
+    status: "ACTIVE",
+    scopeValue: scopeValue === undefined || scopeValue === "" ? null : scopeValue,
+    title: input.title.trim(),
+  });
+  if (
+    expected.walletId === null ||
+    expected.title.length > 120 ||
+    (expected.scopeValue?.length ?? 0) > 160 ||
+    BigInt(expected.limitAmount) > 9223372036854775807n ||
+    (expected.scope === "CATEGORY" && expected.scopeValue === null)
+  )
+    throw new Error("Vérifiez le wallet, la limite et le périmètre du budget.");
+  const body = {
+    walletId: expected.walletId,
+    title: expected.title,
+    scope: expected.scope,
+    ...(expected.scopeValue === null ? {} : { scopeValue: expected.scopeValue }),
+    currencyCode: expected.currencyCode,
+    limitAmount: expected.limitAmount,
+    periodStart: expected.periodStart,
+    periodEnd: expected.periodEnd,
+  };
+  const result = parseClientBudget(
+    await request(session, "/v1/budgets", "POST", body, fetcher, timeoutMs),
+  );
+  if (
+    result.status !== "ACTIVE" ||
+    result.walletId !== expected.walletId ||
+    result.currencyCode !== expected.currencyCode ||
+    result.limitAmount !== expected.limitAmount ||
+    result.scope !== expected.scope ||
+    result.scopeValue !== expected.scopeValue ||
+    result.title !== expected.title ||
+    result.periodStart !== expected.periodStart ||
+    result.periodEnd !== expected.periodEnd
+  )
+    throw new Error("La création du budget n’est pas confirmée. Actualisez avant de réessayer.");
+  return result;
 }
-export function updateClientBudgetStatus(
+export async function updateClientBudgetStatus(
   session: ClientSession,
   budgetId: string,
   status: ClientBudget["status"],
   fetcher?: typeof fetch,
+  timeoutMs?: number,
 ) {
-  return request<ClientBudget>(
-    session,
-    `/v1/budgets/${encodeURIComponent(budgetId)}/status`,
-    "POST",
-    { status },
-    fetcher,
+  if (!budgetId.trim() || !["ACTIVE", "PAUSED", "ARCHIVED"].includes(status))
+    throw new Error("Vérifiez le budget et le statut demandé.");
+  const result = parseClientBudget(
+    await request(
+      session,
+      `/v1/budgets/${encodeURIComponent(budgetId)}/status`,
+      "POST",
+      { status },
+      fetcher,
+      timeoutMs,
+    ),
   );
+  if (result.id !== budgetId || result.status !== status)
+    throw new Error("La mise à jour du budget n’est pas confirmée. Actualisez avant de réessayer.");
+  return result;
 }
