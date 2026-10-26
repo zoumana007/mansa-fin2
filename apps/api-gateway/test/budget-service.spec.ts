@@ -325,7 +325,15 @@ test("category and period budget usage only count the owner's posted debits in t
       status: "POSTED",
       direction: "DEBIT",
       account: { wallet: { ownerUserId: "user-a" } },
-      transaction: { status: "POSTED" },
+      transaction: {
+        status: "POSTED",
+        OR: [0, 1].map(() => ({
+          effectiveAt: {
+            gte: new Date("2027-01-01T00:00:00.000Z"),
+            lte: new Date("2027-02-01T00:00:00.000Z"),
+          },
+        })),
+      },
     },
     select: {
       transactionId: true,

@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { BudgetService } from "../src/budget/budget.service.js";
+
+const january = { gte: new Date("2027-01-01"), lte: new Date("2027-02-01") };
+const march = { gte: new Date("2027-03-01"), lte: new Date("2027-04-01") };
+function fixture(multiWallet = false, trackable = true) {
+  const queries: Record<string, unknown> = {};
+  const budgets = [january, march].map((window, i) => ({
+    id: `budget-${String(i)}`,
+    walletId: "wallet-a",
+    scope: trackable ? "CATEGORY" : "CARD",
+    scopeValue: "Transport",
+    currencyCode: "XOF",
+    limitAmount: 100n,
+    periodStart: window.gte,
+    periodEnd: window.lte,
+  }));
+  const annotation = (name: string, result: unknown[]) => ({
+    findMany: (query: unknown) => {
+      queries[name] = query;
+      return Promise.resolve(result);
+    },
+  });
+  const service = new BudgetService(
+    {
+      clientBudget: { findMany: () => Promise.resolve(budgets) },
+      clientTransactionCategory: annotation("category", []),
+      clientTransactionCategorySplit: annotation(
+        "split",
+        multiWallet
+          ? [
+              {
+                transactionId: "tx",
+                category: "Transport",
+                amount: 10n,
+                currencyCode: "XOF",
+              },
+            ]
+          : [],
+      ),
+      ledgerEntry: annotation(
+        "ledger",
+        multiWallet
+          ? ["wallet-a", "wallet-b"].map((id) => ({
+              transactionId: "tx",
+              amount: 10n,
+              fractionalAtoms: 0,
+              currencyCode: "XOF",
+              account: { wallet: { id } },
+              transaction: { effectiveAt: new Date("2027-01-15") },
+            }))
+          : [],
+      ),
+    } as never,
+    { evaluateForClient: () => Promise.resolve({ allowed: true }) } as never,
+  );
+  return { service, queries };
+}
+
+void test("budget queries use disjoint inclusive periods and retain owner isolation on every source", async () => {
+  const { service, queries } = fixture();
+  assert.equal((await service.usage("owner")).length, 2);
+  const transaction = {
+    status: "POSTED",
+    OR: [january, march].map((effectiveAt) => ({ effectiveAt })),
+  };
+  const debit = {
+    status: "POSTED",
+    direction: "DEBIT",
+    account: { wallet: { ownerUserId: "owner" } },
+  };
+  for (const name of ["category", "split"]) {
+    assert.deepEqual((queries[name] as { where: unknown }).where, {
+      ownerUserId: "owner",
+      transaction: { ...transaction, entries: { some: debit } },
+    });
+  }
+  assert.deepEqual((queries.ledger as { where: unknown }).where, { ...debit, transaction });
+});
+
+void test("windowing must not hide another wallet and accept an ambiguous allocation", async () => {
+  await assert.rejects(fixture(true).service.usage("owner"), /Multi-wallet allocation/);
+});
+
+void test("unsupported scopes do not scan Ledger or annotations", async () => {
+  const { service, queries } = fixture(false, false);
+  assert.deepEqual(await service.usage("owner"), []);
+  assert.deepEqual(queries, {});
+});

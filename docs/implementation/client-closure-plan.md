@@ -353,3 +353,34 @@ Restes : périmètres MERCHANT/CARD/PROJECT/GROUP/COUNTRY, répartition analytiq
 fractionnaire complète, snapshot de calcul unique, bornage/agrégation performante,
 configuration complète des alertes et qualification visuelle/native. La politique
 d’inclusion existante des types et bornes de période n’est pas changée implicitement.
+
+## 12. Lectures Budget limitées aux périodes pertinentes
+
+Le calcul ne charge plus systématiquement tout l’historique Ledger et toutes les
+annotations du propriétaire. Les trois sources appliquent maintenant l’union des
+périodes des budgets suivis, avec les bornes inclusives existantes. Les intervalles
+disjoints ne sont pas remplacés par une grande fenêtre qui inclurait leurs trous.
+Les catégories et répartitions exigent aussi une transaction POSTED avec un débit
+POSTED appartenant au propriétaire ; l’isolation par propriétaire reste explicite.
+
+Les débits des autres wallets du même propriétaire ne sont volontairement pas
+retirés de ces transactions : ils servent à refuser les répartitions multi-wallets
+ambiguës. Restreindre trop tôt au seul wallet du budget masquerait cette anomalie.
+Le contrôle final par wallet, devise et période reste présent dans le calcul.
+Aucun mouvement financier, changement de politique d’inclusion ou écran modifié.
+
+Trois tests supplémentaires couvrent les fenêtres disjointes, les filtres de chaque
+source, le maintien du refus multi-wallet et l’absence de lecture des sources pour
+les périmètres non raccordés. Le guide backend conduit à conserver NestJS/Prisma
+et les relations existantes, sans infrastructure ou dépendance supplémentaire.
+
+Ce bornage n’est ni une agrégation SQL, ni un snapshot transactionnel unique, ni
+une garantie de charge constante pour les périodes très longues. Ces points et
+les périmètres MERCHANT/CARD/PROJECT/GROUP/COUNTRY restent à clôturer ; aucun nom
+libre de commerçant n’est arbitrairement transformé en identifiant canonique.
+
+Vérifications : 1 017 tests API réussis, un optionnel ignoré ; cycle PostgreSQL
+isolé réussi avec migrations et usages Budget exacts ; 11 contrôles structure,
+sécurité des dépendances et Prisma réussis. TypeScript API, compilation NestJS,
+ESLint et formatage des fichiers concernés validés. Aucun aperçu ni nouvelle
+qualification mobile revendiqués : le code Client n’est pas modifié dans ce bloc.

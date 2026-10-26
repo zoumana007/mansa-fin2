@@ -204,9 +204,28 @@ export class BudgetService {
             : [],
     );
     if (trackableBudgets.length === 0) return [];
+    // Preserve the existing inclusive boundaries, including disjoint periods.
+    // Do not restrict wallets here: detecting multi-wallet allocations requires
+    // all of the owner's debits in each relevant transaction.
+    const transactionWindow = {
+      status: "POSTED" as const,
+      OR: trackableBudgets.map((budget) => ({
+        effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+      })),
+    };
+    const annotationWindow = {
+      ...transactionWindow,
+      entries: {
+        some: {
+          status: "POSTED" as const,
+          direction: "DEBIT" as const,
+          account: { wallet: { ownerUserId: userId } },
+        },
+      },
+    };
     const [categories, entries, splits] = await Promise.all([
       this.prisma.clientTransactionCategory.findMany({
-        where: { ownerUserId: userId },
+        where: { ownerUserId: userId, transaction: annotationWindow },
         select: { transactionId: true, category: true },
       }),
       this.prisma.ledgerEntry.findMany({
@@ -214,7 +233,7 @@ export class BudgetService {
           status: "POSTED",
           direction: "DEBIT",
           account: { wallet: { ownerUserId: userId } },
-          transaction: { status: "POSTED" },
+          transaction: transactionWindow,
         },
         select: {
           transactionId: true,
@@ -226,7 +245,7 @@ export class BudgetService {
         },
       }),
       this.prisma.clientTransactionCategorySplit.findMany({
-        where: { ownerUserId: userId },
+        where: { ownerUserId: userId, transaction: annotationWindow },
         select: { transactionId: true, category: true, amount: true, currencyCode: true },
       }),
     ]);
