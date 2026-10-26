@@ -71,9 +71,10 @@ and stable exact fingerprints. Real isolated PostgreSQL tests cover persistent
 proposal replay, SQL immutability, competing decisions, maker exclusion, stale
 approval refusal, rejection/reproposal, audit rollback and unchanged financial state.
 
-This is the persistent review component, not a complete reconciliation repair
-workflow. Audited repair execution, final incident resolution and the Control UI
-remain to implement. Approval is deliberately not exposed as financial resolution.
+This is the persistent review component. Supported metadata-only repairs and
+immutable resolution receipts are now described in
+`client-savings-reconciliation-repair-v1.md`. Control UI and broader investigation
+remain separate. Approval alone is not financial resolution.
 
 Validation on 26 October 2026: API suite 995 passed/one optional test skipped;
 root invariants 16 passed; targeted diagnostic/review/proof suite 15 passed.

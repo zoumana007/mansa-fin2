@@ -10,6 +10,7 @@ import { SavingsRuleProcessor } from "./savings-rule.processor.js";
 import { SavingsReconciliationController } from "./savings-reconciliation.controller.js";
 import { SavingsReconciliationService } from "./savings-reconciliation.service.js";
 import { SavingsReconciliationReviewService } from "./savings-reconciliation-review.service.js";
+import { SavingsReconciliationRepairService } from "./savings-reconciliation-repair.service.js";
 
 @Module({
   imports: [CapabilityModule, LedgerModule, NotificationModule],
@@ -19,6 +20,7 @@ import { SavingsReconciliationReviewService } from "./savings-reconciliation-rev
     SavingsRuleProcessor,
     SavingsReconciliationService,
     SavingsReconciliationReviewService,
+    SavingsReconciliationRepairService,
     PrismaService,
   ],
 })

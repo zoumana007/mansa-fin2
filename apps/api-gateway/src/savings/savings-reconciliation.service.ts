@@ -3,6 +3,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { confirmedSavingsMovementReplay, savingsMovementPosting } from "./savings-movement.js";
 import { createHash } from "node:crypto";
+import { nextSavingsRuleOccurrence } from "./savings-rule-calendar.js";
 
 /** Read-only evidence inspection. A confirmed posting is NOT authorization to repair state. */
 @Injectable()
@@ -84,6 +85,8 @@ export class SavingsReconciliationService {
       request.executedAt === null;
     return {
       evidenceHash: evidenceHash({ request, destination, evidence }),
+      postingId: evidence?.id ?? null,
+      postedAt: evidence?.postedAt ?? null,
       diagnosis: {
         kind: "WITHDRAWAL" as const,
         id: request.id,
@@ -162,18 +165,40 @@ export class SavingsReconciliationService {
       }
     }
     const linked = evidence !== null && run.ledgerTransactionId === evidence.id;
-    // A terminal rule may retain its last cursor; never infer the occurrence count from one run.
     const cursorAdvanced = rule.nextExecutionAt.getTime() > run.scheduledAt.getTime();
+    let terminalCursor = false;
+    if (
+      rule.status === "COMPLETED" &&
+      rule.completedOccurrences > 0 &&
+      (rule.maxOccurrences === null || rule.completedOccurrences <= rule.maxOccurrences) &&
+      (rule.endsAt === null || run.scheduledAt <= rule.endsAt) &&
+      rule.nextExecutionAt.getTime() === run.scheduledAt.getTime()
+    ) {
+      const first = await database.clientSavingsRuleRun.findFirst({
+        where: { ruleId: rule.id },
+        orderBy: { scheduledAt: "asc" },
+        select: { scheduledAt: true },
+      });
+      if (first !== null)
+        terminalCursor =
+          nextSavingsRuleOccurrence(
+            { ...rule, completedOccurrences: rule.completedOccurrences - 1 },
+            run.scheduledAt,
+            first.scheduledAt,
+          ) === null;
+    }
     const consistent =
       proof === "CONFIRMED" &&
       linked &&
       run.status === "COMPLETED" &&
       run.completedAt !== null &&
-      cursorAdvanced &&
+      (cursorAdvanced || terminalCursor) &&
       rule.completedOccurrences > 0 &&
       run.failureCode === null;
     return {
       evidenceHash: evidenceHash({ run, evidence }),
+      postingId: evidence?.id ?? null,
+      postedAt: evidence?.postedAt ?? null,
       diagnosis: {
         kind: "RULE_RUN" as const,
         id: run.id,

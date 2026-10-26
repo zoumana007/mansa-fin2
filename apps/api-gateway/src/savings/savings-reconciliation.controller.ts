@@ -12,6 +12,11 @@ import {
   DecideSavingsReviewDto,
 } from "./dto/savings-reconciliation.dto.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
+import {
+  SAVINGS_REPAIR_PERMISSION,
+  SavingsReconciliationRepairService,
+} from "./savings-reconciliation-repair.service.js";
+import { ExecuteSavingsRepairDto } from "./dto/savings-reconciliation-repair.dto.js";
 
 @ApiTags("savings-internal")
 @Controller("v1/admin/savings/reconciliation")
@@ -21,7 +26,25 @@ export class SavingsReconciliationController {
   constructor(
     private readonly reconciliation: SavingsReconciliationService,
     private readonly reviews: SavingsReconciliationReviewService,
+    private readonly repairs: SavingsReconciliationRepairService,
   ) {}
+
+  @Get("reviews/:reviewId/resolution")
+  @Header("Cache-Control", "private, no-store")
+  resolution(@Param("reviewId", new ParseUUIDPipe()) id: string) {
+    return this.repairs.get(id);
+  }
+
+  @Post("reviews/:reviewId/repair")
+  @RequirePermissions(LEDGER_PERMISSIONS.auditRead, SAVINGS_REPAIR_PERMISSION)
+  @Header("Cache-Control", "private, no-store")
+  repair(
+    @Param("reviewId", new ParseUUIDPipe()) id: string,
+    @Body() body: ExecuteSavingsRepairDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.repairs.execute(id, request.authentication.userId, body.reason);
+  }
 
   @Get("reviews/:reviewId")
   @Header("Cache-Control", "private, no-store")

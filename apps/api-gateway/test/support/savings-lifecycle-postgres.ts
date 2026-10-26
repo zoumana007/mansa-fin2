@@ -7,6 +7,7 @@ import { SavingsService } from "../../src/savings/savings.service.js";
 import { SavingsReconciliationService } from "../../src/savings/savings-reconciliation.service.js";
 import { savingsMovementPosting } from "../../src/savings/savings-movement.js";
 import { SavingsReconciliationReviewService } from "../../src/savings/savings-reconciliation-review.service.js";
+import { SavingsReconciliationRepairService } from "../../src/savings/savings-reconciliation-repair.service.js";
 
 const url = process.env.SAVINGS_LIFECYCLE_TEST_URL;
 if (!url) throw Error("Isolated PostgreSQL URL required");
@@ -139,6 +140,7 @@ try {
     );
     assert.equal(await prisma.ledgerTransaction.count(), beforeCount);
     const reviews = new SavingsReconciliationReviewService(prisma as never, inspection);
+    const repairs = new SavingsReconciliationRepairService(prisma as never, inspection);
     const proposal = await reviews.propose(
       "WITHDRAWAL",
       request.id,
@@ -207,15 +209,60 @@ try {
       ).status,
       "PENDING",
     );
-    await prisma.clientSavingsVaultWithdrawalRequest.update({
+    let approvedWithdrawalId = proposal.id;
+    if (decided.status !== "APPROVED") {
+      await assert.rejects(
+        repairs.execute(proposal.id, f.owner.id, "Réparer le retrait historique"),
+        /independent/,
+      );
+      await prisma.clientSavingsVaultWithdrawalRequest.update({
+        where: { id: request.id },
+        data: { decisionReason: "Nouvelle inspection isolée" },
+      });
+      const fresh = await reviews.propose(
+        "WITHDRAWAL",
+        request.id,
+        legacy.owner.id,
+        "Nouvelle revue du retrait",
+      );
+      await reviews.decide(fresh.id, f.owner.id, true, "Preuve du retrait contrôlée");
+      approvedWithdrawalId = fresh.id;
+    }
+    await assert.rejects(
+      repairs.execute(approvedWithdrawalId, legacy.owner.id, "Réparer le retrait historique"),
+      /independent/,
+    );
+    const withdrawalReceipt = await repairs.execute(
+      approvedWithdrawalId,
+      f.owner.id,
+      "Réparer le retrait historique",
+    );
+    assert.equal(withdrawalReceipt.ledgerTransactionId, posted.id);
+    assert.equal(
+      (await repairs.execute(approvedWithdrawalId, f.owner.id, "Réparer le retrait historique")).id,
+      withdrawalReceipt.id,
+    );
+    await assert.rejects(
+      repairs.execute(approvedWithdrawalId, f.owner.id, "Autre intention de réparation"),
+      /another intent/,
+    );
+    await assert.rejects(
+      prisma.clientSavingsReconciliationResolution.update({
+        where: { id: withdrawalReceipt.id },
+        data: { reason: "Écraser le reçu historique" },
+      }),
+    );
+    await assert.rejects(
+      prisma.clientSavingsReconciliationResolution.delete({ where: { id: withdrawalReceipt.id } }),
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), beforeCount);
+    const fixed = await prisma.clientSavingsVaultWithdrawalRequest.findUniqueOrThrow({
       where: { id: request.id },
-      data: {
-        status: "EXECUTED",
-        ledgerTransactionId: posted.id,
-        decidedAt: instant,
-        executedAt: instant,
-      },
     });
+    assert.equal(fixed.status, "EXECUTED");
+    assert.ok(fixed.decidedAt);
+    assert.ok(fixed.executedAt);
+    assert.notEqual(fixed.decidedAt.getTime(), instant.getTime());
     assert.equal((await inspection.withdrawal(request.id)).requiresReview, false);
     const rule = await prisma.clientSavingsRule.create({
       data: {
@@ -305,6 +352,212 @@ try {
       (await prisma.clientSavingsRule.findUniqueOrThrow({ where: { id: rule.id } }))
         .completedOccurrences,
       0,
+    );
+    const ledgerBeforeRepair = await prisma.ledgerTransaction.findMany({
+      orderBy: { id: "asc" },
+      include: { entries: { orderBy: { sequence: "asc" } } },
+    });
+    // A failed audit must roll back the repaired run, rule cursor and resolution receipt together.
+    await prisma.$executeRawUnsafe(
+      `CREATE FUNCTION reject_savings_repair_audit() RETURNS trigger AS $$ BEGIN IF NEW.action='savings.reconciliation.repaired' THEN RAISE EXCEPTION 'test repair audit unavailable'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER reject_savings_repair_audit BEFORE INSERT ON access_audit FOR EACH ROW EXECUTE FUNCTION reject_savings_repair_audit()`,
+    );
+    try {
+      await assert.rejects(repairs.execute(revised.id, f.owner.id, "Réparer le calendrier ancien"));
+      assert.equal(
+        (await prisma.clientSavingsRuleRun.findUniqueOrThrow({ where: { id: run.id } })).status,
+        "FAILED",
+      );
+      assert.equal(
+        await prisma.clientSavingsReconciliationResolution.count({
+          where: { reviewId: revised.id },
+        }),
+        0,
+      );
+      assert.equal(
+        (await prisma.clientSavingsRule.findUniqueOrThrow({ where: { id: rule.id } }))
+          .completedOccurrences,
+        0,
+      );
+    } finally {
+      await prisma.$executeRawUnsafe(`DROP TRIGGER reject_savings_repair_audit ON access_audit`);
+      await prisma.$executeRawUnsafe(`DROP FUNCTION reject_savings_repair_audit()`);
+    }
+    const concurrentRepairs = await Promise.allSettled([
+      repairs.execute(revised.id, f.owner.id, "Réparer le calendrier ancien"),
+      repairs.execute(revised.id, f.owner.id, "Réparer le calendrier ancien"),
+    ]);
+    assert.ok(concurrentRepairs.some((result) => result.status === "fulfilled"));
+    const ruleReceipt = await repairs.execute(
+      revised.id,
+      f.owner.id,
+      "Réparer le calendrier ancien",
+    );
+    assert.equal(
+      await prisma.clientSavingsReconciliationResolution.count({ where: { reviewId: revised.id } }),
+      1,
+    );
+    const repairedRule = await prisma.clientSavingsRule.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
+    assert.equal(repairedRule.completedOccurrences, 1);
+    assert.equal(repairedRule.status, "PAUSED");
+    assert.equal(repairedRule.nextExecutionAt.toISOString(), "2026-02-28T12:00:00.000Z");
+    assert.equal((await inspection.ruleRun(run.id)).requiresReview, false);
+    assert.equal((await repairs.get(revised.id)).id, ruleReceipt.id);
+    assert.deepEqual(
+      await prisma.ledgerTransaction.findMany({
+        orderBy: { id: "asc" },
+        include: { entries: { orderBy: { sequence: "asc" } } },
+      }),
+      ledgerBeforeRepair,
+    );
+    const legacyOccurrence = async (
+      options: { count?: number; terminal?: boolean; post?: boolean; active?: boolean } = {},
+    ) => {
+      const legacyRule = await prisma.clientSavingsRule.create({
+        data: {
+          vaultId: legacy.vault.id,
+          sourceWalletId: legacy.source.id,
+          amount: 10n,
+          frequency: "MONTHLY",
+          nextExecutionAt: instant,
+          status: options.active ? "ACTIVE" : "PAUSED",
+          completedOccurrences: options.count ?? 0,
+          maxOccurrences: options.terminal ? 1 : null,
+          idempotencyKey: randomUUID(),
+          requestHash: "c".repeat(64),
+        },
+      });
+      const legacyRun = await prisma.clientSavingsRuleRun.create({
+        data: {
+          ruleId: legacyRule.id,
+          scheduledAt: instant,
+          status: "FAILED",
+          failureCode: "RECONCILIATION_REQUIRED",
+        },
+      });
+      if (options.post !== false)
+        await ledger.postTransaction(
+          savingsMovementPosting(
+            { id: legacy.vault.id, wallet: legacy.savingsWallet },
+            legacy.source,
+            10n,
+            `savings:rule:${legacyRule.id}:${instant.toISOString()}`,
+            "SAVINGS_VAULT_RULE_FUND",
+            "Alimentation automatique du coffre",
+            false,
+            instant,
+          ),
+          legacy.owner.id,
+        );
+      const proposed = await reviews.propose(
+        "RULE_RUN",
+        legacyRun.id,
+        legacy.owner.id,
+        "Examiner une ancienne occurrence",
+      );
+      await reviews.decide(proposed.id, f.owner.id, true, "Vérifier indépendamment la preuve");
+      return { rule: legacyRule, run: legacyRun, review: proposed };
+    };
+    const nextInstant = new Date("2026-02-28T12:00:00Z");
+    const secondRun = await prisma.clientSavingsRuleRun.create({
+      data: {
+        ruleId: rule.id,
+        scheduledAt: nextInstant,
+        status: "FAILED",
+        failureCode: "RECONCILIATION_REQUIRED",
+      },
+    });
+    await ledger.postTransaction(
+      savingsMovementPosting(
+        { id: legacy.vault.id, wallet: legacy.savingsWallet },
+        legacy.source,
+        10n,
+        `savings:rule:${rule.id}:${nextInstant.toISOString()}`,
+        "SAVINGS_VAULT_RULE_FUND",
+        "Alimentation automatique du coffre",
+        false,
+        nextInstant,
+      ),
+      legacy.owner.id,
+    );
+    const secondReview = await reviews.propose(
+      "RULE_RUN",
+      secondRun.id,
+      legacy.owner.id,
+      "Réconcilier la seconde occurrence",
+    );
+    await reviews.decide(secondReview.id, f.owner.id, true, "Vérifier la seconde preuve");
+    await repairs.execute(secondReview.id, f.owner.id, "Réparer le compteur historiquement prouvé");
+    const continuedRule = await prisma.clientSavingsRule.findUniqueOrThrow({
+      where: { id: rule.id },
+    });
+    assert.equal(continuedRule.completedOccurrences, 2);
+    assert.equal(continuedRule.nextExecutionAt.toISOString(), "2026-03-31T12:00:00.000Z");
+    assert.equal(continuedRule.status, "PAUSED");
+    const terminal = await legacyOccurrence({ terminal: true });
+    await repairs.execute(
+      terminal.review.id,
+      f.owner.id,
+      "Clôturer la dernière occurrence prouvée",
+    );
+    assert.equal(
+      (await prisma.clientSavingsRule.findUniqueOrThrow({ where: { id: terminal.rule.id } }))
+        .status,
+      "COMPLETED",
+    );
+    assert.equal((await inspection.ruleRun(terminal.run.id)).requiresReview, false);
+    for (const options of [{ count: 1 }, { post: false }, { active: true }]) {
+      const unsafe = await legacyOccurrence(options);
+      await assert.rejects(
+        repairs.execute(unsafe.review.id, f.owner.id, "Refuser une réparation non prouvée"),
+      );
+      assert.equal(
+        await prisma.clientSavingsReconciliationResolution.count({
+          where: { reviewId: unsafe.review.id },
+        }),
+        0,
+      );
+      assert.equal(
+        (await prisma.clientSavingsRuleRun.findUniqueOrThrow({ where: { id: unsafe.run.id } }))
+          .status,
+        "FAILED",
+      );
+    }
+    const stale = await legacyOccurrence();
+    await prisma.clientSavingsRule.update({
+      where: { id: stale.rule.id },
+      data: { failureAttempts: { increment: 1 } },
+    });
+    await assert.rejects(
+      repairs.execute(stale.review.id, f.owner.id, "Refuser une preuve devenue périmée"),
+      /unchanged/,
+    );
+    const related = await legacyOccurrence();
+    const relatedEvidence = await inspection.captureRuleRun(prisma, related.run.id);
+    assert.ok(relatedEvidence.postingId);
+    await ledger.postTransaction(
+      {
+        ...savingsMovementPosting(
+          { id: legacy.vault.id, wallet: legacy.savingsWallet },
+          legacy.source,
+          1n,
+          randomUUID(),
+          "TEST_RELATED_SAVINGS",
+          "Related test evidence",
+          false,
+          instant,
+        ),
+        parentId: relatedEvidence.postingId,
+      },
+      legacy.owner.id,
+    );
+    await assert.rejects(
+      repairs.execute(related.review.id, f.owner.id, "Refuser la preuve avec mouvement lié"),
+      /related transactions/,
     );
   }
   // Several same-owner/same-currency vaults must have independent real accounts.

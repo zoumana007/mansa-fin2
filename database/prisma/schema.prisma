@@ -1901,6 +1901,7 @@ model User {
   savingsVaultWithdrawalRequests       ClientSavingsVaultWithdrawalRequest[] @relation("ClientSavingsVaultWithdrawalRequester")
   proposedSavingsReviews               ClientSavingsReconciliationReview[] @relation("SavingsReviewMaker")
   decidedSavingsReviews                ClientSavingsReconciliationReview[] @relation("SavingsReviewChecker")
+  executedSavingsRepairs               ClientSavingsReconciliationResolution[] @relation("SavingsRepairExecutor")
   transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
   profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
@@ -2244,11 +2245,30 @@ model ClientSavingsReconciliationReview {
   ruleRun             ClientSavingsRuleRun? @relation(fields: [ruleRunId], references: [id], onDelete: Restrict, map: "savings_review_run_fk")
   maker               User @relation("SavingsReviewMaker", fields: [proposedByUserId], references: [id], onDelete: Restrict, map: "savings_review_maker_fk")
   checker             User? @relation("SavingsReviewChecker", fields: [reviewedByUserId], references: [id], onDelete: Restrict, map: "savings_review_checker_fk")
+  resolution          ClientSavingsReconciliationResolution?
 
   @@unique([withdrawalRequestId, evidenceHash], map: "savings_review_withdrawal_evidence_key")
   @@unique([ruleRunId, evidenceHash], map: "savings_review_run_evidence_key")
   @@index([status, proposedAt], map: "savings_review_status_proposed_idx")
   @@map("client_savings_reconciliation_reviews")
+}
+
+/// Immutable receipt for a metadata-only repair of an already posted movement.
+model ClientSavingsReconciliationResolution {
+  id                   String @id @default(uuid()) @db.Uuid
+  reviewId             String @unique(map: "savings_resolution_review_key") @map("review_id") @db.Uuid
+  ledgerTransactionId  String @map("ledger_transaction_id") @db.Uuid
+  executedByUserId     String @map("executed_by_user_id") @db.Uuid
+  executedAt           DateTime @default(now()) @map("executed_at") @db.Timestamptz(6)
+  reason               String @db.VarChar(1000)
+  beforeEvidenceHash   String @map("before_evidence_hash") @db.Char(64)
+  afterEvidenceHash    String @map("after_evidence_hash") @db.Char(64)
+  outcome              Json
+  review               ClientSavingsReconciliationReview @relation(fields: [reviewId], references: [id], onDelete: Restrict, map: "savings_resolution_review_fk")
+  ledgerTransaction    LedgerTransaction @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict, map: "savings_resolution_ledger_fk")
+  executor             User @relation("SavingsRepairExecutor", fields: [executedByUserId], references: [id], onDelete: Restrict, map: "savings_resolution_executor_fk")
+
+  @@map("client_savings_reconciliation_resolutions")
 }
 
 model ConsentRecord {
@@ -2836,6 +2856,7 @@ model LedgerTransaction {
   createdBy                   User                             @relation("LedgerTransactionCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
   parent                      LedgerTransaction?               @relation("LedgerTransactionParent", fields: [parentId], references: [id], onDelete: Restrict)
   children                    LedgerTransaction[]              @relation("LedgerTransactionParent")
+  savingsResolutions          ClientSavingsReconciliationResolution[]
   entries                     LedgerEntry[]
   auditEntries                LedgerAudit[]
   payment                     Payment?

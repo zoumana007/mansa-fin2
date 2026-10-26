@@ -51,6 +51,11 @@ function fixture(kind: "withdrawal" | "ruleRun") {
       sourceWallet: other,
       nextExecutionAt: instant,
       completedOccurrences: 0,
+      status: "PAUSED",
+      frequency: "MONTHLY" as const,
+      intervalDays: null,
+      maxOccurrences: null as number | null,
+      endsAt: null as Date | null,
     },
   };
   const expected = savingsMovementPosting(
@@ -96,7 +101,10 @@ function fixture(kind: "withdrawal" | "ruleRun") {
     clientSavingsVaultWithdrawalRequest: {
       findUnique: () => Promise.resolve(state.missing ? null : withdrawal),
     },
-    clientSavingsRuleRun: { findUnique: () => Promise.resolve(state.missing ? null : run) },
+    clientSavingsRuleRun: {
+      findUnique: () => Promise.resolve(state.missing ? null : run),
+      findFirst: () => Promise.resolve({ scheduledAt: instant }),
+    },
     wallet: { findUnique: () => Promise.resolve(other) },
     ledgerTransaction: {
       findUnique: (query: unknown) => {
@@ -198,4 +206,21 @@ void test("rule: exact occurrence, linkage and advanced cursor are separately ch
   assert.equal((await f.inspect()).requiresReview, false);
   f.evidence.effectiveAt = new Date("2026-02-01T12:00:00Z");
   assert.equal((await f.inspect()).proof, "MISMATCH");
+});
+
+void test("terminal cursor requires genuine contractual exhaustion, not an excessive count or late occurrence", async () => {
+  const f = fixture("ruleRun");
+  f.run.status = "COMPLETED";
+  f.run.ledgerTransactionId = "ledger";
+  f.run.completedAt = new Date();
+  f.run.failureCode = null;
+  f.run.rule.status = "COMPLETED";
+  f.run.rule.completedOccurrences = 1;
+  f.run.rule.maxOccurrences = 1;
+  assert.equal((await f.inspect()).requiresReview, false);
+  f.run.rule.completedOccurrences = 2;
+  assert.equal((await f.inspect()).requiresReview, true);
+  f.run.rule.completedOccurrences = 1;
+  f.run.rule.endsAt = new Date("2026-01-01T00:00:00Z");
+  assert.equal((await f.inspect()).requiresReview, true);
 });

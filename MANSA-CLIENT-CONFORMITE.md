@@ -46,7 +46,13 @@ distinct, avec empreinte figée, contrôle de péremption, audit transactionnel 
 immutabilité SQL. Une revue approuvée n’est pas une réparation financière.
 Référence : `docs/implementation/client-savings-reconciliation-reviews-v1.md`.
 
-Prochaines priorités : exécution auditée de réparation et résolution opérateur,
+La réparation auditée des métadonnées est livrée pour les retraits et échéances
+dont l’écriture est déjà prouvée, avec reçus immuables et sans second débit.
+Une règle réparée reste en pause, sauf fin contractuelle. Les autres incohérences
+restent bloquées pour investigation. Référence :
+`docs/implementation/client-savings-reconciliation-repair-v1.md`.
+
+Prochaines priorités : interface Control et investigation des cas non réparables,
 reprise persistante des autres intentions (création, demandes partagées, règles),
 découverte contributeur et politique complète permissions/MFA/Control.
 La validation native/visuelle reste distincte des tests.

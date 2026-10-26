@@ -39,15 +39,16 @@ Database/technical failures propagate instead of being reported as absent proof.
 
 This is the diagnostic part of operator reconciliation, **not a complete
 resolution workflow**. Persistent maker-checker reviews are now described in
-`client-savings-reconciliation-reviews-v1.md`; audited repair execution and the
-Control screen remain necessary before an operator can resolve old split commits.
+`client-savings-reconciliation-reviews-v1.md`. Supported metadata-only repairs are
+described in `client-savings-reconciliation-repair-v1.md`; Control remains separate.
 Existing blocks on ambiguous approval, rejection, resume and closure stay intact.
 
 The rule diagnosis deliberately cannot certify aggregate occurrence counts from
 one inspected run. It does not prove provider settlement or determine policy for
 external transactions. Historical changes to amount/source that no longer match
 the posting fail closed as a mismatch. Terminal rules retaining their last cursor
-remain reviewable rather than inferred consistent. No production migration runs.
+are now checked for contractual exhaustion, without certifying aggregate counts.
+No production migration runs.
 
 ## Verification
 

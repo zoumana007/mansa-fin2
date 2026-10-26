@@ -17,14 +17,15 @@ void test("review writes require separate permissions plus Ledger audit and inhe
     ["propose", "savings.reconciliation.propose"],
     ["decide", "savings.reconciliation.decide"],
   ] as const) {
-    assert.deepEqual(
-      Reflect.getMetadata(
-        REQUIRED_PERMISSIONS_KEY,
-        Object.getOwnPropertyDescriptor(SavingsReconciliationController.prototype, method)
-          ?.value as unknown,
-      ),
-      ["ledger.audit.read", permission],
-    );
+    const handler: unknown = Object.getOwnPropertyDescriptor(
+      SavingsReconciliationController.prototype,
+      method,
+    )?.value;
+    assert.ok(typeof handler === "function");
+    assert.deepEqual(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, handler), [
+      "ledger.audit.read",
+      permission,
+    ]);
   }
 });
 
