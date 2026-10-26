@@ -22,6 +22,7 @@ import { CapabilityConfigurationWorkspace } from "./CapabilityConfigurationWorks
 import { MansaPlusWorkspace } from "./MansaPlusWorkspace";
 import { LoyaltyWorkspace } from "./LoyaltyWorkspace";
 import { AddressModeWorkspace } from "./AddressModeWorkspace";
+import { SavingsReconciliationWorkspace } from "./SavingsReconciliationWorkspace";
 import { SubscriptionLegalEntityWorkspace } from "./SubscriptionLegalEntityWorkspace";
 import { SubscriptionCreditNoteWorkspace } from "./SubscriptionCreditNoteWorkspace";
 import { TontineIncidentEvidenceWorkspace } from "./TontineIncidentEvidenceWorkspace";
@@ -215,19 +216,45 @@ export function LockedAdminShell() {
       {isAuthorized && session.access.permissions.has("kyc.read") ? (
         <KycWorkspace session={session} />
       ) : null}
-      {isAuthorized && session.access.permissions.has("tontine.completion.execute") ? <TontineCompletionWorkspace key={`completion:${session.apiBaseUrl}:${session.accessToken}`} session={session} /> : null}
-      {isAuthorized && session.access.permissions.has("tontine.cancellation.execute") ? <TontineCompletionWorkspace key={`cancellation:${session.apiBaseUrl}:${session.accessToken}`} session={session} kind="cancellation" /> : null}
-      {isAuthorized && session.access.permissions.has("tontine.archive.execute") ? <TontineCompletionWorkspace key={`archive:${session.apiBaseUrl}:${session.accessToken}`} session={session} kind="archive" /> : null}
+      {isAuthorized && session.access.permissions.has("tontine.completion.execute") ? (
+        <TontineCompletionWorkspace
+          key={`completion:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("tontine.cancellation.execute") ? (
+        <TontineCompletionWorkspace
+          key={`cancellation:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+          kind="cancellation"
+        />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("tontine.archive.execute") ? (
+        <TontineCompletionWorkspace
+          key={`archive:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+          kind="archive"
+        />
+      ) : null}
       {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
         <TontineRefundModeWorkspace
           key={`refund:${session.apiBaseUrl}:${session.accessToken}`}
           session={session}
         />
       ) : null}
-      {isAuthorized && ["tontine.compliance.review","tontine.fraud.review","tontine.round.replan.apply"].some(permission => session.access.permissions.has(permission)) ? (
-        <TontineDeferredRoundWorkspace key={`deferred-round:${session.apiBaseUrl}:${session.accessToken}`} session={session} />
+      {isAuthorized &&
+      ["tontine.compliance.review", "tontine.fraud.review", "tontine.round.replan.apply"].some(
+        (permission) => session.access.permissions.has(permission),
+      ) ? (
+        <TontineDeferredRoundWorkspace
+          key={`deferred-round:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
       ) : null}
-      {isAuthorized && ["tontine.compliance.review", "tontine.fraud.review", "tontine.payout.reduced.execute"].some(permission => session.access.permissions.has(permission)) ? (
+      {isAuthorized &&
+      ["tontine.compliance.review", "tontine.fraud.review", "tontine.payout.reduced.execute"].some(
+        (permission) => session.access.permissions.has(permission),
+      ) ? (
         <TontineReducedPayoutWorkspace session={session} />
       ) : null}
       {isAuthorized &&
@@ -245,10 +272,16 @@ export function LockedAdminShell() {
         />
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.refund.execute") ? (
-        <TontineRefundSettlementWorkspace key={`refund-settlement:${session.apiBaseUrl}:${session.accessToken}`} session={session} />
+        <TontineRefundSettlementWorkspace
+          key={`refund-settlement:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.compliance.review") ? (
-        <TontineRoundReplanWorkspace key={`round-replan:${session.apiBaseUrl}:${session.accessToken}`} session={session} />
+        <TontineRoundReplanWorkspace
+          key={`round-replan:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
       ) : null}
       {isAuthorized && session.access.permissions.has("tontine.admin.resolve_dispute") ? (
         <TontineDisputeWorkspace
@@ -263,6 +296,12 @@ export function LockedAdminShell() {
 
       {isAuthorized && session.access.permissions.has("ledger.account.read") ? (
         <LedgerWorkspace session={session} />
+      ) : null}
+      {isAuthorized && session.access.permissions.has("ledger.audit.read") ? (
+        <SavingsReconciliationWorkspace
+          key={`savings:${session.apiBaseUrl}:${session.accessToken}`}
+          session={session}
+        />
       ) : null}
 
       {isAuthorized && session.access.permissions.has("payment.read") ? (

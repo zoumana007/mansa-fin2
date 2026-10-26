@@ -23,6 +23,7 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
     ["Rôles", "rbac.role.read"],
     ["Paiements", "payment.read"],
     ["Ledger", "ledger.account.read"],
+    ["Réconciliation épargne", "ledger.audit.read"],
     ["Audit", "access.audit.read"],
     ["Tarification P2P", "transfer.pricing.manage"],
     ["Transferts", "transfer.audit.read"],
@@ -36,7 +37,11 @@ export function visibleAdminSections(context: AdminAccessContext): string[] {
   const visible: string[] = sections
     .filter(([, permission]) => context.permissions.has(permission))
     .map(([label]) => label);
-  if (["tontine.compliance.review", "tontine.fraud.review", "tontine.payout.reduced.execute"].some(permission => context.permissions.has(permission)))
+  if (
+    ["tontine.compliance.review", "tontine.fraud.review", "tontine.payout.reduced.execute"].some(
+      (permission) => context.permissions.has(permission),
+    )
+  )
     visible.push("Versements réduits Tontine");
   return visible;
 }

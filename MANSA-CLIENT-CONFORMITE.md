@@ -52,7 +52,13 @@ Une règle réparée reste en pause, sauf fin contractuelle. Les autres incohér
 restent bloquées pour investigation. Référence :
 `docs/implementation/client-savings-reconciliation-repair-v1.md`.
 
-Prochaines priorités : interface Control et investigation des cas non réparables,
+Control raccorde maintenant diagnostic, proposition, décision distincte et
+réparation sur preuve, avec confirmation explicite et lecture des reçus immuables.
+Le parcours utilise des références UUID ciblées, sans file globale ni correction
+forcée des cas non réparables. Référence :
+`docs/implementation/client-savings-reconciliation-control-v1.md`.
+
+Prochaines priorités : investigation des cas non réparables,
 reprise persistante des autres intentions (création, demandes partagées, règles),
 découverte contributeur et politique complète permissions/MFA/Control.
 La validation native/visuelle reste distincte des tests.
