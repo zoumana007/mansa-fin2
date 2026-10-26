@@ -481,3 +481,62 @@ ciblés passent ; cycle PostgreSQL isolé avec concurrence réelle réussi. Les 
 contrôles structure/sécurité des dépendances/Prisma, TypeScript API, ESLint,
 formatage et compilation NestJS passent. Aucune modification Client, export mobile
 ou validation visuelle supplémentaire n’est revendiqué dans ce bloc.
+
+## 15. Budget personnel par groupe de dépenses — transactions sources
+
+Références relues intégralement pour ce bloc : `budgets-coffres-et-objectifs.md`
+et document 93, sur la référence locale `origin/main` déjà indexée (pas une nouvelle
+affirmation de synchronisation distante). Les exigences de Ledger, confidentialité,
+absence de solde parallèle et isolation des agrégats restent applicables.
+
+Le périmètre GROUP est raccordé au lien existant
+`ExpenseShare.sourceTransactionId -> LedgerTransaction`. Il suit les débits réels
+du compte personnel associés aux dépenses sources du groupe. Ce n’est ni le total
+déclaré des dépenses du groupe, ni la dette personnelle calculée, ni le coût net
+après remboursements. Le formulaire l’explique explicitement. Aucun montant d’un
+autre membre, aucun engagement ou remboursement futur n’est transformé en dépense.
+
+Les nouvelles créations exigent l’UUID du groupe, un compte actif du propriétaire,
+une adhésion existante et le même environnement que ce compte. La découverte privée
+`GET /v1/budgets/groups/:walletId` applique propriétaire, adhésion et environnement,
+avec pagination keyset de 100 éléments et projection limitée à `id`/`name`. Les
+listes de membres et leurs informations privées ne sont pas projetées.
+
+La consommation vérifie à nouveau l’adhésion dans le même snapshot PostgreSQL
+lecture seule que budgets, Ledger et répartitions. Les liens de dépense sont
+limités au créateur authentifié et aux groupes auxquels il adhère. Le calcul
+vérifie wallet, devise, période et environnement du lien/transaction/groupe. Une
+transaction est comptée une fois même si un lien se répète ; ses fractions exactes
+restent conservées. Ni ExpenseShare.totalAmount ni les allocations analytiques ne
+sont ajoutés à ces débits. Une demande de partage annulée n’annule pas son débit
+Ledger d’origine et ne le fait donc pas disparaître du budget.
+
+Après révocation d’adhésion, la découverte et la consommation du groupe cessent
+d’être accessibles à la lecture suivante ; le budget privé historique n’est pas
+supprimé et aucune consommation zéro n’est fabriquée à la place de cet accès perdu.
+Les anciens budgets portant un nom libre restent non raccordés, sans remappage
+arbitraire. Le replay des créations déjà enregistrées conserve la logique existante.
+
+Le sélecteur Client et son parseur/transport paginé sont désormais partagés entre
+commerçants et groupes pour éviter une duplication. Le changement de périmètre
+remonte un sélecteur distinct ; la fermeture le démonte et les réponses obsolètes
+restent ignorées. Aucun changement de langage visuel, couleurs ou navigation.
+Les guides backend/React ont conduit à réutiliser Prisma, les contrôles d’accès,
+le transport privé borné et les composants déjà présents.
+
+Limites : ce bloc ne clôt pas les budgets partagés multi-rôles, les remboursements
+des participants, ni le budget net collectif. Ces flux demandent leur propre lien
+comptable et politique d’inclusion ; ils ne sont pas déduits d’une simple dette.
+Les périmètres CARD/PROJECT/COUNTRY et les autres restes du registre restent ouverts.
+Pas de migration, nouveau fournisseur ou dépendance. Aucun aperçu lancé.
+
+Vérifications : 1 035 tests API réussis, un optionnel ignoré ; 501 tests Client
+réussis. Les sept tests API ajoutés vérifient identifiant, adhésion, environnement,
+pagination, précision exacte, déduplication, exclusions et révocation. Les trois
+tests Client ajoutés vérifient transport privé, minimisation, contrat, pagination
+et délai JSON. PostgreSQL isolé confirme création, consommation d’un débit source,
+exclusion d’une dette sans source, maintien du débit après annulation du partage
+et révocation effective à la lecture suivante. TypeScript API/Client, ESLint,
+formatage, compilation NestJS et les 11 contrôles structure/sécurité/Prisma passent.
+Les exports Expo iOS/Android réussissent, sans lancement de simulateur ni nouvelle
+validation visuelle ou tactile sur appareil.

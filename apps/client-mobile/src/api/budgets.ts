@@ -83,28 +83,47 @@ export async function listClientBudgets(
     await request(session, "/v1/budgets", "GET", undefined, fetcher, timeoutMs),
   );
 }
-export interface ClientBudgetMerchant {
+export interface ClientBudgetSource {
   id: string;
   name: string;
 }
-export async function getClientBudgetMerchants(
+export type ClientBudgetMerchant = ClientBudgetSource;
+export function getClientBudgetMerchants(
   session: ClientSession,
   after?: string,
   fetcher?: typeof fetch,
   timeoutMs?: number,
-): Promise<{ items: ClientBudgetMerchant[]; nextCursor: string | null }> {
+) {
+  return getClientBudgetSources(session, "merchants", after, fetcher, timeoutMs);
+}
+export function getClientBudgetGroups(
+  session: ClientSession,
+  after?: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  return getClientBudgetSources(session, "groups", after, fetcher, timeoutMs);
+}
+async function getClientBudgetSources(
+  session: ClientSession,
+  resource: "merchants" | "groups",
+  after?: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+): Promise<{ items: ClientBudgetSource[]; nextCursor: string | null }> {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  if (after !== undefined && !uuid.test(after)) throw new Error("Page de commerçants invalide.");
+  if (after !== undefined && !uuid.test(after))
+    throw new Error("Page de sources du budget invalide.");
   const value = await request<unknown>(
     session,
-    `/v1/budgets/merchants/${encodeURIComponent(session.payerWalletId)}${after === undefined ? "" : `?after=${encodeURIComponent(after)}`}`,
+    `/v1/budgets/${resource}/${encodeURIComponent(session.payerWalletId)}${after === undefined ? "" : `?after=${encodeURIComponent(after)}`}`,
     "GET",
     undefined,
     fetcher,
     timeoutMs,
   );
   if (value === null || typeof value !== "object" || Array.isArray(value))
-    throw new Error("Liste de commerçants non confirmée.");
+    throw new Error("Liste des sources du budget non confirmée.");
   const v = value as Record<string, unknown>;
   if (
     v.walletId !== session.payerWalletId ||
@@ -112,11 +131,11 @@ export async function getClientBudgetMerchants(
     v.items.length > 100 ||
     !(v.nextCursor === null || (typeof v.nextCursor === "string" && uuid.test(v.nextCursor)))
   )
-    throw new Error("Liste de commerçants non confirmée.");
+    throw new Error("Liste des sources du budget non confirmée.");
   const seen = new Set<string>();
   const items = v.items.map((item: unknown) => {
     if (item === null || typeof item !== "object" || Array.isArray(item))
-      throw new Error("Commerçant non confirmé.");
+      throw new Error("Source du budget non confirmée.");
     const m = item as Record<string, unknown>;
     if (
       typeof m.id !== "string" ||
@@ -124,9 +143,9 @@ export async function getClientBudgetMerchants(
       seen.has(m.id) ||
       typeof m.name !== "string" ||
       m.name.trim() === "" ||
-      m.name.length > 200
+      m.name.length > (resource === "groups" ? 80 : 200)
     )
-      throw new Error("Commerçant non confirmé.");
+      throw new Error("Source du budget non confirmée.");
     seen.add(m.id);
     return { id: m.id, name: m.name };
   });
@@ -134,7 +153,7 @@ export async function getClientBudgetMerchants(
     v.nextCursor !== null &&
     (items.length !== 100 || items.at(-1)?.id !== v.nextCursor || v.nextCursor === after)
   )
-    throw new Error("Pagination des commerçants non confirmée.");
+    throw new Error("Pagination des sources du budget non confirmée.");
   return { items, nextCursor: v.nextCursor };
 }
 /** Prerequisite for budget creation, with the same bounded private transport. */

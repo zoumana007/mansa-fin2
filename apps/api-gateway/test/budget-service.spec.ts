@@ -345,6 +345,14 @@ test("category and period budget usage only count the owner's posted debits in t
       transaction: {
         select: {
           effectiveAt: true,
+          environment: true,
+          expenseShares: {
+            where: {
+              creatorUserId: "user-a",
+              expenseGroup: { memberships: { some: { userId: "user-a" } } },
+            },
+            select: { expenseGroupId: true, environment: true },
+          },
           payment: {
             select: {
               status: true,
@@ -391,7 +399,7 @@ test("budget creation verifies the active owned wallet and its currency", async 
   });
   assert.deepEqual(walletQuery, {
     where: { id: "wallet-a", ownerUserId: "user-a", status: "ACTIVE" },
-    select: { id: true, currencyCode: true },
+    select: { id: true, currencyCode: true, environment: true },
   });
   assert.match(
     JSON.stringify(createInput, (_, value: unknown) =>

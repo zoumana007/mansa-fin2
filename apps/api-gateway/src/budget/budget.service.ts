@@ -13,7 +13,7 @@ import {
 
 const normalizeBudgetCategory = (value: string) =>
   value.normalize("NFC").trim().toLocaleLowerCase("fr-FR");
-const merchantIdPattern =
+const budgetSourceIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 function postedMerchantPaymentFrom(walletId: string) {
   return {
@@ -73,7 +73,7 @@ export class BudgetService {
     private readonly notifications?: NotificationService,
   ) {}
   async merchants(userId: string, walletId: string, after?: string) {
-    if (after !== undefined && (typeof after !== "string" || !merchantIdPattern.test(after)))
+    if (after !== undefined && (typeof after !== "string" || !budgetSourceIdPattern.test(after)))
       throw new ConflictException("Budget merchant cursor is invalid");
     await this.guard(userId, false);
     const wallet = await this.prisma.wallet.findFirst({
@@ -108,6 +108,32 @@ export class BudgetService {
       orderBy: { createdAt: "desc" },
       select: budgetPublicSelection,
     });
+  }
+  async groups(userId: string, walletId: string, after?: string) {
+    if (after !== undefined && (typeof after !== "string" || !budgetSourceIdPattern.test(after)))
+      throw new ConflictException("Budget group cursor is invalid");
+    await this.guard(userId, false);
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { id: walletId, ownerUserId: userId, status: "ACTIVE" },
+      select: { id: true, environment: true },
+    });
+    if (wallet === null) throw new ConflictException("Budget wallet is not available");
+    const rows = await this.prisma.expenseGroup.findMany({
+      where: {
+        ...(after === undefined ? {} : { id: { gt: after } }),
+        environment: wallet.environment,
+        memberships: { some: { userId } },
+      },
+      select: { id: true, name: true },
+      orderBy: { id: "asc" },
+      take: 101,
+    });
+    const items = rows.slice(0, 100).map((row) => ({ id: row.id, name: row.name }));
+    return {
+      walletId: wallet.id,
+      items,
+      nextCursor: rows.length > 100 ? (items.at(-1)?.id ?? null) : null,
+    };
   }
   async create(
     userId: string,
@@ -174,15 +200,29 @@ export class BudgetService {
     };
     const existing = await replay();
     if (existing !== null) return existing;
-    if (input.scope === "MERCHANT" && !merchantIdPattern.test(scopeValue ?? ""))
+    if (
+      ["MERCHANT", "GROUP"].includes(input.scope) &&
+      !budgetSourceIdPattern.test(scopeValue ?? "")
+    )
       throw new ConflictException("Budget inputs are invalid");
     await this.guard(userId, true);
     const wallet = await this.prisma.wallet.findFirst({
       where: { id: input.walletId, ownerUserId: userId, status: "ACTIVE" },
-      select: { id: true, currencyCode: true },
+      select: { id: true, currencyCode: true, environment: true },
     });
     if (wallet?.currencyCode !== input.currencyCode)
       throw new ConflictException("Budget wallet is not available");
+    if (input.scope === "GROUP") {
+      const group = await this.prisma.expenseGroup.findFirst({
+        where: {
+          id: scopeValue ?? "",
+          environment: wallet.environment,
+          memberships: { some: { userId } },
+        },
+        select: { id: true },
+      });
+      if (group === null) throw new ConflictException("Budget group is not available");
+    }
     if (input.scope === "MERCHANT") {
       const merchant = await this.prisma.merchantProfile.findFirst({
         where: {
@@ -267,13 +307,33 @@ export class BudgetService {
     const budgets = await database.clientBudget.findMany({
       where: { ownerUserId: userId, status: { not: "ARCHIVED" } },
     });
+    const groupIds = [
+      ...new Set(
+        budgets.flatMap((budget) =>
+          budget.scope === "GROUP" && budgetSourceIdPattern.test(budget.scopeValue ?? "")
+            ? [(budget.scopeValue ?? "").toLowerCase()]
+            : [],
+        ),
+      ),
+    ];
+    const groups =
+      groupIds.length === 0
+        ? []
+        : await database.expenseGroup.findMany({
+            where: { id: { in: groupIds }, memberships: { some: { userId } } },
+            select: { id: true, environment: true },
+          });
+    const groupEnvironment = new Map(groups.map((group) => [group.id, group.environment]));
     const trackableBudgets = budgets.flatMap((budget) =>
       budget.walletId === null
         ? []
         : budget.scope === "PERIOD"
           ? [{ ...budget, walletId: budget.walletId }]
           : (budget.scope === "CATEGORY" ||
-                (budget.scope === "MERCHANT" && merchantIdPattern.test(budget.scopeValue ?? ""))) &&
+                (budget.scope === "MERCHANT" &&
+                  budgetSourceIdPattern.test(budget.scopeValue ?? "")) ||
+                (budget.scope === "GROUP" &&
+                  groupEnvironment.has(budget.scopeValue?.toLowerCase() ?? ""))) &&
               budget.scopeValue !== null
             ? [{ ...budget, walletId: budget.walletId, scopeValue: budget.scopeValue }]
             : [],
@@ -319,6 +379,14 @@ export class BudgetService {
           transaction: {
             select: {
               effectiveAt: true,
+              environment: true,
+              expenseShares: {
+                where: {
+                  creatorUserId: userId,
+                  expenseGroup: { memberships: { some: { userId } } },
+                },
+                select: { expenseGroupId: true, environment: true },
+              },
               payment: {
                 select: {
                   status: true,
@@ -382,7 +450,17 @@ export class BudgetService {
         )
           continue;
         const allocations = splitsByTransaction.get(entry.transactionId);
-        if (budget.scope === "MERCHANT") {
+        if (budget.scope === "GROUP") {
+          const id = budget.scopeValue?.toLowerCase() ?? "";
+          if (
+            groupEnvironment.get(id) === entry.transaction.environment &&
+            entry.transaction.expenseShares.some(
+              (share) =>
+                share.expenseGroupId === id && share.environment === entry.transaction.environment,
+            )
+          )
+            spent += entry.exactAtoms;
+        } else if (budget.scope === "MERCHANT") {
           const payment = entry.transaction.payment;
           if (
             payment?.status === "COMPLETED" &&

@@ -40,7 +40,7 @@ class CreateBudgetDto {
 class UpdateBudgetStatusDto {
   @Matches(/^(ACTIVE|PAUSED|ARCHIVED)$/) status!: "ACTIVE" | "PAUSED" | "ARCHIVED";
 }
-class BudgetMerchantQueryDto {
+class BudgetSourceQueryDto {
   @IsOptional() @IsUUID() after?: string;
 }
 @Controller("v1/budgets")
@@ -57,13 +57,20 @@ export class BudgetController {
   }
   @Get("merchants/:walletId") @Header("Cache-Control", "private, no-store") merchants(
     @Param("walletId", new ParseUUIDPipe()) walletId: string,
-    @Query() query: BudgetMerchantQueryDto,
+    @Query() query: BudgetSourceQueryDto,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.budgets.merchants(request.authentication.userId, walletId, query.after);
   }
   @Post() create(@Body() input: CreateBudgetDto, @Req() request: AuthenticatedRequest) {
     return this.budgets.create(request.authentication.userId, input);
+  }
+  @Get("groups/:walletId") @Header("Cache-Control", "private, no-store") groups(
+    @Param("walletId", new ParseUUIDPipe()) walletId: string,
+    @Query() query: BudgetSourceQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.groups(request.authentication.userId, walletId, query.after);
   }
   @Post(":budgetId/status") updateStatus(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,

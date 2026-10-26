@@ -6,7 +6,8 @@ import {
   getClientBudgetUsage,
   getClientBudgetWallet,
   getClientBudgetMerchants,
-  type ClientBudgetMerchant,
+  getClientBudgetGroups,
+  type ClientBudgetSource,
   listClientBudgets,
   updateClientBudgetStatus,
   type ClientBudget,
@@ -139,7 +140,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
     if (
       session === null ||
       title.trim() === "" ||
-      (["CATEGORY", "MERCHANT"].includes(scope) && scopeValue.trim() === "") ||
+      (["CATEGORY", "MERCHANT", "GROUP"].includes(scope) && scopeValue.trim() === "") ||
       Number.isNaN(new Date(start).getTime()) ||
       Number.isNaN(new Date(end).getTime()) ||
       new Date(end) <= new Date(start)
@@ -279,15 +280,17 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               />
             </>
           )}
-          {!creating || scope !== "MERCHANT" ? null : (
-            <BudgetMerchantPicker
+          {!creating || (scope !== "MERCHANT" && scope !== "GROUP") ? null : (
+            <BudgetSourcePicker
+              key={scope}
+              kind={scope}
               session={session}
               selected={scopeValue}
               disabled={submitting}
               onSelect={setScopeValue}
             />
           )}
-          {scope === "MERCHANT" ? null : (
+          {scope === "MERCHANT" || scope === "GROUP" ? null : (
             <TextInput
               accessibilityLabel="Valeur du périmètre du budget"
               onChangeText={setScopeValue}
@@ -511,18 +514,20 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   );
 }
 
-function BudgetMerchantPicker({
+function BudgetSourcePicker({
+  kind,
   session,
   selected,
   disabled,
   onSelect,
 }: {
+  kind: "MERCHANT" | "GROUP";
   session: ClientSession;
   selected: string;
   disabled: boolean;
   onSelect: (id: string) => void;
 }) {
-  const [items, setItems] = useState<ClientBudgetMerchant[]>([]);
+  const [items, setItems] = useState<ClientBudgetSource[]>([]);
   const [after, setAfter] = useState<string | undefined>(undefined);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -532,7 +537,8 @@ function BudgetMerchantPicker({
     let current = true;
     setLoading(true);
     setError(null);
-    void getClientBudgetMerchants(session, after)
+    const getSources = kind === "GROUP" ? getClientBudgetGroups : getClientBudgetMerchants;
+    void getSources(session, after)
       .then((page) => {
         if (!current) return;
         setItems((previous) => {
@@ -553,25 +559,37 @@ function BudgetMerchantPicker({
     return () => {
       current = false;
     };
-  }, [session, after, retry]);
+  }, [session, after, retry, kind]);
   return (
     <View>
-      <Text style={styles.label}>Commerçants déjà payés depuis ce compte</Text>
+      <Text style={styles.label}>
+        {kind === "GROUP" ? "Mes groupes de dépenses" : "Commerçants déjà payés depuis ce compte"}
+      </Text>
+      {kind === "GROUP" ? (
+        <Text style={styles.label}>
+          Suit les débits de ce compte liés au groupe, pas les dettes ni les dépenses des autres
+          membres.
+        </Text>
+      ) : null}
       <ScopeRow
         selected={selected}
         disabled={disabled || loading}
         onSelect={onSelect}
         options={items.map((item) => ({ label: item.name, value: item.id }))}
       />
-      {loading ? <Text style={styles.label}>Chargement des commerçants…</Text> : null}
+      {loading ? <Text style={styles.label}>Chargement…</Text> : null}
       {!loading && error === null && items.length === 0 ? (
-        <Text style={styles.label}>Aucun paiement commerçant confirmé sur ce compte.</Text>
+        <Text style={styles.label}>
+          {kind === "GROUP"
+            ? "Aucun groupe accessible pour ce compte."
+            : "Aucun paiement commerçant confirmé sur ce compte."}
+        </Text>
       ) : null}
       {error === null ? null : (
         <>
           <Text style={styles.error}>{error}</Text>
           <ActionButton
-            accessibilityHint="Recharge la page des commerçants de ce compte"
+            accessibilityHint="Recharge les sources accessibles du budget"
             disabled={disabled || loading}
             onPress={() => {
               setRetry((value) => value + 1);
@@ -584,14 +602,14 @@ function BudgetMerchantPicker({
       )}
       {nextCursor === null || error !== null ? null : (
         <ActionButton
-          accessibilityHint="Charge la page suivante des commerçants de ce compte"
+          accessibilityHint="Charge la page suivante des sources du budget"
           disabled={disabled || loading}
           onPress={() => {
             setAfter(nextCursor);
           }}
           variant="secondary"
         >
-          Voir plus de commerçants
+          {kind === "GROUP" ? "Voir plus de groupes" : "Voir plus de commerçants"}
         </ActionButton>
       )}
     </View>

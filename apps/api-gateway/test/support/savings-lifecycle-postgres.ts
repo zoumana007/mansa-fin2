@@ -92,6 +92,101 @@ try {
   });
   const f = await fixture();
   {
+    const payer = await fixture();
+    const owner = await fixture();
+    const budgets = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const group = await prisma.expenseGroup.create({
+      data: {
+        countryCode: context.countryCode,
+        environment: context.environment,
+        publicReference: randomUUID(),
+        ownerUserId: owner.owner.id,
+        name: "Voyage partagé",
+        memberships: {
+          create: [
+            { userId: owner.owner.id, role: "OWNER" },
+            { userId: payer.owner.id, role: "MEMBER" },
+          ],
+        },
+      },
+    });
+    const input = {
+      title: "Mes dépenses du groupe",
+      scope: "GROUP" as const,
+      scopeValue: group.id,
+      walletId: payer.source.id,
+      currencyCode: "XOF",
+      limitAmount: "200",
+      periodStart: new Date(Date.now() - 86400000).toISOString(),
+      periodEnd: new Date(Date.now() + 86400000).toISOString(),
+    };
+    assert.deepEqual((await budgets.groups(payer.owner.id, payer.source.id)).items, [
+      { id: group.id, name: group.name },
+    ]);
+    const budget = await budgets.create(payer.owner.id, input);
+    assert.equal((await budgets.usage(payer.owner.id))[0]?.spentAmount, "0");
+    const posting = await ledger.postTransaction(
+      {
+        ...context,
+        journalCode: "GENERAL",
+        type: "TEST_GROUP_BUDGET",
+        idempotencyKey: randomUUID(),
+        description: "Isolated group budget",
+        source: "test",
+        effectiveAt: new Date().toISOString(),
+        entries: [
+          {
+            accountId: payer.source.ledgerAccountId,
+            direction: "DEBIT",
+            amount: "100",
+            label: "test",
+          },
+          { accountId: payer.treasury.id, direction: "CREDIT", amount: "100", label: "test" },
+        ],
+      },
+      payer.owner.id,
+    );
+    await prisma.expenseShare.create({
+      data: {
+        ...context,
+        publicReference: randomUUID(),
+        creatorUserId: payer.owner.id,
+        sourceTransactionId: posting.id,
+        expenseGroupId: group.id,
+        totalAmount: 100n,
+        status: "CANCELLED",
+      },
+    });
+    // Declared debt without a source transaction is not real spending.
+    await prisma.expenseShare.create({
+      data: {
+        ...context,
+        publicReference: randomUUID(),
+        creatorUserId: payer.owner.id,
+        expenseGroupId: group.id,
+        totalAmount: 500n,
+      },
+    });
+    const beforeUsage = await prisma.ledgerTransaction.count();
+    const usage = (await budgets.usage(payer.owner.id)).find((item) => item.budgetId === budget.id);
+    assert.ok(usage);
+    assert.equal(usage.spentAmount, "100");
+    assert.equal(usage.remainingAmount, "100");
+    assert.equal(await prisma.ledgerTransaction.count(), beforeUsage);
+    await prisma.expenseGroupMember.deleteMany({
+      where: { expenseGroupId: group.id, userId: payer.owner.id },
+    });
+    assert.deepEqual((await budgets.groups(payer.owner.id, payer.source.id)).items, []);
+    assert.deepEqual(await budgets.usage(payer.owner.id), []);
+    await assert.rejects(
+      budgets.create(payer.owner.id, { ...input, title: "Après révocation" }),
+      /group is not available/,
+    );
+  }
+  {
     const isolated = await fixture();
     const budgetService = new BudgetService(
       prisma as never,
