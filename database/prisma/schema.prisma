@@ -1899,6 +1899,8 @@ model User {
   clientSavingsVaults                  ClientSavingsVault[]                  @relation("ClientSavingsVaultOwner")
   savingsVaultParticipations           ClientSavingsVaultParticipant[]       @relation("ClientSavingsVaultParticipantUser")
   savingsVaultWithdrawalRequests       ClientSavingsVaultWithdrawalRequest[] @relation("ClientSavingsVaultWithdrawalRequester")
+  proposedSavingsReviews               ClientSavingsReconciliationReview[] @relation("SavingsReviewMaker")
+  decidedSavingsReviews                ClientSavingsReconciliationReview[] @relation("SavingsReviewChecker")
   transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
   profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
@@ -2170,6 +2172,7 @@ model ClientSavingsVaultWithdrawalRequest {
   updatedAt           DateTime                                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   vault               ClientSavingsVault                        @relation(fields: [vaultId], references: [id], onDelete: Restrict)
   requester           User                                      @relation("ClientSavingsVaultWithdrawalRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  reconciliationReviews ClientSavingsReconciliationReview[]
 
   @@unique([vaultId, requesterUserId, idempotencyKey], map: "client_savings_vault_withdrawal_requests_vault_id_requester_use")
   @@index([vaultId, status, createdAt], map: "client_savings_vault_withdrawal_requests_vault_id_status_create")
@@ -2216,10 +2219,36 @@ model ClientSavingsRuleRun {
   updatedAt           DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
   rule                ClientSavingsRule          @relation(fields: [ruleId], references: [id], onDelete: Restrict)
   ledgerTransaction   LedgerTransaction?         @relation(fields: [ledgerTransactionId], references: [id], onDelete: Restrict)
+  reconciliationReviews ClientSavingsReconciliationReview[]
 
   @@unique([ruleId, scheduledAt])
   @@index([status, updatedAt])
   @@map("client_savings_rule_runs")
+}
+
+/// Review of frozen evidence only. APPROVED does not resolve or mutate financial state.
+model ClientSavingsReconciliationReview {
+  id                  String @id @default(uuid()) @db.Uuid
+  withdrawalRequestId String? @map("withdrawal_request_id") @db.Uuid
+  ruleRunId           String? @map("rule_run_id") @db.Uuid
+  evidenceHash        String @map("evidence_hash") @db.Char(64)
+  diagnosis           Json
+  status              String @default("OPEN") @db.VarChar(20)
+  proposedByUserId    String @map("proposed_by_user_id") @db.Uuid
+  proposedAt          DateTime @default(now()) @map("proposed_at") @db.Timestamptz(6)
+  proposalReason      String @map("proposal_reason") @db.VarChar(1000)
+  reviewedByUserId    String? @map("reviewed_by_user_id") @db.Uuid
+  reviewedAt          DateTime? @map("reviewed_at") @db.Timestamptz(6)
+  reviewReason        String? @map("review_reason") @db.VarChar(1000)
+  withdrawalRequest   ClientSavingsVaultWithdrawalRequest? @relation(fields: [withdrawalRequestId], references: [id], onDelete: Restrict, map: "savings_review_withdrawal_fk")
+  ruleRun             ClientSavingsRuleRun? @relation(fields: [ruleRunId], references: [id], onDelete: Restrict, map: "savings_review_run_fk")
+  maker               User @relation("SavingsReviewMaker", fields: [proposedByUserId], references: [id], onDelete: Restrict, map: "savings_review_maker_fk")
+  checker             User? @relation("SavingsReviewChecker", fields: [reviewedByUserId], references: [id], onDelete: Restrict, map: "savings_review_checker_fk")
+
+  @@unique([withdrawalRequestId, evidenceHash], map: "savings_review_withdrawal_evidence_key")
+  @@unique([ruleRunId, evidenceHash], map: "savings_review_run_evidence_key")
+  @@index([status, proposedAt], map: "savings_review_status_proposed_idx")
+  @@map("client_savings_reconciliation_reviews")
 }
 
 model ConsentRecord {

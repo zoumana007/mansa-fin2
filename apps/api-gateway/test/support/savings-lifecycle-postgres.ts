@@ -6,6 +6,7 @@ import { LedgerService } from "../../src/ledger/ledger.service.js";
 import { SavingsService } from "../../src/savings/savings.service.js";
 import { SavingsReconciliationService } from "../../src/savings/savings-reconciliation.service.js";
 import { savingsMovementPosting } from "../../src/savings/savings-movement.js";
+import { SavingsReconciliationReviewService } from "../../src/savings/savings-reconciliation-review.service.js";
 
 const url = process.env.SAVINGS_LIFECYCLE_TEST_URL;
 if (!url) throw Error("Isolated PostgreSQL URL required");
@@ -137,6 +138,75 @@ try {
       "PENDING",
     );
     assert.equal(await prisma.ledgerTransaction.count(), beforeCount);
+    const reviews = new SavingsReconciliationReviewService(prisma as never, inspection);
+    const proposal = await reviews.propose(
+      "WITHDRAWAL",
+      request.id,
+      legacy.owner.id,
+      "Contrôler la preuve historique",
+    );
+    assert.equal(
+      (
+        await reviews.propose(
+          "WITHDRAWAL",
+          request.id,
+          legacy.owner.id,
+          "Contrôler la preuve historique",
+        )
+      ).id,
+      proposal.id,
+    );
+    await assert.rejects(
+      reviews.decide(proposal.id, legacy.owner.id, true, "Vérification du dossier"),
+      /maker cannot/,
+    );
+    await assert.rejects(
+      prisma.clientSavingsReconciliationReview.update({
+        where: { id: proposal.id },
+        data: { evidenceHash: "f".repeat(64) },
+      }),
+    );
+    await assert.rejects(
+      prisma.clientSavingsReconciliationReview.delete({ where: { id: proposal.id } }),
+    );
+    await assert.rejects(
+      prisma.clientSavingsReconciliationReview.update({
+        where: { id: proposal.id },
+        data: {
+          status: "APPROVED",
+          reviewedByUserId: legacy.owner.id,
+          reviewedAt: new Date(),
+          reviewReason: "Tentative de validation propre",
+        },
+      }),
+    );
+    const decisions = await Promise.allSettled([
+      reviews.decide(proposal.id, f.owner.id, true, "Preuve contrôlée séparément"),
+      reviews.decide(proposal.id, f.owner.id, false, "Rejet de contrôle concurrent"),
+    ]);
+    assert.equal(decisions.filter((result) => result.status === "fulfilled").length, 1);
+    const decided = await reviews.get(proposal.id);
+    assert.ok(["APPROVED", "REJECTED"].includes(decided.status));
+    await assert.rejects(
+      prisma.clientSavingsReconciliationReview.update({
+        where: { id: proposal.id },
+        data: { reviewReason: "Tentative de modification finale" },
+      }),
+    );
+    assert.equal(await prisma.accessAudit.count({ where: { targetId: proposal.id } }), 2);
+    await assert.rejects(
+      reviews.decide(proposal.id, f.owner.id, true, "Décision déjà finalisée"),
+      /already decided/,
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), beforeCount);
+    assert.equal(
+      (
+        await prisma.clientSavingsVaultWithdrawalRequest.findUniqueOrThrow({
+          where: { id: request.id },
+        })
+      ).status,
+      "PENDING",
+    );
     await prisma.clientSavingsVaultWithdrawalRequest.update({
       where: { id: request.id },
       data: {
@@ -182,6 +252,55 @@ try {
     );
     assert.equal((await inspection.ruleRun(run.id)).proof, "CONFIRMED");
     assert.equal((await inspection.ruleRun(run.id)).requiresReview, true);
+    const ruleReview = await reviews.propose(
+      "RULE_RUN",
+      run.id,
+      legacy.owner.id,
+      "Vérifier le calendrier ancien",
+    );
+    await prisma.clientSavingsRule.update({
+      where: { id: rule.id },
+      data: { failureAttempts: { increment: 1 } },
+    });
+    await assert.rejects(
+      reviews.decide(ruleReview.id, f.owner.id, true, "Valider une preuve ancienne"),
+      /evidence changed/,
+    );
+    assert.equal((await reviews.get(ruleReview.id)).status, "OPEN");
+    // A checker can reject an obsolete proposal, but cannot approve its stale fingerprint.
+    assert.equal(
+      (await reviews.decide(ruleReview.id, f.owner.id, false, "Rejet de la preuve périmée")).status,
+      "REJECTED",
+    );
+    const revised = await reviews.propose(
+      "RULE_RUN",
+      run.id,
+      legacy.owner.id,
+      "Nouvelle capture du calendrier",
+    );
+    assert.notEqual(revised.id, ruleReview.id);
+    await prisma.$executeRawUnsafe(
+      `CREATE FUNCTION reject_savings_review_test_audit() RETURNS trigger AS $$ BEGIN IF NEW.action LIKE 'savings.reconciliation.%' THEN RAISE EXCEPTION 'test audit unavailable'; END IF; RETURN NEW; END; $$ LANGUAGE plpgsql`,
+    );
+    await prisma.$executeRawUnsafe(
+      `CREATE TRIGGER reject_savings_review_test_audit BEFORE INSERT ON access_audit FOR EACH ROW EXECUTE FUNCTION reject_savings_review_test_audit()`,
+    );
+    try {
+      await assert.rejects(
+        reviews.decide(revised.id, f.owner.id, true, "Nouvelle preuve contrôlée"),
+      );
+      assert.equal((await reviews.get(revised.id)).status, "OPEN");
+      assert.equal(await prisma.accessAudit.count({ where: { targetId: revised.id } }), 1);
+    } finally {
+      await prisma.$executeRawUnsafe(
+        `DROP TRIGGER reject_savings_review_test_audit ON access_audit`,
+      );
+      await prisma.$executeRawUnsafe(`DROP FUNCTION reject_savings_review_test_audit()`);
+    }
+    assert.equal(
+      (await reviews.decide(revised.id, f.owner.id, true, "Nouvelle preuve contrôlée")).status,
+      "APPROVED",
+    );
     assert.equal(
       (await prisma.clientSavingsRule.findUniqueOrThrow({ where: { id: rule.id } }))
         .completedOccurrences,

@@ -38,9 +38,9 @@ transaction, advance a cursor, change a status, resume a rule or close a case.
 Database/technical failures propagate instead of being reported as absent proof.
 
 This is the diagnostic part of operator reconciliation, **not a complete
-resolution workflow**. There is not yet a persistent savings reconciliation case,
-maker-checker proposal/approval, audited repair execution or Control screen.
-Those remain necessary before an operator can resolve old split commits.
+resolution workflow**. Persistent maker-checker reviews are now described in
+`client-savings-reconciliation-reviews-v1.md`; audited repair execution and the
+Control screen remain necessary before an operator can resolve old split commits.
 Existing blocks on ambiguous approval, rejection, resume and closure stay intact.
 
 The rule diagnosis deliberately cannot certify aggregate occurrence counts from

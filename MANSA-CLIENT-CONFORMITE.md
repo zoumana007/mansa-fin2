@@ -41,7 +41,12 @@ vérifie maintenant les preuves Ledger dans un snapshot cohérent, sous MFA et
 permission d’audit Ledger. Aucun dossier n’est réparé automatiquement. Référence :
 `docs/implementation/client-savings-reconciliation-diagnostics-v1.md`.
 
-Prochaines priorités : dossiers persistants et résolution opérateur maker-checker,
+Les revues de preuves sont maintenant persistantes et soumises à un opérateur
+distinct, avec empreinte figée, contrôle de péremption, audit transactionnel et
+immutabilité SQL. Une revue approuvée n’est pas une réparation financière.
+Référence : `docs/implementation/client-savings-reconciliation-reviews-v1.md`.
+
+Prochaines priorités : exécution auditée de réparation et résolution opérateur,
 reprise persistante des autres intentions (création, demandes partagées, règles),
 découverte contributeur et politique complète permissions/MFA/Control.
 La validation native/visuelle reste distincte des tests.
