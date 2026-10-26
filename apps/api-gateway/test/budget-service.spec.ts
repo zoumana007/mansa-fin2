@@ -224,7 +224,21 @@ test("an archived budget is terminal and every transition remains owner-scoped",
     service.updateStatus("user-a", "budget-a", "ACTIVE"),
     (error: unknown) => error instanceof ConflictException,
   );
-  assert.deepEqual(query, { where: { id: "budget-a", ownerUserId: "user-a" } });
+  assert.deepEqual(query, {
+    where: { id: "budget-a", ownerUserId: "user-a" },
+    select: {
+      id: true,
+      walletId: true,
+      title: true,
+      scope: true,
+      scopeValue: true,
+      currencyCode: true,
+      limitAmount: true,
+      periodStart: true,
+      periodEnd: true,
+      status: true,
+    },
+  });
 });
 
 test("category and period budget usage only count the owner's posted debits in their period and currency", async () => {

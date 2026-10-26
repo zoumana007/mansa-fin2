@@ -161,6 +161,67 @@ try {
       walletId: other.source.id,
     });
     assert.notEqual(otherBudget.id, a.id);
+    for (const [initial, target] of [
+      ["ACTIVE", "PAUSED"],
+      ["PAUSED", "ACTIVE"],
+    ] as const) {
+      const raced = await budgetService.create(f.owner.id, {
+        ...input,
+        idempotencyKey: randomUUID(),
+      });
+      if (initial === "PAUSED") await budgetService.updateStatus(f.owner.id, raced.id, initial);
+      let arrived = 0;
+      let release!: () => void;
+      const barrier = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const racingService = new BudgetService(
+        {
+          clientBudget: {
+            findFirst: (args: Prisma.ClientBudgetFindFirstArgs) =>
+              prisma.clientBudget.findFirst(args),
+            updateMany: async (args: Prisma.ClientBudgetUpdateManyArgs) => {
+              if (++arrived === 2) release();
+              await barrier;
+              return prisma.clientBudget.updateMany(args);
+            },
+          },
+        } as never,
+        { evaluateForClient: allowed.evaluate } as never,
+      );
+      const results = await Promise.allSettled([
+        racingService.updateStatus(f.owner.id, raced.id, target),
+        racingService.updateStatus(f.owner.id, raced.id, "ARCHIVED"),
+      ]);
+      assert.equal(arrived, 2);
+      assert.ok(results.some((result) => result.status === "fulfilled"));
+      const afterRace = await prisma.clientBudget.findUniqueOrThrow({ where: { id: raced.id } });
+      if (results[1].status === "fulfilled") assert.equal(afterRace.status, "ARCHIVED");
+      // A losing archive reports conflict; an explicit fresh request may then archive.
+      await budgetService.updateStatus(f.owner.id, raced.id, "ARCHIVED");
+      const archived = await prisma.clientBudget.findUniqueOrThrow({ where: { id: raced.id } });
+      const verified = await budgetService.updateStatus(f.owner.id, raced.id, "ARCHIVED");
+      assert.equal(verified.status, "ARCHIVED");
+      assert.equal(
+        (
+          await prisma.clientBudget.findUniqueOrThrow({ where: { id: raced.id } })
+        ).updatedAt.getTime(),
+        archived.updatedAt.getTime(),
+      );
+      for (const status of ["ACTIVE", "PAUSED"] as const) {
+        await assert.rejects(
+          prisma.clientBudget.update({ where: { id: raced.id }, data: { status } }),
+        );
+        await assert.rejects(
+          budgetService.updateStatus(f.owner.id, raced.id, status),
+          /cannot transition/,
+        );
+      }
+      await assert.rejects(
+        budgetService.updateStatus(other.owner.id, raced.id, "ARCHIVED"),
+        /cannot transition/,
+      );
+    }
     const { idempotencyKey: _key, ...legacy } = input;
     void _key;
     await budgetService.create(f.owner.id, legacy);

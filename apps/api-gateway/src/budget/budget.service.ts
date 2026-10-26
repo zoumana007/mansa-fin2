@@ -147,17 +147,29 @@ export class BudgetService {
     }
   }
   async updateStatus(userId: string, budgetId: string, status: "ACTIVE" | "PAUSED" | "ARCHIVED") {
+    if (!["ACTIVE", "PAUSED", "ARCHIVED"].includes(status))
+      throw new ConflictException("Budget status is invalid");
     const budget = await this.prisma.clientBudget.findFirst({
       where: { id: budgetId, ownerUserId: userId },
-    });
-    if (budget === null || budget.status === status || budget.status === "ARCHIVED")
-      throw new ConflictException("Budget status cannot transition");
-    await this.guard(userId, false);
-    return this.prisma.clientBudget.update({
-      where: { id: budget.id },
-      data: { status },
       select: budgetPublicSelection,
     });
+    if (budget === null) throw new ConflictException("Budget status cannot transition");
+    await this.guard(userId, false);
+    // A retry verifies the current state without touching updatedAt or replay metadata.
+    if (budget.status === status) return budget;
+    if (budget.status === "ARCHIVED")
+      throw new ConflictException("Budget status cannot transition");
+    await this.prisma.clientBudget.updateMany({
+      where: { id: budget.id, ownerUserId: userId, status: budget.status },
+      data: { status },
+    });
+    const current = await this.prisma.clientBudget.findFirst({
+      where: { id: budgetId, ownerUserId: userId },
+      select: budgetPublicSelection,
+    });
+    if (current?.status !== status)
+      throw new ConflictException("Budget changed concurrently; refresh before retrying");
+    return current;
   }
   async usage(userId: string) {
     await this.guard(userId, false);

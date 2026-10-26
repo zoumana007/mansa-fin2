@@ -265,7 +265,7 @@ Le contrôle visuel de récupération réemploie les composants existants, sans 
 Limites : aucun rattrapage rétroactif des créations antérieures sans clé ; une
 demande corrompue ou définitivement impossible reste à traiter par l’assistance.
 La reprise est celle d’une création de budget indicatif, pas d’un débit financier.
-Le cycle concurrent des statuts, les autres périmètres de consommation, les alertes
+Le cycle concurrent des statuts est traité au §10. Les autres périmètres de consommation, les alertes
 et la qualification visuelle/native restent ouverts ; tout C4 n’est pas clos.
 
 Vérifications : 490 tests Client réussis ; 1 005 tests API réussis et un test
@@ -275,3 +275,37 @@ insertions concurrentes, le refus de contenu modifié, l’isolation propriétai
 l’immutabilité et les anciennes créations NULL. Schéma Prisma valide, TypeScript
 Client/API, compilation NestJS, ESLint et formatage du bloc validés. Exports
 iOS/Android réussis sans aperçu ni validation visuelle sur appareil.
+
+## 10. Statuts Budget concurrents et archivage terminal
+
+Les mutations de statut utilisent maintenant un prédicat atomique portant sur
+l’identifiant, le propriétaire et le statut effectivement lu. Une action ancienne
+ne remplace plus aveuglément un état modifié entre lecture et mise à jour. La
+réponse relit la projection publique : si le statut attendu n’est pas atteint,
+le serveur renvoie un conflit demandant une actualisation, pas un faux succès.
+Il ne réessaie pas automatiquement une transition différente.
+
+Demander un statut déjà atteint vérifie les droits courants et retourne l’état
+public sans écriture, sans changer `updatedAt` ni les preuves de création.
+Cette vérification d’état n’est pas un journal de commandes : si un autre appareil
+a modifié le budget entre-temps, les conditions courantes continuent de s’appliquer.
+Le statut ARCHIVED interdit toujours pause/reprise ; une migration additive étend
+cette règle aux UPDATE SQL, y compris ceux d’une ancienne instance API.
+
+Les tests PostgreSQL synchronisent deux requêtes au moment de leur écriture pour
+provoquer pause contre archivage puis reprise contre archivage. Une transition
+perdante est refusée ou confirme l’état identique déjà atteint. Un archivage
+refusé par conflit peut être redemandé explicitement sur l’état frais. Une fois
+archivé, ni l’API ni un UPDATE direct ne peuvent rouvrir le budget. La vérification
+d’un archivage confirmé laisse son horodatage intact et ne produit aucun Ledger.
+
+La migration ne réécrit aucune ligne et n’ajoute aucune table ou dépendance.
+Migration puis API, sans déploiement en production dans ce bloc. Le guide backend
+a conduit à conserver NestJS/Prisma et à limiter la correction au prédicat de
+mutation et à l’invariant SQL. Aucun écran ou design n’est modifié.
+
+Vérifications : 1 009 tests API réussis, un test optionnel ignoré ; 490 tests
+Client et 11 contrôles de socle réussis. Le cycle PostgreSQL isolé applique
+l’histoire complète, confirme la parité Prisma, les deux courses réelles et le
+refus SQL de réouverture. TypeScript API, ESLint, formatage et compilation NestJS
+validés. Aucun nouvel export mobile, aperçu ou test visuel n’est revendiqué.
