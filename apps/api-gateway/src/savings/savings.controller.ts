@@ -21,6 +21,7 @@ export class SavingsController {
   constructor(private readonly savings: SavingsService) {}
 
   @Get()
+  @Header("Cache-Control", "private, no-store")
   @ApiOkResponse()
   list(@Req() request: AuthenticatedRequest) {
     return this.savings.list(request.authentication.userId);

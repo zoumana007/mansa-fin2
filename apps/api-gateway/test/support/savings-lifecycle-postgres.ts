@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client.js";
+import type { Prisma } from "../../src/generated/prisma/client.js";
 import { LedgerService } from "../../src/ledger/ledger.service.js";
 import { SavingsService } from "../../src/savings/savings.service.js";
 import { SavingsReconciliationService } from "../../src/savings/savings-reconciliation.service.js";
@@ -89,6 +90,122 @@ try {
     create: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
   });
   const f = await fixture();
+  {
+    const shared = await fixture(),
+      contributor = await fixture(),
+      viewer = await fixture(),
+      outsider = await fixture();
+    await service.addParticipant(shared.owner.id, shared.vault.id, {
+      userId: contributor.owner.id,
+      role: "CONTRIBUTOR",
+    });
+    await service.addParticipant(shared.owner.id, shared.vault.id, {
+      userId: viewer.owner.id,
+      role: "VIEWER",
+    });
+    assert.equal(
+      (await service.list(shared.owner.id)).find((item) => item.id === shared.vault.id)?.accessRole,
+      "OWNER",
+    );
+    assert.equal(
+      (await service.list(contributor.owner.id)).find((item) => item.id === shared.vault.id)
+        ?.accessRole,
+      "CONTRIBUTOR",
+    );
+    assert.equal(
+      (await service.list(viewer.owner.id)).find((item) => item.id === shared.vault.id)?.accessRole,
+      "VIEWER",
+    );
+    assert.equal(
+      (await service.list(outsider.owner.id)).some((item) => item.id === shared.vault.id),
+      false,
+    );
+    await service.fund(contributor.owner.id, shared.vault.id, {
+      walletId: contributor.source.id,
+      amount: "20",
+      idempotencyKey: randomUUID(),
+    });
+    await assert.rejects(
+      service.fund(viewer.owner.id, shared.vault.id, {
+        walletId: viewer.source.id,
+        amount: "1",
+        idempotencyKey: randomUUID(),
+      }),
+      /access was not found/,
+    );
+    await assert.rejects(
+      service.withdraw(contributor.owner.id, shared.vault.id, {
+        walletId: contributor.source.id,
+        amount: "1",
+        idempotencyKey: randomUUID(),
+      }),
+      /not found/,
+    );
+    const withdrawal = await service.requestWithdrawal(contributor.owner.id, shared.vault.id, {
+      walletId: contributor.source.id,
+      amount: "5",
+      idempotencyKey: randomUUID(),
+    });
+    assert.equal(withdrawal.status, "PENDING");
+    await assert.rejects(
+      service.setStatus(contributor.owner.id, shared.vault.id, "PAUSED"),
+      /not found/,
+    );
+    const countBeforeRevocation = await prisma.ledgerTransaction.count();
+    const revokedDuringRead = new SavingsService(
+      {
+        clientSavingsVault: prisma.clientSavingsVault,
+        wallet: prisma.wallet,
+        ledgerTransaction: prisma.ledgerTransaction,
+        $transaction: prisma.$transaction.bind(prisma),
+        clientSavingsVaultParticipant: {
+          findFirst: async (args: Prisma.ClientSavingsVaultParticipantFindFirstArgs) => {
+            const snapshot = await prisma.clientSavingsVaultParticipant.findFirst(args);
+            await prisma.clientSavingsVaultParticipant.update({
+              where: { vaultId_userId: { vaultId: shared.vault.id, userId: contributor.owner.id } },
+              data: { status: "REMOVED" },
+            });
+            return snapshot;
+          },
+        },
+      } as never,
+      allowed as never,
+      ledger,
+    );
+    await assert.rejects(
+      revokedDuringRead.fund(contributor.owner.id, shared.vault.id, {
+        walletId: contributor.source.id,
+        amount: "1",
+        idempotencyKey: randomUUID(),
+      }),
+      /not active/,
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), countBeforeRevocation);
+    await prisma.clientSavingsVaultParticipant.update({
+      where: { vaultId_userId: { vaultId: shared.vault.id, userId: contributor.owner.id } },
+      data: { status: "REMOVED" },
+    });
+    assert.equal(
+      (await service.list(contributor.owner.id)).some((item) => item.id === shared.vault.id),
+      false,
+    );
+    await assert.rejects(
+      service.fund(contributor.owner.id, shared.vault.id, {
+        walletId: contributor.source.id,
+        amount: "1",
+        idempotencyKey: randomUUID(),
+      }),
+      /access was not found/,
+    );
+    await prisma.clientSavingsVault.update({
+      where: { id: shared.vault.id },
+      data: { visibility: "PRIVATE" },
+    });
+    assert.equal(
+      (await service.list(viewer.owner.id)).some((item) => item.id === shared.vault.id),
+      false,
+    );
+  }
   {
     // Reconstruct historical split commits with the real Ledger, in this isolated database only.
     const legacy = await fixture();

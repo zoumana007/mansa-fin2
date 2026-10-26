@@ -108,26 +108,56 @@ export class SavingsService {
   ) {}
 
   async list(userId: string) {
-    const vaults = await this.prisma.clientSavingsVault.findMany({
-      where: { ownerUserId: userId },
-      include: {
-        wallet: {
-          select: {
-            id: true,
-            currencyCode: true,
-            countryCode: true,
-            environment: true,
-            ledgerAccountId: true,
+    return this.prisma.$transaction(
+      async (database) => {
+        const vaults = await database.clientSavingsVault.findMany({
+          where: {
+            OR: [
+              { ownerUserId: userId },
+              {
+                visibility: "SHARED",
+                participants: { some: { userId, status: "ACTIVE" } },
+              },
+            ],
           },
-        },
+          include: {
+            participants: { where: { userId, status: "ACTIVE" }, select: { role: true }, take: 1 },
+            wallet: {
+              select: {
+                id: true,
+                currencyCode: true,
+                countryCode: true,
+                environment: true,
+                ledgerAccountId: true,
+              },
+            },
+          },
+          orderBy: { createdAt: "desc" },
+        });
+        return Promise.all(
+          vaults.map(async (vault) => ({
+            id: vault.id,
+            walletId: vault.walletId,
+            title: vault.title,
+            category: vault.category,
+            imageUrl: vault.imageUrl,
+            targetAmount: vault.targetAmount?.toString() ?? null,
+            targetDate: vault.targetDate,
+            status: vault.status,
+            visibility: vault.visibility,
+            withdrawalPolicy: vault.withdrawalPolicy,
+            accessRole: vault.ownerUserId === userId ? "OWNER" : vault.participants[0]?.role,
+            wallet: {
+              id: vault.wallet.id,
+              currencyCode: vault.wallet.currencyCode,
+              countryCode: vault.wallet.countryCode,
+              environment: vault.wallet.environment,
+            },
+            balance: await this.balance(vault.wallet.ledgerAccountId, database),
+          })),
+        );
       },
-      orderBy: { createdAt: "desc" },
-    });
-    return Promise.all(
-      vaults.map(async (vault) => ({
-        ...this.serializeVault(vault),
-        balance: await this.balance(vault.wallet.ledgerAccountId),
-      })),
+      { isolationLevel: "RepeatableRead" },
     );
   }
 
@@ -330,7 +360,7 @@ export class SavingsService {
       );
     await this.guard(vault.wallet.countryCode, false, true, vault.wallet.environment);
     return this.atomic(async (database) => {
-      await this.lockActiveVault(database, vault.id, withdraw ? "FREE" : undefined);
+      await this.lockActiveVault(database, vault.id, withdraw ? "FREE" : undefined, userId);
       const current = await database.wallet.findFirst({
         where: {
           id: input.walletId,
@@ -378,7 +408,7 @@ export class SavingsService {
       .update(JSON.stringify([input.walletId, input.amount]))
       .digest("hex");
     const request = await this.atomic(async (database) => {
-      await this.lockActiveVault(database, vaultId, "OWNER_APPROVAL");
+      await this.lockActiveVault(database, vaultId, "OWNER_APPROVAL", userId);
       const saved = await database.clientSavingsVaultWithdrawalRequest.upsert({
         where: {
           vaultId_requesterUserId_idempotencyKey: {
@@ -1137,8 +1167,11 @@ export class SavingsService {
     );
   }
 
-  private async balance(accountId: string) {
-    const totals = await this.prisma.ledgerEntry.groupBy({
+  private async balance(
+    accountId: string,
+    database: Pick<Prisma.TransactionClient, "ledgerEntry"> = this.prisma,
+  ) {
+    const totals = await database.ledgerEntry.groupBy({
       by: ["direction"],
       where: { accountId, status: "POSTED" },
       _sum: ledgerBalanceSum,
@@ -1182,7 +1215,7 @@ export class SavingsService {
     });
     if (ownerVault !== null) return ownerVault;
     const membership = await this.prisma.clientSavingsVaultParticipant.findFirst({
-      where: { vaultId, userId, status: "ACTIVE" },
+      where: { vaultId, userId, status: "ACTIVE", vault: { visibility: "SHARED" } },
       include: {
         vault: {
           include: {
@@ -1220,7 +1253,13 @@ export class SavingsService {
     });
     if (ownerVault !== null) return ownerVault;
     const membership = await this.prisma.clientSavingsVaultParticipant.findFirst({
-      where: { vaultId, userId, status: "ACTIVE", role: "CONTRIBUTOR" },
+      where: {
+        vaultId,
+        userId,
+        status: "ACTIVE",
+        role: "CONTRIBUTOR",
+        vault: { visibility: "SHARED" },
+      },
       include: {
         vault: {
           include: {
@@ -1287,12 +1326,26 @@ export class SavingsService {
     database: Prisma.TransactionClient,
     vaultId: string,
     withdrawalPolicy?: "FREE" | "OWNER_APPROVAL",
+    contributorUserId?: string,
   ) {
     const claimed = await database.clientSavingsVault.updateMany({
       where: {
         id: vaultId,
         status: "ACTIVE",
         ...(withdrawalPolicy === undefined ? {} : { withdrawalPolicy }),
+        ...(contributorUserId === undefined
+          ? {}
+          : {
+              OR: [
+                { ownerUserId: contributorUserId },
+                {
+                  visibility: "SHARED",
+                  participants: {
+                    some: { userId: contributorUserId, status: "ACTIVE", role: "CONTRIBUTOR" },
+                  },
+                },
+              ],
+            }),
       },
       data: { status: "ACTIVE" },
     });

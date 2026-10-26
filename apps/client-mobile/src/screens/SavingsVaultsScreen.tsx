@@ -31,6 +31,7 @@ import {
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { createPrivateSavingsMovement } from "../services/savings-movement";
 import type { SavingsMovementRecord } from "../services/savings-movement-flow";
+import { savingsVaultAccess } from "../utils/savings-vault-access";
 
 export function SavingsVaultsScreen(props: ClientRuntime) {
   if (props.session === null || props.connectionState !== "online")
@@ -174,6 +175,8 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
 
   const move = async (vault: ClientSavingsVault, direction: "fund" | "withdraw") => {
     if (session === null) return;
+    const access = savingsVaultAccess(vault);
+    if (direction === "fund" ? !access.canFund : !access.canWithdraw) return;
     const amount = movementAmounts[vault.id] ?? "";
     const minor = majorAmountToMinor(amount, vault.wallet.currencyCode);
     if (minor === null) {
@@ -251,7 +254,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   };
 
   const createRule = async (vault: ClientSavingsVault) => {
-    if (session === null) return;
+    if (session === null || !savingsVaultAccess(vault).owner) return;
     const amount = ruleAmounts[vault.id] ?? "";
     const firstExecutionAt = ruleDates[vault.id] ?? "";
     const minor = majorAmountToMinor(amount, vault.wallet.currencyCode);
@@ -509,6 +512,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         <ContentState message="Aucun coffre pour le moment." state="empty" />
       ) : null}
       {vaults?.map((vault) => {
+        const access = savingsVaultAccess(vault);
         const targetPercent =
           vault.targetAmount === null || BigInt(vault.targetAmount) === 0n
             ? null
@@ -576,23 +580,26 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
               </>
             )}
             <View style={styles.statusRow}>
+              <Text style={styles.text}>{access.label}</Text>
               <Text style={styles.text}>
                 {vault.withdrawalPolicy === "OWNER_APPROVAL"
                   ? "Retrait à approuver"
                   : "Retrait libre"}
               </Text>
             </View>
-            <ActionButton
-              accessibilityHint="Consulte les participants et les programmations réelles de ce coffre"
-              disabled={submitting}
-              onPress={() => {
-                setDetailsVault(vault);
-              }}
-              variant="secondary"
-            >
-              Participants et programmations
-            </ActionButton>
-            {vault.status === "PAUSED" ? (
+            {!access.owner ? null : (
+              <ActionButton
+                accessibilityHint="Consulte les participants et les programmations réelles de ce coffre"
+                disabled={submitting}
+                onPress={() => {
+                  setDetailsVault(vault);
+                }}
+                variant="secondary"
+              >
+                Participants et programmations
+              </ActionButton>
+            )}
+            {access.owner && vault.status === "PAUSED" ? (
               <ActionButton
                 accessibilityHint="Demande au serveur de reprendre ce coffre"
                 disabled={submitting}
@@ -602,7 +609,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                 Reprendre le coffre
               </ActionButton>
             ) : null}
-            {vault.status !== "ACTIVE" ? null : (
+            {vault.status !== "ACTIVE" || (!access.owner && !access.canFund) ? null : (
               <>
                 <TextInput
                   accessibilityLabel={`Montant pour ${vault.title}`}
@@ -618,7 +625,9 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                 />
                 <ActionButton
                   accessibilityHint="Alimente ce coffre"
-                  disabled={submitting || !movementReady || pendingMovement !== null}
+                  disabled={
+                    submitting || !access.canFund || !movementReady || pendingMovement !== null
+                  }
                   onPress={() => void move(vault, "fund")}
                 >
                   Ajouter de l’argent
@@ -629,120 +638,127 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                       ? "Envoie une demande de retrait au créateur du coffre"
                       : "Retire les fonds de ce coffre vers votre wallet principal"
                   }
-                  disabled={submitting || !movementReady || pendingMovement !== null}
+                  disabled={
+                    submitting || !access.canWithdraw || !movementReady || pendingMovement !== null
+                  }
                   onPress={() => void move(vault, "withdraw")}
                   variant="secondary"
                 >
                   {vault.withdrawalPolicy === "OWNER_APPROVAL" ? "Demander un retrait" : "Retirer"}
                 </ActionButton>
-                <Text style={styles.sectionLabel}>Alimentation programmée</Text>
-                <View style={styles.frequencyRow}>
-                  {(
-                    [
-                      ["WEEKLY", "Semaine"],
-                      ["MONTHLY", "Mois"],
-                      ["CUSTOM_DAYS", "Personnalisée"],
-                    ] as const
-                  ).map(([value, label]) => (
-                    <Pressable
-                      accessibilityRole="radio"
-                      accessibilityState={{
-                        selected: (ruleFrequencies[vault.id] ?? "WEEKLY") === value,
-                        disabled: submitting,
-                      }}
-                      disabled={submitting}
-                      key={value}
-                      onPress={() => {
-                        setRuleFrequencies((previous) => ({ ...previous, [vault.id]: value }));
-                      }}
-                      style={styles.frequencyChoice}
-                    >
-                      <Text style={styles.text}>
-                        {(ruleFrequencies[vault.id] ?? "WEEKLY") === value ? "✓ " : ""}
-                        {label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-                {ruleFrequencies[vault.id] !== "CUSTOM_DAYS" ? null : (
-                  <TextInput
-                    accessibilityLabel={`Nombre de jours entre versements pour ${vault.title}`}
-                    keyboardType="number-pad"
-                    editable={!submitting}
-                    onChangeText={(value) => {
-                      setRuleIntervals((previous) => ({ ...previous, [vault.id]: value }));
-                    }}
-                    placeholder="Nombre de jours"
-                    placeholderTextColor={colors.textMuted}
-                    style={styles.input}
-                    value={ruleIntervals[vault.id] ?? ""}
-                  />
-                )}
-                <TextInput
-                  accessibilityLabel={`Montant automatique pour ${vault.title}`}
-                  editable={!submitting}
-                  keyboardType="numeric"
-                  onChangeText={(value) => {
-                    setRuleAmounts((current) => ({ ...current, [vault.id]: value }));
-                  }}
-                  placeholder="Montant (ex. 25 000,50)"
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.input}
-                  value={ruleAmounts[vault.id] ?? ""}
-                />
-                <DateField
-                  accessibilityLabel={`Première date automatique pour ${vault.title}`}
-                  minimumDate={new Date()}
-                  onChange={(value) => {
-                    if (!submitting) setRuleDates((current) => ({ ...current, [vault.id]: value }));
-                  }}
-                  value={ruleDates[vault.id] ?? ""}
-                />
-                <ActionButton
-                  accessibilityHint="Enregistre la fréquence, le montant et la première date de versement choisis"
-                  disabled={submitting}
-                  onPress={() => void createRule(vault)}
-                  variant="secondary"
-                >
-                  Enregistrer la programmation
-                </ActionButton>
-                {
+                {!access.owner ? null : (
                   <>
+                    <Text style={styles.sectionLabel}>Alimentation programmée</Text>
+                    <View style={styles.frequencyRow}>
+                      {(
+                        [
+                          ["WEEKLY", "Semaine"],
+                          ["MONTHLY", "Mois"],
+                          ["CUSTOM_DAYS", "Personnalisée"],
+                        ] as const
+                      ).map(([value, label]) => (
+                        <Pressable
+                          accessibilityRole="radio"
+                          accessibilityState={{
+                            selected: (ruleFrequencies[vault.id] ?? "WEEKLY") === value,
+                            disabled: submitting,
+                          }}
+                          disabled={submitting}
+                          key={value}
+                          onPress={() => {
+                            setRuleFrequencies((previous) => ({ ...previous, [vault.id]: value }));
+                          }}
+                          style={styles.frequencyChoice}
+                        >
+                          <Text style={styles.text}>
+                            {(ruleFrequencies[vault.id] ?? "WEEKLY") === value ? "✓ " : ""}
+                            {label}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </View>
+                    {ruleFrequencies[vault.id] !== "CUSTOM_DAYS" ? null : (
+                      <TextInput
+                        accessibilityLabel={`Nombre de jours entre versements pour ${vault.title}`}
+                        keyboardType="number-pad"
+                        editable={!submitting}
+                        onChangeText={(value) => {
+                          setRuleIntervals((previous) => ({ ...previous, [vault.id]: value }));
+                        }}
+                        placeholder="Nombre de jours"
+                        placeholderTextColor={colors.textMuted}
+                        style={styles.input}
+                        value={ruleIntervals[vault.id] ?? ""}
+                      />
+                    )}
                     <TextInput
-                      accessibilityLabel={`Identifiant du participant pour ${vault.title}`}
+                      accessibilityLabel={`Montant automatique pour ${vault.title}`}
                       editable={!submitting}
+                      keyboardType="numeric"
                       onChangeText={(value) => {
-                        setParticipantIds((current) => ({ ...current, [vault.id]: value }));
+                        setRuleAmounts((current) => ({ ...current, [vault.id]: value }));
                       }}
-                      placeholder={
-                        vault.visibility === "SHARED"
-                          ? "Identifiant d’un autre participant"
-                          : "Identifiant du premier participant"
-                      }
+                      placeholder="Montant (ex. 25 000,50)"
                       placeholderTextColor={colors.textMuted}
                       style={styles.input}
-                      value={participantIds[vault.id] ?? ""}
+                      value={ruleAmounts[vault.id] ?? ""}
+                    />
+                    <DateField
+                      accessibilityLabel={`Première date automatique pour ${vault.title}`}
+                      minimumDate={new Date()}
+                      onChange={(value) => {
+                        if (!submitting)
+                          setRuleDates((current) => ({ ...current, [vault.id]: value }));
+                      }}
+                      value={ruleDates[vault.id] ?? ""}
                     />
                     <ActionButton
-                      accessibilityHint="Ajoute cet utilisateur comme contributeur et transforme le coffre en coffre partagé si nécessaire"
-                      disabled={submitting || !(participantIds[vault.id] ?? "").trim()}
-                      onPress={() => void addParticipant(vault)}
+                      accessibilityHint="Enregistre la fréquence, le montant et la première date de versement choisis"
+                      disabled={submitting}
+                      onPress={() => void createRule(vault)}
                       variant="secondary"
                     >
-                      {vault.visibility === "SHARED"
-                        ? "Ajouter un contributeur"
-                        : "Partager ce coffre"}
+                      Enregistrer la programmation
+                    </ActionButton>
+                    {
+                      <>
+                        <TextInput
+                          accessibilityLabel={`Identifiant du participant pour ${vault.title}`}
+                          editable={!submitting}
+                          onChangeText={(value) => {
+                            setParticipantIds((current) => ({ ...current, [vault.id]: value }));
+                          }}
+                          placeholder={
+                            vault.visibility === "SHARED"
+                              ? "Identifiant d’un autre participant"
+                              : "Identifiant du premier participant"
+                          }
+                          placeholderTextColor={colors.textMuted}
+                          style={styles.input}
+                          value={participantIds[vault.id] ?? ""}
+                        />
+                        <ActionButton
+                          accessibilityHint="Ajoute cet utilisateur comme contributeur et transforme le coffre en coffre partagé si nécessaire"
+                          disabled={submitting || !(participantIds[vault.id] ?? "").trim()}
+                          onPress={() => void addParticipant(vault)}
+                          variant="secondary"
+                        >
+                          {vault.visibility === "SHARED"
+                            ? "Ajouter un contributeur"
+                            : "Partager ce coffre"}
+                        </ActionButton>
+                      </>
+                    }
+                    <ActionButton
+                      accessibilityHint="Met ce coffre en pause"
+                      disabled={submitting}
+                      onPress={() => void setVaultStatus(vault, "PAUSED")}
+                      variant="secondary"
+                    >
+                      Mettre en pause
                     </ActionButton>
                   </>
-                }
-                <ActionButton
-                  accessibilityHint="Met ce coffre en pause"
-                  disabled={submitting}
-                  onPress={() => void setVaultStatus(vault, "PAUSED")}
-                  variant="secondary"
-                >
-                  Mettre en pause
-                </ActionButton>
+                )}
               </>
             )}
           </View>

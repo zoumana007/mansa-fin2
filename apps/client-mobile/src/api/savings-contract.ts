@@ -65,6 +65,9 @@ export function parseSavingsVaults(value: unknown): ClientSavingsVault[] {
       status: choice(raw.status, ["ACTIVE", "PAUSED", "ARCHIVED"]),
       visibility: choice(raw.visibility ?? "PRIVATE", ["PRIVATE", "SHARED"]),
       withdrawalPolicy: choice(raw.withdrawalPolicy ?? "FREE", ["FREE", "OWNER_APPROVAL"]),
+      ...(raw.accessRole === undefined
+        ? {}
+        : { accessRole: choice(raw.accessRole, ["OWNER", "CONTRIBUTOR", "VIEWER"]) }),
       wallet: {
         id: text(wallet.id),
         currencyCode,

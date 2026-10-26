@@ -1,0 +1,106 @@
+# Mansa Client — registre central de clôture
+
+Ce document organise la fin du développement, pas une réduction du périmètre.
+Aucune exigence officielle, aucun sous-module et aucune décision utilisateur
+validée ne sont supprimés. Une ancienne livraison ou un fichier présent ne vaut
+pas validation du parcours complet. Aucun pourcentage n’est déduit du nombre
+de fichiers, de tests ou de chapitres.
+
+## 1. Autorité et couverture des sources
+
+- Cahier officiel : `origin/main`, commit `4ba4d8ff3a0ae80024bb7e6755560fdac3a07978`.
+- Base code avant ce lot : `365cf7750a65223e751dceee99e4ff4cb0b056c4` sur `dev`.
+- Décisions utilisateur : cinq espaces, Crédit & Projets dans Finances, headers
+  contextuels, Jini au même emplacement, design dark premium sobre et accents
+  propres à chaque espace. Les images du PDF sont des exemples, sauf le logo retenu.
+- Design : noir/graphite/blanc/gris, couleurs peu saturées en accents, composants
+  fins, or identitaire ponctuel, vert positif/rouge danger, CTA blanc possible,
+  transparence utile uniquement. Pas de refonte d’un autre écran sans validation.
+- Aucun aperçu sans demande ; intégration Control pour chaque parcours concerné.
+
+`client-closure-source-index.json` référence **tous les fichiers suivis de main** :
+348 documents Markdown et les deux autres fichiers. Les documents sont lus en
+entier par le générateur, sans filtre de mots-clés. Les 19 987 ancres conservent
+les bornes de lignes et l’empreinte de chaque portion, y compris listes/tableaux.
+Le texte officiel n’est ni copié intégralement ni modifié.
+
+**Attention : cet index n’est pas une lecture sémantique exhaustive ni une matrice
+de conformité terminée.** Les entrées restent `NOT_REVIEWED / TO_CLASSIFY` tant
+qu’une revue humaine/technique ne les a pas reliées aux parcours et aux preuves.
+Les ancres ne sont pas autant de fonctionnalités ou de nouveaux petits lots.
+Aucun chapitre transverse ou d’une autre application n’est exclu automatiquement.
+
+Commandes après `git fetch origin main` :
+
+```sh
+pnpm client:closure:check
+pnpm client:closure:index  # actualiser après analyse des changements, jamais valider automatiquement
+node --test tests/client-closure-inventory.test.mjs
+```
+
+Le contrôle détecte une différence de source, pas seulement un changement de titre.
+Il n’est pas ajouté aveuglément à une CI qui ne récupère pas `origin/main`.
+
+## 2. Gros blocs d’exécution — toutes les sous-exigences restent dedans
+
+| Bloc | Périmètre conservé | Point d’entrée code existant | État de clôture |
+| --- | --- | --- | --- |
+| C1 — Entrée et identité | Splash, onboarding, inscription/photo/pays, connexion/OTP, récupération, KYC manuel/OCR, consentements, profil, appareils, sécurité, permissions | `apps/client-mobile/src/screens/{Splash,Onboarding,Register,Login,Kyc,ProfileEditor,SecurityCenter}Screen.tsx` | Présence partielle connue ; conformité complète et parcours sur appareil non revalidés |
+| C2 — Accueil | Solde exact, actions, activité mensuelle/solde historique, détails/menu/note/justificatif/reçu/partage/aide, analyse Accueil distincte et carte du monde, recherche, accès Cartes, notifications dans le profil | `HomeScreen`, `ActivityScreen`, `HomeAnalysisScreen`, `ActivityReceiptScreen` | Livraisons historiques à rapprocher du cahier, notamment petits détails/motion/haptique et emplacement des contrôles |
+| C3 — Virements et échanges | Nouveau paiement, contacts/identification, QR, demandes, conversations privées/groupes, partage inégal exact, bénéficiaires, calendrier, historique, rails internationaux/partenaires | `MansaTransferScreen`, `ConversationsScreen`, `ExpenseShareScreen`, `ScheduledTransfersScreen` | Non clos : vérifier tous les sous-parcours, sécurité, reprise réseau et raccordements |
+| C4 — Finances | Budgets, coffres/épargne, Crédit & Projets, analyse financière distincte, marchés/crypto/bourse selon cahier, tontines et autres fonctions affectées ici | `FinanceScreen`, `BudgetsScreen`, `SavingsVaultsScreen`, `CreditScreen`, `ProjectsScreen`, `Tontine*` | Non clos ; preuves récentes détaillées dans les documents d’implémentation, pas validation globale |
+| C5 — Mansa+ | Plans/abonnements, Points/Miles, fidélité, voyages, eSIM, mini-produits, catalogue et contrôles administrables, accès Cartes | `MansaPlusScreen`, `MansaPlusJourneyScreen`, `Loyalty*`, `Subscription*` | Non clos : revue du catalogue et de tous les détails des parcours/états, sans fausse offre active |
+| C6 — Services | Mes services, cash/agents/localisation, cartes, services institutionnels et tous les autres modules affectés par le cahier ou décision validée | `ServicesScreen`, `MyServicesScreen`, `CashNetworkScreen`, `CardsScreen` | Non clos : destinations et sous-parcours à rapprocher du référentiel complet |
+| C7 — Transverse et qualification | Jini au même emplacement, notifications, confidentialité, documents/PDF/export, support/litiges/fraude, pays/devises/éligibilité/limites, observabilité, Control, accessibilité et tests de bout en bout | API Gateway, modules Client/Control, `docs/implementation/` | Non clos : dépendances transverses à traiter dans les blocs concernés et qualification finale |
+
+Les modules cités ailleurs dans les sources (dont tontines, cagnottes/dons,
+messagerie, paris sportifs et extensions) ne disparaissent pas si cette synthèse
+ne détaille pas chacune de leurs options. L’index garde leur référence ; leur
+destination validée et leurs exigences doivent être reliées avant clôture.
+Il faut classifier les sources transverses/anciennes avant d’affirmer « tout recensé ».
+
+## 3. Comment un élément peut réellement passer à terminé
+
+Pour chaque parcours, conserver ensemble : source exacte + décision utilisateur,
+destination dans les cinq espaces, backend et règles de sécurité, frontend et
+sous-écrans, intégration Control, contrat partenaire éventuel, tests nommés et
+validation sur appareil. Une correspondance de nom de fichier n’est pas une preuve.
+
+Un parcours partenaire doit avoir son interface, ses états, ses validations et son
+point de raccordement. Sans connecteur actif, ne pas inventer une carte émise, un
+solde, un rendement ou un paiement réussi. L’état commercial reste gouverné par
+Control ; l’absence de fournisseur ne justifie pas d’omettre toute l’interface.
+
+Une amélioration réellement hors cahier reste une proposition soumise à validation,
+pas un nouveau chantier glissé dans la clôture. Les cas incertains restent inscrits,
+sans être renommés « terminés » ou oubliés pour accélérer.
+
+## 4. Bloc exécuté avec ce registre
+
+Correction fonctionnelle confirmée : les coffres partagés étaient absents de la
+liste des participants. Le serveur les découvre désormais selon l’adhésion ACTIVE
+et la visibilité SHARED, dans le même snapshot que les soldes. Une projection
+explicite expose le rôle courant sans révéler clé de replay, hash, compte Ledger
+ou liste des autres membres. Le propriétaire garde son historique archivé.
+
+Le Client distingue propriétaire/contributeur/lecteur ; le contributeur peut
+alimenter et demander un retrait soumis à approbation, pas gérer/archiver/reprendre
+le coffre. Le lecteur n’a pas de commande financière. Un rôle absent ou inconnu
+ne devient jamais implicitement propriétaire. Le serveur reste l’autorité des droits.
+Les adhésions supprimées et les coffres devenus privés ne sont plus découverts.
+
+Ce bloc ne termine pas toute l’épargne ni C4. Restent notamment reprise persistante
+des créations/demandes/règles, contrôles produit/risque complets et qualification
+visuelle/native. Le suivi historique reste conservé dans `MANSA-CLIENT-CONFORMITE.md`.
+
+### Vérifications du bloc
+
+La suite Client passe ses 447 tests ; la suite API passe 1 000 tests avec un test
+optionnel ignoré. Les 13 tests ciblés épargne passent également après le contrôle
+transactionnel des droits. Le cycle PostgreSQL isolé confirme la découverte par
+rôle, les refus côté serveur et l’absence de mouvement Ledger lorsqu’une adhésion
+est révoquée entre lecture et écriture. Les exports Expo hors ligne iOS et Android
+réussissent ; ils ne constituent pas une validation visuelle sur appareil.
+
+L’index source et ses deux tests passent. Ces résultats valident ce bloc, pas la
+conformité sémantique de tous les documents ni la clôture de Mansa Client.

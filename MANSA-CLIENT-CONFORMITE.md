@@ -3,6 +3,17 @@
 Document de travail, distinct du cahier des charges officiel de `main`.
 Un élément n’est terminé qu’après vérification fonctionnelle et visuelle du parcours complet.
 
+## Clôture globale — registre central
+
+Voir `docs/implementation/client-closure-plan.md` et son index intégral des sources
+de `main`. Les sept gros blocs conservent tous les sous-modules ; les éléments
+non vérifiés ne sont ni oubliés ni comptés comme terminés. Le registre source ne
+prétend pas constituer une assimilation sémantique exhaustive.
+
+La découverte des coffres partagés est désormais raccordée pour contributeurs et
+lecteurs, avec rôle explicite, projection privée et contrôles Client adaptés.
+Cette correction ne constitue pas la fin de toute l’épargne ni de l’application.
+
 ## Reprise prioritaire — 26 octobre 2026
 
 Le bloc documentaire récent est livré sur `dev` (PDF privés paiement/transfert,
@@ -68,6 +79,7 @@ La validation native/visuelle reste distincte des tests.
 Ces décisions produit validées priment sur les anciens passages documentaires qui les contredisent.
 
 - Cinq espaces : Accueil, Virements, Finances, Mansa+, Services.
+- Direction UI/UX prioritaire : dark premium noir/graphite/blanc/gris, accents propres aux espaces mais discrets, composants fins et compacts, or identitaire ponctuel, vert positif/rouge danger, transparence seulement utile. Les descriptions historiques incompatibles ci-dessous ne priment pas sur cette direction validée ; aucun autre écran n’est refondu sans validation.
 - Crédit & Projets dans Finances ; Projets reste accessible indépendamment du statut commercial de Crédit.
 - Identité visuelle propre à chaque espace, composants liquid glass arrondis cohérents et adaptés à la forme réelle de chaque élément.
 - Le shell des cinq espaces applique désormais un accent distinct issu du Design System Mansa aux bulles du header et à la navigation liquid-glass ; chaque onglet possède un libellé, un pictogramme et un état sélectionné accessible, sans couleur nationale ni donnée métier fictive.

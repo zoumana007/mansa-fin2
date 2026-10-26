@@ -10,6 +10,7 @@ import {
 } from "./savings-contract";
 
 export interface ClientSavingsVault {
+  accessRole?: "OWNER" | "CONTRIBUTOR" | "VIEWER";
   id: string;
   walletId: string;
   title: string;
@@ -131,6 +132,7 @@ async function request<T>(
 ): Promise<T> {
   const response = await fetcher(`${walletStatementApiBaseUrl(session)}${path}`, {
     method,
+    cache: "no-store",
     redirect: "error",
     headers: {
       authorization: `Bearer ${session.accessToken}`,

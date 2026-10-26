@@ -11,6 +11,8 @@
     "pnpm": ">=11.0.0 <12"
   },
   "scripts": {
+    "client:closure:index": "node scripts/client-closure-inventory.mjs --write",
+    "client:closure:check": "node scripts/client-closure-inventory.mjs --check",
     "build": "pnpm prisma:generate && turbo run build",
     "check": "pnpm prisma:generate && pnpm format:check && pnpm lint && pnpm typecheck && pnpm prisma:validate && pnpm prisma:migrations:check && pnpm test",
     "format": "prettier --write .",
