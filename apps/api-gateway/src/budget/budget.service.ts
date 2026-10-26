@@ -12,6 +12,24 @@ import {
 
 const normalizeBudgetCategory = (value: string) =>
   value.normalize("NFC").trim().toLocaleLowerCase("fr-FR");
+const merchantIdPattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function postedMerchantPaymentFrom(walletId: string) {
+  return {
+    payerWalletId: walletId,
+    status: "COMPLETED" as const,
+    ledgerTransaction: {
+      status: "POSTED" as const,
+      entries: {
+        some: {
+          status: "POSTED" as const,
+          direction: "DEBIT" as const,
+          account: { wallet: { id: walletId } },
+        },
+      },
+    },
+  };
+}
 function budgetEntryAtoms(entry: { amount: bigint; fractionalAtoms?: number }): bigint {
   const fractionalAtoms = entry.fractionalAtoms ?? 0;
   const magnitude = decodeExactLedgerMagnitude({
@@ -53,6 +71,35 @@ export class BudgetService {
     private readonly capabilities: CapabilityDecisionService,
     private readonly notifications?: NotificationService,
   ) {}
+  async merchants(userId: string, walletId: string, after?: string) {
+    if (after !== undefined && (typeof after !== "string" || !merchantIdPattern.test(after)))
+      throw new ConflictException("Budget merchant cursor is invalid");
+    await this.guard(userId, false);
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { id: walletId, ownerUserId: userId, status: "ACTIVE" },
+      select: { id: true },
+    });
+    if (wallet === null) throw new ConflictException("Budget wallet is not available");
+    const rows = await this.prisma.merchantProfile.findMany({
+      where: {
+        ...(after === undefined ? {} : { id: { gt: after } }),
+        settlementWallet: {
+          incomingPayments: {
+            some: postedMerchantPaymentFrom(wallet.id),
+          },
+        },
+      },
+      select: { id: true, tradeName: true },
+      orderBy: { id: "asc" },
+      take: 101,
+    });
+    const items = rows.slice(0, 100).map((row) => ({ id: row.id, name: row.tradeName }));
+    return {
+      walletId: wallet.id,
+      items,
+      nextCursor: rows.length > 100 ? (items.at(-1)?.id ?? null) : null,
+    };
+  }
   async list(userId: string) {
     await this.guard(userId, false);
     return this.prisma.clientBudget.findMany({
@@ -126,6 +173,8 @@ export class BudgetService {
     };
     const existing = await replay();
     if (existing !== null) return existing;
+    if (input.scope === "MERCHANT" && !merchantIdPattern.test(scopeValue ?? ""))
+      throw new ConflictException("Budget inputs are invalid");
     await this.guard(userId, true);
     const wallet = await this.prisma.wallet.findFirst({
       where: { id: input.walletId, ownerUserId: userId, status: "ACTIVE" },
@@ -133,6 +182,20 @@ export class BudgetService {
     });
     if (wallet?.currencyCode !== input.currencyCode)
       throw new ConflictException("Budget wallet is not available");
+    if (input.scope === "MERCHANT") {
+      const merchant = await this.prisma.merchantProfile.findFirst({
+        where: {
+          id: scopeValue ?? "",
+          settlementWallet: {
+            incomingPayments: {
+              some: postedMerchantPaymentFrom(wallet.id),
+            },
+          },
+        },
+        select: { id: true },
+      });
+      if (merchant === null) throw new ConflictException("Budget merchant is not available");
+    }
     try {
       return await this.prisma.clientBudget.create({
         select: budgetPublicSelection,
@@ -199,7 +262,9 @@ export class BudgetService {
         ? []
         : budget.scope === "PERIOD"
           ? [{ ...budget, walletId: budget.walletId }]
-          : budget.scope === "CATEGORY" && budget.scopeValue !== null
+          : (budget.scope === "CATEGORY" ||
+                (budget.scope === "MERCHANT" && merchantIdPattern.test(budget.scopeValue ?? ""))) &&
+              budget.scopeValue !== null
             ? [{ ...budget, walletId: budget.walletId, scopeValue: budget.scopeValue }]
             : [],
     );
@@ -241,7 +306,19 @@ export class BudgetService {
           fractionalAtoms: true,
           currencyCode: true,
           account: { select: { wallet: { select: { id: true } } } },
-          transaction: { select: { effectiveAt: true } },
+          transaction: {
+            select: {
+              effectiveAt: true,
+              payment: {
+                select: {
+                  status: true,
+                  payerWalletId: true,
+                  currencyCode: true,
+                  payeeWallet: { select: { merchantProfile: { select: { id: true } } } },
+                },
+              },
+            },
+          },
         },
       }),
       this.prisma.clientTransactionCategorySplit.findMany({
@@ -295,7 +372,16 @@ export class BudgetService {
         )
           continue;
         const allocations = splitsByTransaction.get(entry.transactionId);
-        if (budget.scope === "PERIOD") spent += entry.exactAtoms;
+        if (budget.scope === "MERCHANT") {
+          const payment = entry.transaction.payment;
+          if (
+            payment?.status === "COMPLETED" &&
+            payment.payerWalletId === budget.walletId &&
+            payment.currencyCode === budget.currencyCode &&
+            payment.payeeWallet.merchantProfile?.id === budget.scopeValue?.toLowerCase()
+          )
+            spent += entry.exactAtoms;
+        } else if (budget.scope === "PERIOD") spent += entry.exactAtoms;
         else if (allocations !== undefined) {
           if (walletsByTransaction.get(entry.transactionId)?.size !== 1)
             throw new ConflictException(

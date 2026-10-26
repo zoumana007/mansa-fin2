@@ -92,6 +92,94 @@ try {
   });
   const f = await fixture();
   {
+    const payer = await fixture();
+    const seller = await fixture();
+    const budgetService = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const merchant = await prisma.merchantProfile.create({
+      data: {
+        ...context,
+        publicReference: randomUUID(),
+        ownerUserId: seller.owner.id,
+        settlementWalletId: seller.source.id,
+        tradeName: "Épicerie test",
+        legalName: "Isolated merchant",
+        categoryCode: "GROCERY",
+      },
+    });
+    assert.deepEqual((await budgetService.merchants(payer.owner.id, payer.source.id)).items, []);
+    const posting = await ledger.postTransaction(
+      {
+        ...context,
+        journalCode: "GENERAL",
+        type: "TEST_MERCHANT_PAYMENT",
+        idempotencyKey: randomUUID(),
+        description: "Isolated merchant payment",
+        source: "test",
+        effectiveAt: new Date().toISOString(),
+        entries: [
+          {
+            accountId: payer.source.ledgerAccountId,
+            direction: "DEBIT",
+            amount: "10",
+            label: "test",
+          },
+          {
+            accountId: seller.source.ledgerAccountId,
+            direction: "CREDIT",
+            amount: "10",
+            label: "test",
+          },
+        ],
+      },
+      payer.owner.id,
+    );
+    await prisma.payment.create({
+      data: {
+        ...context,
+        publicReference: randomUUID(),
+        status: "COMPLETED",
+        payerWalletId: payer.source.id,
+        payeeWalletId: seller.source.id,
+        amount: 10n,
+        description: "Isolated test",
+        idempotencyKey: randomUUID(),
+        requestHash: "a".repeat(64),
+        initiatedByUserId: payer.owner.id,
+        ledgerTransactionId: posting.id,
+        completedAt: new Date(),
+      },
+    });
+    assert.deepEqual((await budgetService.merchants(payer.owner.id, payer.source.id)).items, [
+      { id: merchant.id, name: merchant.tradeName },
+    ]);
+    await assert.rejects(
+      budgetService.merchants(seller.owner.id, payer.source.id),
+      /wallet is not available/,
+    );
+    const budget = await budgetService.create(payer.owner.id, {
+      title: "Épicerie",
+      scope: "MERCHANT",
+      scopeValue: merchant.id,
+      walletId: payer.source.id,
+      currencyCode: "XOF",
+      limitAmount: "100",
+      periodStart: new Date(Date.now() - 86400000).toISOString(),
+      periodEnd: new Date(Date.now() + 86400000).toISOString(),
+      idempotencyKey: randomUUID(),
+    });
+    const beforeUsage = await prisma.ledgerTransaction.count();
+    const usage = (await budgetService.usage(payer.owner.id)).find(
+      (item) => item.budgetId === budget.id,
+    );
+    assert.ok(usage);
+    assert.equal(usage.spentAmount, "10");
+    assert.equal(usage.remainingAmount, "90");
+    assert.equal(await prisma.ledgerTransaction.count(), beforeUsage);
+  }
+  {
     const budgetService = new BudgetService(
       prisma as never,
       { evaluateForClient: allowed.evaluate } as never,

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { DimensionValue } from "react-native";
-import type { ClientRuntime } from "../api/client-session";
+import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
   getClientBudgetUsage,
   getClientBudgetWallet,
+  getClientBudgetMerchants,
+  type ClientBudgetMerchant,
   listClientBudgets,
   updateClientBudgetStatus,
   type ClientBudget,
@@ -137,7 +139,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
     if (
       session === null ||
       title.trim() === "" ||
-      (scope === "CATEGORY" && scopeValue.trim() === "") ||
+      (["CATEGORY", "MERCHANT"].includes(scope) && scopeValue.trim() === "") ||
       Number.isNaN(new Date(start).getTime()) ||
       Number.isNaN(new Date(end).getTime()) ||
       new Date(end) <= new Date(start)
@@ -263,7 +265,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
             selected={scope}
             onSelect={(value) => {
               setScope(value);
-              if (value === "CATEGORY") setScopeValue("");
+              setScopeValue("");
             }}
           />
           {scope !== "CATEGORY" ? null : (
@@ -277,17 +279,29 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               />
             </>
           )}
-          <TextInput
-            accessibilityLabel="Valeur du périmètre du budget"
-            onChangeText={setScopeValue}
-            placeholder={
-              scope === "CATEGORY" ? "Choisissez une catégorie ci-dessus" : "Ex. marchand ou projet"
-            }
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            value={scope === "CATEGORY" ? "" : scopeValue}
-            editable={!submitting && scope !== "CATEGORY"}
-          />
+          {!creating || scope !== "MERCHANT" ? null : (
+            <BudgetMerchantPicker
+              session={session}
+              selected={scopeValue}
+              disabled={submitting}
+              onSelect={setScopeValue}
+            />
+          )}
+          {scope === "MERCHANT" ? null : (
+            <TextInput
+              accessibilityLabel="Valeur du périmètre du budget"
+              onChangeText={setScopeValue}
+              placeholder={
+                scope === "CATEGORY"
+                  ? "Choisissez une catégorie ci-dessus"
+                  : "Ex. marchand ou projet"
+              }
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+              value={scope === "CATEGORY" ? "" : scopeValue}
+              editable={!submitting && scope !== "CATEGORY"}
+            />
+          )}
           <TextInput
             accessibilityLabel="Limite du budget"
             editable={!submitting}
@@ -494,6 +508,93 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       })}
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
+  );
+}
+
+function BudgetMerchantPicker({
+  session,
+  selected,
+  disabled,
+  onSelect,
+}: {
+  session: ClientSession;
+  selected: string;
+  disabled: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const [items, setItems] = useState<ClientBudgetMerchant[]>([]);
+  const [after, setAfter] = useState<string | undefined>(undefined);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setLoading(true);
+    setError(null);
+    void getClientBudgetMerchants(session, after)
+      .then((page) => {
+        if (!current) return;
+        setItems((previous) => {
+          const combined = new Map(
+            (after === undefined ? [] : previous).map((item) => [item.id, item]),
+          );
+          for (const item of page.items) combined.set(item.id, item);
+          return [...combined.values()];
+        });
+        setNextCursor(page.nextCursor);
+      })
+      .catch((caught: unknown) => {
+        if (current) setError(describeBudgetError(caught));
+      })
+      .finally(() => {
+        if (current) setLoading(false);
+      });
+    return () => {
+      current = false;
+    };
+  }, [session, after, retry]);
+  return (
+    <View>
+      <Text style={styles.label}>Commerçants déjà payés depuis ce compte</Text>
+      <ScopeRow
+        selected={selected}
+        disabled={disabled || loading}
+        onSelect={onSelect}
+        options={items.map((item) => ({ label: item.name, value: item.id }))}
+      />
+      {loading ? <Text style={styles.label}>Chargement des commerçants…</Text> : null}
+      {!loading && error === null && items.length === 0 ? (
+        <Text style={styles.label}>Aucun paiement commerçant confirmé sur ce compte.</Text>
+      ) : null}
+      {error === null ? null : (
+        <>
+          <Text style={styles.error}>{error}</Text>
+          <ActionButton
+            accessibilityHint="Recharge la page des commerçants de ce compte"
+            disabled={disabled || loading}
+            onPress={() => {
+              setRetry((value) => value + 1);
+            }}
+            variant="secondary"
+          >
+            Réessayer
+          </ActionButton>
+        </>
+      )}
+      {nextCursor === null || error !== null ? null : (
+        <ActionButton
+          accessibilityHint="Charge la page suivante des commerçants de ce compte"
+          disabled={disabled || loading}
+          onPress={() => {
+            setAfter(nextCursor);
+          }}
+          variant="secondary"
+        >
+          Voir plus de commerçants
+        </ActionButton>
+      )}
+    </View>
   );
 }
 

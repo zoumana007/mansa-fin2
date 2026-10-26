@@ -384,3 +384,57 @@ isolé réussi avec migrations et usages Budget exacts ; 11 contrôles structure
 sécurité des dépendances et Prisma réussis. TypeScript API, compilation NestJS,
 ESLint et formatage des fichiers concernés validés. Aucun aperçu ni nouvelle
 qualification mobile revendiqués : le code Client n’est pas modifié dans ce bloc.
+
+## 13. Budget commerçant raccordé aux paiements internes vérifiés
+
+Le périmètre MERCHANT utilise l’UUID canonique du MerchantProfile, jamais un nom
+approximatif. À la création, le serveur vérifie le compte actif du propriétaire et
+un paiement COMPLETED vers ce commerçant avec transaction Ledger POSTED et débit
+POSTED du compte source. La découverte applique les mêmes preuves : endpoint
+authentifié privé `GET /v1/budgets/merchants/:walletId`, pagination keyset de 100
+éléments, projection limitée à l’identifiant et au nom commercial. Un curseur
+n’accorde aucun accès à un autre compte. Les commerçants fermés/suspendus restent
+consultables dans cet historique : ce sélecteur ne crée pas de nouveau paiement.
+
+Dans le formulaire existant, le Client remplace le texte libre du périmètre marchand
+par les commerçants effectivement retournés pour le compte courant, avec chargement,
+état vide, erreur/reprise et bouton de page suivante. Le transport privé existant
+reste borné jusque dans la lecture JSON ; les réponses étrangères, doublonnées,
+malformées ou dotées d’une pagination incohérente sont refusées. La fermeture du
+formulaire démonte le sélecteur et empêche les anciennes réponses de modifier son
+état. Pas de refonte des couleurs, proportions, navigation ou autres espaces.
+
+La consommation additionne uniquement les débits exacts du wallet, de la devise et
+de la période sélectionnés dont la transaction référence un paiement COMPLETED au
+commerçant canonique. Ni Payment.amount ni les répartitions de catégories ne sont
+additionnés une seconde fois. Les frais restent inclus uniquement s’ils font partie
+des débits Ledger de ce compte dans cette transaction ; aucune nouvelle politique
+globale de frais n’est introduite. Les fractions exactes et les contrôles existants
+de période/catégorie restent conservés.
+
+Les budgets historiques en texte libre ne sont pas supprimés, renommés ou convertis
+arbitrairement. Leur consommation reste non raccordée, avec l’avertissement Client
+existant. Une création déjà enregistrée avec une ancienne clé peut toujours être
+revérifiée, y compris après archivage, sans remappage ni nouvelle opération. Les
+nouvelles créations marchandes exigent l’identifiant vérifié.
+
+Portée réelle : paiements internes reliés au Ledger et au MerchantProfile du wallet
+bénéficiaire. Ce bloc ne prétend pas couvrir les marchands externes carte/acquéreur,
+les remboursements partiels de tous les rails, ni une migration future de wallet
+de règlement commerçant. Ces cas demandent des identités historiques et une
+politique d’inclusion explicites. CARD/PROJECT/GROUP/COUNTRY, snapshot de calcul
+unique, agrégation SQL et configuration complète des alertes restent ouverts.
+
+Les guides backend/React conduisent à réutiliser les relations Prisma, le transport
+privé et les composants existants, avec annulation logique des lectures obsolètes,
+sans nouvelle dépendance ou changement d’architecture. Aucun aperçu lancé.
+
+Vérifications : suite API complète finale réussie (1 024 tests réussis, un optionnel
+ignoré), 498 tests Client réussis, cycle PostgreSQL isolé réussi avec paiement,
+découverte privée, création du budget, consommation Ledger et absence d’écriture
+financière à la lecture. Les sept tests API ajoutés couvrent aussi le replay des
+anciens budgets nommés, les refus de capacité, l’accès au compte et la pagination.
+Quatre tests Client ajoutés contrôlent le transport, le contrat, la pagination et
+le délai JSON. Les 11 contrôles structure/sécurité/Prisma passent ; TypeScript
+Client/API, ESLint, formatage, build NestJS et exports Expo iOS/Android validés.
+Les exports ne constituent pas une validation visuelle ou tactile sur appareil.

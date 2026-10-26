@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import {
   IsISO8601,
   IsOptional,
@@ -30,6 +40,9 @@ class CreateBudgetDto {
 class UpdateBudgetStatusDto {
   @Matches(/^(ACTIVE|PAUSED|ARCHIVED)$/) status!: "ACTIVE" | "PAUSED" | "ARCHIVED";
 }
+class BudgetMerchantQueryDto {
+  @IsOptional() @IsUUID() after?: string;
+}
 @Controller("v1/budgets")
 @RequireAuthenticated()
 export class BudgetController {
@@ -41,6 +54,13 @@ export class BudgetController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.budgets.usage(request.authentication.userId);
+  }
+  @Get("merchants/:walletId") @Header("Cache-Control", "private, no-store") merchants(
+    @Param("walletId", new ParseUUIDPipe()) walletId: string,
+    @Query() query: BudgetMerchantQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.merchants(request.authentication.userId, walletId, query.after);
   }
   @Post() create(@Body() input: CreateBudgetDto, @Req() request: AuthenticatedRequest) {
     return this.budgets.create(request.authentication.userId, input);

@@ -83,6 +83,60 @@ export async function listClientBudgets(
     await request(session, "/v1/budgets", "GET", undefined, fetcher, timeoutMs),
   );
 }
+export interface ClientBudgetMerchant {
+  id: string;
+  name: string;
+}
+export async function getClientBudgetMerchants(
+  session: ClientSession,
+  after?: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+): Promise<{ items: ClientBudgetMerchant[]; nextCursor: string | null }> {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (after !== undefined && !uuid.test(after)) throw new Error("Page de commerçants invalide.");
+  const value = await request<unknown>(
+    session,
+    `/v1/budgets/merchants/${encodeURIComponent(session.payerWalletId)}${after === undefined ? "" : `?after=${encodeURIComponent(after)}`}`,
+    "GET",
+    undefined,
+    fetcher,
+    timeoutMs,
+  );
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Liste de commerçants non confirmée.");
+  const v = value as Record<string, unknown>;
+  if (
+    v.walletId !== session.payerWalletId ||
+    !Array.isArray(v.items) ||
+    v.items.length > 100 ||
+    !(v.nextCursor === null || (typeof v.nextCursor === "string" && uuid.test(v.nextCursor)))
+  )
+    throw new Error("Liste de commerçants non confirmée.");
+  const seen = new Set<string>();
+  const items = v.items.map((item: unknown) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item))
+      throw new Error("Commerçant non confirmé.");
+    const m = item as Record<string, unknown>;
+    if (
+      typeof m.id !== "string" ||
+      !uuid.test(m.id) ||
+      seen.has(m.id) ||
+      typeof m.name !== "string" ||
+      m.name.trim() === "" ||
+      m.name.length > 200
+    )
+      throw new Error("Commerçant non confirmé.");
+    seen.add(m.id);
+    return { id: m.id, name: m.name };
+  });
+  if (
+    v.nextCursor !== null &&
+    (items.length !== 100 || items.at(-1)?.id !== v.nextCursor || v.nextCursor === after)
+  )
+    throw new Error("Pagination des commerçants non confirmée.");
+  return { items, nextCursor: v.nextCursor };
+}
 /** Prerequisite for budget creation, with the same bounded private transport. */
 export async function getClientBudgetWallet(
   session: ClientSession,

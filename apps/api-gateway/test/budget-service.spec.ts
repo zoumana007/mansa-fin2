@@ -341,7 +341,19 @@ test("category and period budget usage only count the owner's posted debits in t
       fractionalAtoms: true,
       currencyCode: true,
       account: { select: { wallet: { select: { id: true } } } },
-      transaction: { select: { effectiveAt: true } },
+      transaction: {
+        select: {
+          effectiveAt: true,
+          payment: {
+            select: {
+              status: true,
+              payerWalletId: true,
+              currencyCode: true,
+              payeeWallet: { select: { merchantProfile: { select: { id: true } } } },
+            },
+          },
+        },
+      },
     },
   });
 });
