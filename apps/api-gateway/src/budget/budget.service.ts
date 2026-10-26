@@ -1,7 +1,21 @@
 import { ConflictException, Injectable } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { NotificationService } from "../notification/notification.service.js";
+
+const budgetPublicSelection = {
+  id: true,
+  walletId: true,
+  title: true,
+  scope: true,
+  scopeValue: true,
+  currencyCode: true,
+  limitAmount: true,
+  periodStart: true,
+  periodEnd: true,
+  status: true,
+} as const;
 
 export function budgetAlertThreshold(
   spentAmount: bigint,
@@ -26,6 +40,7 @@ export class BudgetService {
     return this.prisma.clientBudget.findMany({
       where: { ownerUserId: userId },
       orderBy: { createdAt: "desc" },
+      select: budgetPublicSelection,
     });
   }
   async create(
@@ -40,39 +55,96 @@ export class BudgetService {
       periodStart: string;
       periodEnd: string;
       countryCode?: string;
+      idempotencyKey?: string;
     },
   ) {
     void input.countryCode;
-    await this.guard(userId, true);
     const start = new Date(input.periodStart);
     const end = new Date(input.periodEnd);
+    const normalizedScope = input.scopeValue?.trim();
+    const scopeValue =
+      normalizedScope === undefined || normalizedScope === "" ? null : normalizedScope;
     if (
-      BigInt(input.limitAmount) <= 0n ||
+      !/^[1-9]\d{0,18}$/.test(input.limitAmount) ||
+      BigInt(input.limitAmount) > 9223372036854775807n ||
+      (input.idempotencyKey !== undefined &&
+        (typeof input.idempotencyKey !== "string" ||
+          input.idempotencyKey.length < 8 ||
+          input.idempotencyKey.length > 100)) ||
       Number.isNaN(start.getTime()) ||
       Number.isNaN(end.getTime()) ||
       end <= start ||
       (input.scope === "CATEGORY" && (input.scopeValue?.trim() ?? "") === "")
     )
       throw new ConflictException("Budget inputs are invalid");
+    const requestHash = createHash("sha256")
+      .update(
+        JSON.stringify([
+          input.walletId,
+          input.title.trim(),
+          input.scope,
+          scopeValue,
+          input.currencyCode,
+          input.limitAmount,
+          start.toISOString(),
+          end.toISOString(),
+        ]),
+      )
+      .digest("hex");
+    const replay = async () => {
+      if (input.idempotencyKey === undefined) return null;
+      const existing = await this.prisma.clientBudget.findUnique({
+        where: {
+          ownerUserId_idempotencyKey: { ownerUserId: userId, idempotencyKey: input.idempotencyKey },
+        },
+        select: { ...budgetPublicSelection, requestHash: true },
+      });
+      if (existing === null) return null;
+      if (existing.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another budget request");
+      const { requestHash: _hash, ...publicBudget } = existing;
+      void _hash;
+      return publicBudget;
+    };
+    const existing = await replay();
+    if (existing !== null) return existing;
+    await this.guard(userId, true);
     const wallet = await this.prisma.wallet.findFirst({
       where: { id: input.walletId, ownerUserId: userId, status: "ACTIVE" },
       select: { id: true, currencyCode: true },
     });
     if (wallet?.currencyCode !== input.currencyCode)
       throw new ConflictException("Budget wallet is not available");
-    return this.prisma.clientBudget.create({
-      data: {
-        ownerUserId: userId,
-        walletId: wallet.id,
-        title: input.title.trim(),
-        scope: input.scope,
-        ...(input.scopeValue === undefined ? {} : { scopeValue: input.scopeValue.trim() || null }),
-        currencyCode: input.currencyCode,
-        limitAmount: BigInt(input.limitAmount),
-        periodStart: start,
-        periodEnd: end,
-      },
-    });
+    try {
+      return await this.prisma.clientBudget.create({
+        select: budgetPublicSelection,
+        data: {
+          ownerUserId: userId,
+          walletId: wallet.id,
+          title: input.title.trim(),
+          scope: input.scope,
+          scopeValue,
+          currencyCode: input.currencyCode,
+          limitAmount: BigInt(input.limitAmount),
+          periodStart: start,
+          periodEnd: end,
+          ...(input.idempotencyKey === undefined
+            ? {}
+            : { idempotencyKey: input.idempotencyKey, requestHash }),
+        },
+      });
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        error.code === "P2002"
+      ) {
+        const committed = await replay();
+        if (committed !== null) return committed;
+      }
+      throw error;
+    }
   }
   async updateStatus(userId: string, budgetId: string, status: "ACTIVE" | "PAUSED" | "ARCHIVED") {
     const budget = await this.prisma.clientBudget.findFirst({
@@ -81,7 +153,11 @@ export class BudgetService {
     if (budget === null || budget.status === status || budget.status === "ARCHIVED")
       throw new ConflictException("Budget status cannot transition");
     await this.guard(userId, false);
-    return this.prisma.clientBudget.update({ where: { id: budget.id }, data: { status } });
+    return this.prisma.clientBudget.update({
+      where: { id: budget.id },
+      data: { status },
+      select: budgetPublicSelection,
+    });
   }
   async usage(userId: string) {
     await this.guard(userId, false);

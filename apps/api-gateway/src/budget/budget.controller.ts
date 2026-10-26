@@ -1,9 +1,21 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
-import { IsISO8601, IsOptional, IsString, IsUUID, Length, Matches } from "class-validator";
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  IsISO8601,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Length,
+  Matches,
+  ValidateIf,
+} from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { BudgetService } from "./budget.service.js";
 class CreateBudgetDto {
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsString()
+  @Length(8, 100)
+  idempotencyKey?: string;
   @IsString() @Length(1, 120) title!: string;
   @Matches(/^(CATEGORY|PERIOD|MERCHANT|CARD|PROJECT|GROUP|COUNTRY)$/) scope!:
     "CATEGORY" | "PERIOD" | "MERCHANT" | "CARD" | "PROJECT" | "GROUP" | "COUNTRY";
@@ -22,10 +34,12 @@ class UpdateBudgetStatusDto {
 @RequireAuthenticated()
 export class BudgetController {
   constructor(private readonly budgets: BudgetService) {}
-  @Get() list(@Req() request: AuthenticatedRequest) {
+  @Get() @Header("Cache-Control", "private, no-store") list(@Req() request: AuthenticatedRequest) {
     return this.budgets.list(request.authentication.userId);
   }
-  @Get("usage") usage(@Req() request: AuthenticatedRequest) {
+  @Get("usage") @Header("Cache-Control", "private, no-store") usage(
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.budgets.usage(request.authentication.userId);
   }
   @Post() create(@Body() input: CreateBudgetDto, @Req() request: AuthenticatedRequest) {

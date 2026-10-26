@@ -6,6 +6,7 @@ export function createBudgetJourney() {
   let busy = false;
   return {
     beginRead: () => requests.begin("list"),
+    beginRecovery: () => requests.begin("recovery"),
     invalidate: () => {
       requests.invalidate();
     },

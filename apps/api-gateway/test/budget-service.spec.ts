@@ -157,7 +157,22 @@ test("budgets are owner-scoped and cannot bypass disabled creation", async () =>
     } as never,
   );
   assert.deepEqual(await service.list("user-a"), []);
-  assert.deepEqual(query, { where: { ownerUserId: "user-a" }, orderBy: { createdAt: "desc" } });
+  assert.deepEqual(query, {
+    where: { ownerUserId: "user-a" },
+    orderBy: { createdAt: "desc" },
+    select: {
+      id: true,
+      walletId: true,
+      title: true,
+      scope: true,
+      scopeValue: true,
+      currencyCode: true,
+      limitAmount: true,
+      periodStart: true,
+      periodEnd: true,
+      status: true,
+    },
+  });
   await assert.rejects(
     service.create("user-a", {
       title: "Transport",

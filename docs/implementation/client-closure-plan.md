@@ -193,8 +193,9 @@ Le transport reprend la validation origine/TLS existante, refuse les redirection
 évite le cache, borne en-têtes et JSON et ne révèle pas les erreurs techniques
 serveur. Aucune relance automatique d’une création non idempotente n’est ajoutée.
 
-Restes explicites : reprise persistante/idempotence serveur des créations de
-budgets ; les doubles soumissions et réponses périmées de l’écran sont traitées au §8 ;
+La reprise persistante/idempotence serveur des créations est traitée au §9 ;
+les doubles soumissions et réponses périmées de l’écran sont traitées au §8.
+Restent notamment :
 gestion serveur concurrente des statuts, configuration des alertes et conformité
 complète des périodes/icônes/couleurs. Le calcul de consommation actuel couvre
 PERIOD et CATEGORY ; les autres scopes existants ne sont pas déclarés complets.
@@ -235,3 +236,42 @@ Vérifications : 483 tests Client réussis ; TypeScript, ESLint et formatage du 
 validés, exports Expo iOS/Android réussis. Aucun aperçu lancé. Le guide React a
 orienté l’isolation par clé, les dépendances des effets et les gardes de réponse ;
 aucune nouvelle bibliothèque ni modification du serveur ou du schéma.
+
+## 9. Création Budget persistante et idempotence serveur
+
+La création accepte une clé optionnelle, unique par propriétaire. Son empreinte
+canonique inclut le wallet, titre normalisé, périmètre/valeur, devise, montant et
+période ; le pays fourni par le Client n’est toujours pas une autorité. Une même
+clé avec un contenu différent est refusée. Deux insertions concurrentes convergent
+vers le même budget. Une reprise restitue son état actuel, même archivé, sans le
+réactiver, sans appliquer une nouvelle capacité de création et sans écriture Ledger.
+Le propriétaire authentifié reste imposé dans la recherche de replay.
+
+Une migration additive ajoute les métadonnées nullable, l’unicité par propriétaire,
+une contrainte de cohérence et l’immutabilité propriétaire/clé/empreinte. Les
+budgets historiques et anciennes créations sans clé restent compatibles. Les
+lectures publiques ne projettent pas les nouvelles clés/empreintes internes.
+Ordre de livraison : migration, API, puis Client ; voir le README de migration.
+Aucune base applicative ou production n’est migrée par les tests isolés.
+
+Le Client sauvegarde la création avant envoi dans SecureStore, par origine et wallet,
+sans jeton ni réponse complète. Après redémarrage, restaurer ne transmet rien.
+La reprise explicite garde le corps et la clé ; une confirmation durable n’est pas
+renvoyée. Une erreur d’écriture initiale empêche l’envoi et une erreur d’écriture de
+confirmation laisse l’intention récupérable. Une création non confirmée ne peut
+pas être écrasée ou oubliée pour en soumettre une autre. Les montants restent exacts.
+Le contrôle visuel de récupération réemploie les composants existants, sans refonte.
+
+Limites : aucun rattrapage rétroactif des créations antérieures sans clé ; une
+demande corrompue ou définitivement impossible reste à traiter par l’assistance.
+La reprise est celle d’une création de budget indicatif, pas d’un débit financier.
+Le cycle concurrent des statuts, les autres périmètres de consommation, les alertes
+et la qualification visuelle/native restent ouverts ; tout C4 n’est pas clos.
+
+Vérifications : 490 tests Client réussis ; 1 005 tests API réussis et un test
+optionnel ignoré ; 11 contrôles de socle/sécurité réussis. Le PostgreSQL isolé
+applique toute l’histoire, confirme la parité structurelle avec Prisma, les
+insertions concurrentes, le refus de contenu modifié, l’isolation propriétaire,
+l’immutabilité et les anciennes créations NULL. Schéma Prisma valide, TypeScript
+Client/API, compilation NestJS, ESLint et formatage du bloc validés. Exports
+iOS/Android réussis sans aperçu ni validation visuelle sur appareil.

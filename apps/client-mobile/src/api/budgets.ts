@@ -127,16 +127,16 @@ export async function getClientBudgetUsage(
     await request(session, "/v1/budgets/usage", "GET", undefined, fetcher, timeoutMs),
   );
 }
-export async function createClientBudget(
-  session: ClientSession,
-  input: Omit<ClientBudget, "id" | "status" | "scopeValue" | "walletId"> & {
-    walletId: string;
-    scopeValue?: string;
-    countryCode?: string;
-  },
-  fetcher?: typeof fetch,
-  timeoutMs?: number,
-) {
+export type CreateClientBudgetInput = Omit<
+  ClientBudget,
+  "id" | "status" | "scopeValue" | "walletId"
+> & {
+  walletId: string;
+  scopeValue?: string;
+  countryCode?: string;
+  idempotencyKey?: string;
+};
+export function normalizeClientBudgetInput(input: CreateClientBudgetInput) {
   // Validate/project the intent before sending. A budget remains an indicative
   // spending limit, not an instruction to debit or block funds.
   const scopeValue = input.scopeValue?.trim();
@@ -165,11 +165,43 @@ export async function createClientBudget(
     periodStart: expected.periodStart,
     periodEnd: expected.periodEnd,
   };
+  return body;
+}
+export async function createClientBudget(
+  session: ClientSession,
+  input: CreateClientBudgetInput,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  const body = normalizeClientBudgetInput(input);
+  const expected = parseClientBudget({
+    ...body,
+    id: "new-budget",
+    status: "ACTIVE",
+    scopeValue: body.scopeValue ?? null,
+  });
+  if (
+    input.idempotencyKey !== undefined &&
+    (typeof input.idempotencyKey !== "string" ||
+      input.idempotencyKey.length < 8 ||
+      input.idempotencyKey.length > 100)
+  )
+    throw new Error("Clé de création du budget invalide.");
   const result = parseClientBudget(
-    await request(session, "/v1/budgets", "POST", body, fetcher, timeoutMs),
+    await request(
+      session,
+      "/v1/budgets",
+      "POST",
+      {
+        ...body,
+        ...(input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey }),
+      },
+      fetcher,
+      timeoutMs,
+    ),
   );
   if (
-    result.status !== "ACTIVE" ||
+    (input.idempotencyKey === undefined && result.status !== "ACTIVE") ||
     result.walletId !== expected.walletId ||
     result.currencyCode !== expected.currencyCode ||
     result.limitAmount !== expected.limitAmount ||

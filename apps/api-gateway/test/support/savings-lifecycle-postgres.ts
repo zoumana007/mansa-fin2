@@ -5,6 +5,7 @@ import { PrismaClient } from "../../src/generated/prisma/client.js";
 import type { Prisma } from "../../src/generated/prisma/client.js";
 import { LedgerService } from "../../src/ledger/ledger.service.js";
 import { SavingsService } from "../../src/savings/savings.service.js";
+import { BudgetService } from "../../src/budget/budget.service.js";
 import { SavingsReconciliationService } from "../../src/savings/savings-reconciliation.service.js";
 import { savingsMovementPosting } from "../../src/savings/savings-movement.js";
 import { SavingsReconciliationReviewService } from "../../src/savings/savings-reconciliation-review.service.js";
@@ -90,6 +91,87 @@ try {
     create: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
   });
   const f = await fixture();
+  {
+    const budgetService = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const input = {
+      title: "Transport",
+      scope: "PERIOD" as const,
+      walletId: f.source.id,
+      currencyCode: "XOF",
+      limitAmount: "9007199254740993",
+      periodStart: "2027-01-01T00:00:00.000Z",
+      periodEnd: "2027-02-01T00:00:00.000Z",
+      idempotencyKey: randomUUID(),
+    };
+    const ledgerCount = await prisma.ledgerTransaction.count();
+    const [a, b] = await Promise.all([
+      budgetService.create(f.owner.id, input),
+      budgetService.create(f.owner.id, input),
+    ]);
+    assert.equal(a.id, b.id);
+    assert.equal(
+      await prisma.clientBudget.count({
+        where: { ownerUserId: f.owner.id, idempotencyKey: input.idempotencyKey },
+      }),
+      1,
+    );
+    assert.equal(a.limitAmount.toString(), input.limitAmount);
+    assert.ok(!("requestHash" in a) && !("idempotencyKey" in a));
+    await budgetService.updateStatus(f.owner.id, a.id, "ARCHIVED");
+    const restarted = new BudgetService(
+      prisma as never,
+      {
+        evaluateForClient: () => {
+          throw Error("must not start a new operation");
+        },
+      } as never,
+    );
+    assert.equal((await restarted.create(f.owner.id, input)).status, "ARCHIVED");
+    await assert.rejects(
+      restarted.create(f.owner.id, { ...input, limitAmount: "1" }),
+      /another budget request/,
+    );
+    await assert.rejects(
+      prisma.clientBudget.update({ where: { id: a.id }, data: { requestHash: "a".repeat(64) } }),
+    );
+    await assert.rejects(
+      prisma.clientBudget.update({ where: { id: a.id }, data: { idempotencyKey: randomUUID() } }),
+    );
+    await assert.rejects(
+      prisma.clientBudget.create({
+        data: {
+          ownerUserId: f.owner.id,
+          walletId: f.source.id,
+          title: "Invalid",
+          scope: "PERIOD",
+          currencyCode: "XOF",
+          limitAmount: 1n,
+          periodStart: new Date(input.periodStart),
+          periodEnd: new Date(input.periodEnd),
+          idempotencyKey: randomUUID(),
+        },
+      }),
+    );
+    const other = await fixture();
+    const otherBudget = await budgetService.create(other.owner.id, {
+      ...input,
+      walletId: other.source.id,
+    });
+    assert.notEqual(otherBudget.id, a.id);
+    const { idempotencyKey: _key, ...legacy } = input;
+    void _key;
+    await budgetService.create(f.owner.id, legacy);
+    await budgetService.create(f.owner.id, legacy);
+    assert.equal(
+      await prisma.clientBudget.count({ where: { ownerUserId: f.owner.id, idempotencyKey: null } }),
+      2,
+    );
+    // Ignore only the other fixture's opening Ledger transaction, not any budget write.
+    assert.equal(await prisma.ledgerTransaction.count(), ledgerCount + 1);
+  }
   {
     const replay = await fixture();
     const input = {

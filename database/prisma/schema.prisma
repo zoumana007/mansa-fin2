@@ -2105,10 +2105,13 @@ model ClientBudget {
   status       ClientBudgetStatus @default(ACTIVE)
   createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  idempotencyKey String?          @map("idempotency_key") @db.VarChar(100)
+  requestHash    String?          @map("request_hash") @db.VarChar(64)
   owner        User               @relation("ClientBudgetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   wallet       Wallet?            @relation("ClientBudgetWallet", fields: [walletId], references: [id], onDelete: Restrict)
 
   @@index([ownerUserId, status, periodEnd])
+  @@unique([ownerUserId, idempotencyKey])
   @@index([ownerUserId, walletId, status])
   @@map("client_budgets")
 }

@@ -3,7 +3,6 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
-  createClientBudget,
   getClientBudgetUsage,
   getClientBudgetWallet,
   listClientBudgets,
@@ -20,6 +19,8 @@ import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createBudgetJourney } from "../utils/budget-journey";
+import { createPrivateBudgetCreation } from "../services/budget-creation";
+import type { BudgetCreationRecord } from "../services/budget-creation-flow";
 export function BudgetsScreen(props: ClientRuntime) {
   if (props.session === null)
     return <ContentState message="Connectez-vous pour gérer vos budgets." state="empty" />;
@@ -47,6 +48,28 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [journey] = useState(createBudgetJourney);
+  const [pendingCreation, setPendingCreation] = useState<BudgetCreationRecord | null>(null);
+  const [creationReady, setCreationReady] = useState(false);
+  const restoreCreation = useCallback(async () => {
+    if (session === null) return;
+    const current = journey.beginRecovery();
+    try {
+      const flow = await createPrivateBudgetCreation(session);
+      const saved = await flow.restore();
+      if (current()) {
+        setPendingCreation(saved);
+        setCreationReady(true);
+        if (saved !== null) setCreating(false);
+      }
+    } catch {
+      if (current()) {
+        setCreationReady(false);
+        setError(
+          "Impossible de vérifier la création enregistrée. Aucune nouvelle création ne sera envoyée.",
+        );
+      }
+    }
+  }, [session, journey]);
   const openCreation = () => {
     if (journey.isBusy()) return;
     const now = new Date();
@@ -78,11 +101,14 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   useEffect(() => {
     setSubmitting(false);
     setUpdatingId(null);
+    setCreationReady(false);
+    setPendingCreation(null);
+    void restoreCreation();
     void load();
     return () => {
       journey.invalidate();
     };
-  }, [load, journey]);
+  }, [load, journey, restoreCreation]);
   const mutate = async (task: (current: () => boolean) => Promise<void>) => {
     if (journey.isBusy()) return;
     await journey.run(async (current) => {
@@ -103,6 +129,10 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   };
   const create = async () => {
     if (journey.isBusy()) return;
+    if (!creationReady || pendingCreation !== null) {
+      setError("Vérifiez d’abord la création enregistrée.");
+      return;
+    }
     if (
       session === null ||
       title.trim() === "" ||
@@ -122,7 +152,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
         setError("Saisissez une limite valide dans la devise de votre wallet.");
         return;
       }
-      await createClientBudget(session, {
+      const input = {
         title,
         scope: scope as ClientBudget["scope"],
         walletId: wallet.id,
@@ -132,7 +162,15 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
         periodStart: new Date(start).toISOString(),
         periodEnd: new Date(end).toISOString(),
         countryCode: wallet.countryCode,
-      });
+      };
+      const flow = await createPrivateBudgetCreation(session);
+      if (!current()) return;
+      try {
+        const result = await flow.submit(input);
+        if (current() && result.confirmedId !== null) await flow.acknowledge(result.confirmedId);
+      } finally {
+        if (current()) await restoreCreation();
+      }
       if (!current()) return;
       setTitle("");
       setLimit("");
@@ -148,6 +186,30 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       await updateClientBudgetStatus(session, budget.id, status);
       if (!current()) return;
       await load();
+    });
+  };
+  const recoverCreation = async () => {
+    if (session === null) return;
+    await mutate(async (current) => {
+      const flow = await createPrivateBudgetCreation(session);
+      if (!current()) return;
+      try {
+        if (pendingCreation?.confirmedId != null) {
+          await flow.acknowledge(pendingCreation.confirmedId);
+          if (current()) {
+            setTitle("");
+            setLimit("");
+            setScopeValue("");
+            setCreating(false);
+          }
+        } else {
+          const saved = await flow.reconcile();
+          if (current()) setPendingCreation(saved);
+        }
+        if (current()) await load();
+      } finally {
+        if (current()) await restoreCreation();
+      }
     });
   };
   if (session === null)
@@ -252,13 +314,50 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
           />
           <ActionButton
             accessibilityHint="Crée un plafond de budget indicatif"
-            disabled={submitting}
+            disabled={submitting || !creationReady || pendingCreation !== null}
             onPress={() => void create()}
           >
             {submitting ? "Enregistrement…" : "Créer le budget"}
           </ActionButton>
         </ScrollView>
       </FinanceActionSheet>
+      {!creationReady ? (
+        <ActionButton
+          disabled={submitting}
+          variant="secondary"
+          accessibilityHint="Relit la demande privée sans création automatique"
+          onPress={() => {
+            void restoreCreation();
+          }}
+        >
+          Vérifier la création enregistrée
+        </ActionButton>
+      ) : pendingCreation === null ? null : (
+        <View style={styles.card}>
+          <Text accessibilityRole="header" style={styles.name}>
+            {pendingCreation.confirmedId === null ? "Création à vérifier" : "Budget confirmé"}
+          </Text>
+          <Text style={styles.text}>
+            {pendingCreation.body.title} ·{" "}
+            {formatMinorAmount(pendingCreation.body.limitAmount, pendingCreation.body.currencyCode)}
+          </Text>
+          <Text style={styles.text}>
+            La reprise conserve la demande et sa clé. Elle peut terminer sa création ; elle ne
+            déplace pas d’argent et ne réactive pas un budget archivé.
+          </Text>
+          <ActionButton
+            disabled={submitting}
+            onPress={() => {
+              void recoverCreation();
+            }}
+            accessibilityHint="Reprend uniquement la création enregistrée ou termine sa vérification"
+          >
+            {pendingCreation.confirmedId === null
+              ? "Reprendre la création enregistrée"
+              : "Terminer la vérification"}
+          </ActionButton>
+        </View>
+      )}
       <ActionButton
         disabled={submitting || loading}
         variant="secondary"

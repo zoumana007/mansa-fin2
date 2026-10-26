@@ -31,6 +31,29 @@ void test(
       },
     );
     assert.equal(schema.status, 0, schema.stdout + schema.stderr);
+    const parity = spawnSync(
+      process.execPath,
+      [
+        "node_modules/prisma/build/index.js",
+        "migrate",
+        "diff",
+        "--from-config-datasource",
+        "--to-schema",
+        "database/prisma/schema.prisma",
+        "--exit-code",
+      ],
+      {
+        cwd: new URL("../", import.meta.url),
+        env: {
+          ...process.env,
+          DATABASE_URL: db.databaseUrl,
+          SHADOW_DATABASE_URL: shadow.toString(),
+        },
+        encoding: "utf8",
+        timeout: 60000,
+      },
+    );
+    assert.equal(parity.status, 0, parity.stdout + parity.stderr);
     const run = spawnSync(
       process.execPath,
       ["--import", "tsx", "test/support/savings-lifecycle-postgres.ts"],
