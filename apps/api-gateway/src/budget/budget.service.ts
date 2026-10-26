@@ -2,6 +2,7 @@ import { ConflictException, Injectable } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
+import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
 import {
   EXACT_LEDGER_SCALE,
@@ -254,7 +255,16 @@ export class BudgetService {
   }
   async usage(userId: string) {
     await this.guard(userId, false);
-    const budgets = await this.prisma.clientBudget.findMany({
+    return this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        return this.usageInSnapshot(userId, database);
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
+    );
+  }
+  private async usageInSnapshot(userId: string, database: Prisma.TransactionClient) {
+    const budgets = await database.clientBudget.findMany({
       where: { ownerUserId: userId, status: { not: "ARCHIVED" } },
     });
     const trackableBudgets = budgets.flatMap((budget) =>
@@ -289,11 +299,11 @@ export class BudgetService {
       },
     };
     const [categories, entries, splits] = await Promise.all([
-      this.prisma.clientTransactionCategory.findMany({
+      database.clientTransactionCategory.findMany({
         where: { ownerUserId: userId, transaction: annotationWindow },
         select: { transactionId: true, category: true },
       }),
-      this.prisma.ledgerEntry.findMany({
+      database.ledgerEntry.findMany({
         where: {
           status: "POSTED",
           direction: "DEBIT",
@@ -321,7 +331,7 @@ export class BudgetService {
           },
         },
       }),
-      this.prisma.clientTransactionCategorySplit.findMany({
+      database.clientTransactionCategorySplit.findMany({
         where: { ownerUserId: userId, transaction: annotationWindow },
         select: { transactionId: true, category: true, amount: true, currencyCode: true },
       }),

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { BudgetService } from "../src/budget/budget.service.js";
+import { BudgetService } from "./support/budget-service.js";
 
 const merchantId = "11111111-1111-4111-8111-111111111111";
 const enabled = {

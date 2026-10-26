@@ -92,6 +92,129 @@ try {
   });
   const f = await fixture();
   {
+    const isolated = await fixture();
+    const budgetService = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const input = {
+      title: "Snapshot",
+      walletId: isolated.source.id,
+      currencyCode: "XOF",
+      limitAmount: "1000",
+      periodStart: new Date(Date.now() - 86400000).toISOString(),
+      periodEnd: new Date(Date.now() + 86400000).toISOString(),
+    };
+    const period = await budgetService.create(isolated.owner.id, { ...input, scope: "PERIOD" });
+    const category = await budgetService.create(isolated.owner.id, {
+      ...input,
+      scope: "CATEGORY",
+      scopeValue: "Transport",
+    });
+    const post = (amount: string) =>
+      ledger.postTransaction(
+        {
+          ...context,
+          journalCode: "GENERAL",
+          type: "TEST_BUDGET_SNAPSHOT",
+          idempotencyKey: randomUUID(),
+          description: "Isolated snapshot test",
+          source: "test",
+          effectiveAt: new Date().toISOString(),
+          entries: [
+            {
+              accountId: isolated.source.ledgerAccountId,
+              direction: "DEBIT",
+              amount,
+              label: "test",
+            },
+            { accountId: isolated.treasury.id, direction: "CREDIT", amount, label: "test" },
+          ],
+        },
+        isolated.owner.id,
+      );
+    const posting = await post("100");
+    const allocation = await prisma.clientTransactionCategorySplit.create({
+      data: {
+        ownerUserId: isolated.owner.id,
+        transactionId: posting.id,
+        category: "Transport",
+        amount: 100n,
+        currencyCode: "XOF",
+      },
+    });
+    let selected: () => void;
+    let resume: () => void = () => {
+      throw Error("Snapshot barrier not initialized");
+    };
+    const firstRead = new Promise<void>((resolve) => {
+      selected = resolve;
+    });
+    const continueRead = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const concurrent = new BudgetService(
+      {
+        $transaction: (
+          read: (database: Prisma.TransactionClient) => Promise<unknown>,
+          options: { isolationLevel: "RepeatableRead"; maxWait: number; timeout: number },
+        ) =>
+          prisma.$transaction(
+            async (database) =>
+              read({
+                $executeRaw: database.$executeRaw.bind(database),
+                clientTransactionCategory: database.clientTransactionCategory,
+                clientTransactionCategorySplit: database.clientTransactionCategorySplit,
+                ledgerEntry: database.ledgerEntry,
+                clientBudget: {
+                  findMany: async (args: Prisma.ClientBudgetFindManyArgs) => {
+                    const mode = await database.$queryRaw<
+                      { transaction_read_only: string }[]
+                    >`SHOW transaction_read_only`;
+                    assert.equal(mode[0]?.transaction_read_only, "on");
+                    const budgets = await database.clientBudget.findMany(args);
+                    selected();
+                    await continueRead;
+                    return budgets;
+                  },
+                },
+              } as never),
+            options,
+          ),
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const pending = concurrent.usage(isolated.owner.id);
+    try {
+      await Promise.race([
+        firstRead,
+        pending.then(() => {
+          throw Error("Snapshot completed before barrier");
+        }),
+      ]);
+      await post("50");
+      await prisma.$transaction([
+        prisma.clientBudget.update({ where: { id: period.id }, data: { limitAmount: 2000n } }),
+        prisma.clientTransactionCategorySplit.update({
+          where: { id: allocation.id },
+          data: { category: "Loisirs" },
+        }),
+      ]);
+    } finally {
+      resume();
+    }
+    const original = await pending;
+    assert.equal(original.find((item) => item.budgetId === period.id)?.spentAmount, "100");
+    assert.equal(original.find((item) => item.budgetId === period.id)?.limitAmount, "1000");
+    assert.equal(original.find((item) => item.budgetId === category.id)?.spentAmount, "100");
+    const beforeNext = await prisma.ledgerTransaction.count();
+    const refreshed = await budgetService.usage(isolated.owner.id);
+    assert.equal(refreshed.find((item) => item.budgetId === period.id)?.spentAmount, "150");
+    assert.equal(refreshed.find((item) => item.budgetId === period.id)?.limitAmount, "2000");
+    assert.equal(refreshed.find((item) => item.budgetId === category.id)?.spentAmount, "0");
+    assert.equal(await prisma.ledgerTransaction.count(), beforeNext);
+  }
+  {
     const payer = await fixture();
     const seller = await fixture();
     const budgetService = new BudgetService(

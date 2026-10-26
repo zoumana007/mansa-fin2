@@ -438,3 +438,46 @@ Quatre tests Client ajoutés contrôlent le transport, le contrat, la pagination
 le délai JSON. Les 11 contrôles structure/sécurité/Prisma passent ; TypeScript
 Client/API, ESLint, formatage, build NestJS et exports Expo iOS/Android validés.
 Les exports ne constituent pas une validation visuelle ou tactile sur appareil.
+
+## 14. Instantané cohérent de consommation Budget
+
+La consommation PERIOD/CATEGORY/MERCHANT lit maintenant budgets, débits Ledger,
+identité commerçant liée aux paiements, catégories et répartitions dans une seule
+transaction Prisma `RepeatableRead`. PostgreSQL passe cette transaction en lecture
+seule avant toute lecture métier (`SET TRANSACTION READ ONLY`). Les appels de la
+routine de calcul utilisent exclusivement le client transactionnel, pas le client
+racine. L’autorisation de capacité reste contrôlée avant l’ouverture du snapshot.
+
+Attente maximale de connexion : 5 secondes ; durée maximale de transaction :
+15 secondes. Une impossibilité d’ouvrir le snapshot, de déclarer la lecture seule,
+de lire une source ou de terminer dans le délai remonte en erreur. Aucun résultat
+partiel, repli vers des lectures indépendantes ou retry implicite n’est produit.
+Les montants exacts, bornes inclusives, fenêtres disjointes, filtres de propriétaire
+et contrôles multi-wallets restent inchangés. Aucune migration ni écriture métier.
+
+La preuve PostgreSQL suspend la consommation après sa première lecture, puis fait
+committer ailleurs un nouveau débit, une nouvelle limite et une reclassification
+analytique. La consommation suspendue retourne ensemble l’ancien débit, l’ancienne
+limite et l’ancienne répartition ; une nouvelle consommation retourne ensemble les
+nouvelles valeurs. Le test vérifie aussi le mode transactionnel `read_only=on` et
+l’absence de nouvelle transaction Ledger créée par la lecture.
+
+Quatre tests unitaires supplémentaires couvrent le client transactionnel unique,
+l’ordre lecture-seule puis lectures métier, le refus de capacité, l’état vide et
+les erreurs de setup/base/timeout sans fallback. Les doubles des anciens tests
+Budget sont adaptés dans un helper réservé aux tests, jamais importé par le code
+de production ; la preuve PostgreSQL utilise le vrai BudgetService et Prisma.
+
+Limites conservées : il s’agit d’un snapshot de calcul par appel, pas d’un document
+historique persisté. Deux requêtes HTTP distinctes liste/consommation ne partagent
+pas ce snapshot. La découverte des commerçants, la création et l’émission des
+alertes ont leurs propres contrôles et ne sont pas déclarées atomiques avec cette
+lecture. L’agrégation SQL/charge des périodes longues, les autres périmètres et les
+politiques d’inclusion des rails externes restent ouverts. Le guide backend conduit
+à utiliser la transaction Prisma existante, sans cache ni infrastructure nouvelle.
+
+Vérifications : 1 028 tests API réussis, un optionnel ignoré ; les 33 tests Budget
+ciblés passent ; cycle PostgreSQL isolé avec concurrence réelle réussi. Les 11
+contrôles structure/sécurité des dépendances/Prisma, TypeScript API, ESLint,
+formatage et compilation NestJS passent. Aucune modification Client, export mobile
+ou validation visuelle supplémentaire n’est revendiqué dans ce bloc.

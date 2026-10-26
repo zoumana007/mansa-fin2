@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
-import { BudgetService, budgetAlertThreshold } from "../src/budget/budget.service.js";
+import { budgetAlertThreshold } from "../src/budget/budget.service.js";
+import { BudgetService } from "./support/budget-service.js";
 
 const enabled = { allowed: true, newOperationsEnabled: true };
 
