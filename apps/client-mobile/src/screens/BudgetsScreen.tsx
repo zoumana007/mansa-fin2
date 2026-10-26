@@ -10,7 +10,7 @@ import {
   type ClientBudget,
   type ClientBudgetUsage,
 } from "../api/budgets";
-import { formatMinorAmount } from "../api/wallet";
+import { formatMinorAmount, formatWalletAmount } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -19,6 +19,7 @@ import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createBudgetJourney } from "../utils/budget-journey";
+import { budgetUsedPercent } from "../utils/budget-usage";
 import { createPrivateBudgetCreation } from "../services/budget-creation";
 import type { BudgetCreationRecord } from "../services/budget-creation-flow";
 export function BudgetsScreen(props: ClientRuntime) {
@@ -377,10 +378,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       ) : null}
       {budgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
-        const usedPercent =
-          usage === undefined || BigInt(usage.limitAmount) === 0n
-            ? 0
-            : Math.min(100, Number((BigInt(usage.spentAmount) * 100n) / BigInt(usage.limitAmount)));
+        const usedPercent = budgetUsedPercent(usage);
         return (
           <View key={budget.id} style={styles.card}>
             <View style={styles.cardHeader}>
@@ -428,14 +426,19 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                 </View>
                 <View style={styles.usageRow}>
                   <Text style={styles.text}>
-                    Dépensé {formatMinorAmount(usage.spentAmount, budget.currencyCode)}
+                    Dépensé{" "}
+                    {formatWalletAmount(
+                      usage.spentAmount,
+                      budget.currencyCode,
+                      usage.exactSpentAmount,
+                    )}
                   </Text>
                   <Text style={styles.percent}>{usedPercent}%</Text>
                 </View>
                 <Text style={usage.exceeded ? styles.exceeded : styles.text}>
                   {usage.exceeded
                     ? "Plafond dépassé"
-                    : `Reste : ${formatMinorAmount(usage.remainingAmount, budget.currencyCode)}`}
+                    : `Reste : ${formatWalletAmount(usage.remainingAmount, budget.currencyCode, usage.exactRemainingAmount)}`}
                 </Text>
               </>
             )}

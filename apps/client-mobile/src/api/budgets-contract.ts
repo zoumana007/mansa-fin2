@@ -1,4 +1,5 @@
 import type { ClientBudget, ClientBudgetUsage } from "./budgets";
+import { assertExactProjection, type ExactMinorAmount } from "./wallet-exact";
 const invalid = () =>
   new Error("La réponse du budget est invalide. Actualisez avant toute nouvelle action.");
 function record(value: unknown): Record<string, unknown> {
@@ -79,6 +80,43 @@ export function parseClientBudgetUsage(value: unknown): ClientBudgetUsage[] {
         remainingAmount = money(v.remainingAmount);
       const limit = BigInt(limitAmount),
         spent = BigInt(spentAmount);
+      const hasExact =
+        v.precisionVersion !== undefined ||
+        v.exactSpentAmount !== undefined ||
+        v.exactRemainingAmount !== undefined;
+      if (hasExact) {
+        if (v.precisionVersion !== 2) throw invalid();
+        const spentExact = v.exactSpentAmount as ExactMinorAmount;
+        const remainingExact = v.exactRemainingAmount as ExactMinorAmount;
+        const spentAtoms = assertExactProjection(spentAmount, spentExact);
+        const remainingAtoms = assertExactProjection(remainingAmount, remainingExact);
+        const limitAtoms = limit * 10000n;
+        if (
+          limit <= 0n ||
+          spentAtoms < 0n ||
+          remainingAtoms < 0n ||
+          typeof v.exceeded !== "boolean" ||
+          v.exceeded !== spentAtoms > limitAtoms ||
+          remainingAtoms !== (limitAtoms > spentAtoms ? limitAtoms - spentAtoms : 0n)
+        )
+          throw invalid();
+        const projectExact = (exact: ExactMinorAmount): ExactMinorAmount => ({
+          version: 1,
+          unit: "MINOR_UNIT",
+          numerator: exact.numerator,
+          denominator: exact.denominator,
+        });
+        return {
+          budgetId: text(v.budgetId),
+          limitAmount,
+          spentAmount,
+          remainingAmount,
+          exceeded: v.exceeded,
+          precisionVersion: 2,
+          exactSpentAmount: projectExact(spentExact),
+          exactRemainingAmount: projectExact(remainingExact),
+        };
+      }
       if (
         limit <= 0n ||
         typeof v.exceeded !== "boolean" ||

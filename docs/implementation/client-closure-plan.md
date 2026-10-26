@@ -309,3 +309,47 @@ Client et 11 contrôles de socle réussis. Le cycle PostgreSQL isolé applique
 l’histoire complète, confirme la parité Prisma, les deux courses réelles et le
 refus SQL de réouverture. TypeScript API, ESLint, formatage et compilation NestJS
 validés. Aucun nouvel export mobile, aperçu ou test visuel n’est revendiqué.
+
+## 11. Consommation Budget exacte, fractions Ledger et alertes
+
+L’examen du document 93 et du Ledger a montré un défaut prioritaire avant
+l’élargissement des périmètres : le calcul Budget lisait uniquement `amount`,
+alors que le Ledger supporte aussi `fractionalAtoms`. Les dépenses par période et
+catégorie sont maintenant agrégées en atomes exacts avant toute projection entière.
+Deux demi-unités mineures restent donc une unité entière et une fraction résiduelle
+n’est pas perdue. Aucun montant monétaire n’est converti en Number.
+
+Si le résultat possède une fraction, le contrat expose `precisionVersion: 2`,
+`exactSpentAmount` et `exactRemainingAmount` avec numérateur/dénominateur canoniques.
+`spentAmount` et `remainingAmount` restent des projections entières de compatibilité,
+pas les valeurs financières complètes. Les réponses purement entières gardent leur
+forme précédente. Le Client vérifie ensemble projections, valeurs exactes, limite,
+reste et dépassement, puis utilise le formateur exact existant pour les deux montants.
+Seul le pourcentage décoratif est réduit à deux décimales, sans arrondir un montant
+ni décider du dépassement à partir de ce pourcentage. Le dépassement et les alertes
+50/75/90/100 % utilisent les valeurs exactes côté serveur.
+
+La comparaison des catégories et notifications utilise la même normalisation NFC,
+espaces et casse française. Une répartition analytique entière dont le total ne
+couvre pas exactement une dépense fractionnaire est refusée pour la catégorie ;
+la fraction n’est ni absorbée ni attribuée arbitrairement. Le suivi global par
+période reste exact et indépendant de cette répartition.
+
+Compatibilité : qualifier ensemble l’API et le Client supportant la précision 2.
+Une ancienne application ne peut pas être déclarée compatible avec ces résultats
+fractionnaires : ses contrôles peuvent refuser les projections devenues insuffisantes.
+Ne pas interpréter ce refus comme une absence de dépense ou de fraction. Aucun
+nouveau déploiement en production n’est réalisé dans ce bloc.
+
+Vérifications : 1 014 tests API réussis, un test optionnel ignoré ; 494 tests Client
+réussis. PostgreSQL isolé confirme un vrai débit Ledger d’une demi-unité et les deux
+budgets période/catégorie conservant exactement la moitié dépensée et la moitié
+restante, sans écriture financière produite par leur lecture. TypeScript Client/API,
+ESLint, formatage, compilation NestJS et exports iOS/Android validés. Pas de migration
+ni de nouvelle dépendance. Les guides backend/React ont conduit à réutiliser la
+précision Ledger et le formateur existants, sans refonte de l’écran ni aperçu.
+
+Restes : périmètres MERCHANT/CARD/PROJECT/GROUP/COUNTRY, répartition analytique
+fractionnaire complète, snapshot de calcul unique, bornage/agrégation performante,
+configuration complète des alertes et qualification visuelle/native. La politique
+d’inclusion existante des types et bornes de période n’est pas changée implicitement.

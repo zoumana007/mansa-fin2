@@ -235,6 +235,77 @@ try {
   }
   {
     const replay = await fixture();
+    const budgetService = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const period = {
+      periodStart: new Date(Date.now() - 86_400_000).toISOString(),
+      periodEnd: new Date(Date.now() + 86_400_000).toISOString(),
+    };
+    for (const scope of ["PERIOD", "CATEGORY"] as const)
+      await budgetService.create(replay.owner.id, {
+        ...period,
+        title: "École",
+        scope,
+        scopeValue: "École",
+        walletId: replay.source.id,
+        currencyCode: "XOF",
+        limitAmount: "1",
+        idempotencyKey: randomUUID(),
+      });
+    const posting = await ledger.postTransaction(
+      {
+        ...context,
+        journalCode: "GENERAL",
+        type: "TEST_BUDGET_FRACTION",
+        precisionVersion: 2,
+        idempotencyKey: randomUUID(),
+        description: "Budget exact usage",
+        source: "test",
+        effectiveAt: new Date().toISOString(),
+        entries: [
+          {
+            accountId: replay.source.ledgerAccountId,
+            direction: "DEBIT",
+            amount: "0",
+            fractionalAtoms: 5000,
+            label: "Test",
+          },
+          {
+            accountId: replay.treasury.id,
+            direction: "CREDIT",
+            amount: "0",
+            fractionalAtoms: 5000,
+            label: "Test",
+          },
+        ],
+      },
+      replay.owner.id,
+    );
+    await prisma.clientTransactionCategory.create({
+      data: { ownerUserId: replay.owner.id, transactionId: posting.id, category: "e\u0301cole" },
+    });
+    const beforeUsage = await prisma.ledgerTransaction.count();
+    const usages = await budgetService.usage(replay.owner.id);
+    assert.equal(usages.length, 2);
+    for (const usage of usages) {
+      assert.equal(usage.precisionVersion, 2);
+      assert.deepEqual(usage.exactSpentAmount, {
+        version: 1,
+        unit: "MINOR_UNIT",
+        numerator: "1",
+        denominator: "2",
+      });
+      assert.deepEqual(usage.exactRemainingAmount, {
+        version: 1,
+        unit: "MINOR_UNIT",
+        numerator: "1",
+        denominator: "2",
+      });
+      assert.equal(usage.exceeded, false);
+    }
+    assert.equal(await prisma.ledgerTransaction.count(), beforeUsage);
     const input = {
       sourceWalletId: replay.source.id,
       amount: "100",

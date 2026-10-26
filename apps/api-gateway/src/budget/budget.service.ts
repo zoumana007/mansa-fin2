@@ -3,6 +3,24 @@ import { createHash } from "node:crypto";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import { NotificationService } from "../notification/notification.service.js";
+import {
+  EXACT_LEDGER_SCALE,
+  decodeExactLedgerMagnitude,
+  exactLedgerAmountFromAtoms,
+  wholeLedgerUnitsFromAtoms,
+} from "../ledger/exact-ledger-precision.js";
+
+const normalizeBudgetCategory = (value: string) =>
+  value.normalize("NFC").trim().toLocaleLowerCase("fr-FR");
+function budgetEntryAtoms(entry: { amount: bigint; fractionalAtoms?: number }): bigint {
+  const fractionalAtoms = entry.fractionalAtoms ?? 0;
+  const magnitude = decodeExactLedgerMagnitude({
+    amount: entry.amount.toString(),
+    fractionalAtoms,
+  });
+  if (magnitude.numerator === "0") throw new ConflictException("Invalid zero Ledger debit");
+  return entry.amount * EXACT_LEDGER_SCALE + BigInt(fractionalAtoms);
+}
 
 const budgetPublicSelection = {
   id: true,
@@ -201,6 +219,7 @@ export class BudgetService {
         select: {
           transactionId: true,
           amount: true,
+          fractionalAtoms: true,
           currencyCode: true,
           account: { select: { wallet: { select: { id: true } } } },
           transaction: { select: { effectiveAt: true } },
@@ -214,9 +233,10 @@ export class BudgetService {
     const categoryByTransaction = new Map(
       categories.map((item) => [item.transactionId, item.category]),
     );
-    const groupedEntries = new Map<string, (typeof entries)[number]>();
+    const groupedEntries = new Map<string, (typeof entries)[number] & { exactAtoms: bigint }>();
     const walletsByTransaction = new Map<string, Set<string>>();
     for (const entry of entries) {
+      const exactAtoms = budgetEntryAtoms(entry);
       const wallets = walletsByTransaction.get(entry.transactionId) ?? new Set<string>();
       if (entry.account.wallet !== null) wallets.add(entry.account.wallet.id);
       walletsByTransaction.set(entry.transactionId, wallets);
@@ -226,7 +246,11 @@ export class BudgetService {
         entry.currencyCode,
       ]);
       const previous = groupedEntries.get(key);
-      groupedEntries.set(key, { ...entry, amount: (previous?.amount ?? 0n) + entry.amount });
+      groupedEntries.set(key, {
+        ...entry,
+        amount: (previous?.amount ?? 0n) + entry.amount,
+        exactAtoms: (previous?.exactAtoms ?? 0n) + exactAtoms,
+      });
     }
     const splitsByTransaction = new Map<string, typeof splits>();
     for (const split of splits) {
@@ -236,10 +260,14 @@ export class BudgetService {
     }
     return trackableBudgets.map((budget) => {
       const normalizedScope =
-        budget.scope === "CATEGORY" ? (budget.scopeValue?.toLocaleLowerCase() ?? null) : null;
+        budget.scope === "CATEGORY" && budget.scopeValue !== null
+          ? normalizeBudgetCategory(budget.scopeValue)
+          : null;
       let spent = 0n;
       for (const entry of groupedEntries.values()) {
-        const category = categoryByTransaction.get(entry.transactionId)?.toLocaleLowerCase();
+        const rawCategory = categoryByTransaction.get(entry.transactionId);
+        const category =
+          rawCategory === undefined ? undefined : normalizeBudgetCategory(rawCategory);
         if (
           entry.account.wallet?.id !== budget.walletId ||
           entry.currencyCode !== budget.currencyCode ||
@@ -248,7 +276,7 @@ export class BudgetService {
         )
           continue;
         const allocations = splitsByTransaction.get(entry.transactionId);
-        if (budget.scope === "PERIOD") spent += entry.amount;
+        if (budget.scope === "PERIOD") spent += entry.exactAtoms;
         else if (allocations !== undefined) {
           if (walletsByTransaction.get(entry.transactionId)?.size !== 1)
             throw new ConflictException(
@@ -258,26 +286,32 @@ export class BudgetService {
             allocations.some(
               (line) => line.currencyCode !== entry.currencyCode || line.amount <= 0n,
             ) ||
-            allocations.reduce((sum, line) => sum + line.amount, 0n) !== entry.amount
+            allocations.reduce((sum, line) => sum + line.amount * EXACT_LEDGER_SCALE, 0n) !==
+              entry.exactAtoms
           )
             throw new ConflictException(
               "Analytical allocation requires reconciliation before budget calculation",
             );
           spent += allocations
-            .filter(
-              (line) =>
-                line.category.normalize("NFC").trim().toLocaleLowerCase("fr-FR") ===
-                normalizedScope,
-            )
-            .reduce((sum, line) => sum + line.amount, 0n);
-        } else if (category === normalizedScope) spent += entry.amount;
+            .filter((line) => normalizeBudgetCategory(line.category) === normalizedScope)
+            .reduce((sum, line) => sum + line.amount * EXACT_LEDGER_SCALE, 0n);
+        } else if (category === normalizedScope) spent += entry.exactAtoms;
       }
+      const limitAtoms = budget.limitAmount * EXACT_LEDGER_SCALE;
+      const remainingAtoms = limitAtoms > spent ? limitAtoms - spent : 0n;
       return {
         budgetId: budget.id,
         limitAmount: budget.limitAmount.toString(),
-        spentAmount: spent.toString(),
-        remainingAmount: (budget.limitAmount > spent ? budget.limitAmount - spent : 0n).toString(),
-        exceeded: spent > budget.limitAmount,
+        spentAmount: wholeLedgerUnitsFromAtoms(spent).toString(),
+        remainingAmount: wholeLedgerUnitsFromAtoms(remainingAtoms).toString(),
+        exceeded: spent > limitAtoms,
+        ...(spent % EXACT_LEDGER_SCALE === 0n
+          ? {}
+          : {
+              precisionVersion: 2 as const,
+              exactSpentAmount: exactLedgerAmountFromAtoms(spent),
+              exactRemainingAmount: exactLedgerAmountFromAtoms(remainingAtoms),
+            }),
       };
     });
   }
@@ -298,15 +332,19 @@ export class BudgetService {
     const usageByBudgetId = new Map(usage.map((item) => [item.budgetId, item]));
     for (const budget of budgets) {
       if (
-        budget.scopeValue?.toLocaleLowerCase() !== category.trim().toLocaleLowerCase() ||
+        (budget.scopeValue === null ? null : normalizeBudgetCategory(budget.scopeValue)) !==
+          normalizeBudgetCategory(category) ||
         budget.wallet === null
       )
         continue;
       const current = usageByBudgetId.get(budget.id);
       if (current === undefined) continue;
       const threshold = budgetAlertThreshold(
-        BigInt(current.spentAmount),
-        BigInt(current.limitAmount),
+        current.exactSpentAmount === undefined
+          ? BigInt(current.spentAmount) * EXACT_LEDGER_SCALE
+          : BigInt(current.exactSpentAmount.numerator) *
+              (EXACT_LEDGER_SCALE / BigInt(current.exactSpentAmount.denominator)),
+        BigInt(current.limitAmount) * EXACT_LEDGER_SCALE,
       );
       if (threshold === null) continue;
       await this.notifications.create(

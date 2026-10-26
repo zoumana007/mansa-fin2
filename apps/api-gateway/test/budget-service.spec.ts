@@ -330,6 +330,7 @@ test("category and period budget usage only count the owner's posted debits in t
     select: {
       transactionId: true,
       amount: true,
+      fractionalAtoms: true,
       currencyCode: true,
       account: { select: { wallet: { select: { id: true } } } },
       transaction: { select: { effectiveAt: true } },

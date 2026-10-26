@@ -3,6 +3,7 @@ import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 import { withDocumentRequestDeadline } from "./document-request-deadline";
 import { parseClientBudget, parseClientBudgets, parseClientBudgetUsage } from "./budgets-contract";
 import type { ClientWalletContext } from "./wallet";
+import type { ExactMinorAmount } from "./wallet-exact";
 
 export interface ClientBudget {
   id: string;
@@ -18,6 +19,9 @@ export interface ClientBudget {
 }
 
 export interface ClientBudgetUsage {
+  precisionVersion?: 2;
+  exactSpentAmount?: ExactMinorAmount;
+  exactRemainingAmount?: ExactMinorAmount;
   budgetId: string;
   limitAmount: string;
   spentAmount: string;
