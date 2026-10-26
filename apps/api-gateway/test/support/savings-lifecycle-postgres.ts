@@ -91,6 +91,33 @@ try {
   });
   const f = await fixture();
   {
+    const replay = await fixture();
+    const input = {
+      sourceWalletId: replay.source.id,
+      amount: "100",
+      frequency: "MONTHLY" as const,
+      firstExecutionAt: new Date(Date.now() + 86_400_000).toISOString(),
+      idempotencyKey: randomUUID(),
+    };
+    const created = await service.createRule(replay.owner.id, replay.vault.id, input);
+    await prisma.clientSavingsRule.update({
+      where: { id: created.id },
+      data: { status: "PAUSED", nextExecutionAt: new Date("2000-01-01T00:00:00.000Z") },
+    });
+    await service.setStatus(replay.owner.id, replay.vault.id, "PAUSED");
+    const ledgerCount = await prisma.ledgerTransaction.count();
+    const restarted = new SavingsService(prisma as never, allowed as never, ledger);
+    const recovered = await restarted.createRule(replay.owner.id, replay.vault.id, input);
+    assert.equal(recovered.id, created.id);
+    assert.equal(recovered.status, "PAUSED");
+    assert.equal(await prisma.clientSavingsRule.count({ where: { vaultId: replay.vault.id } }), 1);
+    assert.equal(await prisma.ledgerTransaction.count(), ledgerCount);
+    await assert.rejects(
+      restarted.createRule(replay.owner.id, replay.vault.id, { ...input, amount: "101" }),
+      /another request/,
+    );
+  }
+  {
     const shared = await fixture(),
       contributor = await fixture(),
       viewer = await fixture(),

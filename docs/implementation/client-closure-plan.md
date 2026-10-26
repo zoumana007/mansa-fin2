@@ -89,9 +89,10 @@ le coffre. Le lecteur n’a pas de commande financière. Un rôle absent ou inco
 ne devient jamais implicitement propriétaire. Le serveur reste l’autorité des droits.
 Les adhésions supprimées et les coffres devenus privés ne sont plus découverts.
 
-Ce bloc ne termine pas toute l’épargne ni C4. Restent notamment reprise persistante
-des créations/demandes/règles, contrôles produit/risque complets et qualification
-visuelle/native. Le suivi historique reste conservé dans `MANSA-CLIENT-CONFORMITE.md`.
+Ce bloc ne termine pas toute l’épargne ni C4. La reprise persistante des créations,
+demandes et règles est traitée dans le bloc suivant (§5). Restent les contrôles
+produit/risque complets et la qualification visuelle/native. Le suivi historique
+reste conservé dans `MANSA-CLIENT-CONFORMITE.md`.
 
 ### Vérifications du bloc
 
@@ -104,3 +105,38 @@ réussissent ; ils ne constituent pas une validation visuelle sur appareil.
 
 L’index source et ses deux tests passent. Ces résultats valident ce bloc, pas la
 conformité sémantique de tous les documents ni la clôture de Mansa Client.
+
+## 5. Reprise persistante des créations et demandes d’épargne
+
+Le Client conserve désormais avant l’envoi la création d’un coffre (y compris son
+versement initial), d’une programmation ou d’une demande de retrait à approuver.
+Le stockage natif privé est séparé par origine API et wallet, sans jeton ni réponse
+serveur complète. Les montants restent des chaînes exactes. Une seule de ces trois
+commandes peut être en attente par compte ; les mouvements financiers directs
+conservent leur propre journal existant.
+
+Au redémarrage, la restauration ne fait aucune requête de création. Une reprise
+explicite utilise le corps et la clé d’origine ; une confirmation stockée n’est
+pas renvoyée. La demande non confirmée ne peut pas être écrasée ou supprimée
+silencieusement. Une défaillance d’écriture initiale interdit l’envoi ; une
+défaillance de sauvegarde de confirmation conserve la demande à réconcilier.
+L’écran expose cette vérification et bloque les nouvelles créations concernées
+ainsi que l’archivage tant qu’une demande reste non résolue.
+
+Le serveur reconnaît une programmation déjà créée avant de réappliquer les
+conditions variables de nouvelle création (date future, coffre actif, wallet
+actif et capacité de nouvelle opération). Il exige toujours la propriété du
+coffre et la même empreinte de requête. Le replay restitue l’état courant sans
+nouvelle programmation, sans réactivation et sans écriture Ledger.
+
+Limites : aucune annulation locale d’une demande incertaine n’est ajoutée sans
+preuve serveur de non-exécution ; une erreur durable ou un enregistrement corrompu
+reste à traiter avec l’assistance. Les anciens essais non persistés ne sont pas
+reconstitués rétroactivement. Ceci ne remplace ni les contrôles produit/risque,
+ni les scénarios visuels sur appareil, ni la clôture de C4 ou de toute l’application.
+
+Vérifications : 456 tests Client réussis ; 1 003 tests API réussis et un test
+optionnel ignoré. Le cycle PostgreSQL isolé confirme la reprise après pause sans
+duplication et sans écriture Ledger. TypeScript Client/API, compilation NestJS,
+ESLint des fichiers modifiés et exports Expo iOS/Android réussissent. Aucun aperçu
+ni test visuel sur appareil n’est revendiqué dans ce bloc.

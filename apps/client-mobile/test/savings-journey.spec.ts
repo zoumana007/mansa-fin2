@@ -228,8 +228,9 @@ void test("savings UI wires real detail sheets, pause/resume, dates and existing
     "Reprendre le coffre",
     'setVaultStatus(vault, "ACTIVE")',
     "journey.isBusy()",
-    "journey.key(",
-    "journey.confirmed(",
+    "createPrivateSavingsCommand(session)",
+    "flow.submit(command)",
+    "restoreCommand()",
     "<SavingsVaultDetailsSheet",
     "requests.invalidate()",
   ])

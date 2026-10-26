@@ -14,6 +14,13 @@ La découverte des coffres partagés est désormais raccordée pour contributeur
 lecteurs, avec rôle explicite, projection privée et contrôles Client adaptés.
 Cette correction ne constitue pas la fin de toute l’épargne ni de l’application.
 
+La reprise persistante couvre aussi les créations de coffres, les programmations
+et les demandes de retrait à approuver : stockage privé avant envoi, restauration
+sans création automatique, reprise explicite avec la même clé et clôture après
+confirmation. Les programmations déjà créées restent récupérables après pause ou
+échéance initiale, sans duplication ni réactivation. Voir le registre central,
+section 5, pour les limites et les preuves de vérification.
+
 ## Reprise prioritaire — 26 octobre 2026
 
 Le bloc documentaire récent est livré sur `dev` (PDF privés paiement/transfert,

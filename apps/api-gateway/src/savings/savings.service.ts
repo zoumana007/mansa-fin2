@@ -884,6 +884,17 @@ export class SavingsService {
 
   async createRule(userId: string, vaultId: string, input: CreateSavingsRuleDto) {
     const vault = await this.vault(userId, vaultId);
+    // An authenticated replay reads the original rule; elapsed dates or a paused vault
+    // must not turn an already committed creation into an unrecoverable response.
+    const hash = ruleRequestHash(input);
+    const existing = await this.prisma.clientSavingsRule.findUnique({
+      where: { vaultId_idempotencyKey: { vaultId, idempotencyKey: input.idempotencyKey } },
+    });
+    if (existing !== null) {
+      if (existing.requestHash !== hash)
+        throw new ConflictException("Idempotency key was already used with another request");
+      return existing;
+    }
     await this.guard(vault.wallet.countryCode, true, false, vault.wallet.environment);
     if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
     const source = await this.sourceWallet(userId, input.sourceWalletId);
@@ -904,15 +915,6 @@ export class SavingsService {
       (input.frequency !== "CUSTOM_DAYS" && intervalDays !== null)
     )
       throw new BadRequestException("Savings rule inputs are invalid");
-    const hash = ruleRequestHash(input);
-    const existing = await this.prisma.clientSavingsRule.findUnique({
-      where: { vaultId_idempotencyKey: { vaultId, idempotencyKey: input.idempotencyKey } },
-    });
-    if (existing !== null) {
-      if (existing.requestHash !== hash)
-        throw new ConflictException("Idempotency key was already used with another request");
-      return existing;
-    }
     return this.atomic(async (database) => {
       await this.lockActiveVault(database, vaultId);
       return database.clientSavingsRule.create({

@@ -5,11 +5,8 @@ import type { DimensionValue } from "react-native";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
-  createClientSavingsVault,
   addClientSavingsVaultParticipant,
-  createClientSavingsRule,
   listClientSavingsVaults,
-  requestClientSavingsVaultWithdrawal,
   updateClientSavingsVaultStatus,
   type ClientSavingsVault,
   type ClientSavingsRule,
@@ -32,6 +29,8 @@ import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { createPrivateSavingsMovement } from "../services/savings-movement";
 import type { SavingsMovementRecord } from "../services/savings-movement-flow";
 import { savingsVaultAccess } from "../utils/savings-vault-access";
+import { createPrivateSavingsCommand } from "../services/savings-command";
+import type { SavingsCommand, SavingsCommandRecord } from "../services/savings-command-flow";
 
 export function SavingsVaultsScreen(props: ClientRuntime) {
   if (props.session === null || props.connectionState !== "online")
@@ -68,6 +67,32 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   const [creating, setCreating] = useState(false);
   const [pendingMovement, setPendingMovement] = useState<SavingsMovementRecord | null>(null);
   const [movementReady, setMovementReady] = useState(false);
+  const [pendingCommand, setPendingCommand] = useState<SavingsCommandRecord | null>(null);
+  const [commandReady, setCommandReady] = useState(false);
+
+  const restoreCommand = useCallback(async () => {
+    if (session === null) return;
+    const current = requests.begin("command-recovery");
+    try {
+      const flow = await createPrivateSavingsCommand(session);
+      const saved = await flow.restore();
+      if (current()) {
+        setPendingCommand(saved);
+        setCommandReady(true);
+        if (saved !== null) {
+          setCreating(false);
+          setDetailsVault(null);
+        }
+      }
+    } catch {
+      if (current()) {
+        setCommandReady(false);
+        setError(
+          "Impossible de vérifier la demande enregistrée. Aucune nouvelle demande ne sera envoyée.",
+        );
+      }
+    }
+  }, [session, requests]);
 
   const restoreMovement = useCallback(async () => {
     if (session === null) return;
@@ -104,12 +129,28 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     setSubmitting(false);
     setMovementReady(false);
     setPendingMovement(null);
+    setCommandReady(false);
+    setPendingCommand(null);
+    void restoreCommand();
     void restoreMovement();
     void load();
     return () => {
       requests.invalidate();
     };
-  }, [load, requests, restoreMovement]);
+  }, [load, requests, restoreMovement, restoreCommand]);
+
+  const submitCommand = async (command: SavingsCommand, current: () => boolean) => {
+    if (session === null || !commandReady || pendingCommand !== null)
+      throw Error("Vérifiez d’abord la demande enregistrée.");
+    const flow = await createPrivateSavingsCommand(session);
+    if (!current()) return;
+    try {
+      const saved = await flow.submit(command);
+      if (current() && saved.confirmedId !== null) await flow.acknowledge(saved.confirmedId);
+    } finally {
+      if (current()) await restoreCommand();
+    }
+  };
 
   const runAction = async (task: (current: () => boolean) => Promise<void>) => {
     if (journey.isBusy()) return;
@@ -156,11 +197,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         ...(initialMinor === null ? {} : { initialContribution: initialMinor }),
         ...(date === undefined ? {} : { targetDate: date }),
       };
-      await createClientSavingsVault(session, {
-        ...body,
-        idempotencyKey: journey.key("create", body),
-      });
-      journey.confirmed("create", body);
+      await submitCommand({ kind: "create", currencyCode: wallet.currencyCode, body }, current);
       if (!current()) return;
       setTitle("");
       setCategory("");
@@ -187,14 +224,11 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
       const wallet = await getWalletContext(session);
       if (!current()) return;
       const body = { walletId: wallet.id, amount: minor };
-      const operation = `${vault.id}:${direction}:${vault.withdrawalPolicy ?? "FREE"}`;
-      const input = {
-        ...body,
-        idempotencyKey: journey.key(operation, body),
-      };
       if (direction === "withdraw" && vault.withdrawalPolicy === "OWNER_APPROVAL") {
-        await requestClientSavingsVaultWithdrawal(session, vault.id, input);
-        journey.confirmed(operation, body);
+        await submitCommand(
+          { kind: "request", currencyCode: vault.wallet.currencyCode, vaultId: vault.id, body },
+          current,
+        );
       } else {
         const flow = await createPrivateSavingsMovement(session);
         if (!current()) return;
@@ -253,6 +287,50 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     });
   };
 
+  const recoverCommand = async () => {
+    if (session === null) return;
+    await runAction(async (current) => {
+      const flow = await createPrivateSavingsCommand(session);
+      if (!current()) return;
+      try {
+        if (pendingCommand?.confirmedId != null) {
+          await flow.acknowledge(pendingCommand.confirmedId);
+          if (current()) {
+            if (pendingCommand.command.kind === "create") {
+              setTitle("");
+              setCategory("");
+              setTargetAmount("");
+              setTargetDate("");
+              setInitialContribution("");
+              setCreating(false);
+            } else if (pendingCommand.command.kind === "rule") {
+              const vaultId = pendingCommand.command.vaultId;
+              setRuleAmounts((values) => ({ ...values, [vaultId]: "" }));
+              setRuleDates((values) => ({ ...values, [vaultId]: "" }));
+            } else {
+              const vaultId = pendingCommand.command.vaultId;
+              setMovementAmounts((values) => ({ ...values, [vaultId]: "" }));
+            }
+            setNotice("Demande confirmée. Vérification terminée.");
+          }
+        } else {
+          const saved = await flow.reconcile();
+          if (current()) {
+            setPendingCommand(saved);
+            setNotice(
+              saved === null
+                ? "Aucune demande enregistrée."
+                : "Demande confirmée par Mansa. Un retrait demandé n’est pas un retrait exécuté.",
+            );
+          }
+        }
+        await load();
+      } finally {
+        if (current()) await restoreCommand();
+      }
+    });
+  };
+
   const createRule = async (vault: ClientSavingsVault) => {
     if (session === null || !savingsVaultAccess(vault).owner) return;
     const amount = ruleAmounts[vault.id] ?? "";
@@ -275,12 +353,10 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         amount: minor,
         ...schedule,
       };
-      const operation = `${vault.id}:rule`;
-      await createClientSavingsRule(session, vault.id, {
-        ...body,
-        idempotencyKey: journey.key(operation, body),
-      });
-      journey.confirmed(operation, body);
+      await submitCommand(
+        { kind: "rule", currencyCode: vault.wallet.currencyCode, vaultId: vault.id, body },
+        current,
+      );
       if (!current()) return;
       setRuleAmounts((current) => ({ ...current, [vault.id]: "" }));
       setRuleDates((current) => ({ ...current, [vault.id]: "" }));
@@ -418,7 +494,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           )}
           <ActionButton
             accessibilityHint="Crée un coffre d’épargne privé avec un wallet dédié"
-            disabled={submitting}
+            disabled={submitting || !commandReady || pendingCommand !== null}
             onPress={() => void create()}
           >
             {submitting ? "Création…" : "Créer le coffre"}
@@ -430,7 +506,9 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           key={detailsVault.id}
           session={session}
           vault={detailsVault}
-          canArchive={movementReady && pendingMovement === null}
+          canArchive={
+            movementReady && pendingMovement === null && commandReady && pendingCommand === null
+          }
           onArchived={() => {
             setDetailsVault(null);
             void load();
@@ -458,6 +536,54 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         <Text accessibilityLiveRegion="polite" style={styles.text}>
           {notice}
         </Text>
+      )}
+      {!commandReady ? (
+        <ActionButton
+          disabled={submitting}
+          variant="secondary"
+          accessibilityHint="Relit la demande privée sans l’envoyer au serveur"
+          onPress={() => {
+            void restoreCommand();
+          }}
+        >
+          Vérifier la demande enregistrée
+        </ActionButton>
+      ) : pendingCommand === null ? null : (
+        <GlassPanel>
+          <Text accessibilityRole="header" style={styles.name}>
+            {pendingCommand.confirmedId === null ? "Demande à vérifier" : "Demande confirmée"}
+          </Text>
+          <Text style={styles.text}>
+            {pendingCommand.command.kind === "create"
+              ? `Création du coffre « ${pendingCommand.command.body.title} »`
+              : pendingCommand.command.kind === "rule"
+                ? "Création d’une programmation"
+                : "Demande de retrait à approuver"}
+          </Text>
+          <Text style={styles.text}>
+            {pendingCommand.command.kind === "create"
+              ? pendingCommand.command.body.initialContribution === undefined
+                ? "Sans versement initial."
+                : `Versement initial : ${formatMinorAmount(pendingCommand.command.body.initialContribution, pendingCommand.command.currencyCode)}`
+              : `Montant : ${formatMinorAmount(pendingCommand.command.body.amount, pendingCommand.command.currencyCode)} · Coffre : ${pendingCommand.command.vaultId}`}
+          </Text>
+          <Text style={styles.text}>
+            {pendingCommand.confirmedId === null
+              ? "La reprise renvoie uniquement la demande enregistrée avec la même clé. Elle peut terminer sa création ; aucune demande n’est envoyée automatiquement au démarrage."
+              : "La création est confirmée. Une demande de retrait reste soumise à approbation et ne confirme aucun débit."}
+          </Text>
+          <ActionButton
+            disabled={submitting}
+            accessibilityHint="Reprend la demande d’origine ou termine sa vérification si elle est confirmée"
+            onPress={() => {
+              void recoverCommand();
+            }}
+          >
+            {pendingCommand.confirmedId === null
+              ? "Reprendre la demande enregistrée"
+              : "Terminer la vérification de la demande"}
+          </ActionButton>
+        </GlassPanel>
       )}
       {!movementReady ? (
         <ActionButton
@@ -639,7 +765,12 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                       : "Retire les fonds de ce coffre vers votre wallet principal"
                   }
                   disabled={
-                    submitting || !access.canWithdraw || !movementReady || pendingMovement !== null
+                    submitting ||
+                    !access.canWithdraw ||
+                    !movementReady ||
+                    pendingMovement !== null ||
+                    !commandReady ||
+                    pendingCommand !== null
                   }
                   onPress={() => void move(vault, "withdraw")}
                   variant="secondary"
@@ -714,7 +845,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                     />
                     <ActionButton
                       accessibilityHint="Enregistre la fréquence, le montant et la première date de versement choisis"
-                      disabled={submitting}
+                      disabled={submitting || !commandReady || pendingCommand !== null}
                       onPress={() => void createRule(vault)}
                       variant="secondary"
                     >
