@@ -540,3 +540,58 @@ et révocation effective à la lecture suivante. TypeScript API/Client, ESLint,
 formatage, compilation NestJS et les 11 contrôles structure/sécurité/Prisma passent.
 Les exports Expo iOS/Android réussissent, sans lancement de simulateur ni nouvelle
 validation visuelle ou tactile sur appareil.
+
+## 16. Audit atomique des créations et changements d’état Budget
+
+Les exigences d’audit du document 93 (§49/61) et du module de gestion d’argent
+s’appliquent aussi aux écritures Budget déjà présentes. La création et le changement
+d’état écrivent maintenant dans `access_audit`, journal existant déjà réutilisé par
+d’autres modules, dans la même transaction que leur modification métier. Les
+événements sont `budget.created` et `budget.status.changed`, avec acteur issu de
+la session, type `client_budget`, identifiant cible et valeurs nécessaires.
+
+La création conserve statut, périmètre, devise, limite et bornes de période ; la
+transition conserve ancien/nouveau statut. Les clés d’idempotence, hashes, tokens,
+titre libre et identités de commerçants/groupes ne sont pas copiés dans l’événement.
+Les limites monétaires restent des chaînes exactes. L’audit n’émet aucun mouvement
+Ledger et n’est pas exposé dans les réponses publiques Budget.
+
+Une erreur d’audit annule l’écriture Budget. Un replay de création, y compris après
+archivage, ou une vérification de statut identique n’émet pas un nouvel événement.
+Deux transitions identiques concurrentes ne produisent qu’un audit pour l’écriture
+qui a réellement gagné son compare-and-set. Les anciens événements absents ne sont
+pas fabriqués pour donner une apparence de complétude historique.
+
+Migration additive `20270112000000_protect_budget_access_audit` : refus SQL de
+UPDATE/DELETE des audits Budget et de reclassification d’un autre événement en
+audit Budget. Aucune ligne historique ou règle des autres types n’est réécrite.
+Avant chaque nouvelle écriture, la transaction vérifie le trigger activé, son type,
+sa table et sa fonction ; une protection absente/désactivée fait refuser l’écriture.
+Les lectures et replays déjà enregistrés restent disponibles. Les transactions
+d’écriture restent bornées (attente 5 s, durée 15 s), sans retry implicite.
+
+La preuve PostgreSQL couvre les rollbacks réels de création et de statut quand
+l’audit échoue, deux créations/pauses concurrentes, le replay après archive,
+la désactivation temporaire du trigger, UPDATE/DELETE refusés, reclassification
+refusée et absence de changement Ledger. Elle vérifie aussi que les événements
+non Budget conservent leurs propres règles. Les six nouveaux tests API couvrent
+la frontière transactionnelle, la minimisation, le garde-fou de migration et les
+cas d’échec/idempotence. Les anciens doubles sont adaptés uniquement dans les tests.
+
+Déploiement futur : migration avant la nouvelle API et retrait du trafic des anciens
+writers Budget qui n’émettent pas ces événements. Aucun déploiement production ni
+migration d’une base utilisateur n’a eu lieu ici. La protection SQL n’est pas un
+stockage WORM face au propriétaire/superutilisateur PostgreSQL ; privilèges DDL,
+TRUNCATE et conservation de l’infrastructure restent à qualifier. Le guide backend
+a conduit à réutiliser Prisma et le journal existant, sans nouvelle infrastructure.
+
+Ce bloc ne clôt pas l’ensemble de l’audit financier, son interface Control, les
+autres périmètres Budget ni le raccordement de futures modifications de règles.
+Aucun écran ou contrat de réponse Client modifié ; aucun aperçu lancé.
+
+Vérifications : 1 041 tests API réussis, un optionnel ignoré ; 46 tests Budget
+ciblés réussis ; cycle PostgreSQL isolé avec toutes les migrations et comparaison
+structurelle Prisma réussi. Les rollbacks, courses et protections SQL sont vérifiés
+sur cette base jetable. TypeScript API, ESLint, formatage, compilation NestJS et les
+11 contrôles structure/sécurité/Prisma passent. Le Client n’étant pas modifié, aucun
+nouvel export mobile ou test visuel n’est revendiqué pour ce bloc.

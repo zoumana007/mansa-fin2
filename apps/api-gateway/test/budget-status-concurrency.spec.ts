@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BudgetService } from "../src/budget/budget.service.js";
+import { BudgetService } from "./support/budget-service.js";
 type Status = "ACTIVE" | "PAUSED" | "ARCHIVED";
 const enabled = {
   evaluateForClient: () => Promise.resolve({ allowed: true, newOperationsEnabled: false }),

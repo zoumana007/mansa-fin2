@@ -238,23 +238,46 @@ export class BudgetService {
       if (merchant === null) throw new ConflictException("Budget merchant is not available");
     }
     try {
-      return await this.prisma.clientBudget.create({
-        select: budgetPublicSelection,
-        data: {
-          ownerUserId: userId,
-          walletId: wallet.id,
-          title: input.title.trim(),
-          scope: input.scope,
-          scopeValue,
-          currencyCode: input.currencyCode,
-          limitAmount: BigInt(input.limitAmount),
-          periodStart: start,
-          periodEnd: end,
-          ...(input.idempotencyKey === undefined
-            ? {}
-            : { idempotencyKey: input.idempotencyKey, requestHash }),
+      return await this.prisma.$transaction(
+        async (database) => {
+          await this.requireAuditProtection(database);
+          const created = await database.clientBudget.create({
+            select: budgetPublicSelection,
+            data: {
+              ownerUserId: userId,
+              walletId: wallet.id,
+              title: input.title.trim(),
+              scope: input.scope,
+              scopeValue,
+              currencyCode: input.currencyCode,
+              limitAmount: BigInt(input.limitAmount),
+              periodStart: start,
+              periodEnd: end,
+              ...(input.idempotencyKey === undefined
+                ? {}
+                : { idempotencyKey: input.idempotencyKey, requestHash }),
+            },
+          });
+          await database.accessAudit.create({
+            data: {
+              actorUserId: userId,
+              action: "budget.created",
+              targetType: "client_budget",
+              targetId: created.id,
+              newValue: {
+                status: created.status,
+                scope: input.scope,
+                currencyCode: input.currencyCode,
+                limitAmount: input.limitAmount,
+                periodStart: start.toISOString(),
+                periodEnd: end.toISOString(),
+              },
+            },
+          });
+          return created;
         },
-      });
+        { maxWait: 5_000, timeout: 15_000 },
+      );
     } catch (error) {
       if (
         typeof error === "object" &&
@@ -281,17 +304,50 @@ export class BudgetService {
     if (budget.status === status) return budget;
     if (budget.status === "ARCHIVED")
       throw new ConflictException("Budget status cannot transition");
-    await this.prisma.clientBudget.updateMany({
-      where: { id: budget.id, ownerUserId: userId, status: budget.status },
-      data: { status },
-    });
-    const current = await this.prisma.clientBudget.findFirst({
-      where: { id: budgetId, ownerUserId: userId },
-      select: budgetPublicSelection,
-    });
-    if (current?.status !== status)
-      throw new ConflictException("Budget changed concurrently; refresh before retrying");
-    return current;
+    return this.prisma.$transaction(
+      async (database) => {
+        await this.requireAuditProtection(database);
+        const changed = await database.clientBudget.updateMany({
+          where: { id: budget.id, ownerUserId: userId, status: budget.status },
+          data: { status },
+        });
+        const current = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId },
+          select: budgetPublicSelection,
+        });
+        if (current?.status !== status)
+          throw new ConflictException("Budget changed concurrently; refresh before retrying");
+        if (changed.count === 1)
+          await database.accessAudit.create({
+            data: {
+              actorUserId: userId,
+              action: "budget.status.changed",
+              targetType: "client_budget",
+              targetId: budget.id,
+              previousValue: { status: budget.status },
+              newValue: { status },
+            },
+          });
+        return current;
+      },
+      { maxWait: 5_000, timeout: 15_000 },
+    );
+  }
+  private async requireAuditProtection(database: Prisma.TransactionClient) {
+    const rows = await database.$queryRaw<{ ready: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1 FROM pg_trigger t
+        JOIN pg_class c ON c.oid = t.tgrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_proc p ON p.oid = t.tgfoid
+        WHERE n.nspname = current_schema() AND c.relname = 'access_audit'
+          AND t.tgname = 'client_budget_access_audit_immutable'
+          AND p.proname = 'preserve_client_budget_access_audit'
+          AND NOT t.tgisinternal AND t.tgenabled IN ('O', 'A') AND t.tgtype = 27
+      ) AS ready
+    `;
+    if (rows[0]?.ready !== true)
+      throw new ConflictException("Budget audit protection is not available");
   }
   async usage(userId: string) {
     await this.guard(userId, false);

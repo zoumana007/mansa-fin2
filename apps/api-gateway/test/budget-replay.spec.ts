@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BudgetService } from "../src/budget/budget.service.js";
+import { BudgetService } from "./support/budget-service.js";
 const input = {
   walletId: "wallet",
   title: "Transport",

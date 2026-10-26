@@ -92,6 +92,146 @@ try {
   });
   const f = await fixture();
   {
+    const audited = await fixture();
+    const budgets = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const input = {
+      title: "Titre privé non journalisé",
+      scope: "PERIOD" as const,
+      walletId: audited.source.id,
+      currencyCode: "XOF",
+      limitAmount: "100",
+      periodStart: "2027-01-01T00:00:00.000Z",
+      periodEnd: "2027-02-01T00:00:00.000Z",
+      idempotencyKey: randomUUID(),
+    };
+    const beforeLedger = await prisma.ledgerTransaction.count();
+    const created = await Promise.all([
+      budgets.create(audited.owner.id, input),
+      budgets.create(audited.owner.id, input),
+    ]);
+    assert.equal(created[0].id, created[1].id);
+    const budgetId = created[0].id;
+    const events = () =>
+      prisma.accessAudit.findMany({
+        where: { targetType: "client_budget", targetId: budgetId },
+        orderBy: { createdAt: "asc" },
+      });
+    assert.equal((await events()).length, 1);
+    const failedAudit = new BudgetService(
+      {
+        wallet: prisma.wallet,
+        clientBudget: prisma.clientBudget,
+        $transaction: (
+          write: (database: Prisma.TransactionClient) => Promise<unknown>,
+          options: { maxWait: number; timeout: number },
+        ) =>
+          prisma.$transaction(
+            async (database) =>
+              write({
+                $queryRaw: database.$queryRaw.bind(database),
+                clientBudget: database.clientBudget,
+                accessAudit: {
+                  create: () => {
+                    throw Error("isolated budget audit failure");
+                  },
+                },
+              } as never),
+            options,
+          ),
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const failedKey = randomUUID();
+    await assert.rejects(
+      failedAudit.create(audited.owner.id, { ...input, idempotencyKey: failedKey }),
+      /audit failure/,
+    );
+    assert.equal(
+      await prisma.clientBudget.count({
+        where: { ownerUserId: audited.owner.id, idempotencyKey: failedKey },
+      }),
+      0,
+    );
+    await assert.rejects(
+      failedAudit.updateStatus(audited.owner.id, budgetId, "PAUSED"),
+      /audit failure/,
+    );
+    assert.equal(
+      (await prisma.clientBudget.findUniqueOrThrow({ where: { id: budgetId } })).status,
+      "ACTIVE",
+    );
+    assert.equal((await events()).length, 1);
+    await Promise.all([
+      budgets.updateStatus(audited.owner.id, budgetId, "PAUSED"),
+      budgets.updateStatus(audited.owner.id, budgetId, "PAUSED"),
+    ]);
+    assert.equal((await events()).length, 2);
+    await prisma.$executeRaw`ALTER TABLE "access_audit" DISABLE TRIGGER "client_budget_access_audit_immutable"`;
+    try {
+      const missingKey = randomUUID();
+      await assert.rejects(
+        budgets.create(audited.owner.id, { ...input, idempotencyKey: missingKey }),
+        /audit protection/,
+      );
+      assert.equal(
+        await prisma.clientBudget.count({
+          where: { ownerUserId: audited.owner.id, idempotencyKey: missingKey },
+        }),
+        0,
+      );
+      await assert.rejects(
+        budgets.updateStatus(audited.owner.id, budgetId, "ACTIVE"),
+        /audit protection/,
+      );
+      assert.equal(
+        (await prisma.clientBudget.findUniqueOrThrow({ where: { id: budgetId } })).status,
+        "PAUSED",
+      );
+      assert.equal((await events()).length, 2);
+      assert.equal((await budgets.create(audited.owner.id, input)).id, budgetId);
+    } finally {
+      await prisma.$executeRaw`ALTER TABLE "access_audit" ENABLE TRIGGER "client_budget_access_audit_immutable"`;
+    }
+    await budgets.updateStatus(audited.owner.id, budgetId, "ARCHIVED");
+    await budgets.updateStatus(audited.owner.id, budgetId, "ARCHIVED");
+    assert.equal((await budgets.create(audited.owner.id, input)).status, "ARCHIVED");
+    const audits = await events();
+    assert.equal(audits.length, 3);
+    assert.deepEqual(
+      audits.map((event) => event.action),
+      ["budget.created", "budget.status.changed", "budget.status.changed"],
+    );
+    assert.ok(audits.every((event) => event.actorUserId === audited.owner.id));
+    assert.ok(!JSON.stringify(audits).includes(input.idempotencyKey));
+    assert.ok(!JSON.stringify(audits).includes(input.title));
+    const first = audits[0];
+    assert.ok(first);
+    await assert.rejects(
+      prisma.accessAudit.update({ where: { id: first.id }, data: { reason: "rewritten" } }),
+      /immutable/,
+    );
+    await assert.rejects(prisma.accessAudit.delete({ where: { id: first.id } }), /immutable/);
+    const unrelated = await prisma.accessAudit.create({
+      data: { actorUserId: audited.owner.id, action: "isolated.test", targetType: "isolated_test" },
+    });
+    await assert.rejects(
+      prisma.accessAudit.update({
+        where: { id: unrelated.id },
+        data: { targetType: "client_budget", targetId: budgetId },
+      }),
+      /reclassified/,
+    );
+    await prisma.accessAudit.update({
+      where: { id: unrelated.id },
+      data: { reason: "unrelated audit remains governed by its own policy" },
+    });
+    await prisma.accessAudit.delete({ where: { id: unrelated.id } });
+    assert.equal(await prisma.ledgerTransaction.count(), beforeLedger);
+  }
+  {
     const payer = await fixture();
     const owner = await fixture();
     const budgets = new BudgetService(
@@ -486,12 +626,28 @@ try {
           clientBudget: {
             findFirst: (args: Prisma.ClientBudgetFindFirstArgs) =>
               prisma.clientBudget.findFirst(args),
-            updateMany: async (args: Prisma.ClientBudgetUpdateManyArgs) => {
-              if (++arrived === 2) release();
-              await barrier;
-              return prisma.clientBudget.updateMany(args);
-            },
           },
+          $transaction: (
+            write: (database: Prisma.TransactionClient) => Promise<unknown>,
+            options: { maxWait: number; timeout: number },
+          ) =>
+            prisma.$transaction(
+              async (database) =>
+                write({
+                  $queryRaw: database.$queryRaw.bind(database),
+                  accessAudit: database.accessAudit,
+                  clientBudget: {
+                    findFirst: (args: Prisma.ClientBudgetFindFirstArgs) =>
+                      database.clientBudget.findFirst(args),
+                    updateMany: async (args: Prisma.ClientBudgetUpdateManyArgs) => {
+                      if (++arrived === 2) release();
+                      await barrier;
+                      return database.clientBudget.updateMany(args);
+                    },
+                  },
+                } as never),
+              options,
+            ),
         } as never,
         { evaluateForClient: allowed.evaluate } as never,
       );

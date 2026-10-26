@@ -10,17 +10,24 @@ export class BudgetService extends ProductionBudgetService {
         read: (snapshot: typeof database) => Promise<unknown>,
         options: unknown,
       ) => {
-        assert.deepEqual(options, {
-          isolationLevel: "RepeatableRead",
-          maxWait: 5_000,
-          timeout: 15_000,
-        });
+        assert.deepEqual(
+          options,
+          (options as { isolationLevel?: string }).isolationLevel === "RepeatableRead"
+            ? {
+                isolationLevel: "RepeatableRead",
+                maxWait: 5_000,
+                timeout: 15_000,
+              }
+            : { maxWait: 5_000, timeout: 15_000 },
+        );
         return read(database);
       },
       $executeRaw: (statement: TemplateStringsArray) => {
         assert.equal(statement.join(""), "SET TRANSACTION READ ONLY");
         return Promise.resolve(0);
       },
+      $queryRaw: () => Promise.resolve([{ ready: true }]),
+      accessAudit: { create: () => Promise.resolve({}) },
     });
     super(...args);
   }
