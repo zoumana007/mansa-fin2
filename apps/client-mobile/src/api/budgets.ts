@@ -2,6 +2,7 @@ import type { ClientSession } from "./client-session";
 import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 import { withDocumentRequestDeadline } from "./document-request-deadline";
 import { parseClientBudget, parseClientBudgets, parseClientBudgetUsage } from "./budgets-contract";
+import type { ClientWalletContext } from "./wallet";
 
 export interface ClientBudget {
   id: string;
@@ -77,6 +78,45 @@ export async function listClientBudgets(
   return parseClientBudgets(
     await request(session, "/v1/budgets", "GET", undefined, fetcher, timeoutMs),
   );
+}
+/** Prerequisite for budget creation, with the same bounded private transport. */
+export async function getClientBudgetWallet(
+  session: ClientSession,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+): Promise<ClientWalletContext> {
+  const value = await request<unknown>(
+    session,
+    `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}`,
+    "GET",
+    undefined,
+    fetcher,
+    timeoutMs,
+  );
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Le compte source du budget n’est pas confirmé.");
+  const v = value as Record<string, unknown>;
+  if (
+    v.id !== session.payerWalletId ||
+    typeof v.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(v.currencyCode) ||
+    typeof v.countryCode !== "string" ||
+    !/^[A-Z]{2}$/.test(v.countryCode) ||
+    v.status !== "ACTIVE" ||
+    typeof v.environment !== "string" ||
+    !v.environment ||
+    typeof v.publicReference !== "string" ||
+    !v.publicReference
+  )
+    throw new Error("Le compte source du budget n’est pas confirmé.");
+  return {
+    id: session.payerWalletId,
+    currencyCode: v.currencyCode,
+    countryCode: v.countryCode,
+    status: v.status,
+    environment: v.environment,
+    publicReference: v.publicReference,
+  };
 }
 export async function getClientBudgetUsage(
   session: ClientSession,

@@ -194,7 +194,7 @@ Le transport reprend la validation origine/TLS existante, refuse les redirection
 serveur. Aucune relance automatique d’une création non idempotente n’est ajoutée.
 
 Restes explicites : reprise persistante/idempotence serveur des créations de
-budgets, maîtrise des doubles soumissions et réponses périmées de l’écran,
+budgets ; les doubles soumissions et réponses périmées de l’écran sont traitées au §8 ;
 gestion serveur concurrente des statuts, configuration des alertes et conformité
 complète des périodes/icônes/couleurs. Le calcul de consommation actuel couvre
 PERIOD et CATEGORY ; les autres scopes existants ne sont pas déclarés complets.
@@ -204,3 +204,34 @@ par ce bloc. Aucun changement de schéma, de Ledger ou de design.
 Vérifications : 475 tests Client réussis, TypeScript Client, ESLint et formatage
 des fichiers du bloc validés, exports Expo iOS/Android réussis. Aucun aperçu ni
 validation visuelle sur appareil ; le serveur n’est pas modifié dans ce bloc.
+
+## 8. Séquencement des actions et isolation du parcours Budget
+
+L’état de l’écran est séparé par origine API et wallet. La déconnexion ou le passage
+hors ligne démonte le contenu privé ; les anciens chargements et actions ne peuvent
+plus remplir l’écran du compte suivant. Un chargement plus récent supplante le
+précédent, et démarrer une mutation invalide les lectures antérieures à cette action.
+
+Un verrou synchrone interdit les actions concurrentes avant même le prochain rendu
+React. Les créations et changements de statut partagent ce verrou ; les boutons,
+textes et sélecteurs de périmètre sont désactivés pendant l’envoi, et les changements
+de date sont ignorés pendant une action. Les résultats, erreurs et nettoyages
+asynchrones sont gardés. Le formulaire vérifie aussi une date de fin invalide.
+La disposition, les couleurs et les parcours existants ne sont pas refondus.
+
+La lecture préalable du compte source utilise désormais le transport Budget privé
+et borné, vérifie le wallet demandé, sa devise, son pays et son état actif, et ne
+projette pas les champs internes. Une erreur ou un transport bloqué libère le verrou
+sans lancer une création avec un compte non confirmé. L’écran expose le chargement,
+l’absence de budgets et une actualisation explicite après erreur.
+
+Limites : ce verrou ne couvre ni plusieurs appareils ni un redémarrage. Une
+interruption après création distante reste à réconcilier ; aucune idempotence ou
+annulation serveur n’est inventée. Les brouillons ne sont pas persistés dans ce bloc.
+Les tests de séquencement exécutent les promesses contrôlées ; le raccordement
+React est vérifié par contrat source, pas par une interaction native sur appareil.
+
+Vérifications : 483 tests Client réussis ; TypeScript, ESLint et formatage du bloc
+validés, exports Expo iOS/Android réussis. Aucun aperçu lancé. Le guide React a
+orienté l’isolation par clé, les dépendances des effets et les gardes de réponse ;
+aucune nouvelle bibliothèque ni modification du serveur ou du schéma.
