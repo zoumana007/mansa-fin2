@@ -595,3 +595,55 @@ structurelle Prisma réussi. Les rollbacks, courses et protections SQL sont vér
 sur cette base jetable. TypeScript API, ESLint, formatage, compilation NestJS et les
 11 contrôles structure/sécurité/Prisma passent. Le Client n’étant pas modifié, aucun
 nouvel export mobile ou test visuel n’est revendiqué pour ce bloc.
+
+## 17. Budgets Projet : affectations persistantes de dépenses réelles
+
+Le sélecteur Projet retourne uniquement les projets du titulaire dans la devise du
+compte source. Une nouvelle création requiert leur identifiant canonique ; les
+anciens budgets nommés et leurs replays restent inchangés, sans rapprochement
+inventé. Le montant déclaré du projet ne devient jamais une dépense comptable.
+
+Le Client permet d’affecter et de retirer explicitement des transactions au budget
+Projet. Chaque affectation porte sur le débit source entier, y compris sa fraction
+exacte, comptabilisé sur le compte possédé, dans sa devise et sa période. Ce n’est
+ni une ventilation partielle d’argent ni un agrégat automatique du projet. Plusieurs
+budgets peuvent recouvrir une même dépense : leurs limites ne sont pas additives.
+Les budgets sans affectation ont une consommation nulle ; les projets non résolus
+ne reçoivent pas artificiellement une consommation nulle.
+
+La migration additive `20270113000000_add_project_budget_transaction_links` ajoute
+les liens uniques budget/transaction, les clés étrangères restrictives et le refus
+SQL de leur UPDATE. Le retrait explicite reste permis et audité. Aucun montant
+dupliqué, backfill historique, mouvement Ledger ou changement du solde déclaré du
+projet. Le verrou Budget sérialise affectation/retrait avec archivage ; un état
+déjà confirmé est idempotent. L’audit et le lien sont écrits dans la même
+transaction : une erreur d’audit annule aussi le retrait.
+
+Les opérations nouvelles vérifient les capacités budgets et projets, la propriété
+et la devise. Les lectures historiques de consommation conservent le contrôle
+Budget et la résolution du projet possédé. Les candidats sont privés, paginés par
+50, ordonnés par date puis identifiant ; un curseur étranger est refusé. Les
+lectures de candidats et de consommation utilisent leur snapshot cohérent.
+L’archive reste consultable mais interdit toute nouvelle affectation.
+
+Le parcours réutilise le sélecteur, la mini-page et les composants existants,
+sans refonte visuelle. Il attend la confirmation serveur et ignore les réponses
+périmées ; aucune réussite optimiste ni donnée financière fictive. Les guides
+backend et React ont orienté la réutilisation de Prisma, de l’audit et des
+composants existants, sans nouvelle infrastructure.
+
+Vérifications : suite API complète, 1 048 réussites et un optionnel ignoré ;
+huit tests Projet ciblés réussis (le huitième ajouté après cette suite complète) ;
+506 tests Client réussis. PostgreSQL isolé confirme précision fractionnaire,
+double affectation/retrait, rollback réel, propriété, curseur, archivage concurrent,
+immutabilité du lien et absence de mouvement financier. Toutes les migrations
+et la comparaison structurelle Prisma passent sur cette base jetable. TypeScript
+API/Client, ESLint, compilation NestJS et les 11 contrôles structure/sécurité/Prisma
+passent. Les exports Expo iOS/Android réussissent sans lancement de simulateur.
+Aucun test visuel ou tactile natif n’est revendiqué.
+
+`main` a été récupérée et demeure à `4ba4d8f`. Aucun document officiel modifié.
+La migration doit précéder l’API ; les anciennes instances ignorant le périmètre
+Projet devront être retirées du trafic lors d’un futur déploiement. Aucune base
+utilisateur ou de production migrée ici. Ce bloc ne clôt ni les périmètres Carte
+et Pays, ni les autres réserves du registre, ni toute l’application Client.

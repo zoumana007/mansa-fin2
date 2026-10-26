@@ -1896,6 +1896,7 @@ model User {
   mansaPlusSnapshotAuditEntries        MansaPlusSnapshotAudit[]              @relation("MansaPlusSnapshotAuditActor")
   clientProjects                       ClientProject[]                       @relation("ClientProjectOwner")
   clientBudgets                        ClientBudget[]                        @relation("ClientBudgetOwner")
+  budgetTransactionLinks               ClientBudgetTransactionLink[]         @relation("BudgetTransactionLinkActor")
   clientSavingsVaults                  ClientSavingsVault[]                  @relation("ClientSavingsVaultOwner")
   savingsVaultParticipations           ClientSavingsVaultParticipant[]       @relation("ClientSavingsVaultParticipantUser")
   savingsVaultWithdrawalRequests       ClientSavingsVaultWithdrawalRequest[] @relation("ClientSavingsVaultWithdrawalRequester")
@@ -2109,11 +2110,27 @@ model ClientBudget {
   requestHash    String?          @map("request_hash") @db.VarChar(64)
   owner        User               @relation("ClientBudgetOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   wallet       Wallet?            @relation("ClientBudgetWallet", fields: [walletId], references: [id], onDelete: Restrict)
+  transactionLinks ClientBudgetTransactionLink[]
 
   @@index([ownerUserId, status, periodEnd])
   @@unique([ownerUserId, idempotencyKey])
   @@index([ownerUserId, walletId, status])
   @@map("client_budgets")
+}
+
+model ClientBudgetTransactionLink {
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  budgetId String @map("budget_id") @db.Uuid
+  transactionId String @map("transaction_id") @db.Uuid
+  linkedByUserId String @map("linked_by_user_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  budget ClientBudget @relation(fields: [budgetId], references: [id], onDelete: Restrict)
+  transaction LedgerTransaction @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  linkedBy User @relation("BudgetTransactionLinkActor", fields: [linkedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([budgetId, transactionId])
+  @@index([transactionId])
+  @@map("client_budget_transaction_links")
 }
 
 model ClientSavingsVault {
@@ -2868,6 +2885,7 @@ model LedgerTransaction {
   clientCategories            ClientTransactionCategory[]
   clientSavingsRuleRuns       ClientSavingsRuleRun[]
   expenseShares               ExpenseShare[]                   @relation("ExpenseShareSourceTransaction")
+  budgetTransactionLinks      ClientBudgetTransactionLink[]
   transactionNotes            UserTransactionNote[]
   transactionTags             UserTransactionTag[]
   transactionAnnotationAudits UserTransactionAnnotationAudit[]

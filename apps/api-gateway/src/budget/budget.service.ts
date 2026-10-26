@@ -201,7 +201,7 @@ export class BudgetService {
     const existing = await replay();
     if (existing !== null) return existing;
     if (
-      ["MERCHANT", "GROUP"].includes(input.scope) &&
+      ["MERCHANT", "GROUP", "PROJECT"].includes(input.scope) &&
       !budgetSourceIdPattern.test(scopeValue ?? "")
     )
       throw new ConflictException("Budget inputs are invalid");
@@ -212,6 +212,14 @@ export class BudgetService {
     });
     if (wallet?.currencyCode !== input.currencyCode)
       throw new ConflictException("Budget wallet is not available");
+    if (input.scope === "PROJECT") {
+      await this.guardProjectAccess(userId);
+      const project = await this.prisma.clientProject.findFirst({
+        where: { id: scopeValue ?? "", ownerUserId: userId, currencyCode: wallet.currencyCode },
+        select: { id: true },
+      });
+      if (project === null) throw new ConflictException("Budget project is not available");
+    }
     if (input.scope === "GROUP") {
       const group = await this.prisma.expenseGroup.findFirst({
         where: {
@@ -349,6 +357,209 @@ export class BudgetService {
     if (rows[0]?.ready !== true)
       throw new ConflictException("Budget audit protection is not available");
   }
+  private async guardProjectAccess(userId: string) {
+    const decision = await this.capabilities.evaluateForClient(userId, "projects");
+    if (!decision.allowed)
+      throw new ConflictException("Budget project capability is not available");
+  }
+  async projects(userId: string, walletId: string, after?: string) {
+    if (after !== undefined && !budgetSourceIdPattern.test(after))
+      throw new ConflictException("Invalid project cursor");
+    await this.guard(userId, false);
+    await this.guardProjectAccess(userId);
+    const wallet = await this.prisma.wallet.findFirst({
+      where: { id: walletId, ownerUserId: userId, status: "ACTIVE" },
+      select: { id: true, currencyCode: true },
+    });
+    if (wallet === null) throw new ConflictException("Budget wallet is not available");
+    const rows = await this.prisma.clientProject.findMany({
+      where: {
+        ownerUserId: userId,
+        currencyCode: wallet.currencyCode,
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
+      select: { id: true, title: true },
+      orderBy: { id: "asc" },
+      take: 101,
+    });
+    const items = rows.slice(0, 100).map((row) => ({ id: row.id, name: row.title }));
+    return { walletId, items, nextCursor: rows.length > 100 ? (items.at(-1)?.id ?? null) : null };
+  }
+  private async ownedProjectBudget(
+    database: Prisma.TransactionClient,
+    userId: string,
+    budgetId: string,
+  ) {
+    const budget = await database.clientBudget.findFirst({
+      where: { id: budgetId, ownerUserId: userId },
+      select: budgetPublicSelection,
+    });
+    if (
+      budget?.scope !== "PROJECT" ||
+      budget.walletId === null ||
+      !budgetSourceIdPattern.test(budget.scopeValue ?? "")
+    )
+      throw new ConflictException("Project budget is not available");
+    const [wallet, project] = await Promise.all([
+      database.wallet.findFirst({
+        where: { id: budget.walletId, ownerUserId: userId, currencyCode: budget.currencyCode },
+        select: { id: true },
+      }),
+      database.clientProject.findFirst({
+        where: {
+          id: budget.scopeValue ?? "",
+          ownerUserId: userId,
+          currencyCode: budget.currencyCode,
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (wallet === null || project === null)
+      throw new ConflictException("Project budget is not available");
+    return { ...budget, walletId: wallet.id };
+  }
+  private projectDebitWhere(userId: string, budget: { walletId: string; currencyCode: string }) {
+    return {
+      status: "POSTED" as const,
+      direction: "DEBIT" as const,
+      currencyCode: budget.currencyCode,
+      account: { wallet: { id: budget.walletId, ownerUserId: userId } },
+    };
+  }
+  private projectTransactionWhere(
+    userId: string,
+    budget: { walletId: string; currencyCode: string; periodStart: Date; periodEnd: Date },
+  ) {
+    return {
+      status: "POSTED" as const,
+      currencyCode: budget.currencyCode,
+      effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+      entries: { some: this.projectDebitWhere(userId, budget) },
+    };
+  }
+  async projectTransactions(userId: string, budgetId: string, after?: string) {
+    if (after !== undefined && !budgetSourceIdPattern.test(after))
+      throw new ConflictException("Invalid transaction cursor");
+    await this.guard(userId, false);
+    await this.guardProjectAccess(userId);
+    return this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        const budget = await this.ownedProjectBudget(database, userId, budgetId);
+        const where = this.projectTransactionWhere(userId, budget);
+        const cursor =
+          after === undefined
+            ? null
+            : await database.ledgerTransaction.findFirst({
+                where: { ...where, id: after },
+                select: { id: true, effectiveAt: true },
+              });
+        if (after !== undefined && cursor === null)
+          throw new ConflictException("Transaction cursor is not available");
+        const rows = await database.ledgerTransaction.findMany({
+          where: {
+            ...where,
+            ...(cursor === null
+              ? {}
+              : {
+                  OR: [
+                    { effectiveAt: { lt: cursor.effectiveAt } },
+                    { effectiveAt: cursor.effectiveAt, id: { lt: cursor.id } },
+                  ],
+                }),
+          },
+          select: {
+            id: true,
+            description: true,
+            effectiveAt: true,
+            entries: {
+              where: this.projectDebitWhere(userId, budget),
+              select: { amount: true, fractionalAtoms: true },
+            },
+            budgetTransactionLinks: { where: { budgetId: budget.id }, select: { id: true } },
+          },
+          orderBy: [{ effectiveAt: "desc" }, { id: "desc" }],
+          take: 51,
+        });
+        const items = rows.slice(0, 50).map((row) => {
+          const atoms = row.entries.reduce((sum, entry) => sum + budgetEntryAtoms(entry), 0n);
+          if (atoms <= 0n) throw new ConflictException("Invalid project transaction debit");
+          return {
+            transactionId: row.id,
+            description: row.description,
+            effectiveAt: row.effectiveAt.toISOString(),
+            amount: wholeLedgerUnitsFromAtoms(atoms).toString(),
+            exactAmount: exactLedgerAmountFromAtoms(atoms),
+            selected: row.budgetTransactionLinks.length > 0,
+          };
+        });
+        return {
+          budgetId: budget.id,
+          walletId: budget.walletId,
+          currencyCode: budget.currencyCode,
+          editable: budget.status !== "ARCHIVED",
+          items,
+          nextCursor: rows.length > 50 ? (items.at(-1)?.transactionId ?? null) : null,
+        };
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
+    );
+  }
+  async setProjectTransaction(
+    userId: string,
+    budgetId: string,
+    transactionId: string,
+    selected: boolean,
+  ) {
+    if (typeof selected !== "boolean")
+      throw new ConflictException("Invalid project transaction selection");
+    await this.guard(userId, false);
+    await this.guardProjectAccess(userId);
+    return this.prisma.$transaction(
+      async (database) => {
+        await this.requireAuditProtection(database);
+        const locked = await database.$queryRaw<
+          { id: string }[]
+        >`SELECT "id" FROM "client_budgets" WHERE "id" = ${budgetId}::uuid AND "owner_user_id" = ${userId}::uuid FOR UPDATE`;
+        if (locked.length !== 1) throw new ConflictException("Project budget is not available");
+        const budget = await this.ownedProjectBudget(database, userId, budgetId);
+        if (budget.status === "ARCHIVED")
+          throw new ConflictException("Archived project budget cannot be changed");
+        const existing = await database.clientBudgetTransactionLink.findUnique({
+          where: { budgetId_transactionId: { budgetId, transactionId } },
+          select: { id: true },
+        });
+        if ((existing !== null) === selected) return { budgetId, transactionId, selected };
+        if (selected) {
+          const transaction = await database.ledgerTransaction.findFirst({
+            where: { ...this.projectTransactionWhere(userId, budget), id: transactionId },
+            select: { id: true },
+          });
+          if (transaction === null)
+            throw new ConflictException("Project transaction is not available");
+          await database.clientBudgetTransactionLink.create({
+            data: { budgetId, transactionId, linkedByUserId: userId },
+          });
+        } else {
+          await database.clientBudgetTransactionLink.deleteMany({
+            where: { budgetId, transactionId },
+          });
+        }
+        await database.accessAudit.create({
+          data: {
+            actorUserId: userId,
+            targetType: "client_budget",
+            targetId: budgetId,
+            action: selected ? "budget.transaction.linked" : "budget.transaction.unlinked",
+            previousValue: { transactionId, selected: !selected },
+            newValue: { transactionId, selected },
+          },
+        });
+        return { budgetId, transactionId, selected };
+      },
+      { maxWait: 5_000, timeout: 15_000 },
+    );
+  }
   async usage(userId: string) {
     await this.guard(userId, false);
     return this.prisma.$transaction(
@@ -380,6 +591,19 @@ export class BudgetService {
             select: { id: true, environment: true },
           });
     const groupEnvironment = new Map(groups.map((group) => [group.id, group.environment]));
+    const projectIds = budgets.flatMap((budget) =>
+      budget.scope === "PROJECT" && budgetSourceIdPattern.test(budget.scopeValue ?? "")
+        ? [(budget.scopeValue ?? "").toLowerCase()]
+        : [],
+    );
+    const projects =
+      projectIds.length === 0
+        ? []
+        : await database.clientProject.findMany({
+            where: { id: { in: [...new Set(projectIds)] }, ownerUserId: userId },
+            select: { id: true, currencyCode: true },
+          });
+    const projectCurrency = new Map(projects.map((project) => [project.id, project.currencyCode]));
     const trackableBudgets = budgets.flatMap((budget) =>
       budget.walletId === null
         ? []
@@ -389,12 +613,28 @@ export class BudgetService {
                 (budget.scope === "MERCHANT" &&
                   budgetSourceIdPattern.test(budget.scopeValue ?? "")) ||
                 (budget.scope === "GROUP" &&
-                  groupEnvironment.has(budget.scopeValue?.toLowerCase() ?? ""))) &&
+                  groupEnvironment.has(budget.scopeValue?.toLowerCase() ?? "")) ||
+                (budget.scope === "PROJECT" &&
+                  projectCurrency.get(budget.scopeValue?.toLowerCase() ?? "") ===
+                    budget.currencyCode)) &&
               budget.scopeValue !== null
             ? [{ ...budget, walletId: budget.walletId, scopeValue: budget.scopeValue }]
             : [],
     );
     if (trackableBudgets.length === 0) return [];
+    const projectBudgetIds = trackableBudgets
+      .filter((budget) => budget.scope === "PROJECT")
+      .map((budget) => budget.id);
+    const projectLinks =
+      projectBudgetIds.length === 0
+        ? []
+        : await database.clientBudgetTransactionLink.findMany({
+            where: { budgetId: { in: projectBudgetIds }, budget: { ownerUserId: userId } },
+            select: { budgetId: true, transactionId: true },
+          });
+    const projectLinked = new Set(
+      projectLinks.map((link) => JSON.stringify([link.budgetId, link.transactionId])),
+    );
     // Preserve the existing inclusive boundaries, including disjoint periods.
     // Do not restrict wallets here: detecting multi-wallet allocations requires
     // all of the owner's debits in each relevant transaction.
@@ -506,7 +746,10 @@ export class BudgetService {
         )
           continue;
         const allocations = splitsByTransaction.get(entry.transactionId);
-        if (budget.scope === "GROUP") {
+        if (budget.scope === "PROJECT") {
+          if (projectLinked.has(JSON.stringify([budget.id, entry.transactionId])))
+            spent += entry.exactAtoms;
+        } else if (budget.scope === "GROUP") {
           const id = budget.scopeValue?.toLowerCase() ?? "";
           if (
             groupEnvironment.get(id) === entry.transaction.environment &&

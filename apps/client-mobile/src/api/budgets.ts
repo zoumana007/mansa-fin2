@@ -4,6 +4,7 @@ import { withDocumentRequestDeadline } from "./document-request-deadline";
 import { parseClientBudget, parseClientBudgets, parseClientBudgetUsage } from "./budgets-contract";
 import type { ClientWalletContext } from "./wallet";
 import type { ExactMinorAmount } from "./wallet-exact";
+import { assertExactProjection } from "./wallet-exact";
 
 export interface ClientBudget {
   id: string;
@@ -104,9 +105,17 @@ export function getClientBudgetGroups(
 ) {
   return getClientBudgetSources(session, "groups", after, fetcher, timeoutMs);
 }
+export function getClientBudgetProjects(
+  session: ClientSession,
+  after?: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  return getClientBudgetSources(session, "projects", after, fetcher, timeoutMs);
+}
 async function getClientBudgetSources(
   session: ClientSession,
-  resource: "merchants" | "groups",
+  resource: "merchants" | "groups" | "projects",
   after?: string,
   fetcher?: typeof fetch,
   timeoutMs?: number,
@@ -143,7 +152,7 @@ async function getClientBudgetSources(
       seen.has(m.id) ||
       typeof m.name !== "string" ||
       m.name.trim() === "" ||
-      m.name.length > (resource === "groups" ? 80 : 200)
+      m.name.length > (resource === "groups" ? 80 : resource === "projects" ? 150 : 200)
     )
       throw new Error("Source du budget non confirmée.");
     seen.add(m.id);
@@ -155,6 +164,116 @@ async function getClientBudgetSources(
   )
     throw new Error("Pagination des sources du budget non confirmée.");
   return { items, nextCursor: v.nextCursor };
+}
+export interface BudgetProjectTransaction {
+  transactionId: string;
+  description: string;
+  effectiveAt: string;
+  amount: string;
+  exactAmount: ExactMinorAmount;
+  selected: boolean;
+}
+export async function getBudgetProjectTransactions(
+  session: ClientSession,
+  budget: ClientBudget,
+  after?: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+): Promise<{ items: BudgetProjectTransaction[]; nextCursor: string | null; editable: boolean }> {
+  if (budget.scope !== "PROJECT" || budget.walletId === null)
+    throw new Error("Budget projet invalide.");
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (after !== undefined && !uuid.test(after)) throw new Error("Page de transactions invalide.");
+  const raw = await request<unknown>(
+    session,
+    `/v1/budgets/${encodeURIComponent(budget.id)}/project-transactions${after === undefined ? "" : `?after=${encodeURIComponent(after)}`}`,
+    "GET",
+    undefined,
+    fetcher,
+    timeoutMs,
+  );
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Transactions non confirmées.");
+  const v = raw as Record<string, unknown>;
+  if (
+    v.budgetId !== budget.id ||
+    v.walletId !== budget.walletId ||
+    v.currencyCode !== budget.currencyCode ||
+    typeof v.editable !== "boolean" ||
+    !Array.isArray(v.items) ||
+    v.items.length > 50 ||
+    !(v.nextCursor === null || (typeof v.nextCursor === "string" && uuid.test(v.nextCursor)))
+  )
+    throw new Error("Périmètre des transactions non confirmé.");
+  const seen = new Set<string>();
+  const items = v.items.map((rawItem: unknown): BudgetProjectTransaction => {
+    if (rawItem === null || typeof rawItem !== "object" || Array.isArray(rawItem))
+      throw new Error("Transaction invalide.");
+    const item = rawItem as Record<string, unknown>;
+    if (
+      typeof item.transactionId !== "string" ||
+      !uuid.test(item.transactionId) ||
+      seen.has(item.transactionId) ||
+      item.transactionId === after ||
+      typeof item.description !== "string" ||
+      item.description.length > 500 ||
+      typeof item.selected !== "boolean" ||
+      typeof item.effectiveAt !== "string" ||
+      !Number.isFinite(Date.parse(item.effectiveAt)) ||
+      new Date(item.effectiveAt).toISOString() !== item.effectiveAt ||
+      Date.parse(item.effectiveAt) < Date.parse(budget.periodStart) ||
+      Date.parse(item.effectiveAt) > Date.parse(budget.periodEnd) ||
+      typeof item.amount !== "string" ||
+      !/^(0|[1-9]\d{0,79})$/.test(item.amount)
+    )
+      throw new Error("Transaction invalide.");
+    const exact = item.exactAmount as ExactMinorAmount;
+    if (assertExactProjection(item.amount, exact) <= 0n) throw new Error("Dépense invalide.");
+    seen.add(item.transactionId);
+    return {
+      transactionId: item.transactionId,
+      description: item.description,
+      effectiveAt: item.effectiveAt,
+      amount: item.amount,
+      exactAmount: {
+        version: 1,
+        unit: "MINOR_UNIT",
+        numerator: exact.numerator,
+        denominator: exact.denominator,
+      },
+      selected: item.selected,
+    };
+  });
+  if (
+    v.nextCursor !== null &&
+    (items.length !== 50 || items.at(-1)?.transactionId !== v.nextCursor || v.nextCursor === after)
+  )
+    throw new Error("Pagination des transactions invalide.");
+  return { items, nextCursor: v.nextCursor, editable: v.editable };
+}
+export async function setBudgetProjectTransaction(
+  session: ClientSession,
+  budgetId: string,
+  transactionId: string,
+  selected: boolean,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  if (typeof selected !== "boolean") throw new Error("Affectation invalide.");
+  const raw = await request<unknown>(
+    session,
+    `/v1/budgets/${encodeURIComponent(budgetId)}/project-transactions/${encodeURIComponent(transactionId)}`,
+    "POST",
+    { selected },
+    fetcher,
+    timeoutMs,
+  );
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Affectation non confirmée.");
+  const v = raw as Record<string, unknown>;
+  if (v.budgetId !== budgetId || v.transactionId !== transactionId || v.selected !== selected)
+    throw new Error("Affectation non confirmée. Actualisez les transactions.");
+  return { budgetId, transactionId, selected };
 }
 /** Prerequisite for budget creation, with the same bounded private transport. */
 export async function getClientBudgetWallet(

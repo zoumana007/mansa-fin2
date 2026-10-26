@@ -7,6 +7,7 @@ import {
   getClientBudgetWallet,
   getClientBudgetMerchants,
   getClientBudgetGroups,
+  getClientBudgetProjects,
   type ClientBudgetSource,
   listClientBudgets,
   updateClientBudgetStatus,
@@ -19,6 +20,7 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
+import { BudgetProjectTransactions } from "../components/BudgetProjectTransactions";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createBudgetJourney } from "../utils/budget-journey";
@@ -49,6 +51,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [transactionBudget, setTransactionBudget] = useState<ClientBudget | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [journey] = useState(createBudgetJourney);
@@ -140,7 +143,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
     if (
       session === null ||
       title.trim() === "" ||
-      (["CATEGORY", "MERCHANT", "GROUP"].includes(scope) && scopeValue.trim() === "") ||
+      (["CATEGORY", "MERCHANT", "GROUP", "PROJECT"].includes(scope) && scopeValue.trim() === "") ||
       Number.isNaN(new Date(start).getTime()) ||
       Number.isNaN(new Date(end).getTime()) ||
       new Date(end) <= new Date(start)
@@ -280,7 +283,8 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               />
             </>
           )}
-          {!creating || (scope !== "MERCHANT" && scope !== "GROUP") ? null : (
+          {!creating ||
+          (scope !== "MERCHANT" && scope !== "GROUP" && scope !== "PROJECT") ? null : (
             <BudgetSourcePicker
               key={scope}
               kind={scope}
@@ -290,7 +294,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               onSelect={setScopeValue}
             />
           )}
-          {scope === "MERCHANT" || scope === "GROUP" ? null : (
+          {scope === "MERCHANT" || scope === "GROUP" || scope === "PROJECT" ? null : (
             <TextInput
               accessibilityLabel="Valeur du périmètre du budget"
               onChangeText={setScopeValue}
@@ -466,6 +470,18 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                 Le suivi sera disponible quand ce périmètre sera relié à sa source vérifiée.
               </Text>
             )}
+            {budget.scope !== "PROJECT" ? null : (
+              <ActionButton
+                accessibilityHint="Consulte et classe les dépenses réelles du budget projet"
+                disabled={submitting}
+                onPress={() => {
+                  setTransactionBudget(budget);
+                }}
+                variant="secondary"
+              >
+                Transactions du budget
+              </ActionButton>
+            )}
             {budget.status === "ACTIVE" ? (
               <>
                 <ActionButton
@@ -509,6 +525,16 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
           </View>
         );
       })}
+      {transactionBudget === null ? null : (
+        <BudgetProjectTransactions
+          session={session}
+          budget={transactionBudget}
+          onClose={() => {
+            setTransactionBudget(null);
+          }}
+          onChanged={load}
+        />
+      )}
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
   );
@@ -521,7 +547,7 @@ function BudgetSourcePicker({
   disabled,
   onSelect,
 }: {
-  kind: "MERCHANT" | "GROUP";
+  kind: "MERCHANT" | "GROUP" | "PROJECT";
   session: ClientSession;
   selected: string;
   disabled: boolean;
@@ -537,7 +563,12 @@ function BudgetSourcePicker({
     let current = true;
     setLoading(true);
     setError(null);
-    const getSources = kind === "GROUP" ? getClientBudgetGroups : getClientBudgetMerchants;
+    const getSources =
+      kind === "GROUP"
+        ? getClientBudgetGroups
+        : kind === "PROJECT"
+          ? getClientBudgetProjects
+          : getClientBudgetMerchants;
     void getSources(session, after)
       .then((page) => {
         if (!current) return;
@@ -563,8 +594,17 @@ function BudgetSourcePicker({
   return (
     <View>
       <Text style={styles.label}>
-        {kind === "GROUP" ? "Mes groupes de dépenses" : "Commerçants déjà payés depuis ce compte"}
+        {kind === "GROUP"
+          ? "Mes groupes de dépenses"
+          : kind === "PROJECT"
+            ? "Mes projets dans cette devise"
+            : "Commerçants déjà payés depuis ce compte"}
       </Text>
+      {kind === "PROJECT" ? (
+        <Text style={styles.label}>
+          Seules les transactions que vous affectez explicitement à ce budget sont comptées.
+        </Text>
+      ) : null}
       {kind === "GROUP" ? (
         <Text style={styles.label}>
           Suit les débits de ce compte liés au groupe, pas les dettes ni les dépenses des autres
@@ -580,9 +620,11 @@ function BudgetSourcePicker({
       {loading ? <Text style={styles.label}>Chargement…</Text> : null}
       {!loading && error === null && items.length === 0 ? (
         <Text style={styles.label}>
-          {kind === "GROUP"
-            ? "Aucun groupe accessible pour ce compte."
-            : "Aucun paiement commerçant confirmé sur ce compte."}
+          {kind === "PROJECT"
+            ? "Aucun projet accessible dans cette devise."
+            : kind === "GROUP"
+              ? "Aucun groupe accessible pour ce compte."
+              : "Aucun paiement commerçant confirmé sur ce compte."}
         </Text>
       ) : null}
       {error === null ? null : (
@@ -609,7 +651,11 @@ function BudgetSourcePicker({
           }}
           variant="secondary"
         >
-          {kind === "GROUP" ? "Voir plus de groupes" : "Voir plus de commerçants"}
+          {kind === "PROJECT"
+            ? "Voir plus de projets"
+            : kind === "GROUP"
+              ? "Voir plus de groupes"
+              : "Voir plus de commerçants"}
         </ActionButton>
       )}
     </View>

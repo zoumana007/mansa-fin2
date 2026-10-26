@@ -11,6 +11,7 @@ import {
 } from "@nestjs/common";
 import {
   IsISO8601,
+  IsBoolean,
   IsOptional,
   IsString,
   IsUUID,
@@ -42,6 +43,9 @@ class UpdateBudgetStatusDto {
 }
 class BudgetSourceQueryDto {
   @IsOptional() @IsUUID() after?: string;
+}
+class BudgetProjectTransactionDto {
+  @IsBoolean() selected!: boolean;
 }
 @Controller("v1/budgets")
 @RequireAuthenticated()
@@ -78,5 +82,34 @@ export class BudgetController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.budgets.updateStatus(request.authentication.userId, budgetId, input.status);
+  }
+  @Get("projects/:walletId") @Header("Cache-Control", "private, no-store") projects(
+    @Param("walletId", new ParseUUIDPipe()) walletId: string,
+    @Query() query: BudgetSourceQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.projects(request.authentication.userId, walletId, query.after);
+  }
+  @Get(":budgetId/project-transactions")
+  @Header("Cache-Control", "private, no-store")
+  projectTransactions(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Query() query: BudgetSourceQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.projectTransactions(request.authentication.userId, budgetId, query.after);
+  }
+  @Post(":budgetId/project-transactions/:transactionId") projectTransaction(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Param("transactionId", new ParseUUIDPipe()) transactionId: string,
+    @Body() input: BudgetProjectTransactionDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.setProjectTransaction(
+      request.authentication.userId,
+      budgetId,
+      transactionId,
+      input.selected,
+    );
   }
 }

@@ -92,6 +92,204 @@ try {
   });
   const f = await fixture();
   {
+    const owner = await fixture();
+    const stranger = await fixture();
+    const budgets = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const project = await prisma.clientProject.create({
+      data: {
+        ownerUserId: owner.owner.id,
+        title: "Projet Ledger",
+        category: "test",
+        targetAmount: 10000n,
+        currentAmount: 9000n,
+        currencyCode: "XOF",
+        countryCode: "ML",
+      },
+    });
+    assert.deepEqual((await budgets.projects(owner.owner.id, owner.source.id)).items, [
+      { id: project.id, name: project.title },
+    ]);
+    const input = {
+      title: "Budget projet",
+      scope: "PROJECT" as const,
+      scopeValue: project.id,
+      walletId: owner.source.id,
+      currencyCode: "XOF",
+      limitAmount: "100",
+      periodStart: new Date(Date.now() - 86400000).toISOString(),
+      periodEnd: new Date(Date.now() + 86400000).toISOString(),
+      idempotencyKey: randomUUID(),
+    };
+    await assert.rejects(
+      budgets.create(stranger.owner.id, { ...input, walletId: stranger.source.id }),
+      /project is not available/,
+    );
+    const budget = await budgets.create(owner.owner.id, input);
+    assert.equal((await budgets.usage(owner.owner.id))[0]?.spentAmount, "0");
+    const post = (who: typeof owner) =>
+      ledger.postTransaction(
+        {
+          ...context,
+          journalCode: "GENERAL",
+          type: "TEST_PROJECT_EXPENSE",
+          precisionVersion: 2,
+          idempotencyKey: randomUUID(),
+          source: "test",
+          description: "Dépense réelle du projet",
+          effectiveAt: new Date().toISOString(),
+          entries: [
+            {
+              accountId: who.source.ledgerAccountId,
+              direction: "DEBIT",
+              amount: "10",
+              fractionalAtoms: 5000,
+              label: "test",
+            },
+            {
+              accountId: who.treasury.id,
+              direction: "CREDIT",
+              amount: "10",
+              fractionalAtoms: 5000,
+              label: "test",
+            },
+          ],
+        },
+        who.owner.id,
+      );
+    const posting = await post(owner);
+    const foreign = await post(stranger);
+    await assert.rejects(
+      budgets.setProjectTransaction(owner.owner.id, budget.id, foreign.id, true),
+      /transaction is not available/,
+    );
+    await assert.rejects(
+      budgets.projectTransactions(stranger.owner.id, budget.id),
+      /not available/,
+    );
+    await assert.rejects(
+      budgets.projectTransactions(owner.owner.id, budget.id, foreign.id),
+      /cursor is not available/,
+    );
+    const beforeLedger = await prisma.ledgerTransaction.count();
+    await Promise.all([
+      budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, true),
+      budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, true),
+    ]);
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: budget.id } }),
+      1,
+    );
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: {
+          targetType: "client_budget",
+          targetId: budget.id,
+          action: "budget.transaction.linked",
+        },
+      }),
+      1,
+    );
+    const usage = (await budgets.usage(owner.owner.id))[0];
+    assert.ok(usage);
+    assert.deepEqual(usage.exactSpentAmount, {
+      version: 1,
+      unit: "MINOR_UNIT",
+      numerator: "21",
+      denominator: "2",
+    });
+    assert.deepEqual(usage.exactRemainingAmount, {
+      version: 1,
+      unit: "MINOR_UNIT",
+      numerator: "179",
+      denominator: "2",
+    });
+    const candidates = await budgets.projectTransactions(owner.owner.id, budget.id);
+    assert.equal(candidates.items.length, 1);
+    assert.equal(candidates.items[0]?.selected, true);
+    assert.equal(candidates.editable, true);
+    assert.equal(
+      (await prisma.clientProject.findUniqueOrThrow({ where: { id: project.id } })).currentAmount,
+      9000n,
+    );
+    const failed = new BudgetService(
+      {
+        $transaction: (
+          write: (db: Prisma.TransactionClient) => Promise<unknown>,
+          options: { maxWait: number; timeout: number },
+        ) =>
+          prisma.$transaction(
+            async (database) =>
+              write({
+                $queryRaw: database.$queryRaw.bind(database),
+                clientBudget: database.clientBudget,
+                wallet: database.wallet,
+                clientProject: database.clientProject,
+                ledgerTransaction: database.ledgerTransaction,
+                clientBudgetTransactionLink: database.clientBudgetTransactionLink,
+                accessAudit: {
+                  create: () => {
+                    throw Error("isolated classification audit failure");
+                  },
+                },
+              } as never),
+            options,
+          ),
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    await assert.rejects(
+      failed.setProjectTransaction(owner.owner.id, budget.id, posting.id, false),
+      /audit failure/,
+    );
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: budget.id } }),
+      1,
+    );
+    const link = await prisma.clientBudgetTransactionLink.findFirstOrThrow({
+      where: { budgetId: budget.id },
+    });
+    await assert.rejects(
+      prisma.clientBudgetTransactionLink.update({
+        where: { id: link.id },
+        data: { transactionId: foreign.id },
+      }),
+      /immutable/,
+    );
+    await Promise.all([
+      budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, false),
+      budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, false),
+    ]);
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: budget.id } }),
+      0,
+    );
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: {
+          targetType: "client_budget",
+          targetId: budget.id,
+          action: "budget.transaction.unlinked",
+        },
+      }),
+      1,
+    );
+    assert.equal((await budgets.usage(owner.owner.id))[0]?.spentAmount, "0");
+    const raced = await Promise.allSettled([
+      budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, true),
+      budgets.updateStatus(owner.owner.id, budget.id, "ARCHIVED"),
+    ]);
+    assert.equal(raced[1].status, "fulfilled");
+    assert.equal((await budgets.projectTransactions(owner.owner.id, budget.id)).editable, false);
+    await assert.rejects(
+      budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, true),
+      /Archived/,
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), beforeLedger);
+  }
+  {
     const audited = await fixture();
     const budgets = new BudgetService(
       prisma as never,
