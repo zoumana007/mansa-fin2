@@ -1,5 +1,10 @@
 # Client savings management integration
 
+Historical scope: later blocks supersede several limitations below. See
+`client-closure-plan.md` sections 4–6 for shared discovery, persistent recovery,
+server replay and bounded savings requests. This historical report is not the
+current remaining-work checklist.
+
 ## Delivered scope
 
 References: money-management/budgets-coffres-et-objectifs and transverse document 91.

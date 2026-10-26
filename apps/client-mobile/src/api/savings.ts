@@ -1,5 +1,6 @@
 import type { ClientSession } from "./client-session";
 import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
 import {
   confirmedSavingsMovement,
   confirmedSavingsEntity,
@@ -129,46 +130,59 @@ async function request<T>(
   method: "GET" | "POST",
   body?: unknown,
   fetcher: Fetcher = fetch,
+  timeoutMs?: number,
 ): Promise<T> {
-  const response = await fetcher(`${walletStatementApiBaseUrl(session)}${path}`, {
-    method,
-    cache: "no-store",
-    redirect: "error",
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }).catch(() => {
-    throw new Error(
-      "Connexion interrompue. Le résultat peut être non confirmé : vérifiez votre coffre et réessayez sans modifier la demande.",
-    );
-  });
-  if (!response.ok)
-    throw new Error(
-      response.status === 401
-        ? "Reconnectez-vous pour gérer vos coffres."
-        : response.status === 403
-          ? "Cette action n’est pas autorisée pour ce coffre. Vérifiez son activation dans Mansa Control."
-          : response.status === 404
-            ? "Ce coffre ou cet élément est introuvable. Actualisez la liste."
-            : response.status === 409
-              ? "La demande entre en conflit avec l’état du coffre. Actualisez-le avant de réessayer."
-              : response.status === 400 || response.status === 422
-                ? "Vérifiez les montants, dates, droits et fonds disponibles. La demande a été refusée."
-                : "Le résultat n’a pas pu être confirmé. Actualisez votre coffre avant de réessayer.",
-    );
-  try {
-    return (await response.json()) as T;
-  } catch {
-    throw new Error(
-      "Réponse illisible. Le résultat peut être non confirmé : actualisez votre coffre avant de réessayer.",
-    );
-  }
+  // Bound headers and JSON together, even when the native transport ignores abort.
+  // Timeout is uncertainty, never proof that a financial operation was cancelled.
+  const url = `${walletStatementApiBaseUrl(session)}${path}`;
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(url, {
+      signal,
+      method,
+      cache: "no-store",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch(() => {
+      throw new Error(
+        "Connexion interrompue. Le résultat peut être non confirmé : vérifiez votre coffre et réessayez sans modifier la demande.",
+      );
+    });
+    if (!response.ok)
+      throw new Error(
+        response.status === 401
+          ? "Reconnectez-vous pour gérer vos coffres."
+          : response.status === 403
+            ? "Cette action n’est pas autorisée pour ce coffre. Vérifiez son activation dans Mansa Control."
+            : response.status === 404
+              ? "Ce coffre ou cet élément est introuvable. Actualisez la liste."
+              : response.status === 409
+                ? "La demande entre en conflit avec l’état du coffre. Actualisez-le avant de réessayer."
+                : response.status === 400 || response.status === 422
+                  ? "Vérifiez les montants, dates, droits et fonds disponibles. La demande a été refusée."
+                  : "Le résultat n’a pas pu être confirmé. Actualisez votre coffre avant de réessayer.",
+      );
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new Error(
+        "Réponse illisible. Le résultat peut être non confirmé : actualisez votre coffre avant de réessayer.",
+      );
+    }
+  }, timeoutMs);
 }
 
-export async function listClientSavingsVaults(session: ClientSession, fetcher?: Fetcher) {
-  return parseSavingsVaults(await request(session, "/v1/savings", "GET", undefined, fetcher));
+export async function listClientSavingsVaults(
+  session: ClientSession,
+  fetcher?: Fetcher,
+  timeoutMs?: number,
+) {
+  return parseSavingsVaults(
+    await request(session, "/v1/savings", "GET", undefined, fetcher, timeoutMs),
+  );
 }
 
 export async function createClientSavingsVault(
@@ -183,8 +197,16 @@ export async function createClientSavingsVault(
     idempotencyKey: string;
   },
   fetcher?: Fetcher,
+  timeoutMs?: number,
 ) {
-  const result = await request<ClientSavingsVault>(session, "/v1/savings", "POST", input, fetcher);
+  const result = await request<ClientSavingsVault>(
+    session,
+    "/v1/savings",
+    "POST",
+    input,
+    fetcher,
+    timeoutMs,
+  );
   confirmedSavingsEntity(result);
   return result;
 }
@@ -194,6 +216,7 @@ export async function fundClientSavingsVault(
   vaultId: string,
   input: { walletId: string; amount: string; idempotencyKey: string },
   fetcher?: Fetcher,
+  timeoutMs?: number,
 ) {
   return confirmedSavingsMovement(
     await request(
@@ -202,6 +225,7 @@ export async function fundClientSavingsVault(
       "POST",
       input,
       fetcher,
+      timeoutMs,
     ),
   );
 }
@@ -211,6 +235,7 @@ export async function withdrawClientSavingsVault(
   vaultId: string,
   input: { walletId: string; amount: string; idempotencyKey: string },
   fetcher?: Fetcher,
+  timeoutMs?: number,
 ) {
   return confirmedSavingsMovement(
     await request(
@@ -219,6 +244,7 @@ export async function withdrawClientSavingsVault(
       "POST",
       input,
       fetcher,
+      timeoutMs,
     ),
   );
 }
@@ -278,6 +304,7 @@ export async function requestClientSavingsVaultWithdrawal(
   vaultId: string,
   input: { walletId: string; amount: string; idempotencyKey: string },
   fetcher?: Fetcher,
+  timeoutMs?: number,
 ) {
   const result = await request(
     session,
@@ -285,6 +312,7 @@ export async function requestClientSavingsVaultWithdrawal(
     "POST",
     input,
     fetcher,
+    timeoutMs,
   );
   confirmedSavingsEntity(result);
   return result;
@@ -318,6 +346,7 @@ export async function createClientSavingsRule(
     idempotencyKey: string;
   },
   fetcher?: Fetcher,
+  timeoutMs?: number,
 ) {
   const result = await request(
     session,
@@ -325,6 +354,7 @@ export async function createClientSavingsRule(
     "POST",
     input,
     fetcher,
+    timeoutMs,
   );
   const parsed = parseSavingsRules([result])[0];
   if (parsed === undefined) throw new Error("La programmation n’a pas pu être confirmée.");

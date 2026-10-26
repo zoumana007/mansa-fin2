@@ -140,3 +140,32 @@ optionnel ignoré. Le cycle PostgreSQL isolé confirme la reprise après pause s
 duplication et sans écriture Ledger. TypeScript Client/API, compilation NestJS,
 ESLint des fichiers modifiés et exports Expo iOS/Android réussissent. Aucun aperçu
 ni test visuel sur appareil n’est revendiqué dans ce bloc.
+
+## 6. Attente réseau bornée et conservation des demandes incertaines
+
+Le transport commun de toutes les lectures et mutations d’épargne borne maintenant
+à 30 secondes l’attente cumulée des en-têtes et du JSON. Le mécanisme de délai
+déjà utilisé pour les documents est réemployé, sans nouvelle dépendance. Un signal
+d’annulation est transmis au transport ; même si le transport natif l’ignore,
+l’appel Client rend la main à l’échéance. Aucune relance automatique n’est ajoutée.
+
+Ce délai ne prouve pas une annulation serveur. Les journaux persistants de création,
+programmation, demande de retrait, versement et retrait conservent leur requête et
+leur clé jusqu’à une reprise explicite confirmée. Une réponse tardive ne peut pas
+transformer un appel déjà expiré en confirmation locale ou supprimer sa demande.
+Les validations d’origine/TLS, le refus de redirection, l’authentification, l’absence
+de cache et les erreurs localisées restent conservés.
+
+Les tests couvrent les en-têtes bloqués, les corps JSON bloqués, le transport ignorant
+l’annulation, les réponses tardives, la libération du verrou et la reprise exacte
+des cinq écritures persistantes, sans conversion numérique des montants.
+
+Limites : cela ne garantit ni la disponibilité de l’API ni l’annulation d’une
+écriture distante. Les autres transports de l’application et les appels préalables
+au chargement du wallet ne sont pas certifiés par ce bloc. Aucun changement du
+design, de la politique produit, du schéma ou des fonctionnalités métier.
+
+Vérifications du bloc : 468 tests Client réussis, dont 12 nouveaux scénarios de
+délai/reprise ; TypeScript, ESLint des fichiers modifiés et formatage validés.
+Les exports Expo iOS et Android réussissent sans ouverture d’aperçu. L’API et le
+schéma n’étant pas modifiés, aucun nouveau résultat de suite backend n’est revendiqué.
