@@ -8,11 +8,13 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 /** A localized native date selection control; API values remain ISO timestamps. */
 export function DateField({
   accessibilityLabel,
+  disabled = false,
   minimumDate,
   onChange,
   value,
 }: {
   accessibilityLabel: string;
+  disabled?: boolean;
   minimumDate?: Date | undefined;
   onChange: (value: string) => void;
   value: string;
@@ -26,13 +28,14 @@ export function DateField({
       : new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium" }).format(selectedDate);
 
   const update = (date: Date | undefined) => {
-    if (date !== undefined) onChange(date.toISOString());
+    if (!disabled && date !== undefined) onChange(date.toISOString());
   };
 
   return (
     <View style={styles.container}>
       <Text style={styles.label}>{accessibilityLabel}</Text>
       <MotionPressable
+        disabled={disabled}
         accessibilityHint="Ouvre le calendrier"
         accessibilityLabel={accessibilityLabel}
         onPress={() => {

@@ -18,7 +18,8 @@ import { formatMinorAmount, formatWalletAmount } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { DateField } from "../components/DateField";
+import { BudgetPeriodPicker } from "../components/BudgetPeriodPicker";
+import { calendarBudgetPeriod } from "../utils/budget-period";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { BudgetProjectTransactions } from "../components/BudgetProjectTransactions";
 import { BudgetAlertSettings } from "../components/BudgetAlertSettings";
@@ -48,8 +49,11 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [scope, setScope] = useState("CATEGORY");
   const [scopeValue, setScopeValue] = useState("");
   const [limit, setLimit] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
+  const [period, setPeriod] = useState(() =>
+    calendarBudgetPeriod("MONTH", new Date().toISOString()),
+  );
+  const start = period.periodStart;
+  const end = period.periodEnd;
   const [error, setError] = useState<string | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -83,10 +87,6 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   }, [session, journey]);
   const openCreation = () => {
     if (journey.isBusy()) return;
-    const now = new Date();
-    if (start.trim() === "") setStart(now.toISOString());
-    if (end.trim() === "")
-      setEnd(new Date(now.getFullYear(), now.getMonth() + 1, now.getDate()).toISOString());
     setError(null);
     setCreating(true);
   };
@@ -186,6 +186,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       setTitle("");
       setLimit("");
       setScopeValue("");
+      setPeriod(calendarBudgetPeriod("MONTH", new Date().toISOString()));
       setCreating(false);
       await load();
     });
@@ -323,20 +324,12 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
             style={styles.input}
             value={limit}
           />
-          <DateField
-            accessibilityLabel="Début de période"
-            onChange={(value) => {
-              if (!journey.isBusy()) setStart(value);
+          <BudgetPeriodPicker
+            value={period}
+            disabled={submitting}
+            onChange={(next) => {
+              if (!journey.isBusy()) setPeriod(next);
             }}
-            value={start}
-          />
-          <DateField
-            accessibilityLabel="Fin de période"
-            {...(start.trim() === "" ? {} : { minimumDate: new Date(start) })}
-            onChange={(value) => {
-              if (!journey.isBusy()) setEnd(value);
-            }}
-            value={end}
           />
           <ActionButton
             accessibilityHint="Crée un plafond de budget indicatif"

@@ -102,7 +102,10 @@ void test("project consumption uses only its persisted links and exact owned Led
                   transaction: {
                     status: "POSTED",
                     currencyCode: "XOF",
-                    effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+                    effectiveAt: {
+                      gte: budget.periodStart,
+                      lt: new Date(budget.periodEnd.getTime() + 1),
+                    },
                     entries: {
                       some: {
                         status: "POSTED",

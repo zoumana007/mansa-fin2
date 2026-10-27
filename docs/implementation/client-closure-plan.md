@@ -882,3 +882,52 @@ ou de périmètre, sources Carte/Pays fiables et outbox Ledger durable restent h
 de ce lot. Pour un futur déploiement, appliquer la migration avant la nouvelle API
 et drainer les anciennes instances ignorant cette coordination. Aucune base
 utilisateur ou production n’a été migrée ; aucun aperçu n’a été lancé.
+
+## 23. Périodes calendaires lors de la création d’un budget
+
+Le formulaire existant propose désormais Semaine, Mois, Trimestre et Personnalisée,
+conformément au §3 de `budgets-coffres-et-objectifs.md`, relu intégralement et
+inchangé par rapport à `origin/main` (`4ba4d8f`). Les choix utilisent les composants
+et tokens existants, avec sélection accessible, retour tactile animé existant et
+respect de la réduction des mouvements ; aucune refonte d’un autre écran.
+
+La semaine va du lundi au dimanche ; mois et trimestre sont civils. La date choisie
+sert d’ancre et reste conservée lors du changement de type. Une période
+personnalisée inclut les deux journées sélectionnées. Les bornes sont calculées
+dans le fuseau de l’appareil au moment du choix, puis figées en instants ISO UTC
+dans le parcours de création persistante existant. Une reprise réseau ne recalcule
+ni les dates, ni les montants, ni la clé de création. Les fins de mois, années
+bissextiles, changements d’année et passages à l’heure d’été/hiver sont couverts.
+
+Les calendriers et choix de période sont désactivés pendant l’envoi. Une période
+inversée est signalée et reste refusée par la validation de création existante.
+La devise, le compte, les permissions Control, la classification et l’audit de
+création ne changent pas. Aucun montant n’est arrondi et aucun argent n’est déplacé.
+
+Correction de précision connexe : une fin inclusive exprimée à la milliseconde
+par l’API inclut désormais toute cette milliseconde dans les filtres SQL, soit
+`effective_at < fin + 1 ms`. Cela inclut la queue microseconde du Ledger sans
+inclure le début de la période calendaire suivante. Les filtres de consommation,
+annotations et candidats/affectations Projet partagent cette règle. Les bornes
+stockées des budgets historiques ne sont pas réécrites ; la correction concerne
+uniquement les lectures analytiques, pas les écritures comptables.
+
+Le scénario PostgreSQL ajoute de vraies écritures scellées à six décimales juste
+avant et après la frontière mensuelle. Leur somme est conservée entre les deux
+budgets et l’affectation Projet de fin de période reste éligible. La fixture utilise
+maintenant le même helper de sessions UTC que `PrismaService`, sans modifier le
+fuseau du serveur PostgreSQL jetable (Europe/Paris).
+
+Limites explicites : le serveur conserve les bornes de période, pas un nouveau
+contrat de récurrence. Aucun renouvellement automatique, modification des périodes
+historiques ou nouvelle colonne `periodType` n’est livré. Le formulaire l’indique
+explicitement. La pagination Projet à précision microseconde reste à vérifier
+séparément ; ce lot vérifie l’éligibilité et les sommes, pas cette pagination.
+Les limites des lots précédents restent ouvertes. Aucun aperçu, déploiement ou
+changement des documents officiels.
+
+Vérifications : 519 tests Client réussis, dont sept nouveaux tests de calendrier,
+fuseaux, reprise et raccordement ; 1 073 tests API réussis et un optionnel ignoré.
+PostgreSQL isolé avec toutes les migrations et parité Prisma, 11 contrôles
+structure/sécurité, TypeScript API/Client, ESLint, formatage, compilation NestJS et
+exports Expo iOS/Android passent. Aucun test visuel natif n’est revendiqué.

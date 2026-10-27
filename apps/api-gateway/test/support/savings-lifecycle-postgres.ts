@@ -11,10 +11,13 @@ import { SavingsReconciliationService } from "../../src/savings/savings-reconcil
 import { savingsMovementPosting } from "../../src/savings/savings-movement.js";
 import { SavingsReconciliationReviewService } from "../../src/savings/savings-reconciliation-review.service.js";
 import { SavingsReconciliationRepairService } from "../../src/savings/savings-reconciliation-repair.service.js";
+import { withUtcPostgresSessionUrl } from "../../src/database/postgres-session.js";
 
 const url = process.env.SAVINGS_LIFECYCLE_TEST_URL;
 if (!url) throw Error("Isolated PostgreSQL URL required");
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: withUtcPostgresSessionUrl(url) }),
+});
 const allowed = {
   evaluate: () =>
     Promise.resolve({
@@ -97,6 +100,105 @@ try {
     create: { code: "GENERAL", name: "Test", fractionalPostingEnabled: true },
   });
   const f = await fixture();
+  {
+    // Isolated fixture only: insert six-digit timestamps while PREPARED, then
+    // let the real Ledger service post/seal/audit them. Never alter posted rows.
+    const owner = await fixture();
+    const budgets = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    const input = {
+      title: "Janvier",
+      scope: "PERIOD" as const,
+      walletId: owner.source.id,
+      currencyCode: "XOF",
+      limitAmount: "100",
+      periodStart: "2027-01-01T00:00:00.000Z",
+      periodEnd: "2027-01-31T23:59:59.999Z",
+      idempotencyKey: randomUUID(),
+    };
+    const january = await budgets.create(owner.owner.id, input);
+    const february = await budgets.create(owner.owner.id, {
+      ...input,
+      title: "Février",
+      periodStart: "2027-02-01T00:00:00.000Z",
+      periodEnd: "2027-02-28T23:59:59.999Z",
+      idempotencyKey: randomUUID(),
+    });
+    const postAt = async (at: string, amount: string) => {
+      const preciseLedger = new LedgerService({
+        ledgerTransaction: prisma.ledgerTransaction,
+        $transaction: (
+          write: (db: unknown) => Promise<unknown>,
+          options: { isolationLevel: "Serializable" },
+        ) =>
+          prisma.$transaction(
+            async (db) =>
+              write({
+                ...db,
+                ledgerTransaction: {
+                  ...db.ledgerTransaction,
+                  create: async (args: Prisma.LedgerTransactionCreateArgs) => {
+                    const row = await db.ledgerTransaction.create(args);
+                    await db.$executeRaw`UPDATE ledger_transactions SET effective_at = ${at}::timestamptz WHERE id = ${row.id}::uuid AND status = 'PREPARED'`;
+                    return row;
+                  },
+                },
+              }),
+            options,
+          ),
+      } as never);
+      return preciseLedger.postTransaction(
+        {
+          ...context,
+          journalCode: "GENERAL",
+          type: "TEST_BUDGET_BOUNDARY",
+          idempotencyKey: randomUUID(),
+          description: "Isolated microsecond boundary",
+          source: "test",
+          effectiveAt: at,
+          entries: [
+            { accountId: owner.source.ledgerAccountId, direction: "DEBIT", amount, label: "test" },
+            { accountId: owner.treasury.id, direction: "CREDIT", amount, label: "test" },
+          ],
+        },
+        owner.owner.id,
+      );
+    };
+    await postAt("2027-01-01T00:00:00.000001Z", "10");
+    const tail = await postAt("2027-01-31T23:59:59.999999Z", "20");
+    await postAt("2027-02-01T00:00:00.000000Z", "30");
+    const before = await prisma.ledgerTransaction.count();
+    const usage = await budgets.usage(owner.owner.id);
+    assert.equal(usage.find((row) => row.budgetId === january.id)?.spentAmount, "30");
+    assert.equal(usage.find((row) => row.budgetId === february.id)?.spentAmount, "30");
+    const project = await prisma.clientProject.create({
+      data: {
+        ownerUserId: owner.owner.id,
+        title: "Limite précise",
+        category: "projet",
+        targetAmount: 100n,
+        currencyCode: "XOF",
+        countryCode: "ML",
+      },
+    });
+    const projectBudget = await budgets.create(owner.owner.id, {
+      ...input,
+      scope: "PROJECT",
+      scopeValue: project.id,
+      idempotencyKey: randomUUID(),
+    });
+    await budgets.setProjectTransaction(owner.owner.id, projectBudget.id, tail.id, true);
+    const candidates = await budgets.projectTransactions(owner.owner.id, projectBudget.id);
+    assert.ok(candidates.items.some((row) => row.transactionId === tail.id));
+    assert.equal(
+      (await budgets.usage(owner.owner.id)).find((row) => row.budgetId === projectBudget.id)
+        ?.spentAmount,
+      "20",
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), before);
+  }
   {
     const owner = await fixture();
     const stranger = await fixture();

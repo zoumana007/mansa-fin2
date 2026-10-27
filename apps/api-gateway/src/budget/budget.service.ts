@@ -16,6 +16,14 @@ const normalizeBudgetCategory = (value: string) =>
   value.normalize("NFC").trim().toLocaleLowerCase("fr-FR");
 const budgetSourceIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function budgetTimeWindow(periodStart: Date, periodEnd: Date) {
+  // API/Prisma Dates have millisecond precision; Ledger timestamps have six
+  // fractional digits. Include the complete last represented millisecond,
+  // consistently with the final Date-based eligibility check below.
+  const next = new Date(periodEnd.getTime() + 1);
+  if (!Number.isFinite(next.getTime())) throw new ConflictException("Invalid budget period");
+  return { gte: periodStart, lt: next };
+}
 function postedMerchantPaymentFrom(walletId: string) {
   return {
     payerWalletId: walletId,
@@ -449,7 +457,7 @@ export class BudgetService {
     return {
       status: "POSTED" as const,
       currencyCode: budget.currencyCode,
-      effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+      effectiveAt: budgetTimeWindow(budget.periodStart, budget.periodEnd),
       entries: { some: this.projectDebitWhere(userId, budget) },
     };
   }
@@ -668,13 +676,13 @@ export class BudgetService {
     const projectLinked = new Set(
       projectLinks.map((link) => JSON.stringify([link.budgetId, link.transactionId])),
     );
-    // Preserve the existing inclusive boundaries, including disjoint periods.
+    // Inclusive API millisecond boundaries, including their microsecond tail.
     // Do not restrict wallets here: detecting multi-wallet allocations requires
     // all of the owner's debits in each relevant transaction.
     const transactionWindow = {
       status: "POSTED" as const,
       OR: trackableBudgets.map((budget) => ({
-        effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+        effectiveAt: budgetTimeWindow(budget.periodStart, budget.periodEnd),
       })),
     };
     const annotationWindow = {

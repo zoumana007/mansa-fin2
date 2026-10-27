@@ -63,7 +63,9 @@ void test("budget queries use disjoint inclusive periods and retain owner isolat
   assert.equal((await service.usage("owner")).length, 2);
   const transaction = {
     status: "POSTED",
-    OR: [january, march].map((effectiveAt) => ({ effectiveAt })),
+    OR: [january, march].map((window) => ({
+      effectiveAt: { gte: window.gte, lt: new Date(window.lte.getTime() + 1) },
+    })),
   };
   const debit = {
     status: "POSTED",
@@ -118,7 +120,10 @@ void test("project link reads bind each budget to its own period, wallet and cur
                 transaction: {
                   status: "POSTED",
                   currencyCode: budget.currencyCode,
-                  effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+                  effectiveAt: {
+                    gte: budget.periodStart,
+                    lt: new Date(budget.periodEnd.getTime() + 1),
+                  },
                   entries: {
                     some: {
                       status: "POSTED",
