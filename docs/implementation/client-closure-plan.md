@@ -647,3 +647,36 @@ La migration doit précéder l’API ; les anciennes instances ignorant le péri
 Projet devront être retirées du trafic lors d’un futur déploiement. Aucune base
 utilisateur ou de production migrée ici. Ce bloc ne clôt ni les périmètres Carte
 et Pays, ni les autres réserves du registre, ni toute l’application Client.
+
+## 18. Lecture ciblée des affectations Budget Projet
+
+Le calcul ne charge plus toutes les affectations historiques des budgets Projet
+avant de les filtrer en mémoire. La requête Prisma associe chaque identifiant de
+budget à sa propre période inclusive, sa devise et un débit POSTED sur son compte
+source possédé. Les périodes disjointes ne deviennent pas une grande fenêtre
+commune ; un compte d’un autre budget ne remplace pas le compte attendu. Le
+contrôle du propriétaire du budget reste explicite. La lecture demeure dans le
+snapshot RepeatableRead existant et ne plafonne pas arbitrairement le nombre de
+transactions, ce qui tronquerait les totaux. Les liens historiques sont conservés.
+
+Cette correction réduit les données chargées ; elle ne constitue pas une preuve
+de capacité à plusieurs millions d’opérations. Agrégation SQL et mesures de charge
+restent ouvertes. Aucun contrat Client, écran, montant, lien, audit ou Ledger
+modifié. Pas de migration. Le guide backend a conduit à conserver la requête
+relationnelle Prisma plutôt qu’à ajouter une infrastructure ou un cache financier.
+
+Vérifications : 55 tests Budget réussis, TypeScript API, ESLint et cycle PostgreSQL
+isolé avec migrations et comparaison structurelle Prisma réussis.
+La compilation NestJS, le formatage et les 11 contrôles structure/sécurité/Prisma
+passent également. Le nouveau test contrôle la corrélation budget/période/compte/devise ;
+le test Projet existant
+vérifie toujours la précision fractionnaire. Aucun nouvel export Client ou aperçu
+revendiqué : le code mobile n’a pas changé.
+
+Nouvelle inspection des sources non raccordées : `CardsService` expose encore un
+runtime sans cartes persistées et sans liaison carte/transaction Ledger. Le champ
+`LedgerTransaction.countryCode` est un contexte comptable, pas une preuve de pays
+du marchand/terminal. Conformément au document 93 §67, il n’est pas réutilisé comme
+géolocalisation de dépense. Carte et Pays ne sont donc pas déclarés terminés et
+nécessitent leurs contrats de provenance avant leur calcul automatique. Ce constat
+ne supprime aucun parcours existant. `main` récupérée reste à `4ba4d8f`.

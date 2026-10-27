@@ -88,3 +88,61 @@ void test("unsupported scopes do not scan Ledger or annotations", async () => {
   assert.deepEqual(await service.usage("owner"), []);
   assert.deepEqual(queries, {});
 });
+
+void test("project link reads bind each budget to its own period, wallet and currency", async () => {
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  const budgets = [january, march].map((window, index) => ({
+    id: `budget-${String(index)}`,
+    walletId: `wallet-${String(index)}`,
+    scope: "PROJECT",
+    scopeValue: projectId,
+    currencyCode: "XOF",
+    limitAmount: 100n,
+    periodStart: window.gte,
+    periodEnd: window.lte,
+  }));
+  let linksRead = 0;
+  const empty = { findMany: () => Promise.resolve([]) };
+  const service = new BudgetService(
+    {
+      clientBudget: { findMany: () => Promise.resolve(budgets) },
+      clientProject: { findMany: () => Promise.resolve([{ id: projectId, currencyCode: "XOF" }]) },
+      clientBudgetTransactionLink: {
+        findMany: (query: unknown) => {
+          linksRead++;
+          assert.deepEqual(query, {
+            where: {
+              budget: { ownerUserId: "owner" },
+              OR: budgets.map((budget) => ({
+                budgetId: budget.id,
+                transaction: {
+                  status: "POSTED",
+                  currencyCode: budget.currencyCode,
+                  effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+                  entries: {
+                    some: {
+                      status: "POSTED",
+                      direction: "DEBIT",
+                      currencyCode: budget.currencyCode,
+                      account: { wallet: { id: budget.walletId, ownerUserId: "owner" } },
+                    },
+                  },
+                },
+              })),
+            },
+            select: { budgetId: true, transactionId: true },
+          });
+          return Promise.resolve([]);
+        },
+      },
+      clientTransactionCategory: empty,
+      clientTransactionCategorySplit: empty,
+      ledgerEntry: empty,
+    } as never,
+    { evaluateForClient: () => Promise.resolve({ allowed: true }) } as never,
+  );
+  const results = await service.usage("owner");
+  assert.equal(linksRead, 1);
+  assert.equal(results.length, 2);
+  assert.ok(results.every((result) => result.spentAmount === "0"));
+});

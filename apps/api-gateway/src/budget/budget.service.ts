@@ -622,14 +622,18 @@ export class BudgetService {
             : [],
     );
     if (trackableBudgets.length === 0) return [];
-    const projectBudgetIds = trackableBudgets
-      .filter((budget) => budget.scope === "PROJECT")
-      .map((budget) => budget.id);
+    const projectBudgets = trackableBudgets.filter((budget) => budget.scope === "PROJECT");
     const projectLinks =
-      projectBudgetIds.length === 0
+      projectBudgets.length === 0
         ? []
         : await database.clientBudgetTransactionLink.findMany({
-            where: { budgetId: { in: projectBudgetIds }, budget: { ownerUserId: userId } },
+            where: {
+              budget: { ownerUserId: userId },
+              OR: projectBudgets.map((budget) => ({
+                budgetId: budget.id,
+                transaction: this.projectTransactionWhere(userId, budget),
+              })),
+            },
             select: { budgetId: true, transactionId: true },
           });
     const projectLinked = new Set(

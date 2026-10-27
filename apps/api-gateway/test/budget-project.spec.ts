@@ -88,7 +88,27 @@ void test("project consumption uses only its persisted links and exact owned Led
       clientBudgetTransactionLink: {
         findMany: (query: unknown) => {
           assert.deepEqual(query, {
-            where: { budgetId: { in: [budgetId] }, budget: { ownerUserId: user } },
+            where: {
+              budget: { ownerUserId: user },
+              OR: [
+                {
+                  budgetId,
+                  transaction: {
+                    status: "POSTED",
+                    currencyCode: "XOF",
+                    effectiveAt: { gte: budget.periodStart, lte: budget.periodEnd },
+                    entries: {
+                      some: {
+                        status: "POSTED",
+                        direction: "DEBIT",
+                        currencyCode: "XOF",
+                        account: { wallet: { id: "wallet", ownerUserId: user } },
+                      },
+                    },
+                  },
+                },
+              ],
+            },
             select: { budgetId: true, transactionId: true },
           });
           return Promise.resolve([{ budgetId, transactionId }]);
