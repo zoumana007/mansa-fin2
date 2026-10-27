@@ -11,6 +11,7 @@ import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { colors, spacing } from "../theme/tokens";
 import { ActionButton } from "./ActionButton";
 import { FinanceActionSheet } from "./FinanceActionSheet";
+import { BudgetExport } from "./BudgetExport";
 
 export function BudgetExpenses({
   session,
@@ -84,6 +85,7 @@ export function BudgetExpenses({
           {budget.title}. Montants retenus par le calcul du budget, pas nécessairement la totalité
           d’une transaction répartie.
         </Text>
+        <BudgetExport key={budget.id} session={session} budgetId={budget.id} />
         <ActionButton
           accessibilityHint="Recalcule la liste depuis le début"
           disabled={loading}

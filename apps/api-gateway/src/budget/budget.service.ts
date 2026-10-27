@@ -4,6 +4,7 @@ import { CapabilityDecisionService } from "../capability/capability-decision.ser
 import type { CapabilityDecision } from "../capability/capability-decision.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import { BUDGET_EXPORT_MAX_TRANSACTIONS, renderBudgetCsv } from "./budget-csv.js";
 import {
   budgetHistoryActions,
   budgetHistoryState,
@@ -191,6 +192,105 @@ export class BudgetService {
           items,
           nextCursor: rows.length > 50 ? (items.at(-1)?.id ?? null) : null,
         };
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 15000 },
+    );
+  }
+  async csv(userId: string, budgetId: string) {
+    await this.guard(userId, false);
+    const projectDecision = await this.capabilities.evaluateForClient(userId, "projects");
+    return this.prisma.$transaction(
+      async (database) => {
+        await this.requireAuditProtection(database);
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId },
+          select: { ...budgetPublicSelection, settingsRevision: true },
+        });
+        if (
+          !budget?.walletId ||
+          !["CATEGORY", "PERIOD", "MERCHANT", "GROUP", "PROJECT"].includes(budget.scope)
+        )
+          throw new ConflictException("Budget export source is not available");
+        if (budget.scope === "PROJECT" && !this.permitsOperation(projectDecision, false))
+          throw new ConflictException("Budget project capability is not available");
+        const wallet = await database.wallet.findFirst({
+          where: { id: budget.walletId, ownerUserId: userId, currencyCode: budget.currencyCode },
+          select: { id: true, environment: true },
+        });
+        if (wallet === null) throw new ConflictException("Budget wallet is not available");
+        await this.validateScopeSource(
+          database,
+          userId,
+          wallet,
+          budget.currencyCode,
+          budget.scope,
+          budget.scopeValue,
+        );
+        const transactions = await database.ledgerTransaction.findMany({
+          where: this.projectTransactionWhere(userId, { ...budget, walletId: wallet.id }),
+          orderBy: [{ effectiveAt: "desc" }, { id: "desc" }],
+          take: BUDGET_EXPORT_MAX_TRANSACTIONS + 1,
+          select: { id: true, effectiveAt: true, description: true },
+        });
+        if (transactions.length > BUDGET_EXPORT_MAX_TRANSACTIONS)
+          throw new ConflictException(
+            "Budget export exceeds its transaction limit; choose a shorter budget period",
+          );
+        const amounts = new Map<string, bigint>();
+        const usage = await this.usageInSnapshot(userId, database, [budgetId], {
+          transactionIds: transactions.map((item) => item.id),
+          includeArchived: true,
+          record: (id, atoms) => {
+            amounts.set(id, (amounts.get(id) ?? 0n) + atoms);
+          },
+        });
+        if (usage.length !== 1)
+          throw new ConflictException("Budget export source is not available");
+        const items = transactions.flatMap((item) => {
+          const atoms = amounts.get(item.id) ?? 0n;
+          return atoms > 0n
+            ? [
+                {
+                  transactionId: item.id,
+                  effectiveAt: item.effectiveAt.toISOString(),
+                  description: item.description,
+                  atoms: atoms.toString(),
+                },
+              ]
+            : [];
+        });
+        const snapshot = {
+          budgetId,
+          title: budget.title,
+          currencyCode: budget.currencyCode,
+          scope: budget.scope,
+          periodStart: budget.periodStart.toISOString(),
+          periodEnd: budget.periodEnd.toISOString(),
+          calculatedAt: new Date().toISOString(),
+          limitAmount: budget.limitAmount.toString(),
+          spentAtoms: items.reduce((sum, item) => sum + BigInt(item.atoms), 0n).toString(),
+          items,
+        };
+        const bytes = renderBudgetCsv(snapshot);
+        await database.accessAudit.create({
+          data: {
+            actorUserId: userId,
+            action: "budget.exported",
+            targetType: "client_budget",
+            targetId: budgetId,
+            newValue: {
+              format: "CSV",
+              version: 1,
+              settingsRevision: budget.settingsRevision,
+              periodStart: snapshot.periodStart,
+              periodEnd: snapshot.periodEnd,
+              calculatedAt: snapshot.calculatedAt,
+              transactionCount: items.length,
+              sha256: createHash("sha256").update(bytes).digest("hex"),
+            },
+          },
+        });
+        return { bytes, fileName: `mansa-budget-${budgetId}.csv` };
       },
       { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 15000 },
     );

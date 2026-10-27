@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../../src/generated/prisma/client.js";
 import type { Prisma } from "../../src/generated/prisma/client.js";
@@ -94,6 +94,14 @@ async function fixture() {
 }
 
 try {
+  const exportPermission = await prisma.permission.findUniqueOrThrow({
+    where: { code: "budget.export.self" },
+  });
+  assert.equal(exportPermission.critical, true);
+  assert.equal(
+    await prisma.rolePermission.count({ where: { permissionId: exportPermission.id } }),
+    0,
+  );
   await prisma.ledgerJournal.upsert({
     where: { code: "GENERAL" },
     update: { fractionalPostingEnabled: true },
@@ -482,6 +490,36 @@ try {
       januaryHistory.items,
     );
     assert.equal(await prisma.accessAudit.count(), auditTotal);
+    const exported = await readonlyBudgets.csv(owner.owner.id, january.id);
+    assert.ok(
+      exported.bytes
+        .toString()
+        .includes(
+          '"SPENT","","","Counted posted debits, not necessarily the full transaction amount",133\r\n',
+        ),
+    );
+    assert.equal(exported.bytes.toString().split('"TRANSACTION"').length - 1, 105);
+    const exportAudit = await prisma.accessAudit.findFirstOrThrow({
+      where: { targetId: january.id, action: "budget.exported" },
+      orderBy: { createdAt: "desc" },
+    });
+    assert.equal(
+      (exportAudit.newValue as { sha256: string }).sha256,
+      createHash("sha256").update(exported.bytes).digest("hex"),
+    );
+    await assert.rejects(prisma.accessAudit.delete({ where: { id: exportAudit.id } }), /immutable/);
+    await assert.rejects(failing.csv(owner.owner.id, january.id), /scope audit unavailable/);
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: { targetId: january.id, action: "budget.exported" },
+      }),
+      1,
+    );
+    await assert.rejects(budgets.csv(f.owner.id, january.id), /not available/);
+    assert.deepEqual(
+      (await budgets.history(owner.owner.id, january.id)).items,
+      januaryHistory.items,
+    );
     await assert.rejects(budgets.expenseTransactions(f.owner.id, january.id), /not available/);
     assert.equal(await prisma.ledgerTransaction.count(), postingCount);
     assert.equal(await prisma.ledgerAudit.count(), auditCount);
@@ -1309,12 +1347,20 @@ try {
     assert.ok(usage);
     assert.equal(usage.spentAmount, "100");
     assert.equal(usage.remainingAmount, "100");
+    assert.ok(
+      (await budgets.csv(payer.owner.id, budget.id)).bytes
+        .toString()
+        .includes(
+          '"SPENT","","","Counted posted debits, not necessarily the full transaction amount",100\r\n',
+        ),
+    );
     assert.equal(await prisma.ledgerTransaction.count(), beforeUsage);
     await prisma.expenseGroupMember.deleteMany({
       where: { expenseGroupId: group.id, userId: payer.owner.id },
     });
     assert.deepEqual((await budgets.groups(payer.owner.id, payer.source.id)).items, []);
     assert.deepEqual(await budgets.usage(payer.owner.id), []);
+    await assert.rejects(budgets.csv(payer.owner.id, budget.id), /group is not available/);
     await assert.rejects(
       budgets.create(payer.owner.id, { ...input, title: "Après révocation" }),
       /group is not available/,
@@ -1529,6 +1575,13 @@ try {
     assert.ok(usage);
     assert.equal(usage.spentAmount, "10");
     assert.equal(usage.remainingAmount, "90");
+    assert.ok(
+      (await budgetService.csv(payer.owner.id, budget.id)).bytes
+        .toString()
+        .includes(
+          '"SPENT","","","Counted posted debits, not necessarily the full transaction amount",10\r\n',
+        ),
+    );
     assert.equal(await prisma.ledgerTransaction.count(), beforeUsage);
   }
   {

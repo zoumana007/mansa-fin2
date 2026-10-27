@@ -1129,3 +1129,68 @@ TypeScript API/Client ; compilation NestJS ; exports iOS et Android ; 11 contrô
 structure/sécurité et inventaire documentaire. Le journal utilise les composants
 existants après revue React ; les exports ne constituent pas une validation
 visuelle native. Pour une livraison ultérieure, publier l’API avant le Client.
+
+## 28. Export CSV privé des dépenses d’un budget
+
+Référence : document 93, sections 37, 41, 49, 59, 61 et 72. Le bloc ajoute un
+export CSV de suivi, pas une émission de relevé bancaire ni un document fiscal.
+Le PDF budgétaire, les autres formats et les exports réglementaires ne sont pas
+déclarés réalisés par ce bloc. Aucun changement des documents officiels de main.
+
+- Route `GET /v1/budgets/:budgetId/csv` avec propriétaire dérivé de la session,
+  lecture Budget, MFA et permission distincte `budget.export.self` au périmètre
+  SELF. La migration enregistre cette permission critique sans l’accorder à un
+  rôle. L’attribution doit être gouvernée dans Control ; une simple connexion
+  sans MFA ou sans droit d’export ne suffit pas.
+- Le rapport est recalculé dans une transaction RepeatableRead, depuis les
+  débits POSTED du compte possédé et le même moteur que les dépenses comptées.
+  Catégorie, période, commerçant, groupe et projet sont vérifiés. Archives et
+  mode lecture seule restent exportables avec le droit sensible requis. La perte
+  d’adhésion au groupe ou d’autorité sur la source bloque l’export. Aucun solde,
+  réserve ou mouvement Ledger parallèle n’est créé.
+- Version CSV 1, UTF-8, dates UTC, devise d’origine, métadonnées du budget,
+  limite, consommé, différence et transactions sources. La colonne
+  `amount_minor_exact` contient des décimales exactes en unités mineures,
+  y compris leurs fractions comptables : aucun Number ni arrondi monétaire.
+  La différence n’est jamais présentée comme un solde disponible. Un tableur
+  doit importer les très grandes valeurs comme texte pour ne pas les arrondir.
+- La copie porte explicitement `PRIVATE_BUDGET_TRACKING_NOT_BANK_STATEMENT`.
+  Elle est datée au moment du calcul, sans promesse d’archivage réglementaire.
+  Les textes réutilisent l’échappement CSV documentaire existant contre les
+  formules et les guillemets. La somme des lignes doit réconcilier le consommé.
+- Limite technique de 2 000 transactions candidates dans la période. Un dépassement
+  échoue avant génération/audit de succès : jamais de CSV tronqué présenté comme
+  complet. Une archive trop volumineuse ne devient pas modifiable pour contourner
+  cette limite. Les périmètres Carte/Pays sans source vérifiée restent refusés.
+- Un audit immuable `budget.exported` lie format/version, révision des réglages,
+  période, date de calcul, nombre de dépenses et SHA-256 des octets retournés.
+  Un audit échoué empêche de retourner le fichier. Cet événement technique
+  d’export n’est pas ajouté à la liste blanche du journal des modifications (§27).
+- Dans « Dépenses comptées », action explicite « Exporter en CSV », protection
+  synchrone contre le double appui, message de confirmation non assimilé à une
+  preuve d’enregistrement. Le client vérifie identité du fichier, MIME, statut,
+  taille annoncée/réelle (hors différence de compression du transport), signature d’en-tête et destination. Redirections
+  refusées, transport sans cache, délais bornés sur en-têtes et corps, 8 Mio maximum.
+  Le contexte est revérifié après téléchargement et avant partage.
+- Une copie temporaire est écrite dans le cache privé de l’appareil puis supprimée
+  après fermeture du partage, succès ou erreur. L’utilisateur choisit explicitement
+  Enregistrer/Partager dans la feuille iOS/Android. Aucun fichier natif n’est créé
+  pour une réponse invalide ; les autres téléchargements PDF ne sont pas modifiés.
+
+Tests : précision extrême et fractions, réconciliation, dépassement, formules CSV,
+lecture seule/archives, source indisponible, audit échoué, refus de copie partielle,
+MFA/permission dédiées, destinations invalides, réponse HTTP tronquée ou redirigée,
+timeout d’en-tête/corps, annulation de contexte et suppression de copie temporaire.
+PostgreSQL réel vérifie 105 dépenses exportées, l’empreinte exacte, l’audit
+inaltérable, la révocation d’un groupe et l’absence de nouvelle écriture Ledger.
+
+Ordre de livraison futur : migration de permission, API puis Client. Aucun
+déploiement, fournisseur ni aperçu lancé ; aucune dépendance ajoutée. Le guide
+backend conserve NestJS/Prisma ; la revue React conserve les composants existants
+et évite le chargement natif du partage avant l’action utilisateur.
+
+Vérifications : 1 089 tests API réussis, un test optionnel ignoré ; 538 tests
+Client réussis ; PostgreSQL isolé avec migrations et parité Prisma ; TypeScript
+API/Client ; ESLint et formatage ; compilation NestJS ; exports iOS/Android ;
+11 contrôles structure/sécurité et contrôle de l’inventaire documentaire.
+Aucun test visuel ou partage sur appareil réel n’est revendiqué.

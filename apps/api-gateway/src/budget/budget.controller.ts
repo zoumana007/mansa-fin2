@@ -8,6 +8,7 @@ import {
   Post,
   Query,
   Req,
+  StreamableFile,
 } from "@nestjs/common";
 import {
   IsISO8601,
@@ -25,7 +26,11 @@ import {
   Matches,
   ValidateIf,
 } from "class-validator";
-import { RequireAuthenticated } from "../security/access.decorators.js";
+import {
+  RequireAuthenticated,
+  RequireMfa,
+  RequireSelfPermissions,
+} from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { BudgetService } from "./budget.service.js";
 class CreateBudgetDto {
@@ -112,6 +117,21 @@ export class BudgetController {
     @Req() request: AuthenticatedRequest,
   ) {
     return this.budgets.history(request.authentication.userId, budgetId, query.after);
+  }
+  @Get(":budgetId/csv")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireMfa()
+  @RequireSelfPermissions("budget.export.self")
+  async csv(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const result = await this.budgets.csv(request.authentication.userId, budgetId);
+    return new StreamableFile(result.bytes, {
+      type: "text/csv; charset=utf-8",
+      disposition: `attachment; filename="${result.fileName}"`,
+    });
   }
   @Get(":budgetId/settings") @Header("Cache-Control", "private, no-store") settings(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
