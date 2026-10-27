@@ -1,6 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
 import { createHash } from "node:crypto";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
+import type { CapabilityDecision } from "../capability/capability-decision.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
@@ -205,7 +206,7 @@ export class BudgetService {
       !budgetSourceIdPattern.test(scopeValue ?? "")
     )
       throw new ConflictException("Budget inputs are invalid");
-    await this.guard(userId, true);
+    await this.guard(userId, "NEW");
     const wallet = await this.prisma.wallet.findFirst({
       where: { id: input.walletId, ownerUserId: userId, status: "ACTIVE" },
       select: { id: true, currencyCode: true, environment: true },
@@ -213,7 +214,7 @@ export class BudgetService {
     if (wallet?.currencyCode !== input.currencyCode)
       throw new ConflictException("Budget wallet is not available");
     if (input.scope === "PROJECT") {
-      await this.guardProjectAccess(userId);
+      await this.guardProjectAccess(userId, "NEW");
       const project = await this.prisma.clientProject.findFirst({
         where: { id: scopeValue ?? "", ownerUserId: userId, currencyCode: wallet.currencyCode },
         select: { id: true },
@@ -312,6 +313,7 @@ export class BudgetService {
     if (budget.status === status) return budget;
     if (budget.status === "ARCHIVED")
       throw new ConflictException("Budget status cannot transition");
+    await this.guard(userId, "SERVICE");
     return this.prisma.$transaction(
       async (database) => {
         await this.requireAuditProtection(database);
@@ -357,10 +359,11 @@ export class BudgetService {
     if (rows[0]?.ready !== true)
       throw new ConflictException("Budget audit protection is not available");
   }
-  private async guardProjectAccess(userId: string) {
+  private async guardProjectAccess(userId: string, operation: "NEW" | "SERVICE" | false = false) {
     const decision = await this.capabilities.evaluateForClient(userId, "projects");
-    if (!decision.allowed)
+    if (!this.permitsOperation(decision, operation))
       throw new ConflictException("Budget project capability is not available");
+    return decision;
   }
   async projects(userId: string, walletId: string, after?: string) {
     if (after !== undefined && !budgetSourceIdPattern.test(after))
@@ -513,8 +516,8 @@ export class BudgetService {
   ) {
     if (typeof selected !== "boolean")
       throw new ConflictException("Invalid project transaction selection");
-    await this.guard(userId, false);
-    await this.guardProjectAccess(userId);
+    const budgetDecision = await this.guard(userId, false);
+    const projectDecision = await this.guardProjectAccess(userId);
     return this.prisma.$transaction(
       async (database) => {
         await this.requireAuditProtection(database);
@@ -530,6 +533,11 @@ export class BudgetService {
           select: { id: true },
         });
         if ((existing !== null) === selected) return { budgetId, transactionId, selected };
+        const operation = selected ? "NEW" : "SERVICE";
+        if (!this.permitsOperation(budgetDecision, operation))
+          throw new ConflictException("Budget capability is not available");
+        if (!this.permitsOperation(projectDecision, operation))
+          throw new ConflictException("Budget project capability is not available");
         if (selected) {
           const transaction = await database.ledgerTransaction.findFirst({
             where: { ...this.projectTransactionWhere(userId, budget), id: transactionId },
@@ -870,9 +878,20 @@ export class BudgetService {
       );
     }
   }
-  private async guard(userId: string, creating: boolean) {
+  private permitsOperation(decision: CapabilityDecision, operation: "NEW" | "SERVICE" | false) {
+    if (!decision.allowed) return false;
+    if (operation === "NEW") return decision.mode === "ENABLED" && decision.newOperationsEnabled;
+    if (operation === "SERVICE")
+      return (
+        (decision.mode === "ENABLED" || decision.mode === "SERVICING_ONLY") &&
+        decision.servicingEnabled
+      );
+    return true;
+  }
+  private async guard(userId: string, operation: "NEW" | "SERVICE" | false) {
     const decision = await this.capabilities.evaluateForClient(userId, "budgets");
-    if (!decision.allowed || (creating && !decision.newOperationsEnabled))
+    if (!this.permitsOperation(decision, operation))
       throw new ConflictException("Budget capability is not available");
+    return decision;
   }
 }

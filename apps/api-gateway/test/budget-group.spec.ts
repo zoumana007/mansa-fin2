@@ -3,7 +3,13 @@ import test from "node:test";
 import { BudgetService } from "./support/budget-service.js";
 const groupId = "11111111-1111-4111-8111-111111111111";
 const enabled = {
-  evaluateForClient: () => Promise.resolve({ allowed: true, newOperationsEnabled: true }),
+  evaluateForClient: () =>
+    Promise.resolve({
+      allowed: true,
+      mode: "ENABLED",
+      servicingEnabled: true,
+      newOperationsEnabled: true,
+    }),
 };
 const input = {
   title: "Vacances",

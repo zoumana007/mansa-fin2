@@ -16,7 +16,12 @@ if (!url) throw Error("Isolated PostgreSQL URL required");
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: url }) });
 const allowed = {
   evaluate: () =>
-    Promise.resolve({ allowed: true, servicingEnabled: true, newOperationsEnabled: true }),
+    Promise.resolve({
+      allowed: true,
+      mode: "ENABLED",
+      servicingEnabled: true,
+      newOperationsEnabled: true,
+    }),
 };
 const ledger = new LedgerService(prisma as never);
 const service = new SavingsService(prisma as never, allowed as never, ledger);
@@ -210,6 +215,60 @@ try {
     assert.equal(candidates.items.length, 1);
     assert.equal(candidates.items[0]?.selected, true);
     assert.equal(candidates.editable, true);
+    const beforeReadOnlyAudit = await prisma.accessAudit.count({
+      where: { targetType: "client_budget", targetId: budget.id },
+    });
+    for (const restrictedKey of ["budgets", "projects"]) {
+      const readOnly = new BudgetService(
+        prisma as never,
+        {
+          evaluateForClient: async (_userId: string, key: string) => ({
+            ...(await allowed.evaluate()),
+            mode: key === restrictedKey ? "READ_ONLY" : "ENABLED",
+          }),
+        } as never,
+      );
+      assert.equal(
+        (await readOnly.projectTransactions(owner.owner.id, budget.id)).items[0]?.selected,
+        true,
+      );
+      // A desired-state confirmation reads the existing link without changing it.
+      await readOnly.setProjectTransaction(owner.owner.id, budget.id, posting.id, true);
+      await assert.rejects(
+        readOnly.setProjectTransaction(owner.owner.id, budget.id, posting.id, false),
+        /capability/,
+      );
+      await assert.rejects(
+        readOnly.setProjectTransaction(owner.owner.id, budget.id, foreign.id, true),
+        /capability/,
+      );
+      await assert.rejects(
+        readOnly.create(owner.owner.id, {
+          ...input,
+          idempotencyKey: randomUUID(),
+        }),
+        /capability/,
+      );
+      if (restrictedKey === "budgets")
+        await assert.rejects(
+          readOnly.updateStatus(owner.owner.id, budget.id, "PAUSED"),
+          /capability/,
+        );
+    }
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: { targetType: "client_budget", targetId: budget.id },
+      }),
+      beforeReadOnlyAudit,
+    );
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: budget.id } }),
+      1,
+    );
+    assert.equal(
+      (await prisma.clientBudget.findUniqueOrThrow({ where: { id: budget.id } })).status,
+      "ACTIVE",
+    );
     assert.equal(
       (await prisma.clientProject.findUniqueOrThrow({ where: { id: project.id } })).currentAmount,
       9000n,

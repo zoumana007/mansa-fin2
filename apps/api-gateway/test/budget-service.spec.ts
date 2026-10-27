@@ -5,7 +5,12 @@ import { ConflictException } from "@nestjs/common";
 import { budgetAlertThreshold } from "../src/budget/budget.service.js";
 import { BudgetService } from "./support/budget-service.js";
 
-const enabled = { allowed: true, newOperationsEnabled: true };
+const enabled = {
+  allowed: true,
+  mode: "ENABLED",
+  servicingEnabled: true,
+  newOperationsEnabled: true,
+};
 
 test("analytical budgets count allocations once across multiple debit entries without changing period totals", async () => {
   const budget = {

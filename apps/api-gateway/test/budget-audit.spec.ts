@@ -3,7 +3,13 @@ import test from "node:test";
 import { BudgetService } from "../src/budget/budget.service.js";
 
 const allowed = {
-  evaluateForClient: () => Promise.resolve({ allowed: true, newOperationsEnabled: true }),
+  evaluateForClient: () =>
+    Promise.resolve({
+      allowed: true,
+      mode: "ENABLED",
+      servicingEnabled: true,
+      newOperationsEnabled: true,
+    }),
 };
 const input = {
   title: "Budget privé",

@@ -3,7 +3,13 @@ import test from "node:test";
 import { BudgetService } from "./support/budget-service.js";
 type Status = "ACTIVE" | "PAUSED" | "ARCHIVED";
 const enabled = {
-  evaluateForClient: () => Promise.resolve({ allowed: true, newOperationsEnabled: false }),
+  evaluateForClient: () =>
+    Promise.resolve({
+      allowed: true,
+      mode: "ENABLED",
+      servicingEnabled: true,
+      newOperationsEnabled: false,
+    }),
 };
 function fixture(initial: Status, beforeUpdate?: () => Status) {
   let status = initial,

@@ -7,7 +7,13 @@ const projectId = "22222222-2222-4222-8222-222222222222";
 const budgetId = "33333333-3333-4333-8333-333333333333";
 const transactionId = "44444444-4444-4444-8444-444444444444";
 const allowed = {
-  evaluateForClient: () => Promise.resolve({ allowed: true, newOperationsEnabled: true }),
+  evaluateForClient: () =>
+    Promise.resolve({
+      allowed: true,
+      mode: "ENABLED",
+      servicingEnabled: true,
+      newOperationsEnabled: true,
+    }),
 };
 const input = {
   title: "Projet",
@@ -143,6 +149,16 @@ void test("project consumption uses only its persisted links and exact owned Led
 });
 
 function mutationFixture() {
+  let inWrite = false;
+  const decisions = {
+    budgets: { allowed: true, mode: "ENABLED", servicingEnabled: true, newOperationsEnabled: true },
+    projects: {
+      allowed: true,
+      mode: "ENABLED",
+      servicingEnabled: true,
+      newOperationsEnabled: true,
+    },
+  };
   let linked = false;
   let status = "ACTIVE";
   let eligible = true;
@@ -182,12 +198,31 @@ function mutationFixture() {
     },
   };
   const service = new BudgetService(
-    { $transaction: (write: (db: unknown) => Promise<unknown>) => write(database) } as never,
-    allowed as never,
+    {
+      $transaction: async (write: (db: unknown) => Promise<unknown>) => {
+        inWrite = true;
+        try {
+          return await write(database);
+        } finally {
+          inWrite = false;
+        }
+      },
+    } as never,
+    {
+      evaluateForClient: (_userId: string, key: keyof typeof decisions) => {
+        assert.equal(
+          inWrite,
+          false,
+          "Capability reads must not acquire root connections while holding the Budget lock",
+        );
+        return Promise.resolve(decisions[key]);
+      },
+    } as never,
   );
   return {
     service,
     events,
+    decisions,
     linked: () => linked,
     archive: () => {
       status = "ARCHIVED";
@@ -222,6 +257,51 @@ void test("foreign/unposted source and archived budget cannot create a project l
     /Archived/,
   );
   assert.equal(f.events.length, 0);
+});
+void test("both Budget and Project modes prohibit new links but preserve idempotence and permitted servicing", async () => {
+  for (const key of ["budgets", "projects"] as const) {
+    for (const mode of ["READ_ONLY", "SERVICING_ONLY", "MAINTENANCE", "DISABLED"]) {
+      const f = mutationFixture();
+      f.decisions[key].mode = mode;
+      await assert.rejects(
+        f.service.setProjectTransaction(user, budgetId, transactionId, true),
+        /capability/,
+      );
+      assert.equal(f.linked(), false);
+      assert.equal(f.events.length, 0);
+    }
+    const f = mutationFixture();
+    f.decisions[key].newOperationsEnabled = false;
+    await assert.rejects(
+      f.service.setProjectTransaction(user, budgetId, transactionId, true),
+      /capability/,
+    );
+    assert.equal(f.events.length, 0);
+    f.decisions[key].newOperationsEnabled = true;
+    await f.service.setProjectTransaction(user, budgetId, transactionId, true);
+    f.decisions[key].mode = "READ_ONLY";
+    // Confirming an existing desired state is a read, not a new write.
+    await f.service.setProjectTransaction(user, budgetId, transactionId, true);
+    await assert.rejects(
+      f.service.setProjectTransaction(user, budgetId, transactionId, false),
+      /capability/,
+    );
+    assert.equal(f.linked(), true);
+    assert.equal(f.events.length, 1);
+    f.decisions[key].mode = "SERVICING_ONLY";
+    f.decisions[key].servicingEnabled = false;
+    await assert.rejects(
+      f.service.setProjectTransaction(user, budgetId, transactionId, false),
+      /capability/,
+    );
+    assert.equal(f.linked(), true);
+    f.decisions[key].servicingEnabled = true;
+    await f.service.setProjectTransaction(user, budgetId, transactionId, false);
+    assert.equal(f.linked(), false);
+    assert.equal(f.events.length, 2);
+    await f.service.setProjectTransaction(user, budgetId, transactionId, false);
+    assert.equal(f.events.length, 2);
+  }
 });
 void test("project capability denial blocks discovery and classification before database access", async () => {
   const denied = new BudgetService(

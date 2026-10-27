@@ -680,3 +680,42 @@ du marchand/terminal. Conformément au document 93 §67, il n’est pas réutili
 géolocalisation de dépense. Carte et Pays ne sont donc pas déclarés terminés et
 nécessitent leurs contrats de provenance avant leur calcul automatique. Ce constat
 ne supprime aucun parcours existant. `main` récupérée reste à `4ba4d8f`.
+
+## 19. Modes de disponibilité appliqués aux écritures Budget
+
+Le document 112 distingue explicitement autorisation globale, lecture seule,
+nouvelles opérations et servicing (§3, 8, 14, 31.4). Les écritures Budget ne
+doivent donc pas déduire une autorisation de modification du seul `allowed`.
+Le service applique les décisions du moteur existant, sans nouveau registre
+de configuration ni changement de sa résolution transverse.
+
+- Nouvelle création Budget et nouvelle affectation Projet : mode `ENABLED` et
+  `newOperationsEnabled` requis. Pour Projet, les deux capacités `budgets` et
+  `projects` sont contrôlées séparément.
+- Changement effectif de statut et retrait d’affectation : mode `ENABLED` ou
+  `SERVICING_ONLY`, avec `servicingEnabled` requis. `READ_ONLY` ne permet aucune
+  de ces écritures, même si les autres indicateurs sont incohérents.
+- Les lectures conservent leur autorisation existante. Une confirmation du même
+  état ne devient pas une nouvelle mutation ; le replay persistant de création
+  reste inchangé. Ces contrôles ne rendent pas une archive réouvrable.
+
+Les décisions d’affectation sont évaluées avant la transaction, puis appliquées
+après vérification du lien existant sous verrou Budget. Aucun appel au client
+Prisma racine du moteur de capacités n’est ajouté pendant ce verrou : cela évite
+de réclamer une autre connexion du pool pour décider d’un retrait ou d’un ajout.
+Le moteur est réévalué à chaque requête ; aucune nouvelle garantie de publication
+atomique avec une écriture métier n’est revendiquée.
+
+Les doubles de tests d’écriture fournissent maintenant aussi mode et servicing,
+sans assouplissement de production. Cinq tests ajoutés couvrent modes, interdictions,
+permissions séparées, lectures, idempotence, absence d’audit sur refus et conservation
+du servicing permis. PostgreSQL isolé vérifie les refus sur de vraies données,
+le lien et statut inchangés, l’absence d’audit supplémentaire et les lectures
+autorisées. Aucune migration, écriture financière ou modification d’écran.
+
+Vérifications : suite API complète, 1 055 réussites et un optionnel ignoré ;
+60 tests Budget ciblés réussis. Les 11 contrôles structure/sécurité/Prisma passent.
+TypeScript API, ESLint et compilation NestJS passent. Le Client n’a pas changé : aucun nouvel export,
+aperçu ou test visuel revendiqué. `main` récupérée demeure à `4ba4d8f`.
+Les autres réserves, dont Carte/Pays et configuration complète des alertes, restent
+ouvertes ; ce bloc ne déclare pas Budget ou l’application entièrement terminés.

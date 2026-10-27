@@ -33,7 +33,12 @@ void test("a persisted creation replays by owner/key after archive and rejects c
     {
       evaluateForClient: () => {
         guards++;
-        return Promise.resolve({ allowed: true, newOperationsEnabled: true });
+        return Promise.resolve({
+          allowed: true,
+          mode: "ENABLED",
+          servicingEnabled: true,
+          newOperationsEnabled: true,
+        });
       },
     } as never,
   );
