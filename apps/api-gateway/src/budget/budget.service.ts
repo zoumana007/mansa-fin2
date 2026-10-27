@@ -4,6 +4,11 @@ import { CapabilityDecisionService } from "../capability/capability-decision.ser
 import type { CapabilityDecision } from "../capability/capability-decision.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
+import {
+  budgetHistoryActions,
+  budgetHistoryState,
+  type BudgetHistoryAction,
+} from "./budget-history.js";
 import { NotificationService } from "../notification/notification.service.js";
 import {
   EXACT_LEDGER_SCALE,
@@ -138,6 +143,57 @@ export class BudgetService {
       canCreate: this.permitsOperation(decision, "NEW"),
       canService: this.permitsOperation(decision, "SERVICE"),
     };
+  }
+  async history(userId: string, budgetId: string, after?: string) {
+    if (after !== undefined && !budgetSourceIdPattern.test(after))
+      throw new ConflictException("Invalid budget history cursor");
+    await this.guard(userId, false);
+    return this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId },
+          select: { id: true, currencyCode: true },
+        });
+        if (budget === null) throw new ConflictException("Budget is not available");
+        const where = {
+          targetType: "client_budget",
+          targetId: budgetId,
+          action: { in: [...budgetHistoryActions] },
+        };
+        const cursor =
+          after === undefined
+            ? null
+            : await database.accessAudit.findFirst({
+                where: { ...where, id: after },
+                select: { id: true },
+              });
+        if (after !== undefined && cursor === null)
+          throw new ConflictException("Budget history cursor is not available");
+        const rows = await database.accessAudit.findMany({
+          where,
+          ...(cursor === null ? {} : { cursor: { id: cursor.id }, skip: 1 }),
+          select: { id: true, action: true, createdAt: true, previousValue: true, newValue: true },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+          take: 51,
+        });
+        const items = rows.slice(0, 50).map((row) => ({
+          id: row.id,
+          action: row.action as BudgetHistoryAction,
+          occurredAt: row.createdAt.toISOString(),
+          previous: budgetHistoryState(row.previousValue),
+          current: budgetHistoryState(row.newValue),
+        }));
+        return {
+          budgetId: budget.id,
+          currencyCode: budget.currencyCode,
+          calculatedAt: new Date().toISOString(),
+          items,
+          nextCursor: rows.length > 50 ? (items.at(-1)?.id ?? null) : null,
+        };
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 15000 },
+    );
   }
   async groups(userId: string, walletId: string, after?: string) {
     if (after !== undefined && (typeof after !== "string" || !budgetSourceIdPattern.test(after)))

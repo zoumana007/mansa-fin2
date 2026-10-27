@@ -39,6 +39,158 @@ export async function getBudgetAccess(session: ClientSession, fetcher?: typeof f
   return { canCreate: v.canCreate, canService: v.canService };
 }
 
+export const budgetHistoryLabels = {
+  "budget.created": "Budget créé",
+  "budget.settings.changed": "Réglages modifiés",
+  "budget.status.changed": "Statut modifié",
+  "budget.alerts.changed": "Alertes modifiées",
+  "budget.transaction.linked": "Dépense affectée",
+  "budget.transaction.unlinked": "Affectation retirée",
+} as const;
+export interface BudgetHistoryState {
+  limitAmount?: string;
+  status?: ClientBudget["status"];
+  scope?: ClientBudget["scope"];
+  periodStart?: string;
+  periodEnd?: string;
+  thresholds?: number[];
+  exceeded?: boolean;
+  titleChanged?: boolean;
+  removedProjectLinks?: number;
+}
+export interface BudgetHistoryItem {
+  id: string;
+  action: keyof typeof budgetHistoryLabels;
+  occurredAt: string;
+  previous: BudgetHistoryState;
+  current: BudgetHistoryState;
+}
+function parseBudgetHistoryState(raw: unknown): BudgetHistoryState {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Historique non confirmé.");
+  const value = raw as Record<string, unknown>;
+  const result: BudgetHistoryState = {};
+  if (value.limitAmount !== undefined) {
+    if (
+      typeof value.limitAmount !== "string" ||
+      !/^[1-9]\d{0,18}$/.test(value.limitAmount) ||
+      BigInt(value.limitAmount) > 9223372036854775807n
+    )
+      throw new Error("Montant historique invalide.");
+    result.limitAmount = value.limitAmount;
+  }
+  if (value.status !== undefined) {
+    if (value.status !== "ACTIVE" && value.status !== "PAUSED" && value.status !== "ARCHIVED")
+      throw new Error("Statut historique invalide.");
+    result.status = value.status;
+  }
+  if (value.scope !== undefined) {
+    if (
+      typeof value.scope !== "string" ||
+      !["CATEGORY", "PERIOD", "MERCHANT", "GROUP", "PROJECT", "CARD", "COUNTRY"].includes(
+        value.scope,
+      )
+    )
+      throw new Error("Périmètre historique invalide.");
+    result.scope = value.scope as ClientBudget["scope"];
+  }
+  for (const key of ["periodStart", "periodEnd"] as const)
+    if (value[key] !== undefined) {
+      if (!budgetSettingDate(value[key])) throw new Error("Date historique invalide.");
+      result[key] = value[key];
+    }
+  if (value.thresholds !== undefined) {
+    if (
+      !Array.isArray(value.thresholds) ||
+      value.thresholds.length > 100 ||
+      !value.thresholds.every(
+        (item) => typeof item === "number" && Number.isInteger(item) && item >= 1 && item <= 100,
+      ) ||
+      new Set(value.thresholds).size !== value.thresholds.length
+    )
+      throw new Error("Seuils historiques invalides.");
+    result.thresholds = [...(value.thresholds as number[])];
+  }
+  for (const key of ["exceeded", "titleChanged"] as const)
+    if (value[key] !== undefined) {
+      if (typeof value[key] !== "boolean") throw new Error("Historique non confirmé.");
+      result[key] = value[key];
+    }
+  if (value.removedProjectLinks !== undefined) {
+    if (
+      typeof value.removedProjectLinks !== "number" ||
+      !Number.isSafeInteger(value.removedProjectLinks) ||
+      value.removedProjectLinks < 0
+    )
+      throw new Error("Historique non confirmé.");
+    result.removedProjectLinks = value.removedProjectLinks;
+  }
+  return result;
+}
+export async function getBudgetHistory(
+  session: ClientSession,
+  budget: Pick<ClientBudget, "id" | "currencyCode">,
+  after?: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  if (after !== undefined && !uuid.test(after)) throw new Error("Page d’historique invalide.");
+  const raw = await request<unknown>(
+    session,
+    `/v1/budgets/${encodeURIComponent(budget.id)}/history${after === undefined ? "" : `?after=${encodeURIComponent(after)}`}`,
+    "GET",
+    undefined,
+    fetcher,
+    timeoutMs,
+  );
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Historique non confirmé.");
+  const value = raw as Record<string, unknown>;
+  if (
+    value.budgetId !== budget.id ||
+    value.currencyCode !== budget.currencyCode ||
+    !budgetSettingDate(value.calculatedAt) ||
+    !Array.isArray(value.items) ||
+    value.items.length > 50 ||
+    !(
+      value.nextCursor === null ||
+      (typeof value.nextCursor === "string" &&
+        uuid.test(value.nextCursor) &&
+        value.nextCursor !== after &&
+        value.items.length === 50)
+    )
+  )
+    throw new Error("Historique non confirmé.");
+  const items: BudgetHistoryItem[] = value.items.map((rawItem: unknown) => {
+    if (rawItem === null || typeof rawItem !== "object" || Array.isArray(rawItem))
+      throw new Error("Événement invalide.");
+    const item = rawItem as Record<string, unknown>;
+    if (
+      typeof item.id !== "string" ||
+      !uuid.test(item.id) ||
+      item.id === after ||
+      typeof item.action !== "string" ||
+      !Object.hasOwn(budgetHistoryLabels, item.action) ||
+      !budgetSettingDate(item.occurredAt)
+    )
+      throw new Error("Événement invalide.");
+    return {
+      id: item.id,
+      action: item.action as BudgetHistoryItem["action"],
+      occurredAt: item.occurredAt,
+      previous: parseBudgetHistoryState(item.previous),
+      current: parseBudgetHistoryState(item.current),
+    };
+  });
+  if (
+    new Set(items.map((item) => item.id)).size !== items.length ||
+    (value.nextCursor !== null && items.at(-1)?.id !== value.nextCursor)
+  )
+    throw new Error("Pagination de l’historique non confirmée.");
+  return { items, nextCursor: value.nextCursor, calculatedAt: value.calculatedAt };
+}
+
 export interface BudgetAlertPreferences {
   budgetId: string;
   thresholds: number[];

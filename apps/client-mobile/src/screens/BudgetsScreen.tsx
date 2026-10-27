@@ -23,6 +23,7 @@ import { BudgetAlertSettings } from "../components/BudgetAlertSettings";
 import { BudgetSettings } from "../components/BudgetSettings";
 import { BudgetScopePicker, BudgetChoiceRow } from "../components/BudgetScopePicker";
 import { BudgetExpenses } from "../components/BudgetExpenses";
+import { BudgetHistory } from "../components/BudgetHistory";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createBudgetJourney } from "../utils/budget-journey";
 import { budgetUsedPercent } from "../utils/budget-usage";
@@ -60,6 +61,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [alertBudgetId, setAlertBudgetId] = useState<string | null>(null);
   const [settingsBudgetId, setSettingsBudgetId] = useState<string | null>(null);
   const [expenseBudget, setExpenseBudget] = useState<ClientBudget | null>(null);
+  const [historyBudget, setHistoryBudget] = useState<ClientBudget | null>(null);
   const [statusFilter, setStatusFilter] = useState("CURRENT");
   const [search, setSearch] = useState("");
   const visibleBudgets = budgets === null ? null : filterBudgets(budgets, statusFilter, search);
@@ -499,6 +501,16 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
             >
               Alertes du budget
             </ActionButton>
+            <ActionButton
+              accessibilityHint="Consulte les modifications enregistrées de ce budget"
+              variant="secondary"
+              disabled={submitting}
+              onPress={() => {
+                setHistoryBudget(budget);
+              }}
+            >
+              Historique du budget
+            </ActionButton>
             {budget.scope === "CARD" || budget.scope === "COUNTRY" ? null : (
               <ActionButton
                 accessibilityHint="Ouvre les dépenses effectivement retenues dans le suivi"
@@ -590,6 +602,16 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
           budget={expenseBudget}
           onClose={() => {
             setExpenseBudget(null);
+          }}
+        />
+      )}
+      {historyBudget === null ? null : (
+        <BudgetHistory
+          key={historyBudget.id}
+          session={session}
+          budget={historyBudget}
+          onClose={() => {
+            setHistoryBudget(null);
           }}
         />
       )}

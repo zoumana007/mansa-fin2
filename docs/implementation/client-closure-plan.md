@@ -1077,3 +1077,55 @@ API/Client ; compilation NestJS ; exports Expo iOS/Android ; 11 contrôles de
 structure/sécurité et inventaire documentaire. Le contrôle local générique des
 migrations est ignoré sans base shadow dédiée ; la parité est réellement
 exécutée sur la base temporaire par le test PostgreSQL, pas supposée.
+
+## 27. Historique privé des budgets personnels
+
+Références fonctionnelles : gestion de l’argent, sections 18 et 20 ; document 93,
+sections 5, 37, 49, 59 et 72. Le bloc expose les audits existants sans réécrire
+les documents officiels, les parcours financiers ou le design des autres écrans.
+
+- Route privée `GET /v1/budgets/:budgetId/history`, propriétaire dérivé de la
+  session et droit de lecture Budget vérifié côté serveur. Lecture possible
+  en mode READ_ONLY et après archivage. Le Client ouvre une surface dédiée
+  depuis le budget, uniquement à la demande.
+- Journal des créations, réglages, changements de statut, alertes et
+  affectations/retraits de transactions projet. Les anciennes et nouvelles
+  valeurs enregistrées sont présentées avec des libellés français : limite,
+  statut, périmètre, dates, seuils et alerte de dépassement. Le nombre
+  d’affectations retirées lors d’un changement de source est expliqué.
+- Les montants restent des chaînes exactes jusqu’au formatage monétaire.
+  Un changement de nom est signalé sans inventer l’ancien nom, qui n’est pas
+  conservé dans l’audit. Les entrées historiques absentes ou les champs invalides
+  ne sont ni reconstitués depuis les réglages actuels ni remplacés par zéro.
+- La projection exclut explicitement les acteurs, raisons libres, identifiants
+  de transactions, valeurs/hashes de source et JSON bruts. Une liste blanche
+  de six actions empêche la publication d’événements internes non prévus.
+- Transaction RepeatableRead en lecture seule, 50 éléments par page et curseur
+  natif sur l’ID, ordonné par date puis ID. Le curseur est vérifié dans le même
+  budget et la même liste blanche avant utilisation. Pas de nouvelle écriture,
+  notification, mouvement Ledger, modification d’audit ou suppression.
+- Le Client valide identité, devise, dates, actions, montants, tailles de page et
+  continuité. Transport privé sans cache, erreurs minimales, délais bornés,
+  actualisation explicite, états vide/chargement/erreur et invalidation des
+  réponses tardives. Un résultat ancien conservé après erreur est signalé comme
+  non actualisé. Les composants réutilisent les surfaces et tokens existants.
+
+Qualification : tests unitaires des six événements, des données anciennes ou
+invalides, de la minimisation et de la lecture seule ; contrats Client invalides,
+timeout et erreurs serveur ; copie exacte des très grands montants ; raccordement
+de l’écran et pagination. PostgreSQL réel exécute 52 modifications auditées
+supplémentaires puis compare toutes les pages aux audits persistés, sans doublon.
+Les curseurs d’un autre budget ou d’une action interne sont refusés ; les lectures
+ne créent aucun audit supplémentaire et les écritures/audits Ledger sont intacts.
+
+Ce journal n’est ni un relevé bancaire, ni un export réglementaire, ni un instantané
+figé du montant consommé. Aucune migration, dépendance ou intégration fournisseur
+ajoutée. Aucun aperçu natif lancé. Les prévisions, budgets partagés, exports
+budgétaires et automatisations avancées restent distincts et non clos.
+
+Vérifications : 1 084 tests API réussis, un test optionnel ignoré ; 533 tests
+Client réussis ; scénario PostgreSQL isolé avec migrations et parité Prisma ;
+TypeScript API/Client ; compilation NestJS ; exports iOS et Android ; 11 contrôles
+structure/sécurité et inventaire documentaire. Le journal utilise les composants
+existants après revue React ; les exports ne constituent pas une validation
+visuelle native. Pour une livraison ultérieure, publier l’API avant le Client.

@@ -106,6 +106,13 @@ export class BudgetController {
       query.revision,
     );
   }
+  @Get(":budgetId/history") @Header("Cache-Control", "private, no-store") history(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Query() query: BudgetSourceQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.history(request.authentication.userId, budgetId, query.after);
+  }
   @Get(":budgetId/settings") @Header("Cache-Control", "private, no-store") settings(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
     @Req() request: AuthenticatedRequest,

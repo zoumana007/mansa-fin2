@@ -413,6 +413,75 @@ try {
     assert.equal((await budgets.settings(owner.owner.id, projectBudget.id)).scope, "PERIOD");
     await budgets.updateStatus(owner.owner.id, january.id, "ARCHIVED");
     assert.equal((await budgets.expenseTransactions(owner.owner.id, january.id)).items.length, 50);
+    // Lifecycle history comes from immutable audits, not reconstructed current settings.
+    const currentSettings = await budgets.settings(owner.owner.id, projectBudget.id);
+    for (let index = 0; index < 52; index++) {
+      await budgets.updateSettings(owner.owner.id, projectBudget.id, {
+        expectedRevision: currentSettings.revision + index,
+        title: currentSettings.title,
+        limitAmount: String(200 + index),
+      });
+    }
+    const unknownEvent = await prisma.accessAudit.create({
+      data: {
+        actorUserId: owner.owner.id,
+        targetType: "client_budget",
+        targetId: projectBudget.id,
+        action: "budget.internal.unknown",
+        reason: "private test fixture",
+        newValue: { secret: "must not be exposed" },
+      },
+    });
+    const expectedHistory = await prisma.accessAudit.findMany({
+      where: {
+        targetType: "client_budget",
+        targetId: projectBudget.id,
+        action: { not: "budget.internal.unknown" },
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      select: { id: true },
+    });
+    const auditTotal = await prisma.accessAudit.count();
+    const historyIds: string[] = [];
+    let historyCursor: string | undefined;
+    for (let index = 0; index < 3; index++) {
+      const page = await budgets.history(owner.owner.id, projectBudget.id, historyCursor);
+      assert.ok(!JSON.stringify(page).includes("must not be exposed"));
+      assert.ok(!JSON.stringify(page).includes("scopeValueHash"));
+      historyIds.push(...page.items.map((item) => item.id));
+      if (page.nextCursor === null) break;
+      historyCursor = page.nextCursor;
+    }
+    assert.deepEqual(
+      historyIds,
+      expectedHistory.map((item) => item.id),
+    );
+    assert.equal(new Set(historyIds).size, historyIds.length);
+    assert.ok(historyIds.length > 50);
+    const januaryHistory = await budgets.history(owner.owner.id, january.id);
+    assert.ok(januaryHistory.items.some((item) => item.current.status === "ARCHIVED"));
+    const foreignCursor = januaryHistory.items[0]?.id;
+    assert.ok(foreignCursor);
+    await assert.rejects(
+      budgets.history(owner.owner.id, projectBudget.id, foreignCursor),
+      /cursor/,
+    );
+    await assert.rejects(
+      budgets.history(owner.owner.id, projectBudget.id, unknownEvent.id),
+      /cursor/,
+    );
+    await assert.rejects(budgets.history(f.owner.id, projectBudget.id), /not available/);
+    const readonlyBudgets = new BudgetService(
+      prisma as never,
+      {
+        evaluateForClient: async () => ({ ...(await allowed.evaluate()), mode: "READ_ONLY" }),
+      } as never,
+    );
+    assert.deepEqual(
+      (await readonlyBudgets.history(owner.owner.id, january.id)).items,
+      januaryHistory.items,
+    );
+    assert.equal(await prisma.accessAudit.count(), auditTotal);
     await assert.rejects(budgets.expenseTransactions(f.owner.id, january.id), /not available/);
     assert.equal(await prisma.ledgerTransaction.count(), postingCount);
     assert.equal(await prisma.ledgerAudit.count(), auditCount);
