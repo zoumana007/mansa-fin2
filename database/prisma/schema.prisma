@@ -2107,6 +2107,7 @@ model ClientBudget {
   alertThresholds Int[]          @default([50, 75, 90, 100]) @map("alert_thresholds")
   alertOnExceeded Boolean        @default(true) @map("alert_on_exceeded")
   alertRevision Int              @default(0) @map("alert_revision")
+  settingsRevision Int           @default(0) @map("settings_revision")
   createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
   idempotencyKey String?          @map("idempotency_key") @db.VarChar(100)

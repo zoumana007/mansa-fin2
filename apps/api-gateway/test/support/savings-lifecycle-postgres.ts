@@ -413,6 +413,114 @@ try {
     );
     await revisionRaceService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id);
     assert.equal((await alertNotifications()).length, 2);
+    const settingsBefore = await prisma.clientBudget.findUniqueOrThrow({
+      where: { id: periodAlertBudget.id },
+    });
+    assert.equal((await budgets.settings(owner.owner.id, periodAlertBudget.id)).revision, 0);
+    await assert.rejects(
+      budgets.settings(stranger.owner.id, periodAlertBudget.id),
+      /not available/,
+    );
+    await assert.rejects(
+      budgets.updateSettings(stranger.owner.id, periodAlertBudget.id, {
+        expectedRevision: 0,
+        title: "Non",
+        limitAmount: "20",
+      }),
+      /not available/,
+    );
+    await budgets.updateAlertPreferences(owner.owner.id, periodAlertBudget.id, {
+      expectedRevision: 4,
+      thresholds: [100],
+      exceeded: true,
+    });
+    let changedSettings = false;
+    const settingsRaceService = new BudgetService(
+      {
+        $transaction: async (
+          write: (database: Prisma.TransactionClient) => Promise<unknown>,
+          options: { isolationLevel?: "RepeatableRead"; maxWait: number; timeout: number },
+        ) => {
+          const result = await prisma.$transaction(write, options);
+          if (options.isolationLevel === "RepeatableRead" && !changedSettings) {
+            changedSettings = true;
+            const race = await Promise.allSettled([
+              budgets.updateSettings(owner.owner.id, periodAlertBudget.id, {
+                expectedRevision: 0,
+                title: "Nouveau A",
+                limitAmount: "20",
+              }),
+              budgets.updateSettings(owner.owner.id, periodAlertBudget.id, {
+                expectedRevision: 0,
+                title: "Nouveau B",
+                limitAmount: "30",
+              }),
+            ]);
+            assert.equal(race.filter((value) => value.status === "fulfilled").length, 1);
+            assert.equal(race.filter((value) => value.status === "rejected").length, 1);
+          }
+          return result;
+        },
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+      notificationService,
+    );
+    await settingsRaceService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id);
+    assert.equal((await alertNotifications()).length, 2);
+    const settingsWinner = await budgets.settings(owner.owner.id, periodAlertBudget.id);
+    assert.equal(settingsWinner.revision, 1);
+    await budgets.updateSettings(owner.owner.id, periodAlertBudget.id, {
+      expectedRevision: 0,
+      title: settingsWinner.title,
+      limitAmount: settingsWinner.limitAmount,
+    });
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: {
+          targetType: "client_budget",
+          targetId: periodAlertBudget.id,
+          action: "budget.settings.changed",
+        },
+      }),
+      1,
+    );
+    await assert.rejects(
+      alertAuditFailure.updateSettings(owner.owner.id, periodAlertBudget.id, {
+        expectedRevision: 1,
+        title: "Rollback",
+        limitAmount: "40",
+      }),
+      /alert audit failure/,
+    );
+    assert.deepEqual(await budgets.settings(owner.owner.id, periodAlertBudget.id), settingsWinner);
+    await budgets.updateSettings(owner.owner.id, periodAlertBudget.id, {
+      expectedRevision: 1,
+      title: "Grand objectif",
+      limitAmount: "9007199254740993",
+    });
+    const settingsAfter = await prisma.clientBudget.findUniqueOrThrow({
+      where: { id: periodAlertBudget.id },
+    });
+    assert.equal(settingsAfter.requestHash, settingsBefore.requestHash);
+    assert.equal(settingsAfter.walletId, settingsBefore.walletId);
+    assert.equal(settingsAfter.currencyCode, settingsBefore.currencyCode);
+    assert.equal(settingsAfter.periodStart.toISOString(), settingsBefore.periodStart.toISOString());
+    assert.equal(settingsAfter.periodEnd.toISOString(), settingsBefore.periodEnd.toISOString());
+    assert.equal(settingsAfter.limitAmount, 9007199254740993n);
+    assert.ok(settingsBefore.idempotencyKey);
+    const creationReplay = await budgets.create(owner.owner.id, {
+      title: "Alerte de période",
+      scope: "PERIOD",
+      walletId: owner.source.id,
+      currencyCode: "XOF",
+      limitAmount: "10",
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      idempotencyKey: settingsBefore.idempotencyKey,
+    });
+    assert.equal(creationReplay.id, periodAlertBudget.id);
+    assert.equal(creationReplay.title, "Alerte de période");
+    assert.equal(creationReplay.limitAmount, 10n);
     const beforeReadOnlyAudit = await prisma.accessAudit.count({
       where: { targetType: "client_budget", targetId: budget.id },
     });
@@ -447,6 +555,15 @@ try {
         }),
         /capability/,
       );
+      if (restrictedKey === "budgets")
+        await assert.rejects(
+          readOnly.updateSettings(owner.owner.id, budget.id, {
+            expectedRevision: 0,
+            title: "Refusé",
+            limitAmount: "200",
+          }),
+          /capability/,
+        );
       if (restrictedKey === "budgets")
         await assert.rejects(
           readOnly.updateAlertPreferences(owner.owner.id, budget.id, {
@@ -554,6 +671,15 @@ try {
     assert.equal(raced[1].status, "fulfilled");
     assert.equal((await budgets.projectTransactions(owner.owner.id, budget.id)).editable, false);
     assert.equal((await budgets.alertPreferences(owner.owner.id, budget.id)).editable, false);
+    assert.equal((await budgets.settings(owner.owner.id, budget.id)).editable, false);
+    await assert.rejects(
+      budgets.updateSettings(owner.owner.id, budget.id, {
+        expectedRevision: 0,
+        title: "Refusé",
+        limitAmount: "200",
+      }),
+      /cannot change/,
+    );
     await assert.rejects(
       budgets.updateAlertPreferences(owner.owner.id, budget.id, {
         expectedRevision: alertWinner.revision,

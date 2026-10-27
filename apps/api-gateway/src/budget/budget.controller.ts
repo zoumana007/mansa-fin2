@@ -64,10 +64,28 @@ class BudgetAlertPreferencesDto {
   thresholds!: number[];
   @IsBoolean() exceeded!: boolean;
 }
+class BudgetSettingsDto {
+  @IsInt() @Min(0) @Max(2147483647) expectedRevision!: number;
+  @IsString() @Length(1, 120) title!: string;
+  @Matches(/^[1-9]\d{0,18}$/) limitAmount!: string;
+}
 @Controller("v1/budgets")
 @RequireAuthenticated()
 export class BudgetController {
   constructor(private readonly budgets: BudgetService) {}
+  @Get(":budgetId/settings") @Header("Cache-Control", "private, no-store") settings(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.settings(request.authentication.userId, budgetId);
+  }
+  @Post(":budgetId/settings") @Header("Cache-Control", "private, no-store") updateSettings(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Body() input: BudgetSettingsDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.updateSettings(request.authentication.userId, budgetId, input);
+  }
   @Get(":budgetId/alerts") @Header("Cache-Control", "private, no-store") alerts(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
     @Req() request: AuthenticatedRequest,

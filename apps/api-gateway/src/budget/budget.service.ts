@@ -54,6 +54,15 @@ const budgetPublicSelection = {
   periodEnd: true,
   status: true,
 } as const;
+const budgetSettingsSelection = {
+  id: true,
+  title: true,
+  limitAmount: true,
+  currencyCode: true,
+  status: true,
+  settingsRevision: true,
+  alertRevision: true,
+} as const;
 
 export function budgetAlertThreshold(
   spentAmount: bigint,
@@ -190,14 +199,18 @@ export class BudgetService {
         where: {
           ownerUserId_idempotencyKey: { ownerUserId: userId, idempotencyKey: input.idempotencyKey },
         },
-        select: { ...budgetPublicSelection, requestHash: true },
+        select: { ...budgetPublicSelection, requestHash: true, settingsRevision: true },
       });
       if (existing === null) return null;
       if (existing.requestHash !== requestHash)
         throw new ConflictException("Idempotency key was already used with another budget request");
-      const { requestHash: _hash, ...publicBudget } = existing;
+      const { requestHash: _hash, settingsRevision, ...publicBudget } = existing;
       void _hash;
-      return publicBudget;
+      // A creation retry confirms its original hash-bound intent, not a later
+      // edited name/limit. Normal reads still expose the current settings.
+      return settingsRevision > 0
+        ? { ...publicBudget, title: input.title.trim(), limitAmount: BigInt(input.limitAmount) }
+        : publicBudget;
     };
     const existing = await replay();
     if (existing !== null) return existing;
@@ -948,6 +961,113 @@ export class BudgetService {
         { maxWait: 5000, timeout: 15000 },
       );
     }
+  }
+  private settingsProjection(
+    budget: {
+      id: string;
+      title: string;
+      limitAmount: bigint;
+      currencyCode: string;
+      status: string;
+      settingsRevision: number;
+    },
+    decision: CapabilityDecision,
+  ) {
+    return {
+      budgetId: budget.id,
+      title: budget.title,
+      limitAmount: budget.limitAmount.toString(),
+      currencyCode: budget.currencyCode,
+      revision: budget.settingsRevision,
+      editable: budget.status !== "ARCHIVED" && this.permitsOperation(decision, "SERVICE"),
+    };
+  }
+  async settings(userId: string, budgetId: string) {
+    const decision = await this.guard(userId, false);
+    const budget = await this.prisma.clientBudget.findFirst({
+      where: { id: budgetId, ownerUserId: userId },
+      select: budgetSettingsSelection,
+    });
+    if (budget === null) throw new ConflictException("Budget is not available");
+    return this.settingsProjection(budget, decision);
+  }
+  async updateSettings(
+    userId: string,
+    budgetId: string,
+    input: { expectedRevision: number; title: string; limitAmount: string },
+  ) {
+    if (
+      !Number.isInteger(input.expectedRevision) ||
+      input.expectedRevision < 0 ||
+      input.expectedRevision > 2147483647 ||
+      typeof input.title !== "string" ||
+      input.title.trim().length === 0 ||
+      input.title.length > 120 ||
+      typeof input.limitAmount !== "string" ||
+      !/^[1-9]\d{0,18}$/.test(input.limitAmount) ||
+      BigInt(input.limitAmount) > 9223372036854775807n
+    )
+      throw new ConflictException("Invalid budget settings");
+    const title = input.title.normalize("NFC").trim();
+    const decision = await this.guard(userId, false);
+    return this.prisma.$transaction(
+      async (database) => {
+        const locked = await database.$queryRaw<
+          { id: string }[]
+        >`SELECT id FROM client_budgets WHERE id = ${budgetId}::uuid AND owner_user_id = ${userId}::uuid FOR UPDATE`;
+        if (locked.length !== 1) throw new ConflictException("Budget is not available");
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId },
+          select: budgetSettingsSelection,
+        });
+        if (budget === null || budget.status === "ARCHIVED")
+          throw new ConflictException("Budget settings cannot change");
+        if (budget.title === title && budget.limitAmount.toString() === input.limitAmount)
+          return this.settingsProjection(budget, decision);
+        if (!this.permitsOperation(decision, "SERVICE"))
+          throw new ConflictException("Budget capability is not available");
+        if (
+          budget.settingsRevision !== input.expectedRevision ||
+          budget.settingsRevision === 2147483647 ||
+          budget.alertRevision === 2147483647
+        )
+          throw new ConflictException(
+            "Budget settings changed concurrently; refresh before retrying",
+          );
+        await this.requireAuditProtection(database);
+        const changed = await database.clientBudget.update({
+          where: { id: budget.id },
+          data: {
+            title,
+            limitAmount: BigInt(input.limitAmount),
+            settingsRevision: { increment: 1 },
+            alertRevision: { increment: 1 },
+          },
+          select: budgetSettingsSelection,
+        });
+        await database.accessAudit.create({
+          data: {
+            actorUserId: userId,
+            targetType: "client_budget",
+            targetId: budgetId,
+            action: "budget.settings.changed",
+            previousValue: {
+              limitAmount: budget.limitAmount.toString(),
+              revision: budget.settingsRevision,
+              alertRevision: budget.alertRevision,
+            },
+            newValue: {
+              limitAmount: input.limitAmount,
+              revision: changed.settingsRevision,
+              alertRevision: changed.alertRevision,
+              titleChanged: budget.title !== title,
+            },
+          },
+        });
+        return this.settingsProjection(changed, decision);
+      },
+      { maxWait: 5000, timeout: 15000 },
+    );
   }
   private alertProjection(
     budget: {

@@ -22,6 +22,7 @@ import { DateField } from "../components/DateField";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { BudgetProjectTransactions } from "../components/BudgetProjectTransactions";
 import { BudgetAlertSettings } from "../components/BudgetAlertSettings";
+import { BudgetSettings } from "../components/BudgetSettings";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createBudgetJourney } from "../utils/budget-journey";
@@ -54,6 +55,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [creating, setCreating] = useState(false);
   const [transactionBudget, setTransactionBudget] = useState<ClientBudget | null>(null);
   const [alertBudgetId, setAlertBudgetId] = useState<string | null>(null);
+  const [settingsBudgetId, setSettingsBudgetId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [journey] = useState(createBudgetJourney);
@@ -473,6 +475,16 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               </Text>
             )}
             <ActionButton
+              accessibilityHint="Consulte ou modifie le nom et la limite de suivi"
+              variant="secondary"
+              disabled={submitting}
+              onPress={() => {
+                setSettingsBudgetId(budget.id);
+              }}
+            >
+              Modifier le budget
+            </ActionButton>
+            <ActionButton
               accessibilityHint="Consulte et règle les seuils des alertes du budget"
               variant="secondary"
               disabled={submitting}
@@ -537,6 +549,17 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
           </View>
         );
       })}
+      {settingsBudgetId === null ? null : (
+        <BudgetSettings
+          key={settingsBudgetId}
+          session={session}
+          budgetId={settingsBudgetId}
+          onClose={() => {
+            setSettingsBudgetId(null);
+          }}
+          onChanged={load}
+        />
+      )}
       {alertBudgetId === null ? null : (
         <BudgetAlertSettings
           key={alertBudgetId}

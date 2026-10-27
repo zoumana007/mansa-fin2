@@ -839,3 +839,46 @@ TypeScript API, ESLint, formatage et compilation NestJS passent également.
 Aucun nouveau schéma, écran Client ou aperçu ; aucun test visuel natif ou export
 mobile revendiqué.
 `main` récupérée reste à `4ba4d8f` et ses documents ne sont pas modifiés.
+
+## 22. Modification persistante du nom et de la limite des budgets
+
+Le parcours Client « Budgets → Modifier le budget » relit les réglages privés du
+propriétaire puis permet de modifier le nom et la limite exacte. Il réutilise la
+mini-page et les composants existants, sans refonte visuelle ni changement des
+autres espaces. Compte, devise, période, sources, affectations et Ledger restent
+inchangés ; aucun déplacement d’argent n’est créé.
+
+La migration additive `20270115000000_add_budget_settings_revision` introduit une
+révision à zéro pour les budgets historiques. Une transaction courte verrouille
+le budget du propriétaire, contrôle la révision et les permissions SERVICE,
+enregistre les changements et leur audit ensemble. Les archives sont non
+modifiables. Une répétition identique confirme l’état existant sans nouvel audit ;
+une modification concurrente différente exige une relecture. Les limites restent
+des entiers exacts en unités mineures jusqu’au maximum PostgreSQL, sans conversion
+monétaire en Number. Le nom libre n’est pas recopié dans l’audit.
+
+Chaque modification incrémente également la révision d’alertes : un calcul fondé
+sur l’ancienne limite ne peut pas émettre après la validation de la nouvelle.
+L’historique des notifications est conservé. La reprise d’une création confirme
+toujours son intention d’origine, vérifiée par son hash, même après modification
+du budget ; les lectures ordinaires présentent ses réglages actuels.
+
+Le Client refuse les réponses incohérentes, ignore les réponses périmées et bloque
+une nouvelle modification après un résultat réseau incertain jusqu’à une relecture
+réussie. Les contrôles READ_ONLY et SERVICE restent ceux de Control. Aucune API
+fournisseur n’est simulée.
+
+PostgreSQL isolé vérifie la concurrence réelle, le rollback en cas d’échec d’audit,
+la suppression d’une émission périmée, l’isolation propriétaire et la conservation
+du hash, du compte, de la devise et de la période. Les 76 tests Budget ciblés,
+512 tests Client, TypeScript API/Client, ESLint et les 11 contrôles structure et
+sécurité passent.
+La suite API complète passe aussi : 1 073 réussites et un test optionnel ignoré.
+Compilation NestJS, formatage et exports de production Expo iOS/Android passent.
+Ces exports ne remplacent pas une validation visuelle ou un test natif sur appareil.
+
+Cette livraison ne complète pas tous les réglages Budget : changement de période
+ou de périmètre, sources Carte/Pays fiables et outbox Ledger durable restent hors
+de ce lot. Pour un futur déploiement, appliquer la migration avant la nouvelle API
+et drainer les anciennes instances ignorant cette coordination. Aucune base
+utilisateur ou production n’a été migrée ; aucun aperçu n’a été lancé.
