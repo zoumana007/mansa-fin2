@@ -168,7 +168,7 @@ try {
     };
     await postAt("2027-01-01T00:00:00.000001Z", "10");
     const tail = await postAt("2027-01-31T23:59:59.999999Z", "20");
-    await postAt("2027-02-01T00:00:00.000000Z", "30");
+    const outside = await postAt("2027-02-01T00:00:00.000000Z", "30");
     const before = await prisma.ledgerTransaction.count();
     const usage = await budgets.usage(owner.owner.id);
     assert.equal(usage.find((row) => row.budgetId === january.id)?.spentAmount, "30");
@@ -198,6 +198,54 @@ try {
       "20",
     );
     assert.equal(await prisma.ledgerTransaction.count(), before);
+    // More than two pages. All entries share one JS millisecond, but four
+    // different PostgreSQL microsecond timestamps; equal timestamps also
+    // exercise the unique ID tie-breaker independently of insertion order.
+    for (let index = 0; index < 103; index++) {
+      const micros = String(123000 + (index % 4) * 200).padStart(6, "0");
+      await postAt(`2027-01-15T12:00:00.${micros}Z`, "1");
+    }
+    const postingCount = await prisma.ledgerTransaction.count();
+    const auditCount = await prisma.ledgerAudit.count();
+    await assert.rejects(
+      budgets.projectTransactions(owner.owner.id, projectBudget.id, outside.id),
+      /cursor is not available/,
+    );
+    const expected = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT t.id FROM ledger_transactions t
+      WHERE t.status = 'POSTED' AND t.currency_code = 'XOF'
+        AND t.effective_at >= '2027-01-01T00:00:00Z'::timestamptz
+        AND t.effective_at < '2027-02-01T00:00:00Z'::timestamptz
+        AND EXISTS (SELECT 1 FROM ledger_entries e WHERE e.transaction_id = t.id
+          AND e.account_id = ${owner.source.ledgerAccountId}::uuid AND e.status = 'POSTED'
+          AND e.direction = 'DEBIT')
+      ORDER BY t.effective_at DESC, t.id DESC
+    `;
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    const sizes: number[] = [];
+    for (let pageNumber = 0; pageNumber < 4; pageNumber++) {
+      const page = await budgets.projectTransactions(owner.owner.id, projectBudget.id, cursor);
+      sizes.push(page.items.length);
+      seen.push(...page.items.map((item) => item.transactionId));
+      if (page.nextCursor === null) break;
+      assert.notEqual(page.nextCursor, cursor);
+      cursor = page.nextCursor;
+      assert.ok(sizes.length < 4);
+    }
+    assert.deepEqual(sizes, [50, 50, 5]);
+    assert.deepEqual(
+      seen,
+      expected.map((item) => item.id),
+    );
+    assert.equal(new Set(seen).size, seen.length);
+    assert.equal(
+      (await budgets.usage(owner.owner.id)).find((item) => item.budgetId === projectBudget.id)
+        ?.spentAmount,
+      "20",
+    );
+    assert.equal(await prisma.ledgerTransaction.count(), postingCount);
+    assert.equal(await prisma.ledgerAudit.count(), auditCount);
   }
   {
     const owner = await fixture();

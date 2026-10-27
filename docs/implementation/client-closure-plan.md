@@ -931,3 +931,42 @@ fuseaux, reprise et raccordement ; 1 073 tests API réussis et un optionnel igno
 PostgreSQL isolé avec toutes les migrations et parité Prisma, 11 contrôles
 structure/sécurité, TypeScript API/Client, ESLint, formatage, compilation NestJS et
 exports Expo iOS/Android passent. Aucun test visuel natif n’est revendiqué.
+
+## 24. Pagination exacte des dépenses candidates d’un budget Projet
+
+L’écart de précision laissé ouvert au lot précédent est corrigé. La continuation
+ne reconstruit plus un filtre depuis un `Date` JavaScript tronqué à la milliseconde.
+Après validation du curseur dans les dépenses éligibles au budget possédé, Prisma
+utilise directement `cursor: { id }`, `skip: 1` et l’ordre déterministe
+`effectiveAt DESC, id DESC`. PostgreSQL conserve ainsi sa précision à six décimales
+dans la continuation, y compris quand plusieurs opérations ont la même date exacte.
+
+Le contrat Client reste inchangé : seul l’UUID de la dernière transaction est
+transmis, pas une date fournie par l’utilisateur. La page reste limitée à 50
+éléments avec lecture de 51 pour détecter la suite. Vérification propriétaire,
+compte, devise, période, débit POSTED, accès Budget/Projet, lecture RepeatableRead
+et transaction READ ONLY restent en place. Un curseur hors périmètre est rejeté
+avant la lecture de la page suivante. Aucun montant, lien de classification,
+audit financier ou mouvement Ledger n’est modifié.
+
+PostgreSQL isolé parcourt 105 dépenses sur trois pages de 50, 50 et 5. Parmi elles,
+103 partagent la même milliseconde et quatre dates distinctes à six décimales ;
+les égalités exactes vérifient aussi le départage par UUID. La séquence complète
+est comparée à un tri SQL indépendant, sans omission ni doublon. Le montant déjà
+affecté au Projet et les nombres d’écritures/audits Ledger restent inchangés.
+Un test Client vérifie également que des dates affichées identiques ne suppriment
+pas les transactions distinctes et que la continuation transmet seulement le
+curseur prévu. Aucun écran, composant visuel ou document officiel n’est modifié.
+
+Il s’agit d’une pagination de consultation, pas d’un export figé entre plusieurs
+requêtes : de nouvelles écritures arrivant entre deux pages nécessitent une
+actualisation pour une nouvelle vue complète. Aucun test de charge à grande
+échelle ni changement des autres paginations n’est revendiqué. Les autres limites
+des lots précédents restent ouvertes. Pas de nouvelle migration ou dépendance,
+pas d’aperçu, pas de déploiement production.
+
+Vérifications : 1 074 tests API réussis, un optionnel ignoré ; 520 tests Client
+réussis. Les trois pages PostgreSQL, l’ensemble des migrations et la parité Prisma,
+les 11 contrôles structure/sécurité, TypeScript API/Client, ESLint et formatage
+passent, ainsi que la compilation NestJS. Aucun test visuel natif ou nouvel export mobile n’est revendiqué : seul
+le backend de pagination et ses tests changent, sans modification du code visuel.

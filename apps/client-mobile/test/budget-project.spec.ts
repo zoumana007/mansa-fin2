@@ -104,6 +104,37 @@ void test("eligible project transactions preserve exact positive fractional spen
   assert.ok(!JSON.stringify(result).includes("secret"));
 });
 
+void test("project continuation retains every distinct ID sharing one displayed millisecond and sends only the UUID cursor", async () => {
+  const items = Array.from({ length: 52 }, (_, index) => ({
+    ...item,
+    transactionId: `44444444-4444-4444-8444-${String(200 - index).padStart(12, "0")}`,
+  }));
+  const cursor = items[49]?.transactionId;
+  assert.ok(cursor);
+  const first = await getBudgetProjectTransactions(
+    session,
+    budget,
+    undefined,
+    response({ ...page, items: items.slice(0, 50), nextCursor: cursor }),
+  );
+  const next = await getBudgetProjectTransactions(session, budget, first.nextCursor ?? undefined, ((
+    url: string,
+    init: RequestInit,
+  ) => {
+    const requested = new URL(url);
+    assert.equal(requested.searchParams.get("after"), cursor);
+    assert.equal(requested.searchParams.size, 1);
+    assert.equal(init.body, undefined);
+    assert.equal(init.cache, "no-store");
+    return response({ ...page, items: items.slice(50), nextCursor: null })(url, init);
+  }) as typeof fetch);
+  assert.deepEqual(
+    [...first.items, ...next.items].map((entry) => entry.transactionId),
+    items.map((entry) => entry.transactionId),
+  );
+  assert.equal(next.nextCursor, null);
+});
+
 void test("candidate contracts reject foreign context, invalid amounts, dates, identities and cursors", async () => {
   for (const value of [
     { ...page, budgetId: "foreign" },

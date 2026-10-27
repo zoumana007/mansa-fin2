@@ -476,22 +476,15 @@ export class BudgetService {
             ? null
             : await database.ledgerTransaction.findFirst({
                 where: { ...where, id: after },
-                select: { id: true, effectiveAt: true },
+                select: { id: true },
               });
         if (after !== undefined && cursor === null)
           throw new ConflictException("Transaction cursor is not available");
         const rows = await database.ledgerTransaction.findMany({
-          where: {
-            ...where,
-            ...(cursor === null
-              ? {}
-              : {
-                  OR: [
-                    { effectiveAt: { lt: cursor.effectiveAt } },
-                    { effectiveAt: cursor.effectiveAt, id: { lt: cursor.id } },
-                  ],
-                }),
-          },
+          where,
+          // Keep the exact database timestamp in Prisma's ordered cursor
+          // subquery. A JS Date would discard Ledger microseconds and skip rows.
+          ...(cursor === null ? {} : { cursor: { id: cursor.id }, skip: 1 }),
           select: {
             id: true,
             description: true,

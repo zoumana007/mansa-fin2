@@ -381,3 +381,56 @@ void test("candidate pagination is bounded, exact, source-scoped and rejects a f
   );
   assert.equal(reads, 1);
 });
+
+void test("a validated project cursor delegates exact ordered continuation to Prisma, never a rounded JS timestamp", async () => {
+  let reads = 0;
+  const database = {
+    $executeRaw: () => Promise.resolve(0),
+    clientBudget: { findFirst: () => Promise.resolve(budget) },
+    wallet: { findFirst: () => Promise.resolve({ id: "wallet" }) },
+    clientProject: { findFirst: () => Promise.resolve({ id: projectId }) },
+    ledgerTransaction: {
+      findFirst: (query: { where: unknown; select: unknown }) => {
+        assert.deepEqual(query.select, { id: true });
+        const source = JSON.stringify(query.where);
+        assert.ok(source.includes(`"ownerUserId":"${user}"`));
+        assert.ok(source.includes(`"id":"${transactionId}"`));
+        assert.ok(source.includes('"direction":"DEBIT"'));
+        return Promise.resolve({ id: transactionId });
+      },
+      findMany: (query: {
+        cursor: unknown;
+        skip: number;
+        where: unknown;
+        orderBy: unknown;
+        take: number;
+      }) => {
+        reads++;
+        assert.deepEqual(query.cursor, { id: transactionId });
+        assert.equal(query.skip, 1);
+        assert.equal(query.take, 51);
+        assert.deepEqual(query.orderBy, [{ effectiveAt: "desc" }, { id: "desc" }]);
+        assert.deepEqual(query.where, {
+          status: "POSTED",
+          currencyCode: "XOF",
+          effectiveAt: { gte: budget.periodStart, lt: new Date(budget.periodEnd.getTime() + 1) },
+          entries: {
+            some: {
+              status: "POSTED",
+              direction: "DEBIT",
+              currencyCode: "XOF",
+              account: { wallet: { id: "wallet", ownerUserId: user } },
+            },
+          },
+        });
+        return Promise.resolve([]);
+      },
+    },
+  };
+  const service = new BudgetService(
+    { $transaction: (read: (db: unknown) => Promise<unknown>) => read(database) } as never,
+    allowed as never,
+  );
+  assert.equal((await service.projectTransactions(user, budgetId, transactionId)).nextCursor, null);
+  assert.equal(reads, 1);
+});
