@@ -30,6 +30,104 @@ export interface ClientBudgetUsage {
   exceeded: boolean;
 }
 
+export interface BudgetAlertPreferences {
+  budgetId: string;
+  thresholds: number[];
+  exceeded: boolean;
+  revision: number;
+  editable: boolean;
+}
+function validAlertThresholds(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.length <= 100 &&
+    value.every(
+      (item: unknown, index: number) =>
+        typeof item === "number" &&
+        Number.isInteger(item) &&
+        item >= 1 &&
+        item <= 100 &&
+        (index === 0 || item > (value[index - 1] as number)),
+    )
+  );
+}
+function parseAlertPreferences(raw: unknown, budgetId: string): BudgetAlertPreferences {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Alertes non confirmées.");
+  const v = raw as Record<string, unknown>;
+  if (
+    v.budgetId !== budgetId ||
+    !validAlertThresholds(v.thresholds) ||
+    typeof v.exceeded !== "boolean" ||
+    typeof v.editable !== "boolean" ||
+    typeof v.revision !== "number" ||
+    !Number.isInteger(v.revision) ||
+    v.revision < 0 ||
+    v.revision > 2147483647
+  )
+    throw new Error("Alertes non confirmées. Actualisez les réglages.");
+  return {
+    budgetId,
+    thresholds: [...v.thresholds],
+    exceeded: v.exceeded,
+    revision: v.revision,
+    editable: v.editable,
+  };
+}
+export async function getBudgetAlertPreferences(
+  session: ClientSession,
+  budgetId: string,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  return parseAlertPreferences(
+    await request(
+      session,
+      `/v1/budgets/${encodeURIComponent(budgetId)}/alerts`,
+      "GET",
+      undefined,
+      fetcher,
+      timeoutMs,
+    ),
+    budgetId,
+  );
+}
+export async function setBudgetAlertPreferences(
+  session: ClientSession,
+  budgetId: string,
+  input: { expectedRevision: number; thresholds: number[]; exceeded: boolean },
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  const thresholds = [...input.thresholds].sort((a, b) => a - b);
+  if (
+    !validAlertThresholds(thresholds) ||
+    !Number.isInteger(input.expectedRevision) ||
+    input.expectedRevision < 0 ||
+    input.expectedRevision > 2147483647 ||
+    typeof input.exceeded !== "boolean"
+  )
+    throw new Error("Réglages d’alertes invalides.");
+  const confirmed = parseAlertPreferences(
+    await request(
+      session,
+      `/v1/budgets/${encodeURIComponent(budgetId)}/alerts`,
+      "POST",
+      { expectedRevision: input.expectedRevision, thresholds, exceeded: input.exceeded },
+      fetcher,
+      timeoutMs,
+    ),
+    budgetId,
+  );
+  if (
+    confirmed.revision < input.expectedRevision ||
+    confirmed.exceeded !== input.exceeded ||
+    JSON.stringify(confirmed.thresholds) !== JSON.stringify(thresholds)
+  )
+    throw new Error("Enregistrement des alertes non confirmé. Actualisez les réglages.");
+  return confirmed;
+}
+
 async function request<T>(
   session: ClientSession,
   path: string,

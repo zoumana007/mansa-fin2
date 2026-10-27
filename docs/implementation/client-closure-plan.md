@@ -719,3 +719,59 @@ TypeScript API, ESLint et compilation NestJS passent. Le Client n’a pas chang�
 aperçu ou test visuel revendiqué. `main` récupérée demeure à `4ba4d8f`.
 Les autres réserves, dont Carte/Pays et configuration complète des alertes, restent
 ouvertes ; ce bloc ne déclare pas Budget ou l’application entièrement terminés.
+
+## 20. Préférences persistantes des alertes Budget
+
+Le module Gestion de l’argent §5 et le document 93 §23/49/61 prévoient des seuils
+configurables et des corrections auditées. Le Client peut maintenant consulter et
+enregistrer, pour chaque budget, ses seuils entiers de 1 à 100 %, l’alerte de
+dépassement et une désactivation complète. Le parcours réutilise la mini-page,
+les boutons, la typographie système et les couleurs existantes ; aucune refonte
+du design ou des cinq espaces. Les guides backend et React ont orienté cette
+réutilisation, le contrôle des réponses périmées et la confirmation serveur.
+
+Migration additive `20270114000000_add_budget_alert_preferences` : seuils par
+défaut 50/75/90/100, dépassement activé et révision 0 pour les budgets existants.
+Les contrôles SQL refusent valeurs hors bornes, éléments NULL et révisions
+négatives. Les endpoints privés GET/POST `:budgetId/alerts` dérivent le propriétaire
+de la session. L’écriture exige le servicing autorisé, verrouille le budget et
+vérifie la révision ; une archive refuse l’édition. Deux demandes différentes sur
+la même révision ne s’écrasent pas. Une même configuration déjà confirmée est une
+vérification idempotente, sans nouvel audit. Une vraie modification écrit
+`budget.alerts.changed` avec anciennes/nouvelles préférences dans la même
+transaction ; l’échec d’audit annule aussi la révision et les réglages.
+
+L’émetteur existant après recatégorisation utilise les préférences enregistrées
+et sélectionne le plus haut seuil autorisé effectivement atteint, par comparaison
+entière exacte. Une liste vide et dépassement désactivé ne produisent aucune de
+ces alertes. Révision 0 conserve les clés de déduplication historiques ; les
+révisions suivantes ont des clés distinctes. Une édition ne déclenche pas un
+envoi ; une nouvelle alerte peut apparaître au prochain recalcul existant. Une
+notification déjà créée/en cours n’est pas annulée rétroactivement.
+
+Les canaux restent gouvernés par les préférences Notifications existantes ; ce
+bloc n’ajoute pas un routage par canal propre à chaque budget. Le déclenchement
+automatique général après toute écriture Ledger et pour tous les périmètres,
+l’outbox transactionnelle des alertes et les autres réserves restent ouverts.
+Le budget restant n’est pas un solde et aucun réglage ne bloque un paiement.
+
+Le Client valide identité, révision, bornes, ordre et unicité des seuils, minimise
+les réponses et utilise le transport privé avec délai couvrant lecture JSON.
+Il n’affiche la réussite qu’après confirmation ; après résultat incertain, une
+actualisation est exigée avant un nouvel enregistrement. Les autres parcours,
+montants et écritures Ledger restent inchangés.
+
+Vérifications : 1 060 tests API réussis, un optionnel ignoré ; 509 tests Client
+réussis. Cinq tests API et trois tests Client ajoutés couvrent notamment règles,
+permissions, révisions, contrats privés, délai JSON et préférences d’émission.
+PostgreSQL isolé confirme les migrations, la parité Prisma, le refus d’un autre
+propriétaire, la concurrence, le replay, le rollback réel d’audit et les refus
+lecture seule/archivage. Les 11 contrôles structure/sécurité/Prisma passent.
+TypeScript API/Client, ESLint, formatage, compilation NestJS et exports Expo
+iOS/Android réussissent. Aucun simulateur ou serveur d’aperçu lancé.
+Aucune base utilisateur ou de production migrée. `main` récupérée reste à
+`4ba4d8f` ; aucun document officiel modifié.
+
+Déploiement futur : migration avant l’API et retrait des anciens writers/émetteurs
+qui ignorent ces préférences. Aucun déploiement effectué ici. Aucun test visuel
+ou tactile natif n’est revendiqué pour cette intégration fonctionnelle.

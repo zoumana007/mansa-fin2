@@ -12,6 +12,12 @@ import {
 import {
   IsISO8601,
   IsBoolean,
+  IsArray,
+  ArrayMaxSize,
+  ArrayUnique,
+  IsInt,
+  Min,
+  Max,
   IsOptional,
   IsString,
   IsUUID,
@@ -47,10 +53,34 @@ class BudgetSourceQueryDto {
 class BudgetProjectTransactionDto {
   @IsBoolean() selected!: boolean;
 }
+class BudgetAlertPreferencesDto {
+  @IsInt() @Min(0) @Max(2147483647) expectedRevision!: number;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(100, { each: true })
+  thresholds!: number[];
+  @IsBoolean() exceeded!: boolean;
+}
 @Controller("v1/budgets")
 @RequireAuthenticated()
 export class BudgetController {
   constructor(private readonly budgets: BudgetService) {}
+  @Get(":budgetId/alerts") @Header("Cache-Control", "private, no-store") alerts(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.alertPreferences(request.authentication.userId, budgetId);
+  }
+  @Post(":budgetId/alerts") @Header("Cache-Control", "private, no-store") updateAlerts(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Body() input: BudgetAlertPreferencesDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.updateAlertPreferences(request.authentication.userId, budgetId, input);
+  }
   @Get() @Header("Cache-Control", "private, no-store") list(@Req() request: AuthenticatedRequest) {
     return this.budgets.list(request.authentication.userId);
   }

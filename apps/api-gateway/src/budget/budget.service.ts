@@ -58,11 +58,11 @@ const budgetPublicSelection = {
 export function budgetAlertThreshold(
   spentAmount: bigint,
   limitAmount: bigint,
-): "EXCEEDED" | "100" | "90" | "75" | "50" | null {
-  if (spentAmount > limitAmount) return "EXCEEDED";
-  for (const threshold of [100n, 90n, 75n, 50n])
-    if (spentAmount * 100n >= limitAmount * threshold)
-      return String(threshold) as "100" | "90" | "75" | "50";
+  preferences = { thresholds: [50, 75, 90, 100], exceeded: true },
+): string | null {
+  if (spentAmount > limitAmount && preferences.exceeded) return "EXCEEDED";
+  for (const threshold of preferences.thresholds.toSorted((a, b) => b - a))
+    if (spentAmount * 100n >= limitAmount * BigInt(threshold)) return String(threshold);
   return null;
 }
 
@@ -829,6 +829,9 @@ export class BudgetService {
           id: true,
           title: true,
           scopeValue: true,
+          alertThresholds: true,
+          alertOnExceeded: true,
+          alertRevision: true,
           wallet: { select: { countryCode: true, environment: true } },
         },
       }),
@@ -849,6 +852,10 @@ export class BudgetService {
           : BigInt(current.exactSpentAmount.numerator) *
               (EXACT_LEDGER_SCALE / BigInt(current.exactSpentAmount.denominator)),
         BigInt(current.limitAmount) * EXACT_LEDGER_SCALE,
+        {
+          thresholds: budget.alertThresholds,
+          exceeded: budget.alertOnExceeded,
+        },
       );
       if (threshold === null) continue;
       await this.notifications.create(
@@ -869,14 +876,136 @@ export class BudgetService {
           locale: "fr-FR",
           countryCode: budget.wallet.countryCode,
           environment: budget.wallet.environment,
-          idempotencyKey: `budget-alert:${budget.id}:${threshold}`,
+          idempotencyKey:
+            budget.alertRevision > 0
+              ? `budget-alert:${budget.id}:r${String(budget.alertRevision)}:${threshold}`
+              : `budget-alert:${budget.id}:${threshold}`,
           source: "client-budget",
           businessReference: budget.id,
-          metadata: { budgetId: budget.id, threshold },
+          metadata: {
+            budgetId: budget.id,
+            threshold,
+            ...(budget.alertRevision > 0 ? { revision: budget.alertRevision } : {}),
+          },
         },
         userId,
       );
     }
+  }
+  private alertProjection(
+    budget: {
+      id: string;
+      alertThresholds: number[];
+      alertOnExceeded: boolean;
+      alertRevision: number;
+      status: string;
+    },
+    decision: CapabilityDecision,
+  ) {
+    return {
+      budgetId: budget.id,
+      thresholds: budget.alertThresholds,
+      exceeded: budget.alertOnExceeded,
+      revision: budget.alertRevision,
+      editable: budget.status !== "ARCHIVED" && this.permitsOperation(decision, "SERVICE"),
+    };
+  }
+  async alertPreferences(userId: string, budgetId: string) {
+    const decision = await this.guard(userId, false);
+    const budget = await this.prisma.clientBudget.findFirst({
+      where: { id: budgetId, ownerUserId: userId },
+      select: {
+        id: true,
+        status: true,
+        alertThresholds: true,
+        alertOnExceeded: true,
+        alertRevision: true,
+      },
+    });
+    if (budget === null) throw new ConflictException("Budget is not available");
+    return this.alertProjection(budget, decision);
+  }
+  async updateAlertPreferences(
+    userId: string,
+    budgetId: string,
+    input: { expectedRevision: number; thresholds: number[]; exceeded: boolean },
+  ) {
+    if (
+      !Number.isInteger(input.expectedRevision) ||
+      input.expectedRevision < 0 ||
+      input.expectedRevision > 2147483647 ||
+      !Array.isArray(input.thresholds) ||
+      input.thresholds.length > 100 ||
+      input.thresholds.some((value) => !Number.isInteger(value) || value < 1 || value > 100) ||
+      new Set(input.thresholds).size !== input.thresholds.length ||
+      typeof input.exceeded !== "boolean"
+    )
+      throw new ConflictException("Invalid budget alert preferences");
+    const thresholds = input.thresholds.toSorted((a, b) => a - b);
+    const decision = await this.guard(userId, false);
+    return this.prisma.$transaction(
+      async (database) => {
+        const locked = await database.$queryRaw<
+          { id: string }[]
+        >`SELECT "id" FROM "client_budgets" WHERE "id" = ${budgetId}::uuid AND "owner_user_id" = ${userId}::uuid FOR UPDATE`;
+        if (locked.length !== 1) throw new ConflictException("Budget is not available");
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId },
+          select: {
+            id: true,
+            status: true,
+            alertThresholds: true,
+            alertOnExceeded: true,
+            alertRevision: true,
+          },
+        });
+        if (budget === null || budget.status === "ARCHIVED")
+          throw new ConflictException("Budget alert preferences cannot change");
+        if (
+          budget.alertOnExceeded === input.exceeded &&
+          JSON.stringify(budget.alertThresholds) === JSON.stringify(thresholds)
+        )
+          return this.alertProjection(budget, decision);
+        if (!this.permitsOperation(decision, "SERVICE"))
+          throw new ConflictException("Budget capability is not available");
+        if (budget.alertRevision !== input.expectedRevision || budget.alertRevision === 2147483647)
+          throw new ConflictException(
+            "Budget alerts changed concurrently; refresh before retrying",
+          );
+        await this.requireAuditProtection(database);
+        const next = await database.clientBudget.update({
+          where: { id: budget.id },
+          data: {
+            alertThresholds: thresholds,
+            alertOnExceeded: input.exceeded,
+            alertRevision: { increment: 1 },
+          },
+          select: {
+            id: true,
+            status: true,
+            alertThresholds: true,
+            alertOnExceeded: true,
+            alertRevision: true,
+          },
+        });
+        await database.accessAudit.create({
+          data: {
+            actorUserId: userId,
+            targetType: "client_budget",
+            targetId: budgetId,
+            action: "budget.alerts.changed",
+            previousValue: {
+              thresholds: budget.alertThresholds,
+              exceeded: budget.alertOnExceeded,
+              revision: budget.alertRevision,
+            },
+            newValue: { thresholds, exceeded: input.exceeded, revision: next.alertRevision },
+          },
+        });
+        return this.alertProjection(next, decision);
+      },
+      { maxWait: 5000, timeout: 15000 },
+    );
   }
   private permitsOperation(decision: CapabilityDecision, operation: "NEW" | "SERVICE" | false) {
     if (!decision.allowed) return false;

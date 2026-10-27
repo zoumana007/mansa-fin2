@@ -25,6 +25,9 @@ function fixture(
     periodStart: new Date("2027-01-01"),
     periodEnd: new Date("2027-02-01"),
     wallet: { countryCode: "ML", environment: "SANDBOX" },
+    alertThresholds: [50, 75, 90, 100],
+    alertOnExceeded: true,
+    alertRevision: 0,
   };
   const service = new BudgetService(
     {

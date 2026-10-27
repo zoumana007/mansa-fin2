@@ -134,6 +134,99 @@ try {
     );
     const budget = await budgets.create(owner.owner.id, input);
     assert.equal((await budgets.usage(owner.owner.id))[0]?.spentAmount, "0");
+    assert.deepEqual(await budgets.alertPreferences(owner.owner.id, budget.id), {
+      budgetId: budget.id,
+      thresholds: [50, 75, 90, 100],
+      exceeded: true,
+      revision: 0,
+      editable: true,
+    });
+    await assert.rejects(budgets.alertPreferences(stranger.owner.id, budget.id), /not available/);
+    await assert.rejects(
+      budgets.updateAlertPreferences(stranger.owner.id, budget.id, {
+        expectedRevision: 0,
+        thresholds: [],
+        exceeded: false,
+      }),
+      /not available/,
+    );
+    const alertRace = await Promise.allSettled([
+      budgets.updateAlertPreferences(owner.owner.id, budget.id, {
+        expectedRevision: 0,
+        thresholds: [33],
+        exceeded: false,
+      }),
+      budgets.updateAlertPreferences(owner.owner.id, budget.id, {
+        expectedRevision: 0,
+        thresholds: [75],
+        exceeded: false,
+      }),
+    ]);
+    assert.equal(alertRace.filter((result) => result.status === "fulfilled").length, 1);
+    assert.equal(alertRace.filter((result) => result.status === "rejected").length, 1);
+    const alertWinner = await budgets.alertPreferences(owner.owner.id, budget.id);
+    assert.equal(alertWinner.revision, 1);
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: {
+          targetType: "client_budget",
+          targetId: budget.id,
+          action: "budget.alerts.changed",
+        },
+      }),
+      1,
+    );
+    await budgets.updateAlertPreferences(owner.owner.id, budget.id, {
+      expectedRevision: 0,
+      thresholds: alertWinner.thresholds,
+      exceeded: false,
+    });
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: {
+          targetType: "client_budget",
+          targetId: budget.id,
+          action: "budget.alerts.changed",
+        },
+      }),
+      1,
+    );
+    const alertAuditFailure = new BudgetService(
+      {
+        $transaction: (
+          write: (db: Prisma.TransactionClient) => Promise<unknown>,
+          options: { maxWait: number; timeout: number },
+        ) =>
+          prisma.$transaction(
+            (database) =>
+              write({
+                $queryRaw: database.$queryRaw.bind(database),
+                clientBudget: database.clientBudget,
+                accessAudit: {
+                  create: () => {
+                    throw Error("isolated alert audit failure");
+                  },
+                },
+              } as never),
+            options,
+          ),
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    await assert.rejects(
+      alertAuditFailure.updateAlertPreferences(owner.owner.id, budget.id, {
+        expectedRevision: 1,
+        thresholds: [],
+        exceeded: false,
+      }),
+      /alert audit failure/,
+    );
+    assert.deepEqual(await budgets.alertPreferences(owner.owner.id, budget.id), alertWinner);
+    await assert.rejects(
+      prisma.$executeRaw`UPDATE client_budgets SET alert_thresholds = ARRAY[0,101] WHERE id = ${budget.id}::uuid`,
+      /constraint/,
+    );
+    assert.deepEqual(await budgets.alertPreferences(owner.owner.id, budget.id), alertWinner);
     const post = (who: typeof owner) =>
       ledger.postTransaction(
         {
@@ -251,6 +344,15 @@ try {
       );
       if (restrictedKey === "budgets")
         await assert.rejects(
+          readOnly.updateAlertPreferences(owner.owner.id, budget.id, {
+            expectedRevision: alertWinner.revision,
+            thresholds: [],
+            exceeded: false,
+          }),
+          /capability/,
+        );
+      if (restrictedKey === "budgets")
+        await assert.rejects(
           readOnly.updateStatus(owner.owner.id, budget.id, "PAUSED"),
           /capability/,
         );
@@ -342,6 +444,15 @@ try {
     ]);
     assert.equal(raced[1].status, "fulfilled");
     assert.equal((await budgets.projectTransactions(owner.owner.id, budget.id)).editable, false);
+    assert.equal((await budgets.alertPreferences(owner.owner.id, budget.id)).editable, false);
+    await assert.rejects(
+      budgets.updateAlertPreferences(owner.owner.id, budget.id, {
+        expectedRevision: alertWinner.revision,
+        thresholds: [],
+        exceeded: false,
+      }),
+      /cannot change/,
+    );
     await assert.rejects(
       budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, true),
       /Archived/,
