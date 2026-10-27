@@ -970,3 +970,56 @@ réussis. Les trois pages PostgreSQL, l’ensemble des migrations et la parité 
 les 11 contrôles structure/sécurité, TypeScript API/Client, ESLint et formatage
 passent, ainsi que la compilation NestJS. Aucun test visuel natif ou nouvel export mobile n’est revendiqué : seul
 le backend de pagination et ses tests changent, sans modification du code visuel.
+
+## 25. Modification persistante de la période d’un budget
+
+Les réglages existants permettent maintenant de modifier la période en plus du
+nom et de la limite, conformément aux §§3 et 18 du document de gestion d’argent,
+relu intégralement. Aucun document officiel ni autre espace n’est modifié.
+Le formulaire réutilise le sélecteur semaine/mois/trimestre/personnalisée livré
+au lot 23 ; ce raccordement fonctionnel n’est pas une refonte graphique.
+
+Les bornes reçues du serveur sont conservées exactement tant que l’utilisateur
+ne choisit pas une nouvelle date ou période. Les horaires enregistrés restent
+affichés. Une date explicitement modifiée utilise le début ou la fin du jour dans
+le fuseau de l’appareil ; une période prédéfinie utilise le calendrier civil
+existant. Les dates UTC ainsi choisies sont envoyées sans recalcul lors d’une
+confirmation. Le résultat doit confirmer les deux dates attendues ; réponse
+périmée ou incohérente et résultat réseau incertain exigent une relecture.
+
+L’API étend les routes privées de réglages sans nouvelle route ni migration.
+Les anciens appels nom/limite, sans dates, conservent la période existante. Si
+une date est fournie, les deux sont obligatoires, ISO UTC canonique et ordonnées.
+Le budget possédé est verrouillé ; la révision commune protège contre les
+modifications concurrentes de nom, limite ou période. Une confirmation identique
+ne crée pas un second audit. READ_ONLY, droits SERVICE et archive terminale
+conservent leurs restrictions.
+
+Anciennes et nouvelles dates sont auditées dans la même transaction que la
+modification. L’échec de cet audit annule également les dates. La révision
+d’alertes est incrémentée, invalidant les calculs antérieurs. La consommation
+est relue sur la nouvelle période, sans changer compte, devise, périmètre,
+classification financière ou Ledger. Les liens Projet hors période restent
+conservés mais ne sont pas comptés ; élargir de nouveau la période peut les
+rendre éligibles. Le hash et la clé de création ne sont pas réécrits : une reprise
+confirme toujours la période d’origine de sa demande, tandis que les lectures
+ordinaires montrent la période actuelle.
+
+PostgreSQL isolé vérifie deux changements de période concurrents, la confirmation
+sans double audit, l’isolation propriétaire, le rollback réel, la consommation
+Projet passant de 20 à 0 puis revenant à 20 sans perte de lien, ainsi que la
+conservation des écritures et audits Ledger. Le reçu de création rejoué garde
+ses dates d’origine malgré les changements intervenus depuis.
+
+Pour une future livraison mobile, mettre à jour l’API avant le Client : la nouvelle
+lecture des réglages exige les deux dates et refuse une réponse d’ancienne API
+incomplète. Aucun déploiement effectué ici. Ce lot ne crée pas de renouvellement
+automatique et ne modifie pas le périmètre, les icônes/couleurs ou les autres
+limites encore ouvertes. Aucun aperçu ou test visuel natif n’est revendiqué.
+
+Vérifications : 1 076 tests API réussis et un optionnel ignoré ; 522 tests Client
+réussis. PostgreSQL isolé avec migrations et parité Prisma, TypeScript API/Client,
+ESLint, formatage, les 11 contrôles structure/sécurité et exports iOS/Android
+passent. Les tests couvrent aussi le contrat de confirmation des deux dates,
+le refus d’une paire incomplète et le raccordement du calendrier aux réglages.
+La compilation NestJS passe également.

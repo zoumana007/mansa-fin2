@@ -12,6 +12,8 @@ function fixture() {
     status: "ACTIVE",
     settingsRevision: 0,
     alertRevision: 3,
+    periodStart: new Date("2027-01-01T00:00:00.000Z"),
+    periodEnd: new Date("2027-01-31T23:59:59.999Z"),
   };
   const events: unknown[] = [];
   const decision = {
@@ -34,6 +36,8 @@ function fixture() {
           limitAmount: bigint;
           settingsRevision: unknown;
           alertRevision: unknown;
+          periodStart?: Date;
+          periodEnd?: Date;
         };
       }) => {
         assert.deepEqual(query.data.settingsRevision, { increment: 1 });
@@ -44,6 +48,8 @@ function fixture() {
           limitAmount: query.data.limitAmount,
           settingsRevision: row.settingsRevision + 1,
           alertRevision: row.alertRevision + 1,
+          periodStart: query.data.periodStart ?? row.periodStart,
+          periodEnd: query.data.periodEnd ?? row.periodEnd,
         };
         return Promise.resolve(row);
       },
@@ -81,6 +87,8 @@ void test("budget settings expose only owned editable metadata and preserve exac
     currencyCode: "XOF",
     revision: 0,
     editable: true,
+    periodStart: f.row().periodStart.toISOString(),
+    periodEnd: f.row().periodEnd.toISOString(),
   });
   const changed = await f.service.updateSettings("owner", "budget", {
     expectedRevision: 0,
@@ -176,6 +184,8 @@ void test("creation recovery confirms its original intent after edits without ex
             status: "ARCHIVED",
             settingsRevision: 2,
             requestHash,
+            periodStart: new Date("2028-01-01T00:00:00.000Z"),
+            periodEnd: new Date("2028-02-01T00:00:00.000Z"),
           }),
       },
     } as never,
@@ -186,9 +196,81 @@ void test("creation recovery confirms its original intent after edits without ex
     title: "Original",
     limitAmount: 100n,
     status: "ARCHIVED",
+    periodStart: new Date(input.periodStart),
+    periodEnd: new Date(input.periodEnd),
   });
   await assert.rejects(
     service.create("owner", { ...input, limitAmount: "900" }),
     /another budget request/,
   );
+});
+
+void test("period changes are revision protected, idempotent and auditable without rewriting other settings", async () => {
+  const f = fixture();
+  const input = {
+    expectedRevision: 0,
+    title: "Voyage",
+    limitAmount: "100",
+    periodStart: "2027-02-01T00:00:00.000Z",
+    periodEnd: "2027-02-28T23:59:59.999Z",
+  };
+  const next = await f.service.updateSettings("owner", "budget", input);
+  assert.equal(next.periodStart, input.periodStart);
+  assert.equal(next.periodEnd, input.periodEnd);
+  assert.equal(next.revision, 1);
+  assert.equal(f.row().alertRevision, 4);
+  assert.deepEqual(await f.service.updateSettings("owner", "budget", input), next);
+  assert.equal(f.events.length, 1);
+  const audit = JSON.stringify(f.events);
+  assert.ok(audit.includes("2027-01-01T00:00:00.000Z"));
+  assert.ok(audit.includes(input.periodEnd));
+  await assert.rejects(
+    f.service.updateSettings("owner", "budget", {
+      ...input,
+      periodEnd: "2027-03-01T00:00:00.000Z",
+    }),
+    /concurrently/,
+  );
+  const legacy = await f.service.updateSettings("owner", "budget", {
+    expectedRevision: 1,
+    title: "Autre nom",
+    limitAmount: "100",
+  });
+  assert.equal(legacy.periodStart, input.periodStart);
+  assert.equal(legacy.periodEnd, input.periodEnd);
+  f.decision.mode = "READ_ONLY";
+  await assert.rejects(
+    f.service.updateSettings("owner", "budget", {
+      ...input,
+      expectedRevision: 2,
+      periodEnd: "2027-03-31T23:59:59.999Z",
+    }),
+    /capability/,
+  );
+  f.archive();
+  await assert.rejects(
+    f.service.updateSettings("owner", "budget", { ...input, expectedRevision: 2 }),
+    /cannot change/,
+  );
+});
+
+void test("incomplete, non-canonical or inverted periods fail before database or capability access", async () => {
+  const service = new BudgetService({} as never, {} as never);
+  for (const period of [
+    { periodStart: "2027-01-01T00:00:00.000Z" },
+    { periodEnd: "2027-02-01T00:00:00.000Z" },
+    { periodStart: "bad", periodEnd: "bad" },
+    { periodStart: "2027-01-01T00:00:00.000Z", periodEnd: "2027-01-01T00:00:00.000Z" },
+    { periodStart: "2027-01-02T00:00:00.000Z", periodEnd: "2027-01-01T00:00:00.000Z" },
+    { periodStart: "2027-02-30T00:00:00.000Z", periodEnd: "2027-03-05T00:00:00.000Z" },
+  ])
+    await assert.rejects(
+      service.updateSettings("owner", "budget", {
+        expectedRevision: 0,
+        title: "Voyage",
+        limitAmount: "100",
+        ...period,
+      }),
+      /Invalid budget period/,
+    );
 });

@@ -20,7 +20,7 @@ export function BudgetPeriodPicker({
 }) {
   const custom = value.kind === "CUSTOM";
   const description = custom
-    ? "Les deux dates sont incluses, du début du premier jour à la fin du dernier."
+    ? "Les dates inchangées gardent leurs horaires. Modifier une date choisit le début ou la fin de cette journée."
     : value.kind === "WEEK"
       ? "Du lundi au dimanche de la date choisie."
       : value.kind === "MONTH"

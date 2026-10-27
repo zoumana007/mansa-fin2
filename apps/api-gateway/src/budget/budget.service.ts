@@ -70,6 +70,8 @@ const budgetSettingsSelection = {
   status: true,
   settingsRevision: true,
   alertRevision: true,
+  periodStart: true,
+  periodEnd: true,
 } as const;
 
 export function budgetAlertThreshold(
@@ -217,7 +219,13 @@ export class BudgetService {
       // A creation retry confirms its original hash-bound intent, not a later
       // edited name/limit. Normal reads still expose the current settings.
       return settingsRevision > 0
-        ? { ...publicBudget, title: input.title.trim(), limitAmount: BigInt(input.limitAmount) }
+        ? {
+            ...publicBudget,
+            title: input.title.trim(),
+            limitAmount: BigInt(input.limitAmount),
+            periodStart: start,
+            periodEnd: end,
+          }
         : publicBudget;
     };
     const existing = await replay();
@@ -971,6 +979,8 @@ export class BudgetService {
       currencyCode: string;
       status: string;
       settingsRevision: number;
+      periodStart: Date;
+      periodEnd: Date;
     },
     decision: CapabilityDecision,
   ) {
@@ -980,6 +990,8 @@ export class BudgetService {
       limitAmount: budget.limitAmount.toString(),
       currencyCode: budget.currencyCode,
       revision: budget.settingsRevision,
+      periodStart: budget.periodStart.toISOString(),
+      periodEnd: budget.periodEnd.toISOString(),
       editable: budget.status !== "ARCHIVED" && this.permitsOperation(decision, "SERVICE"),
     };
   }
@@ -995,7 +1007,13 @@ export class BudgetService {
   async updateSettings(
     userId: string,
     budgetId: string,
-    input: { expectedRevision: number; title: string; limitAmount: string },
+    input: {
+      expectedRevision: number;
+      title: string;
+      limitAmount: string;
+      periodStart?: string;
+      periodEnd?: string;
+    },
   ) {
     if (
       !Number.isInteger(input.expectedRevision) ||
@@ -1009,6 +1027,23 @@ export class BudgetService {
       BigInt(input.limitAmount) > 9223372036854775807n
     )
       throw new ConflictException("Invalid budget settings");
+    let period: { start: Date; end: Date } | undefined;
+    if (input.periodStart !== undefined || input.periodEnd !== undefined) {
+      if (typeof input.periodStart !== "string" || typeof input.periodEnd !== "string")
+        throw new ConflictException("Invalid budget period");
+      const start = new Date(input.periodStart),
+        end = new Date(input.periodEnd);
+      if (
+        !Number.isFinite(start.getTime()) ||
+        !Number.isFinite(end.getTime()) ||
+        start.toISOString() !== input.periodStart ||
+        end.toISOString() !== input.periodEnd ||
+        end <= start ||
+        !Number.isFinite(new Date(end.getTime() + 1).getTime())
+      )
+        throw new ConflictException("Invalid budget period");
+      period = { start, end };
+    }
     const title = input.title.normalize("NFC").trim();
     const decision = await this.guard(userId, false);
     return this.prisma.$transaction(
@@ -1023,7 +1058,13 @@ export class BudgetService {
         });
         if (budget === null || budget.status === "ARCHIVED")
           throw new ConflictException("Budget settings cannot change");
-        if (budget.title === title && budget.limitAmount.toString() === input.limitAmount)
+        if (
+          budget.title === title &&
+          budget.limitAmount.toString() === input.limitAmount &&
+          (period === undefined ||
+            (budget.periodStart.getTime() === period.start.getTime() &&
+              budget.periodEnd.getTime() === period.end.getTime()))
+        )
           return this.settingsProjection(budget, decision);
         if (!this.permitsOperation(decision, "SERVICE"))
           throw new ConflictException("Budget capability is not available");
@@ -1041,6 +1082,7 @@ export class BudgetService {
           data: {
             title,
             limitAmount: BigInt(input.limitAmount),
+            ...(period === undefined ? {} : { periodStart: period.start, periodEnd: period.end }),
             settingsRevision: { increment: 1 },
             alertRevision: { increment: 1 },
           },
@@ -1056,12 +1098,16 @@ export class BudgetService {
               limitAmount: budget.limitAmount.toString(),
               revision: budget.settingsRevision,
               alertRevision: budget.alertRevision,
+              periodStart: budget.periodStart.toISOString(),
+              periodEnd: budget.periodEnd.toISOString(),
             },
             newValue: {
               limitAmount: input.limitAmount,
               revision: changed.settingsRevision,
               alertRevision: changed.alertRevision,
               titleChanged: budget.title !== title,
+              periodStart: changed.periodStart.toISOString(),
+              periodEnd: changed.periodEnd.toISOString(),
             },
           },
         });

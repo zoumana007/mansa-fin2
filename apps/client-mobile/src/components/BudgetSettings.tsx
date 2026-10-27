@@ -12,6 +12,8 @@ import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { colors, spacing } from "../theme/tokens";
 import { ActionButton } from "./ActionButton";
 import { FinanceActionSheet } from "./FinanceActionSheet";
+import { BudgetPeriodPicker } from "./BudgetPeriodPicker";
+import type { BudgetPeriodDraft } from "../utils/budget-period";
 
 export function BudgetSettings({
   session,
@@ -27,6 +29,7 @@ export function BudgetSettings({
   const [confirmed, setConfirmed] = useState<Settings | null>(null);
   const [title, setTitle] = useState("");
   const [limit, setLimit] = useState("");
+  const [period, setPeriod] = useState<BudgetPeriodDraft | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -38,6 +41,12 @@ export function BudgetSettings({
     setConfirmed(value);
     setTitle(value.title);
     setLimit(analyticalAmountForInput(value.limitAmount, value.currencyCode));
+    setPeriod({
+      kind: "CUSTOM",
+      anchor: value.periodStart,
+      periodStart: value.periodStart,
+      periodEnd: value.periodEnd,
+    });
   }, []);
   const load = useCallback(async () => {
     const current = gate.begin("list");
@@ -65,15 +74,16 @@ export function BudgetSettings({
   }, [load, gate]);
   const disabled = loading || saving || uncertain || confirmed?.editable !== true;
   const save = async () => {
-    if (disabled || busy.current) return;
+    if (disabled || busy.current || period === null) return;
     const limitAmount = majorAmountToMinor(limit, confirmed.currencyCode);
     if (
       limitAmount === null ||
       !/^[1-9]\d{0,18}$/.test(limitAmount) ||
       BigInt(limitAmount) > 9223372036854775807n ||
-      title.trim() === ""
+      title.trim() === "" ||
+      Date.parse(period.periodEnd) <= Date.parse(period.periodStart)
     ) {
-      setError("Renseignez un nom et une limite positive valide.");
+      setError("Renseignez un nom, une limite positive et une période valide.");
       return;
     }
     busy.current = true;
@@ -84,7 +94,12 @@ export function BudgetSettings({
     const current = gate.begin("mutation");
     let saved = false;
     try {
-      const next = await setBudgetSettings(session, confirmed, { title, limitAmount });
+      const next = await setBudgetSettings(session, confirmed, {
+        title,
+        limitAmount,
+        periodStart: period.periodStart,
+        periodEnd: period.periodEnd,
+      });
       if (current()) {
         apply(next);
         setMessage("Budget modifié.");
@@ -111,8 +126,9 @@ export function BudgetSettings({
     >
       <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.lg }}>
         <Text style={{ color: colors.text }}>
-          Modifiez le nom ou la limite de suivi. Le compte, la devise, la période et les
-          transactions restent inchangés. Aucun argent n’est déplacé.
+          Modifiez le nom, la limite ou la période de suivi. Le compte, la devise et les écritures
+          financières restent inchangés. La consommation sera recalculée sur la période choisie.
+          Aucun argent n’est déplacé.
         </Text>
         <ActionButton
           accessibilityHint="Relit les réglages serveur et remplace les modifications non enregistrées"
@@ -145,6 +161,20 @@ export function BudgetSettings({
           onChangeText={setLimit}
           style={{ color: colors.text }}
         />
+        {period === null ? null : (
+          <BudgetPeriodPicker
+            value={period}
+            disabled={disabled}
+            onChange={(next) => {
+              if (!busy.current) setPeriod(next);
+            }}
+          />
+        )}
+        {confirmed === null ? null : (
+          <Text style={{ color: colors.textMuted }}>
+            {`Période enregistrée : ${new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "medium" }).format(new Date(confirmed.periodStart))} — ${new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "medium" }).format(new Date(confirmed.periodEnd))}. Ces horaires sont conservés si vous ne modifiez pas les dates.`}
+          </Text>
+        )}
         {error === null ? null : <Text style={{ color: colors.danger }}>{error}</Text>}
         {message === null ? null : (
           <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>
@@ -152,7 +182,7 @@ export function BudgetSettings({
           </Text>
         )}
         <ActionButton
-          accessibilityHint="Enregistre le nom et la limite sans modifier le Ledger"
+          accessibilityHint="Enregistre les réglages et recalcule le suivi sans modifier le Ledger"
           disabled={disabled}
           onPress={() => {
             void save();

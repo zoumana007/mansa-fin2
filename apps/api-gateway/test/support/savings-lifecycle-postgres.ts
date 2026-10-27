@@ -246,6 +246,88 @@ try {
     );
     assert.equal(await prisma.ledgerTransaction.count(), postingCount);
     assert.equal(await prisma.ledgerAudit.count(), auditCount);
+    const original = await prisma.clientBudget.findUniqueOrThrow({
+      where: { id: projectBudget.id },
+    });
+    const edit = {
+      expectedRevision: 0,
+      title: original.title,
+      limitAmount: original.limitAmount.toString(),
+      periodStart: "2027-02-01T00:00:00.000Z",
+      periodEnd: "2027-02-28T23:59:59.999Z",
+    };
+    const edits = await Promise.allSettled([
+      budgets.updateSettings(owner.owner.id, projectBudget.id, edit),
+      budgets.updateSettings(owner.owner.id, projectBudget.id, {
+        ...edit,
+        periodStart: "2027-03-01T00:00:00.000Z",
+        periodEnd: "2027-03-31T23:59:59.999Z",
+      }),
+    ]);
+    assert.equal(edits.filter((row) => row.status === "fulfilled").length, 1);
+    assert.equal(edits.filter((row) => row.status === "rejected").length, 1);
+    const winner = await budgets.settings(owner.owner.id, projectBudget.id);
+    assert.equal(winner.revision, 1);
+    await budgets.updateSettings(owner.owner.id, projectBudget.id, {
+      ...edit,
+      periodStart: winner.periodStart,
+      periodEnd: winner.periodEnd,
+    });
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: { targetId: projectBudget.id, action: "budget.settings.changed" },
+      }),
+      1,
+    );
+    await assert.rejects(
+      budgets.updateSettings(f.owner.id, projectBudget.id, { ...edit, expectedRevision: 1 }),
+      /not available/,
+    );
+    assert.equal(
+      (await budgets.usage(owner.owner.id)).find((row) => row.budgetId === projectBudget.id)
+        ?.spentAmount,
+      "0",
+    );
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: projectBudget.id } }),
+      1,
+    );
+    assert.ok(original.idempotencyKey);
+    const receipt = await budgets.create(owner.owner.id, {
+      ...input,
+      scope: "PROJECT",
+      scopeValue: project.id,
+      idempotencyKey: original.idempotencyKey,
+    });
+    assert.equal(receipt.id, projectBudget.id);
+    assert.equal(receipt.periodStart.toISOString(), input.periodStart);
+    assert.equal(receipt.periodEnd.toISOString(), input.periodEnd);
+    assert.equal(
+      (await budgets.settings(owner.owner.id, projectBudget.id)).periodEnd,
+      winner.periodEnd,
+    );
+    await budgets.updateSettings(owner.owner.id, projectBudget.id, {
+      expectedRevision: 1,
+      title: winner.title,
+      limitAmount: winner.limitAmount,
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+    });
+    assert.equal(
+      (await budgets.usage(owner.owner.id)).find((row) => row.budgetId === projectBudget.id)
+        ?.spentAmount,
+      "20",
+    );
+    const restored = await prisma.clientBudget.findUniqueOrThrow({
+      where: { id: projectBudget.id },
+    });
+    assert.equal(restored.requestHash, original.requestHash);
+    assert.equal(restored.walletId, original.walletId);
+    assert.equal(restored.scopeValue, original.scopeValue);
+    assert.equal(restored.currencyCode, original.currencyCode);
+    assert.equal(restored.alertRevision, original.alertRevision + 2);
+    assert.equal(await prisma.ledgerTransaction.count(), postingCount);
+    assert.equal(await prisma.ledgerAudit.count(), auditCount);
   }
   {
     const owner = await fixture();
@@ -639,6 +721,8 @@ try {
         expectedRevision: 1,
         title: "Rollback",
         limitAmount: "40",
+        periodStart: "2030-01-01T00:00:00.000Z",
+        periodEnd: "2030-01-31T23:59:59.999Z",
       }),
       /alert audit failure/,
     );

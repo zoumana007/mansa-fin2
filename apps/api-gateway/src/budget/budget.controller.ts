@@ -68,6 +68,12 @@ class BudgetSettingsDto {
   @IsInt() @Min(0) @Max(2147483647) expectedRevision!: number;
   @IsString() @Length(1, 120) title!: string;
   @Matches(/^[1-9]\d{0,18}$/) limitAmount!: string;
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsISO8601()
+  periodStart?: string;
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @IsISO8601()
+  periodEnd?: string;
 }
 @Controller("v1/budgets")
 @RequireAuthenticated()

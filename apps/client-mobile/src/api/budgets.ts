@@ -44,6 +44,15 @@ export interface BudgetSettings {
   currencyCode: string;
   revision: number;
   editable: boolean;
+  periodStart: string;
+  periodEnd: string;
+}
+function budgetSettingDate(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString() === value
+  );
 }
 function parseBudgetSettings(raw: unknown, budgetId: string): BudgetSettings {
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
@@ -63,7 +72,10 @@ function parseBudgetSettings(raw: unknown, budgetId: string): BudgetSettings {
     typeof v.revision !== "number" ||
     !Number.isInteger(v.revision) ||
     v.revision < 0 ||
-    v.revision > 2147483647
+    v.revision > 2147483647 ||
+    !budgetSettingDate(v.periodStart) ||
+    !budgetSettingDate(v.periodEnd) ||
+    Date.parse(v.periodEnd) <= Date.parse(v.periodStart)
   )
     throw new Error("Réglages du budget non confirmés. Actualisez.");
   return {
@@ -73,6 +85,8 @@ function parseBudgetSettings(raw: unknown, budgetId: string): BudgetSettings {
     currencyCode: v.currencyCode,
     revision: v.revision,
     editable: v.editable,
+    periodStart: v.periodStart,
+    periodEnd: v.periodEnd,
   };
 }
 export async function getBudgetSettings(
@@ -96,19 +110,26 @@ export async function getBudgetSettings(
 export async function setBudgetSettings(
   session: ClientSession,
   current: BudgetSettings,
-  input: { title: string; limitAmount: string },
+  input: { title: string; limitAmount: string; periodStart?: string; periodEnd?: string },
   fetcher?: typeof fetch,
   timeoutMs?: number,
 ) {
   const title = input.title.normalize("NFC").trim();
-  parseBudgetSettings({ ...current, title, limitAmount: input.limitAmount }, current.budgetId);
+  const period =
+    input.periodStart === undefined && input.periodEnd === undefined
+      ? {}
+      : { periodStart: input.periodStart, periodEnd: input.periodEnd };
+  const expected = parseBudgetSettings(
+    { ...current, title, limitAmount: input.limitAmount, ...period },
+    current.budgetId,
+  );
   if (!current.editable) throw new Error("Ce budget est en consultation uniquement.");
   const next = parseBudgetSettings(
     await request(
       session,
       `/v1/budgets/${encodeURIComponent(current.budgetId)}/settings`,
       "POST",
-      { expectedRevision: current.revision, title, limitAmount: input.limitAmount },
+      { expectedRevision: current.revision, title, limitAmount: input.limitAmount, ...period },
       fetcher,
       timeoutMs,
     ),
@@ -118,7 +139,9 @@ export async function setBudgetSettings(
     next.title !== title ||
     next.limitAmount !== input.limitAmount ||
     next.currencyCode !== current.currencyCode ||
-    next.revision < current.revision
+    next.revision < current.revision ||
+    next.periodStart !== expected.periodStart ||
+    next.periodEnd !== expected.periodEnd
   )
     throw new Error("Modification non confirmée. Actualisez le budget.");
   return next;
