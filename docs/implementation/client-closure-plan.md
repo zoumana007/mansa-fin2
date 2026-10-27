@@ -775,3 +775,67 @@ Aucune base utilisateur ou de production migrée. `main` récupérée reste à
 Déploiement futur : migration avant l’API et retrait des anciens writers/émetteurs
 qui ignorent ces préférences. Aucun déploiement effectué ici. Aucun test visuel
 ou tactile natif n’est revendiqué pour cette intégration fonctionnelle.
+
+## 21. Réconciliation périodique des alertes sur les dépenses réelles
+
+Le planificateur NestJS existant peut maintenant lancer une réconciliation des
+budgets actifs, au lieu de dépendre uniquement d’une recatégorisation utilisateur.
+Le guide backend a conduit à réutiliser ce planificateur, Prisma et Notifications,
+sans introduire une infrastructure concurrente ni coupler une notification à la
+transaction d’un paiement. Aucun mouvement Ledger, débit ou remboursement ajouté.
+
+`BudgetAlertProcessor` parcourt les budgets actifs par pages de 100 identifiants,
+avec ordre stable et borne supérieure capturée au début du passage. Chaque budget
+utilise son propriétaire persisté, son propre identifiant et le calcul exact
+existant. Une erreur d’un budget ne bloque pas les suivants ; aucune opération
+financière n’est rejouée. Les passages programmés ne se chevauchent pas dans une
+même instance. Plusieurs instances peuvent lire simultanément : la création des
+notifications reste sérialisée par budget et dédupliquée par ses clés existantes.
+Les compteurs de passage désignent les contrôles effectués et erreurs techniques,
+pas un nombre de notifications effectivement livrées. Une capacité désactivée est
+un abandon attendu, sans lecture des données Budget ni incident journalisé.
+
+L’activation opérationnelle est explicite :
+`MANSA_BUDGET_ALERT_SWEEP_ENABLED=true`. Absence ou `false` ne lance aucune lecture
+programmée ; les autres valeurs sont refusées au démarrage. `.env.example` garde
+`false` ; aucun environnement réel ou déploiement n’a été activé ici. Ce commutateur
+d’exploitation ne remplace pas la décision Control de chaque propriétaire.
+
+La consommation et les préférences sont lues dans le même snapshot privé
+RepeatableRead. Le chemin périodique ne calcule que le budget concerné ; il utilise
+les périmètres déjà raccordés, y compris Période, Catégorie, Commerçant, Groupe et
+Projet. Carte/Pays et sources historiques non résolues n’acquièrent pas une
+consommation fictive. Les périodes, devises, fractions et contrôles d’accès du
+calcul existant restent inchangés.
+
+Après ce calcul, une transaction d’écriture courte verrouille le budget, vérifie
+qu’il est encore actif et que sa révision d’alertes correspond au snapshot, puis
+crée notification et audit ensemble via `NotificationService.createWithClient`.
+Une suspension, archive ou modification des réglages déjà validée gagne donc sur
+l’émission périmée. Aucun appel réseau ou recalcul Ledger n’a lieu sous ce verrou.
+Les alertes utilisateur conservent leur acteur ; les alertes périodiques ont un
+acteur NULL et `actorKind=SYSTEM` dans l’audit, sans attribuer l’action à tort au
+destinataire. Les anciennes clés de déduplication et notifications restent intactes.
+
+Limites explicites : réconciliation à la minute lorsqu’activée, pas streaming
+temps réel, outbox transactionnelle ou garantie de conserver un franchissement
+transitoire suivi d’un retour sous le seuil avant lecture. Les données tardives
+d’un budget resté actif peuvent être revues au passage suivant. Les échecs sont
+comptés sans journaliser identités, montants ou messages techniques privés ; ils
+sont retentés lors d’un prochain passage, sans file durable de tentatives ici.
+La pagination ne constitue pas un test de charge à plusieurs millions de budgets.
+Les connecteurs Push/SMS/e-mail ne sont pas ajoutés et aucune livraison externe
+n’est déclarée à partir de la seule création d’une notification.
+
+Vérifications : 1 069 tests API réussis, un optionnel ignoré ; sept tests dédiés au
+processeur et à son snapshot final réussis. Neuf tests ajoutés couvrent pagination,
+isolation des erreurs, activation, non-chevauchement, état périmé et acteur système.
+PostgreSQL isolé confirme deux émissions concurrentes donnant une notification,
+le rollback réel de notification/audit, la reprise sans duplication, la coupure
+des alertes et le rejet d’une révision devenue périmée. Toutes les migrations et
+la parité Prisma passent sur cette base jetable. Les 11 contrôles structure,
+sécurité des dépendances et sécurité/parité Prisma passent.
+TypeScript API, ESLint, formatage et compilation NestJS passent également.
+Aucun nouveau schéma, écran Client ou aperçu ; aucun test visuel natif ou export
+mobile revendiqué.
+`main` récupérée reste à `4ba4d8f` et ses documents ne sont pas modifiés.

@@ -63,3 +63,32 @@ void test("transactional notification creation rejects an unknown recipient", as
 
   await assert.rejects(service.createWithClient(database, input, "actor-id"), NotFoundException);
 });
+
+void test("trusted system notification creation records no fabricated user actor", async () => {
+  let audit: unknown;
+  const database = {
+    notification: {
+      findUnique: () => Promise.resolve(null),
+      create: () => Promise.resolve({ id: "system-notification" }),
+    },
+    user: { findUnique: () => Promise.resolve({ id: input.recipientUserId }) },
+    notificationAudit: {
+      create: ({ data }: { data: unknown }) => {
+        audit = data;
+        return Promise.resolve({});
+      },
+    },
+  } as unknown as Prisma.TransactionClient;
+  await new NotificationService({} as never).createWithClient(database, input, null);
+  assert.deepEqual(audit, {
+    notificationId: "system-notification",
+    actorUserId: null,
+    action: "notification.create",
+    details: {
+      category: "TRANSACTION",
+      priority: "HIGH",
+      actorKind: "SYSTEM",
+      source: input.source,
+    },
+  });
+});

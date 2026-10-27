@@ -1,4 +1,5 @@
 export interface Environment {
+  MANSA_BUDGET_ALERT_SWEEP_ENABLED?: boolean;
   FINANCIAL_DOCUMENT_STORAGE_ENDPOINT?: string;
   FINANCIAL_DOCUMENT_STORAGE_BUCKET?: string;
   FINANCIAL_DOCUMENT_STORAGE_ACCESS_KEY?: string;
@@ -24,6 +25,9 @@ export interface Environment {
 }
 
 export function validateEnvironment(input: Record<string, unknown>): Environment {
+  const budgetAlertSweep = input.MANSA_BUDGET_ALERT_SWEEP_ENABLED;
+  if (budgetAlertSweep !== undefined && budgetAlertSweep !== "true" && budgetAlertSweep !== "false")
+    throw new Error("MANSA_BUDGET_ALERT_SWEEP_ENABLED must be true or false");
   const completionEnabled = input.TONTINE_COMPLETION_AUTOMATION_ENABLED;
   const completionActor = input.TONTINE_COMPLETION_AUTOMATION_ACTOR_ID;
   if (
@@ -143,6 +147,9 @@ export function validateEnvironment(input: Record<string, unknown>): Environment
   }
 
   return {
+    ...(budgetAlertSweep === undefined
+      ? {}
+      : { MANSA_BUDGET_ALERT_SWEEP_ENABLED: budgetAlertSweep === "true" }),
     ...validateFinancialDocumentStorage(input),
     ...(refundAutomation !== undefined
       ? { TONTINE_REFUND_AUTOMATION_ENABLED: refundAutomation === "true" }

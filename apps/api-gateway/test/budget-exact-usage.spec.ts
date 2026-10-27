@@ -53,7 +53,7 @@ function fixture(
     } as never,
     { evaluateForClient: () => Promise.resolve({ allowed: true }) } as never,
     {
-      create: (value: unknown) => {
+      createWithClient: (_database: unknown, value: unknown) => {
         notifications.push(value);
         return Promise.resolve({});
       },

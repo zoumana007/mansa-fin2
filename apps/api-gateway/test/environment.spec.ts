@@ -18,6 +18,20 @@ const evidenceStorage = {
   TONTINE_EVIDENCE_STORAGE_SECRET_KEY: "test-only-not-a-secret",
 };
 
+test("Budget alert reconciliation activation is explicit and does not enable itself by default", () => {
+  assert.equal(validateEnvironment(evidenceBase).MANSA_BUDGET_ALERT_SWEEP_ENABLED, undefined);
+  assert.equal(
+    validateEnvironment({ ...evidenceBase, MANSA_BUDGET_ALERT_SWEEP_ENABLED: "true" })
+      .MANSA_BUDGET_ALERT_SWEEP_ENABLED,
+    true,
+  );
+  assert.equal(
+    validateEnvironment({ ...evidenceBase, MANSA_BUDGET_ALERT_SWEEP_ENABLED: "false" })
+      .MANSA_BUDGET_ALERT_SWEEP_ENABLED,
+    false,
+  );
+});
+
 test("financial PDF storage is separate, optional, complete and HTTPS-only outside loopback", () => {
   const storage = {
     FINANCIAL_DOCUMENT_STORAGE_ENDPOINT: "https://archive.example",

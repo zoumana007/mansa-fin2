@@ -209,7 +209,7 @@ void test("notification emission uses saved preferences and revision without rev
     } as never,
     { evaluateForClient: () => Promise.resolve({ allowed: true }) } as never,
     {
-      create: (notification: (typeof notifications)[number]) => {
+      createWithClient: (_database: unknown, notification: (typeof notifications)[number]) => {
         notifications.push(notification);
         return Promise.resolve({});
       },

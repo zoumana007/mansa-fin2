@@ -66,7 +66,7 @@ export class NotificationService {
   async createWithClient(
     database: Prisma.TransactionClient,
     input: CreateNotificationDto,
-    actorUserId: string,
+    actorUserId: string | null,
   ) {
     const expiresAt = input.expiresAt === undefined ? null : new Date(input.expiresAt);
     if (expiresAt !== null && expiresAt <= new Date())
@@ -115,7 +115,11 @@ export class NotificationService {
         notificationId: notification.id,
         actorUserId,
         action: "notification.create",
-        details: { category: input.category, priority: input.priority },
+        details: {
+          category: input.category,
+          priority: input.priority,
+          ...(actorUserId === null ? { actorKind: "SYSTEM", source: input.source } : {}),
+        },
       },
     });
     return notification;
@@ -247,7 +251,7 @@ export class NotificationService {
         return {
           category,
           channel,
-          enabled: preference?.enabled ?? (category !== "PROMOTION"),
+          enabled: preference?.enabled ?? category !== "PROMOTION",
           quietHoursStartMinute: preference?.quietHoursStartMinute ?? null,
           quietHoursEndMinute: preference?.quietHoursEndMinute ?? null,
           locale: preference?.locale ?? null,
@@ -265,9 +269,9 @@ export class NotificationService {
     if ((start === undefined) !== (end === undefined))
       throw new BadRequestException("Quiet hours require both start and end times");
     const quietHoursUpdate =
-      start === undefined
+      start === undefined || end === undefined
         ? {}
-        : { quietHoursStartMinute: start, quietHoursEndMinute: end as number };
+        : { quietHoursStartMinute: start, quietHoursEndMinute: end };
     const localeUpdate = input.locale === undefined ? {} : { locale: input.locale };
     const preference = await this.prisma.$transaction(async (database) => {
       const saved = await database.notificationPreference.upsert({

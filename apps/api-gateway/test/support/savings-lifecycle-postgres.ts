@@ -6,6 +6,7 @@ import type { Prisma } from "../../src/generated/prisma/client.js";
 import { LedgerService } from "../../src/ledger/ledger.service.js";
 import { SavingsService } from "../../src/savings/savings.service.js";
 import { BudgetService } from "../../src/budget/budget.service.js";
+import { NotificationService } from "../../src/notification/notification.service.js";
 import { SavingsReconciliationService } from "../../src/savings/savings-reconciliation.service.js";
 import { savingsMovementPosting } from "../../src/savings/savings-movement.js";
 import { SavingsReconciliationReviewService } from "../../src/savings/savings-reconciliation-review.service.js";
@@ -133,7 +134,11 @@ try {
       /project is not available/,
     );
     const budget = await budgets.create(owner.owner.id, input);
-    assert.equal((await budgets.usage(owner.owner.id))[0]?.spentAmount, "0");
+    assert.equal(
+      (await budgets.usage(owner.owner.id)).find((item) => item.budgetId === budget.id)
+        ?.spentAmount,
+      "0",
+    );
     assert.deepEqual(await budgets.alertPreferences(owner.owner.id, budget.id), {
       budgetId: budget.id,
       thresholds: [50, 75, 90, 100],
@@ -290,7 +295,7 @@ try {
       }),
       1,
     );
-    const usage = (await budgets.usage(owner.owner.id))[0];
+    const usage = (await budgets.usage(owner.owner.id)).find((item) => item.budgetId === budget.id);
     assert.ok(usage);
     assert.deepEqual(usage.exactSpentAmount, {
       version: 1,
@@ -308,6 +313,106 @@ try {
     assert.equal(candidates.items.length, 1);
     assert.equal(candidates.items[0]?.selected, true);
     assert.equal(candidates.editable, true);
+    const notificationService = new NotificationService(prisma as never);
+    const alertService = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+      notificationService,
+    );
+    const periodAlertBudget = await budgets.create(owner.owner.id, {
+      title: "Alerte de période",
+      scope: "PERIOD",
+      walletId: owner.source.id,
+      currencyCode: "XOF",
+      limitAmount: "10",
+      periodStart: input.periodStart,
+      periodEnd: input.periodEnd,
+      idempotencyKey: randomUUID(),
+    });
+    await Promise.all([
+      alertService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id),
+      alertService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id),
+    ]);
+    const alertNotifications = () =>
+      prisma.notification.findMany({
+        where: { businessReference: periodAlertBudget.id, source: "client-budget" },
+      });
+    const recorded = await alertNotifications();
+    assert.equal(recorded.length, 1);
+    assert.equal(recorded[0]?.type, "client.budget.exceeded");
+    assert.equal(recorded[0].recipientUserId, owner.owner.id);
+    const notificationAudit = await prisma.notificationAudit.findFirstOrThrow({
+      where: { notificationId: recorded[0].id },
+    });
+    assert.equal(notificationAudit.actorUserId, null);
+    assert.deepEqual(notificationAudit.details, {
+      category: "REMINDER",
+      priority: "HIGH",
+      actorKind: "SYSTEM",
+      source: "client-budget",
+    });
+    await budgets.updateAlertPreferences(owner.owner.id, periodAlertBudget.id, {
+      expectedRevision: 0,
+      thresholds: [],
+      exceeded: false,
+    });
+    await alertService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id);
+    assert.equal((await alertNotifications()).length, 1);
+    await budgets.updateAlertPreferences(owner.owner.id, periodAlertBudget.id, {
+      expectedRevision: 1,
+      thresholds: [],
+      exceeded: true,
+    });
+    const failingAlertService = new BudgetService(
+      prisma as never,
+      { evaluateForClient: allowed.evaluate } as never,
+      {
+        createWithClient: async (
+          database: Prisma.TransactionClient,
+          payload: Parameters<NotificationService["createWithClient"]>[1],
+          actor: string | null,
+        ) => {
+          await notificationService.createWithClient(database, payload, actor);
+          throw Error("isolated notification rollback");
+        },
+      } as never,
+    );
+    await assert.rejects(
+      failingAlertService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id),
+      /notification rollback/,
+    );
+    assert.equal((await alertNotifications()).length, 1);
+    await alertService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id);
+    assert.equal((await alertNotifications()).length, 2);
+    await budgets.updateAlertPreferences(owner.owner.id, periodAlertBudget.id, {
+      expectedRevision: 2,
+      thresholds: [100],
+      exceeded: true,
+    });
+    let changedAlertPreferences = false;
+    const revisionRaceService = new BudgetService(
+      {
+        $transaction: async (
+          write: (database: Prisma.TransactionClient) => Promise<unknown>,
+          options: { isolationLevel?: "RepeatableRead"; maxWait: number; timeout: number },
+        ) => {
+          const result = await prisma.$transaction(write, options);
+          if (options.isolationLevel === "RepeatableRead" && !changedAlertPreferences) {
+            changedAlertPreferences = true;
+            await budgets.updateAlertPreferences(owner.owner.id, periodAlertBudget.id, {
+              expectedRevision: 3,
+              thresholds: [],
+              exceeded: false,
+            });
+          }
+          return result;
+        },
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+      notificationService,
+    );
+    await revisionRaceService.notifyBudgetUsage(owner.owner.id, periodAlertBudget.id);
+    assert.equal((await alertNotifications()).length, 2);
     const beforeReadOnlyAudit = await prisma.accessAudit.count({
       where: { targetType: "client_budget", targetId: budget.id },
     });
@@ -437,7 +542,11 @@ try {
       }),
       1,
     );
-    assert.equal((await budgets.usage(owner.owner.id))[0]?.spentAmount, "0");
+    assert.equal(
+      (await budgets.usage(owner.owner.id)).find((item) => item.budgetId === budget.id)
+        ?.spentAmount,
+      "0",
+    );
     const raced = await Promise.allSettled([
       budgets.setProjectTransaction(owner.owner.id, budget.id, posting.id, true),
       budgets.updateStatus(owner.owner.id, budget.id, "ARCHIVED"),

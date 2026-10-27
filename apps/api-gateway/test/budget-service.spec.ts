@@ -122,7 +122,7 @@ test("a category update produces one private idempotent budget alert at the reac
     } as never,
     { evaluateForClient: () => Promise.resolve(enabled) } as never,
     {
-      create: (input: unknown) => {
+      createWithClient: (_database: unknown, input: unknown) => {
         notifications.push(input);
         return Promise.resolve({});
       },

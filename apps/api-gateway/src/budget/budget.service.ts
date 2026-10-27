@@ -578,9 +578,17 @@ export class BudgetService {
       { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
     );
   }
-  private async usageInSnapshot(userId: string, database: Prisma.TransactionClient) {
+  private async usageInSnapshot(
+    userId: string,
+    database: Prisma.TransactionClient,
+    budgetIds?: string[],
+  ) {
     const budgets = await database.clientBudget.findMany({
-      where: { ownerUserId: userId, status: { not: "ARCHIVED" } },
+      where: {
+        ownerUserId: userId,
+        status: { not: "ARCHIVED" },
+        ...(budgetIds === undefined ? {} : { id: { in: budgetIds } }),
+      },
     });
     const groupIds = [
       ...new Set(
@@ -820,32 +828,67 @@ export class BudgetService {
     });
   }
   async notifyCategoryUsage(userId: string, category: string) {
-    if (this.notifications === undefined) return;
-    const [usage, budgets] = await Promise.all([
-      this.usage(userId),
-      this.prisma.clientBudget.findMany({
-        where: { ownerUserId: userId, status: "ACTIVE", scope: "CATEGORY" },
-        select: {
-          id: true,
-          title: true,
-          scopeValue: true,
-          alertThresholds: true,
-          alertOnExceeded: true,
-          alertRevision: true,
-          wallet: { select: { countryCode: true, environment: true } },
-        },
-      }),
-    ]);
+    return this.notifyUsage(userId, { category }, userId);
+  }
+  /** Internal reconciliation only: the owner still comes from a persisted budget. */
+  async notifyBudgetUsage(userId: string, budgetId: string) {
+    return this.notifyUsage(userId, { budgetId }, null);
+  }
+  private async notifyUsage(
+    userId: string,
+    filter: { category?: string; budgetId?: string },
+    actorUserId: string | null,
+  ) {
+    const notifications = this.notifications;
+    if (notifications === undefined) return;
+    const decision = await this.capabilities.evaluateForClient(userId, "budgets");
+    if (!this.permitsOperation(decision, false)) {
+      // A disabled capability is an expected reconciliation skip, not an incident.
+      if (actorUserId === null) return;
+      throw new ConflictException("Budget capability is not available");
+    }
+    const { usage, budgets } = await this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        const usage = await this.usageInSnapshot(
+          userId,
+          database,
+          filter.budgetId === undefined ? undefined : [filter.budgetId],
+        );
+        const budgets = await database.clientBudget.findMany({
+          where: {
+            ownerUserId: userId,
+            status: "ACTIVE",
+            ...(filter.budgetId === undefined
+              ? { scope: "CATEGORY" as const }
+              : { id: filter.budgetId }),
+          },
+          select: {
+            id: true,
+            title: true,
+            scopeValue: true,
+            alertThresholds: true,
+            alertOnExceeded: true,
+            alertRevision: true,
+            wallet: { select: { countryCode: true, environment: true } },
+          },
+        });
+        return { usage, budgets };
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 15000 },
+    );
     const usageByBudgetId = new Map(usage.map((item) => [item.budgetId, item]));
     for (const budget of budgets) {
       if (
-        (budget.scopeValue === null ? null : normalizeBudgetCategory(budget.scopeValue)) !==
-          normalizeBudgetCategory(category) ||
+        (filter.category !== undefined &&
+          (budget.scopeValue === null ? null : normalizeBudgetCategory(budget.scopeValue)) !==
+            normalizeBudgetCategory(filter.category)) ||
         budget.wallet === null
       )
         continue;
       const current = usageByBudgetId.get(budget.id);
       if (current === undefined) continue;
+      const wallet = budget.wallet;
       const threshold = budgetAlertThreshold(
         current.exactSpentAmount === undefined
           ? BigInt(current.spentAmount) * EXACT_LEDGER_SCALE
@@ -858,37 +901,51 @@ export class BudgetService {
         },
       );
       if (threshold === null) continue;
-      await this.notifications.create(
-        {
-          recipientUserId: userId,
-          type: `client.budget.${threshold === "EXCEEDED" ? "exceeded" : "threshold"}`,
-          category: "REMINDER",
-          priority: threshold === "EXCEEDED" || threshold === "100" ? "HIGH" : "NORMAL",
-          sensitivity: "PRIVATE",
-          title:
-            threshold === "EXCEEDED"
-              ? `Budget ${budget.title} dépassé`
-              : `Budget ${budget.title} : ${threshold} % atteint`,
-          body:
-            threshold === "EXCEEDED"
-              ? "Votre plafond de budget est dépassé."
-              : "Votre budget approche de son plafond.",
-          locale: "fr-FR",
-          countryCode: budget.wallet.countryCode,
-          environment: budget.wallet.environment,
-          idempotencyKey:
-            budget.alertRevision > 0
-              ? `budget-alert:${budget.id}:r${String(budget.alertRevision)}:${threshold}`
-              : `budget-alert:${budget.id}:${threshold}`,
-          source: "client-budget",
-          businessReference: budget.id,
-          metadata: {
-            budgetId: budget.id,
-            threshold,
-            ...(budget.alertRevision > 0 ? { revision: budget.alertRevision } : {}),
-          },
+      // Recheck current lifecycle/preferences while serializing emitters for this
+      // budget. Only database writes happen under this lock, never network delivery.
+      await this.prisma.$transaction(
+        async (database) => {
+          const locked = await database.$queryRaw<{ id: string }[]>`
+          SELECT id FROM client_budgets WHERE id = ${budget.id}::uuid
+            AND owner_user_id = ${userId}::uuid AND status = 'ACTIVE'
+            AND alert_revision = ${budget.alertRevision} FOR UPDATE
+        `;
+          if (locked.length !== 1) return;
+          await notifications.createWithClient(
+            database,
+            {
+              recipientUserId: userId,
+              type: `client.budget.${threshold === "EXCEEDED" ? "exceeded" : "threshold"}`,
+              category: "REMINDER",
+              priority: threshold === "EXCEEDED" || threshold === "100" ? "HIGH" : "NORMAL",
+              sensitivity: "PRIVATE",
+              title:
+                threshold === "EXCEEDED"
+                  ? `Budget ${budget.title} dépassé`
+                  : `Budget ${budget.title} : ${threshold} % atteint`,
+              body:
+                threshold === "EXCEEDED"
+                  ? "Votre plafond de budget est dépassé."
+                  : "Votre budget approche de son plafond.",
+              locale: "fr-FR",
+              countryCode: wallet.countryCode,
+              environment: wallet.environment,
+              idempotencyKey:
+                budget.alertRevision > 0
+                  ? `budget-alert:${budget.id}:r${String(budget.alertRevision)}:${threshold}`
+                  : `budget-alert:${budget.id}:${threshold}`,
+              source: "client-budget",
+              businessReference: budget.id,
+              metadata: {
+                budgetId: budget.id,
+                threshold,
+                ...(budget.alertRevision > 0 ? { revision: budget.alertRevision } : {}),
+              },
+            },
+            actorUserId,
+          );
         },
-        userId,
+        { maxWait: 5000, timeout: 15000 },
       );
     }
   }
