@@ -177,7 +177,7 @@ void test("budget screen keys account state, guards async continuations and disa
     "getClientBudgetWallet(session)",
     "editable={!submitting}",
     "disabled={submitting}",
-    "disabled={submitting || updatingId === budget.id}",
+    "access?.canService !== true",
     "Number.isNaN(new Date(end).getTime())",
     "Actualiser les budgets",
     "Aucun budget pour le moment.",

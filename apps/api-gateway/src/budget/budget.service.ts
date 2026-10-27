@@ -72,6 +72,9 @@ const budgetSettingsSelection = {
   alertRevision: true,
   periodStart: true,
   periodEnd: true,
+  walletId: true,
+  scope: true,
+  scopeValue: true,
 } as const;
 
 export function budgetAlertThreshold(
@@ -129,6 +132,13 @@ export class BudgetService {
       select: budgetPublicSelection,
     });
   }
+  async access(userId: string) {
+    const decision = await this.guard(userId, false);
+    return {
+      canCreate: this.permitsOperation(decision, "NEW"),
+      canService: this.permitsOperation(decision, "SERVICE"),
+    };
+  }
   async groups(userId: string, walletId: string, after?: string) {
     if (after !== undefined && (typeof after !== "string" || !budgetSourceIdPattern.test(after)))
       throw new ConflictException("Budget group cursor is invalid");
@@ -154,6 +164,46 @@ export class BudgetService {
       items,
       nextCursor: rows.length > 100 ? (items.at(-1)?.id ?? null) : null,
     };
+  }
+  private async validateScopeSource(
+    database: Pick<Prisma.TransactionClient, "clientProject" | "expenseGroup" | "merchantProfile">,
+    userId: string,
+    wallet: { id: string; environment: string },
+    currencyCode: string,
+    scope: string,
+    scopeValue: string | null,
+  ) {
+    if (
+      scope === "PROJECT" &&
+      (await database.clientProject.findFirst({
+        where: { id: scopeValue ?? "", ownerUserId: userId, currencyCode },
+        select: { id: true },
+      })) === null
+    )
+      throw new ConflictException("Budget project is not available");
+    if (
+      scope === "GROUP" &&
+      (await database.expenseGroup.findFirst({
+        where: {
+          id: scopeValue ?? "",
+          environment: wallet.environment,
+          memberships: { some: { userId } },
+        },
+        select: { id: true },
+      })) === null
+    )
+      throw new ConflictException("Budget group is not available");
+    if (
+      scope === "MERCHANT" &&
+      (await database.merchantProfile.findFirst({
+        where: {
+          id: scopeValue ?? "",
+          settlementWallet: { incomingPayments: { some: postedMerchantPaymentFrom(wallet.id) } },
+        },
+        select: { id: true },
+      })) === null
+    )
+      throw new ConflictException("Budget merchant is not available");
   }
   async create(
     userId: string,
@@ -225,6 +275,8 @@ export class BudgetService {
             limitAmount: BigInt(input.limitAmount),
             periodStart: start,
             periodEnd: end,
+            scope: input.scope,
+            scopeValue,
           }
         : publicBudget;
     };
@@ -242,39 +294,15 @@ export class BudgetService {
     });
     if (wallet?.currencyCode !== input.currencyCode)
       throw new ConflictException("Budget wallet is not available");
-    if (input.scope === "PROJECT") {
-      await this.guardProjectAccess(userId, "NEW");
-      const project = await this.prisma.clientProject.findFirst({
-        where: { id: scopeValue ?? "", ownerUserId: userId, currencyCode: wallet.currencyCode },
-        select: { id: true },
-      });
-      if (project === null) throw new ConflictException("Budget project is not available");
-    }
-    if (input.scope === "GROUP") {
-      const group = await this.prisma.expenseGroup.findFirst({
-        where: {
-          id: scopeValue ?? "",
-          environment: wallet.environment,
-          memberships: { some: { userId } },
-        },
-        select: { id: true },
-      });
-      if (group === null) throw new ConflictException("Budget group is not available");
-    }
-    if (input.scope === "MERCHANT") {
-      const merchant = await this.prisma.merchantProfile.findFirst({
-        where: {
-          id: scopeValue ?? "",
-          settlementWallet: {
-            incomingPayments: {
-              some: postedMerchantPaymentFrom(wallet.id),
-            },
-          },
-        },
-        select: { id: true },
-      });
-      if (merchant === null) throw new ConflictException("Budget merchant is not available");
-    }
+    if (input.scope === "PROJECT") await this.guardProjectAccess(userId, "NEW");
+    await this.validateScopeSource(
+      this.prisma,
+      userId,
+      wallet,
+      input.currencyCode,
+      input.scope,
+      scopeValue,
+    );
     try {
       return await this.prisma.$transaction(
         async (database) => {
@@ -472,8 +500,8 @@ export class BudgetService {
   async projectTransactions(userId: string, budgetId: string, after?: string) {
     if (after !== undefined && !budgetSourceIdPattern.test(after))
       throw new ConflictException("Invalid transaction cursor");
-    await this.guard(userId, false);
-    await this.guardProjectAccess(userId);
+    const budgetDecision = await this.guard(userId, false);
+    const projectDecision = await this.guardProjectAccess(userId);
     return this.prisma.$transaction(
       async (database) => {
         await database.$executeRaw`SET TRANSACTION READ ONLY`;
@@ -522,7 +550,20 @@ export class BudgetService {
           budgetId: budget.id,
           walletId: budget.walletId,
           currencyCode: budget.currencyCode,
-          editable: budget.status !== "ARCHIVED",
+          editable:
+            budget.status !== "ARCHIVED" &&
+            ((this.permitsOperation(budgetDecision, "NEW") &&
+              this.permitsOperation(projectDecision, "NEW")) ||
+              (this.permitsOperation(budgetDecision, "SERVICE") &&
+                this.permitsOperation(projectDecision, "SERVICE"))),
+          canAttach:
+            budget.status !== "ARCHIVED" &&
+            this.permitsOperation(budgetDecision, "NEW") &&
+            this.permitsOperation(projectDecision, "NEW"),
+          canDetach:
+            budget.status !== "ARCHIVED" &&
+            this.permitsOperation(budgetDecision, "SERVICE") &&
+            this.permitsOperation(projectDecision, "SERVICE"),
           items,
           nextCursor: rows.length > 50 ? (items.at(-1)?.transactionId ?? null) : null,
         };
@@ -600,15 +641,117 @@ export class BudgetService {
       { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
     );
   }
+  async expenseTransactions(userId: string, budgetId: string, after?: string, revision?: string) {
+    if (
+      (after !== undefined && !budgetSourceIdPattern.test(after)) ||
+      (revision !== undefined &&
+        (!/^(0|[1-9]\d{0,9})$/.test(revision) || Number(revision) > 2147483647)) ||
+      (after !== undefined && revision === undefined)
+    )
+      throw new ConflictException("Invalid budget page");
+    await this.guard(userId, false);
+    const projectDecision = await this.capabilities.evaluateForClient(userId, "projects");
+    return this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId },
+          select: { ...budgetPublicSelection, settingsRevision: true },
+        });
+        if (!budget?.walletId) throw new ConflictException("Budget is not available");
+        if (revision !== undefined && budget.settingsRevision !== Number(revision))
+          throw new ConflictException("Budget changed; refresh before continuing");
+        if (
+          !(["PERIOD", "CATEGORY", "MERCHANT", "GROUP", "PROJECT"] as readonly string[]).includes(
+            budget.scope,
+          )
+        )
+          throw new ConflictException("Budget source is not available");
+        if (budget.scope === "PROJECT" && !this.permitsOperation(projectDecision, false))
+          throw new ConflictException("Budget project capability is not available");
+        const wallet = await database.wallet.findFirst({
+          where: { id: budget.walletId, ownerUserId: userId, currencyCode: budget.currencyCode },
+          select: { id: true, environment: true },
+        });
+        if (wallet === null) throw new ConflictException("Budget wallet is not available");
+        await this.validateScopeSource(
+          database,
+          userId,
+          wallet,
+          budget.currencyCode,
+          budget.scope,
+          budget.scopeValue,
+        );
+        const where = this.projectTransactionWhere(userId, { ...budget, walletId: wallet.id });
+        const cursor =
+          after === undefined
+            ? null
+            : await database.ledgerTransaction.findFirst({
+                where: { ...where, id: after },
+                select: { id: true },
+              });
+        if (after !== undefined && cursor === null)
+          throw new ConflictException("Transaction cursor is not available");
+        const rows = await database.ledgerTransaction.findMany({
+          where,
+          ...(cursor === null ? {} : { cursor: { id: cursor.id }, skip: 1 }),
+          select: { id: true, description: true, effectiveAt: true },
+          orderBy: [{ effectiveAt: "desc" }, { id: "desc" }],
+          take: 51,
+        });
+        const scanned = rows.slice(0, 50);
+        const amounts = new Map<string, bigint>();
+        const result = await this.usageInSnapshot(userId, database, [budgetId], {
+          transactionIds: scanned.map((row) => row.id),
+          includeArchived: true,
+          record: (id, atoms) => amounts.set(id, (amounts.get(id) ?? 0n) + atoms),
+        });
+        if (result.length !== 1) throw new ConflictException("Budget source is not available");
+        return {
+          budgetId,
+          walletId: wallet.id,
+          currencyCode: budget.currencyCode,
+          scope: budget.scope,
+          scopeValue: budget.scopeValue,
+          periodStart: budget.periodStart.toISOString(),
+          periodEnd: budget.periodEnd.toISOString(),
+          revision: budget.settingsRevision,
+          calculatedAt: new Date().toISOString(),
+          scannedCount: scanned.length,
+          items: scanned.flatMap((row) => {
+            const atoms = amounts.get(row.id) ?? 0n;
+            return atoms <= 0n
+              ? []
+              : [
+                  {
+                    transactionId: row.id,
+                    description: row.description,
+                    effectiveAt: row.effectiveAt.toISOString(),
+                    amount: wholeLedgerUnitsFromAtoms(atoms).toString(),
+                    exactAmount: exactLedgerAmountFromAtoms(atoms),
+                  },
+                ];
+          }),
+          nextCursor: rows.length > 50 ? (scanned.at(-1)?.id ?? null) : null,
+        };
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 15000 },
+    );
+  }
   private async usageInSnapshot(
     userId: string,
     database: Prisma.TransactionClient,
     budgetIds?: string[],
+    details?: {
+      transactionIds: string[];
+      includeArchived: boolean;
+      record: (id: string, atoms: bigint) => void;
+    },
   ) {
     const budgets = await database.clientBudget.findMany({
       where: {
         ownerUserId: userId,
-        status: { not: "ARCHIVED" },
+        ...(details?.includeArchived === true ? {} : { status: { not: "ARCHIVED" as const } }),
         ...(budgetIds === undefined ? {} : { id: { in: budgetIds } }),
       },
     });
@@ -669,7 +812,10 @@ export class BudgetService {
               budget: { ownerUserId: userId },
               OR: projectBudgets.map((budget) => ({
                 budgetId: budget.id,
-                transaction: this.projectTransactionWhere(userId, budget),
+                transaction: {
+                  ...this.projectTransactionWhere(userId, budget),
+                  ...(details === undefined ? {} : { id: { in: details.transactionIds } }),
+                },
               })),
             },
             select: { budgetId: true, transactionId: true },
@@ -682,6 +828,7 @@ export class BudgetService {
     // all of the owner's debits in each relevant transaction.
     const transactionWindow = {
       status: "POSTED" as const,
+      ...(details === undefined ? {} : { id: { in: details.transactionIds } }),
       OR: trackableBudgets.map((budget) => ({
         effectiveAt: budgetTimeWindow(budget.periodStart, budget.periodEnd),
       })),
@@ -777,6 +924,7 @@ export class BudgetService {
           : null;
       let spent = 0n;
       for (const entry of groupedEntries.values()) {
+        const beforeContribution = spent;
         const rawCategory = categoryByTransaction.get(entry.transactionId);
         const category =
           rawCategory === undefined ? undefined : normalizeBudgetCategory(rawCategory);
@@ -830,6 +978,8 @@ export class BudgetService {
             .filter((line) => normalizeBudgetCategory(line.category) === normalizedScope)
             .reduce((sum, line) => sum + line.amount * EXACT_LEDGER_SCALE, 0n);
         } else if (category === normalizedScope) spent += entry.exactAtoms;
+        if (details !== undefined && spent > beforeContribution)
+          details.record(entry.transactionId, spent - beforeContribution);
       }
       const limitAtoms = budget.limitAmount * EXACT_LEDGER_SCALE;
       const remainingAtoms = limitAtoms > spent ? limitAtoms - spent : 0n;
@@ -981,6 +1131,9 @@ export class BudgetService {
       settingsRevision: number;
       periodStart: Date;
       periodEnd: Date;
+      walletId: string | null;
+      scope: string;
+      scopeValue: string | null;
     },
     decision: CapabilityDecision,
   ) {
@@ -992,6 +1145,9 @@ export class BudgetService {
       revision: budget.settingsRevision,
       periodStart: budget.periodStart.toISOString(),
       periodEnd: budget.periodEnd.toISOString(),
+      walletId: budget.walletId,
+      scope: budget.scope,
+      scopeValue: budget.scopeValue,
       editable: budget.status !== "ARCHIVED" && this.permitsOperation(decision, "SERVICE"),
     };
   }
@@ -1013,6 +1169,8 @@ export class BudgetService {
       limitAmount: string;
       periodStart?: string;
       periodEnd?: string;
+      scope?: "CATEGORY" | "PERIOD" | "MERCHANT" | "GROUP" | "PROJECT";
+      scopeValue?: string | null;
     },
   ) {
     if (
@@ -1045,7 +1203,25 @@ export class BudgetService {
       period = { start, end };
     }
     const title = input.title.normalize("NFC").trim();
+    const hasScope = input.scope !== undefined || input.scopeValue !== undefined;
+    const scopeValue = typeof input.scopeValue === "string" ? input.scopeValue.trim() : null;
+    if (
+      hasScope &&
+      (!(["CATEGORY", "PERIOD", "MERCHANT", "GROUP", "PROJECT"] as readonly unknown[]).includes(
+        input.scope,
+      ) ||
+        (input.scope === "PERIOD"
+          ? input.scopeValue !== null
+          : scopeValue === null || scopeValue === "" || scopeValue.length > 160) ||
+        (input.scope !== "CATEGORY" &&
+          input.scope !== "PERIOD" &&
+          !budgetSourceIdPattern.test(scopeValue ?? "")))
+    )
+      throw new ConflictException("Invalid budget scope");
     const decision = await this.guard(userId, false);
+    const projectDecision = hasScope
+      ? await this.capabilities.evaluateForClient(userId, "projects")
+      : null;
     return this.prisma.$transaction(
       async (database) => {
         const locked = await database.$queryRaw<
@@ -1058,9 +1234,12 @@ export class BudgetService {
         });
         if (budget === null || budget.status === "ARCHIVED")
           throw new ConflictException("Budget settings cannot change");
+        const scopeChanged =
+          hasScope && (budget.scope !== input.scope || budget.scopeValue !== scopeValue);
         if (
           budget.title === title &&
           budget.limitAmount.toString() === input.limitAmount &&
+          !scopeChanged &&
           (period === undefined ||
             (budget.periodStart.getTime() === period.start.getTime() &&
               budget.periodEnd.getTime() === period.end.getTime()))
@@ -1077,12 +1256,45 @@ export class BudgetService {
             "Budget settings changed concurrently; refresh before retrying",
           );
         await this.requireAuditProtection(database);
+        let removedProjectLinks = 0;
+        if (scopeChanged) {
+          if (
+            projectDecision !== null &&
+            (input.scope === "PROJECT" || budget.scope === "PROJECT") &&
+            !this.permitsOperation(projectDecision, input.scope === "PROJECT" ? "NEW" : "SERVICE")
+          )
+            throw new ConflictException("Budget project capability is not available");
+          const wallet = await database.wallet.findFirst({
+            where: {
+              id: budget.walletId ?? "",
+              ownerUserId: userId,
+              status: "ACTIVE",
+              currencyCode: budget.currencyCode,
+            },
+            select: { id: true, environment: true },
+          });
+          if (wallet === null) throw new ConflictException("Budget wallet is not available");
+          await this.validateScopeSource(
+            database,
+            userId,
+            wallet,
+            budget.currencyCode,
+            input.scope ?? budget.scope,
+            scopeValue,
+          );
+          removedProjectLinks = (
+            await database.clientBudgetTransactionLink.deleteMany({ where: { budgetId } })
+          ).count;
+        }
         const changed = await database.clientBudget.update({
           where: { id: budget.id },
           data: {
             title,
             limitAmount: BigInt(input.limitAmount),
             ...(period === undefined ? {} : { periodStart: period.start, periodEnd: period.end }),
+            ...(scopeChanged && input.scope !== undefined
+              ? { scope: input.scope, scopeValue }
+              : {}),
             settingsRevision: { increment: 1 },
             alertRevision: { increment: 1 },
           },
@@ -1100,6 +1312,11 @@ export class BudgetService {
               alertRevision: budget.alertRevision,
               periodStart: budget.periodStart.toISOString(),
               periodEnd: budget.periodEnd.toISOString(),
+              scope: budget.scope,
+              scopeValueHash:
+                budget.scopeValue === null
+                  ? null
+                  : createHash("sha256").update(budget.scopeValue).digest("hex"),
             },
             newValue: {
               limitAmount: input.limitAmount,
@@ -1108,6 +1325,12 @@ export class BudgetService {
               titleChanged: budget.title !== title,
               periodStart: changed.periodStart.toISOString(),
               periodEnd: changed.periodEnd.toISOString(),
+              scope: changed.scope,
+              scopeValueHash:
+                changed.scopeValue === null
+                  ? null
+                  : createHash("sha256").update(changed.scopeValue).digest("hex"),
+              removedProjectLinks,
             },
           },
         });

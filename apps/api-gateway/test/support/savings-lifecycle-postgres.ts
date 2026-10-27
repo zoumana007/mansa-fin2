@@ -326,6 +326,94 @@ try {
     assert.equal(restored.scopeValue, original.scopeValue);
     assert.equal(restored.currencyCode, original.currencyCode);
     assert.equal(restored.alertRevision, original.alertRevision + 2);
+    // Drilldown scans native timestamp/ID pages and shares the usage calculator.
+    const counted: string[] = [];
+    let expenseCursor: string | undefined;
+    let total = 0n;
+    for (let index = 0; index < 4; index++) {
+      const page = await budgets.expenseTransactions(
+        owner.owner.id,
+        january.id,
+        expenseCursor,
+        "0",
+      );
+      counted.push(...page.items.map((item) => item.transactionId));
+      total += page.items.reduce((sum, item) => sum + BigInt(item.amount), 0n);
+      if (page.nextCursor === null) break;
+      expenseCursor = page.nextCursor;
+    }
+    assert.deepEqual(
+      counted,
+      expected.map((item) => item.id),
+    );
+    assert.equal(total, 133n);
+    const projectExpenses = await budgets.expenseTransactions(owner.owner.id, projectBudget.id);
+    assert.deepEqual(
+      projectExpenses.items.map((item) => item.transactionId),
+      [tail.id],
+    );
+    assert.equal(projectExpenses.items[0]?.amount, "20");
+    assert.ok(projectExpenses.nextCursor);
+    const beforeScope = await budgets.settings(owner.owner.id, projectBudget.id);
+    const scopeEdit = {
+      expectedRevision: beforeScope.revision,
+      title: beforeScope.title,
+      limitAmount: beforeScope.limitAmount,
+      scope: "PERIOD" as const,
+      scopeValue: null,
+    };
+    const failing = new BudgetService(
+      {
+        $transaction: (write: (database: Prisma.TransactionClient) => Promise<unknown>) =>
+          prisma.$transaction((database) =>
+            write({
+              ...database,
+              accessAudit: {
+                ...database.accessAudit,
+                create: () => {
+                  throw new Error("scope audit unavailable");
+                },
+              },
+            }),
+          ),
+      } as never,
+      { evaluateForClient: allowed.evaluate } as never,
+    );
+    await assert.rejects(
+      failing.updateSettings(owner.owner.id, projectBudget.id, scopeEdit),
+      /scope audit unavailable/,
+    );
+    assert.deepEqual(await budgets.settings(owner.owner.id, projectBudget.id), beforeScope);
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: projectBudget.id } }),
+      1,
+    );
+    await budgets.updateSettings(owner.owner.id, projectBudget.id, scopeEdit);
+    assert.equal(
+      await prisma.clientBudgetTransactionLink.count({ where: { budgetId: projectBudget.id } }),
+      0,
+    );
+    await assert.rejects(
+      budgets.expenseTransactions(
+        owner.owner.id,
+        projectBudget.id,
+        undefined,
+        String(beforeScope.revision),
+      ),
+      /changed/,
+    );
+    const replayReceipt = await budgets.create(owner.owner.id, {
+      ...input,
+      scope: "PROJECT",
+      scopeValue: project.id,
+      idempotencyKey: original.idempotencyKey,
+    });
+    assert.equal(replayReceipt.scope, "PROJECT");
+    assert.equal(replayReceipt.scopeValue, project.id);
+    assert.equal((await budgets.settings(owner.owner.id, projectBudget.id)).scope, "PERIOD");
+    await budgets.updateStatus(owner.owner.id, january.id, "ARCHIVED");
+    assert.equal((await budgets.expenseTransactions(owner.owner.id, january.id)).items.length, 50);
+    await assert.rejects(budgets.expenseTransactions(f.owner.id, january.id), /not available/);
     assert.equal(await prisma.ledgerTransaction.count(), postingCount);
     assert.equal(await prisma.ledgerAudit.count(), auditCount);
   }

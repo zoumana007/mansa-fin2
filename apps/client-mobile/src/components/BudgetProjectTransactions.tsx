@@ -27,6 +27,7 @@ export function BudgetProjectTransactions({
   const [items, setItems] = useState<BudgetProjectTransaction[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [editable, setEditable] = useState(false);
+  const [rights, setRights] = useState({ canAttach: false, canDetach: false });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
@@ -52,6 +53,7 @@ export function BudgetProjectTransactions({
           ]);
           setNextCursor(page.nextCursor);
           setEditable(page.editable);
+          setRights({ canAttach: page.canAttach, canDetach: page.canDetach });
         }
       } catch (caught) {
         if (current())
@@ -72,7 +74,13 @@ export function BudgetProjectTransactions({
     };
   }, [load, gate]);
   const select = async (item: BudgetProjectTransaction) => {
-    if (busy.current || mutationBusy.current || !editable) return;
+    if (
+      busy.current ||
+      mutationBusy.current ||
+      !editable ||
+      (item.selected ? !rights.canDetach : !rights.canAttach)
+    )
+      return;
     busy.current = true;
     mutationBusy.current = true;
     const current = gate.begin("mutation");
@@ -126,7 +134,9 @@ export function BudgetProjectTransactions({
         {error === null ? null : <Text style={styles.error}>{error}</Text>}
         {loading ? <Text style={styles.text}>Chargement…</Text> : null}
         {!loading && !editable && error === null ? (
-          <Text style={styles.text}>Budget archivé : consultation uniquement.</Text>
+          <Text style={styles.text}>
+            Consultation uniquement selon les droits actuels du budget.
+          </Text>
         ) : null}
         {!loading && items.length === 0 && error === null ? (
           <Text style={styles.text}>Aucune dépense éligible sur ce compte et cette période.</Text>
@@ -151,7 +161,9 @@ export function BudgetProjectTransactions({
                   ? "Retire la classification sans annuler la transaction"
                   : "Classe cette dépense dans ce budget sans mouvement de fonds"
               }
-              disabled={loading || !editable}
+              disabled={
+                loading || !editable || (item.selected ? !rights.canDetach : !rights.canAttach)
+              }
               onPress={() => {
                 void select(item);
               }}

@@ -14,6 +14,7 @@ import { ActionButton } from "./ActionButton";
 import { FinanceActionSheet } from "./FinanceActionSheet";
 import { BudgetPeriodPicker } from "./BudgetPeriodPicker";
 import type { BudgetPeriodDraft } from "../utils/budget-period";
+import { BudgetScopePicker, editableBudgetScope } from "./BudgetScopePicker";
 
 export function BudgetSettings({
   session,
@@ -30,6 +31,7 @@ export function BudgetSettings({
   const [title, setTitle] = useState("");
   const [limit, setLimit] = useState("");
   const [period, setPeriod] = useState<BudgetPeriodDraft | null>(null);
+  const [source, setSource] = useState<Pick<Settings, "scope" | "scopeValue"> | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [uncertain, setUncertain] = useState(false);
@@ -41,6 +43,7 @@ export function BudgetSettings({
     setConfirmed(value);
     setTitle(value.title);
     setLimit(analyticalAmountForInput(value.limitAmount, value.currencyCode));
+    setSource({ scope: value.scope, scopeValue: value.scopeValue });
     setPeriod({
       kind: "CUSTOM",
       anchor: value.periodStart,
@@ -76,6 +79,17 @@ export function BudgetSettings({
   const save = async () => {
     if (disabled || busy.current || period === null) return;
     const limitAmount = majorAmountToMinor(limit, confirmed.currencyCode);
+    const sourceChanged =
+      source !== null &&
+      (source.scope !== confirmed.scope || source.scopeValue !== confirmed.scopeValue);
+    if (
+      sourceChanged &&
+      (!editableBudgetScope(source.scope) ||
+        (source.scope !== "PERIOD" && (source.scopeValue ?? "").trim() === ""))
+    ) {
+      setError("Choisissez un périmètre et sa source.");
+      return;
+    }
     if (
       limitAmount === null ||
       !/^[1-9]\d{0,18}$/.test(limitAmount) ||
@@ -99,6 +113,12 @@ export function BudgetSettings({
         limitAmount,
         periodStart: period.periodStart,
         periodEnd: period.periodEnd,
+        ...(sourceChanged && editableBudgetScope(source.scope)
+          ? {
+              scope: source.scope,
+              scopeValue: source.scope === "PERIOD" ? null : source.scopeValue,
+            }
+          : {}),
       });
       if (current()) {
         apply(next);
@@ -126,9 +146,9 @@ export function BudgetSettings({
     >
       <ScrollView contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.lg }}>
         <Text style={{ color: colors.text }}>
-          Modifiez le nom, la limite ou la période de suivi. Le compte, la devise et les écritures
-          financières restent inchangés. La consommation sera recalculée sur la période choisie.
-          Aucun argent n’est déplacé.
+          Modifiez le nom, la limite, la période ou le périmètre de suivi. Le compte, la devise et
+          les écritures financières restent inchangés. La consommation sera recalculée sur la
+          période choisie. Aucun argent n’est déplacé.
         </Text>
         <ActionButton
           accessibilityHint="Relit les réglages serveur et remplace les modifications non enregistrées"
@@ -175,6 +195,27 @@ export function BudgetSettings({
             {`Période enregistrée : ${new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "medium" }).format(new Date(confirmed.periodStart))} — ${new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "medium" }).format(new Date(confirmed.periodEnd))}. Ces horaires sont conservés si vous ne modifiez pas les dates.`}
           </Text>
         )}
+        {source === null ? null : (
+          <BudgetScopePicker
+            session={session}
+            walletId={confirmed?.walletId ?? session.payerWalletId}
+            scope={source.scope}
+            scopeValue={source.scopeValue ?? ""}
+            disabled={disabled || confirmed.walletId === null}
+            onChange={(scope, value) => {
+              if (!busy.current)
+                setSource({ scope, scopeValue: scope === "PERIOD" ? null : value });
+            }}
+          />
+        )}
+        {source !== null &&
+        confirmed !== null &&
+        (source.scope !== confirmed.scope || source.scopeValue !== confirmed.scopeValue) ? (
+          <Text style={{ color: colors.textMuted }}>
+            Changer de périmètre retire les affectations Projet de ce budget. Les transactions
+            financières et l’historique d’audit restent intacts.
+          </Text>
+        ) : null}
         {error === null ? null : <Text style={{ color: colors.danger }}>{error}</Text>}
         {message === null ? null : (
           <Text accessibilityLiveRegion="polite" style={{ color: colors.text }}>

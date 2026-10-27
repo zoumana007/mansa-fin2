@@ -50,6 +50,9 @@ class UpdateBudgetStatusDto {
 class BudgetSourceQueryDto {
   @IsOptional() @IsUUID() after?: string;
 }
+class BudgetExpensesQueryDto extends BudgetSourceQueryDto {
+  @IsOptional() @Matches(/^(0|[1-9]\d{0,9})$/) revision?: string;
+}
 class BudgetProjectTransactionDto {
   @IsBoolean() selected!: boolean;
 }
@@ -74,11 +77,35 @@ class BudgetSettingsDto {
   @ValidateIf((_object, value: unknown) => value !== undefined)
   @IsISO8601()
   periodEnd?: string;
+  @ValidateIf((_object, value: unknown) => value !== undefined)
+  @Matches(/^(CATEGORY|PERIOD|MERCHANT|GROUP|PROJECT)$/)
+  scope?: "CATEGORY" | "PERIOD" | "MERCHANT" | "GROUP" | "PROJECT";
+  @ValidateIf((_object, value: unknown) => value !== undefined && value !== null)
+  @IsString()
+  @Length(1, 160)
+  scopeValue?: string | null;
 }
 @Controller("v1/budgets")
 @RequireAuthenticated()
 export class BudgetController {
   constructor(private readonly budgets: BudgetService) {}
+  @Get("access") @Header("Cache-Control", "private, no-store") access(
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.access(request.authentication.userId);
+  }
+  @Get(":budgetId/expenses") @Header("Cache-Control", "private, no-store") expenses(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Query() query: BudgetExpensesQueryDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.expenseTransactions(
+      request.authentication.userId,
+      budgetId,
+      query.after,
+      query.revision,
+    );
+  }
   @Get(":budgetId/settings") @Header("Cache-Control", "private, no-store") settings(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
     @Req() request: AuthenticatedRequest,

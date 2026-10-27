@@ -1023,3 +1023,57 @@ ESLint, formatage, les 11 contrôles structure/sécurité et exports iOS/Android
 passent. Les tests couvrent aussi le contrat de confirmation des deux dates,
 le refus d’une paire incomplète et le raccordement du calendrier aux réglages.
 La compilation NestJS passe également.
+
+## 26. Budgets personnels : périmètre, dépenses, archives et droits Control
+
+Bloc fonctionnel complémentaire aux sections précédentes, sans refonte visuelle
+des autres écrans et sans modification des documents officiels de `main`.
+
+- Les réglages permettent de remplacer le périmètre par catégorie, période,
+  commerçant déjà payé, groupe auquel le client appartient ou projet possédé
+  dans la devise du compte. La création et la modification réutilisent le même
+  sélecteur et les mêmes vérifications de source. Le compte et la devise ne
+  changent pas. Carte/pays restent des périmètres sans source fiable, sans
+  consommation inventée.
+- Un changement effectif de source efface les anciennes affectations analytiques
+  du budget projet, après avertissement dans le Client. Ce ne sont pas des
+  écritures financières. Le verrou, les révisions, cette suppression et l’audit
+  sont dans la même transaction : un audit échoué restaure tout. L’audit conserve
+  le type de source et un hash de sa valeur, pas son texte libre. Une répétition
+  du même état ne produit pas de deuxième modification.
+- Le reçu idempotent de création continue de confirmer le périmètre et les dates
+  d’origine ; les lectures ordinaires renvoient les réglages actuels.
+- Une page dédiée affiche les dépenses comptées pour les cinq périmètres
+  calculables. Elle réutilise le calcul de consommation, notamment le montant
+  affecté à une catégorie plutôt que le débit entier. Lecture privée propriétaire,
+  transaction RepeatableRead en lecture seule, pagination native de 50 candidats
+  par horodatage puis ID, curseur lié à la révision des réglages. Une page sans
+  dépense retenue peut avoir une suite. Le calcul est daté : ce n’est pas un relevé
+  réglementaire ni un historique figé des anciennes classifications.
+- Recherche et filtres distinguent budgets en cours, en pause et archivés. Les
+  archives restent consultables, sans autoriser leur modification. Les dates de
+  liste incluent l’année et un résultat vide de filtrage est explicite.
+- Le Client lit les droits Control de création et de service. L’affectation et le
+  retrait des transactions projet ont des permissions distinctes ; leur absence
+  bloque l’action. Les contrôles serveur restent l’autorité. Les composants
+  réutilisent les surfaces, proportions et primitives de mouvement existantes.
+
+Tests ajoutés : exactitude des cinq périmètres, archivage en lecture, identité et
+révision des pages, curseurs invalides, pages scannées bornées, changement de
+source, droits lecture seule, permissions partielles, contrats privés minimaux,
+normalisation et filtres. Le test PostgreSQL réel réutilise 105 transactions,
+contrôle les limites microsecondes, le rollback d’un audit de changement de
+source, la suppression atomique des affectations et le reçu d’origine.
+
+Livraison future : API avant Client, car les lectures exigent désormais les
+champs de périmètre et de droits. Aucun déploiement ni aperçu natif effectué.
+Aucune migration ou dépendance ajoutée. Ce bloc ne termine pas les prévisions,
+les budgets partagés, les exports dédiés ou l’automatisation avancée du document
+93, et ne transforme pas la réconciliation périodique en outbox Ledger durable.
+
+Vérifications : 1 080 tests API réussis, un test optionnel ignoré ; 528 tests
+Client réussis ; PostgreSQL isolé avec migrations et parité Prisma ; TypeScript
+API/Client ; compilation NestJS ; exports Expo iOS/Android ; 11 contrôles de
+structure/sécurité et inventaire documentaire. Le contrôle local générique des
+migrations est ignoré sans base shadow dédiée ; la parité est réellement
+exécutée sur la base temporaire par le test PostgreSQL, pas supposée.

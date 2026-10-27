@@ -14,10 +14,44 @@ const settings = {
   currencyCode: "XOF",
   revision: 0,
   editable: true,
+  walletId: "wallet",
+  scope: "CATEGORY" as const,
+  scopeValue: "transport",
   periodStart: "2027-01-01T00:00:00.000Z",
   periodEnd: "2027-01-31T23:59:59.999Z",
 };
 const response = (body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body)));
+void test("scope edits normalize and confirm the exact source pair without changing wallet", async () => {
+  const next = await setBudgetSettings(
+    session,
+    settings,
+    { title: settings.title, limitAmount: "100", scope: "CATEGORY", scopeValue: " alimentation " },
+    ((_url: string, init: RequestInit) => {
+      assert.deepEqual(JSON.parse(init.body as string), {
+        expectedRevision: 0,
+        title: settings.title,
+        limitAmount: "100",
+        scope: "CATEGORY",
+        scopeValue: "alimentation",
+      });
+      return response({ ...settings, scopeValue: "alimentation", revision: 1 })();
+    }) as typeof fetch,
+  );
+  assert.equal(next.scopeValue, "alimentation");
+  for (const input of [
+    { scope: "PERIOD" as const },
+    { scopeValue: "other" },
+    { scope: "CATEGORY" as const, scopeValue: " " },
+  ])
+    await assert.rejects(
+      setBudgetSettings(
+        session,
+        settings,
+        { title: settings.title, limitAmount: "100", ...input },
+        response(settings),
+      ),
+    );
+});
 void test("budget settings use private transport and reject mismatched or imprecise responses", async () => {
   const value = await getBudgetSettings(session, "budget", ((url: string, init: RequestInit) => {
     assert.ok(url.endsWith("/v1/budgets/budget/settings"));

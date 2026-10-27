@@ -12,6 +12,9 @@ function fixture() {
     status: "ACTIVE",
     settingsRevision: 0,
     alertRevision: 3,
+    walletId: "wallet",
+    scope: "CATEGORY",
+    scopeValue: "transport" as string | null,
     periodStart: new Date("2027-01-01T00:00:00.000Z"),
     periodEnd: new Date("2027-01-31T23:59:59.999Z"),
   };
@@ -87,6 +90,9 @@ void test("budget settings expose only owned editable metadata and preserve exac
     currencyCode: "XOF",
     revision: 0,
     editable: true,
+    walletId: "wallet",
+    scope: "CATEGORY",
+    scopeValue: "transport",
     periodStart: f.row().periodStart.toISOString(),
     periodEnd: f.row().periodEnd.toISOString(),
   });
@@ -198,6 +204,8 @@ void test("creation recovery confirms its original intent after edits without ex
     status: "ARCHIVED",
     periodStart: new Date(input.periodStart),
     periodEnd: new Date(input.periodEnd),
+    scope: "PERIOD",
+    scopeValue: null,
   });
   await assert.rejects(
     service.create("owner", { ...input, limitAmount: "900" }),

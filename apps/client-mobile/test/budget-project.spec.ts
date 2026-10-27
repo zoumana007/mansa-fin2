@@ -38,6 +38,8 @@ const page = {
   walletId: "wallet",
   currencyCode: "XOF",
   editable: true,
+  canAttach: true,
+  canDetach: true,
   items: [item],
   nextCursor: null,
 };
@@ -100,7 +102,13 @@ void test("eligible project transactions preserve exact positive fractional spen
       ),
     );
   }) as typeof fetch);
-  assert.deepEqual(result, { items: [item], editable: true, nextCursor: null });
+  assert.deepEqual(result, {
+    items: [item],
+    editable: true,
+    nextCursor: null,
+    canAttach: true,
+    canDetach: true,
+  });
   assert.ok(!JSON.stringify(result).includes("secret"));
 });
 
@@ -133,6 +141,33 @@ void test("project continuation retains every distinct ID sharing one displayed 
     items.map((entry) => entry.transactionId),
   );
   assert.equal(next.nextCursor, null);
+});
+
+void test("project actions fail closed when detailed Control permissions are absent or inconsistent", async () => {
+  const legacy = await getBudgetProjectTransactions(
+    session,
+    budget,
+    undefined,
+    response({ ...page, canAttach: undefined, canDetach: undefined }),
+  );
+  assert.equal(legacy.canAttach, false);
+  assert.equal(legacy.canDetach, false);
+  const servicing = await getBudgetProjectTransactions(
+    session,
+    budget,
+    undefined,
+    response({ ...page, canAttach: false, canDetach: true }),
+  );
+  assert.equal(servicing.canAttach, false);
+  assert.equal(servicing.canDetach, true);
+  await assert.rejects(
+    getBudgetProjectTransactions(
+      session,
+      budget,
+      undefined,
+      response({ ...page, editable: false }),
+    ),
+  );
 });
 
 void test("candidate contracts reject foreign context, invalid amounts, dates, identities and cursors", async () => {

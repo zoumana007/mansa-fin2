@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { DimensionValue } from "react-native";
-import type { ClientRuntime, ClientSession } from "../api/client-session";
+import type { ClientRuntime } from "../api/client-session";
 import {
   getClientBudgetUsage,
   getClientBudgetWallet,
-  getClientBudgetMerchants,
-  getClientBudgetGroups,
-  getClientBudgetProjects,
-  type ClientBudgetSource,
+  getBudgetAccess,
   listClientBudgets,
   updateClientBudgetStatus,
   type ClientBudget,
@@ -24,10 +21,12 @@ import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { BudgetProjectTransactions } from "../components/BudgetProjectTransactions";
 import { BudgetAlertSettings } from "../components/BudgetAlertSettings";
 import { BudgetSettings } from "../components/BudgetSettings";
-import { expenseCategoryOptions } from "../constants/expense-categories";
+import { BudgetScopePicker, BudgetChoiceRow } from "../components/BudgetScopePicker";
+import { BudgetExpenses } from "../components/BudgetExpenses";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createBudgetJourney } from "../utils/budget-journey";
 import { budgetUsedPercent } from "../utils/budget-usage";
+import { filterBudgets } from "../utils/budget-list";
 import { createPrivateBudgetCreation } from "../services/budget-creation";
 import type { BudgetCreationRecord } from "../services/budget-creation-flow";
 export function BudgetsScreen(props: ClientRuntime) {
@@ -60,6 +59,11 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [transactionBudget, setTransactionBudget] = useState<ClientBudget | null>(null);
   const [alertBudgetId, setAlertBudgetId] = useState<string | null>(null);
   const [settingsBudgetId, setSettingsBudgetId] = useState<string | null>(null);
+  const [expenseBudget, setExpenseBudget] = useState<ClientBudget | null>(null);
+  const [statusFilter, setStatusFilter] = useState("CURRENT");
+  const [search, setSearch] = useState("");
+  const visibleBudgets = budgets === null ? null : filterBudgets(budgets, statusFilter, search);
+  const [access, setAccess] = useState<{ canCreate: boolean; canService: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
   const [journey] = useState(createBudgetJourney);
@@ -95,16 +99,21 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
     const current = journey.beginRead();
     setLoading(true);
     try {
-      const [nextBudgets, usage] = await Promise.all([
+      const [nextBudgets, usage, rights] = await Promise.all([
         listClientBudgets(session),
         getClientBudgetUsage(session),
+        getBudgetAccess(session),
       ]);
       if (current()) {
         setBudgets(nextBudgets);
+        setAccess(rights);
         setUsageByBudgetId(Object.fromEntries(usage.map((item) => [item.budgetId, item])));
       }
     } catch (caught) {
-      if (current()) setError(caught instanceof Error ? caught.message : "Budgets indisponibles.");
+      if (current()) {
+        setAccess(null);
+        setError(caught instanceof Error ? caught.message : "Budgets indisponibles.");
+      }
     } finally {
       if (current()) setLoading(false);
     }
@@ -140,6 +149,10 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   };
   const create = async () => {
     if (journey.isBusy()) return;
+    if (access?.canCreate !== true) {
+      setError("La création n’est pas autorisée dans le mode actuel.");
+      return;
+    }
     if (!creationReady || pendingCreation !== null) {
       setError("Vérifiez d’abord la création enregistrée.");
       return;
@@ -193,6 +206,10 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   };
   const updateStatus = async (budget: ClientBudget, status: ClientBudget["status"]) => {
     if (session === null) return;
+    if (access?.canService !== true) {
+      setError("Ce budget est en consultation uniquement.");
+      return;
+    }
     await mutate(async (current) => {
       setUpdatingId(budget.id);
       await updateClientBudgetStatus(session, budget.id, status);
@@ -240,7 +257,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
           </Text>
         </View>
         <ActionButton
-          disabled={submitting}
+          disabled={submitting || access?.canCreate !== true}
           accessibilityHint="Ouvre la création d’un budget"
           onPress={openCreation}
         >
@@ -268,52 +285,21 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
             style={styles.input}
             value={title}
           />
-          <Text style={styles.label}>Périmètre</Text>
-          <ScopeRow
-            disabled={submitting}
-            selected={scope}
-            onSelect={(value) => {
-              setScope(value);
-              setScopeValue("");
-            }}
-          />
-          {scope !== "CATEGORY" ? null : (
-            <>
-              <Text style={styles.label}>Catégorie</Text>
-              <ScopeRow
-                disabled={submitting}
-                selected={scopeValue}
-                onSelect={setScopeValue}
-                options={expenseCategoryOptions}
-              />
-            </>
-          )}
-          {!creating ||
-          (scope !== "MERCHANT" && scope !== "GROUP" && scope !== "PROJECT") ? null : (
-            <BudgetSourcePicker
-              key={scope}
-              kind={scope}
+          {creating ? (
+            <BudgetScopePicker
               session={session}
-              selected={scopeValue}
+              scope={scope as ClientBudget["scope"]}
+              scopeValue={scopeValue}
               disabled={submitting}
-              onSelect={setScopeValue}
+              allowUnresolved
+              onChange={(next, value) => {
+                if (!journey.isBusy()) {
+                  setScope(next);
+                  setScopeValue(value);
+                }
+              }}
             />
-          )}
-          {scope === "MERCHANT" || scope === "GROUP" || scope === "PROJECT" ? null : (
-            <TextInput
-              accessibilityLabel="Valeur du périmètre du budget"
-              onChangeText={setScopeValue}
-              placeholder={
-                scope === "CATEGORY"
-                  ? "Choisissez une catégorie ci-dessus"
-                  : "Ex. marchand ou projet"
-              }
-              placeholderTextColor={colors.textMuted}
-              style={styles.input}
-              value={scope === "CATEGORY" ? "" : scopeValue}
-              editable={!submitting && scope !== "CATEGORY"}
-            />
-          )}
+          ) : null}
           <TextInput
             accessibilityLabel="Limite du budget"
             editable={!submitting}
@@ -394,7 +380,29 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       {!loading && budgets?.length === 0 ? (
         <ContentState message="Aucun budget pour le moment." state="empty" />
       ) : null}
-      {budgets?.map((budget) => {
+      <TextInput
+        accessibilityLabel="Rechercher un budget"
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Rechercher un budget"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+      />
+      <BudgetChoiceRow
+        selected={statusFilter}
+        options={[
+          { label: "En cours", value: "CURRENT" },
+          { label: "En pause", value: "PAUSED" },
+          { label: "Archivés", value: "ARCHIVED" },
+          { label: "Tous", value: "ALL" },
+        ]}
+        disabled={submitting}
+        onSelect={setStatusFilter}
+      />
+      {visibleBudgets?.length === 0 && (budgets?.length ?? 0) > 0 ? (
+        <Text style={styles.text}>Aucun budget ne correspond à ces filtres.</Text>
+      ) : null}
+      {visibleBudgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
         const usedPercent = budgetUsedPercent(usage);
         return (
@@ -403,13 +411,17 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               <View style={styles.cardHeading}>
                 <Text style={styles.name}>{budget.title}</Text>
                 <Text style={styles.period}>
-                  {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(
-                    new Date(budget.periodStart),
-                  )}{" "}
+                  {new Intl.DateTimeFormat("fr-FR", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  }).format(new Date(budget.periodStart))}{" "}
                   —{" "}
-                  {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(
-                    new Date(budget.periodEnd),
-                  )}
+                  {new Intl.DateTimeFormat("fr-FR", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  }).format(new Date(budget.periodEnd))}
                 </Text>
               </View>
               <View
@@ -487,6 +499,24 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
             >
               Alertes du budget
             </ActionButton>
+            {budget.scope === "CARD" || budget.scope === "COUNTRY" ? null : (
+              <ActionButton
+                accessibilityHint="Ouvre les dépenses effectivement retenues dans le suivi"
+                disabled={submitting}
+                variant="secondary"
+                onPress={() => {
+                  setExpenseBudget(budget);
+                }}
+              >
+                Dépenses comptées
+              </ActionButton>
+            )}
+            {budget.status !== "ARCHIVED" ? null : (
+              <Text style={styles.text}>
+                Archive en consultation : les dépenses sont recalculées sur les sources actuelles,
+                pas un relevé financier figé.
+              </Text>
+            )}
             {budget.scope !== "PROJECT" ? null : (
               <ActionButton
                 accessibilityHint="Consulte et classe les dépenses réelles du budget projet"
@@ -496,14 +526,14 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                 }}
                 variant="secondary"
               >
-                Transactions du budget
+                Affecter des transactions
               </ActionButton>
             )}
             {budget.status === "ACTIVE" ? (
               <>
                 <ActionButton
                   accessibilityHint="Met ce budget en pause"
-                  disabled={submitting || updatingId === budget.id}
+                  disabled={submitting || updatingId === budget.id || access?.canService !== true}
                   onPress={() => void updateStatus(budget, "PAUSED")}
                   variant="secondary"
                 >
@@ -511,7 +541,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                 </ActionButton>
                 <ActionButton
                   accessibilityHint="Archive ce budget"
-                  disabled={submitting || updatingId === budget.id}
+                  disabled={submitting || updatingId === budget.id || access?.canService !== true}
                   onPress={() => void updateStatus(budget, "ARCHIVED")}
                   variant="secondary"
                 >
@@ -523,7 +553,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               <>
                 <ActionButton
                   accessibilityHint="Reprend ce budget"
-                  disabled={submitting || updatingId === budget.id}
+                  disabled={submitting || updatingId === budget.id || access?.canService !== true}
                   onPress={() => void updateStatus(budget, "ACTIVE")}
                   variant="secondary"
                 >
@@ -531,7 +561,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                 </ActionButton>
                 <ActionButton
                   accessibilityHint="Archive ce budget"
-                  disabled={submitting || updatingId === budget.id}
+                  disabled={submitting || updatingId === budget.id || access?.canService !== true}
                   onPress={() => void updateStatus(budget, "ARCHIVED")}
                   variant="secondary"
                 >
@@ -551,6 +581,16 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
             setSettingsBudgetId(null);
           }}
           onChanged={load}
+        />
+      )}
+      {expenseBudget === null ? null : (
+        <BudgetExpenses
+          key={expenseBudget.id}
+          session={session}
+          budget={expenseBudget}
+          onClose={() => {
+            setExpenseBudget(null);
+          }}
         />
       )}
       {alertBudgetId === null ? null : (
@@ -578,128 +618,6 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   );
 }
 
-function BudgetSourcePicker({
-  kind,
-  session,
-  selected,
-  disabled,
-  onSelect,
-}: {
-  kind: "MERCHANT" | "GROUP" | "PROJECT";
-  session: ClientSession;
-  selected: string;
-  disabled: boolean;
-  onSelect: (id: string) => void;
-}) {
-  const [items, setItems] = useState<ClientBudgetSource[]>([]);
-  const [after, setAfter] = useState<string | undefined>(undefined);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    let current = true;
-    setLoading(true);
-    setError(null);
-    const getSources =
-      kind === "GROUP"
-        ? getClientBudgetGroups
-        : kind === "PROJECT"
-          ? getClientBudgetProjects
-          : getClientBudgetMerchants;
-    void getSources(session, after)
-      .then((page) => {
-        if (!current) return;
-        setItems((previous) => {
-          const combined = new Map(
-            (after === undefined ? [] : previous).map((item) => [item.id, item]),
-          );
-          for (const item of page.items) combined.set(item.id, item);
-          return [...combined.values()];
-        });
-        setNextCursor(page.nextCursor);
-      })
-      .catch((caught: unknown) => {
-        if (current) setError(describeBudgetError(caught));
-      })
-      .finally(() => {
-        if (current) setLoading(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [session, after, retry, kind]);
-  return (
-    <View>
-      <Text style={styles.label}>
-        {kind === "GROUP"
-          ? "Mes groupes de dépenses"
-          : kind === "PROJECT"
-            ? "Mes projets dans cette devise"
-            : "Commerçants déjà payés depuis ce compte"}
-      </Text>
-      {kind === "PROJECT" ? (
-        <Text style={styles.label}>
-          Seules les transactions que vous affectez explicitement à ce budget sont comptées.
-        </Text>
-      ) : null}
-      {kind === "GROUP" ? (
-        <Text style={styles.label}>
-          Suit les débits de ce compte liés au groupe, pas les dettes ni les dépenses des autres
-          membres.
-        </Text>
-      ) : null}
-      <ScopeRow
-        selected={selected}
-        disabled={disabled || loading}
-        onSelect={onSelect}
-        options={items.map((item) => ({ label: item.name, value: item.id }))}
-      />
-      {loading ? <Text style={styles.label}>Chargement…</Text> : null}
-      {!loading && error === null && items.length === 0 ? (
-        <Text style={styles.label}>
-          {kind === "PROJECT"
-            ? "Aucun projet accessible dans cette devise."
-            : kind === "GROUP"
-              ? "Aucun groupe accessible pour ce compte."
-              : "Aucun paiement commerçant confirmé sur ce compte."}
-        </Text>
-      ) : null}
-      {error === null ? null : (
-        <>
-          <Text style={styles.error}>{error}</Text>
-          <ActionButton
-            accessibilityHint="Recharge les sources accessibles du budget"
-            disabled={disabled || loading}
-            onPress={() => {
-              setRetry((value) => value + 1);
-            }}
-            variant="secondary"
-          >
-            Réessayer
-          </ActionButton>
-        </>
-      )}
-      {nextCursor === null || error !== null ? null : (
-        <ActionButton
-          accessibilityHint="Charge la page suivante des sources du budget"
-          disabled={disabled || loading}
-          onPress={() => {
-            setAfter(nextCursor);
-          }}
-          variant="secondary"
-        >
-          {kind === "PROJECT"
-            ? "Voir plus de projets"
-            : kind === "GROUP"
-              ? "Voir plus de groupes"
-              : "Voir plus de commerçants"}
-        </ActionButton>
-      )}
-    </View>
-  );
-}
-
 function describeBudgetError(caught: unknown) {
   const message = caught instanceof Error ? caught.message : "";
   if (message.toLowerCase().includes("capability"))
@@ -707,52 +625,6 @@ function describeBudgetError(caught: unknown) {
   return message || "Création impossible.";
 }
 
-const budgetScopeOptions = [
-  { label: "Catégorie", value: "CATEGORY" },
-  { label: "Période", value: "PERIOD" },
-  { label: "Marchand", value: "MERCHANT" },
-  { label: "Carte", value: "CARD" },
-  { label: "Projet", value: "PROJECT" },
-  { label: "Groupe", value: "GROUP" },
-  { label: "Pays", value: "COUNTRY" },
-] as const;
-
-function ScopeRow({
-  selected,
-  onSelect,
-  options = budgetScopeOptions,
-  disabled = false,
-}: {
-  selected: string;
-  onSelect: (value: string) => void;
-  options?: readonly { label: string; value: string }[];
-  disabled?: boolean;
-}) {
-  return (
-    <ScrollView
-      contentContainerStyle={styles.scopeRow}
-      horizontal
-      showsHorizontalScrollIndicator={false}
-    >
-      {options.map((option) => (
-        <Pressable
-          accessibilityRole="radio"
-          accessibilityState={{ selected: selected === option.value, disabled }}
-          disabled={disabled}
-          key={option.value}
-          onPress={() => {
-            onSelect(option.value);
-          }}
-          style={[styles.scope, selected === option.value && styles.scopeSelected]}
-        >
-          <Text style={[styles.scopeText, selected === option.value && styles.scopeTextSelected]}>
-            {option.label}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
-}
 const styles = StyleSheet.create({
   container: { gap: spacing.md, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
@@ -814,18 +686,6 @@ const styles = StyleSheet.create({
   usageRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   percent: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   label: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
-  scopeRow: { gap: spacing.sm },
-  scope: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  scopeSelected: { backgroundColor: colors.primary, borderColor: colors.primary },
-  scopeText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
-  scopeTextSelected: { color: colors.primaryText },
   text: { color: colors.textMuted },
   exceeded: { color: colors.danger, fontWeight: "700" },
   error: { color: colors.danger },
