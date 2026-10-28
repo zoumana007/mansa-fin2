@@ -1229,3 +1229,21 @@ Aucun test de partage sur appareil réel ni déploiement n’est revendiqué.
 Ce rapport de suivi privé n’est ni un relevé bancaire, ni une attestation fiscale,
 ni une émission réglementaire. Les prévisions, budgets partagés et obligations
 d’archivage réglementaire ne sont pas déclarés terminés par ce lot.
+
+## 30. Prévision indicative des budgets personnels
+
+Le Client peut demander une prévision privée d’un budget actif. Elle compare les
+dépenses déjà constatées à la durée écoulée et renvoie une fraction exacte d’atomes
+pour la fin de période ; aucune valeur monétaire n’est arrondie, postée au Ledger,
+réservée, débitée ou présentée comme disponible. Avant le début, aucune estimation
+n’est produite ; après la fin, la valeur est explicitement constatée.
+
+La route privée `GET /v1/budgets/:budgetId/forecast` s’exécute en lecture seule,
+dans le même calcul de consommation que le budget et avec propriétaire dérivé de
+la session. Les archives sont refusées. Le Client vérifie identité, devise, dates,
+bornes et fractions avant d’afficher une indication de progression temporelle.
+
+Tests : ratios exacts, période non commencée et période terminée ; TypeScript API
+et Client, formatage et contrôle du diff réussis. Les recommandations Jini,
+dépenses récurrentes, graphiques avancés, alertes prédictives et budgets partagés
+restent des lots distincts.

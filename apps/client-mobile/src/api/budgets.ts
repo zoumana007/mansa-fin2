@@ -29,6 +29,17 @@ export interface ClientBudgetUsage {
   remainingAmount: string;
   exceeded: boolean;
 }
+export interface ClientBudgetForecast {
+  budgetId: string;
+  currencyCode: string;
+  calculatedAt: string;
+  historicalSpentAtoms: string;
+  state: "NOT_STARTED" | "ACTIVE" | "COMPLETE";
+  elapsedMilliseconds: string;
+  totalMilliseconds: string;
+  projectedSpentAtoms: { numerator: string; denominator: string } | null;
+  projectedDifferenceAtoms: { numerator: string; denominator: string } | null;
+}
 export async function getBudgetAccess(session: ClientSession, fetcher?: typeof fetch) {
   const raw = await request<unknown>(session, "/v1/budgets/access", "GET", undefined, fetcher);
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
@@ -935,4 +946,79 @@ export async function updateClientBudgetStatus(
   if (result.id !== budgetId || result.status !== status)
     throw new Error("La mise à jour du budget n’est pas confirmée. Actualisez avant de réessayer.");
   return result;
+}
+
+function parseForecastRatio(value: unknown) {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Prévision de budget non confirmée.");
+  const item = value as Record<string, unknown>;
+  if (
+    typeof item.numerator !== "string" ||
+    !/^(0|-?[1-9]\d{0,99})$/.test(item.numerator) ||
+    typeof item.denominator !== "string" ||
+    !/^[1-9]\d{0,15}$/.test(item.denominator)
+  )
+    throw new Error("Prévision de budget non confirmée.");
+  return { numerator: item.numerator, denominator: item.denominator };
+}
+export function parseClientBudgetForecast(
+  value: unknown,
+  budget: ClientBudget,
+): ClientBudgetForecast {
+  if (value === null || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Prévision de budget non confirmée.");
+  const item = value as Record<string, unknown>;
+  const state = item.state;
+  if (
+    item.budgetId !== budget.id ||
+    item.currencyCode !== budget.currencyCode ||
+    typeof item.calculatedAt !== "string" ||
+    Number.isNaN(Date.parse(item.calculatedAt)) ||
+    typeof item.historicalSpentAtoms !== "string" ||
+    !/^\d{1,100}$/.test(item.historicalSpentAtoms) ||
+    !["NOT_STARTED", "ACTIVE", "COMPLETE"].includes(String(state)) ||
+    typeof item.elapsedMilliseconds !== "string" ||
+    !/^\d{1,16}$/.test(item.elapsedMilliseconds) ||
+    typeof item.totalMilliseconds !== "string" ||
+    !/^[1-9]\d{0,16}$/.test(item.totalMilliseconds) ||
+    BigInt(item.elapsedMilliseconds) > BigInt(item.totalMilliseconds)
+  )
+    throw new Error("Prévision de budget non confirmée.");
+  const spent =
+    item.projectedSpentAtoms === null ? null : parseForecastRatio(item.projectedSpentAtoms);
+  const difference =
+    item.projectedDifferenceAtoms === null
+      ? null
+      : parseForecastRatio(item.projectedDifferenceAtoms);
+  if ((state === "NOT_STARTED") !== (spent === null || difference === null))
+    throw new Error("Prévision de budget non confirmée.");
+  return {
+    budgetId: budget.id,
+    currencyCode: budget.currencyCode,
+    calculatedAt: item.calculatedAt,
+    historicalSpentAtoms: item.historicalSpentAtoms,
+    state: state as ClientBudgetForecast["state"],
+    elapsedMilliseconds: item.elapsedMilliseconds,
+    totalMilliseconds: item.totalMilliseconds,
+    projectedSpentAtoms: spent,
+    projectedDifferenceAtoms: difference,
+  };
+}
+export async function getClientBudgetForecast(
+  session: ClientSession,
+  budget: ClientBudget,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+) {
+  return parseClientBudgetForecast(
+    await request(
+      session,
+      `/v1/budgets/${encodeURIComponent(budget.id)}/forecast`,
+      "GET",
+      undefined,
+      fetcher,
+      timeoutMs,
+    ),
+    budget,
+  );
 }

@@ -6,6 +6,7 @@ import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { BUDGET_EXPORT_MAX_TRANSACTIONS, renderBudgetCsv } from "./budget-csv.js";
 import { BUDGET_PDF_TEMPLATE, renderBudgetPdf } from "./budget-pdf.js";
+import { calculateBudgetForecast } from "./budget-forecast.js";
 import {
   budgetHistoryActions,
   budgetHistoryState,
@@ -802,6 +803,50 @@ export class BudgetService {
       async (database) => {
         await database.$executeRaw`SET TRANSACTION READ ONLY`;
         return this.usageInSnapshot(userId, database);
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
+    );
+  }
+  /** A private descriptive estimate, intentionally separate from Ledger balances. */
+  async forecast(userId: string, budgetId: string) {
+    await this.guard(userId, false);
+    return this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId, status: { not: "ARCHIVED" } },
+          select: {
+            id: true,
+            currencyCode: true,
+            periodStart: true,
+            periodEnd: true,
+            limitAmount: true,
+          },
+        });
+        if (budget === null) throw new ConflictException("Budget forecast is not available");
+        const usage = await this.usageInSnapshot(userId, database, [budget.id]);
+        if (usage.length !== 1) throw new ConflictException("Budget forecast is not available");
+        const item = usage[0];
+        if (item === undefined) throw new ConflictException("Budget forecast is not available");
+        const spentAtoms =
+          item.exactSpentAmount === undefined
+            ? BigInt(item.spentAmount) * EXACT_LEDGER_SCALE
+            : (BigInt(item.exactSpentAmount.numerator) * EXACT_LEDGER_SCALE) /
+              BigInt(item.exactSpentAmount.denominator);
+        const calculatedAt = new Date();
+        return {
+          budgetId: budget.id,
+          currencyCode: budget.currencyCode,
+          calculatedAt: calculatedAt.toISOString(),
+          historicalSpentAtoms: spentAtoms.toString(),
+          ...calculateBudgetForecast({
+            periodStart: budget.periodStart,
+            periodEnd: budget.periodEnd,
+            calculatedAt,
+            spentAtoms,
+            limitAtoms: budget.limitAmount * EXACT_LEDGER_SCALE,
+          }),
+        };
       },
       { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
     );

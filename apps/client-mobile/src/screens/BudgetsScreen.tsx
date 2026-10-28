@@ -4,12 +4,14 @@ import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   getClientBudgetUsage,
+  getClientBudgetForecast,
   getClientBudgetWallet,
   getBudgetAccess,
   listClientBudgets,
   updateClientBudgetStatus,
   type ClientBudget,
   type ClientBudgetUsage,
+  type ClientBudgetForecast,
 } from "../api/budgets";
 import { formatMinorAmount, formatWalletAmount } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
@@ -45,6 +47,9 @@ export function BudgetsScreen(props: ClientRuntime) {
 function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [budgets, setBudgets] = useState<ClientBudget[] | null>(null);
   const [usageByBudgetId, setUsageByBudgetId] = useState<Record<string, ClientBudgetUsage>>({});
+  const [forecastByBudgetId, setForecastByBudgetId] = useState<
+    Record<string, ClientBudgetForecast>
+  >({});
   const [title, setTitle] = useState("");
   const [scope, setScope] = useState("CATEGORY");
   const [scopeValue, setScopeValue] = useState("");
@@ -217,6 +222,14 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       await updateClientBudgetStatus(session, budget.id, status);
       if (!current()) return;
       await load();
+    });
+  };
+  const loadForecast = async (budget: ClientBudget) => {
+    if (session === null || journey.isBusy()) return;
+    await mutate(async (current) => {
+      setUpdatingId(budget.id);
+      const forecast = await getClientBudgetForecast(session, budget);
+      if (current()) setForecastByBudgetId((existing) => ({ ...existing, [budget.id]: forecast }));
     });
   };
   const recoverCreation = async () => {
@@ -406,6 +419,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       ) : null}
       {visibleBudgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
+        const forecast = forecastByBudgetId[budget.id];
         const usedPercent = budgetUsedPercent(usage);
         return (
           <View key={budget.id} style={styles.card}>
@@ -481,6 +495,15 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                 Le suivi sera disponible quand ce périmètre sera relié à sa source vérifiée.
               </Text>
             )}
+            {forecast === undefined ? null : (
+              <Text style={styles.text}>
+                {forecast.state === "NOT_STARTED"
+                  ? "Prévision disponible au début de la période."
+                  : forecast.state === "COMPLETE"
+                    ? "Période terminée : les dépenses affichées sont constatées, non prévisionnelles."
+                    : `Prévision indicative calculée sur ${Math.floor((Number(forecast.elapsedMilliseconds) * 100) / Number(forecast.totalMilliseconds))}% de période écoulée.`}
+              </Text>
+            )}
             <ActionButton
               accessibilityHint="Consulte ou modifie le nom et la limite de suivi"
               variant="secondary"
@@ -510,6 +533,14 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               }}
             >
               Historique du budget
+            </ActionButton>
+            <ActionButton
+              accessibilityHint="Calcule une estimation indicative depuis les dépenses déjà constatées"
+              disabled={submitting || budget.status === "ARCHIVED"}
+              onPress={() => void loadForecast(budget)}
+              variant="secondary"
+            >
+              {updatingId === budget.id ? "Calcul de la prévision…" : "Prévision du budget"}
             </ActionButton>
             {budget.scope === "CARD" || budget.scope === "COUNTRY" ? null : (
               <ActionButton

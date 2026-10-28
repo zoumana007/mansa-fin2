@@ -111,6 +111,12 @@ export class BudgetController {
       query.revision,
     );
   }
+  @Get(":budgetId/forecast") @Header("Cache-Control", "private, no-store") forecast(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.budgets.forecast(request.authentication.userId, budgetId);
+  }
   @Get(":budgetId/history") @Header("Cache-Control", "private, no-store") history(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
     @Query() query: BudgetSourceQueryDto,
