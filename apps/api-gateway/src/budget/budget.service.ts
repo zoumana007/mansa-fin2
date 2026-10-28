@@ -5,6 +5,7 @@ import type { CapabilityDecision } from "../capability/capability-decision.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { BUDGET_EXPORT_MAX_TRANSACTIONS, renderBudgetCsv } from "./budget-csv.js";
+import { BUDGET_PDF_TEMPLATE, renderBudgetPdf } from "./budget-pdf.js";
 import {
   budgetHistoryActions,
   budgetHistoryState,
@@ -197,6 +198,12 @@ export class BudgetService {
     );
   }
   async csv(userId: string, budgetId: string) {
+    return this.exportReport(userId, budgetId, "CSV");
+  }
+  async pdf(userId: string, budgetId: string) {
+    return this.exportReport(userId, budgetId, "PDF");
+  }
+  private async exportReport(userId: string, budgetId: string, format: "CSV" | "PDF") {
     await this.guard(userId, false);
     const projectDecision = await this.capabilities.evaluateForClient(userId, "projects");
     return this.prisma.$transaction(
@@ -271,7 +278,8 @@ export class BudgetService {
           spentAtoms: items.reduce((sum, item) => sum + BigInt(item.atoms), 0n).toString(),
           items,
         };
-        const bytes = renderBudgetCsv(snapshot);
+        const bytes =
+          format === "CSV" ? renderBudgetCsv(snapshot) : await renderBudgetPdf(snapshot);
         await database.accessAudit.create({
           data: {
             actorUserId: userId,
@@ -279,8 +287,9 @@ export class BudgetService {
             targetType: "client_budget",
             targetId: budgetId,
             newValue: {
-              format: "CSV",
+              format,
               version: 1,
+              ...(format === "PDF" ? { templateVersion: BUDGET_PDF_TEMPLATE } : {}),
               settingsRevision: budget.settingsRevision,
               periodStart: snapshot.periodStart,
               periodEnd: snapshot.periodEnd,
@@ -290,7 +299,7 @@ export class BudgetService {
             },
           },
         });
-        return { bytes, fileName: `mansa-budget-${budgetId}.csv` };
+        return { bytes, fileName: `mansa-budget-${budgetId}.${format.toLowerCase()}` };
       },
       { isolationLevel: "RepeatableRead", maxWait: 5000, timeout: 15000 },
     );

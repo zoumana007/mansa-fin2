@@ -1194,3 +1194,38 @@ Client réussis ; PostgreSQL isolé avec migrations et parité Prisma ; TypeScri
 API/Client ; ESLint et formatage ; compilation NestJS ; exports iOS/Android ;
 11 contrôles structure/sécurité et contrôle de l’inventaire documentaire.
 Aucun test visuel ou partage sur appareil réel n’est revendiqué.
+
+## 29. Export PDF privé des dépenses d’un budget
+
+Complément du §28 : le PDF utilise le même instantané RepeatableRead, le même
+calcul exact et les mêmes contrôles propriétaire, MFA et `budget.export.self`.
+La validation partagée préserve le CSV existant. Aucun document officiel de main
+n’est modifié, aucune migration, dépendance ou intégration fournisseur ajoutée.
+
+- Modèle versionné `budget-private-pdf-v1`, logo documentaire Mansa existant et
+  polices Unicode embarquées. Présentation sobre : consommé, limite, différence,
+  période, périmètre et dépenses. Les montants sont en unités usuelles de la
+  devise, avec conservation des fractions comptables, sans Number monétaire,
+  conversion de devise ni arrondi. La différence n’est pas un solde disponible.
+- Tableau paginé avec heures compactes ; annexe contenant les identifiants de
+  toutes les transactions, horodatages UTC exacts et empreinte de la source.
+  Métadonnées déterministes et audit immuable des octets PDF retournés. Un échec
+  d’audit empêche la livraison ; aucune écriture Ledger supplémentaire.
+- Limites : 2 000 transactions candidates, 128 pages, 8 Mio côté téléchargement.
+  Aucun rapport tronqué ; un glyphe non pris en charge produit une erreur
+  explicite, sans remplacement silencieux. Le CSV reste disponible.
+- Action « Exporter en PDF » dans le composant existant, verrou commun PDF/CSV,
+  vérification MIME, nom, signature et fin du fichier, destination et délais.
+  Partage natif avec MIME/UTI PDF ; copie privée temporaire supprimée après
+  succès, annulation ou erreur. Aucun autre écran n’est remanié.
+
+Vérifications : 1 093 tests API réussis, un test optionnel ignoré ; 541 tests
+Client réussis ; PostgreSQL isolé avec migrations et parité Prisma ; TypeScript,
+ESLint, compilation NestJS, exports iOS/Android et 11 contrôles structure/sécurité.
+Contrôle visuel de cinq pages (exemple fictif et valeurs/textes extrêmes),
+extraction du texte, vérification des limites de page et des séparateurs.
+Aucun test de partage sur appareil réel ni déploiement n’est revendiqué.
+
+Ce rapport de suivi privé n’est ni un relevé bancaire, ni une attestation fiscale,
+ni une émission réglementaire. Les prévisions, budgets partagés et obligations
+d’archivage réglementaire ne sont pas déclarés terminés par ce lot.

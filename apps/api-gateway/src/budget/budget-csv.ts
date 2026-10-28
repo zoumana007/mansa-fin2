@@ -24,7 +24,7 @@ export function budgetExportDecimal(atoms: bigint): string {
   return `${negative ? "-" : ""}${whole.toString()}${fraction === "" ? "" : `.${fraction}`}`;
 }
 
-export function renderBudgetCsv(snapshot: BudgetExportSnapshot): Buffer {
+export function validateBudgetExportSnapshot(snapshot: BudgetExportSnapshot): void {
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const date = (value: string) =>
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -61,6 +61,10 @@ export function renderBudgetCsv(snapshot: BudgetExportSnapshot): Buffer {
     spent += BigInt(item.atoms);
   }
   if (spent !== BigInt(snapshot.spentAtoms)) throw new Error("Budget export does not reconcile");
+}
+export function renderBudgetCsv(snapshot: BudgetExportSnapshot): Buffer {
+  validateBudgetExportSnapshot(snapshot);
+  const spent = BigInt(snapshot.spentAtoms);
   const text = statementCsvCell;
   const common = [
     "1",

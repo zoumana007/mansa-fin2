@@ -53,7 +53,9 @@ function fixture() {
   let visible = true,
     failAudit = false,
     count = 1;
-  const audits: { data: { newValue: { sha256: string } } }[] = [];
+  const audits: {
+    data: { newValue: { sha256: string; format?: string; templateVersion?: string } };
+  }[] = [];
   const queries: { take: number }[] = [];
   const database = {
     $queryRaw: () => Promise.resolve([{ ready: true }]),
@@ -221,4 +223,33 @@ void test("budget export has separate self permission and MFA without granting r
   );
   assert.ok(migration.includes("budget.export.self"));
   assert.ok(!/INSERT INTO role_permissions|ALTER TABLE|DROP/i.test(migration));
+  assert.match(
+    controller,
+    /@Get\(":budgetId\/pdf"\)[\s\S]*?@RequireMfa\(\)[\s\S]*?@RequireSelfPermissions\("budget.export.self"\)/,
+  );
+});
+
+void test("PDF uses the same owned archived snapshot, permission gates and atomic audit as CSV", async () => {
+  const f = fixture();
+  const result = await f.service.pdf("owner", budgetId);
+  assert.equal(result.fileName, `mansa-budget-${budgetId}.pdf`);
+  assert.equal(result.bytes.subarray(0, 5).toString(), "%PDF-");
+  assert.equal(f.audits[0]?.data.newValue.format, "PDF");
+  assert.equal(f.audits[0].data.newValue.templateVersion, "budget-private-pdf-v1");
+  assert.equal(
+    f.audits[0].data.newValue.sha256,
+    createHash("sha256").update(result.bytes).digest("hex"),
+  );
+  f.fail();
+  await assert.rejects(f.service.pdf("owner", budgetId), /audit failed/);
+  f.hide();
+  await assert.rejects(f.service.pdf("owner", budgetId), /not available/);
+  const overflow = fixture();
+  overflow.overflow();
+  await assert.rejects(overflow.service.pdf("owner", budgetId), /limit/);
+  const unsupported = fixture();
+  unsupported.row.title = "Budget 🧾";
+  await assert.rejects(unsupported.service.pdf("owner", budgetId), /police/);
+  assert.equal(unsupported.audits.length, 0);
+  assert.ok((await unsupported.service.csv("owner", budgetId)).bytes.toString().includes("🧾"));
 });

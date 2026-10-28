@@ -6,7 +6,7 @@ import type { BudgetExportDevice } from "./budget-export";
 export const budgetExportDevice: BudgetExportDevice = {
   available: () => Sharing.isAvailableAsync(),
   create: (bytes, fileName) => {
-    if (!/^mansa-budget-[0-9a-f-]{36}\.csv$/i.test(fileName))
+    if (!/^mansa-budget-[0-9a-f-]{36}\.(csv|pdf)$/i.test(fileName))
       throw new Error("Nom d’export invalide.");
     const directory = new Directory(Paths.cache, `mansa-budget-${Crypto.randomUUID()}`);
     const dispose = () => {
@@ -24,10 +24,10 @@ export const budgetExportDevice: BudgetExportDevice = {
       throw error;
     }
   },
-  share: (uri) =>
+  share: (uri, format = "csv") =>
     Sharing.shareAsync(uri, {
-      mimeType: "text/csv",
-      UTI: "public.comma-separated-values-text",
+      mimeType: format === "pdf" ? "application/pdf" : "text/csv",
+      UTI: format === "pdf" ? "com.adobe.pdf" : "public.comma-separated-values-text",
       dialogTitle: "Enregistrer ou partager le suivi privé du budget",
     }),
 };

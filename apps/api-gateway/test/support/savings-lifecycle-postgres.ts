@@ -516,6 +516,27 @@ try {
       1,
     );
     await assert.rejects(budgets.csv(f.owner.id, january.id), /not available/);
+    const pdfExport = await readonlyBudgets.pdf(owner.owner.id, january.id);
+    assert.equal(pdfExport.bytes.subarray(0, 5).toString(), "%PDF-");
+    const pdfAudit = await prisma.accessAudit.findFirstOrThrow({
+      where: {
+        targetId: january.id,
+        action: "budget.exported",
+        newValue: { path: ["format"], equals: "PDF" },
+      },
+    });
+    assert.equal(
+      (pdfAudit.newValue as { sha256: string }).sha256,
+      createHash("sha256").update(pdfExport.bytes).digest("hex"),
+    );
+    await assert.rejects(failing.pdf(owner.owner.id, january.id), /scope audit unavailable/);
+    await assert.rejects(budgets.pdf(f.owner.id, january.id), /not available/);
+    assert.equal(
+      await prisma.accessAudit.count({
+        where: { targetId: january.id, action: "budget.exported" },
+      }),
+      2,
+    );
     assert.deepEqual(
       (await budgets.history(owner.owner.id, january.id)).items,
       januaryHistory.items,

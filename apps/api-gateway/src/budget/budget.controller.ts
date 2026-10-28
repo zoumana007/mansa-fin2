@@ -133,6 +133,21 @@ export class BudgetController {
       disposition: `attachment; filename="${result.fileName}"`,
     });
   }
+  @Get(":budgetId/pdf")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireMfa()
+  @RequireSelfPermissions("budget.export.self")
+  async pdf(
+    @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const result = await this.budgets.pdf(request.authentication.userId, budgetId);
+    return new StreamableFile(result.bytes, {
+      type: "application/pdf",
+      disposition: `attachment; filename="${result.fileName}"`,
+    });
+  }
   @Get(":budgetId/settings") @Header("Cache-Control", "private, no-store") settings(
     @Param("budgetId", new ParseUUIDPipe()) budgetId: string,
     @Req() request: AuthenticatedRequest,
