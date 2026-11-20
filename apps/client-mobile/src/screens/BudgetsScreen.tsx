@@ -5,6 +5,7 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   getClientBudgetUsage,
   getClientBudgetForecast,
+  getClientBudgetComparison,
   getClientBudgetWallet,
   getBudgetAccess,
   listClientBudgets,
@@ -12,6 +13,7 @@ import {
   type ClientBudget,
   type ClientBudgetUsage,
   type ClientBudgetForecast,
+  type ClientBudgetComparison,
 } from "../api/budgets";
 import { formatMinorAmount, formatWalletAmount } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
@@ -49,6 +51,9 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [usageByBudgetId, setUsageByBudgetId] = useState<Record<string, ClientBudgetUsage>>({});
   const [forecastByBudgetId, setForecastByBudgetId] = useState<
     Record<string, ClientBudgetForecast>
+  >({});
+  const [comparisonByBudgetId, setComparisonByBudgetId] = useState<
+    Record<string, ClientBudgetComparison>
   >({});
   const [title, setTitle] = useState("");
   const [scope, setScope] = useState("CATEGORY");
@@ -230,6 +235,15 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       setUpdatingId(budget.id);
       const forecast = await getClientBudgetForecast(session, budget);
       if (current()) setForecastByBudgetId((existing) => ({ ...existing, [budget.id]: forecast }));
+    });
+  };
+  const loadComparison = async (budget: ClientBudget) => {
+    if (session === null || journey.isBusy()) return;
+    await mutate(async (current) => {
+      setUpdatingId(budget.id);
+      const comparison = await getClientBudgetComparison(session, budget);
+      if (current())
+        setComparisonByBudgetId((existing) => ({ ...existing, [budget.id]: comparison }));
     });
   };
   const recoverCreation = async () => {
@@ -420,6 +434,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
       {visibleBudgets?.map((budget) => {
         const usage = usageByBudgetId[budget.id];
         const forecast = forecastByBudgetId[budget.id];
+        const comparison = comparisonByBudgetId[budget.id];
         const usedPercent = budgetUsedPercent(usage);
         return (
           <View key={budget.id} style={styles.card}>
@@ -501,7 +516,17 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
                   ? "Prévision disponible au début de la période."
                   : forecast.state === "COMPLETE"
                     ? "Période terminée : les dépenses affichées sont constatées, non prévisionnelles."
-                    : `Prévision indicative calculée sur ${Math.floor((Number(forecast.elapsedMilliseconds) * 100) / Number(forecast.totalMilliseconds))}% de période écoulée.`}
+                    : `Prévision indicative calculée sur ${String(Math.floor((Number(forecast.elapsedMilliseconds) * 100) / Number(forecast.totalMilliseconds)))}% de période écoulée.`}
+              </Text>
+            )}
+            {comparison === undefined ? null : (
+              <Text style={styles.text}>
+                Période précédente équivalente :{" "}
+                {formatWalletAmount(
+                  comparison.previousPeriod.spentAmount,
+                  budget.currencyCode,
+                  comparison.previousPeriod.exactSpentAmount,
+                )}
               </Text>
             )}
             <ActionButton
@@ -541,6 +566,14 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
               variant="secondary"
             >
               {updatingId === budget.id ? "Calcul de la prévision…" : "Prévision du budget"}
+            </ActionButton>
+            <ActionButton
+              accessibilityHint="Compare les dépenses constatées avec la période précédente équivalente"
+              disabled={submitting || budget.status === "ARCHIVED"}
+              onPress={() => void loadComparison(budget)}
+              variant="secondary"
+            >
+              {updatingId === budget.id ? "Calcul de la comparaison…" : "Comparer les périodes"}
             </ActionButton>
             {budget.scope === "CARD" || budget.scope === "COUNTRY" ? null : (
               <ActionButton

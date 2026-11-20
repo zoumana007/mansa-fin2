@@ -7,6 +7,7 @@ import type { Prisma } from "../generated/prisma/client.js";
 import { BUDGET_EXPORT_MAX_TRANSACTIONS, renderBudgetCsv } from "./budget-csv.js";
 import { BUDGET_PDF_TEMPLATE, renderBudgetPdf } from "./budget-pdf.js";
 import { calculateBudgetForecast } from "./budget-forecast.js";
+import { compareBudgetPeriods } from "./budget-comparison.js";
 import {
   budgetHistoryActions,
   budgetHistoryState,
@@ -84,6 +85,18 @@ const budgetSettingsSelection = {
   scope: true,
   scopeValue: true,
 } as const;
+interface BudgetUsageInput {
+  id: string;
+  ownerUserId: string;
+  walletId: string | null;
+  scope: "CATEGORY" | "PERIOD" | "MERCHANT" | "CARD" | "PROJECT" | "GROUP" | "COUNTRY";
+  scopeValue: string | null;
+  currencyCode: string;
+  limitAmount: bigint;
+  periodStart: Date;
+  periodEnd: Date;
+  status: "ACTIVE" | "PAUSED" | "ARCHIVED";
+}
 
 export function budgetAlertThreshold(
   spentAmount: bigint,
@@ -851,6 +864,58 @@ export class BudgetService {
       { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
     );
   }
+  async comparison(userId: string, budgetId: string) {
+    await this.guard(userId, false);
+    return this.prisma.$transaction(
+      async (database) => {
+        await database.$executeRaw`SET TRANSACTION READ ONLY`;
+        const budget = await database.clientBudget.findFirst({
+          where: { id: budgetId, ownerUserId: userId, status: { not: "ARCHIVED" } },
+        });
+        if (budget === null) throw new ConflictException("Budget comparison is not available");
+        const span = budget.periodEnd.getTime() - budget.periodStart.getTime() + 1;
+        const previousEnd = new Date(budget.periodStart.getTime() - 1);
+        const previousStart = new Date(previousEnd.getTime() - span + 1);
+        if (!Number.isFinite(span) || span <= 0 || previousStart.getTime() < 0)
+          throw new ConflictException("Budget period cannot be compared");
+        const previous: BudgetUsageInput = {
+          ...budget,
+          periodStart: previousStart,
+          periodEnd: previousEnd,
+        };
+        const [currentUsage, previousUsage] = await Promise.all([
+          this.usageInSnapshot(userId, database, [budget.id]),
+          this.usageInSnapshot(userId, database, undefined, undefined, [previous]),
+        ]);
+        const current = currentUsage.at(0);
+        const prior = previousUsage.at(0);
+        if (current === undefined || prior === undefined)
+          throw new ConflictException("Budget comparison is not available");
+        const atoms = (item: (typeof currentUsage)[number]) =>
+          item.exactSpentAmount === undefined
+            ? BigInt(item.spentAmount) * EXACT_LEDGER_SCALE
+            : (BigInt(item.exactSpentAmount.numerator) * EXACT_LEDGER_SCALE) /
+              BigInt(item.exactSpentAmount.denominator);
+        return {
+          budgetId: budget.id,
+          currencyCode: budget.currencyCode,
+          calculatedAt: new Date().toISOString(),
+          currentPeriod: {
+            start: budget.periodStart.toISOString(),
+            end: budget.periodEnd.toISOString(),
+            ...current,
+          },
+          previousPeriod: {
+            start: previousStart.toISOString(),
+            end: previousEnd.toISOString(),
+            ...prior,
+          },
+          comparison: compareBudgetPeriods(atoms(current), atoms(prior)),
+        };
+      },
+      { isolationLevel: "RepeatableRead", maxWait: 5_000, timeout: 15_000 },
+    );
+  }
   async expenseTransactions(userId: string, budgetId: string, after?: string, revision?: string) {
     if (
       (after !== undefined && !budgetSourceIdPattern.test(after)) ||
@@ -957,14 +1022,17 @@ export class BudgetService {
       includeArchived: boolean;
       record: (id: string, atoms: bigint) => void;
     },
+    suppliedBudgets?: BudgetUsageInput[],
   ) {
-    const budgets = await database.clientBudget.findMany({
-      where: {
-        ownerUserId: userId,
-        ...(details?.includeArchived === true ? {} : { status: { not: "ARCHIVED" as const } }),
-        ...(budgetIds === undefined ? {} : { id: { in: budgetIds } }),
-      },
-    });
+    const budgets: BudgetUsageInput[] =
+      suppliedBudgets ??
+      (await database.clientBudget.findMany({
+        where: {
+          ownerUserId: userId,
+          ...(details?.includeArchived === true ? {} : { status: { not: "ARCHIVED" as const } }),
+          ...(budgetIds === undefined ? {} : { id: { in: budgetIds } }),
+        },
+      }));
     const groupIds = [
       ...new Set(
         budgets.flatMap((budget) =>

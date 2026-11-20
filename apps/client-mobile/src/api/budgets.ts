@@ -40,6 +40,13 @@ export interface ClientBudgetForecast {
   projectedSpentAtoms: { numerator: string; denominator: string } | null;
   projectedDifferenceAtoms: { numerator: string; denominator: string } | null;
 }
+export interface ClientBudgetComparison {
+  budgetId: string;
+  currencyCode: string;
+  calculatedAt: string;
+  currentPeriod: ClientBudgetUsage & { start: string; end: string };
+  previousPeriod: ClientBudgetUsage & { start: string; end: string };
+}
 export async function getBudgetAccess(session: ClientSession, fetcher?: typeof fetch) {
   const raw = await request<unknown>(session, "/v1/budgets/access", "GET", undefined, fetcher);
   if (raw === null || typeof raw !== "object" || Array.isArray(raw))
@@ -1021,4 +1028,52 @@ export async function getClientBudgetForecast(
     ),
     budget,
   );
+}
+export async function getClientBudgetComparison(
+  session: ClientSession,
+  budget: ClientBudget,
+  fetcher?: typeof fetch,
+  timeoutMs?: number,
+): Promise<ClientBudgetComparison> {
+  const raw = await request<unknown>(
+    session,
+    `/v1/budgets/${encodeURIComponent(budget.id)}/comparison`,
+    "GET",
+    undefined,
+    fetcher,
+    timeoutMs,
+  );
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Comparaison de budget non confirmée.");
+  const item = raw as Record<string, unknown>;
+  const parsePeriod = (value: unknown) => {
+    if (value === null || typeof value !== "object" || Array.isArray(value))
+      throw new Error("Comparaison de budget non confirmée.");
+    const period = value as Record<string, unknown>;
+    if (
+      typeof period.start !== "string" ||
+      typeof period.end !== "string" ||
+      Number.isNaN(Date.parse(period.start)) ||
+      Number.isNaN(Date.parse(period.end)) ||
+      new Date(period.end) < new Date(period.start)
+    )
+      throw new Error("Comparaison de budget non confirmée.");
+    const [usage] = parseClientBudgetUsage([period]);
+    if (usage?.budgetId !== budget.id) throw new Error("Comparaison de budget non confirmée.");
+    return { ...usage, start: period.start, end: period.end };
+  };
+  if (
+    item.budgetId !== budget.id ||
+    item.currencyCode !== budget.currencyCode ||
+    typeof item.calculatedAt !== "string" ||
+    Number.isNaN(Date.parse(item.calculatedAt))
+  )
+    throw new Error("Comparaison de budget non confirmée.");
+  return {
+    budgetId: budget.id,
+    currencyCode: budget.currencyCode,
+    calculatedAt: item.calculatedAt,
+    currentPeriod: parsePeriod(item.currentPeriod),
+    previousPeriod: parsePeriod(item.previousPeriod),
+  };
 }

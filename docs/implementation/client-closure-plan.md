@@ -1247,3 +1247,21 @@ Tests : ratios exacts, période non commencée et période terminée ; TypeScrip
 et Client, formatage et contrôle du diff réussis. Les recommandations Jini,
 dépenses récurrentes, graphiques avancés, alertes prédictives et budgets partagés
 restent des lots distincts.
+
+## 31. Comparaison de périodes budgétaires
+
+Le Client peut comparer à la demande le budget actif avec la période immédiatement
+précédente de même durée. Les deux consommations sont recalculées dans une unique
+lecture RepeatableRead du même moteur de périmètre ; la comparaison ne modifie ni
+classification, ni budget, ni écriture Ledger. Les montants et l’écart sont des
+atomes exacts. Une variation en pourcentage reste une fraction, sans division par
+zéro ni conversion via `Number`.
+
+La route privée `GET /v1/budgets/:budgetId/comparison` vérifie le propriétaire et
+refuse les archives et les périodes impossibles. L’écran Budgets déclenche la
+lecture explicitement et présente le montant réellement constaté sur la période
+précédente. Ce n’est ni une projection, ni un conseil, ni un solde disponible.
+
+Tests : comparaison exacte, montant précédent nul et montants invalides ;
+TypeScript API/Client et contrôle du diff. Les graphiques enrichis, les dépenses
+récurrentes, les recommandations Jini et les budgets partagés restent distincts.
