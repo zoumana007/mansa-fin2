@@ -7,6 +7,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  updateClientSubscriptionStatus,
   type ClientSubscription,
   type ClientSubscriptionFrequency,
 } from "../api/client-subscriptions";
@@ -112,6 +113,22 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
     }
   };
 
+  const setStatus = async (subscription: ClientSubscription, status: "ACTIVE" | "PAUSED") => {
+    setBusy(true);
+    setError(null);
+    try {
+      await updateClientSubscriptionStatus(session, subscription.id, status);
+      setItems(
+        (current) =>
+          current?.map((item) => (item.id === subscription.id ? { ...item, status } : item)) ?? [],
+      );
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Modification non confirmée.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <GlassPanel style={styles.hero}>
@@ -166,6 +183,16 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
             </Text>
           )}
           {item.note === null ? null : <Text style={styles.text}>{item.note}</Text>}
+          <MotionPressable
+            accessibilityLabel={`${item.status === "PAUSED" ? "Reprendre" : "Mettre en pause"} ${item.displayName}`}
+            disabled={busy}
+            onPress={() => void setStatus(item, item.status === "PAUSED" ? "ACTIVE" : "PAUSED")}
+            style={styles.archiveAction}
+          >
+            <Text style={styles.archiveText}>
+              {item.status === "PAUSED" ? "Reprendre" : "Mettre en pause"}
+            </Text>
+          </MotionPressable>
           <MotionPressable
             accessibilityLabel={`Archiver ${item.displayName}`}
             disabled={busy}

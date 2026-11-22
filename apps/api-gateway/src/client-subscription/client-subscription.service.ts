@@ -75,4 +75,15 @@ export class ClientSubscriptionService {
     }
     return { id, status: "ARCHIVED" as const };
   }
+
+  async setStatus(userId: string, id: string, status: "ACTIVE" | "PAUSED") {
+    const updated = await this.prisma.clientSubscription.updateMany({
+      where: { id, ownerUserId: userId, status: { not: "ARCHIVED" } },
+      data: { status },
+    });
+    if (updated.count !== 1) {
+      throw new ConflictException("Client subscription is unavailable");
+    }
+    return { id, status };
+  }
 }

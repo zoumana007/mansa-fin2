@@ -22,6 +22,11 @@ class CreateClientSubscriptionDto {
   @IsOptional() @IsDateString() nextBillingAt?: string;
   @IsOptional() @IsString() @Length(1, 1000) note?: string;
 }
+
+class UpdateClientSubscriptionStatusDto {
+  @IsIn(["ACTIVE", "PAUSED"])
+  status!: "ACTIVE" | "PAUSED";
+}
 @Controller("v1/client-subscriptions")
 @RequireAuthenticated()
 export class ClientSubscriptionController {
@@ -39,5 +44,14 @@ export class ClientSubscriptionController {
   @Post(":id/archive")
   archive(@Req() request: AuthenticatedRequest, @Param("id", new ParseUUIDPipe()) id: string) {
     return this.subscriptions.archive(request.authentication.userId, id);
+  }
+
+  @Post(":id/status")
+  setStatus(
+    @Req() request: AuthenticatedRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: UpdateClientSubscriptionStatusDto,
+  ) {
+    return this.subscriptions.setStatus(request.authentication.userId, id, input.status);
   }
 }

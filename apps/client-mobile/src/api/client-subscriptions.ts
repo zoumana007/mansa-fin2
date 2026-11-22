@@ -138,3 +138,18 @@ export async function archiveClientSubscription(
     fetcher,
   );
 }
+
+export async function updateClientSubscriptionStatus(
+  session: ClientSession,
+  subscriptionId: string,
+  status: "ACTIVE" | "PAUSED",
+  fetcher?: Fetcher,
+) {
+  await request<unknown>(
+    session,
+    `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/status`,
+    "POST",
+    { status },
+    fetcher,
+  );
+}

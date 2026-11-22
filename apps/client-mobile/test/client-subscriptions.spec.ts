@@ -5,6 +5,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  updateClientSubscriptionStatus,
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
 
@@ -54,12 +55,17 @@ void test("personal subscription API uses authenticated private routes", async (
     fetcher,
   );
   await archiveClientSubscription(session, "subscription-a", fetcher);
+  await updateClientSubscriptionStatus(session, "subscription-a", "PAUSED", fetcher);
 
   assert.equal(requests[0]?.url, "https://api.mansa.test/v1/client-subscriptions");
   assert.equal(requests[1]?.init?.method, "POST");
   assert.equal(
     requests[2]?.url,
     "https://api.mansa.test/v1/client-subscriptions/subscription-a/archive",
+  );
+  assert.equal(
+    requests[3]?.url,
+    "https://api.mansa.test/v1/client-subscriptions/subscription-a/status",
   );
   assert.equal(firstAuthorization, "Bearer access-token");
 });

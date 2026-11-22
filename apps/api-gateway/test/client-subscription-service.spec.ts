@@ -121,3 +121,26 @@ void test("Client subscription archive is owner-scoped and refuses unavailable r
     status: { not: "ARCHIVED" },
   });
 });
+
+void test("Client subscription status is owner-scoped and never restores an archive", async () => {
+  let where: unknown;
+  const prisma = {
+    clientSubscription: {
+      updateMany: (input: { where: unknown }) => {
+        where = input.where;
+        return Promise.resolve({ count: 1 });
+      },
+    },
+  };
+  const service = new ClientSubscriptionService(prisma as never);
+
+  assert.deepEqual(await service.setStatus("owner-a", "subscription-a", "PAUSED"), {
+    id: "subscription-a",
+    status: "PAUSED",
+  });
+  assert.deepEqual(where, {
+    id: "subscription-a",
+    ownerUserId: "owner-a",
+    status: { not: "ARCHIVED" },
+  });
+});
