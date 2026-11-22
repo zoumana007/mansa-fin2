@@ -14,6 +14,10 @@ import type { ClientSession } from "../src/api/client-session.js";
 import type { ClientSubscriptionCandidate } from "../src/api/transaction-categories.js";
 import { subscriptionCandidateDraft } from "../src/utils/subscription-candidate-draft.js";
 import {
+  renderSubscriptionCsv,
+  shareSubscriptionCsvWithDevice,
+} from "../src/services/subscription-export.js";
+import {
   activeSubscriptionReminders,
   subscriptionDateInput,
   upcomingSubscriptionDates,
@@ -43,6 +47,46 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Subscription CSV preserves money digits, escapes cells and leaves private notes out", () => {
+  const csv = renderSubscriptionCsv([
+    {
+      ...subscription,
+      displayName: ' =HYPERLINK("exemple")',
+      category: "Éducation, livres",
+      amount: "9007199254740993",
+      note: "Note privée à exclure",
+    },
+  ]);
+  assert.ok(csv.startsWith("\uFEFFNom,Catégorie,Devise,Montant en unités mineures"));
+  assert.ok(
+    csv.includes(`"' =HYPERLINK(""exemple"")","Éducation, livres","XOF","9007199254740993"`),
+  );
+  assert.ok(!csv.includes("Note privée à exclure"));
+  assert.ok(!csv.includes(subscription.id));
+});
+
+void test("Subscription export removes its temporary file when native sharing fails", async () => {
+  let disposed = false;
+  await assert.rejects(
+    shareSubscriptionCsvWithDevice([subscription], () => true, {
+      available: () => Promise.resolve(true),
+      create: (_contents, name) => {
+        assert.equal(name, "mansa-abonnements.csv");
+        return Promise.resolve({
+          uri: "file:///cache/mansa-abonnements.csv",
+          dispose: () => {
+            disposed = true;
+            return Promise.resolve();
+          },
+        });
+      },
+      share: () => Promise.reject(new Error("Partage interrompu")),
+    }),
+    /Partage interrompu/,
+  );
+  assert.equal(disposed, true);
+});
 
 void test("A detection prefills exact amounts and an optional estimated date", () => {
   const candidate: ClientSubscriptionCandidate = {

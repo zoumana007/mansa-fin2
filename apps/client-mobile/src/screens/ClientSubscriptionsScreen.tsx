@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
@@ -33,6 +33,7 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 import {
   subscriptionAmountInput,
   subscriptionCandidateDraft,
@@ -107,6 +108,16 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exportGate] = useState(createDocumentRequestGate);
+  const exporting = useRef(false);
+  const [exportBusy, setExportBusy] = useState(false);
+
+  useEffect(
+    () => () => {
+      exportGate.invalidate();
+    },
+    [exportGate],
+  );
 
   const load = useCallback(async () => {
     setError(null);
@@ -287,6 +298,23 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     }
   };
 
+  const exportSubscriptions = async () => {
+    if (items === null || items.length === 0 || exporting.current) return;
+    exporting.current = true;
+    setExportBusy(true);
+    setError(null);
+    const current = exportGate.begin("subscriptions-csv");
+    try {
+      const { shareSubscriptionCsv } = await import("../services/subscription-export");
+      await shareSubscriptionCsv(items, current);
+    } catch {
+      if (current()) setError("Impossible de préparer ou de partager le fichier CSV.");
+    } finally {
+      exporting.current = false;
+      if (current()) setExportBusy(false);
+    }
+  };
+
   const setStatus = async (subscription: ClientSubscription, status: "ACTIVE" | "PAUSED") => {
     setBusy(true);
     setError(null);
@@ -443,6 +471,16 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       >
         Actualiser
       </ActionButton>
+      {items !== null && items.length > 0 ? (
+        <ActionButton
+          accessibilityHint="Ouvre le partage du CSV de tous les abonnements du suivi"
+          disabled={busy || exportBusy}
+          variant="secondary"
+          onPress={() => void exportSubscriptions()}
+        >
+          {exportBusy ? "Préparation du CSV…" : "Exporter les abonnements en CSV"}
+        </ActionButton>
+      ) : null}
       {reminders.length === 0 ? null : (
         <GlassPanel style={styles.reminder}>
           <Text accessibilityRole="header" style={styles.name}>
