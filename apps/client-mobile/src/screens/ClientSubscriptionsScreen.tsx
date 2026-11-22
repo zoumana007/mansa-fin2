@@ -7,12 +7,13 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  linkClientSubscriptionTransaction,
   replaceClientSubscription,
   updateClientSubscriptionStatus,
   type ClientSubscription,
   type ClientSubscriptionFrequency,
 } from "../api/client-subscriptions";
-import { formatMinorAmount } from "../api/wallet";
+import { formatMinorAmount, getWalletSnapshot, type WalletHistoryEntry } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -29,6 +30,8 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   const [items, setItems] = useState<ClientSubscription[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ClientSubscription | null>(null);
+  const [linking, setLinking] = useState<ClientSubscription | null>(null);
+  const [history, setHistory] = useState<WalletHistoryEntry[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [currencyCode, setCurrencyCode] = useState("XOF");
   const [amount, setAmount] = useState("");
@@ -163,6 +166,29 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
     }
   };
 
+  const openLinking = async (subscription: ClientSubscription) => {
+    setLinking(subscription);
+    setError(null);
+    try {
+      setHistory((await getWalletSnapshot(session)).history);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Historique indisponible.");
+    }
+  };
+
+  const link = async (entry: WalletHistoryEntry) => {
+    if (linking === null) return;
+    setBusy(true);
+    try {
+      await linkClientSubscriptionTransaction(session, linking.id, entry.transaction.id);
+      setLinking(null);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Liaison non confirmée.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <GlassPanel style={styles.hero}>
@@ -226,6 +252,14 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
             </Text>
           )}
           {item.note === null ? null : <Text style={styles.text}>{item.note}</Text>}
+          <MotionPressable
+            accessibilityLabel={`Lier une transaction à ${item.displayName}`}
+            disabled={busy}
+            onPress={() => void openLinking(item)}
+            style={styles.archiveAction}
+          >
+            <Text style={styles.archiveText}>Lier une transaction</Text>
+          </MotionPressable>
           <MotionPressable
             accessibilityLabel={`Modifier ${item.displayName}`}
             disabled={busy}
@@ -353,6 +387,35 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
           </ActionButton>
         </ScrollView>
       </FinanceActionSheet>
+      <FinanceActionSheet
+        onClose={() => {
+          if (!busy) setLinking(null);
+        }}
+        title="Lier une transaction"
+        visible={linking !== null}
+      >
+        <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+          <Text style={styles.text}>
+            Choisissez une opération existante. Cela n’en modifie ni le montant, ni le statut.
+          </Text>
+          {history.map((entry) => (
+            <MotionPressable
+              key={entry.id}
+              disabled={busy}
+              onPress={() => void link(entry)}
+              style={styles.historyEntry}
+            >
+              <Text style={styles.name}>{entry.label}</Text>
+              <Text style={styles.text}>
+                {formatMinorAmount(entry.amount, entry.currencyCode)} ·{" "}
+                {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(
+                  new Date(entry.createdAt),
+                )}
+              </Text>
+            </MotionPressable>
+          ))}
+        </ScrollView>
+      </FinanceActionSheet>
     </ScrollView>
   );
 }
@@ -371,6 +434,12 @@ const styles = StyleSheet.create({
   error: { color: colors.danger, fontSize: typography.caption, paddingHorizontal: spacing.xs },
   card: { gap: spacing.sm, padding: spacing.md },
   reminder: { gap: spacing.xs, padding: spacing.md },
+  historyEntry: {
+    borderBottomColor: colors.border,
+    borderBottomWidth: 1,
+    gap: spacing.xs,
+    paddingVertical: spacing.sm,
+  },
   cardHeader: {
     alignItems: "flex-start",
     flexDirection: "row",
