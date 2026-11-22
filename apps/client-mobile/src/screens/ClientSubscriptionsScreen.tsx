@@ -59,6 +59,13 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   if (connectionState !== "online")
     return <ContentState message="Les abonnements nécessitent une connexion." state="empty" />;
 
+  const upcoming = (items ?? []).filter((item) => {
+    if (item.status !== "ACTIVE" || item.nextBillingAt === null) return false;
+    const date = new Date(item.nextBillingAt);
+    const remaining = date.getTime() - Date.now();
+    return remaining >= 0 && remaining <= 7 * 24 * 60 * 60 * 1000;
+  });
+
   const create = async () => {
     const normalizedCurrency = currencyCode.trim().toUpperCase();
     const atoms = majorAmountToMinor(amount, normalizedCurrency);
@@ -184,6 +191,15 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
       <ActionButton disabled={busy} variant="secondary" onPress={() => void load()}>
         Actualiser
       </ActionButton>
+      {upcoming.length === 0 ? null : (
+        <GlassPanel style={styles.reminder}>
+          <Text style={styles.name}>Échéances dans les 7 jours</Text>
+          <Text style={styles.text}>
+            {upcoming.map((item) => item.displayName).join(" · ")}. Vérifiez chaque échéance avant
+            paiement : aucun débit n’est déclenché par Mansa.
+          </Text>
+        </GlassPanel>
+      )}
       {items === null ? (
         <ContentState message="Chargement des abonnements…" state="loading" />
       ) : null}
@@ -354,6 +370,7 @@ const styles = StyleSheet.create({
   text: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   error: { color: colors.danger, fontSize: typography.caption, paddingHorizontal: spacing.xs },
   card: { gap: spacing.sm, padding: spacing.md },
+  reminder: { gap: spacing.xs, padding: spacing.md },
   cardHeader: {
     alignItems: "flex-start",
     flexDirection: "row",
