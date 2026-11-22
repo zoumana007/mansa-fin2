@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
-import type { ClientRuntime } from "../api/client-session";
+import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
   archiveClientSubscription,
   createClientSubscription,
@@ -35,6 +35,19 @@ const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
 ];
 
 export function ClientSubscriptionsScreen({ connectionState, session }: ClientRuntime) {
+  if (session === null)
+    return <ContentState message="Connectez-vous pour suivre vos abonnements." state="empty" />;
+  if (connectionState !== "online")
+    return <ContentState message="Les abonnements nécessitent une connexion." state="empty" />;
+  return (
+    <ClientSubscriptionsContent
+      key={JSON.stringify([session.apiBaseUrl, session.payerWalletId])}
+      session={session}
+    />
+  );
+}
+
+function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [items, setItems] = useState<ClientSubscription[] | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<ClientSubscription | null>(null);
@@ -54,7 +67,6 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    if (session === null || connectionState !== "online") return;
     setError(null);
     try {
       setItems(await listClientSubscriptions(session));
@@ -62,16 +74,11 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
       setItems([]);
       setError(caught instanceof Error ? caught.message : "Abonnements indisponibles.");
     }
-  }, [connectionState, session]);
+  }, [session]);
 
   useEffect(() => {
     void load();
   }, [load]);
-
-  if (session === null)
-    return <ContentState message="Connectez-vous pour suivre vos abonnements." state="empty" />;
-  if (connectionState !== "online")
-    return <ContentState message="Les abonnements nécessitent une connexion." state="empty" />;
 
   const upcoming = (items ?? []).filter((item) => {
     if (item.status !== "ACTIVE" || item.nextBillingAt === null) return false;
@@ -146,6 +153,7 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   };
 
   const edit = (subscription: ClientSubscription) => {
+    setError(null);
     setEditing(subscription);
     setDisplayName(subscription.displayName);
     setCurrencyCode(subscription.currencyCode);
@@ -263,6 +271,14 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
           accessibilityHint="Ouvre le formulaire de suivi personnel"
           disabled={busy}
           onPress={() => {
+            setEditing(null);
+            setDisplayName("");
+            setCurrencyCode("XOF");
+            setAmount("");
+            setFrequency("MONTHLY");
+            setCustomDays("");
+            setNextBillingAt("");
+            setNote("");
             setCreating(true);
             setError(null);
           }}
@@ -270,7 +286,7 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
           Ajouter un abonnement
         </ActionButton>
       </GlassPanel>
-      {error === null ? null : (
+      {error === null || creating ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.error}>
           {error}
         </Text>
@@ -372,6 +388,11 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
         visible={creating}
       >
         <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+          {error === null ? null : (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {error}
+            </Text>
+          )}
           <TextInput
             accessibilityLabel="Nom de l’abonnement"
             editable={!busy}
