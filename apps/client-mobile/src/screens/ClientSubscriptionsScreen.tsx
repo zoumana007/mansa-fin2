@@ -4,6 +4,10 @@ import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
+  getClientSubscriptionCandidates,
+  type ClientSubscriptionCandidate,
+} from "../api/transaction-categories";
+import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
@@ -29,6 +33,10 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import {
+  subscriptionAmountInput,
+  subscriptionCandidateDraft,
+} from "../utils/subscription-candidate-draft";
 import {
   activeSubscriptionReminders,
   subscriptionDateInput,
@@ -71,6 +79,8 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
 function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [items, setItems] = useState<ClientSubscription[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [candidates, setCandidates] = useState<ClientSubscriptionCandidate[] | null>(null);
+  const [fromDetection, setFromDetection] = useState(false);
   const [editing, setEditing] = useState<ClientSubscription | null>(null);
   const [linking, setLinking] = useState<ClientSubscription | null>(null);
   const [history, setHistory] = useState<WalletHistoryEntry[]>([]);
@@ -220,14 +230,11 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
 
   const edit = (subscription: ClientSubscription) => {
     setError(null);
+    setFromDetection(false);
     setEditing(subscription);
     setDisplayName(subscription.displayName);
     setCurrencyCode(subscription.currencyCode);
-    setAmount(
-      formatMinorAmount(subscription.amount, subscription.currencyCode)
-        .replace(/[^0-9,.-]/g, "")
-        .replace(",", "."),
-    );
+    setAmount(subscriptionAmountInput(subscription.amount, subscription.currencyCode));
     setFrequency(subscription.frequency);
     setCustomDays(subscription.customFrequencyDays?.toString() ?? "");
     setNextBillingAt(subscription.nextBillingAt?.slice(0, 10) ?? "");
@@ -237,6 +244,47 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setNote(subscription.note ?? "");
     setEssential(subscription.isEssential);
     setCreating(true);
+  };
+
+  const openCreation = (draft?: ReturnType<typeof subscriptionCandidateDraft>) => {
+    setEditing(null);
+    setFromDetection(draft !== undefined);
+    setDisplayName(draft?.displayName ?? "");
+    setCurrencyCode(draft?.currencyCode ?? "XOF");
+    setAmount(draft?.amount ?? "");
+    setFrequency("MONTHLY");
+    setCustomDays("");
+    setNextBillingAt(draft?.nextBillingAt ?? "");
+    setTrialEndsAt("");
+    setReminderLeadDays(null);
+    setCategory("");
+    setNote("");
+    setEssential(false);
+    setError(null);
+    setCreating(true);
+  };
+
+  const loadCandidates = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const entries = await getClientSubscriptionCandidates(session);
+      for (const entry of entries) subscriptionCandidateDraft(entry);
+      setCandidates(entries);
+    } catch {
+      setCandidates(null);
+      setError("Impossible de charger les abonnements détectés.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const useCandidate = (candidate: ClientSubscriptionCandidate) => {
+    try {
+      openCreation(subscriptionCandidateDraft(candidate));
+    } catch {
+      setError("Cette détection ne peut pas être utilisée.");
+    }
   };
 
   const setStatus = async (subscription: ClientSubscription, status: "ACTIVE" | "PAUSED") => {
@@ -341,29 +389,51 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           accessibilityHint="Ouvre le formulaire de suivi personnel"
           disabled={busy}
           onPress={() => {
-            setEditing(null);
-            setDisplayName("");
-            setCurrencyCode("XOF");
-            setAmount("");
-            setFrequency("MONTHLY");
-            setCustomDays("");
-            setNextBillingAt("");
-            setTrialEndsAt("");
-            setReminderLeadDays(null);
-            setCategory("");
-            setNote("");
-            setEssential(false);
-            setCreating(true);
-            setError(null);
+            openCreation();
           }}
         >
           Ajouter un abonnement
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Affiche les suggestions tirées de vos paiements récurrents"
+          disabled={busy}
+          variant="secondary"
+          onPress={() => void loadCandidates()}
+        >
+          Voir les abonnements détectés
         </ActionButton>
       </GlassPanel>
       {error === null || creating ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.error}>
           {error}
         </Text>
+      )}
+      {candidates === null ? null : (
+        <GlassPanel style={styles.reminder}>
+          <Text accessibilityRole="header" style={styles.name}>
+            Abonnements détectés
+          </Text>
+          {candidates.length === 0 ? (
+            <Text style={styles.text}>Aucune détection disponible.</Text>
+          ) : null}
+          {candidates.map((candidate) => (
+            <MotionPressable
+              key={`${candidate.merchantId}:${candidate.currencyCode}`}
+              accessibilityRole="button"
+              accessibilityLabel={`Préremplir avec ${candidate.merchantName}`}
+              disabled={busy}
+              onPress={() => {
+                useCandidate(candidate);
+              }}
+              style={styles.historyEntry}
+            >
+              <Text style={styles.name}>{candidate.merchantName}</Text>
+              <Text style={styles.text}>
+                {formatMinorAmount(candidate.amount, candidate.currencyCode)} / mois · estimé
+              </Text>
+            </MotionPressable>
+          ))}
+        </GlassPanel>
       )}
       <ActionButton
         accessibilityHint="Recharge les abonnements"
@@ -554,6 +624,11 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         visible={creating}
       >
         <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+          {fromDetection ? (
+            <Text style={styles.text}>
+              Vérifiez le montant et la date estimée avant d’enregistrer.
+            </Text>
+          ) : null}
           {error === null ? null : (
             <Text accessibilityRole="alert" style={styles.error}>
               {error}

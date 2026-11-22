@@ -11,6 +11,8 @@ import {
   type ClientSubscription,
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
+import type { ClientSubscriptionCandidate } from "../src/api/transaction-categories.js";
+import { subscriptionCandidateDraft } from "../src/utils/subscription-candidate-draft.js";
 import {
   activeSubscriptionReminders,
   subscriptionDateInput,
@@ -41,6 +43,36 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("A detection prefills exact amounts and an optional estimated date", () => {
+  const candidate: ClientSubscriptionCandidate = {
+    merchantId: "merchant-a",
+    merchantName: " Musique ",
+    currencyCode: "EUR",
+    amount: "9007199254740993",
+    lastChargedAt: "2027-01-15T00:00:00.000Z",
+    nextExpectedAt: "2027-02-15T00:00:00.000Z",
+    observations: 3,
+    cadence: "MONTHLY",
+    confidence: "MEDIUM",
+    decision: null,
+  };
+  assert.deepEqual(subscriptionCandidateDraft(candidate), {
+    displayName: "Musique",
+    currencyCode: "EUR",
+    amount: "90071992547409,93",
+    nextBillingAt: "2027-02-15",
+  });
+  assert.equal(
+    subscriptionCandidateDraft({ ...candidate, currencyCode: "XOF", amount: "2500" }).amount,
+    "2500",
+  );
+  assert.equal(
+    subscriptionCandidateDraft({ ...candidate, nextExpectedAt: "2027-02-30" }).nextBillingAt,
+    "",
+  );
+  assert.throws(() => subscriptionCandidateDraft({ ...candidate, amount: "0" }));
+});
 
 void test("Category totals combine equivalent labels and stay separate by currency", () => {
   const result = estimateSubscriptionCategoryCosts([
