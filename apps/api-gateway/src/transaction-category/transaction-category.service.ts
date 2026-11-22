@@ -361,6 +361,76 @@ export class TransactionCategoryService {
       estimatedAnnualAmount: (entry.estimatedMonthlyAmount * 12n).toString(),
     })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
   }
+  async subscriptionPriceChanges(userId: string) {
+    await this.guard(userId);
+    const payments = await this.prisma.payment.findMany({
+      where: {
+        initiatedByUserId: userId,
+        status: "COMPLETED",
+        completedAt: { not: null },
+        payeeWallet: { merchantProfile: { isNot: null } },
+      },
+      select: {
+        amount: true,
+        currencyCode: true,
+        completedAt: true,
+        payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
+      },
+    });
+    const groups = new Map<string, typeof payments>();
+    for (const payment of payments) {
+      const merchant = payment.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      const key = `${merchant.id}\u0000${payment.currencyCode}`;
+      groups.set(key, [...(groups.get(key) ?? []), payment]);
+    }
+    const changes = [] as {
+      merchantId: string;
+      merchantName: string;
+      currencyCode: string;
+      previousAmount: string;
+      currentAmount: string;
+      increaseBasisPoints: string;
+      chargedAt: string;
+      confidence: "MEDIUM";
+      status: "POSSIBLE_INCREASE";
+    }[];
+    for (const entries of groups.values()) {
+      const sorted = entries
+        .flatMap((entry) =>
+          entry.completedAt === null ? [] : [{ ...entry, completedAt: entry.completedAt }],
+        )
+        .toSorted((left, right) => right.completedAt.getTime() - left.completedAt.getTime());
+      const [latest, ...previous] = sorted;
+      if (latest === undefined || previous.length < 3) continue;
+      const intervals = sorted.flatMap((current, index) => {
+        const earlier = sorted[index + 1];
+        return earlier === undefined
+          ? []
+          : [
+              (current.completedAt.getTime() - earlier.completedAt.getTime()) /
+                (24 * 60 * 60 * 1_000),
+            ];
+      });
+      if (intervals.some((interval) => interval < 25 || interval > 35)) continue;
+      const baseline = median(previous.slice(0, 3).map((payment) => payment.amount));
+      if (baseline <= 0n || latest.amount * 10n <= baseline * 11n) continue;
+      const merchant = latest.payeeWallet.merchantProfile;
+      if (merchant === null) continue;
+      changes.push({
+        merchantId: merchant.id,
+        merchantName: merchant.tradeName,
+        currencyCode: latest.currencyCode,
+        previousAmount: baseline.toString(),
+        currentAmount: latest.amount.toString(),
+        increaseBasisPoints: (((latest.amount - baseline) * 10_000n) / baseline).toString(),
+        chargedAt: latest.completedAt.toISOString(),
+        confidence: "MEDIUM",
+        status: "POSSIBLE_INCREASE",
+      });
+    }
+    return changes.toSorted((left, right) => right.chargedAt.localeCompare(left.chargedAt));
+  }
   async unusualMerchantSpending(userId: string) {
     await this.guard(userId);
     const payments = await this.prisma.payment.findMany({

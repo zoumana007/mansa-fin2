@@ -43,6 +43,17 @@ export interface ClientSubscriptionOverview {
   dueIn30Days: number;
   dueIn90Days: number;
 }
+export interface ClientSubscriptionPriceChange {
+  merchantId: string;
+  merchantName: string;
+  currencyCode: string;
+  previousAmount: string;
+  currentAmount: string;
+  increaseBasisPoints: string;
+  chargedAt: string;
+  confidence: "MEDIUM";
+  status: "POSSIBLE_INCREASE";
+}
 export interface ClientUnusualMerchantSpending {
   merchantId: string;
   merchantName: string;
@@ -137,6 +148,15 @@ export function getClientSubscriptionOverview(session: ClientSession, fetcher?: 
   return request<ClientSubscriptionOverview[]>(
     session,
     "/v1/transaction-categories/summary/subscriptions/overview",
+    "GET",
+    undefined,
+    fetcher,
+  );
+}
+export function getClientSubscriptionPriceChanges(session: ClientSession, fetcher?: typeof fetch) {
+  return request<ClientSubscriptionPriceChange[]>(
+    session,
+    "/v1/transaction-categories/summary/subscriptions/price-changes",
     "GET",
     undefined,
     fetcher,
