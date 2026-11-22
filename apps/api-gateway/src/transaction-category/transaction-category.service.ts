@@ -325,6 +325,42 @@ export class TransactionCategoryService {
       decision,
     };
   }
+  async subscriptionOverview(userId: string, now = new Date()) {
+    const confirmed = (await this.subscriptionCandidates(userId)).filter(
+      (candidate) => candidate.decision === "CONFIRMED",
+    );
+    const byCurrency = new Map<
+      string,
+      {
+        currencyCode: string;
+        estimatedMonthlyAmount: bigint;
+        dueIn7Days: number;
+        dueIn30Days: number;
+        dueIn90Days: number;
+      }
+    >();
+    for (const candidate of confirmed) {
+      const current = byCurrency.get(candidate.currencyCode) ?? {
+        currencyCode: candidate.currencyCode,
+        estimatedMonthlyAmount: 0n,
+        dueIn7Days: 0,
+        dueIn30Days: 0,
+        dueIn90Days: 0,
+      };
+      const distanceDays =
+        (new Date(candidate.nextExpectedAt).getTime() - now.getTime()) / (24 * 60 * 60 * 1_000);
+      current.estimatedMonthlyAmount += BigInt(candidate.amount);
+      if (distanceDays >= 0 && distanceDays <= 7) current.dueIn7Days += 1;
+      if (distanceDays >= 0 && distanceDays <= 30) current.dueIn30Days += 1;
+      if (distanceDays >= 0 && distanceDays <= 90) current.dueIn90Days += 1;
+      byCurrency.set(candidate.currencyCode, current);
+    }
+    return Array.from(byCurrency.values(), (entry) => ({
+      ...entry,
+      estimatedMonthlyAmount: entry.estimatedMonthlyAmount.toString(),
+      estimatedAnnualAmount: (entry.estimatedMonthlyAmount * 12n).toString(),
+    })).toSorted((left, right) => left.currencyCode.localeCompare(right.currencyCode));
+  }
   async unusualMerchantSpending(userId: string) {
     await this.guard(userId);
     const payments = await this.prisma.payment.findMany({

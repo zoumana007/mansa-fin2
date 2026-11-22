@@ -29,6 +29,11 @@ export class TransactionCategoryController {
   @Get("summary/subscriptions") subscriptionCandidates(@Req() request: AuthenticatedRequest) {
     return this.categories.subscriptionCandidates(request.authentication.userId);
   }
+  @Get("summary/subscriptions/overview") subscriptionOverview(
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.categories.subscriptionOverview(request.authentication.userId);
+  }
   @Get("summary/unusual") unusualMerchantSpending(@Req() request: AuthenticatedRequest) {
     return this.categories.unusualMerchantSpending(request.authentication.userId);
   }

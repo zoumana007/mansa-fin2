@@ -35,6 +35,14 @@ export interface ClientSubscriptionCandidate {
   confidence: "LOW" | "MEDIUM" | "CONFIRMED_BY_USER";
   decision: "CONFIRMED" | null;
 }
+export interface ClientSubscriptionOverview {
+  currencyCode: string;
+  estimatedMonthlyAmount: string;
+  estimatedAnnualAmount: string;
+  dueIn7Days: number;
+  dueIn30Days: number;
+  dueIn90Days: number;
+}
 export interface ClientUnusualMerchantSpending {
   merchantId: string;
   merchantName: string;
@@ -120,6 +128,15 @@ export function getClientSubscriptionCandidates(session: ClientSession, fetcher?
   return request<ClientSubscriptionCandidate[]>(
     session,
     "/v1/transaction-categories/summary/subscriptions",
+    "GET",
+    undefined,
+    fetcher,
+  );
+}
+export function getClientSubscriptionOverview(session: ClientSession, fetcher?: typeof fetch) {
+  return request<ClientSubscriptionOverview[]>(
+    session,
+    "/v1/transaction-categories/summary/subscriptions/overview",
     "GET",
     undefined,
     fetcher,

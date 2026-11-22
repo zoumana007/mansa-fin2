@@ -1316,3 +1316,17 @@ prélèvement, aucun lien fournisseur et aucune écriture Ledger ; elle ne prét
 pas annuler ou modifier l’abonnement. Une migration additive crée le stockage et
 ses contraintes d’unicité. Tests de détection, TypeScript API/Client, ESLint,
 validation Prisma et contrôle du diff accompagnent ce lot.
+
+## 35. Synthèse des abonnements confirmés
+
+L’analyse Finance agrège uniquement les candidats que le Client a lui-même
+confirmés. Pour chaque devise, elle expose le coût mensuel estimé en atomes, son
+équivalent annuel dérivé sans conversion, ainsi que le nombre d’échéances
+estimées à 7, 30 et 90 jours. Une détection faible ou moyenne ne contribue donc
+pas au total avant confirmation utilisateur.
+
+Les échéances restent des estimations basées sur l’historique ; elles ne sont ni
+des prélèvements planifiés, ni des garanties de montant ou de date. Le calcul est
+en lecture seule et ne crée aucun paiement, mandat, fournisseur, notification ou
+écriture Ledger. Tests : agrégation exacte et fenêtres d’échéance ; TypeScript,
+ESLint et contrôle du diff avant livraison.

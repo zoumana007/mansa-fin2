@@ -9,6 +9,7 @@ import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
 import {
   decideClientSubscriptionCandidate,
+  getClientSubscriptionOverview,
   getClientMerchantSpendingSummary,
   getClientSpendingPeriodComparison,
   getClientSpendingSummary,
@@ -18,6 +19,7 @@ import {
   type ClientSpendingCategoryTotal,
   type ClientSpendingPeriodComparison,
   type ClientSubscriptionCandidate,
+  type ClientSubscriptionOverview,
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
 import { formatMinorAmount, formatWalletAmount, getWalletSnapshot, type WalletBalance } from "../api/wallet";
@@ -66,6 +68,7 @@ export function FinanceScreen({
   const [subscriptionCandidates, setSubscriptionCandidates] = useState<
     ClientSubscriptionCandidate[]
   >([]);
+  const [subscriptionOverview, setSubscriptionOverview] = useState<ClientSubscriptionOverview[]>([]);
   const [unusualSpending, setUnusualSpending] = useState<ClientUnusualMerchantSpending[]>([]);
 
   useEffect(() => {
@@ -114,6 +117,13 @@ export function FinanceScreen({
       })
       .catch(() => {
         if (!cancelled) setSubscriptionCandidates([]);
+      });
+    void getClientSubscriptionOverview(session)
+      .then((overview) => {
+        if (!cancelled) setSubscriptionOverview(overview);
+      })
+      .catch(() => {
+        if (!cancelled) setSubscriptionOverview([]);
       });
     void getClientUnusualMerchantSpending(session)
       .then((items) => {
@@ -198,6 +208,7 @@ export function FinanceScreen({
             periodComparison={periodComparison}
             spendingSummary={spendingSummary}
             subscriptionCandidates={subscriptionCandidates}
+            subscriptionOverview={subscriptionOverview}
             onSubscriptionDecision={(merchantId, currencyCode, decision) => {
               const session = runtime.session;
               if (session === null || runtime.connectionState !== "online") return;
@@ -470,6 +481,7 @@ function FinanceAnalysisScreen({
   periodComparison,
   spendingSummary,
   subscriptionCandidates,
+  subscriptionOverview,
   onSubscriptionDecision,
   unusualSpending,
 }: {
@@ -478,6 +490,7 @@ function FinanceAnalysisScreen({
   periodComparison: ClientSpendingPeriodComparison[];
   spendingSummary: ClientSpendingCategoryTotal[];
   subscriptionCandidates: ClientSubscriptionCandidate[];
+  subscriptionOverview: ClientSubscriptionOverview[];
   onSubscriptionDecision: (
     merchantId: string,
     currencyCode: string,
@@ -563,6 +576,12 @@ function FinanceAnalysisScreen({
           <Text style={styles.summaryText}>
             Estimations basées sur des paiements mensuels répétés.
           </Text>
+          {subscriptionOverview.map((item) => (
+            <Text key={item.currencyCode} style={styles.summaryText}>
+              Confirmés · {formatMinorAmount(item.estimatedMonthlyAmount, item.currencyCode)} / mois
+              · {formatMinorAmount(item.estimatedAnnualAmount, item.currencyCode)} / an · {String(item.dueIn30Days)} échéance(s) sous 30 jours
+            </Text>
+          ))}
           {subscriptionCandidates.map((item) => (
             <View key={`${item.merchantId}-${item.currencyCode}`} style={styles.subscriptionCandidate}>
               <Text style={styles.summaryText}>

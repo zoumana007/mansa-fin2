@@ -275,6 +275,50 @@ void test("subscription detection rejects large amount changes despite monthly t
   assert.deepEqual(await service.subscriptionCandidates("user-a"), []);
 });
 
+void test("confirmed subscription overview keeps exact amounts and upcoming date windows", async () => {
+  const service = new TransactionCategoryService(
+    {
+      clientSubscriptionCandidateDecision: {
+        findMany: () =>
+          Promise.resolve([
+            { merchantId: "merchant-a", currencyCode: "XOF", decision: "CONFIRMED" },
+          ]),
+      },
+      payment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-02-28T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-01-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+          ]),
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(
+    await service.subscriptionOverview("user-a", new Date("2027-03-01T00:00:00.000Z")),
+    [
+      {
+        currencyCode: "XOF",
+        estimatedMonthlyAmount: "3000",
+        estimatedAnnualAmount: "36000",
+        dueIn7Days: 0,
+        dueIn30Days: 1,
+        dueIn90Days: 1,
+      },
+    ],
+  );
+});
+
 void test("unusual spending is conservative and compares a merchant payment with three prior payments", async () => {
   const service = new TransactionCategoryService(
     {
