@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import {
   IsDateString,
+  IsBoolean,
   IsIn,
   IsInt,
   IsOptional,
@@ -19,8 +20,9 @@ class CreateClientSubscriptionDto {
   @Matches(/^\d+$/) amount!: string;
   @IsIn(["MONTHLY", "ANNUAL", "CUSTOM_DAYS"]) frequency!: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
   @IsOptional() @IsInt() @Min(1) customFrequencyDays?: number;
-  @IsOptional() @IsDateString() nextBillingAt?: string;
+  @IsOptional() @IsDateString({ strict: true }) nextBillingAt?: string;
   @IsOptional() @IsString() @Length(1, 1000) note?: string;
+  @IsOptional() @IsBoolean() isEssential?: boolean;
 }
 
 class UpdateClientSubscriptionStatusDto {

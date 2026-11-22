@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import type { ClientRuntime, ClientSession } from "../api/client-session";
@@ -27,12 +27,20 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { upcomingSubscriptionDates } from "../utils/subscription-dates";
 
 const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
   { label: "Mensuel", value: "MONTHLY" },
   { label: "Annuel", value: "ANNUAL" },
   { label: "Personnalisé", value: "CUSTOM_DAYS" },
 ];
+
+const billingDateFormat = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
 export function ClientSubscriptionsScreen({ connectionState, session }: ClientRuntime) {
   if (session === null)
@@ -63,6 +71,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [customDays, setCustomDays] = useState("");
   const [nextBillingAt, setNextBillingAt] = useState("");
   const [note, setNote] = useState("");
+  const [essential, setEssential] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -80,25 +89,26 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     void load();
   }, [load]);
 
-  const upcoming = (items ?? []).filter((item) => {
-    if (item.status !== "ACTIVE" || item.nextBillingAt === null) return false;
-    const date = new Date(item.nextBillingAt);
-    const remaining = date.getTime() - Date.now();
-    return remaining >= 0 && remaining <= 7 * 24 * 60 * 60 * 1000;
-  });
+  const upcoming = upcomingSubscriptionDates(items ?? [], new Date());
 
   const create = async () => {
     const normalizedCurrency = currencyCode.trim().toUpperCase();
-    const atoms = majorAmountToMinor(amount, normalizedCurrency);
+    const atoms = /^[A-Z]{3}$/.test(normalizedCurrency)
+      ? majorAmountToMinor(amount, normalizedCurrency)
+      : null;
     const customFrequencyDays = Number(customDays);
-    const parsedBillingAt = nextBillingAt.trim() === "" ? undefined : new Date(nextBillingAt);
+    const dateInput = nextBillingAt.trim();
+    const parsedBillingAt = dateInput === "" ? undefined : new Date(dateInput);
     if (
       displayName.trim() === "" ||
       atoms === null ||
       !/^[A-Z]{3}$/.test(normalizedCurrency) ||
       (frequency === "CUSTOM_DAYS" &&
         (!Number.isInteger(customFrequencyDays) || customFrequencyDays < 1)) ||
-      (parsedBillingAt !== undefined && Number.isNaN(parsedBillingAt.getTime()))
+      (parsedBillingAt !== undefined &&
+        (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput) ||
+          Number.isNaN(parsedBillingAt.getTime()) ||
+          parsedBillingAt.toISOString().slice(0, 10) !== dateInput))
     ) {
       setError("Renseignez un libellé, un montant, une devise et une fréquence valides.");
       return;
@@ -111,6 +121,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         currencyCode: normalizedCurrency,
         amount: atoms,
         frequency,
+        isEssential: essential,
         ...(frequency === "CUSTOM_DAYS" ? { customFrequencyDays } : {}),
         ...(parsedBillingAt === undefined ? {} : { nextBillingAt: parsedBillingAt.toISOString() }),
         ...(note.trim() === "" ? {} : { note: note.trim() }),
@@ -166,6 +177,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setCustomDays(subscription.customFrequencyDays?.toString() ?? "");
     setNextBillingAt(subscription.nextBillingAt?.slice(0, 10) ?? "");
     setNote(subscription.note ?? "");
+    setEssential(subscription.isEssential);
     setCreating(true);
   };
 
@@ -279,6 +291,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             setCustomDays("");
             setNextBillingAt("");
             setNote("");
+            setEssential(false);
             setCreating(true);
             setError(null);
           }}
@@ -302,10 +315,12 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       {upcoming.length === 0 ? null : (
         <GlassPanel style={styles.reminder}>
           <Text style={styles.name}>Échéances dans les 7 jours</Text>
-          <Text style={styles.text}>
-            {upcoming.map((item) => item.displayName).join(" · ")}. Vérifiez chaque échéance avant
-            paiement : aucun débit n’est déclenché par Mansa.
-          </Text>
+          {upcoming.map(({ item, day }) => (
+            <Text key={item.id} style={styles.text}>
+              {billingDateFormat.format(day)} · {item.displayName} ·{" "}
+              {formatMinorAmount(item.amount, item.currencyCode)}
+            </Text>
+          ))}
         </GlassPanel>
       )}
       {items === null ? (
@@ -319,18 +334,17 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           <View style={styles.cardHeader}>
             <View style={styles.cardCopy}>
               <Text style={styles.name}>{item.displayName}</Text>
-              <Text style={styles.text}>{frequencyLabel(item)}</Text>
+              <Text style={styles.text}>
+                {frequencyLabel(item)}
+                {item.isEssential ? " · Essentiel" : ""}
+                {item.status === "PAUSED" ? " · Suivi en pause" : ""}
+              </Text>
             </View>
             <Text style={styles.amount}>{formatMinorAmount(item.amount, item.currencyCode)}</Text>
           </View>
           {item.nextBillingAt === null ? null : (
             <Text style={styles.text}>
-              Prochaine échéance :{" "}
-              {new Intl.DateTimeFormat("fr-FR", {
-                day: "numeric",
-                month: "long",
-                year: "numeric",
-              }).format(new Date(item.nextBillingAt))}
+              Prochaine échéance : {billingDateFormat.format(new Date(item.nextBillingAt))}
             </Text>
           )}
           {item.note === null ? null : <Text style={styles.text}>{item.note}</Text>}
@@ -467,6 +481,15 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             style={styles.input}
             value={nextBillingAt}
           />
+          <View style={styles.cardHeader}>
+            <Text style={styles.name}>Abonnement essentiel</Text>
+            <Switch
+              accessibilityLabel="Abonnement essentiel"
+              disabled={busy}
+              value={essential}
+              onValueChange={setEssential}
+            />
+          </View>
           <TextInput
             accessibilityLabel="Note privée"
             editable={!busy}

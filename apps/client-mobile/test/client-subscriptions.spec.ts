@@ -7,15 +7,17 @@ import {
   listClientSubscriptions,
   linkClientSubscriptionTransaction,
   updateClientSubscriptionStatus,
+  type ClientSubscription,
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
+import { upcomingSubscriptionDates } from "../src/utils/subscription-dates.js";
 
 const session: ClientSession = {
   accessToken: "access-token",
   apiBaseUrl: "https://api.mansa.test/",
   payerWalletId: "wallet-a",
 };
-const subscription = {
+const subscription: ClientSubscription = {
   id: "subscription-a",
   displayName: "Musique",
   currencyCode: "XOF",
@@ -29,6 +31,20 @@ const subscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Upcoming dates include today and the seventh day, sorted and excluding paused entries", () => {
+  const items: ClientSubscription[] = [
+    { ...subscription, id: "last", nextBillingAt: "2027-02-08T00:00:00.000Z" },
+    { ...subscription, id: "past", nextBillingAt: "2027-01-31T00:00:00.000Z" },
+    { ...subscription, id: "next", nextBillingAt: "2027-02-09T00:00:00.000Z" },
+    { ...subscription, id: "paused", nextBillingAt: "2027-02-02T00:00:00.000Z", status: "PAUSED" },
+    { ...subscription, id: "today", nextBillingAt: "2027-02-01T00:00:00.000Z" },
+  ];
+  assert.deepEqual(
+    upcomingSubscriptionDates(items, new Date(2027, 1, 1, 18)).map(({ item }) => item.id),
+    ["today", "last"],
+  );
+});
 
 void test("personal subscription API uses authenticated private routes", async () => {
   const requests: { url: string; init?: RequestInit }[] = [];

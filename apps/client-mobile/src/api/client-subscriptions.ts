@@ -130,6 +130,7 @@ export async function createClientSubscription(
     customFrequencyDays?: number;
     nextBillingAt?: string;
     note?: string;
+    isEssential?: boolean;
   },
   fetcher?: Fetcher,
 ) {
@@ -149,6 +150,7 @@ export async function replaceClientSubscription(
     customFrequencyDays?: number;
     nextBillingAt?: string;
     note?: string;
+    isEssential?: boolean;
   },
   fetcher?: Fetcher,
 ) {

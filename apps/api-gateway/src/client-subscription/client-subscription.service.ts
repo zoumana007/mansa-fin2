@@ -21,6 +21,7 @@ export class ClientSubscriptionService {
       customFrequencyDays?: number;
       nextBillingAt?: string;
       note?: string;
+      isEssential?: boolean;
     },
   ) {
     const data = this.validatedData(userId, input);
@@ -38,6 +39,7 @@ export class ClientSubscriptionService {
       customFrequencyDays?: number;
       nextBillingAt?: string;
       note?: string;
+      isEssential?: boolean;
     },
   ) {
     const updated = await this.prisma.clientSubscription.updateMany({
@@ -58,6 +60,7 @@ export class ClientSubscriptionService {
       customFrequencyDays?: number;
       nextBillingAt?: string;
       note?: string;
+      isEssential?: boolean;
     },
   ) {
     const displayName = input.displayName.normalize("NFC").trim();
@@ -79,8 +82,11 @@ export class ClientSubscriptionService {
       displayName.length > 120 ||
       !/^[A-Z]{3}$/.test(currencyCode) ||
       amount <= 0n ||
+      amount > 9223372036854775807n ||
       (customFrequencyDays !== undefined &&
-        (!Number.isInteger(customFrequencyDays) || customFrequencyDays < 1)) ||
+        (!Number.isInteger(customFrequencyDays) ||
+          customFrequencyDays < 1 ||
+          customFrequencyDays > 2147483647)) ||
       (input.frequency === "CUSTOM_DAYS" && customFrequencyDays === undefined) ||
       (nextBillingAt !== null && Number.isNaN(nextBillingAt.getTime()))
     ) {
@@ -96,6 +102,7 @@ export class ClientSubscriptionService {
       customFrequencyDays: customFrequencyDays ?? null,
       nextBillingAt,
       note: normalizedNote === "" ? null : (normalizedNote ?? null),
+      ...(typeof input.isEssential === "boolean" ? { isEssential: input.isEssential } : {}),
     };
   }
 

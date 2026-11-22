@@ -3,6 +3,29 @@ import test from "node:test";
 
 import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
 
+void test("Linking checks the posted transaction against the owner's wallet", async () => {
+  let filter: unknown;
+  const service = new ClientSubscriptionService({
+    clientSubscription: { findFirst: () => Promise.resolve({ id: "subscription-a" }) },
+    ledgerTransaction: {
+      findFirst: (input: { where: unknown }) => {
+        filter = input.where;
+        return Promise.resolve(null);
+      },
+    },
+  } as never);
+
+  await assert.rejects(
+    service.linkTransaction("owner-a", "subscription-a", "transaction-b"),
+    /Client subscription transaction is unavailable/,
+  );
+  assert.deepEqual(filter, {
+    id: "transaction-b",
+    status: "POSTED",
+    entries: { some: { account: { wallet: { ownerUserId: "owner-a" } } } },
+  });
+});
+
 void test("A missing private subscription link is refused on removal", async () => {
   let filter: unknown;
   const service = new ClientSubscriptionService({
@@ -63,6 +86,7 @@ void test("Client subscription creation persists exact atoms and a custom cadenc
     customFrequencyDays: 14,
     nextBillingAt: "2027-02-15T00:00:00.000Z",
     note: "  Offre familiale  ",
+    isEssential: true,
   });
 
   assert.deepEqual(created, {
@@ -74,6 +98,7 @@ void test("Client subscription creation persists exact atoms and a custom cadenc
     customFrequencyDays: 14,
     nextBillingAt: new Date("2027-02-15T00:00:00.000Z"),
     note: "Offre familiale",
+    isEssential: true,
     status: "ACTIVE",
   });
 });
