@@ -56,7 +56,20 @@ function parseSubscription(value: unknown): ClientSubscription {
   ) {
     throw new Error("Abonnement personnel non confirmé.");
   }
-  return item as ClientSubscription;
+  return {
+    id: item.id,
+    displayName: item.displayName,
+    currencyCode: item.currencyCode,
+    amount: item.amount,
+    frequency: item.frequency as ClientSubscriptionFrequency,
+    customFrequencyDays: item.customFrequencyDays,
+    nextBillingAt: item.nextBillingAt,
+    status: item.status as ClientSubscription["status"],
+    isEssential: item.isEssential,
+    note: item.note,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+  };
 }
 
 async function request<T>(
@@ -189,6 +202,75 @@ export async function linkClientSubscriptionTransaction(
   return request<unknown>(
     session,
     `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/transactions/${encodeURIComponent(transactionId)}`,
+    "POST",
+    undefined,
+    fetcher,
+  );
+}
+
+export interface ClientSubscriptionTransactionLink {
+  id: string;
+  transactionId: string;
+  createdAt: string;
+  transaction: { description: string; currencyCode: string; effectiveAt: string };
+}
+
+export async function listClientSubscriptionTransactions(
+  session: ClientSession,
+  subscriptionId: string,
+  fetcher?: Fetcher,
+) {
+  const result = await request<unknown>(
+    session,
+    `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/transactions`,
+    "GET",
+    undefined,
+    fetcher,
+  );
+  if (!Array.isArray(result)) throw new Error("Liens de transaction non confirmés.");
+  return result.map((entry: unknown): ClientSubscriptionTransactionLink => {
+    if (
+      typeof entry !== "object" ||
+      entry === null ||
+      !("id" in entry) ||
+      typeof entry.id !== "string" ||
+      !("transactionId" in entry) ||
+      typeof entry.transactionId !== "string" ||
+      !("createdAt" in entry) ||
+      typeof entry.createdAt !== "string" ||
+      !("transaction" in entry) ||
+      typeof entry.transaction !== "object" ||
+      entry.transaction === null ||
+      !("description" in entry.transaction) ||
+      typeof entry.transaction.description !== "string" ||
+      !("currencyCode" in entry.transaction) ||
+      typeof entry.transaction.currencyCode !== "string" ||
+      !("effectiveAt" in entry.transaction) ||
+      typeof entry.transaction.effectiveAt !== "string"
+    )
+      throw new Error("Liens de transaction non confirmés.");
+    return {
+      id: entry.id,
+      transactionId: entry.transactionId,
+      createdAt: entry.createdAt,
+      transaction: {
+        description: entry.transaction.description,
+        currencyCode: entry.transaction.currencyCode,
+        effectiveAt: entry.transaction.effectiveAt,
+      },
+    };
+  });
+}
+
+export async function unlinkClientSubscriptionTransaction(
+  session: ClientSession,
+  subscriptionId: string,
+  transactionId: string,
+  fetcher?: Fetcher,
+) {
+  return request<unknown>(
+    session,
+    `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/transactions/${encodeURIComponent(transactionId)}/unlink`,
     "POST",
     undefined,
     fetcher,

@@ -8,10 +8,13 @@ import {
   createClientSubscription,
   listClientSubscriptions,
   linkClientSubscriptionTransaction,
+  listClientSubscriptionTransactions,
   replaceClientSubscription,
   updateClientSubscriptionStatus,
+  unlinkClientSubscriptionTransaction,
   type ClientSubscription,
   type ClientSubscriptionFrequency,
+  type ClientSubscriptionTransactionLink,
 } from "../api/client-subscriptions";
 import { formatMinorAmount, getWalletSnapshot, type WalletHistoryEntry } from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
@@ -32,6 +35,9 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   const [editing, setEditing] = useState<ClientSubscription | null>(null);
   const [linking, setLinking] = useState<ClientSubscription | null>(null);
   const [history, setHistory] = useState<WalletHistoryEntry[]>([]);
+  const [viewingLinks, setViewingLinks] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [links, setLinks] = useState<ClientSubscriptionTransactionLink[]>([]);
   const [displayName, setDisplayName] = useState("");
   const [currencyCode, setCurrencyCode] = useState("XOF");
   const [amount, setAmount] = useState("");
@@ -167,12 +173,48 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   };
 
   const openLinking = async (subscription: ClientSubscription) => {
+    setViewingLinks(false);
+    setHistory([]);
+    setLinkError(null);
+    setBusy(true);
     setLinking(subscription);
     setError(null);
     try {
       setHistory((await getWalletSnapshot(session)).history);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Historique indisponible.");
+    } catch {
+      setLinkError("Historique indisponible.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openLinks = async (subscription: ClientSubscription) => {
+    setViewingLinks(true);
+    setLinking(subscription);
+    setHistory([]);
+    setLinks([]);
+    setLinkError(null);
+    setBusy(true);
+    try {
+      setLinks(await listClientSubscriptionTransactions(session, subscription.id));
+    } catch {
+      setLinkError("Impossible de charger les transactions liées.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlink = async (entry: ClientSubscriptionTransactionLink) => {
+    if (linking === null || busy) return;
+    setBusy(true);
+    setLinkError(null);
+    try {
+      await unlinkClientSubscriptionTransaction(session, linking.id, entry.transactionId);
+      setLinks((current) => current.filter((item) => item.id !== entry.id));
+    } catch {
+      setLinkError("Retrait non confirmé. Rouvrez la liste pour vérifier le lien.");
+    } finally {
+      setBusy(false);
     }
   };
 
@@ -182,8 +224,8 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
     try {
       await linkClientSubscriptionTransaction(session, linking.id, entry.transaction.id);
       setLinking(null);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Liaison non confirmée.");
+    } catch {
+      setLinkError("Liaison non confirmée.");
     } finally {
       setBusy(false);
     }
@@ -200,6 +242,7 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
           aucun fournisseur.
         </Text>
         <ActionButton
+          accessibilityHint="Ouvre le formulaire de suivi personnel"
           disabled={busy}
           onPress={() => {
             setCreating(true);
@@ -214,7 +257,12 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
           {error}
         </Text>
       )}
-      <ActionButton disabled={busy} variant="secondary" onPress={() => void load()}>
+      <ActionButton
+        accessibilityHint="Recharge les abonnements"
+        disabled={busy}
+        variant="secondary"
+        onPress={() => void load()}
+      >
         Actualiser
       </ActionButton>
       {upcoming.length === 0 ? null : (
@@ -259,6 +307,14 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
             style={styles.archiveAction}
           >
             <Text style={styles.archiveText}>Lier une transaction</Text>
+          </MotionPressable>
+          <MotionPressable
+            accessibilityLabel={`Voir les transactions liées à ${item.displayName}`}
+            disabled={busy}
+            onPress={() => void openLinks(item)}
+            style={styles.archiveAction}
+          >
+            <Text style={styles.archiveText}>Transactions liées</Text>
           </MotionPressable>
           <MotionPressable
             accessibilityLabel={`Modifier ${item.displayName}`}
@@ -382,7 +438,11 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
             style={[styles.input, styles.noteInput]}
             value={note}
           />
-          <ActionButton disabled={busy} onPress={() => void create()}>
+          <ActionButton
+            accessibilityHint="Enregistre les détails de l’abonnement"
+            disabled={busy}
+            onPress={() => void create()}
+          >
             {busy ? "Enregistrement…" : "Enregistrer"}
           </ActionButton>
         </ScrollView>
@@ -391,13 +451,27 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
         onClose={() => {
           if (!busy) setLinking(null);
         }}
-        title="Lier une transaction"
+        title={viewingLinks ? "Transactions liées" : "Lier une transaction"}
         visible={linking !== null}
       >
         <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
-          <Text style={styles.text}>
-            Choisissez une opération existante. Cela n’en modifie ni le montant, ni le statut.
-          </Text>
+          {linkError === null ? null : (
+            <Text accessibilityRole="alert" style={styles.error}>
+              {linkError}
+            </Text>
+          )}
+          {!busy && linkError === null && (viewingLinks ? links.length : history.length) === 0 ? (
+            <Text style={styles.text}>
+              {viewingLinks
+                ? "Aucune transaction liée."
+                : "Aucune transaction dans cet historique."}
+            </Text>
+          ) : null}
+          {viewingLinks ? null : (
+            <Text style={styles.text}>
+              Choisissez une opération existante. Cela n’en modifie ni le montant, ni le statut.
+            </Text>
+          )}
           {history.map((entry) => (
             <MotionPressable
               key={entry.id}
@@ -414,6 +488,20 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
               </Text>
             </MotionPressable>
           ))}
+          {viewingLinks
+            ? links.map((entry) => (
+                <MotionPressable
+                  key={entry.id}
+                  disabled={busy}
+                  accessibilityLabel={`Retirer le lien vers ${entry.transaction.description}`}
+                  onPress={() => void unlink(entry)}
+                  style={styles.historyEntry}
+                >
+                  <Text style={styles.name}>{entry.transaction.description}</Text>
+                  <Text style={styles.text}>Retirer le lien privé</Text>
+                </MotionPressable>
+              ))
+            : null}
         </ScrollView>
       </FinanceActionSheet>
     </ScrollView>

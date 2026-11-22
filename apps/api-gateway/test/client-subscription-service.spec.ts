@@ -3,6 +3,26 @@ import test from "node:test";
 
 import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
 
+void test("A missing private subscription link is refused on removal", async () => {
+  let filter: unknown;
+  const service = new ClientSubscriptionService({
+    clientSubscriptionTransaction: {
+      deleteMany: (input: { where: unknown }) => {
+        filter = input.where;
+        return Promise.resolve({ count: 0 });
+      },
+    },
+  } as never);
+
+  await assert.rejects(service.unlinkTransaction("owner-a", "subscription-a", "transaction-a"));
+  assert.deepEqual(filter, {
+    ownerUserId: "owner-a",
+    subscriptionId: "subscription-a",
+    transactionId: "transaction-a",
+    subscription: { ownerUserId: "owner-a" },
+  });
+});
+
 void test("Client subscriptions remain private to their owner and exclude archives", async () => {
   let where: unknown;
   const prisma = {

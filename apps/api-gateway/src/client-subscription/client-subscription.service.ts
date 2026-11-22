@@ -127,7 +127,11 @@ export class ClientSubscriptionService {
       select: { id: true },
     });
     const transaction = await this.prisma.ledgerTransaction.findFirst({
-      where: { id: transactionId, ownerUserId: userId },
+      where: {
+        id: transactionId,
+        status: "POSTED",
+        entries: { some: { account: { wallet: { ownerUserId: userId } } } },
+      },
       select: { id: true },
     });
     if (subscription === null || transaction === null) {
@@ -138,5 +142,32 @@ export class ClientSubscriptionService {
       create: { ownerUserId: userId, subscriptionId, transactionId },
       update: {},
     });
+  }
+
+  async listTransactions(userId: string, subscriptionId: string) {
+    return this.prisma.clientSubscriptionTransaction.findMany({
+      where: { ownerUserId: userId, subscriptionId, subscription: { ownerUserId: userId } },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        transactionId: true,
+        createdAt: true,
+        transaction: { select: { description: true, currencyCode: true, effectiveAt: true } },
+      },
+    });
+  }
+
+  async unlinkTransaction(userId: string, subscriptionId: string, transactionId: string) {
+    const removed = await this.prisma.clientSubscriptionTransaction.deleteMany({
+      where: {
+        ownerUserId: userId,
+        subscriptionId,
+        transactionId,
+        subscription: { ownerUserId: userId },
+      },
+    });
+    if (removed.count !== 1)
+      throw new ConflictException("Client subscription transaction is unavailable");
+    return { subscriptionId, transactionId, removed: true };
   }
 }

@@ -72,4 +72,21 @@ export class ClientSubscriptionController {
   ) {
     return this.subscriptions.linkTransaction(request.authentication.userId, id, transactionId);
   }
+
+  @Get(":id/transactions")
+  listTransactions(
+    @Req() request: AuthenticatedRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ) {
+    return this.subscriptions.listTransactions(request.authentication.userId, id);
+  }
+
+  @Post(":id/transactions/:transactionId/unlink")
+  unlinkTransaction(
+    @Req() request: AuthenticatedRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Param("transactionId", new ParseUUIDPipe()) transactionId: string,
+  ) {
+    return this.subscriptions.unlinkTransaction(request.authentication.userId, id, transactionId);
+  }
 }
