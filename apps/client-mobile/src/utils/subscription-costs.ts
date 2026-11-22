@@ -1,4 +1,4 @@
-import type { ClientSubscription } from "../api/client-subscriptions";
+import type { ClientSubscription, ClientSubscriptionBudget } from "../api/client-subscriptions";
 
 function gcd(left: bigint, right: bigint): bigint {
   while (right !== 0n) [left, right] = [right, left % right];
@@ -10,7 +10,7 @@ function nearestMinorUnit(numerator: bigint, denominator: bigint) {
 }
 
 /** Normalize on a 365-day year for custom cadences. Round only displayed estimates. */
-export function estimateSubscriptionCosts(items: ClientSubscription[]) {
+function annualCostFractions(items: ClientSubscription[]) {
   const annualByCurrency = new Map<string, { numerator: bigint; denominator: bigint }>();
   for (const item of items) {
     if (item.status !== "ACTIVE") continue;
@@ -35,13 +35,44 @@ export function estimateSubscriptionCosts(items: ClientSubscription[]) {
     });
   }
 
-  return [...annualByCurrency.entries()]
+  return annualByCurrency;
+}
+
+export function estimateSubscriptionCosts(items: ClientSubscription[]) {
+  return [...annualCostFractions(items).entries()]
     .sort(([left], [right]) => left.localeCompare(right))
     .map(([currencyCode, { numerator, denominator }]) => ({
       currencyCode,
       monthlyAmount: nearestMinorUnit(numerator, denominator * 12n),
       annualAmount: nearestMinorUnit(numerator, denominator),
     }));
+}
+
+export function evaluateSubscriptionBudgets(
+  items: ClientSubscription[],
+  budgets: ClientSubscriptionBudget[],
+) {
+  const costs = annualCostFractions(items);
+  return budgets.map((budget) => {
+    const { numerator, denominator } = costs.get(budget.currencyCode) ?? {
+      numerator: 0n,
+      denominator: 1n,
+    };
+    const monthlyDenominator = denominator * 12n;
+    const limit = BigInt(budget.monthlyLimit) * monthlyDenominator;
+    const status = !budget.enabled
+      ? "DISABLED"
+      : numerator >= limit
+        ? "LIMIT"
+        : numerator * 100n >= limit * BigInt(budget.warningPercent)
+          ? "WARNING"
+          : "WITHIN";
+    return {
+      budget,
+      status,
+      monthlyAmount: nearestMinorUnit(numerator, monthlyDenominator),
+    };
+  });
 }
 
 export function subscriptionSearchKey(value: string) {

@@ -3,6 +3,34 @@ import test from "node:test";
 
 import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
 
+void test("Subscription budgets upsert by authenticated owner and currency", async () => {
+  const service = new ClientSubscriptionService({
+    clientSubscriptionBudget: {
+      upsert: (input: { where: unknown; create: { monthlyLimit: bigint } }) => {
+        assert.deepEqual(input.where, {
+          ownerUserId_currencyCode: { ownerUserId: "owner-a", currencyCode: "XOF" },
+        });
+        assert.equal(input.create.monthlyLimit, 9007199254740993n);
+        return Promise.resolve(input.create);
+      },
+    },
+  } as never);
+  await service.saveBudget("owner-a", {
+    currencyCode: "XOF",
+    monthlyLimit: "9007199254740993",
+    warningPercent: 80,
+    enabled: true,
+  });
+  assert.throws(() =>
+    service.saveBudget("owner-a", {
+      currencyCode: "XOF",
+      monthlyLimit: "9223372036854775808",
+      warningPercent: 80,
+      enabled: true,
+    }),
+  );
+});
+
 void test("A manual amount or currency edit records both values within the same transaction", async () => {
   const previous = { amount: 1200n, currencyCode: "EUR" };
   const updatedAt = new Date("2027-02-15T00:00:00.000Z");

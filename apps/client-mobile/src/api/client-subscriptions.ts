@@ -23,6 +23,63 @@ export interface ClientSubscription {
 
 type Fetcher = typeof fetch;
 
+export interface ClientSubscriptionBudget {
+  currencyCode: string;
+  monthlyLimit: string;
+  warningPercent: number;
+  enabled: boolean;
+}
+
+function parseSubscriptionBudget(raw: unknown): ClientSubscriptionBudget {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw))
+    throw new Error("Budget d’abonnements non confirmé.");
+  const { currencyCode, monthlyLimit, warningPercent, enabled } = raw as Record<string, unknown>;
+  if (
+    typeof currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(currencyCode) ||
+    typeof monthlyLimit !== "string" ||
+    !/^[1-9]\d{0,18}$/.test(monthlyLimit) ||
+    BigInt(monthlyLimit) > 9223372036854775807n ||
+    typeof warningPercent !== "number" ||
+    !Number.isInteger(warningPercent) ||
+    warningPercent < 1 ||
+    warningPercent > 100 ||
+    typeof enabled !== "boolean"
+  )
+    throw new Error("Budget d’abonnements non confirmé.");
+  return { currencyCode, monthlyLimit, warningPercent, enabled };
+}
+
+export async function listSubscriptionBudgets(session: ClientSession, fetcher?: Fetcher) {
+  const entries = await request<unknown>(
+    session,
+    "/v1/client-subscriptions/budgets",
+    "GET",
+    undefined,
+    fetcher,
+  );
+  if (!Array.isArray(entries)) throw new Error("Budgets d’abonnements indisponibles.");
+  return entries.map(parseSubscriptionBudget);
+}
+
+export async function saveSubscriptionBudget(
+  session: ClientSession,
+  input: ClientSubscriptionBudget,
+  fetcher?: Fetcher,
+) {
+  const budget = parseSubscriptionBudget(
+    await request<unknown>(session, "/v1/client-subscriptions/budgets", "POST", input, fetcher),
+  );
+  if (
+    budget.currencyCode !== input.currencyCode ||
+    budget.monthlyLimit !== input.monthlyLimit ||
+    budget.warningPercent !== input.warningPercent ||
+    budget.enabled !== input.enabled
+  )
+    throw new Error("Enregistrement du budget non confirmé.");
+  return budget;
+}
+
 export async function listSubscriptionPriceChanges(
   session: ClientSession,
   subscriptionId: string,

@@ -12,6 +12,9 @@ import {
   createClientSubscription,
   listClientSubscriptions,
   listSubscriptionPriceChanges,
+  listSubscriptionBudgets,
+  saveSubscriptionBudget,
+  type ClientSubscriptionBudget,
   linkClientSubscriptionTransaction,
   listClientSubscriptionTransactions,
   replaceClientSubscription,
@@ -47,6 +50,7 @@ import {
 import {
   estimateSubscriptionCategoryCosts,
   estimateSubscriptionCosts,
+  evaluateSubscriptionBudgets,
   subscriptionSearchKey,
 } from "../utils/subscription-costs";
 
@@ -111,6 +115,18 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [exportGate] = useState(createDocumentRequestGate);
   const exporting = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
+  const [budgets, setBudgets] = useState<ClientSubscriptionBudget[]>([]);
+  const [budgetReading, setBudgetReading] = useState(true);
+  const [subscriptionsReadFailed, setSubscriptionsReadFailed] = useState(false);
+  const [budgetReadFailed, setBudgetReadFailed] = useState(false);
+  const [budgetError, setBudgetError] = useState<string | null>(null);
+  const [budgetForm, setBudgetForm] = useState<{
+    currency: string;
+    limit: string;
+    threshold: string;
+    enabled: boolean;
+    existing: boolean;
+  } | null>(null);
 
   useEffect(
     () => () => {
@@ -121,22 +137,38 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
 
   const load = useCallback(async () => {
     setError(null);
+    setSubscriptionsReadFailed(false);
     try {
       setItems(await listClientSubscriptions(session));
     } catch (caught) {
       setItems([]);
+      setSubscriptionsReadFailed(true);
       setError(caught instanceof Error ? caught.message : "Abonnements indisponibles.");
+    }
+  }, [session]);
+
+  const loadBudgets = useCallback(async () => {
+    setBudgetReading(true);
+    try {
+      setBudgets(await listSubscriptionBudgets(session));
+      setBudgetReadFailed(false);
+    } catch {
+      setBudgetReadFailed(true);
+    } finally {
+      setBudgetReading(false);
     }
   }, [session]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadBudgets();
+  }, [load, loadBudgets]);
 
   const today = new Date();
   const upcoming = upcomingSubscriptionDates(items ?? [], today, horizon);
   const reminders = activeSubscriptionReminders(items ?? [], today);
   const costs = estimateSubscriptionCosts(items ?? []);
+  const budgetSummary = evaluateSubscriptionBudgets(items ?? [], budgets);
   const categoryCosts = estimateSubscriptionCategoryCosts(items ?? []);
   const query = subscriptionSearchKey(search);
   const visibleItems = items?.filter(
@@ -144,6 +176,65 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       subscriptionSearchKey(item.displayName).includes(query) ||
       subscriptionSearchKey(item.category ?? "").includes(query),
   );
+
+  const openBudget = (budget?: ClientSubscriptionBudget) => {
+    setBudgetError(null);
+    setBudgetForm({
+      currency: budget?.currencyCode ?? costs[0]?.currencyCode ?? "XOF",
+      limit:
+        budget === undefined
+          ? ""
+          : subscriptionAmountInput(budget.monthlyLimit, budget.currencyCode),
+      threshold: String(budget?.warningPercent ?? 80),
+      enabled: budget?.enabled ?? true,
+      existing: budget !== undefined,
+    });
+  };
+
+  const saveBudget = async () => {
+    if (budgetForm === null || busy || budgetReading) return;
+    const currency = budgetForm.currency.trim().toUpperCase();
+    const limit = /^[A-Z]{3}$/.test(currency)
+      ? majorAmountToMinor(budgetForm.limit, currency)
+      : null;
+    const threshold = Number(budgetForm.threshold);
+    if (
+      limit === null ||
+      BigInt(limit) > 9223372036854775807n ||
+      !/^\d{1,3}$/.test(budgetForm.threshold) ||
+      threshold < 1 ||
+      threshold > 100
+    ) {
+      setBudgetError("Saisissez une devise, un plafond positif et un seuil entre 1 et 100 %.");
+      return;
+    }
+    if (!budgetForm.existing && budgets.some((budget) => budget.currencyCode === currency)) {
+      setBudgetError(
+        "Un budget existe pour cette devise. Ouvrez-le dans la liste pour le modifier.",
+      );
+      return;
+    }
+    setBusy(true);
+    setBudgetError(null);
+    try {
+      const saved = await saveSubscriptionBudget(session, {
+        currencyCode: currency,
+        monthlyLimit: limit,
+        warningPercent: threshold,
+        enabled: budgetForm.enabled,
+      });
+      setBudgets((current) =>
+        [...current.filter((budget) => budget.currencyCode !== currency), saved].sort(
+          (left, right) => left.currencyCode.localeCompare(right.currencyCode),
+        ),
+      );
+      setBudgetForm(null);
+    } catch {
+      setBudgetError("Enregistrement non confirmé. Actualisez la liste avant de réessayer.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const create = async () => {
     const normalizedCurrency = currencyCode.trim().toUpperCase();
@@ -467,7 +558,10 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         accessibilityHint="Recharge les abonnements"
         disabled={busy}
         variant="secondary"
-        onPress={() => void load()}
+        onPress={() => {
+          void load();
+          void loadBudgets();
+        }}
       >
         Actualiser
       </ActionButton>
@@ -519,6 +613,54 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           <Text style={styles.text}>Calcul sur 365 jours pour les cadences personnalisées.</Text>
         </GlassPanel>
       )}
+      <GlassPanel style={styles.reminder}>
+        <Text accessibilityRole="header" style={styles.name}>
+          Budgets d’abonnements
+        </Text>
+        {budgetReadFailed ? (
+          <Text style={styles.error}>Impossible de vérifier les budgets. Actualisez la liste.</Text>
+        ) : null}
+        {budgetSummary.map(({ budget, status, monthlyAmount }) => (
+          <MotionPressable
+            key={budget.currencyCode}
+            accessibilityRole="button"
+            accessibilityLabel={`Modifier le budget ${budget.currencyCode}`}
+            disabled={busy || budgetReading || budgetReadFailed}
+            onPress={() => {
+              openBudget(budget);
+            }}
+            style={styles.historyEntry}
+          >
+            <Text style={styles.name}>
+              {formatMinorAmount(budget.monthlyLimit, budget.currencyCode)} / mois
+            </Text>
+            {status === "DISABLED" ? (
+              <Text style={styles.text}>Budget désactivé</Text>
+            ) : items === null || subscriptionsReadFailed ? (
+              <Text style={styles.text}>Estimation indisponible</Text>
+            ) : (
+              <Text style={styles.text}>
+                {formatMinorAmount(monthlyAmount, budget.currencyCode)} estimés ·{" "}
+                {status === "LIMIT"
+                  ? "Plafond atteint ou dépassé"
+                  : status === "WARNING"
+                    ? "Seuil d’alerte atteint"
+                    : "Sous le seuil d’alerte"}
+              </Text>
+            )}
+          </MotionPressable>
+        ))}
+        <ActionButton
+          accessibilityHint="Définit un plafond mensuel par devise"
+          disabled={busy || budgetReading || budgetReadFailed}
+          variant="secondary"
+          onPress={() => {
+            openBudget();
+          }}
+        >
+          Configurer un budget
+        </ActionButton>
+      </GlassPanel>
       {items === null || items.length === 0 ? null : (
         <GlassPanel style={styles.reminder}>
           <Text accessibilityRole="header" style={styles.name}>
@@ -914,6 +1056,78 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             </View>
           ))}
         </ScrollView>
+      </FinanceActionSheet>
+      <FinanceActionSheet
+        title="Budget mensuel d’abonnements"
+        visible={budgetForm !== null}
+        onClose={() => {
+          if (!busy) setBudgetForm(null);
+        }}
+      >
+        {budgetForm === null ? null : (
+          <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+            {budgetError === null ? null : (
+              <Text accessibilityRole="alert" style={styles.error}>
+                {budgetError}
+              </Text>
+            )}
+            <TextInput
+              accessibilityLabel="Devise du budget"
+              placeholder="Devise, ex. XOF"
+              placeholderTextColor={colors.textMuted}
+              autoCapitalize="characters"
+              maxLength={3}
+              editable={!busy && !budgetForm.existing}
+              style={styles.input}
+              value={budgetForm.currency}
+              onChangeText={(currency) => {
+                setBudgetForm({ ...budgetForm, currency });
+              }}
+            />
+            <TextInput
+              accessibilityLabel="Plafond mensuel"
+              placeholder="Plafond mensuel"
+              placeholderTextColor={colors.textMuted}
+              keyboardType="decimal-pad"
+              editable={!busy}
+              style={styles.input}
+              value={budgetForm.limit}
+              onChangeText={(limit) => {
+                setBudgetForm({ ...budgetForm, limit });
+              }}
+            />
+            <Text style={styles.text}>Seuil d’alerte en pourcentage du plafond</Text>
+            <TextInput
+              accessibilityLabel="Seuil d’alerte en pourcentage"
+              keyboardType="number-pad"
+              maxLength={3}
+              editable={!busy}
+              style={styles.input}
+              value={budgetForm.threshold}
+              onChangeText={(threshold) => {
+                setBudgetForm({ ...budgetForm, threshold });
+              }}
+            />
+            <View style={styles.cardHeader}>
+              <Text style={styles.name}>Budget actif</Text>
+              <Switch
+                accessibilityLabel="Budget actif"
+                disabled={busy}
+                value={budgetForm.enabled}
+                onValueChange={(enabled) => {
+                  setBudgetForm({ ...budgetForm, enabled });
+                }}
+              />
+            </View>
+            <ActionButton
+              accessibilityHint="Enregistre le budget mensuel"
+              disabled={busy}
+              onPress={() => void saveBudget()}
+            >
+              Enregistrer le budget
+            </ActionButton>
+          </ScrollView>
+        )}
       </FinanceActionSheet>
     </ScrollView>
   );

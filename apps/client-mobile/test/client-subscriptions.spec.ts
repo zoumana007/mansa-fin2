@@ -25,6 +25,7 @@ import {
 import {
   estimateSubscriptionCategoryCosts,
   estimateSubscriptionCosts,
+  evaluateSubscriptionBudgets,
   subscriptionSearchKey,
 } from "../src/utils/subscription-costs.js";
 
@@ -47,6 +48,26 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Budget alerts use the exact monthly estimate before display rounding", () => {
+  const active = { currencyCode: "XOF", monthlyLimit: "1", warningPercent: 90, enabled: true };
+  const checks = evaluateSubscriptionBudgets(
+    [{ ...subscription, amount: "11", frequency: "ANNUAL" }],
+    [active, { ...active, currencyCode: "EUR" }, { ...active, enabled: false }],
+  );
+  assert.deepEqual(
+    checks.map(({ status, monthlyAmount }) => [status, monthlyAmount]),
+    [
+      ["WARNING", "1"],
+      ["WITHIN", "0"],
+      ["DISABLED", "1"],
+    ],
+  );
+  assert.equal(
+    evaluateSubscriptionBudgets([{ ...subscription, amount: "1" }], [active])[0]?.status,
+    "LIMIT",
+  );
+});
 
 void test("Subscription CSV preserves money digits, escapes cells and leaves private notes out", () => {
   const csv = renderSubscriptionCsv([

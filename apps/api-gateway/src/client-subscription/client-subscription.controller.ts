@@ -8,6 +8,7 @@ import {
   IsString,
   Length,
   Matches,
+  Max,
   Min,
 } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
@@ -32,6 +33,12 @@ class UpdateClientSubscriptionStatusDto {
   @IsIn(["ACTIVE", "PAUSED"])
   status!: "ACTIVE" | "PAUSED";
 }
+class SaveClientSubscriptionBudgetDto {
+  @Matches(/^[A-Z]{3}$/) currencyCode!: string;
+  @Matches(/^[1-9]\d{0,18}$/) monthlyLimit!: string;
+  @IsInt() @Min(1) @Max(100) warningPercent!: number;
+  @IsBoolean() enabled!: boolean;
+}
 @Controller("v1/client-subscriptions")
 @RequireAuthenticated()
 export class ClientSubscriptionController {
@@ -39,6 +46,16 @@ export class ClientSubscriptionController {
   @Get()
   list(@Req() request: AuthenticatedRequest) {
     return this.subscriptions.list(request.authentication.userId);
+  }
+
+  @Get("budgets")
+  listBudgets(@Req() request: AuthenticatedRequest) {
+    return this.subscriptions.listBudgets(request.authentication.userId);
+  }
+
+  @Post("budgets")
+  saveBudget(@Req() request: AuthenticatedRequest, @Body() input: SaveClientSubscriptionBudgetDto) {
+    return this.subscriptions.saveBudget(request.authentication.userId, input);
   }
 
   @Post()

@@ -11,6 +11,43 @@ export class ClientSubscriptionService {
     });
   }
 
+  listBudgets(ownerUserId: string) {
+    return this.prisma.clientSubscriptionBudget.findMany({
+      where: { ownerUserId },
+      orderBy: { currencyCode: "asc" },
+      select: { currencyCode: true, monthlyLimit: true, warningPercent: true, enabled: true },
+    });
+  }
+
+  saveBudget(
+    ownerUserId: string,
+    input: {
+      currencyCode: string;
+      monthlyLimit: string;
+      warningPercent: number;
+      enabled: boolean;
+    },
+  ) {
+    const { currencyCode, warningPercent, enabled } = input;
+    if (
+      !/^[A-Z]{3}$/.test(currencyCode) ||
+      !/^[1-9]\d{0,18}$/.test(input.monthlyLimit) ||
+      !Number.isInteger(warningPercent) ||
+      warningPercent < 1 ||
+      warningPercent > 100
+    )
+      throw new ConflictException("Client subscription budget is invalid");
+    const monthlyLimit = BigInt(input.monthlyLimit);
+    if (monthlyLimit > 9223372036854775807n)
+      throw new ConflictException("Client subscription budget is invalid");
+    return this.prisma.clientSubscriptionBudget.upsert({
+      where: { ownerUserId_currencyCode: { ownerUserId, currencyCode } },
+      create: { ownerUserId, currencyCode, monthlyLimit, warningPercent, enabled },
+      update: { monthlyLimit, warningPercent, enabled },
+      select: { currencyCode: true, monthlyLimit: true, warningPercent: true, enabled: true },
+    });
+  }
+
   async create(
     userId: string,
     input: {

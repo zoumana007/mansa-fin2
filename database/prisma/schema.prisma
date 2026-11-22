@@ -1925,6 +1925,7 @@ model User {
   transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
   subscriptionCandidateDecisions       ClientSubscriptionCandidateDecision[] @relation("ClientSubscriptionCandidateDecisionOwner")
   clientSubscriptions                  ClientSubscription[]                  @relation("ClientSubscriptionOwner")
+  clientSubscriptionBudgets            ClientSubscriptionBudget[]
   profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                            @relation("TransferRecipient")
@@ -2078,6 +2079,18 @@ model ClientSubscription {
 
   @@index([ownerUserId, status, nextBillingAt], map: "client_subscriptions_owner_status_billing_idx")
   @@map("client_subscriptions")
+}
+
+model ClientSubscriptionBudget {
+  ownerUserId      String   @map("owner_user_id") @db.Uuid
+  currencyCode     String   @map("currency_code") @db.Char(3)
+  monthlyLimit     BigInt   @map("monthly_limit")
+  warningPercent   Int      @map("warning_percent")
+  enabled          Boolean  @default(true)
+  owner            User     @relation(fields: [ownerUserId], references: [id], onDelete: Restrict, map: "client_sub_budgets_owner_fkey")
+
+  @@id([ownerUserId, currencyCode])
+  @@map("client_subscription_budgets")
 }
 
 /// Records an edit to the personal registry, not a provider-confirmed price.
