@@ -1330,3 +1330,22 @@ des prélèvements planifiés, ni des garanties de montant ou de date. Le calcul
 en lecture seule et ne crée aucun paiement, mandat, fournisseur, notification ou
 écriture Ledger. Tests : agrégation exacte et fenêtres d’échéance ; TypeScript,
 ESLint et contrôle du diff avant livraison.
+
+## 36. Registre personnel des abonnements
+
+Le Client dispose d’un registre privé, distinct de l’abonnement Mansa et de tout
+mandat fournisseur, pour suivre manuellement ses abonnements personnels. Chaque
+ligne appartient exclusivement au compte connecté et conserve un libellé, une
+devise, un montant exact en atomes, une fréquence mensuelle, annuelle ou en jours
+personnalisés, une prochaine date facultative et une note privée. L’archivage est
+réversible uniquement par une future action explicite du Client : une ligne
+archivée n’est plus renvoyée dans la liste active.
+
+La route authentifiée `GET /v1/client-subscriptions` ne renvoie que les lignes
+actives du propriétaire. `POST /v1/client-subscriptions` normalise les textes,
+valide devise, atomes strictement positifs, date et cadence personnalisée ;
+`POST /v1/client-subscriptions/:id/archive` vérifie la propriété avant
+l’archivage. Cette fondation ne déclenche aucun prélèvement, aucune résiliation,
+aucun mandat, aucune action fournisseur et aucune écriture Ledger. Les actions
+éventuelles sur un fournisseur ne pourront être proposées que par un adaptateur
+réel et autorisé dans un lot ultérieur.

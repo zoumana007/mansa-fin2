@@ -42,6 +42,7 @@ import { SubscriptionModule } from "./subscription/subscription.module.js";
 import { SavingsModule } from "./savings/savings.module.js";
 import { ServicesModule } from "./services/services.module.js";
 import { FinancialDocumentModule } from "./financial-document/financial-document.module.js";
+import { ClientSubscriptionModule } from "./client-subscription/client-subscription.module.js";
 
 @Module({
   imports: [
@@ -53,6 +54,7 @@ import { FinancialDocumentModule } from "./financial-document/financial-document
     BudgetModule,
     CapabilityModule,
     CardsModule,
+    ClientSubscriptionModule,
     FinancialDocumentModule,
     IdentityModule,
     JiniModule,

@@ -1,0 +1,43 @@
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+  Min,
+} from "class-validator";
+import { RequireAuthenticated } from "../security/access.decorators.js";
+import type { AuthenticatedRequest } from "../security/authenticated-request.js";
+import { ClientSubscriptionService } from "./client-subscription.service.js";
+
+class CreateClientSubscriptionDto {
+  @IsString() @Length(1, 120) displayName!: string;
+  @Matches(/^[A-Za-z]{3}$/) currencyCode!: string;
+  @Matches(/^\d+$/) amount!: string;
+  @IsIn(["MONTHLY", "ANNUAL", "CUSTOM_DAYS"]) frequency!: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
+  @IsOptional() @IsInt() @Min(1) customFrequencyDays?: number;
+  @IsOptional() @IsDateString() nextBillingAt?: string;
+  @IsOptional() @IsString() @Length(1, 1000) note?: string;
+}
+@Controller("v1/client-subscriptions")
+@RequireAuthenticated()
+export class ClientSubscriptionController {
+  constructor(private readonly subscriptions: ClientSubscriptionService) {}
+  @Get()
+  list(@Req() request: AuthenticatedRequest) {
+    return this.subscriptions.list(request.authentication.userId);
+  }
+
+  @Post()
+  create(@Req() request: AuthenticatedRequest, @Body() input: CreateClientSubscriptionDto) {
+    return this.subscriptions.create(request.authentication.userId, input);
+  }
+
+  @Post(":id/archive")
+  archive(@Req() request: AuthenticatedRequest, @Param("id", new ParseUUIDPipe()) id: string) {
+    return this.subscriptions.archive(request.authentication.userId, id);
+  }
+}

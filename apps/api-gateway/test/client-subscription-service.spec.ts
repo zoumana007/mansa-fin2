@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
+
+void test("Client subscriptions remain private to their owner and exclude archives", async () => {
+  let where: unknown;
+  const prisma = {
+    clientSubscription: {
+      findMany: (input: { where: unknown }) => {
+        where = input.where;
+        return Promise.resolve([]);
+      },
+    },
+  };
+  const service = new ClientSubscriptionService(prisma as never);
+
+  await service.list("owner-a");
+
+  assert.deepEqual(where, {
+    ownerUserId: "owner-a",
+    status: { not: "ARCHIVED" },
+  });
+});
+
+void test("Client subscription creation persists exact atoms and a custom cadence", async () => {
+  let created: unknown;
+  const prisma = {
+    clientSubscription: {
+      create: (input: { data: unknown }) => {
+        created = input.data;
+        return Promise.resolve(input.data);
+      },
+    },
+  };
+  const service = new ClientSubscriptionService(prisma as never);
+
+  await service.create("owner-a", {
+    displayName: "  Musique Mansa  ",
+    currencyCode: "eur",
+    amount: "1299",
+    frequency: "CUSTOM_DAYS",
+    customFrequencyDays: 14,
+    nextBillingAt: "2027-02-15T00:00:00.000Z",
+    note: "  Offre familiale  ",
+  });
+
+  assert.deepEqual(created, {
+    ownerUserId: "owner-a",
+    displayName: "Musique Mansa",
+    currencyCode: "EUR",
+    amount: 1299n,
+    frequency: "CUSTOM_DAYS",
+    customFrequencyDays: 14,
+    nextBillingAt: new Date("2027-02-15T00:00:00.000Z"),
+    note: "Offre familiale",
+    status: "ACTIVE",
+  });
+});
+
+void test("Client subscription creation rejects invalid amounts, dates and custom frequencies", async () => {
+  let calls = 0;
+  const prisma = {
+    clientSubscription: {
+      create: () => {
+        calls += 1;
+        return Promise.resolve(null);
+      },
+    },
+  };
+  const service = new ClientSubscriptionService(prisma as never);
+
+  await assert.rejects(
+    service.create("owner-a", {
+      displayName: "Service",
+      currencyCode: "EUR",
+      amount: "0",
+      frequency: "MONTHLY",
+    }),
+  );
+  await assert.rejects(
+    service.create("owner-a", {
+      displayName: "Service",
+      currencyCode: "EUR",
+      amount: "100",
+      frequency: "CUSTOM_DAYS",
+    }),
+  );
+  await assert.rejects(
+    service.create("owner-a", {
+      displayName: "Service",
+      currencyCode: "EUR",
+      amount: "100",
+      frequency: "MONTHLY",
+      nextBillingAt: "not-a-date",
+    }),
+  );
+
+  assert.equal(calls, 0);
+});
+
+void test("Client subscription archive is owner-scoped and refuses unavailable records", async () => {
+  let where: unknown;
+  const prisma = {
+    clientSubscription: {
+      updateMany: (input: { where: unknown }) => {
+        where = input.where;
+        return Promise.resolve({ count: 1 });
+      },
+    },
+  };
+  const service = new ClientSubscriptionService(prisma as never);
+
+  await service.archive("owner-a", "subscription-a");
+  assert.deepEqual(where, {
+    id: "subscription-a",
+    ownerUserId: "owner-a",
+    status: { not: "ARCHIVED" },
+  });
+});

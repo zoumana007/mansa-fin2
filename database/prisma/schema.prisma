@@ -1513,6 +1513,20 @@ enum ClientSubscriptionCandidateDecisionStatus {
   IGNORED
 }
 
+enum ClientSubscriptionStatus {
+  DETECTED
+  ACTIVE
+  PAUSED
+  UNKNOWN
+  ARCHIVED
+}
+
+enum ClientSubscriptionFrequency {
+  MONTHLY
+  ANNUAL
+  CUSTOM_DAYS
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1910,6 +1924,7 @@ model User {
   executedSavingsRepairs               ClientSavingsReconciliationResolution[] @relation("SavingsRepairExecutor")
   transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
   subscriptionCandidateDecisions       ClientSubscriptionCandidateDecision[] @relation("ClientSubscriptionCandidateDecisionOwner")
+  clientSubscriptions                  ClientSubscription[]                  @relation("ClientSubscriptionOwner")
   profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                            @relation("TransferRecipient")
@@ -2035,6 +2050,29 @@ model ClientSubscriptionCandidateDecision {
   @@unique([ownerUserId, merchantId, currencyCode], map: "client_sub_candidate_decisions_owner_merchant_currency_key")
   @@index([ownerUserId, decision, updatedAt], map: "client_sub_candidate_decisions_owner_decision_updated_at_idx")
   @@map("client_subscription_candidate_decisions")
+}
+
+/// Private personal subscription tracking. This never represents a Mansa billing
+/// agreement, provider mandate, collection instruction, or cancellation.
+model ClientSubscription {
+  id                  String                      @id @default(uuid()) @db.Uuid
+  ownerUserId         String                      @map("owner_user_id") @db.Uuid
+  displayName         String                      @map("display_name") @db.VarChar(120)
+  merchantId          String?                     @map("merchant_id") @db.Uuid
+  currencyCode        String                      @map("currency_code") @db.Char(3)
+  amount              BigInt                      @db.BigInt
+  frequency           ClientSubscriptionFrequency @default(MONTHLY)
+  customFrequencyDays Int?                        @map("custom_frequency_days")
+  nextBillingAt       DateTime?                   @map("next_billing_at") @db.Timestamptz(6)
+  status              ClientSubscriptionStatus    @default(DETECTED)
+  isEssential         Boolean                     @default(false) @map("is_essential")
+  note                String?                     @db.VarChar(1000)
+  createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner               User                        @relation("ClientSubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@index([ownerUserId, status, nextBillingAt], map: "client_subscriptions_owner_status_billing_idx")
+  @@map("client_subscriptions")
 }
 
 model UserTransactionNote {
