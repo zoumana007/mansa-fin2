@@ -63,4 +63,13 @@ export class ClientSubscriptionController {
   ) {
     return this.subscriptions.setStatus(request.authentication.userId, id, input.status);
   }
+
+  @Post(":id/transactions/:transactionId")
+  linkTransaction(
+    @Req() request: AuthenticatedRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Param("transactionId", new ParseUUIDPipe()) transactionId: string,
+  ) {
+    return this.subscriptions.linkTransaction(request.authentication.userId, id, transactionId);
+  }
 }

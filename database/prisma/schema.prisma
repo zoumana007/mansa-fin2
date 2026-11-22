@@ -2070,9 +2070,25 @@ model ClientSubscription {
   createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner               User                        @relation("ClientSubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  transactionLinks    ClientSubscriptionTransaction[]
 
   @@index([ownerUserId, status, nextBillingAt], map: "client_subscriptions_owner_status_billing_idx")
   @@map("client_subscriptions")
+}
+
+/// Private reference only; it never changes the linked Ledger transaction.
+model ClientSubscriptionTransaction {
+  id                     String             @id @default(uuid()) @db.Uuid
+  subscriptionId         String             @map("subscription_id") @db.Uuid
+  ownerUserId            String             @map("owner_user_id") @db.Uuid
+  transactionId          String             @map("transaction_id") @db.Uuid
+  createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  subscription           ClientSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  transaction            LedgerTransaction  @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+
+  @@unique([subscriptionId, transactionId])
+  @@index([ownerUserId, transactionId])
+  @@map("client_subscription_transactions")
 }
 
 model UserTransactionNote {
@@ -2956,6 +2972,7 @@ model LedgerTransaction {
   transactionAnnotationAudits UserTransactionAnnotationAudit[]
   categorySplits              ClientTransactionCategorySplit[]
   subscriptionInvoices        SubscriptionInvoice[]
+  clientSubscriptionLinks     ClientSubscriptionTransaction[]
 
   @@unique([environment, createdByUserId, idempotencyKey])
   @@index([businessReference])

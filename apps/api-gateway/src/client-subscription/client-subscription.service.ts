@@ -120,4 +120,23 @@ export class ClientSubscriptionService {
     }
     return { id, status };
   }
+
+  async linkTransaction(userId: string, subscriptionId: string, transactionId: string) {
+    const subscription = await this.prisma.clientSubscription.findFirst({
+      where: { id: subscriptionId, ownerUserId: userId, status: { not: "ARCHIVED" } },
+      select: { id: true },
+    });
+    const transaction = await this.prisma.ledgerTransaction.findFirst({
+      where: { id: transactionId, ownerUserId: userId },
+      select: { id: true },
+    });
+    if (subscription === null || transaction === null) {
+      throw new ConflictException("Client subscription transaction is unavailable");
+    }
+    return this.prisma.clientSubscriptionTransaction.upsert({
+      where: { subscriptionId_transactionId: { subscriptionId, transactionId } },
+      create: { ownerUserId: userId, subscriptionId, transactionId },
+      update: {},
+    });
+  }
 }
