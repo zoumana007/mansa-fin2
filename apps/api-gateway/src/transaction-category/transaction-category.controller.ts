@@ -1,10 +1,14 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
-import { IsString, Length } from "class-validator";
+import { IsIn, IsString, Length } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { TransactionCategoryService } from "./transaction-category.service.js";
 class SetCategoryDto {
   @IsString() @Length(1, 80) category!: string;
+}
+class DecideSubscriptionCandidateDto {
+  @IsIn(["CONFIRMED", "IGNORED"])
+  decision!: "CONFIRMED" | "IGNORED";
 }
 @Controller("v1/transaction-categories")
 @RequireAuthenticated()
@@ -27,6 +31,20 @@ export class TransactionCategoryController {
   }
   @Get("summary/unusual") unusualMerchantSpending(@Req() request: AuthenticatedRequest) {
     return this.categories.unusualMerchantSpending(request.authentication.userId);
+  }
+  @Post("summary/subscriptions/:merchantId/:currencyCode/decision")
+  decideSubscriptionCandidate(
+    @Param("merchantId", new ParseUUIDPipe()) merchantId: string,
+    @Param("currencyCode") currencyCode: string,
+    @Body() input: DecideSubscriptionCandidateDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.categories.decideSubscriptionCandidate(
+      request.authentication.userId,
+      merchantId,
+      currencyCode,
+      input.decision,
+    );
   }
   @Post(":transactionId") set(
     @Param("transactionId", new ParseUUIDPipe()) transactionId: string,

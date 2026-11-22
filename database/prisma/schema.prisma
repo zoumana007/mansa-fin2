@@ -1508,6 +1508,11 @@ enum ClientTransactionCategorySource {
   SYSTEM_SUGGESTION
 }
 
+enum ClientSubscriptionCandidateDecisionStatus {
+  CONFIRMED
+  IGNORED
+}
+
 /// Registre technique des versions applicatives du schéma Mansa.
 /// Il complète l'historique interne de Prisma sans contenir de donnée métier.
 model DatabaseSchemaVersion {
@@ -1904,6 +1909,7 @@ model User {
   decidedSavingsReviews                ClientSavingsReconciliationReview[] @relation("SavingsReviewChecker")
   executedSavingsRepairs               ClientSavingsReconciliationResolution[] @relation("SavingsRepairExecutor")
   transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
+  subscriptionCandidateDecisions       ClientSubscriptionCandidateDecision[] @relation("ClientSubscriptionCandidateDecisionOwner")
   profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
   receivedTransfers                    Transfer[]                            @relation("TransferRecipient")
@@ -2012,6 +2018,23 @@ model ClientTransactionCategory {
   @@unique([ownerUserId, transactionId])
   @@index([ownerUserId, category, createdAt], map: "client_transaction_categories_owner_user_id_category_created_at")
   @@map("client_transaction_categories")
+}
+
+/// An owner-scoped acknowledgement of a recurring-payment candidate. It is not
+/// a provider mandate, cancellation request, or payment instruction.
+model ClientSubscriptionCandidateDecision {
+  id           String                              @id @default(uuid()) @db.Uuid
+  ownerUserId  String                              @map("owner_user_id") @db.Uuid
+  merchantId   String                              @map("merchant_id") @db.Uuid
+  currencyCode String                              @map("currency_code") @db.Char(3)
+  decision     ClientSubscriptionCandidateDecisionStatus
+  createdAt    DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner        User                                @relation("ClientSubscriptionCandidateDecisionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+
+  @@unique([ownerUserId, merchantId, currencyCode], map: "client_sub_candidate_decisions_owner_merchant_currency_key")
+  @@index([ownerUserId, decision, updatedAt], map: "client_sub_candidate_decisions_owner_decision_updated_at_idx")
+  @@map("client_subscription_candidate_decisions")
 }
 
 model UserTransactionNote {

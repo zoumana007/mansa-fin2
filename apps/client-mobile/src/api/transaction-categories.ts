@@ -32,7 +32,8 @@ export interface ClientSubscriptionCandidate {
   nextExpectedAt: string;
   observations: number;
   cadence: "MONTHLY";
-  confidence: "LOW" | "MEDIUM";
+  confidence: "LOW" | "MEDIUM" | "CONFIRMED_BY_USER";
+  decision: "CONFIRMED" | null;
 }
 export interface ClientUnusualMerchantSpending {
   merchantId: string;
@@ -121,6 +122,21 @@ export function getClientSubscriptionCandidates(session: ClientSession, fetcher?
     "/v1/transaction-categories/summary/subscriptions",
     "GET",
     undefined,
+    fetcher,
+  );
+}
+export function decideClientSubscriptionCandidate(
+  session: ClientSession,
+  merchantId: string,
+  currencyCode: string,
+  decision: "CONFIRMED" | "IGNORED",
+  fetcher?: typeof fetch,
+) {
+  return request<ClientSubscriptionCandidate>(
+    session,
+    `/v1/transaction-categories/summary/subscriptions/${encodeURIComponent(merchantId)}/${encodeURIComponent(currencyCode)}/decision`,
+    "POST",
+    { decision },
     fetcher,
   );
 }

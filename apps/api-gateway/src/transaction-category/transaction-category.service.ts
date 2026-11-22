@@ -187,20 +187,32 @@ export class TransactionCategoryService {
   }
   async subscriptionCandidates(userId: string) {
     await this.guard(userId);
-    const payments = await this.prisma.payment.findMany({
-      where: {
-        initiatedByUserId: userId,
-        status: "COMPLETED",
-        completedAt: { not: null },
-        payeeWallet: { merchantProfile: { isNot: null } },
-      },
-      select: {
-        amount: true,
-        currencyCode: true,
-        completedAt: true,
-        payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
-      },
-    });
+    const [payments, decisions] = await Promise.all([
+      this.prisma.payment.findMany({
+        where: {
+          initiatedByUserId: userId,
+          status: "COMPLETED",
+          completedAt: { not: null },
+          payeeWallet: { merchantProfile: { isNot: null } },
+        },
+        select: {
+          amount: true,
+          currencyCode: true,
+          completedAt: true,
+          payeeWallet: { select: { merchantProfile: { select: { id: true, tradeName: true } } } },
+        },
+      }),
+      this.prisma.clientSubscriptionCandidateDecision.findMany({
+        where: { ownerUserId: userId },
+        select: { merchantId: true, currencyCode: true, decision: true },
+      }),
+    ]);
+    const decisionByCandidate = new Map(
+      decisions.map((decision) => [
+        `${decision.merchantId}\u0000${decision.currencyCode}`,
+        decision.decision,
+      ]),
+    );
     const byMerchant = new Map<string, typeof payments>();
     for (const payment of payments) {
       const merchant = payment.payeeWallet.merchantProfile;
@@ -217,7 +229,8 @@ export class TransactionCategoryService {
       nextExpectedAt: string;
       observations: number;
       cadence: "MONTHLY";
-      confidence: "LOW" | "MEDIUM";
+      confidence: "LOW" | "MEDIUM" | "CONFIRMED_BY_USER";
+      decision: "CONFIRMED" | null;
     }[];
     for (const entries of byMerchant.values()) {
       const sorted = entries
@@ -248,6 +261,8 @@ export class TransactionCategoryService {
       if (intervalDays === undefined) continue;
       const merchant = latest.payeeWallet.merchantProfile;
       if (merchant === null) continue;
+      const decision = decisionByCandidate.get(`${merchant.id}\u0000${latest.currencyCode}`);
+      if (decision === "IGNORED") continue;
       candidates.push({
         merchantId: merchant.id,
         merchantName: merchant.tradeName,
@@ -259,12 +274,56 @@ export class TransactionCategoryService {
         ).toISOString(),
         observations: Math.min(sorted.length, 12),
         cadence: "MONTHLY",
-        confidence: sorted.length >= 3 ? "MEDIUM" : "LOW",
+        confidence:
+          decision === "CONFIRMED" ? "CONFIRMED_BY_USER" : sorted.length >= 3 ? "MEDIUM" : "LOW",
+        decision: decision === "CONFIRMED" ? "CONFIRMED" : null,
       });
     }
     return candidates.toSorted((left, right) =>
       left.nextExpectedAt.localeCompare(right.nextExpectedAt),
     );
+  }
+  async decideSubscriptionCandidate(
+    userId: string,
+    merchantId: string,
+    currencyCode: string,
+    decision: "CONFIRMED" | "IGNORED",
+  ) {
+    const normalizedCurrency = currencyCode.normalize("NFC").trim().toUpperCase();
+    if (!/^[A-Z]{3}$/.test(normalizedCurrency))
+      throw new ConflictException("Subscription candidate currency is invalid");
+    const candidate = (await this.subscriptionCandidates(userId)).find(
+      (item) => item.merchantId === merchantId && item.currencyCode === normalizedCurrency,
+    );
+    if (candidate === undefined)
+      throw new ConflictException("Subscription candidate is not available for this account");
+    await this.prisma.$transaction(async (database) => {
+      await database.clientSubscriptionCandidateDecision.upsert({
+        where: {
+          ownerUserId_merchantId_currencyCode: {
+            ownerUserId: userId,
+            merchantId,
+            currencyCode: normalizedCurrency,
+          },
+        },
+        create: { ownerUserId: userId, merchantId, currencyCode: normalizedCurrency, decision },
+        update: { decision },
+      });
+      await database.accessAudit.create({
+        data: {
+          actorUserId: userId,
+          action: `subscription_candidate.${decision.toLowerCase()}`,
+          targetId: merchantId,
+          targetType: "subscription_candidate",
+          details: { currencyCode: normalizedCurrency, source: "client" },
+        },
+      });
+    });
+    return {
+      ...candidate,
+      confidence: decision === "CONFIRMED" ? "CONFIRMED_BY_USER" : candidate.confidence,
+      decision,
+    };
   }
   async unusualMerchantSpending(userId: string) {
     await this.guard(userId);

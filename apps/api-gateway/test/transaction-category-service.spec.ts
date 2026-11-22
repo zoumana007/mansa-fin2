@@ -118,6 +118,7 @@ void test("merchant summary only aggregates the client's completed payments to k
   let paymentQuery: unknown;
   const service = new TransactionCategoryService(
     {
+      clientSubscriptionCandidateDecision: { findMany: () => Promise.resolve([]) },
       payment: {
         findMany: (value: unknown) => {
           paymentQuery = value;
@@ -158,6 +159,7 @@ void test("merchant summary only aggregates the client's completed payments to k
 void test("subscription detection remains an estimate based on repeated completed merchant payments", async () => {
   const service = new TransactionCategoryService(
     {
+      clientSubscriptionCandidateDecision: { findMany: () => Promise.resolve([]) },
       payment: {
         findMany: () =>
           Promise.resolve([
@@ -189,6 +191,7 @@ void test("subscription detection remains an estimate based on repeated complete
       observations: 2,
       cadence: "MONTHLY",
       confidence: "LOW",
+      decision: null,
     },
   ]);
 });
@@ -196,6 +199,7 @@ void test("subscription detection remains an estimate based on repeated complete
 void test("subscription detection tolerates a small amount variation only after recurring timing is proven", async () => {
   const service = new TransactionCategoryService(
     {
+      clientSubscriptionCandidateDecision: { findMany: () => Promise.resolve([]) },
       payment: {
         findMany: () =>
           Promise.resolve([
@@ -233,6 +237,7 @@ void test("subscription detection tolerates a small amount variation only after 
       observations: 3,
       cadence: "MONTHLY",
       confidence: "MEDIUM",
+      decision: null,
     },
   ]);
 });
@@ -240,6 +245,7 @@ void test("subscription detection tolerates a small amount variation only after 
 void test("subscription detection rejects large amount changes despite monthly timing", async () => {
   const service = new TransactionCategoryService(
     {
+      clientSubscriptionCandidateDecision: { findMany: () => Promise.resolve([]) },
       payment: {
         findMany: () =>
           Promise.resolve([

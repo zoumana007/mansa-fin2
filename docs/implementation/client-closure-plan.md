@@ -1301,3 +1301,18 @@ Le calcul conserve les atomes et les ratios entiers, écarte une référence nul
 ne lit que les paiements du propriétaire et n’écrit aucune donnée financière,
 aucun audit ni aucun Ledger. Tests : signal qualifié et taux exact ; TypeScript,
 ESLint et contrôle du diff avant livraison.
+
+## 34. Décision privée sur une détection d’abonnement
+
+Le Client peut désormais confirmer ou ignorer un candidat d’abonnement depuis
+l’analyse. La décision est persistée par propriétaire, marchand et devise ; une
+détection ignorée n’est plus affichée, une détection confirmée porte le statut
+« confirmé par vous ». Avant toute écriture, le serveur recalcule le candidat
+pour le compte connecté : une décision ne peut donc pas cibler un marchand ou un
+signal absent du périmètre privé de l’utilisateur.
+
+Chaque décision produit un audit d’accès. Elle ne crée aucun mandat, aucun
+prélèvement, aucun lien fournisseur et aucune écriture Ledger ; elle ne prétend
+pas annuler ou modifier l’abonnement. Une migration additive crée le stockage et
+ses contraintes d’unicité. Tests de détection, TypeScript API/Client, ESLint,
+validation Prisma et contrôle du diff accompagnent ce lot.

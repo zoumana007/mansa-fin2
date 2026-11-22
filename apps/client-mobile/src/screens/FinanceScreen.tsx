@@ -8,6 +8,7 @@ import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
 import {
+  decideClientSubscriptionCandidate,
   getClientMerchantSpendingSummary,
   getClientSpendingPeriodComparison,
   getClientSpendingSummary,
@@ -197,6 +198,26 @@ export function FinanceScreen({
             periodComparison={periodComparison}
             spendingSummary={spendingSummary}
             subscriptionCandidates={subscriptionCandidates}
+            onSubscriptionDecision={(merchantId, currencyCode, decision) => {
+              const session = runtime.session;
+              if (session === null || runtime.connectionState !== "online") return;
+              void decideClientSubscriptionCandidate(session, merchantId, currencyCode, decision)
+                .then((candidate) => {
+                  setSubscriptionCandidates((current) =>
+                    decision === "IGNORED"
+                      ? current.filter(
+                          (item) =>
+                            item.merchantId !== merchantId || item.currencyCode !== currencyCode,
+                        )
+                      : current.map((item) =>
+                          item.merchantId === merchantId && item.currencyCode === currencyCode
+                            ? candidate
+                            : item,
+                        ),
+                  );
+                })
+                .catch(() => undefined);
+            }}
             unusualSpending={unusualSpending}
           />
         ) : view === "Marchés" ? (
@@ -449,6 +470,7 @@ function FinanceAnalysisScreen({
   periodComparison,
   spendingSummary,
   subscriptionCandidates,
+  onSubscriptionDecision,
   unusualSpending,
 }: {
   decision: ClientCapabilityDecision | undefined;
@@ -456,6 +478,11 @@ function FinanceAnalysisScreen({
   periodComparison: ClientSpendingPeriodComparison[];
   spendingSummary: ClientSpendingCategoryTotal[];
   subscriptionCandidates: ClientSubscriptionCandidate[];
+  onSubscriptionDecision: (
+    merchantId: string,
+    currencyCode: string,
+    decision: "CONFIRMED" | "IGNORED",
+  ) => void;
   unusualSpending: ClientUnusualMerchantSpending[];
 }) {
   if (decision === undefined) {
@@ -537,14 +564,38 @@ function FinanceAnalysisScreen({
             Estimations basées sur des paiements mensuels répétés.
           </Text>
           {subscriptionCandidates.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
-              passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
-              {" · "}
-              {item.confidence === "MEDIUM"
-                ? `${String(item.observations)} paiements observés`
-                : "à confirmer"}
-            </Text>
+            <View key={`${item.merchantId}-${item.currencyCode}`} style={styles.subscriptionCandidate}>
+              <Text style={styles.summaryText}>
+                {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
+                passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
+                {" · "}
+                {item.confidence === "CONFIRMED_BY_USER"
+                  ? "confirmé par vous"
+                  : item.confidence === "MEDIUM"
+                    ? `${String(item.observations)} paiements observés`
+                    : "à confirmer"}
+              </Text>
+              {item.decision === "CONFIRMED" ? null : (
+                <View style={styles.subscriptionActions}>
+                  <MotionPressable
+                    onPress={() => {
+                      onSubscriptionDecision(item.merchantId, item.currencyCode, "CONFIRMED");
+                    }}
+                    style={styles.subscriptionAction}
+                  >
+                    <Text style={styles.subscriptionActionText}>Confirmer</Text>
+                  </MotionPressable>
+                  <MotionPressable
+                    onPress={() => {
+                      onSubscriptionDecision(item.merchantId, item.currencyCode, "IGNORED");
+                    }}
+                    style={styles.subscriptionAction}
+                  >
+                    <Text style={styles.subscriptionActionText}>Ignorer</Text>
+                  </MotionPressable>
+                </View>
+              )}
+            </View>
           ))}
         </GlassPanel>
       )}
@@ -655,6 +706,10 @@ const styles = StyleSheet.create({
   },
   summaryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   summaryText: { color: colors.textMuted, fontSize: typography.caption },
+  subscriptionCandidate: { gap: spacing.xs },
+  subscriptionActions: { flexDirection: "row", gap: spacing.sm },
+  subscriptionAction: { paddingVertical: spacing.xs },
+  subscriptionActionText: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "700" },
   marketTabs: {
     flexDirection: "row",
     flexWrap: "wrap",
