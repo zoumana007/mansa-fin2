@@ -2074,9 +2074,25 @@ model ClientSubscription {
   updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner               User                        @relation("ClientSubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   transactionLinks    ClientSubscriptionTransaction[]
+  priceChanges        ClientSubscriptionPriceChange[]
 
   @@index([ownerUserId, status, nextBillingAt], map: "client_subscriptions_owner_status_billing_idx")
   @@map("client_subscriptions")
+}
+
+/// Records an edit to the personal registry, not a provider-confirmed price.
+model ClientSubscriptionPriceChange {
+  id               String             @id @default(uuid()) @db.Uuid
+  subscriptionId   String             @map("subscription_id") @db.Uuid
+  previousAmount   BigInt             @map("previous_amount")
+  previousCurrency String             @map("previous_currency") @db.Char(3)
+  amount           BigInt
+  currencyCode     String             @map("currency_code") @db.Char(3)
+  changedAt        DateTime           @default(now()) @map("changed_at") @db.Timestamptz(6)
+  subscription     ClientSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, map: "client_sub_price_changes_subscription_fkey")
+
+  @@index([subscriptionId, changedAt, id], map: "client_sub_price_changes_subscription_changed_idx")
+  @@map("client_subscription_price_changes")
 }
 
 /// Private reference only; it never changes the linked Ledger transaction.

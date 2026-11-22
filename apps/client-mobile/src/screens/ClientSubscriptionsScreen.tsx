@@ -7,6 +7,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  listSubscriptionPriceChanges,
   linkClientSubscriptionTransaction,
   listClientSubscriptionTransactions,
   replaceClientSubscription,
@@ -86,6 +87,11 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [reminderLeadDays, setReminderLeadDays] = useState<number | null>(null);
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
+  const [priceHistory, setPriceHistory] = useState<ClientSubscription | null>(null);
+  const [priceChanges, setPriceChanges] = useState<
+    Awaited<ReturnType<typeof listSubscriptionPriceChanges>>
+  >([]);
+  const [priceHistoryError, setPriceHistoryError] = useState(false);
   const [note, setNote] = useState("");
   const [essential, setEssential] = useState(false);
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
@@ -193,6 +199,20 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       setItems((current) => current?.filter((item) => item.id !== subscription.id) ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Archivage non confirmé.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPriceHistory = async (subscription: ClientSubscription) => {
+    setPriceHistory(subscription);
+    setPriceChanges([]);
+    setPriceHistoryError(false);
+    setBusy(true);
+    try {
+      setPriceChanges(await listSubscriptionPriceChanges(session, subscription.id));
+    } catch {
+      setPriceHistoryError(true);
     } finally {
       setBusy(false);
     }
@@ -499,6 +519,14 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             <Text style={styles.archiveText}>Modifier</Text>
           </MotionPressable>
           <MotionPressable
+            accessibilityLabel={`Voir l’historique des montants de ${item.displayName}`}
+            disabled={busy}
+            onPress={() => void openPriceHistory(item)}
+            style={styles.archiveAction}
+          >
+            <Text style={styles.archiveText}>Historique des montants</Text>
+          </MotionPressable>
+          <MotionPressable
             accessibilityLabel={`${item.status === "PAUSED" ? "Reprendre" : "Mettre en pause"} ${item.displayName}`}
             disabled={busy}
             onPress={() => void setStatus(item, item.status === "PAUSED" ? "ACTIVE" : "PAUSED")}
@@ -736,6 +764,42 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
                 </MotionPressable>
               ))
             : null}
+        </ScrollView>
+      </FinanceActionSheet>
+      <FinanceActionSheet
+        title="Historique des montants"
+        visible={priceHistory !== null}
+        onClose={() => {
+          if (!busy) setPriceHistory(null);
+        }}
+      >
+        <ScrollView contentContainerStyle={styles.sheet}>
+          <Text style={styles.name}>{priceHistory?.displayName}</Text>
+          <Text style={styles.text}>
+            Les 50 dernières modifications enregistrées dans votre suivi.
+          </Text>
+          {busy ? <ContentState state="loading" message="Chargement de l’historique…" /> : null}
+          {priceHistoryError ? (
+            <Text accessibilityRole="alert" style={styles.error}>
+              Historique indisponible.
+            </Text>
+          ) : null}
+          {!busy && !priceHistoryError && priceChanges.length === 0 ? (
+            <Text style={styles.text}>
+              Aucune modification du montant ou de la devise enregistrée.
+            </Text>
+          ) : null}
+          {priceChanges.map((change) => (
+            <View key={change.id} style={styles.historyEntry}>
+              <Text style={styles.name}>
+                {formatMinorAmount(change.previousAmount, change.previousCurrency)} →{" "}
+                {formatMinorAmount(change.amount, change.currencyCode)}
+              </Text>
+              <Text style={styles.text}>
+                {billingDateFormat.format(new Date(change.changedAt))}
+              </Text>
+            </View>
+          ))}
         </ScrollView>
       </FinanceActionSheet>
     </ScrollView>

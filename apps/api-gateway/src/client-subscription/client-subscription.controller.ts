@@ -78,6 +78,11 @@ export class ClientSubscriptionController {
     return this.subscriptions.linkTransaction(request.authentication.userId, id, transactionId);
   }
 
+  @Get(":id/price-history")
+  priceHistory(@Req() request: AuthenticatedRequest, @Param("id", new ParseUUIDPipe()) id: string) {
+    return this.subscriptions.listPriceChanges(request.authentication.userId, id);
+  }
+
   @Get(":id/transactions")
   listTransactions(
     @Req() request: AuthenticatedRequest,

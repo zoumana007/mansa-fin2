@@ -48,12 +48,41 @@ export class ClientSubscriptionService {
       isEssential?: boolean;
     },
   ) {
-    const updated = await this.prisma.clientSubscription.updateMany({
-      where: { id, ownerUserId: userId, status: { not: "ARCHIVED" } },
-      data: this.validatedData(userId, input),
+    const where = { id, ownerUserId: userId, status: { not: "ARCHIVED" as const } };
+    const data = this.validatedData(userId, input);
+    return this.prisma.$transaction(async (tx) => {
+      const previous = await tx.clientSubscription.findFirst({
+        where,
+        select: { amount: true, currencyCode: true },
+      });
+      if (previous === null) throw new ConflictException("Client subscription is unavailable");
+      const [updated] = await tx.clientSubscription.updateManyAndReturn({
+        where: { ...where, ...previous },
+        data,
+      });
+      if (updated === undefined) throw new ConflictException("Client subscription is unavailable");
+      if (previous.amount !== updated.amount || previous.currencyCode !== updated.currencyCode) {
+        await tx.clientSubscriptionPriceChange.create({
+          data: {
+            subscriptionId: id,
+            previousAmount: previous.amount,
+            previousCurrency: previous.currencyCode,
+            amount: updated.amount,
+            currencyCode: updated.currencyCode,
+            changedAt: updated.updatedAt,
+          },
+        });
+      }
+      return updated;
     });
-    if (updated.count !== 1) throw new ConflictException("Client subscription is unavailable");
-    return this.prisma.clientSubscription.findFirstOrThrow({ where: { id, ownerUserId: userId } });
+  }
+
+  listPriceChanges(userId: string, subscriptionId: string) {
+    return this.prisma.clientSubscriptionPriceChange.findMany({
+      where: { subscriptionId, subscription: { ownerUserId: userId } },
+      orderBy: [{ changedAt: "desc" }, { id: "desc" }],
+      take: 50,
+    });
   }
 
   private validatedData(

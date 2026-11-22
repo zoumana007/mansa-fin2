@@ -3,6 +3,71 @@ import test from "node:test";
 
 import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
 
+void test("A manual amount or currency edit records both values within the same transaction", async () => {
+  const previous = { amount: 1200n, currencyCode: "EUR" };
+  const updatedAt = new Date("2027-02-15T00:00:00.000Z");
+  const writes: unknown[] = [];
+  const tx = {
+    clientSubscription: {
+      findFirst: () => Promise.resolve(previous),
+      updateManyAndReturn: (input: { where: unknown }) => {
+        assert.deepEqual(input.where, {
+          id: "sub-a",
+          ownerUserId: "owner-a",
+          status: { not: "ARCHIVED" },
+          ...previous,
+        });
+        return Promise.resolve([{ amount: 1500n, currencyCode: "USD", updatedAt }]);
+      },
+    },
+    clientSubscriptionPriceChange: {
+      create: ({ data }: { data: unknown }) => {
+        writes.push(data);
+        return Promise.resolve(data);
+      },
+    },
+  };
+  const prisma = { $transaction: (run: (db: typeof tx) => Promise<unknown>) => run(tx) };
+  const service = new ClientSubscriptionService(prisma as never);
+  await service.replace("owner-a", "sub-a", {
+    displayName: "Musique",
+    currencyCode: "USD",
+    amount: "1500",
+    frequency: "MONTHLY",
+  });
+  assert.deepEqual(writes, [
+    {
+      subscriptionId: "sub-a",
+      previousAmount: 1200n,
+      previousCurrency: "EUR",
+      amount: 1500n,
+      currencyCode: "USD",
+      changedAt: updatedAt,
+    },
+  ]);
+});
+
+void test("A concurrent amount change refuses the stale edit without recording history", async () => {
+  const tx = {
+    clientSubscription: {
+      findFirst: () => Promise.resolve({ amount: 1200n, currencyCode: "EUR" }),
+      updateManyAndReturn: () => Promise.resolve([]),
+    },
+  };
+  const service = new ClientSubscriptionService({
+    $transaction: (run: (db: typeof tx) => Promise<unknown>) => run(tx),
+  } as never);
+  await assert.rejects(
+    service.replace("owner-a", "sub-a", {
+      displayName: "Musique",
+      currencyCode: "EUR",
+      amount: "1500",
+      frequency: "MONTHLY",
+    }),
+    /Client subscription is unavailable/,
+  );
+});
+
 void test("Linking checks the posted transaction against the owner's wallet", async () => {
   let filter: unknown;
   const service = new ClientSubscriptionService({

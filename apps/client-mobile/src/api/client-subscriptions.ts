@@ -23,6 +23,43 @@ export interface ClientSubscription {
 
 type Fetcher = typeof fetch;
 
+export async function listSubscriptionPriceChanges(
+  session: ClientSession,
+  subscriptionId: string,
+  fetcher?: Fetcher,
+) {
+  const rows = await request<unknown>(
+    session,
+    `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/price-history`,
+    "GET",
+    undefined,
+    fetcher,
+  );
+  if (!Array.isArray(rows) || rows.length > 50) throw new Error("Historique non confirmé.");
+  return rows.map((row: unknown) => {
+    if (row === null || typeof row !== "object" || Array.isArray(row))
+      throw new Error("Historique non confirmé.");
+    const entry = row as Record<string, unknown>;
+    const { id, amount, currencyCode, previousAmount, previousCurrency, changedAt } = entry;
+    if (
+      entry.subscriptionId !== subscriptionId ||
+      typeof id !== "string" ||
+      typeof amount !== "string" ||
+      !/^[1-9]\d{0,18}$/.test(amount) ||
+      typeof previousAmount !== "string" ||
+      !/^[1-9]\d{0,18}$/.test(previousAmount) ||
+      typeof currencyCode !== "string" ||
+      !/^[A-Z]{3}$/.test(currencyCode) ||
+      typeof previousCurrency !== "string" ||
+      !/^[A-Z]{3}$/.test(previousCurrency) ||
+      typeof changedAt !== "string" ||
+      !Number.isFinite(Date.parse(changedAt))
+    )
+      throw new Error("Historique non confirmé.");
+    return { id, amount, currencyCode, previousAmount, previousCurrency, changedAt };
+  });
+}
+
 function parseSubscription(value: unknown): ClientSubscription {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new Error("Abonnement personnel non confirmé.");

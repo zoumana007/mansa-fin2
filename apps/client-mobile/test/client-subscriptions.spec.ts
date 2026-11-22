@@ -5,6 +5,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  listSubscriptionPriceChanges,
   linkClientSubscriptionTransaction,
   updateClientSubscriptionStatus,
   type ClientSubscription,
@@ -149,6 +150,24 @@ void test("Upcoming dates include today and the seventh day, sorted and excludin
     upcomingSubscriptionDates(items, new Date(2027, 1, 1, 18)).map(({ item }) => item.id),
     ["today", "last"],
   );
+});
+
+void test("Price history preserves exact values and rejects a response for another subscription", async () => {
+  const change = {
+    subscriptionId: "subscription-a",
+    id: "change-a",
+    previousAmount: "9007199254740993",
+    previousCurrency: "XOF",
+    amount: "1500",
+    currencyCode: "EUR",
+    changedAt: "2027-02-02T00:00:00.000Z",
+  };
+  const fetcher: typeof fetch = () => Promise.resolve(new Response(JSON.stringify([change])));
+  const [entry] = await listSubscriptionPriceChanges(session, "subscription-a", fetcher);
+  assert.ok(entry);
+  assert.equal(entry.previousAmount, change.previousAmount);
+  assert.equal(entry.currencyCode, "EUR");
+  await assert.rejects(listSubscriptionPriceChanges(session, "subscription-b", fetcher));
 });
 
 void test("personal subscription API uses authenticated private routes", async () => {
