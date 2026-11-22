@@ -21,6 +21,7 @@ export class ClientSubscriptionService {
       customFrequencyDays?: number;
       nextBillingAt?: string;
       trialEndsAt?: string | null;
+      reminderLeadDays?: number | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -40,6 +41,7 @@ export class ClientSubscriptionService {
       customFrequencyDays?: number;
       nextBillingAt?: string;
       trialEndsAt?: string | null;
+      reminderLeadDays?: number | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -62,6 +64,7 @@ export class ClientSubscriptionService {
       customFrequencyDays?: number;
       nextBillingAt?: string;
       trialEndsAt?: string | null;
+      reminderLeadDays?: number | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -86,6 +89,8 @@ export class ClientSubscriptionService {
       displayName.length > 120 ||
       !/^[A-Z]{3}$/.test(currencyCode) ||
       amount <= 0n ||
+      (typeof input.reminderLeadDays === "number" &&
+        ![0, 1, 3, 7, 14, 30].includes(input.reminderLeadDays)) ||
       amount > 9223372036854775807n ||
       (customFrequencyDays !== undefined &&
         (!Number.isInteger(customFrequencyDays) ||
@@ -110,6 +115,7 @@ export class ClientSubscriptionService {
       customFrequencyDays: customFrequencyDays ?? null,
       nextBillingAt,
       ...(input.trialEndsAt === undefined ? {} : { trialEndsAt }),
+      ...(input.reminderLeadDays === undefined ? {} : { reminderLeadDays: input.reminderLeadDays }),
       note: normalizedNote === "" ? null : (normalizedNote ?? null),
       ...(typeof input.isEssential === "boolean" ? { isEssential: input.isEssential } : {}),
     };

@@ -2065,6 +2065,7 @@ model ClientSubscription {
   customFrequencyDays Int?                        @map("custom_frequency_days")
   nextBillingAt       DateTime?                   @map("next_billing_at") @db.Timestamptz(6)
   trialEndsAt         DateTime?                   @map("trial_ends_at") @db.Timestamptz(6)
+  reminderLeadDays    Int?                        @map("reminder_lead_days")
   status              ClientSubscriptionStatus    @default(DETECTED)
   isEssential         Boolean                     @default(false) @map("is_essential")
   note                String?                     @db.VarChar(1000)

@@ -1,6 +1,7 @@
 import type { ClientSession } from "./client-session";
 
 export type ClientSubscriptionFrequency = "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
+export const subscriptionReminderDays: readonly number[] = [0, 1, 3, 7, 14, 30];
 
 export interface ClientSubscription {
   id: string;
@@ -11,6 +12,7 @@ export interface ClientSubscription {
   customFrequencyDays: number | null;
   nextBillingAt: string | null;
   trialEndsAt?: string | null;
+  reminderLeadDays?: number | null;
   status: "DETECTED" | "ACTIVE" | "PAUSED" | "UNKNOWN" | "ARCHIVED";
   isEssential: boolean;
   note: string | null;
@@ -50,6 +52,11 @@ function parseSubscription(value: unknown): ClientSubscription {
     ) ||
     typeof item.status !== "string" ||
     !(
+      item.reminderLeadDays == null ||
+      (typeof item.reminderLeadDays === "number" &&
+        subscriptionReminderDays.includes(item.reminderLeadDays))
+    ) ||
+    !(
       item.trialEndsAt == null ||
       (typeof item.trialEndsAt === "string" && Number.isFinite(Date.parse(item.trialEndsAt)))
     ) ||
@@ -70,6 +77,7 @@ function parseSubscription(value: unknown): ClientSubscription {
     customFrequencyDays: item.customFrequencyDays,
     nextBillingAt: item.nextBillingAt,
     ...(item.trialEndsAt === undefined ? {} : { trialEndsAt: item.trialEndsAt }),
+    ...(item.reminderLeadDays === undefined ? {} : { reminderLeadDays: item.reminderLeadDays }),
     status: item.status as ClientSubscription["status"],
     isEssential: item.isEssential,
     note: item.note,
@@ -136,6 +144,7 @@ export async function createClientSubscription(
     customFrequencyDays?: number;
     nextBillingAt?: string;
     trialEndsAt?: string | null;
+    reminderLeadDays?: number | null;
     note?: string;
     isEssential?: boolean;
   },
@@ -157,6 +166,7 @@ export async function replaceClientSubscription(
     customFrequencyDays?: number;
     nextBillingAt?: string;
     trialEndsAt?: string | null;
+    reminderLeadDays?: number | null;
     note?: string;
     isEssential?: boolean;
   },

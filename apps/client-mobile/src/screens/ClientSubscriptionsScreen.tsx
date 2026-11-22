@@ -10,6 +10,7 @@ import {
   linkClientSubscriptionTransaction,
   listClientSubscriptionTransactions,
   replaceClientSubscription,
+  subscriptionReminderDays,
   updateClientSubscriptionStatus,
   unlinkClientSubscriptionTransaction,
   type ClientSubscription,
@@ -28,6 +29,7 @@ import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import {
+  activeSubscriptionReminders,
   subscriptionDateInput,
   upcomingSubscriptionDates,
   type SubscriptionHorizon,
@@ -77,6 +79,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [customDays, setCustomDays] = useState("");
   const [nextBillingAt, setNextBillingAt] = useState("");
   const [trialEndsAt, setTrialEndsAt] = useState("");
+  const [reminderLeadDays, setReminderLeadDays] = useState<number | null>(null);
   const [note, setNote] = useState("");
   const [essential, setEssential] = useState(false);
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
@@ -97,7 +100,9 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     void load();
   }, [load]);
 
-  const upcoming = upcomingSubscriptionDates(items ?? [], new Date(), horizon);
+  const today = new Date();
+  const upcoming = upcomingSubscriptionDates(items ?? [], today, horizon);
+  const reminders = activeSubscriptionReminders(items ?? [], today);
   const costs = estimateSubscriptionCosts(items ?? []);
 
   const create = async () => {
@@ -138,6 +143,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         ...(frequency === "CUSTOM_DAYS" ? { customFrequencyDays } : {}),
         ...(parsedBillingAt === null ? {} : { nextBillingAt: parsedBillingAt }),
         trialEndsAt: parsedTrialEnd,
+        reminderLeadDays,
         ...(note.trim() === "" ? {} : { note: note.trim() }),
       };
       const created =
@@ -192,6 +198,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setCustomDays(subscription.customFrequencyDays?.toString() ?? "");
     setNextBillingAt(subscription.nextBillingAt?.slice(0, 10) ?? "");
     setTrialEndsAt(subscription.trialEndsAt?.slice(0, 10) ?? "");
+    setReminderLeadDays(subscription.reminderLeadDays ?? null);
     setNote(subscription.note ?? "");
     setEssential(subscription.isEssential);
     setCreating(true);
@@ -307,6 +314,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             setCustomDays("");
             setNextBillingAt("");
             setTrialEndsAt("");
+            setReminderLeadDays(null);
             setNote("");
             setEssential(false);
             setCreating(true);
@@ -329,6 +337,19 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       >
         Actualiser
       </ActionButton>
+      {reminders.length === 0 ? null : (
+        <GlassPanel style={styles.reminder}>
+          <Text accessibilityRole="header" style={styles.name}>
+            Rappels
+          </Text>
+          {reminders.map(({ item, day, kind }) => (
+            <Text key={`${item.id}:${kind}`} style={styles.text}>
+              {item.displayName} · {kind === "trial" ? "Fin de l’essai" : "Échéance"} ·{" "}
+              {billingDateFormat.format(day)}
+            </Text>
+          ))}
+        </GlassPanel>
+      )}
       {costs.length === 0 ? null : (
         <GlassPanel style={styles.reminder}>
           <Text accessibilityRole="header" style={styles.name}>
@@ -552,6 +573,34 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             style={styles.input}
             value={trialEndsAt}
           />
+          <Text style={styles.name}>Rappel dans l’application</Text>
+          <View style={styles.frequencyRow}>
+            {[null, ...subscriptionReminderDays].map((days) => (
+              <MotionPressable
+                key={days ?? "off"}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: reminderLeadDays === days }}
+                disabled={busy}
+                onPress={() => {
+                  setReminderLeadDays(days);
+                }}
+                style={[styles.frequency, reminderLeadDays === days && styles.frequencySelected]}
+              >
+                <Text
+                  style={[
+                    styles.frequencyText,
+                    reminderLeadDays === days && styles.frequencyTextSelected,
+                  ]}
+                >
+                  {days === null
+                    ? "Désactivé"
+                    : days === 0
+                      ? "Le jour même"
+                      : `${String(days)} j avant`}
+                </Text>
+              </MotionPressable>
+            ))}
+          </View>
           <View style={styles.cardHeader}>
             <Text style={styles.name}>Abonnement essentiel</Text>
             <Switch

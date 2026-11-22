@@ -11,6 +11,7 @@ import {
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
 import {
+  activeSubscriptionReminders,
   subscriptionDateInput,
   upcomingSubscriptionDates,
 } from "../src/utils/subscription-dates.js";
@@ -35,6 +36,31 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("In-app reminders obey each subscription's lead time and opt-out", () => {
+  const today = new Date(2027, 1, 1, 18);
+  const date = "2027-02-04T00:00:00.000Z";
+  const items: ClientSubscription[] = [
+    { ...subscription, id: "trial", trialEndsAt: date, reminderLeadDays: 3 },
+    { ...subscription, id: "too-early", nextBillingAt: date, reminderLeadDays: 1 },
+    { ...subscription, id: "off", nextBillingAt: date, reminderLeadDays: null },
+    { ...subscription, id: "paused", nextBillingAt: date, reminderLeadDays: 7, status: "PAUSED" },
+    {
+      ...subscription,
+      id: "same-day",
+      nextBillingAt: "2027-02-01T00:00:00.000Z",
+      reminderLeadDays: 0,
+    },
+    { ...subscription, id: "past", nextBillingAt: "2027-01-31T00:00:00.000Z", reminderLeadDays: 7 },
+  ];
+  assert.deepEqual(
+    activeSubscriptionReminders(items, today).map(({ item, kind }) => [item.id, kind]),
+    [
+      ["same-day", "billing"],
+      ["trial", "trial"],
+    ],
+  );
+});
 
 void test("A trial ending and billing on the same day appear as two separate events", () => {
   const date = "2027-02-02T00:00:00.000Z";

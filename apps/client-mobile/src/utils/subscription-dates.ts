@@ -31,8 +31,17 @@ export function upcomingSubscriptionDates(
       return dates.flatMap(({ kind, date }) => {
         if (date === null || date === undefined) return [];
         const day = Date.parse(date.slice(0, 10));
-        return day >= start && day <= end ? [{ item, day, kind }] : [];
+        return day >= start && day <= end
+          ? [{ item, day, kind, daysUntil: (day - start) / dayMs }]
+          : [];
       });
     })
     .sort((left, right) => left.day - right.day);
+}
+
+export function activeSubscriptionReminders(items: ClientSubscription[], today: Date) {
+  return upcomingSubscriptionDates(items, today, 30).filter(
+    ({ item, daysUntil }) =>
+      typeof item.reminderLeadDays === "number" && daysUntil <= item.reminderLeadDays,
+  );
 }
