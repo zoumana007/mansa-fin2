@@ -319,6 +319,56 @@ void test("confirmed subscription overview keeps exact amounts and upcoming date
   );
 });
 
+void test("subscription price increases require three stable monthly reference payments", async () => {
+  const service = new TransactionCategoryService(
+    {
+      payment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              amount: 3_600n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-04-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-03-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-02-28T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-01-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+          ]),
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.subscriptionPriceChanges("user-a"), [
+    {
+      merchantId: "merchant-a",
+      merchantName: "Mansa Plus",
+      currencyCode: "XOF",
+      previousAmount: "3000",
+      currentAmount: "3600",
+      increaseBasisPoints: "2000",
+      chargedAt: "2027-04-30T00:00:00.000Z",
+      confidence: "MEDIUM",
+      status: "POSSIBLE_INCREASE",
+    },
+  ]);
+});
+
 void test("unusual spending is conservative and compares a merchant payment with three prior payments", async () => {
   const service = new TransactionCategoryService(
     {

@@ -5,6 +5,7 @@ import {
   getClientSpendingPeriodComparison,
   getClientSubscriptionCandidates,
   getClientSubscriptionOverview,
+  getClientSubscriptionPriceChanges,
   getClientUnusualMerchantSpending,
   listClientTransactionCategories,
   setClientTransactionCategory,
@@ -28,6 +29,7 @@ void test("transaction categories use authenticated owner-scoped routes", async 
   await getClientMerchantSpendingSummary(session, fetcher);
   await getClientSubscriptionCandidates(session, fetcher);
   await getClientSubscriptionOverview(session, fetcher);
+  await getClientSubscriptionPriceChanges(session, fetcher);
   await getClientUnusualMerchantSpending(session, fetcher);
   await setClientTransactionCategory(session, "transaction/a", "transport", fetcher);
   assert.equal(requests[0]?.url, "https://api.mansa.test/v1/transaction-categories");
@@ -49,7 +51,11 @@ void test("transaction categories use authenticated owner-scoped routes", async 
   );
   assert.equal(
     requests[5]?.url,
+    "https://api.mansa.test/v1/transaction-categories/summary/subscriptions/price-changes",
+  );
+  assert.equal(
+    requests[6]?.url,
     "https://api.mansa.test/v1/transaction-categories/summary/unusual",
   );
-  assert.match(String(requests[6]?.url), /transaction%2Fa$/);
+  assert.match(String(requests[7]?.url), /transaction%2Fa$/);
 });
