@@ -27,7 +27,8 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
-import { upcomingSubscriptionDates } from "../utils/subscription-dates";
+import { upcomingSubscriptionDates, type SubscriptionHorizon } from "../utils/subscription-dates";
+import { estimateSubscriptionCosts } from "../utils/subscription-costs";
 
 const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
   { label: "Mensuel", value: "MONTHLY" },
@@ -41,6 +42,7 @@ const billingDateFormat = new Intl.DateTimeFormat("fr-FR", {
   year: "numeric",
   timeZone: "UTC",
 });
+const horizons = [7, 30, 90] as const;
 
 export function ClientSubscriptionsScreen({ connectionState, session }: ClientRuntime) {
   if (session === null)
@@ -72,6 +74,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [nextBillingAt, setNextBillingAt] = useState("");
   const [note, setNote] = useState("");
   const [essential, setEssential] = useState(false);
+  const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -89,7 +92,8 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     void load();
   }, [load]);
 
-  const upcoming = upcomingSubscriptionDates(items ?? [], new Date());
+  const upcoming = upcomingSubscriptionDates(items ?? [], new Date(), horizon);
+  const costs = estimateSubscriptionCosts(items ?? []);
 
   const create = async () => {
     const normalizedCurrency = currencyCode.trim().toUpperCase();
@@ -312,9 +316,47 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       >
         Actualiser
       </ActionButton>
-      {upcoming.length === 0 ? null : (
+      {costs.length === 0 ? null : (
         <GlassPanel style={styles.reminder}>
-          <Text style={styles.name}>Échéances dans les 7 jours</Text>
+          <Text accessibilityRole="header" style={styles.name}>
+            Coût estimé
+          </Text>
+          {costs.map(({ currencyCode, monthlyAmount, annualAmount }) => (
+            <Text key={currencyCode} style={styles.text}>
+              {formatMinorAmount(monthlyAmount, currencyCode)} / mois ·{" "}
+              {formatMinorAmount(annualAmount, currencyCode)} / an
+            </Text>
+          ))}
+          <Text style={styles.text}>Calcul sur 365 jours pour les cadences personnalisées.</Text>
+        </GlassPanel>
+      )}
+      {items === null || items.length === 0 ? null : (
+        <GlassPanel style={styles.reminder}>
+          <Text accessibilityRole="header" style={styles.name}>
+            Prochaines échéances
+          </Text>
+          <View accessibilityRole="tablist" style={styles.frequencyRow}>
+            {horizons.map((days) => (
+              <MotionPressable
+                key={days}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: horizon === days }}
+                onPress={() => {
+                  setHorizon(days);
+                }}
+                style={[styles.frequency, horizon === days && styles.frequencySelected]}
+              >
+                <Text
+                  style={[styles.frequencyText, horizon === days && styles.frequencyTextSelected]}
+                >
+                  {days} jours
+                </Text>
+              </MotionPressable>
+            ))}
+          </View>
+          {upcoming.length === 0 ? (
+            <Text style={styles.text}>Aucune échéance sur cette période.</Text>
+          ) : null}
           {upcoming.map(({ item, day }) => (
             <Text key={item.id} style={styles.text}>
               {billingDateFormat.format(day)} · {item.displayName} ·{" "}

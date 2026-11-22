@@ -11,6 +11,7 @@ import {
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
 import { upcomingSubscriptionDates } from "../src/utils/subscription-dates.js";
+import { estimateSubscriptionCosts } from "../src/utils/subscription-costs.js";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -31,6 +32,44 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Normalized costs aggregate exact fractions by currency before display rounding", () => {
+  const custom: ClientSubscription = {
+    ...subscription,
+    amount: "1",
+    frequency: "CUSTOM_DAYS",
+    customFrequencyDays: 2,
+  };
+  assert.deepEqual(
+    estimateSubscriptionCosts([
+      custom,
+      { ...custom, id: "other-custom" },
+      { ...subscription, status: "PAUSED" },
+      { ...subscription, currencyCode: "EUR", amount: "9007199254740993", frequency: "ANNUAL" },
+    ]),
+    [
+      { currencyCode: "EUR", monthlyAmount: "750599937895083", annualAmount: "9007199254740993" },
+      { currencyCode: "XOF", monthlyAmount: "30", annualAmount: "365" },
+    ],
+  );
+});
+
+void test("Thirty and ninety day horizons include their boundary date", () => {
+  const items = [
+    { ...subscription, id: "day-30", nextBillingAt: "2027-01-31T00:00:00.000Z" },
+    { ...subscription, id: "day-90", nextBillingAt: "2027-04-01T00:00:00.000Z" },
+    { ...subscription, id: "day-91", nextBillingAt: "2027-04-02T00:00:00.000Z" },
+  ];
+  const today = new Date(2027, 0, 1, 18);
+  assert.deepEqual(
+    upcomingSubscriptionDates(items, today, 30).map(({ item }) => item.id),
+    ["day-30"],
+  );
+  assert.deepEqual(
+    upcomingSubscriptionDates(items, today, 90).map(({ item }) => item.id),
+    ["day-30", "day-90"],
+  );
+});
 
 void test("Upcoming dates include today and the seventh day, sorted and excluding paused entries", () => {
   const items: ClientSubscription[] = [
