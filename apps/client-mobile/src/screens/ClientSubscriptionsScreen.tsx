@@ -7,6 +7,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  replaceClientSubscription,
   updateClientSubscriptionStatus,
   type ClientSubscription,
   type ClientSubscriptionFrequency,
@@ -27,6 +28,7 @@ const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
 export function ClientSubscriptionsScreen({ connectionState, session }: ClientRuntime) {
   const [items, setItems] = useState<ClientSubscription[] | null>(null);
   const [creating, setCreating] = useState(false);
+  const [editing, setEditing] = useState<ClientSubscription | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [currencyCode, setCurrencyCode] = useState("XOF");
   const [amount, setAmount] = useState("");
@@ -76,7 +78,7 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
     setBusy(true);
     setError(null);
     try {
-      const created = await createClientSubscription(session, {
+      const input = {
         displayName: displayName.trim(),
         currencyCode: normalizedCurrency,
         amount: atoms,
@@ -84,14 +86,23 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
         ...(frequency === "CUSTOM_DAYS" ? { customFrequencyDays } : {}),
         ...(parsedBillingAt === undefined ? {} : { nextBillingAt: parsedBillingAt.toISOString() }),
         ...(note.trim() === "" ? {} : { note: note.trim() }),
-      });
-      setItems((current) => [created, ...(current ?? [])]);
+      };
+      const created =
+        editing === null
+          ? await createClientSubscription(session, input)
+          : await replaceClientSubscription(session, editing.id, input);
+      setItems((current) =>
+        editing === null
+          ? [created, ...(current ?? [])]
+          : (current?.map((item) => (item.id === created.id ? created : item)) ?? []),
+      );
       setDisplayName("");
       setAmount("");
       setCustomDays("");
       setNextBillingAt("");
       setNote("");
       setFrequency("MONTHLY");
+      setEditing(null);
       setCreating(false);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création non confirmée.");
@@ -111,6 +122,22 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
     } finally {
       setBusy(false);
     }
+  };
+
+  const edit = (subscription: ClientSubscription) => {
+    setEditing(subscription);
+    setDisplayName(subscription.displayName);
+    setCurrencyCode(subscription.currencyCode);
+    setAmount(
+      formatMinorAmount(subscription.amount, subscription.currencyCode)
+        .replace(/[^0-9,.-]/g, "")
+        .replace(",", "."),
+    );
+    setFrequency(subscription.frequency);
+    setCustomDays(subscription.customFrequencyDays?.toString() ?? "");
+    setNextBillingAt(subscription.nextBillingAt?.slice(0, 10) ?? "");
+    setNote(subscription.note ?? "");
+    setCreating(true);
   };
 
   const setStatus = async (subscription: ClientSubscription, status: "ACTIVE" | "PAUSED") => {
@@ -184,6 +211,16 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
           )}
           {item.note === null ? null : <Text style={styles.text}>{item.note}</Text>}
           <MotionPressable
+            accessibilityLabel={`Modifier ${item.displayName}`}
+            disabled={busy}
+            onPress={() => {
+              edit(item);
+            }}
+            style={styles.archiveAction}
+          >
+            <Text style={styles.archiveText}>Modifier</Text>
+          </MotionPressable>
+          <MotionPressable
             accessibilityLabel={`${item.status === "PAUSED" ? "Reprendre" : "Mettre en pause"} ${item.displayName}`}
             disabled={busy}
             onPress={() => void setStatus(item, item.status === "PAUSED" ? "ACTIVE" : "PAUSED")}
@@ -207,7 +244,7 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
         onClose={() => {
           if (!busy) setCreating(false);
         }}
-        title="Nouvel abonnement"
+        title={editing === null ? "Nouvel abonnement" : "Modifier l’abonnement"}
         visible={creating}
       >
         <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">

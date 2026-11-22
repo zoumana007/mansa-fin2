@@ -41,6 +41,15 @@ export class ClientSubscriptionController {
     return this.subscriptions.create(request.authentication.userId, input);
   }
 
+  @Post(":id")
+  replace(
+    @Req() request: AuthenticatedRequest,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() input: CreateClientSubscriptionDto,
+  ) {
+    return this.subscriptions.replace(request.authentication.userId, id, input);
+  }
+
   @Post(":id/archive")
   archive(@Req() request: AuthenticatedRequest, @Param("id", new ParseUUIDPipe()) id: string) {
     return this.subscriptions.archive(request.authentication.userId, id);

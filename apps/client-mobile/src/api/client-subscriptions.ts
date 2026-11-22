@@ -125,6 +125,31 @@ export async function createClientSubscription(
   );
 }
 
+export async function replaceClientSubscription(
+  session: ClientSession,
+  subscriptionId: string,
+  input: {
+    displayName: string;
+    currencyCode: string;
+    amount: string;
+    frequency: ClientSubscriptionFrequency;
+    customFrequencyDays?: number;
+    nextBillingAt?: string;
+    note?: string;
+  },
+  fetcher?: Fetcher,
+) {
+  return parseSubscription(
+    await request<unknown>(
+      session,
+      `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}`,
+      "POST",
+      input,
+      fetcher,
+    ),
+  );
+}
+
 export async function archiveClientSubscription(
   session: ClientSession,
   subscriptionId: string,

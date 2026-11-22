@@ -23,6 +23,43 @@ export class ClientSubscriptionService {
       note?: string;
     },
   ) {
+    const data = this.validatedData(userId, input);
+    return this.prisma.clientSubscription.create({ data: { ...data, status: "ACTIVE" } });
+  }
+
+  async replace(
+    userId: string,
+    id: string,
+    input: {
+      displayName: string;
+      currencyCode: string;
+      amount: string;
+      frequency: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
+      customFrequencyDays?: number;
+      nextBillingAt?: string;
+      note?: string;
+    },
+  ) {
+    const updated = await this.prisma.clientSubscription.updateMany({
+      where: { id, ownerUserId: userId, status: { not: "ARCHIVED" } },
+      data: this.validatedData(userId, input),
+    });
+    if (updated.count !== 1) throw new ConflictException("Client subscription is unavailable");
+    return this.prisma.clientSubscription.findFirstOrThrow({ where: { id, ownerUserId: userId } });
+  }
+
+  private validatedData(
+    userId: string,
+    input: {
+      displayName: string;
+      currencyCode: string;
+      amount: string;
+      frequency: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
+      customFrequencyDays?: number;
+      nextBillingAt?: string;
+      note?: string;
+    },
+  ) {
     const displayName = input.displayName.normalize("NFC").trim();
     const currencyCode = input.currencyCode.trim().toUpperCase();
     let amount: bigint;
@@ -50,19 +87,16 @@ export class ClientSubscriptionService {
       throw new ConflictException("Client subscription is invalid");
     }
 
-    return this.prisma.clientSubscription.create({
-      data: {
-        ownerUserId: userId,
-        displayName,
-        currencyCode,
-        amount,
-        frequency: input.frequency,
-        customFrequencyDays: customFrequencyDays ?? null,
-        nextBillingAt,
-        note: normalizedNote === "" ? null : (normalizedNote ?? null),
-        status: "ACTIVE",
-      },
-    });
+    return {
+      ownerUserId: userId,
+      displayName,
+      currencyCode,
+      amount,
+      frequency: input.frequency,
+      customFrequencyDays: customFrequencyDays ?? null,
+      nextBillingAt,
+      note: normalizedNote === "" ? null : (normalizedNote ?? null),
+    };
   }
 
   async archive(userId: string, id: string) {
