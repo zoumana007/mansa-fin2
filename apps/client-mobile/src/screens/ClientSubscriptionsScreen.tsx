@@ -16,7 +16,12 @@ import {
   type ClientSubscriptionFrequency,
   type ClientSubscriptionTransactionLink,
 } from "../api/client-subscriptions";
-import { formatMinorAmount, getWalletSnapshot, type WalletHistoryEntry } from "../api/wallet";
+import {
+  formatMinorAmount,
+  formatWalletAmount,
+  getWalletSnapshot,
+  type WalletHistoryEntry,
+} from "../api/wallet";
 import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -180,7 +185,19 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
     setLinking(subscription);
     setError(null);
     try {
-      setHistory((await getWalletSnapshot(session)).history);
+      const [{ history: entries }, existingLinks] = await Promise.all([
+        getWalletSnapshot(session),
+        listClientSubscriptionTransactions(session, subscription.id),
+      ]);
+      const seen = new Set(existingLinks.map((entry) => entry.transactionId));
+      setHistory(
+        entries.filter((entry) => {
+          const id = entry.transaction.id;
+          if (entry.transaction.postedAt === null || seen.has(id)) return false;
+          seen.add(id);
+          return true;
+        }),
+      );
     } catch {
       setLinkError("Historique indisponible.");
     } finally {
@@ -219,11 +236,12 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
   };
 
   const link = async (entry: WalletHistoryEntry) => {
-    if (linking === null) return;
+    if (linking === null || busy) return;
     setBusy(true);
+    setLinkError(null);
     try {
       await linkClientSubscriptionTransaction(session, linking.id, entry.transaction.id);
-      setLinking(null);
+      await openLinks(linking);
     } catch {
       setLinkError("Liaison non confirmée.");
     } finally {
@@ -464,7 +482,7 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
             <Text style={styles.text}>
               {viewingLinks
                 ? "Aucune transaction liée."
-                : "Aucune transaction dans cet historique."}
+                : "Aucune transaction comptabilisée à lier dans cet historique."}
             </Text>
           ) : null}
           {viewingLinks ? null : (
@@ -481,7 +499,8 @@ export function ClientSubscriptionsScreen({ connectionState, session }: ClientRu
             >
               <Text style={styles.name}>{entry.label}</Text>
               <Text style={styles.text}>
-                {formatMinorAmount(entry.amount, entry.currencyCode)} ·{" "}
+                {entry.direction === "DEBIT" ? "−" : "+"}
+                {formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)} ·{" "}
                 {new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" }).format(
                   new Date(entry.createdAt),
                 )}
