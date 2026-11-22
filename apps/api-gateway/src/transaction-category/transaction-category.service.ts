@@ -296,6 +296,10 @@ export class TransactionCategoryService {
       amount: string;
       typicalAmount: string;
       chargedAt: string;
+      baselineObservations: number;
+      increaseBasisPoints: string;
+      confidence: "MEDIUM";
+      reason: "AMOUNT_AT_LEAST_THREE_TIMES_TYPICAL";
     }[];
     for (const entries of byMerchant.values()) {
       const sorted = entries
@@ -306,7 +310,7 @@ export class TransactionCategoryService {
       const [latest, ...previous] = sorted;
       if (latest === undefined || previous.length < 3) continue;
       const typicalAmount = median(previous.slice(0, 3).map((payment) => payment.amount));
-      if (latest.amount < typicalAmount * 3n) continue;
+      if (typicalAmount <= 0n || latest.amount < typicalAmount * 3n) continue;
       const merchant = latest.payeeWallet.merchantProfile;
       if (merchant === null) continue;
       unusual.push({
@@ -316,6 +320,13 @@ export class TransactionCategoryService {
         amount: latest.amount.toString(),
         typicalAmount: typicalAmount.toString(),
         chargedAt: latest.completedAt.toISOString(),
+        baselineObservations: 3,
+        increaseBasisPoints: (
+          ((latest.amount - typicalAmount) * 10_000n) /
+          typicalAmount
+        ).toString(),
+        confidence: "MEDIUM",
+        reason: "AMOUNT_AT_LEAST_THREE_TIMES_TYPICAL",
       });
     }
     return unusual.toSorted((left, right) => right.chargedAt.localeCompare(left.chargedAt));

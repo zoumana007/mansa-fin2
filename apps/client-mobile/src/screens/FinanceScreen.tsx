@@ -27,6 +27,17 @@ import { CreditScreen } from "./CreditScreen";
 import { TontineScreen } from "./TontineScreen";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 
+function formatBasisPoints(value: string) {
+  try {
+    const amount = BigInt(value);
+    const whole = amount / 100n;
+    const fraction = (amount % 100n).toString().padStart(2, "0");
+    return `${whole.toString()},${fraction} %`;
+  } catch {
+    return "hausse non chiffrée";
+  }
+}
+
 export type FinanceView =
   | "Aperçu"
   | "Wallet"
@@ -541,12 +552,13 @@ function FinanceAnalysisScreen({
         <GlassPanel accentColor={colors.warning} style={styles.summary}>
           <Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text>
           <Text style={styles.summaryText}>
-            Estimation basée sur vos trois paiements précédents chez le même marchand.
+            Signal informatif basé sur trois paiements précédents chez le même marchand. Ce
+            n’est pas une alerte de fraude.
           </Text>
           {unusualSpending.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
               {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu
-              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)}
+              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)} · hausse de {formatBasisPoints(item.increaseBasisPoints)}
             </Text>
           ))}
         </GlassPanel>

@@ -312,6 +312,10 @@ void test("unusual spending is conservative and compares a merchant payment with
       amount: "9000",
       typicalAmount: "3000",
       chargedAt: "2027-03-01T00:00:00.000Z",
+      baselineObservations: 3,
+      increaseBasisPoints: "20000",
+      confidence: "MEDIUM",
+      reason: "AMOUNT_AT_LEAST_THREE_TIMES_TYPICAL",
     },
   ]);
 });

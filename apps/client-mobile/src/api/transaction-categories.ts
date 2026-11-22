@@ -41,6 +41,10 @@ export interface ClientUnusualMerchantSpending {
   amount: string;
   typicalAmount: string;
   chargedAt: string;
+  baselineObservations: number;
+  increaseBasisPoints: string;
+  confidence: "MEDIUM";
+  reason: "AMOUNT_AT_LEAST_THREE_TIMES_TYPICAL";
 }
 async function request<T>(
   session: ClientSession,

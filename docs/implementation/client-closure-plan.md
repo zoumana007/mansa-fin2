@@ -1286,3 +1286,18 @@ Tests : deux et trois occurrences, faible variation acceptable, variation forte
 rejetée ; TypeScript API/Client, ESLint et contrôle du diff sont exécutés avant
 livraison. Les données de mandat, la confirmation d’un fournisseur, la résiliation
 et toute action automatique restent des lots séparés.
+
+## 33. Signal explicable de dépense inhabituelle
+
+Le signal de dépense inhabituelle est désormais explicable : il exige trois
+paiements antérieurs terminés auprès du même marchand dans la même devise et ne
+retient qu’un montant récent au moins trois fois supérieur à leur montant médian
+exact. La réponse expose les trois observations de référence, le taux de hausse
+en points de base, la confiance moyenne et le motif de règle. Elle reste une
+indication informative ; le Client indique explicitement qu’elle ne constitue ni
+une preuve de fraude, ni un blocage, ni une action sur le paiement.
+
+Le calcul conserve les atomes et les ratios entiers, écarte une référence nulle,
+ne lit que les paiements du propriétaire et n’écrit aucune donnée financière,
+aucun audit ni aucun Ledger. Tests : signal qualifié et taux exact ; TypeScript,
+ESLint et contrôle du diff avant livraison.
