@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useState } from "react";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+
+import type { ClientRuntime } from "../api/client-session";
+import {
+  archiveClientSubscription,
+  createClientSubscription,
+  listClientSubscriptions,
+  type ClientSubscription,
+  type ClientSubscriptionFrequency,
+} from "../api/client-subscriptions";
+import { formatMinorAmount } from "../api/wallet";
+import { majorAmountToMinor } from "../api/transfers";
+import { ActionButton } from "../components/ActionButton";
+import { ContentState } from "../components/ContentState";
+import { FinanceActionSheet } from "../components/FinanceActionSheet";
+import { colors, radius, spacing, typography } from "../theme/tokens";
+
+const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
+  { label: "Mensuel", value: "MONTHLY" },
+  { label: "Annuel", value: "ANNUAL" },
+  { label: "Personnalisé", value: "CUSTOM_DAYS" },
+];
+
+export function ClientSubscriptionsScreen({ connectionState, session }: ClientRuntime) {
+  const [items, setItems] = useState<ClientSubscription[] | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [displayName, setDisplayName] = useState("");
+  const [currencyCode, setCurrencyCode] = useState("XOF");
+  const [amount, setAmount] = useState("");
+  const [frequency, setFrequency] = useState<ClientSubscriptionFrequency>("MONTHLY");
+  const [customDays, setCustomDays] = useState("");
+  const [nextBillingAt, setNextBillingAt] = useState("");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (session === null || connectionState !== "online") return;
+    setError(null);
+    try {
+      setItems(await listClientSubscriptions(session));
+    } catch (caught) {
+      setItems([]);
+      setError(caught instanceof Error ? caught.message : "Abonnements indisponibles.");
+    }
+  }, [connectionState, session]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (session === null)
+    return <ContentState message="Connectez-vous pour suivre vos abonnements." state="empty" />;
+  if (connectionState !== "online")
+    return <ContentState message="Les abonnements nécessitent une connexion." state="empty" />;
+
+  const create = async () => {
+    const normalizedCurrency = currencyCode.trim().toUpperCase();
+    const atoms = majorAmountToMinor(amount, normalizedCurrency);
+    const customFrequencyDays = Number(customDays);
+    const parsedBillingAt = nextBillingAt.trim() === "" ? undefined : new Date(nextBillingAt);
+    if (
+      displayName.trim() === "" ||
+      atoms === null ||
+      !/^[A-Z]{3}$/.test(normalizedCurrency) ||
+      (frequency === "CUSTOM_DAYS" &&
+        (!Number.isInteger(customFrequencyDays) || customFrequencyDays < 1)) ||
+      (parsedBillingAt !== undefined && Number.isNaN(parsedBillingAt.getTime()))
+    ) {
+      setError("Renseignez un libellé, un montant, une devise et une fréquence valides.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await createClientSubscription(session, {
+        displayName: displayName.trim(),
+        currencyCode: normalizedCurrency,
+        amount: atoms,
+        frequency,
+        ...(frequency === "CUSTOM_DAYS" ? { customFrequencyDays } : {}),
+        ...(parsedBillingAt === undefined ? {} : { nextBillingAt: parsedBillingAt.toISOString() }),
+        ...(note.trim() === "" ? {} : { note: note.trim() }),
+      });
+      setItems((current) => [created, ...(current ?? [])]);
+      setDisplayName("");
+      setAmount("");
+      setCustomDays("");
+      setNextBillingAt("");
+      setNote("");
+      setFrequency("MONTHLY");
+      setCreating(false);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Création non confirmée.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const archive = async (subscription: ClientSubscription) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await archiveClientSubscription(session, subscription.id);
+      setItems((current) => current?.filter((item) => item.id !== subscription.id) ?? []);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Archivage non confirmé.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <GlassPanel style={styles.hero}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Abonnements
+        </Text>
+        <Text style={styles.text}>
+          Suivez vos échéances personnelles. Cette liste ne crée pas de prélèvement et ne résilie
+          aucun fournisseur.
+        </Text>
+        <ActionButton
+          disabled={busy}
+          onPress={() => {
+            setCreating(true);
+            setError(null);
+          }}
+        >
+          Ajouter un abonnement
+        </ActionButton>
+      </GlassPanel>
+      {error === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {error}
+        </Text>
+      )}
+      <ActionButton disabled={busy} variant="secondary" onPress={() => void load()}>
+        Actualiser
+      </ActionButton>
+      {items === null ? (
+        <ContentState message="Chargement des abonnements…" state="loading" />
+      ) : null}
+      {items?.length === 0 ? (
+        <ContentState message="Aucun abonnement personnel pour le moment." state="empty" />
+      ) : null}
+      {items?.map((item) => (
+        <GlassPanel key={item.id} style={styles.card}>
+          <View style={styles.cardHeader}>
+            <View style={styles.cardCopy}>
+              <Text style={styles.name}>{item.displayName}</Text>
+              <Text style={styles.text}>{frequencyLabel(item)}</Text>
+            </View>
+            <Text style={styles.amount}>{formatMinorAmount(item.amount, item.currencyCode)}</Text>
+          </View>
+          {item.nextBillingAt === null ? null : (
+            <Text style={styles.text}>
+              Prochaine échéance :{" "}
+              {new Intl.DateTimeFormat("fr-FR", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              }).format(new Date(item.nextBillingAt))}
+            </Text>
+          )}
+          {item.note === null ? null : <Text style={styles.text}>{item.note}</Text>}
+          <MotionPressable
+            accessibilityLabel={`Archiver ${item.displayName}`}
+            disabled={busy}
+            onPress={() => void archive(item)}
+            style={styles.archiveAction}
+          >
+            <Text style={styles.archiveText}>Archiver</Text>
+          </MotionPressable>
+        </GlassPanel>
+      ))}
+      <FinanceActionSheet
+        onClose={() => {
+          if (!busy) setCreating(false);
+        }}
+        title="Nouvel abonnement"
+        visible={creating}
+      >
+        <ScrollView contentContainerStyle={styles.sheet} keyboardShouldPersistTaps="handled">
+          <TextInput
+            accessibilityLabel="Nom de l’abonnement"
+            editable={!busy}
+            onChangeText={setDisplayName}
+            placeholder="Ex. Streaming musique"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={displayName}
+          />
+          <TextInput
+            accessibilityLabel="Montant"
+            editable={!busy}
+            keyboardType="decimal-pad"
+            onChangeText={setAmount}
+            placeholder="Montant par échéance"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={amount}
+          />
+          <TextInput
+            accessibilityLabel="Devise"
+            autoCapitalize="characters"
+            editable={!busy}
+            maxLength={3}
+            onChangeText={setCurrencyCode}
+            placeholder="XOF"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={currencyCode}
+          />
+          <View style={styles.frequencyRow}>
+            {frequencies.map((option) => (
+              <MotionPressable
+                accessibilityRole="radio"
+                accessibilityState={{ selected: frequency === option.value }}
+                disabled={busy}
+                key={option.value}
+                onPress={() => {
+                  setFrequency(option.value);
+                }}
+                style={[styles.frequency, frequency === option.value && styles.frequencySelected]}
+              >
+                <Text
+                  style={[
+                    styles.frequencyText,
+                    frequency === option.value && styles.frequencyTextSelected,
+                  ]}
+                >
+                  {option.label}
+                </Text>
+              </MotionPressable>
+            ))}
+          </View>
+          {frequency === "CUSTOM_DAYS" ? (
+            <TextInput
+              accessibilityLabel="Nombre de jours"
+              editable={!busy}
+              keyboardType="number-pad"
+              onChangeText={setCustomDays}
+              placeholder="Tous les combien de jours ?"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+              value={customDays}
+            />
+          ) : null}
+          <TextInput
+            accessibilityLabel="Prochaine échéance"
+            editable={!busy}
+            onChangeText={setNextBillingAt}
+            placeholder="Prochaine échéance, ex. 2027-02-15"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={nextBillingAt}
+          />
+          <TextInput
+            accessibilityLabel="Note privée"
+            editable={!busy}
+            multiline
+            onChangeText={setNote}
+            placeholder="Note privée facultative"
+            placeholderTextColor={colors.textMuted}
+            style={[styles.input, styles.noteInput]}
+            value={note}
+          />
+          <ActionButton disabled={busy} onPress={() => void create()}>
+            {busy ? "Enregistrement…" : "Enregistrer"}
+          </ActionButton>
+        </ScrollView>
+      </FinanceActionSheet>
+    </ScrollView>
+  );
+}
+
+function frequencyLabel(item: ClientSubscription) {
+  if (item.frequency === "ANNUAL") return "Chaque année";
+  if (item.frequency === "CUSTOM_DAYS") return `Tous les ${String(item.customFrequencyDays)} jours`;
+  return "Chaque mois";
+}
+
+const styles = StyleSheet.create({
+  container: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
+  hero: { gap: spacing.sm, padding: spacing.lg },
+  title: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  text: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
+  error: { color: colors.danger, fontSize: typography.caption, paddingHorizontal: spacing.xs },
+  card: { gap: spacing.sm, padding: spacing.md },
+  cardHeader: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "space-between",
+  },
+  cardCopy: { flex: 1, gap: 2 },
+  name: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  amount: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
+  archiveAction: { alignSelf: "flex-start", paddingVertical: spacing.xs },
+  archiveText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  sheet: { gap: spacing.sm, paddingBottom: spacing.md },
+  input: {
+    backgroundColor: colors.surface,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    color: colors.text,
+    fontSize: typography.body,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+  },
+  noteInput: { minHeight: 82, paddingTop: spacing.sm, textAlignVertical: "top" },
+  frequencyRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  frequency: {
+    borderColor: colors.border,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  frequencySelected: { backgroundColor: "rgba(255, 255, 255, 0.1)", borderColor: colors.text },
+  frequencyText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
+  frequencyTextSelected: { color: colors.text },
+});

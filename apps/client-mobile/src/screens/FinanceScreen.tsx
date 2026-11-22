@@ -24,12 +24,18 @@ import {
   type ClientSubscriptionPriceChange,
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
-import { formatMinorAmount, formatWalletAmount, getWalletSnapshot, type WalletBalance } from "../api/wallet";
+import {
+  formatMinorAmount,
+  formatWalletAmount,
+  getWalletSnapshot,
+  type WalletBalance,
+} from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import { BudgetsScreen } from "./BudgetsScreen";
 import { SavingsVaultsScreen } from "./SavingsVaultsScreen";
 import { CreditScreen } from "./CreditScreen";
 import { TontineScreen } from "./TontineScreen";
+import { ClientSubscriptionsScreen } from "./ClientSubscriptionsScreen";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 
 function formatBasisPoints(value: string) {
@@ -51,6 +57,7 @@ export type FinanceView =
   | "Coffres"
   | "Crédit & Projets"
   | "Analyse"
+  | "Abonnements"
   | "Marchés"
   | "Tontine";
 
@@ -70,8 +77,12 @@ export function FinanceScreen({
   const [subscriptionCandidates, setSubscriptionCandidates] = useState<
     ClientSubscriptionCandidate[]
   >([]);
-  const [subscriptionOverview, setSubscriptionOverview] = useState<ClientSubscriptionOverview[]>([]);
-  const [subscriptionPriceChanges, setSubscriptionPriceChanges] = useState<ClientSubscriptionPriceChange[]>([]);
+  const [subscriptionOverview, setSubscriptionOverview] = useState<ClientSubscriptionOverview[]>(
+    [],
+  );
+  const [subscriptionPriceChanges, setSubscriptionPriceChanges] = useState<
+    ClientSubscriptionPriceChange[]
+  >([]);
   const [unusualSpending, setUnusualSpending] = useState<ClientUnusualMerchantSpending[]>([]);
 
   useEffect(() => {
@@ -210,7 +221,12 @@ export function FinanceScreen({
             walletBalance={walletBalance}
           />
         ) : view === "Tontine" ? (
-          <TontineScreen {...runtime} onBack={() => { setView("Aperçu"); }} />
+          <TontineScreen
+            {...runtime}
+            onBack={() => {
+              setView("Aperçu");
+            }}
+          />
         ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
             decision={capabilities.spendingAnalysis}
@@ -242,6 +258,8 @@ export function FinanceScreen({
             }}
             unusualSpending={unusualSpending}
           />
+        ) : view === "Abonnements" ? (
+          <ClientSubscriptionsScreen {...runtime} />
         ) : view === "Marchés" ? (
           <FinanceMarketsScreen />
         ) : view === "Wallet" ? (
@@ -277,8 +295,11 @@ function FinanceOverview({
 }) {
   const spendingTotal = spendingSummary.reduce((total, item) => total + BigInt(item.amount), 0n);
   const spendingCurrency = spendingSummary[0]?.currencyCode ?? null;
-  const displayAmount = (amount: string, currencyCode: string, exact?: WalletBalance["exactAccountingBalance"]) =>
-    balanceVisible ? formatWalletAmount(amount, currencyCode, exact) : "••••••";
+  const displayAmount = (
+    amount: string,
+    currencyCode: string,
+    exact?: WalletBalance["exactAccountingBalance"],
+  ) => (balanceVisible ? formatWalletAmount(amount, currencyCode, exact) : "••••••");
   const entries: {
     description: string;
     icon: MansaIconName;
@@ -326,6 +347,12 @@ function FinanceOverview({
       status: capabilities[CLIENT_CAPABILITY_KEYS.spendingAnalysis]?.clientMessage ?? undefined,
     },
     {
+      label: "Abonnements",
+      section: "Suivre",
+      icon: "activity",
+      description: "Échéances personnelles, montants et notes privées.",
+    },
+    {
       label: "Marchés",
       section: "Suivre",
       icon: "globe",
@@ -367,7 +394,11 @@ function FinanceOverview({
             <View style={styles.balanceDetails}>
               <Text style={styles.balanceDetail}>
                 Comptable{" "}
-                {displayAmount(walletBalance.accountingBalance, walletBalance.currencyCode, walletBalance.exactAccountingBalance)}
+                {displayAmount(
+                  walletBalance.accountingBalance,
+                  walletBalance.currencyCode,
+                  walletBalance.exactAccountingBalance,
+                )}
               </Text>
               <Text style={styles.balanceDetail}>
                 Réservé {displayAmount(walletBalance.reservedBalance, walletBalance.currencyCode)}
@@ -592,16 +623,22 @@ function FinanceAnalysisScreen({
           {subscriptionOverview.map((item) => (
             <Text key={item.currencyCode} style={styles.summaryText}>
               Confirmés · {formatMinorAmount(item.estimatedMonthlyAmount, item.currencyCode)} / mois
-              · {formatMinorAmount(item.estimatedAnnualAmount, item.currencyCode)} / an · {String(item.dueIn30Days)} échéance(s) sous 30 jours
+              · {formatMinorAmount(item.estimatedAnnualAmount, item.currencyCode)} / an ·{" "}
+              {String(item.dueIn30Days)} échéance(s) sous 30 jours
             </Text>
           ))}
           {subscriptionPriceChanges.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              Hausse potentielle · {item.merchantName} · {formatMinorAmount(item.currentAmount, item.currencyCode)} au lieu de {formatMinorAmount(item.previousAmount, item.currencyCode)}
+              Hausse potentielle · {item.merchantName} ·{" "}
+              {formatMinorAmount(item.currentAmount, item.currencyCode)} au lieu de{" "}
+              {formatMinorAmount(item.previousAmount, item.currencyCode)}
             </Text>
           ))}
           {subscriptionCandidates.map((item) => (
-            <View key={`${item.merchantId}-${item.currencyCode}`} style={styles.subscriptionCandidate}>
+            <View
+              key={`${item.merchantId}-${item.currencyCode}`}
+              style={styles.subscriptionCandidate}
+            >
               <Text style={styles.summaryText}>
                 {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
                 passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
@@ -640,13 +677,14 @@ function FinanceAnalysisScreen({
         <GlassPanel accentColor={colors.warning} style={styles.summary}>
           <Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text>
           <Text style={styles.summaryText}>
-            Signal informatif basé sur trois paiements précédents chez le même marchand. Ce
-            n’est pas une alerte de fraude.
+            Signal informatif basé sur trois paiements précédents chez le même marchand. Ce n’est
+            pas une alerte de fraude.
           </Text>
           {unusualSpending.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
               {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu
-              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)} · hausse de {formatBasisPoints(item.increaseBasisPoints)}
+              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)} · hausse de{" "}
+              {formatBasisPoints(item.increaseBasisPoints)}
             </Text>
           ))}
         </GlassPanel>
@@ -746,7 +784,11 @@ const styles = StyleSheet.create({
   subscriptionCandidate: { gap: spacing.xs },
   subscriptionActions: { flexDirection: "row", gap: spacing.sm },
   subscriptionAction: { paddingVertical: spacing.xs },
-  subscriptionActionText: { color: financeTheme.accent, fontSize: typography.caption, fontWeight: "700" },
+  subscriptionActionText: {
+    color: financeTheme.accent,
+    fontSize: typography.caption,
+    fontWeight: "700",
+  },
   marketTabs: {
     flexDirection: "row",
     flexWrap: "wrap",

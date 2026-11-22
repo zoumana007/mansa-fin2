@@ -73,5 +73,6 @@ export class ClientSubscriptionService {
     if (updated.count !== 1) {
       throw new ConflictException("Client subscription is unavailable");
     }
+    return { id, status: "ARCHIVED" as const };
   }
 }

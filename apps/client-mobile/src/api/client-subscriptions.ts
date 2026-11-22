@@ -1,0 +1,140 @@
+import type { ClientSession } from "./client-session";
+
+export type ClientSubscriptionFrequency = "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
+
+export interface ClientSubscription {
+  id: string;
+  displayName: string;
+  currencyCode: string;
+  amount: string;
+  frequency: ClientSubscriptionFrequency;
+  customFrequencyDays: number | null;
+  nextBillingAt: string | null;
+  status: "DETECTED" | "ACTIVE" | "PAUSED" | "UNKNOWN" | "ARCHIVED";
+  isEssential: boolean;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+type Fetcher = typeof fetch;
+
+function parseSubscription(value: unknown): ClientSubscription {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Abonnement personnel non confirmé.");
+  }
+  const item = value as Record<string, unknown>;
+  const frequencies = ["MONTHLY", "ANNUAL", "CUSTOM_DAYS"] as const;
+  const statuses = ["DETECTED", "ACTIVE", "PAUSED", "UNKNOWN", "ARCHIVED"] as const;
+  if (
+    typeof item.id !== "string" ||
+    typeof item.displayName !== "string" ||
+    item.displayName.length === 0 ||
+    typeof item.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(item.currencyCode) ||
+    typeof item.amount !== "string" ||
+    !/^[1-9]\d*$/.test(item.amount) ||
+    typeof item.frequency !== "string" ||
+    !frequencies.includes(item.frequency as ClientSubscriptionFrequency) ||
+    !(
+      item.customFrequencyDays === null ||
+      (typeof item.customFrequencyDays === "number" &&
+        Number.isInteger(item.customFrequencyDays) &&
+        item.customFrequencyDays > 0)
+    ) ||
+    !(
+      item.nextBillingAt === null ||
+      (typeof item.nextBillingAt === "string" &&
+        !Number.isNaN(new Date(item.nextBillingAt).getTime()))
+    ) ||
+    typeof item.status !== "string" ||
+    !statuses.includes(item.status as ClientSubscription["status"]) ||
+    typeof item.isEssential !== "boolean" ||
+    !(item.note === null || typeof item.note === "string") ||
+    typeof item.createdAt !== "string" ||
+    typeof item.updatedAt !== "string"
+  ) {
+    throw new Error("Abonnement personnel non confirmé.");
+  }
+  return item as ClientSubscription;
+}
+
+async function request<T>(
+  session: ClientSession,
+  path: string,
+  method: "GET" | "POST",
+  body?: unknown,
+  fetcher: Fetcher = fetch,
+): Promise<T> {
+  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    method,
+    headers: {
+      authorization: `Bearer ${session.accessToken}`,
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }).catch(() => {
+    throw new Error("Connexion interrompue. Actualisez vos abonnements avant de réessayer.");
+  });
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error("Réponse illisible. Actualisez vos abonnements avant de réessayer.");
+  }
+  if (!response.ok) {
+    throw new Error(
+      response.status === 401
+        ? "Reconnectez-vous pour gérer vos abonnements."
+        : response.status === 409
+          ? "Cet abonnement a changé. Actualisez la liste avant de réessayer."
+          : "La demande n’a pas pu être confirmée. Actualisez la liste avant de réessayer.",
+    );
+  }
+  return payload as T;
+}
+
+export async function listClientSubscriptions(session: ClientSession, fetcher?: Fetcher) {
+  const value = await request<unknown>(
+    session,
+    "/v1/client-subscriptions",
+    "GET",
+    undefined,
+    fetcher,
+  );
+  if (!Array.isArray(value) || value.length > 200)
+    throw new Error("Liste d’abonnements non confirmée.");
+  return value.map(parseSubscription);
+}
+
+export async function createClientSubscription(
+  session: ClientSession,
+  input: {
+    displayName: string;
+    currencyCode: string;
+    amount: string;
+    frequency: ClientSubscriptionFrequency;
+    customFrequencyDays?: number;
+    nextBillingAt?: string;
+    note?: string;
+  },
+  fetcher?: Fetcher,
+) {
+  return parseSubscription(
+    await request<unknown>(session, "/v1/client-subscriptions", "POST", input, fetcher),
+  );
+}
+
+export async function archiveClientSubscription(
+  session: ClientSession,
+  subscriptionId: string,
+  fetcher?: Fetcher,
+) {
+  await request<unknown>(
+    session,
+    `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/archive`,
+    "POST",
+    undefined,
+    fetcher,
+  );
+}

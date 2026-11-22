@@ -111,7 +111,10 @@ void test("Client subscription archive is owner-scoped and refuses unavailable r
   };
   const service = new ClientSubscriptionService(prisma as never);
 
-  await service.archive("owner-a", "subscription-a");
+  assert.deepEqual(await service.archive("owner-a", "subscription-a"), {
+    id: "subscription-a",
+    status: "ARCHIVED",
+  });
   assert.deepEqual(where, {
     id: "subscription-a",
     ownerUserId: "owner-a",
