@@ -185,9 +185,88 @@ void test("subscription detection remains an estimate based on repeated complete
       currencyCode: "XOF",
       amount: "3000",
       lastChargedAt: "2027-02-28T00:00:00.000Z",
-      nextExpectedAt: "2027-03-30T00:00:00.000Z",
+      nextExpectedAt: "2027-03-29T00:00:00.000Z",
+      observations: 2,
+      cadence: "MONTHLY",
+      confidence: "LOW",
     },
   ]);
+});
+
+void test("subscription detection tolerates a small amount variation only after recurring timing is proven", async () => {
+  const service = new TransactionCategoryService(
+    {
+      payment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              amount: 3_050n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-03-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-02-28T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-01-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+          ]),
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.subscriptionCandidates("user-a"), [
+    {
+      merchantId: "merchant-a",
+      merchantName: "Mansa Plus",
+      currencyCode: "XOF",
+      amount: "3000",
+      lastChargedAt: "2027-03-30T00:00:00.000Z",
+      nextExpectedAt: "2027-04-29T00:00:00.000Z",
+      observations: 3,
+      cadence: "MONTHLY",
+      confidence: "MEDIUM",
+    },
+  ]);
+});
+
+void test("subscription detection rejects large amount changes despite monthly timing", async () => {
+  const service = new TransactionCategoryService(
+    {
+      payment: {
+        findMany: () =>
+          Promise.resolve([
+            {
+              amount: 5_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-03-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-02-28T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+            {
+              amount: 3_000n,
+              currencyCode: "XOF",
+              completedAt: new Date("2027-01-30T00:00:00.000Z"),
+              payeeWallet: { merchantProfile: { id: "merchant-a", tradeName: "Mansa Plus" } },
+            },
+          ]),
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.subscriptionCandidates("user-a"), []);
 });
 
 void test("unusual spending is conservative and compares a merchant payment with three prior payments", async () => {

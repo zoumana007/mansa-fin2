@@ -1265,3 +1265,24 @@ précédente. Ce n’est ni une projection, ni un conseil, ni un solde disponibl
 Tests : comparaison exacte, montant précédent nul et montants invalides ;
 TypeScript API/Client et contrôle du diff. Les graphiques enrichis, les dépenses
 récurrentes, les recommandations Jini et les budgets partagés restent distincts.
+
+## 32. Détection prudente des dépenses récurrentes
+
+Les abonnements affichés au Client restent des candidats détectés, jamais une
+confirmation d’un mandat, d’une souscription fournisseur ou d’un prélèvement. La
+détection groupe les paiements terminés d’un même marchand et d’une même devise,
+requiert une cadence mensuelle cohérente (25 à 35 jours) et un montant stable à
+10 % près. Elle ne crée, ne modifie et n’annule aucun paiement, mandat ou écrit
+Ledger.
+
+Le résultat conserve le montant médian exact en atomes, la dernière observation,
+la prochaine échéance simplement estimée, le nombre d’observations et un niveau
+de confiance explicite : faible après deux paiements, moyen à partir de trois.
+Le Client affiche « à confirmer » lorsque le signal reste faible afin de ne pas
+surinterpréter une récurrence. Les valeurs nulles, les cadences irrégulières et
+les variations de montant trop fortes sont écartées.
+
+Tests : deux et trois occurrences, faible variation acceptable, variation forte
+rejetée ; TypeScript API/Client, ESLint et contrôle du diff sont exécutés avant
+livraison. Les données de mandat, la confirmation d’un fournisseur, la résiliation
+et toute action automatique restent des lots séparés.

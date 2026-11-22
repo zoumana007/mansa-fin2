@@ -205,7 +205,7 @@ export class TransactionCategoryService {
     for (const payment of payments) {
       const merchant = payment.payeeWallet.merchantProfile;
       if (merchant === null) continue;
-      const key = `${merchant.id}\u0000${payment.currencyCode}\u0000${payment.amount.toString()}`;
+      const key = `${merchant.id}\u0000${payment.currencyCode}`;
       byMerchant.set(key, [...(byMerchant.get(key) ?? []), payment]);
     }
     const candidates = [] as {
@@ -215,6 +215,9 @@ export class TransactionCategoryService {
       amount: string;
       lastChargedAt: string;
       nextExpectedAt: string;
+      observations: number;
+      cadence: "MONTHLY";
+      confidence: "LOW" | "MEDIUM";
     }[];
     for (const entries of byMerchant.values()) {
       const sorted = entries
@@ -222,22 +225,41 @@ export class TransactionCategoryService {
           entry.completedAt === null ? [] : [{ ...entry, completedAt: entry.completedAt }],
         )
         .toSorted((left, right) => right.completedAt.getTime() - left.completedAt.getTime());
-      const [latest, previous] = sorted;
-      if (latest === undefined || previous === undefined) continue;
-      const intervalDays =
-        (latest.completedAt.getTime() - previous.completedAt.getTime()) / (24 * 60 * 60 * 1_000);
-      if (intervalDays < 25 || intervalDays > 35) continue;
+      const [latest] = sorted;
+      if (latest === undefined || sorted.length < 2) continue;
+      const intervals = sorted.flatMap((current, index) => {
+        const previous = sorted[index + 1];
+        return previous === undefined
+          ? []
+          : [
+              (current.completedAt.getTime() - previous.completedAt.getTime()) /
+                (24 * 60 * 60 * 1_000),
+            ];
+      });
+      if (intervals.some((interval) => interval < 25 || interval > 35)) continue;
+      const amounts = sorted.map((item) => item.amount);
+      const typicalAmount = median(amounts);
+      const lowest = amounts.reduce((value, amount) => (amount < value ? amount : value));
+      const highest = amounts.reduce((value, amount) => (amount > value ? amount : value));
+      if (typicalAmount <= 0n || highest - lowest > typicalAmount / 10n) continue;
+      const intervalDays = [...intervals].toSorted((left, right) => left - right)[
+        Math.floor(intervals.length / 2)
+      ];
+      if (intervalDays === undefined) continue;
       const merchant = latest.payeeWallet.merchantProfile;
       if (merchant === null) continue;
       candidates.push({
         merchantId: merchant.id,
         merchantName: merchant.tradeName,
         currencyCode: latest.currencyCode,
-        amount: latest.amount.toString(),
+        amount: typicalAmount.toString(),
         lastChargedAt: latest.completedAt.toISOString(),
         nextExpectedAt: new Date(
-          latest.completedAt.getTime() + 30 * 24 * 60 * 60 * 1_000,
+          latest.completedAt.getTime() + intervalDays * 24 * 60 * 60 * 1_000,
         ).toISOString(),
+        observations: Math.min(sorted.length, 12),
+        cadence: "MONTHLY",
+        confidence: sorted.length >= 3 ? "MEDIUM" : "LOW",
       });
     }
     return candidates.toSorted((left, right) =>

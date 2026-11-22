@@ -529,6 +529,10 @@ function FinanceAnalysisScreen({
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
               {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
               passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
+              {" · "}
+              {item.confidence === "MEDIUM"
+                ? `${String(item.observations)} paiements observés`
+                : "à confirmer"}
             </Text>
           ))}
         </GlassPanel>

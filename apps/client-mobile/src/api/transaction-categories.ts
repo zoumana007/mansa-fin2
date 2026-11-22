@@ -30,6 +30,9 @@ export interface ClientSubscriptionCandidate {
   amount: string;
   lastChargedAt: string;
   nextExpectedAt: string;
+  observations: number;
+  cadence: "MONTHLY";
+  confidence: "LOW" | "MEDIUM";
 }
 export interface ClientUnusualMerchantSpending {
   merchantId: string;
