@@ -21,6 +21,7 @@ class CreateClientSubscriptionDto {
   @IsIn(["MONTHLY", "ANNUAL", "CUSTOM_DAYS"]) frequency!: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
   @IsOptional() @IsInt() @Min(1) customFrequencyDays?: number;
   @IsOptional() @IsDateString({ strict: true }) nextBillingAt?: string;
+  @IsOptional() @IsDateString({ strict: true }) trialEndsAt?: string | null;
   @IsOptional() @IsString() @Length(1, 1000) note?: string;
   @IsOptional() @IsBoolean() isEssential?: boolean;
 }

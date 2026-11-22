@@ -20,6 +20,7 @@ export class ClientSubscriptionService {
       frequency: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
       customFrequencyDays?: number;
       nextBillingAt?: string;
+      trialEndsAt?: string | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -38,6 +39,7 @@ export class ClientSubscriptionService {
       frequency: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
       customFrequencyDays?: number;
       nextBillingAt?: string;
+      trialEndsAt?: string | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -59,6 +61,7 @@ export class ClientSubscriptionService {
       frequency: "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
       customFrequencyDays?: number;
       nextBillingAt?: string;
+      trialEndsAt?: string | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -75,6 +78,7 @@ export class ClientSubscriptionService {
     const customFrequencyDays =
       input.frequency === "CUSTOM_DAYS" ? input.customFrequencyDays : undefined;
     const nextBillingAt = input.nextBillingAt === undefined ? null : new Date(input.nextBillingAt);
+    const trialEndsAt = typeof input.trialEndsAt === "string" ? new Date(input.trialEndsAt) : null;
     const normalizedNote = input.note?.normalize("NFC").trim();
 
     if (
@@ -88,7 +92,11 @@ export class ClientSubscriptionService {
           customFrequencyDays < 1 ||
           customFrequencyDays > 2147483647)) ||
       (input.frequency === "CUSTOM_DAYS" && customFrequencyDays === undefined) ||
-      (nextBillingAt !== null && Number.isNaN(nextBillingAt.getTime()))
+      (nextBillingAt !== null && Number.isNaN(nextBillingAt.getTime())) ||
+      (trialEndsAt !== null &&
+        (Number.isNaN(trialEndsAt.getTime()) ||
+          (nextBillingAt !== null &&
+            nextBillingAt.toISOString().slice(0, 10) < trialEndsAt.toISOString().slice(0, 10))))
     ) {
       throw new ConflictException("Client subscription is invalid");
     }
@@ -101,6 +109,7 @@ export class ClientSubscriptionService {
       frequency: input.frequency,
       customFrequencyDays: customFrequencyDays ?? null,
       nextBillingAt,
+      ...(input.trialEndsAt === undefined ? {} : { trialEndsAt }),
       note: normalizedNote === "" ? null : (normalizedNote ?? null),
       ...(typeof input.isEssential === "boolean" ? { isEssential: input.isEssential } : {}),
     };

@@ -85,6 +85,7 @@ void test("Client subscription creation persists exact atoms and a custom cadenc
     frequency: "CUSTOM_DAYS",
     customFrequencyDays: 14,
     nextBillingAt: "2027-02-15T00:00:00.000Z",
+    trialEndsAt: "2027-02-14T00:00:00.000Z",
     note: "  Offre familiale  ",
     isEssential: true,
   });
@@ -97,6 +98,7 @@ void test("Client subscription creation persists exact atoms and a custom cadenc
     frequency: "CUSTOM_DAYS",
     customFrequencyDays: 14,
     nextBillingAt: new Date("2027-02-15T00:00:00.000Z"),
+    trialEndsAt: new Date("2027-02-14T00:00:00.000Z"),
     note: "Offre familiale",
     isEssential: true,
     status: "ACTIVE",

@@ -27,7 +27,11 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
-import { upcomingSubscriptionDates, type SubscriptionHorizon } from "../utils/subscription-dates";
+import {
+  subscriptionDateInput,
+  upcomingSubscriptionDates,
+  type SubscriptionHorizon,
+} from "../utils/subscription-dates";
 import { estimateSubscriptionCosts } from "../utils/subscription-costs";
 
 const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
@@ -72,6 +76,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [frequency, setFrequency] = useState<ClientSubscriptionFrequency>("MONTHLY");
   const [customDays, setCustomDays] = useState("");
   const [nextBillingAt, setNextBillingAt] = useState("");
+  const [trialEndsAt, setTrialEndsAt] = useState("");
   const [note, setNote] = useState("");
   const [essential, setEssential] = useState(false);
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
@@ -101,18 +106,22 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       ? majorAmountToMinor(amount, normalizedCurrency)
       : null;
     const customFrequencyDays = Number(customDays);
-    const dateInput = nextBillingAt.trim();
-    const parsedBillingAt = dateInput === "" ? undefined : new Date(dateInput);
+    const parsedBillingAt = subscriptionDateInput(nextBillingAt);
+    const parsedTrialEnd = subscriptionDateInput(trialEndsAt);
+    if (parsedBillingAt === undefined || parsedTrialEnd === undefined) {
+      setError("Saisissez une date valide au format AAAA-MM-JJ.");
+      return;
+    }
+    if (parsedBillingAt !== null && parsedTrialEnd !== null && parsedBillingAt < parsedTrialEnd) {
+      setError("L’échéance payante doit tomber à la fin de l’essai ou après.");
+      return;
+    }
     if (
       displayName.trim() === "" ||
       atoms === null ||
       !/^[A-Z]{3}$/.test(normalizedCurrency) ||
       (frequency === "CUSTOM_DAYS" &&
-        (!Number.isInteger(customFrequencyDays) || customFrequencyDays < 1)) ||
-      (parsedBillingAt !== undefined &&
-        (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput) ||
-          Number.isNaN(parsedBillingAt.getTime()) ||
-          parsedBillingAt.toISOString().slice(0, 10) !== dateInput))
+        (!Number.isInteger(customFrequencyDays) || customFrequencyDays < 1))
     ) {
       setError("Renseignez un libellé, un montant, une devise et une fréquence valides.");
       return;
@@ -127,7 +136,8 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         frequency,
         isEssential: essential,
         ...(frequency === "CUSTOM_DAYS" ? { customFrequencyDays } : {}),
-        ...(parsedBillingAt === undefined ? {} : { nextBillingAt: parsedBillingAt.toISOString() }),
+        ...(parsedBillingAt === null ? {} : { nextBillingAt: parsedBillingAt }),
+        trialEndsAt: parsedTrialEnd,
         ...(note.trim() === "" ? {} : { note: note.trim() }),
       };
       const created =
@@ -143,6 +153,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       setAmount("");
       setCustomDays("");
       setNextBillingAt("");
+      setTrialEndsAt("");
       setNote("");
       setFrequency("MONTHLY");
       setEditing(null);
@@ -180,6 +191,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setFrequency(subscription.frequency);
     setCustomDays(subscription.customFrequencyDays?.toString() ?? "");
     setNextBillingAt(subscription.nextBillingAt?.slice(0, 10) ?? "");
+    setTrialEndsAt(subscription.trialEndsAt?.slice(0, 10) ?? "");
     setNote(subscription.note ?? "");
     setEssential(subscription.isEssential);
     setCreating(true);
@@ -294,6 +306,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             setFrequency("MONTHLY");
             setCustomDays("");
             setNextBillingAt("");
+            setTrialEndsAt("");
             setNote("");
             setEssential(false);
             setCreating(true);
@@ -357,10 +370,12 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           {upcoming.length === 0 ? (
             <Text style={styles.text}>Aucune échéance sur cette période.</Text>
           ) : null}
-          {upcoming.map(({ item, day }) => (
-            <Text key={item.id} style={styles.text}>
+          {upcoming.map(({ item, day, kind }) => (
+            <Text key={`${item.id}:${kind}`} style={styles.text}>
               {billingDateFormat.format(day)} · {item.displayName} ·{" "}
-              {formatMinorAmount(item.amount, item.currencyCode)}
+              {kind === "trial"
+                ? "Fin de l’essai gratuit"
+                : formatMinorAmount(item.amount, item.currencyCode)}
             </Text>
           ))}
         </GlassPanel>
@@ -390,6 +405,11 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             </Text>
           )}
           {item.note === null ? null : <Text style={styles.text}>{item.note}</Text>}
+          {typeof item.trialEndsAt === "string" ? (
+            <Text style={styles.text}>
+              Fin de l’essai gratuit : {billingDateFormat.format(new Date(item.trialEndsAt))}
+            </Text>
+          ) : null}
           <MotionPressable
             accessibilityLabel={`Lier une transaction à ${item.displayName}`}
             disabled={busy}
@@ -522,6 +542,15 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             placeholderTextColor={colors.textMuted}
             style={styles.input}
             value={nextBillingAt}
+          />
+          <TextInput
+            accessibilityLabel="Fin de l’essai gratuit"
+            editable={!busy}
+            onChangeText={setTrialEndsAt}
+            placeholder="Fin d’essai facultative (AAAA-MM-JJ)"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={trialEndsAt}
           />
           <View style={styles.cardHeader}>
             <Text style={styles.name}>Abonnement essentiel</Text>

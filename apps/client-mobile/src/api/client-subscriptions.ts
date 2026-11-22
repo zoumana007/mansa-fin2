@@ -10,6 +10,7 @@ export interface ClientSubscription {
   frequency: ClientSubscriptionFrequency;
   customFrequencyDays: number | null;
   nextBillingAt: string | null;
+  trialEndsAt?: string | null;
   status: "DETECTED" | "ACTIVE" | "PAUSED" | "UNKNOWN" | "ARCHIVED";
   isEssential: boolean;
   note: string | null;
@@ -48,6 +49,10 @@ function parseSubscription(value: unknown): ClientSubscription {
         !Number.isNaN(new Date(item.nextBillingAt).getTime()))
     ) ||
     typeof item.status !== "string" ||
+    !(
+      item.trialEndsAt == null ||
+      (typeof item.trialEndsAt === "string" && Number.isFinite(Date.parse(item.trialEndsAt)))
+    ) ||
     !statuses.includes(item.status as ClientSubscription["status"]) ||
     typeof item.isEssential !== "boolean" ||
     !(item.note === null || typeof item.note === "string") ||
@@ -64,6 +69,7 @@ function parseSubscription(value: unknown): ClientSubscription {
     frequency: item.frequency as ClientSubscriptionFrequency,
     customFrequencyDays: item.customFrequencyDays,
     nextBillingAt: item.nextBillingAt,
+    ...(item.trialEndsAt === undefined ? {} : { trialEndsAt: item.trialEndsAt }),
     status: item.status as ClientSubscription["status"],
     isEssential: item.isEssential,
     note: item.note,
@@ -129,6 +135,7 @@ export async function createClientSubscription(
     frequency: ClientSubscriptionFrequency;
     customFrequencyDays?: number;
     nextBillingAt?: string;
+    trialEndsAt?: string | null;
     note?: string;
     isEssential?: boolean;
   },
@@ -149,6 +156,7 @@ export async function replaceClientSubscription(
     frequency: ClientSubscriptionFrequency;
     customFrequencyDays?: number;
     nextBillingAt?: string;
+    trialEndsAt?: string | null;
     note?: string;
     isEssential?: boolean;
   },

@@ -10,7 +10,10 @@ import {
   type ClientSubscription,
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
-import { upcomingSubscriptionDates } from "../src/utils/subscription-dates.js";
+import {
+  subscriptionDateInput,
+  upcomingSubscriptionDates,
+} from "../src/utils/subscription-dates.js";
 import { estimateSubscriptionCosts } from "../src/utils/subscription-costs.js";
 
 const session: ClientSession = {
@@ -32,6 +35,21 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("A trial ending and billing on the same day appear as two separate events", () => {
+  const date = "2027-02-02T00:00:00.000Z";
+  const upcoming = upcomingSubscriptionDates(
+    [{ ...subscription, nextBillingAt: date, trialEndsAt: date }],
+    new Date(2027, 1, 1, 18),
+  );
+  assert.deepEqual(
+    upcoming.map(({ kind }) => kind),
+    ["trial", "billing"],
+  );
+  assert.equal(subscriptionDateInput("2027-02-30"), undefined);
+  assert.equal(subscriptionDateInput("2028-02-29"), "2028-02-29T00:00:00.000Z");
+  assert.equal(subscriptionDateInput(""), null);
+});
 
 void test("Normalized costs aggregate exact fractions by currency before display rounding", () => {
   const custom: ClientSubscription = {
