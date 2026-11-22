@@ -178,3 +178,19 @@ export async function updateClientSubscriptionStatus(
     fetcher,
   );
 }
+
+/** Adds a private reference only; it never changes the selected transaction. */
+export async function linkClientSubscriptionTransaction(
+  session: ClientSession,
+  subscriptionId: string,
+  transactionId: string,
+  fetcher?: Fetcher,
+) {
+  return request<unknown>(
+    session,
+    `/v1/client-subscriptions/${encodeURIComponent(subscriptionId)}/transactions/${encodeURIComponent(transactionId)}`,
+    "POST",
+    undefined,
+    fetcher,
+  );
+}
