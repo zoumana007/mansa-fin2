@@ -87,6 +87,7 @@ void test("Client subscription creation persists exact atoms and a custom cadenc
     nextBillingAt: "2027-02-15T00:00:00.000Z",
     trialEndsAt: "2027-02-14T00:00:00.000Z",
     reminderLeadDays: 0,
+    category: "  Services  numériques ",
     note: "  Offre familiale  ",
     isEssential: true,
   });
@@ -101,6 +102,7 @@ void test("Client subscription creation persists exact atoms and a custom cadenc
     nextBillingAt: new Date("2027-02-15T00:00:00.000Z"),
     trialEndsAt: new Date("2027-02-14T00:00:00.000Z"),
     reminderLeadDays: 0,
+    category: "Services numériques",
     note: "Offre familiale",
     isEssential: true,
     status: "ACTIVE",

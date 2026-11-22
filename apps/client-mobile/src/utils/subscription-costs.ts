@@ -43,3 +43,39 @@ export function estimateSubscriptionCosts(items: ClientSubscription[]) {
       annualAmount: nearestMinorUnit(numerator, denominator),
     }));
 }
+
+export function subscriptionSearchKey(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
+}
+
+export function estimateSubscriptionCategoryCosts(items: ClientSubscription[]) {
+  const groups = new Map<string, { label: string | null; items: ClientSubscription[] }>();
+  for (const item of items) {
+    const label = item.category ?? null;
+    const key = subscriptionSearchKey(label ?? "");
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { label, items: [item] });
+    else group.items.push(item);
+  }
+  const byCurrency = new Map<
+    string,
+    { category: string | null; monthlyAmount: string; annualAmount: string }[]
+  >();
+  for (const { label, items: groupedItems } of groups.values()) {
+    for (const { currencyCode, monthlyAmount, annualAmount } of estimateSubscriptionCosts(
+      groupedItems,
+    )) {
+      const group = byCurrency.get(currencyCode) ?? [];
+      group.push({ category: label, monthlyAmount, annualAmount });
+      byCurrency.set(currencyCode, group);
+    }
+  }
+  for (const groups of byCurrency.values()) {
+    groups.sort((left, right) => {
+      const difference = BigInt(right.annualAmount) - BigInt(left.annualAmount);
+      if (difference === 0n) return (left.category ?? "").localeCompare(right.category ?? "");
+      return difference > 0n ? 1 : -1;
+    });
+  }
+  return byCurrency;
+}

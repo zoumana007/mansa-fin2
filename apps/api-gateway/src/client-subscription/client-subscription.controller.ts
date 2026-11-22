@@ -23,6 +23,7 @@ class CreateClientSubscriptionDto {
   @IsOptional() @IsDateString({ strict: true }) nextBillingAt?: string;
   @IsOptional() @IsDateString({ strict: true }) trialEndsAt?: string | null;
   @IsOptional() @IsIn([0, 1, 3, 7, 14, 30]) reminderLeadDays?: number | null;
+  @IsOptional() @IsString() @Length(1, 80) category?: string | null;
   @IsOptional() @IsString() @Length(1, 1000) note?: string;
   @IsOptional() @IsBoolean() isEssential?: boolean;
 }

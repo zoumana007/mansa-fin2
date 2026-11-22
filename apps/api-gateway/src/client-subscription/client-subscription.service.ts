@@ -22,6 +22,7 @@ export class ClientSubscriptionService {
       nextBillingAt?: string;
       trialEndsAt?: string | null;
       reminderLeadDays?: number | null;
+      category?: string | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -42,6 +43,7 @@ export class ClientSubscriptionService {
       nextBillingAt?: string;
       trialEndsAt?: string | null;
       reminderLeadDays?: number | null;
+      category?: string | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -65,6 +67,7 @@ export class ClientSubscriptionService {
       nextBillingAt?: string;
       trialEndsAt?: string | null;
       reminderLeadDays?: number | null;
+      category?: string | null;
       note?: string;
       isEssential?: boolean;
     },
@@ -83,12 +86,14 @@ export class ClientSubscriptionService {
     const nextBillingAt = input.nextBillingAt === undefined ? null : new Date(input.nextBillingAt);
     const trialEndsAt = typeof input.trialEndsAt === "string" ? new Date(input.trialEndsAt) : null;
     const normalizedNote = input.note?.normalize("NFC").trim();
+    const category = input.category?.normalize("NFC").trim().replace(/\s+/gu, " ") ?? "";
 
     if (
       displayName.length === 0 ||
       displayName.length > 120 ||
       !/^[A-Z]{3}$/.test(currencyCode) ||
       amount <= 0n ||
+      category.length > 80 ||
       (typeof input.reminderLeadDays === "number" &&
         ![0, 1, 3, 7, 14, 30].includes(input.reminderLeadDays)) ||
       amount > 9223372036854775807n ||
@@ -116,6 +121,7 @@ export class ClientSubscriptionService {
       nextBillingAt,
       ...(input.trialEndsAt === undefined ? {} : { trialEndsAt }),
       ...(input.reminderLeadDays === undefined ? {} : { reminderLeadDays: input.reminderLeadDays }),
+      ...(input.category === undefined ? {} : { category: category === "" ? null : category }),
       note: normalizedNote === "" ? null : (normalizedNote ?? null),
       ...(typeof input.isEssential === "boolean" ? { isEssential: input.isEssential } : {}),
     };

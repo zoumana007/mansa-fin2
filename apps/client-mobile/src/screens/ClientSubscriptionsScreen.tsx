@@ -34,7 +34,11 @@ import {
   upcomingSubscriptionDates,
   type SubscriptionHorizon,
 } from "../utils/subscription-dates";
-import { estimateSubscriptionCosts } from "../utils/subscription-costs";
+import {
+  estimateSubscriptionCategoryCosts,
+  estimateSubscriptionCosts,
+  subscriptionSearchKey,
+} from "../utils/subscription-costs";
 
 const frequencies: { label: string; value: ClientSubscriptionFrequency }[] = [
   { label: "Mensuel", value: "MONTHLY" },
@@ -80,6 +84,8 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [nextBillingAt, setNextBillingAt] = useState("");
   const [trialEndsAt, setTrialEndsAt] = useState("");
   const [reminderLeadDays, setReminderLeadDays] = useState<number | null>(null);
+  const [category, setCategory] = useState("");
+  const [search, setSearch] = useState("");
   const [note, setNote] = useState("");
   const [essential, setEssential] = useState(false);
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
@@ -104,6 +110,13 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const upcoming = upcomingSubscriptionDates(items ?? [], today, horizon);
   const reminders = activeSubscriptionReminders(items ?? [], today);
   const costs = estimateSubscriptionCosts(items ?? []);
+  const categoryCosts = estimateSubscriptionCategoryCosts(items ?? []);
+  const query = subscriptionSearchKey(search);
+  const visibleItems = items?.filter(
+    (item) =>
+      subscriptionSearchKey(item.displayName).includes(query) ||
+      subscriptionSearchKey(item.category ?? "").includes(query),
+  );
 
   const create = async () => {
     const normalizedCurrency = currencyCode.trim().toUpperCase();
@@ -144,6 +157,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         ...(parsedBillingAt === null ? {} : { nextBillingAt: parsedBillingAt }),
         trialEndsAt: parsedTrialEnd,
         reminderLeadDays,
+        category: category.trim() === "" ? null : category.trim(),
         ...(note.trim() === "" ? {} : { note: note.trim() }),
       };
       const created =
@@ -199,6 +213,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setNextBillingAt(subscription.nextBillingAt?.slice(0, 10) ?? "");
     setTrialEndsAt(subscription.trialEndsAt?.slice(0, 10) ?? "");
     setReminderLeadDays(subscription.reminderLeadDays ?? null);
+    setCategory(subscription.category ?? "");
     setNote(subscription.note ?? "");
     setEssential(subscription.isEssential);
     setCreating(true);
@@ -315,6 +330,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             setNextBillingAt("");
             setTrialEndsAt("");
             setReminderLeadDays(null);
+            setCategory("");
             setNote("");
             setEssential(false);
             setCreating(true);
@@ -356,10 +372,21 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             Coût estimé
           </Text>
           {costs.map(({ currencyCode, monthlyAmount, annualAmount }) => (
-            <Text key={currencyCode} style={styles.text}>
-              {formatMinorAmount(monthlyAmount, currencyCode)} / mois ·{" "}
-              {formatMinorAmount(annualAmount, currencyCode)} / an
-            </Text>
+            <View key={currencyCode}>
+              <Text style={styles.text}>
+                {formatMinorAmount(monthlyAmount, currencyCode)} / mois ·{" "}
+                {formatMinorAmount(annualAmount, currencyCode)} / an
+              </Text>
+              {categoryCosts
+                .get(currencyCode)
+                ?.slice(0, 3)
+                .map((entry) => (
+                  <Text key={entry.category ?? ""} style={styles.text}>
+                    {entry.category ?? "Sans catégorie"} ·{" "}
+                    {formatMinorAmount(entry.monthlyAmount, currencyCode)} / mois
+                  </Text>
+                ))}
+            </View>
           ))}
           <Text style={styles.text}>Calcul sur 365 jours pour les cadences personnalisées.</Text>
         </GlassPanel>
@@ -407,13 +434,27 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       {items?.length === 0 ? (
         <ContentState message="Aucun abonnement personnel pour le moment." state="empty" />
       ) : null}
-      {items?.map((item) => (
+      {items !== null && items.length > 0 ? (
+        <TextInput
+          accessibilityLabel="Rechercher par nom ou catégorie"
+          onChangeText={setSearch}
+          placeholder="Rechercher par nom ou catégorie"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={search}
+        />
+      ) : null}
+      {query !== "" && visibleItems?.length === 0 ? (
+        <ContentState message="Aucun abonnement ne correspond à votre recherche." state="empty" />
+      ) : null}
+      {visibleItems?.map((item) => (
         <GlassPanel key={item.id} style={styles.card}>
           <View style={styles.cardHeader}>
             <View style={styles.cardCopy}>
               <Text style={styles.name}>{item.displayName}</Text>
               <Text style={styles.text}>
                 {frequencyLabel(item)}
+                {typeof item.category === "string" ? ` · ${item.category}` : ""}
                 {item.isEssential ? " · Essentiel" : ""}
                 {item.status === "PAUSED" ? " · Suivi en pause" : ""}
               </Text>
@@ -498,6 +539,16 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
             placeholderTextColor={colors.textMuted}
             style={styles.input}
             value={displayName}
+          />
+          <TextInput
+            accessibilityLabel="Catégorie de l’abonnement"
+            editable={!busy}
+            maxLength={80}
+            onChangeText={setCategory}
+            placeholder="Catégorie facultative"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={category}
           />
           <TextInput
             accessibilityLabel="Montant"

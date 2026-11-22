@@ -15,7 +15,11 @@ import {
   subscriptionDateInput,
   upcomingSubscriptionDates,
 } from "../src/utils/subscription-dates.js";
-import { estimateSubscriptionCosts } from "../src/utils/subscription-costs.js";
+import {
+  estimateSubscriptionCategoryCosts,
+  estimateSubscriptionCosts,
+  subscriptionSearchKey,
+} from "../src/utils/subscription-costs.js";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -36,6 +40,24 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Category totals combine equivalent labels and stay separate by currency", () => {
+  const result = estimateSubscriptionCategoryCosts([
+    { ...subscription, category: "Éducation" },
+    { ...subscription, category: "education", amount: "1000" },
+    { ...subscription, category: "Éducation", currencyCode: "EUR", amount: "200" },
+    { ...subscription, category: "Transport", amount: "500" },
+    { ...subscription, category: "Transport", amount: "9000", status: "PAUSED" },
+  ]);
+  assert.equal(subscriptionSearchKey(" ÉDUCATION "), "education");
+  assert.deepEqual(result.get("XOF"), [
+    { category: "Éducation", monthlyAmount: "3500", annualAmount: "42000" },
+    { category: "Transport", monthlyAmount: "500", annualAmount: "6000" },
+  ]);
+  assert.deepEqual(result.get("EUR"), [
+    { category: "Éducation", monthlyAmount: "200", annualAmount: "2400" },
+  ]);
+});
 
 void test("In-app reminders obey each subscription's lead time and opt-out", () => {
   const today = new Date(2027, 1, 1, 18);

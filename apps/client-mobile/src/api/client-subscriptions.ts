@@ -13,6 +13,7 @@ export interface ClientSubscription {
   nextBillingAt: string | null;
   trialEndsAt?: string | null;
   reminderLeadDays?: number | null;
+  category?: string | null;
   status: "DETECTED" | "ACTIVE" | "PAUSED" | "UNKNOWN" | "ARCHIVED";
   isEssential: boolean;
   note: string | null;
@@ -52,6 +53,10 @@ function parseSubscription(value: unknown): ClientSubscription {
     ) ||
     typeof item.status !== "string" ||
     !(
+      item.category == null ||
+      (typeof item.category === "string" && item.category.length > 0 && item.category.length <= 80)
+    ) ||
+    !(
       item.reminderLeadDays == null ||
       (typeof item.reminderLeadDays === "number" &&
         subscriptionReminderDays.includes(item.reminderLeadDays))
@@ -78,6 +83,7 @@ function parseSubscription(value: unknown): ClientSubscription {
     nextBillingAt: item.nextBillingAt,
     ...(item.trialEndsAt === undefined ? {} : { trialEndsAt: item.trialEndsAt }),
     ...(item.reminderLeadDays === undefined ? {} : { reminderLeadDays: item.reminderLeadDays }),
+    ...(item.category === undefined ? {} : { category: item.category }),
     status: item.status as ClientSubscription["status"],
     isEssential: item.isEssential,
     note: item.note,
@@ -145,6 +151,7 @@ export async function createClientSubscription(
     nextBillingAt?: string;
     trialEndsAt?: string | null;
     reminderLeadDays?: number | null;
+    category?: string | null;
     note?: string;
     isEssential?: boolean;
   },
@@ -167,6 +174,7 @@ export async function replaceClientSubscription(
     nextBillingAt?: string;
     trialEndsAt?: string | null;
     reminderLeadDays?: number | null;
+    category?: string | null;
     note?: string;
     isEssential?: boolean;
   },
