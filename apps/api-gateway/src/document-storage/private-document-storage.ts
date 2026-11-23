@@ -46,6 +46,10 @@ export class PrivateDocumentStorage {
           })
         : null;
   }
+  get secureUploadsConfigured() {
+    return this.client !== null && this.bucket !== null && this.immutableWriteAllowed;
+  }
+
   async createUploadUrl(
     storageKey: string,
     contentType: string,

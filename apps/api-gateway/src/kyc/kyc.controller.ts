@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Req,
+  StreamableFile,
+} from "@nestjs/common";
 import { ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import {
   RequireMfa,
@@ -8,6 +18,7 @@ import {
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import {
   ConfirmKycDocumentUploadDto,
+  PrepareManualKycDocumentDto,
   RegisterKycDocumentDto,
   RequestKycDocumentUploadDto,
   ReviewKycDto,
@@ -54,6 +65,23 @@ export class KycController {
     return this.kyc.registerDocument(i, r.authentication.userId);
   }
 
+  @Get("me/documents")
+  @Header("Cache-Control", "private, no-store")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfRead)
+  listSelfDocuments(@Req() r: AuthenticatedRequest) {
+    return this.kyc.listSelfDocuments(r.authentication.userId);
+  }
+
+  @Post("me/documents/prepare")
+  @Header("Cache-Control", "private, no-store")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
+  prepareManualDocument(
+    @Body() input: PrepareManualKycDocumentDto,
+    @Req() r: AuthenticatedRequest,
+  ) {
+    return this.kyc.prepareManualDocument(input, r.authentication.userId);
+  }
+
   @Post("me/documents/:id/upload-url")
   @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
   requestDocumentUploadUrl(
@@ -80,11 +108,48 @@ export class KycController {
     return this.kyc.submitDocuments(r.authentication.userId);
   }
 
+  @Post("me/documents/:id/remove")
+  @RequireSelfPermissions(KYC_PERMISSIONS.selfWrite)
+  removeSelfDocument(@Param("id", new ParseUUIDPipe()) id: string, @Req() r: AuthenticatedRequest) {
+    return this.kyc.removeSelfDocument(r.authentication.userId, id);
+  }
+
   @Get()
   @RequireMfa()
   @RequirePermissions(KYC_PERMISSIONS.read)
   list() {
     return this.kyc.list();
+  }
+
+  @Get(":profileId/documents")
+  @Header("Cache-Control", "private, no-store")
+  @RequireMfa()
+  @RequirePermissions(KYC_PERMISSIONS.review)
+  listReviewDocuments(@Param("profileId", new ParseUUIDPipe()) profileId: string) {
+    return this.kyc.listReviewDocuments(profileId);
+  }
+
+  @Get(":profileId/documents/:id/file")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  @RequireMfa()
+  @RequirePermissions(KYC_PERMISSIONS.review)
+  async readReviewDocument(
+    @Param("profileId", new ParseUUIDPipe()) profileId: string,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Req() r: AuthenticatedRequest,
+  ) {
+    const result = await this.kyc.readReviewDocument(profileId, id, r.authentication.userId);
+    const extension =
+      result.contentType === "application/pdf"
+        ? "pdf"
+        : result.contentType === "image/png"
+          ? "png"
+          : "jpg";
+    return new StreamableFile(result.bytes, {
+      type: result.contentType,
+      disposition: `attachment; filename="mansa-kyc-${id}.${extension}"`,
+    });
   }
 
   @Post(":id/review")

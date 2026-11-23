@@ -1,13 +1,20 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
   getKycRuntime,
+  listManualKycDocuments,
+  manualKycContentTypes,
+  manualKycKinds,
+  removeManualKycDocument,
   startInitialKyc,
+  submitManualKycDocuments,
   type ClientKycRuntime,
   type KycClientState,
+  type ManualKycDocument,
+  type ManualKycKind,
 } from "../api/kyc";
 import type { ClientKycStatus } from "../api/profile";
 import { kycStatusLabel } from "../api/profile";
@@ -16,8 +23,15 @@ import { ContentState } from "../components/ContentState";
 import { CountryPicker } from "../components/CountryPicker";
 import { countryOptions, defaultCountryOption } from "../config/countries";
 import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
+import { uploadManualKycDocument, validateKycFile } from "../services/manual-kyc-upload";
 
-const journeySteps = ["Dossier", "Fournisseur", "Examen", "Décision"] as const;
+const journeySteps = ["Dossier", "Documents", "Examen", "Décision"] as const;
+const documentLabels: Record<ManualKycKind, string> = {
+  PASSPORT: "Passeport",
+  IDENTITY_FRONT: "Pièce d’identité · recto",
+  IDENTITY_BACK: "Pièce d’identité · verso",
+};
 const kycTheme = clientSpaceThemes.home;
 
 function activeStepForState(state: KycClientState | null): number {
@@ -38,7 +52,9 @@ export function KycScreen({
   onBack: () => void;
   onStatusChanged: (status: ClientKycStatus) => void;
 }) {
-  const [countryCode, setCountryCode] = useState(initialStatus?.countryCode ?? "");
+  const [countryCode, setCountryCode] = useState(
+    initialStatus?.countryCode ?? defaultCountryOption.code,
+  );
   const [status, setStatus] = useState(initialStatus);
   const [runtime, setRuntime] = useState<ClientKycRuntime | null>(null);
   const [loadingRuntime, setLoadingRuntime] = useState(
@@ -46,64 +62,135 @@ export function KycScreen({
   );
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [documents, setDocuments] = useState<ManualKycDocument[]>([]);
+  const [gate] = useState(createDocumentRequestGate);
+  const busy = useRef(false);
+
+  useEffect(
+    () => () => {
+      gate.invalidate();
+    },
+    [connectionState, gate, session],
+  );
 
   const loadRuntime = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
+    const current = gate.begin("runtime");
     setLoadingRuntime(true);
     setError(null);
     try {
       const nextRuntime = await getKycRuntime(session);
+      if (!current()) return;
       setRuntime(nextRuntime);
       if (nextRuntime.profile !== null) {
         setStatus(nextRuntime.profile);
         setCountryCode(nextRuntime.profile.countryCode);
         onStatusChanged(nextRuntime.profile);
       }
+      if (nextRuntime.manualUploadAvailable === true) {
+        const nextDocuments = await listManualKycDocuments(session);
+        if (current()) setDocuments(nextDocuments);
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Le parcours KYC est indisponible.");
+      if (current())
+        setError(caught instanceof Error ? caught.message : "Le parcours KYC est indisponible.");
     } finally {
-      setLoadingRuntime(false);
+      if (current()) setLoadingRuntime(false);
     }
-  }, [connectionState, onStatusChanged, session]);
+  }, [connectionState, gate, onStatusChanged, session]);
 
   useEffect(() => {
     void loadRuntime();
   }, [loadRuntime]);
 
+  const run = async (
+    work: (activeSession: NonNullable<typeof session>, current: () => boolean) => Promise<void>,
+  ) => {
+    if (session === null || connectionState !== "online" || busy.current) return;
+    const current = gate.begin("action");
+    busy.current = true;
+    setSubmitting(true);
+    setError(null);
+    try {
+      await work(session, current);
+    } catch (caught) {
+      if (current())
+        setError(caught instanceof Error ? caught.message : "Action KYC non confirmée.");
+    } finally {
+      busy.current = false;
+      setSubmitting(false);
+    }
+  };
+
   const start = async () => {
-    if (session === null || connectionState !== "online" || submitting) return;
     const normalizedCountry = countryCode.trim().toUpperCase();
     if (!/^[A-Z]{2}$/.test(normalizedCountry)) {
       setError("Saisissez le code pays sur deux lettres, par exemple ML.");
       return;
     }
-    setSubmitting(true);
-    setError(null);
-    try {
-      const nextStatus = await startInitialKyc(session, normalizedCountry);
+    await run(async (activeSession, current) => {
+      const nextStatus = await startInitialKyc(activeSession, normalizedCountry);
+      if (!current()) return;
       setStatus(nextStatus);
       onStatusChanged(nextStatus);
       await loadRuntime();
-      Alert.alert(
-        "Dossier KYC ouvert",
-        "Votre dossier est ouvert. Aucune capture de document ou selfie ne sera proposée tant qu’un fournisseur KYC autorisé n’est pas raccordé.",
-      );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La vérification d’identité a échoué.");
-    } finally {
-      setSubmitting(false);
-    }
+    });
+  };
+
+  const upload = async (kind: ManualKycKind) =>
+    run(async (activeSession, current) => {
+      const { pickPrivateDocument, digestPrivateDocument } =
+        await import("../services/private-document-file");
+      if (!current()) return;
+      const file = await pickPrivateDocument(manualKycContentTypes, validateKycFile);
+      if (file === null) return;
+      await uploadManualKycDocument(activeSession, kind, file, {
+        digest: digestPrivateDocument,
+        current,
+      });
+      if (current()) await loadRuntime();
+    });
+
+  const submit = async () =>
+    run(async (activeSession, current) => {
+      const nextStatus = await submitManualKycDocuments(activeSession);
+      if (!current()) return;
+      setStatus(nextStatus);
+      onStatusChanged(nextStatus);
+      await loadRuntime();
+    });
+
+  const remove = (kind: ManualKycKind) => {
+    const document = documents.find((item) => item.kind === kind && item.status === "CAPTURED");
+    if (document === undefined) return;
+    Alert.alert("Retirer cette pièce du dossier ?", documentLabels[kind], [
+      { text: "Annuler", style: "cancel" },
+      {
+        text: "Retirer",
+        style: "destructive",
+        onPress: () => {
+          void run(async (activeSession, current) => {
+            await removeManualKycDocument(activeSession, document.id);
+            if (current()) await loadRuntime();
+          });
+        },
+      },
+    ]);
   };
 
   const clientState = runtime?.state ?? (status === null ? "START" : null);
   const canStart =
     runtime?.allowedActions.includes("START") === true ||
-    runtime?.allowedActions.includes("RESTART") === true ||
-    (runtime === null &&
-      (status === null ||
-        ["NOT_STARTED", "REJECTED", "ADDITIONAL_INFORMATION_REQUIRED", "EXPIRED"].includes(
-          status.status,
-        )));
+    runtime?.allowedActions.includes("RESTART") === true;
+  const canUpload =
+    runtime?.allowedActions.includes("UPLOAD_DOCUMENTS") === true && connectionState === "online";
+  const captured = new Set(
+    documents.filter((document) => document.status === "CAPTURED").map((document) => document.kind),
+  );
+  const canSubmit =
+    captured.has("PASSPORT") ||
+    (captured.has("IDENTITY_FRONT") && captured.has("IDENTITY_BACK")) ||
+    (status?.status === "ADDITIONAL_INFORMATION_REQUIRED" && captured.size > 0);
   const activeStep = useMemo(() => activeStepForState(clientState), [clientState]);
   const selectedCountry =
     countryOptions.find((candidate) => candidate.code === countryCode) ?? defaultCountryOption;
@@ -114,8 +201,8 @@ export function KycScreen({
         Vérification d’identité
       </Text>
       <Text style={styles.body}>
-        Mansa suit votre dossier KYC, mais les documents et selfies doivent passer par un
-        fournisseur autorisé. Aucun document brut n’est simulé ou stocké localement par cet écran.
+        Suivez l’avancement de votre dossier. Quand le dépôt manuel est disponible, vous pouvez
+        joindre votre pièce ici pour qu’elle soit examinée par Mansa.
       </Text>
 
       <GlassPanel accentColor={kycTheme.accent} style={styles.progressPanel}>
@@ -167,7 +254,7 @@ export function KycScreen({
         </GlassPanel>
       )}
 
-      {runtime?.state === "WAITING_PROVIDER" && !runtime.providerConfigured ? (
+      {runtime?.state === "WAITING_PROVIDER" && !runtime.providerConfigured && !canUpload ? (
         <GlassPanel accentColor={kycTheme.accent} style={styles.card}>
           <Text style={styles.heading}>Capture sécurisée à raccorder</Text>
           <Text style={styles.body}>
@@ -175,6 +262,54 @@ export function KycScreen({
             cette expérience Client. MANSA ne vous demandera donc ni photo de pièce d’identité ni
             selfie dans cet écran pour le moment.
           </Text>
+        </GlassPanel>
+      ) : null}
+
+      {canUpload ? (
+        <GlassPanel accentColor={kycTheme.accent} style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Pièces d’identité
+          </Text>
+          <Text style={styles.body}>
+            Choisissez un passeport ou les deux faces de votre pièce d’identité. PDF, JPEG ou PNG
+            jusqu’à 10 Mo par fichier.
+          </Text>
+          {manualKycKinds.map((kind) => (
+            <View key={kind}>
+              <Text style={styles.body}>
+                {documentLabels[kind]}
+                {captured.has(kind) ? " · Dépôt confirmé" : ""}
+              </Text>
+              {captured.has(kind) ? (
+                <ActionButton
+                  accessibilityHint={`Retire ${documentLabels[kind]} du brouillon`}
+                  disabled={submitting || loadingRuntime}
+                  variant="secondary"
+                  onPress={() => {
+                    remove(kind);
+                  }}
+                >
+                  Retirer la pièce
+                </ActionButton>
+              ) : (
+                <ActionButton
+                  accessibilityHint={`Ouvre le sélecteur pour ${documentLabels[kind]}`}
+                  disabled={submitting || loadingRuntime}
+                  variant="secondary"
+                  onPress={() => void upload(kind)}
+                >
+                  {`Joindre · ${documentLabels[kind]}`}
+                </ActionButton>
+              )}
+            </View>
+          ))}
+          <ActionButton
+            accessibilityHint="Transmet les pièces confirmées à l’équipe de revue"
+            disabled={submitting || loadingRuntime || !canSubmit}
+            onPress={() => void submit()}
+          >
+            Soumettre pour examen
+          </ActionButton>
         </GlassPanel>
       ) : null}
 
@@ -209,7 +344,7 @@ export function KycScreen({
           />
           <ActionButton
             accessibilityHint="Ouvre ou relance un dossier KYC initial auprès de Mansa"
-            disabled={connectionState !== "online" || submitting}
+            disabled={connectionState !== "online" || submitting || loadingRuntime}
             onPress={() => void start()}
           >
             {submitting

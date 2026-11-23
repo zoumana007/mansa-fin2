@@ -1,13 +1,16 @@
-import { useEffect, useState, type SyntheticEvent } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
 
 import type { ControlSession } from "../auth/control-session";
 import { canReadKycAudit, canReviewKyc } from "../kyc/kyc-access";
 import {
   listKycAudit,
+  listKycReviewDocuments,
+  downloadKycReviewDocument,
   listKycProfiles,
   reviewKycProfile,
   type ControlKycAuditEntry,
   type ControlKycProfile,
+  type ControlKycDocument,
   type KycReviewDecision,
 } from "../kyc/kyc-client";
 
@@ -38,11 +41,66 @@ export function KycWorkspace({ session }: KycWorkspaceProps) {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [evidence, setEvidence] = useState<{
+    profileId: string;
+    documents: ControlKycDocument[];
+  } | null>(null);
+  const [downloading, setDownloading] = useState(false);
+  const reviewGeneration = useRef(0);
 
   const mayReview = canReviewKyc(session.access);
   const mayReadAudit = canReadKycAudit(session.access);
   const selected = profiles.find((profile) => profile.id === selectedId) ?? null;
   const selectedAudit = selectedId ? audit.filter((entry) => entry.profileId === selectedId) : [];
+  const selectedVersion = selected?.version;
+
+  useEffect(() => {
+    const generation = ++reviewGeneration.current;
+    if (selectedId !== null && mayReview) {
+      void listKycReviewDocuments(session, selectedId)
+        .then((documents) => {
+          if (reviewGeneration.current === generation)
+            setEvidence({ profileId: selectedId, documents });
+        })
+        .catch(() => {
+          if (reviewGeneration.current === generation) {
+            setEvidence(null);
+            setError("Impossible de charger les pièces du dossier.");
+          }
+        });
+    }
+    return () => {
+      reviewGeneration.current++;
+    };
+  }, [mayReview, selectedId, selectedVersion, session]);
+
+  async function openDocument(id: string) {
+    if (selectedId === null || downloading) return;
+    const generation = reviewGeneration.current;
+    setDownloading(true);
+    setError(null);
+    try {
+      const result = await downloadKycReviewDocument(session, selectedId, id);
+      if (reviewGeneration.current !== generation) return;
+      const url = URL.createObjectURL(result.blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = result.filename;
+      try {
+        document.body.append(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => {
+          URL.revokeObjectURL(url);
+        }, 1000);
+      }
+    } catch (caught) {
+      if (reviewGeneration.current === generation) setError(errorMessage(caught));
+    } finally {
+      setDownloading(false);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -163,6 +221,35 @@ export function KycWorkspace({ session }: KycWorkspaceProps) {
                   <dd>{selected.decisionReason ?? "Aucun"}</dd>
                 </div>
               </dl>
+              {mayReview && evidence?.profileId === selected.id ? (
+                <section aria-label="Pièces du dossier">
+                  <h4>Pièces du dossier</h4>
+                  {evidence.documents.length === 0 ? (
+                    <p>Aucune pièce soumise à la revue.</p>
+                  ) : (
+                    <ul>
+                      {evidence.documents.map((entry) => (
+                        <li key={entry.id}>
+                          <button
+                            type="button"
+                            disabled={downloading}
+                            onClick={() => void openDocument(entry.id)}
+                          >
+                            Télécharger{" "}
+                            {entry.kind === "PASSPORT"
+                              ? "le passeport"
+                              : entry.kind === "IDENTITY_FRONT"
+                                ? "le recto"
+                                : entry.kind === "IDENTITY_BACK"
+                                  ? "le verso"
+                                  : "la pièce"}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              ) : null}
 
               {mayReview && reviewableStatuses.has(selected.status) ? (
                 <form

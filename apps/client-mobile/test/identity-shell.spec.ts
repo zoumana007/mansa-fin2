@@ -16,11 +16,12 @@ void test("login keeps secure device-bound authentication in the glass account s
   assert.match(source, /keyboardShouldPersistTaps="handled"/);
 });
 
-void test("KYC never simulates provider capture or local raw document storage", async () => {
+void test("KYC enables manual uploads only on a server-authorized runtime action", async () => {
   const source = await readScreen("KycScreen");
   assert.match(source, /getKycRuntime/);
   assert.match(source, /startInitialKyc/);
-  assert.match(source, /Aucun document brut n’est simulé ou stocké localement/);
+  assert.match(source, /allowedActions\.includes\("UPLOAD_DOCUMENTS"\)/);
+  assert.match(source, /pickPrivateDocument/);
   assert.match(source, /aucun fournisseur KYC vérifié/);
   assert.match(source, /GlassPanel accentColor=\{kycTheme\.accent\}/);
 });

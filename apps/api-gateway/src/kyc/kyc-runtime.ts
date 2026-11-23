@@ -10,7 +10,13 @@ export const KYC_CLIENT_STATES = [
 
 export type KycClientState = (typeof KYC_CLIENT_STATES)[number];
 
-export const KYC_CLIENT_ACTIONS = ["START", "RESTART", "REFRESH", "CONTACT_SUPPORT"] as const;
+export const KYC_CLIENT_ACTIONS = [
+  "START",
+  "RESTART",
+  "REFRESH",
+  "CONTACT_SUPPORT",
+  "UPLOAD_DOCUMENTS",
+] as const;
 export type KycClientAction = (typeof KYC_CLIENT_ACTIONS)[number];
 
 export interface ClientKycProfileSnapshot {
@@ -29,6 +35,7 @@ export interface ClientKycRuntimeResponse {
   state: KycClientState;
   providerConfigured: boolean;
   providerCaptureAvailable: boolean;
+  manualUploadAvailable?: boolean;
   profile: ClientKycProfileSnapshot | null;
   allowedActions: KycClientAction[];
   message: string;
