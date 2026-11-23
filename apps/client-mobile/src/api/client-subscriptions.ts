@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
 
 export type ClientSubscriptionFrequency = "MONTHLY" | "ANNUAL" | "CUSTOM_DAYS";
 export const subscriptionReminderDays: readonly number[] = [0, 1, 3, 7, 14, 30];
@@ -192,9 +193,11 @@ async function request<T>(
   method: "GET" | "POST",
   body?: unknown,
   fetcher: Fetcher = fetch,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
     method,
+    ...(signal === undefined ? {} : { signal }),
     headers: {
       authorization: `Bearer ${session.accessToken}`,
       ...(body === undefined ? {} : { "content-type": "application/json" }),
@@ -248,11 +251,14 @@ export async function createClientSubscription(
     category?: string | null;
     note?: string;
     isEssential?: boolean;
+    requestKey?: string;
   },
   fetcher?: Fetcher,
 ) {
   return parseSubscription(
-    await request<unknown>(session, "/v1/client-subscriptions", "POST", input, fetcher),
+    await withDocumentRequestDeadline((signal) =>
+      request<unknown>(session, "/v1/client-subscriptions", "POST", input, fetcher, signal),
+    ),
   );
 }
 

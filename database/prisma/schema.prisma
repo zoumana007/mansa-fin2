@@ -2076,9 +2076,21 @@ model ClientSubscription {
   owner               User                        @relation("ClientSubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
   transactionLinks    ClientSubscriptionTransaction[]
   priceChanges        ClientSubscriptionPriceChange[]
+  creationRequest     ClientSubscriptionCreationRequest?
 
   @@index([ownerUserId, status, nextBillingAt], map: "client_subscriptions_owner_status_billing_idx")
   @@map("client_subscriptions")
+}
+
+model ClientSubscriptionCreationRequest {
+  ownerUserId    String             @map("owner_user_id") @db.Uuid
+  requestKey     String             @map("request_key") @db.Uuid
+  requestHash    String             @map("request_hash") @db.Char(64)
+  subscriptionId String             @unique(map: "client_sub_requests_subscription_key") @map("subscription_id") @db.Uuid
+  subscription   ClientSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade, map: "client_sub_requests_subscription_fkey")
+
+  @@id([ownerUserId, requestKey])
+  @@map("client_subscription_creation_requests")
 }
 
 model ClientSubscriptionBudget {

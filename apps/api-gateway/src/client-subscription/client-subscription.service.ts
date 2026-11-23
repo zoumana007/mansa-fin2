@@ -1,5 +1,7 @@
 import { ConflictException, Injectable } from "@nestjs/common";
+import { createHash } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
+import { Prisma } from "../generated/prisma/client.js";
 
 @Injectable()
 export class ClientSubscriptionService {
@@ -63,9 +65,46 @@ export class ClientSubscriptionService {
       note?: string;
       isEssential?: boolean;
     },
+    requestKey?: string,
   ) {
     const data = this.validatedData(userId, input);
-    return this.prisma.clientSubscription.create({ data: { ...data, status: "ACTIVE" } });
+    const creationData = { ...data, status: "ACTIVE" as const };
+    if (requestKey === undefined)
+      return this.prisma.clientSubscription.create({ data: creationData });
+
+    const requestHash = createHash("sha256")
+      .update(
+        JSON.stringify({
+          ...data,
+          amount: data.amount.toString(),
+        }),
+      )
+      .digest("hex");
+    const where = { ownerUserId_requestKey: { ownerUserId: userId, requestKey } };
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const created = await tx.clientSubscription.create({ data: creationData });
+        await tx.clientSubscriptionCreationRequest.create({
+          data: { ownerUserId: userId, requestKey, requestHash, subscriptionId: created.id },
+        });
+        return created;
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002")
+        throw error;
+      const existing = await this.prisma.clientSubscriptionCreationRequest.findUnique({
+        where,
+        include: { subscription: true },
+      });
+      if (existing === null) throw error;
+      if (
+        existing.requestHash !== requestHash ||
+        existing.subscription.ownerUserId !== userId ||
+        existing.subscription.status === "ARCHIVED"
+      )
+        throw new ConflictException("Client subscription creation could not be replayed");
+      return existing.subscription;
+    }
   }
 
   async replace(

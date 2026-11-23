@@ -289,7 +289,13 @@ void test("personal subscription API uses authenticated private routes", async (
   assert.deepEqual(await listClientSubscriptions(session, fetcher), [subscription]);
   await createClientSubscription(
     session,
-    { displayName: "Musique", currencyCode: "XOF", amount: "2500", frequency: "MONTHLY" },
+    {
+      displayName: "Musique",
+      currencyCode: "XOF",
+      amount: "2500",
+      frequency: "MONTHLY",
+      requestKey: "00000000-0000-4000-8000-000000000001",
+    },
     fetcher,
   );
   await archiveClientSubscription(session, "subscription-a", fetcher);
@@ -298,6 +304,9 @@ void test("personal subscription API uses authenticated private routes", async (
 
   assert.equal(requests[0]?.url, "https://api.mansa.test/v1/client-subscriptions");
   assert.equal(requests[1]?.init?.method, "POST");
+  const body = requests[1].init.body;
+  assert.ok(typeof body === "string");
+  assert.match(body, /"requestKey":"00000000-0000-4000-8000-000000000001"/);
   assert.equal(
     requests[2]?.url,
     "https://api.mansa.test/v1/client-subscriptions/subscription-a/archive",

@@ -2,6 +2,56 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
+import { Prisma } from "../src/generated/prisma/client.js";
+
+void test("A retried subscription creation returns the same subscription and rejects a changed payload", async () => {
+  const subscription = { id: "sub-a", ownerUserId: "owner-a", status: "ACTIVE" };
+  const requestKey = "00000000-0000-4000-8000-000000000001";
+  let requestHash: string | undefined;
+  const tx = {
+    clientSubscription: { create: () => Promise.resolve(subscription) },
+    clientSubscriptionCreationRequest: {
+      create: ({
+        data,
+      }: {
+        data: { requestHash: string; requestKey: string; ownerUserId: string };
+      }) => {
+        assert.equal(data.ownerUserId, "owner-a");
+        assert.equal(data.requestKey, requestKey);
+        if (requestHash !== undefined)
+          throw new Prisma.PrismaClientKnownRequestError("duplicate", {
+            code: "P2002",
+            clientVersion: "test",
+          });
+        requestHash = data.requestHash;
+        return Promise.resolve(data);
+      },
+    },
+  };
+  const service = new ClientSubscriptionService({
+    $transaction: (run: (db: typeof tx) => Promise<unknown>) => run(tx),
+    clientSubscriptionCreationRequest: {
+      findUnique: (input: { where: unknown }) => {
+        assert.deepEqual(input.where, {
+          ownerUserId_requestKey: { ownerUserId: "owner-a", requestKey },
+        });
+        return Promise.resolve({ requestHash, subscription });
+      },
+    },
+  } as never);
+  const input = {
+    displayName: "Musique",
+    currencyCode: "EUR",
+    amount: "100",
+    frequency: "MONTHLY",
+  } as const;
+  assert.deepEqual(await service.create("owner-a", input, requestKey), subscription);
+  assert.deepEqual(await service.create("owner-a", input, requestKey), subscription);
+  await assert.rejects(
+    service.create("owner-a", { ...input, amount: "101" }, requestKey),
+    /could not be replayed/,
+  );
+});
 
 void test("Subscription budgets upsert by authenticated owner and currency", async () => {
   const service = new ClientSubscriptionService({

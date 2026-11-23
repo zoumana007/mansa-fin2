@@ -6,6 +6,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Length,
   Matches,
   Max,
@@ -33,6 +34,9 @@ class UpdateClientSubscriptionStatusDto {
   @IsIn(["ACTIVE", "PAUSED"])
   status!: "ACTIVE" | "PAUSED";
 }
+class CreateClientSubscriptionRequestDto extends CreateClientSubscriptionDto {
+  @IsOptional() @IsUUID("4") requestKey?: string;
+}
 class SaveClientSubscriptionBudgetDto {
   @Matches(/^[A-Z]{3}$/) currencyCode!: string;
   @Matches(/^[1-9]\d{0,18}$/) monthlyLimit!: string;
@@ -59,8 +63,12 @@ export class ClientSubscriptionController {
   }
 
   @Post()
-  create(@Req() request: AuthenticatedRequest, @Body() input: CreateClientSubscriptionDto) {
-    return this.subscriptions.create(request.authentication.userId, input);
+  create(@Req() request: AuthenticatedRequest, @Body() input: CreateClientSubscriptionRequestDto) {
+    return this.subscriptions.create(
+      request.authentication.userId,
+      input,
+      input.requestKey ?? undefined,
+    );
   }
 
   @Post(":id")

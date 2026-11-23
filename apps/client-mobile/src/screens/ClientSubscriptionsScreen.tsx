@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { randomUUID } from "expo-crypto";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
@@ -112,6 +113,8 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const submissionInFlight = useRef(false);
+  const pendingCreations = useRef(new Map<string, string>());
   const [exportGate] = useState(createDocumentRequestGate);
   const exporting = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
@@ -237,6 +240,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   };
 
   const create = async () => {
+    if (submissionInFlight.current) return;
     const normalizedCurrency = currencyCode.trim().toUpperCase();
     const atoms = /^[A-Z]{3}$/.test(normalizedCurrency)
       ? majorAmountToMinor(amount, normalizedCurrency)
@@ -262,6 +266,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       setError("Renseignez un libellé, un montant, une devise et une fréquence valides.");
       return;
     }
+    submissionInFlight.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -278,13 +283,19 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         category: category.trim() === "" ? null : category.trim(),
         ...(note.trim() === "" ? {} : { note: note.trim() }),
       };
-      const created =
-        editing === null
-          ? await createClientSubscription(session, input)
-          : await replaceClientSubscription(session, editing.id, input);
+      let created: ClientSubscription;
+      if (editing === null) {
+        const fingerprint = JSON.stringify(input);
+        const requestKey = pendingCreations.current.get(fingerprint) ?? randomUUID();
+        pendingCreations.current.set(fingerprint, requestKey);
+        created = await createClientSubscription(session, { ...input, requestKey });
+        pendingCreations.current.delete(fingerprint);
+      } else {
+        created = await replaceClientSubscription(session, editing.id, input);
+      }
       setItems((current) =>
         editing === null
-          ? [created, ...(current ?? [])]
+          ? [created, ...(current ?? []).filter((item) => item.id !== created.id)]
           : (current?.map((item) => (item.id === created.id ? created : item)) ?? []),
       );
       setDisplayName("");
@@ -299,6 +310,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création non confirmée.");
     } finally {
+      submissionInFlight.current = false;
       setBusy(false);
     }
   };
