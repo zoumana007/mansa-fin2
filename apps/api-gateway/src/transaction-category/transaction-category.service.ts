@@ -3,6 +3,12 @@ import { CapabilityDecisionService } from "../capability/capability-decision.ser
 import { BudgetService } from "../budget/budget.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 
+const comparisonWindowMs = 30 * 24 * 60 * 60 * 1_000;
+interface AnalysisRange {
+  gte: Date;
+  lt: Date;
+}
+
 function median(values: bigint[]) {
   const sorted = [...values].toSorted((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   const value = sorted[Math.floor(sorted.length / 2)];
@@ -49,9 +55,35 @@ export class TransactionCategoryService {
   }
   async summary(userId: string) {
     await this.guard(userId);
+    return this.readCategoryTotals(userId);
+  }
+
+  async homeAnalysis(userId: string, now = new Date()) {
+    await this.guard(userId);
+    const currentStart = new Date(now.getTime() - comparisonWindowMs);
+    const previousStart = new Date(currentStart.getTime() - comparisonWindowMs);
+    const range = { gte: currentStart, lt: now };
+    const [categories, comparison, merchants] = await Promise.all([
+      this.readCategoryTotals(userId, range),
+      this.readPeriodComparison(userId, now),
+      this.readMerchantTotals(userId, range),
+    ]);
+    return {
+      currentStart: currentStart.toISOString(),
+      previousStart: previousStart.toISOString(),
+      end: now.toISOString(),
+      categories,
+      comparison,
+      merchants,
+    };
+  }
+
+  private async readCategoryTotals(userId: string, range?: AnalysisRange) {
+    const periodScope =
+      range === undefined ? {} : { transaction: { status: "POSTED" as const, effectiveAt: range } };
     const [categories, entries, splits] = await Promise.all([
       this.prisma.clientTransactionCategory.findMany({
-        where: { ownerUserId: userId },
+        where: { ownerUserId: userId, ...periodScope },
         select: { transactionId: true, category: true },
       }),
       this.prisma.ledgerEntry.findMany({
@@ -59,12 +91,12 @@ export class TransactionCategoryService {
           status: "POSTED",
           direction: "DEBIT",
           account: { wallet: { ownerUserId: userId } },
-          transaction: { status: "POSTED" },
+          transaction: { status: "POSTED", ...(range === undefined ? {} : { effectiveAt: range }) },
         },
         select: { transactionId: true, amount: true, currencyCode: true },
       }),
       this.prisma.clientTransactionCategorySplit.findMany({
-        where: { ownerUserId: userId },
+        where: { ownerUserId: userId, ...periodScope },
         select: { transactionId: true, category: true, amount: true, currencyCode: true },
       }),
     ]);
@@ -72,11 +104,11 @@ export class TransactionCategoryService {
       categories.map((item) => [item.transactionId, item.category]),
     );
     const splitsByTransaction = new Map<string, typeof splits>();
-    for (const split of splits)
-      splitsByTransaction.set(split.transactionId, [
-        ...(splitsByTransaction.get(split.transactionId) ?? []),
-        split,
-      ]);
+    for (const split of splits) {
+      const lines = splitsByTransaction.get(split.transactionId);
+      if (lines === undefined) splitsByTransaction.set(split.transactionId, [split]);
+      else lines.push(split);
+    }
     const totals = new Map<string, { category: string; currencyCode: string; amount: bigint }>();
     const groupedEntries = new Map<string, (typeof entries)[number]>();
     for (const entry of entries) {
@@ -117,8 +149,12 @@ export class TransactionCategoryService {
   }
   async periodComparison(userId: string, now = new Date()) {
     await this.guard(userId);
-    const currentStart = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1_000);
-    const previousStart = new Date(currentStart.getTime() - 30 * 24 * 60 * 60 * 1_000);
+    return this.readPeriodComparison(userId, now);
+  }
+
+  private async readPeriodComparison(userId: string, now: Date) {
+    const currentStart = new Date(now.getTime() - comparisonWindowMs);
+    const previousStart = new Date(currentStart.getTime() - comparisonWindowMs);
     const entries = await this.prisma.ledgerEntry.findMany({
       where: {
         status: "POSTED",
@@ -152,11 +188,21 @@ export class TransactionCategoryService {
   }
   async merchantSummary(userId: string) {
     await this.guard(userId);
+    return this.readMerchantTotals(userId);
+  }
+
+  private async readMerchantTotals(userId: string, range?: AnalysisRange) {
     const payments = await this.prisma.payment.findMany({
       where: {
         initiatedByUserId: userId,
         status: "COMPLETED",
         payeeWallet: { merchantProfile: { isNot: null } },
+        ...(range === undefined
+          ? {}
+          : {
+              payerWallet: { ownerUserId: userId },
+              ledgerTransaction: { status: "POSTED" as const, effectiveAt: range },
+            }),
       },
       select: {
         amount: true,
@@ -180,10 +226,20 @@ export class TransactionCategoryService {
         amount: (current?.amount ?? 0n) + payment.amount,
       });
     }
-    return Array.from(totals.values(), (item) => ({
-      ...item,
-      amount: item.amount.toString(),
-    })).toSorted((left, right) => right.amount.localeCompare(left.amount));
+    return Array.from(totals.values())
+      .toSorted(
+        (left, right) =>
+          left.currencyCode.localeCompare(right.currencyCode) ||
+          (right.amount > left.amount
+            ? 1
+            : right.amount < left.amount
+              ? -1
+              : left.merchantId.localeCompare(right.merchantId)),
+      )
+      .map((item) => ({
+        ...item,
+        amount: item.amount.toString(),
+      }));
   }
   async subscriptionCandidates(userId: string) {
     await this.guard(userId);

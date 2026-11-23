@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
 export interface ClientTransactionCategory {
   id: string;
   transactionId: string;
@@ -22,6 +23,14 @@ export interface ClientMerchantSpendingTotal {
   merchantName: string;
   currencyCode: string;
   amount: string;
+}
+export interface ClientHomeAnalysis {
+  currentStart: string;
+  previousStart: string;
+  end: string;
+  categories: ClientSpendingCategoryTotal[];
+  comparison: ClientSpendingPeriodComparison[];
+  merchants: ClientMerchantSpendingTotal[];
 }
 export interface ClientSubscriptionCandidate {
   merchantId: string;
@@ -73,17 +82,102 @@ async function request<T>(
   body?: unknown,
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+      method,
+      redirect: "error",
+      cache: "no-store",
+      signal,
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    if (!response.ok) throw new Error("La catégorisation est indisponible.");
+    return (await response.json()) as T;
   });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new Error("La catégorisation est indisponible.");
-  return payload as T;
+}
+
+function analysisRecord(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new Error("Analyse invalide.");
+  return value as Record<string, unknown>;
+}
+
+function analysisField(
+  record: Record<string, unknown>,
+  field: string,
+  pattern = /^[\s\S]{1,200}$/u,
+) {
+  const value = record[field];
+  if (typeof value !== "string" || !pattern.test(value)) throw new Error("Analyse invalide.");
+  return value;
+}
+
+function analysisList<T>(value: unknown, parse: (row: Record<string, unknown>) => T): T[] {
+  if (!Array.isArray(value)) throw new Error("Analyse invalide.");
+  return value.map((item) => parse(analysisRecord(item)));
+}
+
+export function parseHomeAnalysis(value: unknown): ClientHomeAnalysis {
+  const record = analysisRecord(value);
+  const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+  const previousStart = analysisField(record, "previousStart", timestamp);
+  const currentStart = analysisField(record, "currentStart", timestamp);
+  const end = analysisField(record, "end", timestamp);
+  const duration = 30 * 24 * 60 * 60 * 1000;
+  if (
+    Date.parse(end) - Date.parse(currentStart) !== duration ||
+    Date.parse(currentStart) - Date.parse(previousStart) !== duration
+  )
+    throw new Error("Période d’analyse invalide.");
+  const currency = (row: Record<string, unknown>) =>
+    analysisField(row, "currencyCode", /^[A-Z]{3}$/);
+  const amount = (row: Record<string, unknown>, name: string) =>
+    analysisField(row, name, /^(?:0|[1-9]\d{0,39})$/);
+  return {
+    previousStart,
+    currentStart,
+    end,
+    categories: analysisList(record.categories, (row) => ({
+      category: analysisField(row, "category"),
+      currencyCode: currency(row),
+      amount: amount(row, "amount"),
+    })),
+    comparison: analysisList(record.comparison, (row) => {
+      const currentAmount = amount(row, "currentAmount");
+      const previousAmount = amount(row, "previousAmount");
+      const differenceAmount = analysisField(row, "differenceAmount", /^-?(?:0|[1-9]\d{0,39})$/);
+      if ((BigInt(currentAmount) - BigInt(previousAmount)).toString() !== differenceAmount)
+        throw new Error("Comparaison invalide.");
+      return {
+        currencyCode: currency(row),
+        currentAmount,
+        previousAmount,
+        differenceAmount,
+        averageDailyAmount: amount(row, "averageDailyAmount"),
+      };
+    }),
+    merchants: analysisList(record.merchants, (row) => ({
+      merchantId: analysisField(row, "merchantId"),
+      merchantName: analysisField(row, "merchantName"),
+      currencyCode: currency(row),
+      amount: amount(row, "amount"),
+    })),
+  };
+}
+
+export async function getClientHomeAnalysis(session: ClientSession, fetcher?: typeof fetch) {
+  return parseHomeAnalysis(
+    await request<unknown>(
+      session,
+      "/v1/transaction-categories/summary/home",
+      "GET",
+      undefined,
+      fetcher,
+    ),
+  );
 }
 export function listClientTransactionCategories(session: ClientSession, fetcher?: typeof fetch) {
   return request<ClientTransactionCategory[]>(

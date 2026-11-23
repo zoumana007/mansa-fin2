@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
 import { IsIn, IsString, Length } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -19,6 +19,11 @@ export class TransactionCategoryController {
   }
   @Get("summary") summary(@Req() request: AuthenticatedRequest) {
     return this.categories.summary(request.authentication.userId);
+  }
+  @Get("summary/home")
+  @Header("Cache-Control", "private, no-store")
+  homeAnalysis(@Req() request: AuthenticatedRequest) {
+    return this.categories.homeAnalysis(request.authentication.userId);
   }
   @Get("summary/periods") periodComparison(@Req() request: AuthenticatedRequest) {
     return this.categories.periodComparison(request.authentication.userId);

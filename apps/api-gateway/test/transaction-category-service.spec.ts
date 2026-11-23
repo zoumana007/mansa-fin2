@@ -3,6 +3,75 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
+void test("Accueil scopes categories, comparison and posted merchant data to the same server window", async () => {
+  const now = new Date("2027-03-01T12:00:00.000Z");
+  const start = new Date("2027-01-30T12:00:00.000Z");
+  const previous = new Date("2026-12-31T12:00:00.000Z");
+  const reads: { where: unknown }[] = [];
+  const db = {
+    clientTransactionCategory: { findMany: () => Promise.resolve([]) },
+    clientTransactionCategorySplit: { findMany: () => Promise.resolve([]) },
+    ledgerEntry: {
+      findMany: (query: { where: unknown }) => {
+        reads.push(query);
+        return Promise.resolve([]);
+      },
+    },
+    payment: {
+      findMany: (query: { where: unknown }) => {
+        reads.push(query);
+        return Promise.resolve([]);
+      },
+    },
+  };
+  const service = new TransactionCategoryService(
+    db as never,
+    {
+      evaluateForClient: (userId: string, capability: string) => {
+        assert.equal(userId, "owner");
+        assert.equal(capability, "spendingAnalysis");
+        return Promise.resolve(enabled);
+      },
+    } as never,
+  );
+  assert.deepEqual(await service.homeAnalysis("owner", now), {
+    currentStart: start.toISOString(),
+    previousStart: previous.toISOString(),
+    end: now.toISOString(),
+    categories: [],
+    comparison: [],
+    merchants: [],
+  });
+  assert.deepEqual(
+    reads.map(({ where }) => where),
+    [
+      {
+        status: "POSTED",
+        direction: "DEBIT",
+        account: { wallet: { ownerUserId: "owner" } },
+        transaction: { status: "POSTED", effectiveAt: { gte: start, lt: now } },
+      },
+      {
+        status: "POSTED",
+        direction: "DEBIT",
+        account: { wallet: { ownerUserId: "owner" } },
+        transaction: { status: "POSTED", effectiveAt: { gte: previous, lt: now } },
+      },
+      {
+        initiatedByUserId: "owner",
+        status: "COMPLETED",
+        payerWallet: { ownerUserId: "owner" },
+        payeeWallet: { merchantProfile: { isNot: null } },
+        ledgerTransaction: { status: "POSTED", effectiveAt: { gte: start, lt: now } },
+      },
+    ],
+  );
+  const denied = new TransactionCategoryService(
+    {} as never,
+    { evaluateForClient: () => Promise.resolve({ ...enabled, servicingEnabled: false }) } as never,
+  );
+  await assert.rejects(denied.homeAnalysis("owner", now), ConflictException);
+});
 void test("transaction categories remain private and only apply to an owned transaction", async () => {
   let where: unknown;
   const service = new TransactionCategoryService(
