@@ -1,4 +1,5 @@
 import type { PersistedClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
 
 export interface AuthTokens {
   accessToken: string;
@@ -49,15 +50,48 @@ function endpoint(baseUrl: string, path: string): string {
 }
 
 async function json<T>(response: Response): Promise<T> {
-  const payload: unknown = await response.json();
   if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "La demande d’authentification a échoué.";
-    throw new AuthApiError(message, response.status);
+    throw new AuthApiError("La demande d’authentification a échoué.", response.status);
   }
+  const payload: unknown = await response.json();
   return payload as T;
+}
+
+function authRequest<T>(
+  fetcher: Fetcher,
+  url: string,
+  init: RequestInit,
+  decode: (response: Response) => Promise<T>,
+) {
+  return withDocumentRequestDeadline(async (signal) =>
+    decode(await fetcher(url, { ...init, signal, cache: "no-store", redirect: "error" })),
+  );
+}
+
+async function authTokens(response: Response): Promise<AuthTokens> {
+  const data = await json<unknown>(response);
+  if (
+    data === null ||
+    typeof data !== "object" ||
+    !("accessToken" in data) ||
+    typeof data.accessToken !== "string" ||
+    data.accessToken.length === 0 ||
+    !("refreshToken" in data) ||
+    typeof data.refreshToken !== "string" ||
+    data.refreshToken.length === 0 ||
+    !("expiresIn" in data) ||
+    typeof data.expiresIn !== "number" ||
+    !Number.isSafeInteger(data.expiresIn) ||
+    data.expiresIn <= 0 ||
+    !Number.isFinite(Date.now() + data.expiresIn * 1000) ||
+    data.expiresIn > 8_640_000_000
+  )
+    throw new Error("La session reçue n’a pas pu être vérifiée.");
+  return {
+    accessToken: data.accessToken,
+    refreshToken: data.refreshToken,
+    expiresIn: data.expiresIn,
+  };
 }
 
 export async function login(
@@ -65,8 +99,10 @@ export async function login(
   input: { email: string; password: string; deviceIdentifier: string },
   fetcher: Fetcher = fetch,
 ): Promise<PersistedClientSession> {
-  const tokens = await json<AuthTokens>(
-    await fetcher(endpoint(baseUrl, "/v1/auth/login"), {
+  const tokens = await authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/auth/login"),
+    {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -79,7 +115,8 @@ export async function login(
           applicationVersion: "0.0.1",
         },
       }),
-    }),
+    },
+    authTokens,
   );
   try {
     return await completeSession(baseUrl, tokens, fetcher);
@@ -108,8 +145,10 @@ export async function register(
   },
   fetcher: Fetcher = fetch,
 ): Promise<PersistedClientSession> {
-  const tokens = await json<AuthTokens>(
-    await fetcher(endpoint(baseUrl, "/v1/auth/register"), {
+  const tokens = await authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/auth/register"),
+    {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -130,9 +169,15 @@ export async function register(
           applicationVersion: "0.0.1",
         },
       }),
-    }),
+    },
+    authTokens,
   );
-  return completeSession(baseUrl, tokens, fetcher);
+  try {
+    return await completeSession(baseUrl, tokens, fetcher);
+  } catch (error) {
+    void revokeTokens(baseUrl, tokens.refreshToken, fetcher).catch(() => undefined);
+    throw error;
+  }
 }
 
 export interface PasswordRecoveryChallenge {
@@ -147,12 +192,15 @@ export async function startPasswordRecovery(
   email: string,
   fetcher: Fetcher = fetch,
 ): Promise<PasswordRecoveryChallenge> {
-  return json<PasswordRecoveryChallenge>(
-    await fetcher(endpoint(baseUrl, "/v1/auth/password-recovery"), {
+  return authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/auth/password-recovery"),
+    {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: email.trim() }),
-    }),
+    },
+    json<PasswordRecoveryChallenge>,
   );
 }
 
@@ -161,12 +209,15 @@ export async function verifyPasswordRecovery(
   input: { challengeId: string; code: string; verificationRequestId: string },
   fetcher: Fetcher = fetch,
 ): Promise<{ recoveryToken: string }> {
-  return json<{ recoveryToken: string }>(
-    await fetcher(endpoint(baseUrl, "/v1/auth/password-recovery/verify"), {
+  return authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/auth/password-recovery/verify"),
+    {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
-    }),
+    },
+    json<{ recoveryToken: string }>,
   );
 }
 
@@ -175,26 +226,40 @@ export async function completePasswordRecovery(
   input: { recoveryToken: string; password: string },
   fetcher: Fetcher = fetch,
 ): Promise<void> {
-  const response = await fetcher(endpoint(baseUrl, "/v1/auth/password-recovery/complete"), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(input),
-  });
-  if (!response.ok) await json<unknown>(response);
+  await authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/auth/password-recovery/complete"),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(input),
+    },
+    async (response) => {
+      if (!response.ok) await json<unknown>(response);
+    },
+  );
 }
 
 export async function refreshSession(
   session: PersistedClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<PersistedClientSession> {
-  const tokens = await json<AuthTokens>(
-    await fetcher(endpoint(session.apiBaseUrl, "/v1/auth/refresh"), {
+  const tokens = await authRequest(
+    fetcher,
+    endpoint(session.apiBaseUrl, "/v1/auth/refresh"),
+    {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ refreshToken: session.refreshToken }),
-    }),
+    },
+    authTokens,
   );
-  return { ...session, ...tokens, accessTokenExpiresAt: expiresAt(tokens.expiresIn) };
+  return {
+    ...session,
+    accessToken: tokens.accessToken,
+    refreshToken: tokens.refreshToken,
+    accessTokenExpiresAt: expiresAt(tokens.expiresIn),
+  };
 }
 
 export async function logout(
@@ -209,12 +274,18 @@ async function revokeTokens(
   refreshToken: string,
   fetcher: Fetcher,
 ): Promise<void> {
-  const response = await fetcher(endpoint(baseUrl, "/v1/auth/logout"), {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ refreshToken }),
-  });
-  if (!response.ok && response.status !== 401) await json<unknown>(response);
+  await authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/auth/logout"),
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ refreshToken }),
+    },
+    async (response) => {
+      if (!response.ok && response.status !== 401) await json<unknown>(response);
+    },
+  );
 }
 
 async function completeSession(
@@ -222,10 +293,13 @@ async function completeSession(
   tokens: AuthTokens,
   fetcher: Fetcher,
 ): Promise<PersistedClientSession> {
-  const wallets = await json<WalletSummary[]>(
-    await fetcher(endpoint(baseUrl, "/v1/wallets/me"), {
+  const wallets = await authRequest(
+    fetcher,
+    endpoint(baseUrl, "/v1/wallets/me"),
+    {
       headers: { authorization: `Bearer ${tokens.accessToken}` },
-    }),
+    },
+    json<WalletSummary[]>,
   );
   const wallet = wallets.find(
     (candidate) =>

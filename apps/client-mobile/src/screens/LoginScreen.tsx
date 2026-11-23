@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -33,8 +33,11 @@ export function LoginScreen({
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const submitting = useRef(false);
 
   const submit = async () => {
+    if (submitting.current || email.trim() === "" || password === "") return;
+    submitting.current = true;
     setLoading(true);
     setError(null);
     try {
@@ -49,6 +52,7 @@ export function LoginScreen({
       setPassword("");
       setError(authenticationErrorMessage(caught, "login"));
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -70,12 +74,15 @@ export function LoginScreen({
           <Text accessibilityRole="header" style={styles.title}>
             Bon retour.
           </Text>
-          <Text style={styles.body}>Connectez-vous pour retrouver votre espace Mansa sur cet appareil.</Text>
+          <Text style={styles.body}>
+            Connectez-vous pour retrouver votre espace Mansa sur cet appareil.
+          </Text>
         </View>
         <GlassPanel accentColor={identityTheme.accent} style={styles.form}>
           <Text style={styles.label}>Adresse e-mail</Text>
           <TextInput
             accessibilityLabel="Adresse e-mail"
+            editable={!loading}
             autoCapitalize="none"
             autoComplete="email"
             keyboardType="email-address"
@@ -88,6 +95,7 @@ export function LoginScreen({
           <Text style={styles.label}>Mot de passe</Text>
           <TextInput
             accessibilityLabel="Mot de passe"
+            editable={!loading}
             autoCapitalize="none"
             autoComplete="current-password"
             onChangeText={setPassword}
@@ -106,11 +114,17 @@ export function LoginScreen({
           {loading ? "Connexion…" : "Se connecter"}
         </ActionButton>
         {error === null ? null : <ContentState message={error} state="error" />}
-        <ActionButton accessibilityHint="Ouvre la récupération sécurisée du compte" onPress={onRecover} variant="secondary">
+        <ActionButton
+          accessibilityHint="Ouvre la récupération sécurisée du compte"
+          disabled={loading}
+          onPress={onRecover}
+          variant="secondary"
+        >
           Mot de passe oublié ?
         </ActionButton>
         <ActionButton
           accessibilityHint="Ouvre le formulaire de création de compte Mansa"
+          disabled={loading}
           onPress={onRegister}
           variant="secondary"
         >
@@ -123,7 +137,13 @@ export function LoginScreen({
 
 const styles = StyleSheet.create({
   viewport: { flex: 1 },
-  container: { flexGrow: 1, gap: spacing.lg, justifyContent: "center", padding: spacing.lg, paddingVertical: spacing.xl },
+  container: {
+    flexGrow: 1,
+    gap: spacing.lg,
+    justifyContent: "center",
+    padding: spacing.lg,
+    paddingVertical: spacing.xl,
+  },
   brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
   brandMark: {
     alignItems: "center",

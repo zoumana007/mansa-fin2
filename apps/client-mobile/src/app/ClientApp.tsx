@@ -10,13 +10,15 @@ import { OnboardingScreen, type OnboardingContext } from "../screens/OnboardingS
 import { colors } from "../theme/tokens";
 import type { PersistedClientSession } from "../api/client-session";
 import type { ConnectionState } from "../utils/connectivity";
-import { AuthApiError, logout, refreshSession } from "../api/auth";
+import { logout, refreshSession } from "../api/auth";
 import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
+import { ActionButton } from "../components/ActionButton";
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
 import { PasswordRecoveryScreen } from "../screens/PasswordRecoveryScreen";
 import { SplashScreen } from "../screens/SplashScreen";
+import { createSessionLifecycle } from "../services/session-lifecycle";
 
 export function ClientApp({
   // Expo injects public build-time variables as an untyped runtime map.
@@ -39,62 +41,64 @@ export function ClientApp({
   const [startPhoneVerification, setStartPhoneVerification] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
-
+  const [sessionError, setSessionError] = useState<string | null>(null);
+  const [signOutFailed, setSignOutFailed] = useState(false);
+  const [lifecycle] = useState(() =>
+    createSessionLifecycle(
+      {
+        load: loadSession,
+        save: saveSession,
+        clear: clearSession,
+        renew: refreshSession,
+        revoke: logout,
+      },
+      (next) => {
+        if (next !== null) setOnboardingComplete(true);
+        setSession(next);
+      },
+    ),
+  );
 
   useEffect(() => {
-    void (async () => {
-      try {
-        const stored = await loadSession();
-        if (stored === null) return;
-        if (stored.apiBaseUrl !== apiBaseUrl.replace(/\/$/, "")) {
-          await clearSession();
-          return;
-        }
-        if (connectionState !== "online") {
-          setSession(stored);
-          return;
-        }
-        try {
-          const refreshed = await refreshSession(stored);
-          await saveSession(refreshed);
-          setSession(refreshed);
-        } catch (error) {
-          if (error instanceof AuthApiError && error.status === 401) await clearSession();
-          else setSession(stored);
-        }
-      } catch {
-        setSession(null);
-      } finally {
-        setRestoring(false);
-      }
-    })();
-  }, [apiBaseUrl, connectionState]);
+    let current = true;
+    setRestoring(true);
+    setSession(null);
+    void lifecycle
+      .restore(apiBaseUrl)
+      .catch(() => {
+        if (current) setSessionError("La session enregistrée est inaccessible sur cet appareil.");
+      })
+      .finally(() => {
+        if (current) setRestoring(false);
+      });
+    return () => {
+      current = false;
+      lifecycle.invalidate();
+    };
+  }, [apiBaseUrl, lifecycle]);
 
   useEffect(() => {
     if (session === null || connectionState !== "online") return;
+    let current = true;
+    let timeout: ReturnType<typeof setTimeout>;
+    const renew = () => {
+      void lifecycle.renew(session).catch(() => {
+        if (!current) return;
+        setSessionError("Impossible de renouveler la session. Nouvelle tentative dans un instant.");
+        timeout = setTimeout(renew, 30_000);
+      });
+    };
+    setSessionError(null);
     const delay = Math.max(
-      30_000,
-      new Date(session.accessTokenExpiresAt).getTime() - Date.now() - 60_000,
+      0,
+      Math.min(2_147_483_647, Date.parse(session.accessTokenExpiresAt) - Date.now() - 60_000),
     );
-    const timeout = setTimeout(() => {
-      void refreshSession(session)
-        .then(async (refreshed) => {
-          await saveSession(refreshed);
-          setSession(refreshed);
-        })
-        .catch(async (error: unknown) => {
-          if (error instanceof AuthApiError && error.status === 401) {
-            await clearSession();
-            setSession(null);
-          } else {
-            setSession((current) => (current === null ? null : { ...current }));
-          }
-        });
-    }, delay);
+    timeout = setTimeout(renew, delay);
     return () => {
+      current = false;
       clearTimeout(timeout);
     };
-  }, [connectionState, session]);
+  }, [connectionState, lifecycle, session]);
 
   useEffect(() => {
     if (session === null) {
@@ -110,18 +114,23 @@ export function ClientApp({
   }, [session]);
 
   const authenticated = async (authenticatedSession: PersistedClientSession) => {
-    await saveSession(authenticatedSession);
-    setSession(authenticatedSession);
+    await lifecycle.install(authenticatedSession);
   };
 
   const signOut = async () => {
-    const current = session;
-    await clearSession();
-    setSession(null);
-    if (current !== null)
-      await logout(current).catch(() => {
-        // Local tokens are already erased; remote revocation can expire server-side.
-      });
+    setStartPhoneVerification(false);
+    setAuthView("login");
+    setOnboardingComplete(true);
+    setSessionError(null);
+    setSignOutFailed(false);
+    try {
+      await lifecycle.signOut();
+    } catch {
+      setSignOutFailed(true);
+      setSessionError(
+        "Impossible d’effacer la session enregistrée. Réessayez de vous déconnecter.",
+      );
+    }
   };
 
   const unlock = async () => {
@@ -131,7 +140,9 @@ export function ClientApp({
       LocalAuthentication.isEnrolledAsync(),
     ]);
     if (!hasHardware || !enrolled) {
-      setUnlockError("La biométrie n’est pas disponible sur cet appareil. Connectez-vous à nouveau.");
+      setUnlockError(
+        "La biométrie n’est pas disponible sur cet appareil. Connectez-vous à nouveau.",
+      );
       return;
     }
     const result = await LocalAuthentication.authenticateAsync({
@@ -144,7 +155,7 @@ export function ClientApp({
 
   let content;
   if (restoring) content = <SplashScreen />;
-  else if (!onboardingComplete)
+  else if (!onboardingComplete && session === null)
     content = (
       <OnboardingScreen
         onContinue={(context) => {
@@ -160,18 +171,32 @@ export function ClientApp({
     );
   else if (apiBaseUrl.length === 0)
     content = <ContentState message="L’URL de l’API Mansa n’est pas configurée." state="error" />;
+  else if (signOutFailed)
+    content = (
+      <ActionButton
+        accessibilityHint="Réessaie d’effacer la session locale"
+        onPress={() => void signOut()}
+      >
+        Réessayer la déconnexion
+      </ActionButton>
+    );
   else if (session === null)
     content =
       authView === "recovery" ? (
-        <PasswordRecoveryScreen apiBaseUrl={apiBaseUrl} onLogin={() => { setAuthView("login"); }} />
+        <PasswordRecoveryScreen
+          apiBaseUrl={apiBaseUrl}
+          onLogin={() => {
+            setAuthView("login");
+          }}
+        />
       ) : authView === "register" ? (
         <RegisterScreen
           apiBaseUrl={apiBaseUrl}
           onboarding={onboardingContext}
           environment={environment}
           onAuthenticated={async (createdSession) => {
-            setStartPhoneVerification(true);
             await authenticated(createdSession);
+            setStartPhoneVerification(true);
           }}
           onEditContext={() => {
             setOnboardingComplete(false);
@@ -188,17 +213,29 @@ export function ClientApp({
             if (onboardingContext === null) setOnboardingComplete(false);
             setAuthView("register");
           }}
-          onRecover={() => { setAuthView("recovery"); }}
+          onRecover={() => {
+            setAuthView("recovery");
+          }}
         />
       );
   else if (appLocked)
     content = (
       <View style={styles.lockScreen}>
-        <Text accessibilityRole="header" style={styles.lockTitle}>Mansa est verrouillée</Text>
-        <Text style={styles.lockBody}>Déverrouillez avec la biométrie de cet appareil pour reprendre votre session.</Text>
-        <Text accessibilityLiveRegion="polite" style={styles.lockError}>{unlockError}</Text>
-        <Text accessibilityRole="button" onPress={() => void unlock()} style={styles.unlockButton}>Déverrouiller</Text>
-        <Text accessibilityRole="button" onPress={() => void signOut()} style={styles.signOutLink}>Se connecter à nouveau</Text>
+        <Text accessibilityRole="header" style={styles.lockTitle}>
+          Mansa est verrouillée
+        </Text>
+        <Text style={styles.lockBody}>
+          Déverrouillez avec la biométrie de cet appareil pour reprendre votre session.
+        </Text>
+        <Text accessibilityLiveRegion="polite" style={styles.lockError}>
+          {unlockError}
+        </Text>
+        <Text accessibilityRole="button" onPress={() => void unlock()} style={styles.unlockButton}>
+          Déverrouiller
+        </Text>
+        <Text accessibilityRole="button" onPress={() => void signOut()} style={styles.signOutLink}>
+          Se connecter à nouveau
+        </Text>
       </View>
     );
   else
@@ -217,6 +254,7 @@ export function ClientApp({
         {session === null ? null : <AuthenticatedScreenCaptureGuard />}
         <StatusBar style="light" />
         <ConnectionBanner state={connectionState} />
+        {sessionError === null ? null : <ContentState message={sessionError} state="error" />}
         {content}
       </SafeAreaView>
     </SafeAreaProvider>
@@ -234,6 +272,14 @@ const styles = StyleSheet.create({
   lockTitle: { color: colors.text, fontSize: 28, fontWeight: "800" },
   lockBody: { color: colors.textMuted, fontSize: 16, lineHeight: 24, textAlign: "center" },
   lockError: { color: colors.danger, fontSize: 14, textAlign: "center" },
-  unlockButton: { backgroundColor: colors.primary, borderRadius: 18, color: colors.primaryText, fontWeight: "800", overflow: "hidden", paddingHorizontal: 24, paddingVertical: 14 },
+  unlockButton: {
+    backgroundColor: colors.primary,
+    borderRadius: 18,
+    color: colors.primaryText,
+    fontWeight: "800",
+    overflow: "hidden",
+    paddingHorizontal: 24,
+    paddingVertical: 14,
+  },
   signOutLink: { color: colors.textMuted, fontWeight: "700", padding: 12 },
 });

@@ -38,7 +38,13 @@ export class AuthService {
     if (await this.prisma.user.findUnique({ where: { email }, select: { id: true } })) {
       throw new ConflictException("Unable to create account");
     }
-    if (input.username && await this.prisma.userProfile.findUnique({ where: { username: input.username }, select: { id: true } })) {
+    if (
+      input.username &&
+      (await this.prisma.userProfile.findUnique({
+        where: { username: input.username },
+        select: { id: true },
+      }))
+    ) {
       throw new ConflictException("Unable to create account");
     }
     const passwordHash = await hash(input.password, {
@@ -90,7 +96,11 @@ export class AuthService {
           },
         });
         await tx.userProfileAudit.create({
-          data: { profileId: profile.id, actorUserId: user.id, action: "profile.create.registration" },
+          data: {
+            profileId: profile.id,
+            actorUserId: user.id,
+            action: "profile.create.registration",
+          },
         });
       }
       await tx.roleAssignment.create({
@@ -244,20 +254,57 @@ export class AuthService {
       throw new UnauthorizedException("Invalid session");
     }
     if (session.refreshTokenHash !== parsed.hash) {
-      await this.prisma.userSession.update({
-        where: { id: session.id },
-        data: { status: "REVOKED", revokedAt: new Date() },
-      });
+      await this.revokeForConsumedToken(session.id, parsed.hash);
       throw new UnauthorizedException("Invalid session");
     }
-    return this.issue(session.userId, session.id, session.countryCode ?? undefined);
+    const refresh = this.tokens.createRefreshToken(session.id);
+    const accessToken = await this.tokens.createAccessToken(
+      session.userId,
+      session.id,
+      session.countryCode ?? undefined,
+    );
+    const now = new Date();
+    const rotated = await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.userSession.updateMany({
+        where: {
+          id: session.id,
+          status: "ACTIVE",
+          expiresAt: { gt: now },
+          refreshTokenHash: parsed.hash,
+        },
+        data: { refreshTokenHash: refresh.hash, lastActivityAt: now },
+      });
+      if (updated.count !== 1) return false;
+      await tx.consumedSessionRefreshToken.create({
+        data: { sessionId: session.id, tokenHash: parsed.hash },
+      });
+      return true;
+    });
+    if (!rotated) {
+      await this.revokeForConsumedToken(session.id, parsed.hash);
+      throw new UnauthorizedException("Invalid session");
+    }
+    return { accessToken, refreshToken: refresh.token, expiresIn: 900 };
+  }
+
+  private async revokeForConsumedToken(sessionId: string, tokenHash: string) {
+    const consumed = await this.prisma.consumedSessionRefreshToken.findUnique({
+      where: { sessionId_tokenHash: { sessionId, tokenHash } },
+      select: { sessionId: true },
+    });
+    if (consumed !== null) {
+      await this.prisma.userSession.updateMany({
+        where: { id: sessionId, status: "ACTIVE" },
+        data: { status: "REVOKED", revokedAt: new Date() },
+      });
+    }
   }
 
   async logout(token: string): Promise<void> {
     const parsed = this.tokens.parseRefreshToken(token);
     if (!parsed) return;
     await this.prisma.userSession.updateMany({
-      where: { id: parsed.sessionId, status: "ACTIVE" },
+      where: { id: parsed.sessionId, status: "ACTIVE", refreshTokenHash: parsed.hash },
       data: { status: "REVOKED", revokedAt: new Date() },
     });
   }
@@ -283,7 +330,12 @@ export class AuthService {
       userId: user.id,
       ...(user.countryCode === null ? {} : { countryCode: user.countryCode }),
     });
-    return { accepted: true, challengeId: issued.challengeId, expiresAt: issued.expiresAt, maskedContact: issued.maskedContact };
+    return {
+      accepted: true,
+      challengeId: issued.challengeId,
+      expiresAt: issued.expiresAt,
+      maskedContact: issued.maskedContact,
+    };
   }
 
   async verifyPasswordRecovery(challengeId: string, code: string, verificationRequestId: string) {
@@ -294,8 +346,15 @@ export class AuthService {
     if (challenge?.purpose !== "PASSWORD_RECOVERY_EMAIL") {
       throw new UnauthorizedException("Invalid password recovery");
     }
-    await this.challenges.verify({ challengeId, code, userId: challenge.userId, verificationRequestId });
-    return { recoveryToken: await this.tokens.createPasswordRecoveryToken(challenge.userId, challengeId) };
+    await this.challenges.verify({
+      challengeId,
+      code,
+      userId: challenge.userId,
+      verificationRequestId,
+    });
+    return {
+      recoveryToken: await this.tokens.createPasswordRecoveryToken(challenge.userId, challengeId),
+    };
   }
 
   async completePasswordRecovery(recoveryToken: string, password: string): Promise<void> {
@@ -306,11 +365,21 @@ export class AuthService {
       throw new UnauthorizedException("Invalid password recovery");
     }
     const challenge = await this.prisma.verificationChallenge.findFirst({
-      where: { id: recovered.challengeId, userId: recovered.userId, purpose: "PASSWORD_RECOVERY_EMAIL", status: "VERIFIED" },
+      where: {
+        id: recovered.challengeId,
+        userId: recovered.userId,
+        purpose: "PASSWORD_RECOVERY_EMAIL",
+        status: "VERIFIED",
+      },
       select: { id: true },
     });
     if (challenge === null) throw new UnauthorizedException("Invalid password recovery");
-    const passwordHash = await hash(password, { type: argon2id, memoryCost: 19_456, timeCost: 2, parallelism: 1 });
+    const passwordHash = await hash(password, {
+      type: argon2id,
+      memoryCost: 19_456,
+      timeCost: 2,
+      parallelism: 1,
+    });
     await this.prisma.$transaction(async (tx) => {
       // Claiming the verified challenge in the same transaction makes the short-lived
       // recovery token single-use even when two requests arrive concurrently.
@@ -367,7 +436,10 @@ export class AuthService {
 
   private assertProfileInput(input: RegisterDto): void {
     const values = [input.firstName, input.lastName, input.username];
-    if (values.some((value) => value !== undefined) && values.some((value) => value === undefined)) {
+    if (
+      values.some((value) => value !== undefined) &&
+      values.some((value) => value === undefined)
+    ) {
       throw new ConflictException("Profile details must be provided together");
     }
   }

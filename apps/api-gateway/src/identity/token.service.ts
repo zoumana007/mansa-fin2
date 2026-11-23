@@ -60,7 +60,9 @@ export class TokenService {
       .sign(this.accessSecret);
   }
 
-  async verifyPasswordRecoveryToken(token: string): Promise<{ userId: string; challengeId: string }> {
+  async verifyPasswordRecoveryToken(
+    token: string,
+  ): Promise<{ userId: string; challengeId: string }> {
     const { payload } = await jwtVerify(token, this.accessSecret, {
       algorithms: ["HS256"],
       issuer: "mansa-identity",
@@ -82,7 +84,11 @@ export class TokenService {
     if (separator < 1) return null;
     const sessionId = token.slice(0, separator);
     const secret = token.slice(separator + 1);
-    if (!/^[0-9a-f-]{36}$/i.test(sessionId) || secret.length < 40) return null;
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sessionId) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(secret)
+    )
+      return null;
     return { sessionId, hash: this.hash(secret) };
   }
 

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { PersistedClientSession } from "../api/client-session";
 import { AuthApiError, authenticationErrorMessage, register } from "../api/auth";
@@ -30,6 +30,7 @@ export function RegisterScreen({
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
@@ -44,10 +45,13 @@ export function RegisterScreen({
   const passwordValid = Object.values(passwordChecks).every(Boolean);
 
   const submit = async () => {
+    if (submitting.current) return;
     if (onboarding === null) {
       setError("Choisissez votre pays, votre devise et votre langue avant de créer le compte.");
       return;
     }
+    if (!termsAccepted || !privacyAccepted || !passwordValid) return;
+    submitting.current = true;
     setLoading(true);
     setError(null);
     setAccountExists(false);
@@ -75,6 +79,7 @@ export function RegisterScreen({
       setAccountExists(caught instanceof AuthApiError && caught.status === 409);
       setError(authenticationErrorMessage(caught, "register"));
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -105,6 +110,7 @@ export function RegisterScreen({
         </View>
         <Pressable
           accessibilityRole="button"
+          disabled={loading}
           onPress={onEditContext}
           style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
         >
@@ -140,7 +146,10 @@ export function RegisterScreen({
           style={styles.input}
           value={username}
         />
-        <Text style={styles.passwordHint}>Votre identifiant est visible lors d’un virement Mansa. Il contient 3 à 30 caractères minuscules, chiffres ou _.</Text>
+        <Text style={styles.passwordHint}>
+          Votre identifiant est visible lors d’un virement Mansa. Il contient 3 à 30 caractères
+          minuscules, chiffres ou _.
+        </Text>
         <Text style={styles.label}>Adresse e-mail</Text>
         <TextInput
           autoCapitalize="none"
@@ -190,6 +199,7 @@ export function RegisterScreen({
         <Text style={styles.legalIntro}>Lisez les documents applicables avant de continuer.</Text>
         <Pressable
           accessibilityRole="checkbox"
+          disabled={loading}
           accessibilityState={{ checked: termsAccepted }}
           onPress={() => {
             setTermsAccepted((accepted) => !accepted);
@@ -201,6 +211,7 @@ export function RegisterScreen({
         </Pressable>
         <Pressable
           accessibilityRole="checkbox"
+          disabled={loading}
           accessibilityState={{ checked: privacyAccepted }}
           onPress={() => {
             setPrivacyAccepted((accepted) => !accepted);
@@ -231,6 +242,7 @@ export function RegisterScreen({
       {accountExists ? (
         <ActionButton
           accessibilityHint="Ouvre la connexion pour reprendre le compte déjà créé"
+          disabled={loading}
           onPress={onLogin}
         >
           Me connecter à ce compte
@@ -238,6 +250,7 @@ export function RegisterScreen({
       ) : null}
       <ActionButton
         accessibilityHint="Revient au formulaire de connexion Mansa"
+        disabled={loading}
         onPress={onLogin}
         variant="secondary"
       >
