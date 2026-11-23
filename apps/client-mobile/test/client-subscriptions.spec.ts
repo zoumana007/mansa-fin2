@@ -24,6 +24,7 @@ import {
 } from "../src/services/subscription-export.js";
 import {
   activeSubscriptionReminders,
+  subscriptionCalendarDates,
   subscriptionDateInput,
   upcomingSubscriptionDates,
 } from "../src/utils/subscription-dates.js";
@@ -53,6 +54,31 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Projected calendar preserves the billing day after a shorter month", () => {
+  const calendar = subscriptionCalendarDates(
+    [
+      { ...subscription, nextBillingAt: "2028-01-31T00:00:00.000Z" },
+      {
+        ...subscription,
+        id: "paused",
+        status: "PAUSED",
+        nextBillingAt: "2028-02-15T00:00:00.000Z",
+      },
+    ],
+    new Date(2028, 0, 31, 15),
+    90,
+  );
+  assert.deepEqual(
+    calendar.map(({ day, estimated }) => [new Date(day).toISOString().slice(0, 10), estimated]),
+    [
+      ["2028-01-31", false],
+      ["2028-02-29", true],
+      ["2028-03-31", true],
+      ["2028-04-30", true],
+    ],
+  );
+});
 
 void test("Next month forecast counts exact charges per currency and respects trial dates", () => {
   const forecast = forecastNextSubscriptionMonth(

@@ -45,7 +45,7 @@ import {
 import {
   activeSubscriptionReminders,
   subscriptionDateInput,
-  upcomingSubscriptionDates,
+  subscriptionCalendarDates,
   type SubscriptionHorizon,
 } from "../utils/subscription-dates";
 import {
@@ -111,6 +111,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [note, setNote] = useState("");
   const [essential, setEssential] = useState(false);
   const [horizon, setHorizon] = useState<SubscriptionHorizon>(7);
+  const [calendarLimit, setCalendarLimit] = useState(20);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submissionInFlight = useRef(false);
@@ -181,7 +182,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
 
   const today = new Date();
   const forecast = forecastNextSubscriptionMonth(items ?? [], today);
-  const upcoming = upcomingSubscriptionDates(items ?? [], today, horizon);
+  const upcoming = subscriptionCalendarDates(items ?? [], today, horizon);
   const reminders = activeSubscriptionReminders(items ?? [], today);
   const costs = estimateSubscriptionCosts(items ?? []);
   const budgetSummary = evaluateSubscriptionBudgets(items ?? [], budgets);
@@ -729,6 +730,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
                 accessibilityState={{ selected: horizon === days }}
                 onPress={() => {
                   setHorizon(days);
+                  setCalendarLimit(20);
                 }}
                 style={[styles.frequency, horizon === days && styles.frequencySelected]}
               >
@@ -743,14 +745,26 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           {upcoming.length === 0 ? (
             <Text style={styles.text}>Aucune échéance sur cette période.</Text>
           ) : null}
-          {upcoming.map(({ item, day, kind }) => (
-            <Text key={`${item.id}:${kind}`} style={styles.text}>
+          {upcoming.slice(0, calendarLimit).map(({ item, day, kind, estimated }) => (
+            <Text key={`${item.id}:${kind}:${String(day)}`} style={styles.text}>
               {billingDateFormat.format(day)} · {item.displayName} ·{" "}
               {kind === "trial"
                 ? "Fin de l’essai gratuit"
                 : formatMinorAmount(item.amount, item.currencyCode)}
+              {estimated ? " · Renouvellement estimé" : ""}
             </Text>
           ))}
+          {upcoming.length > calendarLimit ? (
+            <ActionButton
+              accessibilityHint="Affiche les prochaines dates dans cette période"
+              variant="secondary"
+              onPress={() => {
+                setCalendarLimit((limit) => limit + 20);
+              }}
+            >
+              Afficher plus d’échéances
+            </ActionButton>
+          ) : null}
         </GlassPanel>
       )}
       {items === null && !subscriptionsReadFailed ? (
