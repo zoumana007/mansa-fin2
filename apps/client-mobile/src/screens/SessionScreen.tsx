@@ -28,6 +28,7 @@ export function SessionScreen({
   onOpenAddresses,
   onOpenBillingProfile,
   onOpenNotificationPreferences,
+  onOpenHomeAppearance,
   onLogout,
   session,
 }: ClientRuntime & {
@@ -41,6 +42,7 @@ export function SessionScreen({
   onOpenAddresses: () => void;
   onOpenBillingProfile: () => void;
   onOpenNotificationPreferences: () => void;
+  onOpenHomeAppearance: () => void;
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
@@ -136,9 +138,7 @@ export function SessionScreen({
               <View style={styles.identityState}>
                 <MansaIcon color={profileTheme.accent} name="shield" size={16} />
                 <Text style={styles.identityStateText}>
-                  {overview.kyc === null
-                    ? "À vérifier"
-                    : kycStatusLabel(overview.kyc.status)}
+                  {overview.kyc === null ? "À vérifier" : kycStatusLabel(overview.kyc.status)}
                 </Text>
               </View>
             </GlassPanel>
@@ -272,6 +272,12 @@ export function SessionScreen({
               label="Notifications et communications"
               detail="Choisir les alertes et canaux que vous souhaitez recevoir"
               onPress={onOpenNotificationPreferences}
+            />
+            <ProfileRow
+              icon="home"
+              label="Apparence de l’accueil"
+              detail="Changer l’ambiance ou le fond photo"
+              onPress={onOpenHomeAppearance}
             />
           </GlassPanel>
           <Text style={styles.sectionTitle}>Aide et accès</Text>

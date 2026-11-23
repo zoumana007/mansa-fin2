@@ -37,6 +37,9 @@ import { MyServicesScreen } from "../screens/MyServicesScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
+import { HomeAppearanceEditor } from "../components/HomeAppearanceEditor";
+import { loadHomeAppearance } from "../services/home-appearance-device";
+import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { JiniPullShell } from "../components/JiniPullShell";
 import type { ClientRuntime } from "../api/client-session";
@@ -136,6 +139,36 @@ export function MainNavigation(
   const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
   const [cashReturnTo, setCashReturnTo] = useState<Tab | "Search">("Services");
   const [mansaPlusJourney, setMansaPlusJourney] = useState<MansaPlusDestination | null>(null);
+  const [appearance, setAppearance] = useState<{ scope: string; value: HomeAppearance } | null>(
+    null,
+  );
+  const [appearanceEditor, setAppearanceEditor] = useState<string | null>(null);
+  const apiBaseUrl = runtime.session?.apiBaseUrl;
+  const payerWalletId = runtime.session?.payerWalletId;
+  const appearanceScope = JSON.stringify([apiBaseUrl, payerWalletId]);
+  const homeAppearance =
+    appearance?.scope === appearanceScope ? appearance.value : defaultHomeAppearance;
+  const openAppearance = () => {
+    setAppearanceEditor(appearanceScope);
+  };
+
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let current = true;
+    void loadHomeAppearance({ apiBaseUrl, payerWalletId })
+      .then((value) => {
+        if (current)
+          setAppearance((saved) =>
+            saved?.scope === appearanceScope ? saved : { scope: appearanceScope, value },
+          );
+      })
+      .catch(() => {
+        if (current) setAppearance({ scope: appearanceScope, value: defaultHomeAppearance });
+      });
+    return () => {
+      current = false;
+    };
+  }, [apiBaseUrl, appearanceScope, payerWalletId]);
 
   useEffect(() => {
     if (runtime.session === null || runtime.connectionState !== "online") return;
@@ -369,6 +402,9 @@ export function MainNavigation(
           {active === "Accueil" ? (
             <HomeScreen
               {...runtime}
+              key={appearanceScope}
+              appearance={homeAppearance}
+              onCustomize={openAppearance}
               onOpenHistory={() => {
                 openFinanceView("Wallet");
               }}
@@ -518,6 +554,7 @@ export function MainNavigation(
           ) : active === "Profil" ? (
             <SessionScreen
               {...runtime}
+              onOpenHomeAppearance={openAppearance}
               onOpenKyc={(status) => {
                 setKycStatus(status);
                 setActive("KYC");
@@ -676,6 +713,22 @@ export function MainNavigation(
           })}
         </View>
       </View>
+      {appearanceEditor !== appearanceScope ||
+      appearance?.scope !== appearanceScope ||
+      runtime.session === null ? null : (
+        <HomeAppearanceEditor
+          key={appearanceScope}
+          initial={homeAppearance}
+          session={runtime.session}
+          onClose={() => {
+            setAppearanceEditor(null);
+          }}
+          onApply={(value) => {
+            setAppearance({ scope: appearanceScope, value });
+            setAppearanceEditor(null);
+          }}
+        />
+      )}
     </JiniPullShell>
   );
 }

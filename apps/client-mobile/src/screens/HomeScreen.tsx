@@ -2,9 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import mansaPrimaryMark from "../../assets/mansa-primary-mark.png";
 import type { ClientRuntime } from "../api/client-session";
-import { formatMinorAmount, formatWalletAmount, getWalletSnapshot, type WalletSnapshot } from "../api/wallet";
+import {
+  formatMinorAmount,
+  formatWalletAmount,
+  getWalletSnapshot,
+  type WalletSnapshot,
+} from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
+import { HomeAppearanceBackdrop } from "../components/HomeAppearanceBackdrop";
+import type { HomeAppearance } from "../theme/home-appearance";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
@@ -77,17 +84,27 @@ function HomeJourneyTile({
   onPress: () => void;
 }) {
   return (
-    <MotionPressable accessibilityLabel={`Ouvrir ${label}`} onPress={onPress} style={styles.journeyTile}>
+    <MotionPressable
+      accessibilityLabel={`Ouvrir ${label}`}
+      onPress={onPress}
+      style={styles.journeyTile}
+    >
       <View style={styles.journeyIcon}>
         <MansaIcon color={home.accent} name={icon} size={18} />
       </View>
-      <Text numberOfLines={1} style={styles.journeyLabel}>{label}</Text>
-      <Text numberOfLines={2} style={styles.journeyCaption}>{caption}</Text>
+      <Text numberOfLines={1} style={styles.journeyLabel}>
+        {label}
+      </Text>
+      <Text numberOfLines={2} style={styles.journeyCaption}>
+        {caption}
+      </Text>
     </MotionPressable>
   );
 }
 
 export function HomeScreen({
+  appearance,
+  onCustomize,
   connectionState,
   onOpenHistory,
   onOpenCards,
@@ -102,6 +119,8 @@ export function HomeScreen({
   onOpenServices,
   session,
 }: ClientRuntime & {
+  appearance: HomeAppearance;
+  onCustomize: () => void;
   onOpenCards: () => void;
   onOpenDocuments: () => void;
   onOpenFinance: (view: "Budgets" | "Coffres" | "Crédit & Projets") => void;
@@ -117,14 +136,14 @@ export function HomeScreen({
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [balanceVisible, setBalanceVisible] = useState(true);
+  const [balanceVisible, setBalanceVisible] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
 
   useEffect(() => {
     void loadBalanceVisibility()
       .then(setBalanceVisible)
       .catch(() => {
-        setBalanceVisible(true);
+        setBalanceVisible(false);
       });
   }, []);
 
@@ -150,8 +169,11 @@ export function HomeScreen({
     });
   };
 
-  const amount = (value: string, currencyCode: string, exact?: WalletSnapshot["balance"]["exactAccountingBalance"]) =>
-    balanceVisible ? formatWalletAmount(value, currencyCode, exact) : "••••••";
+  const amount = (
+    value: string,
+    currencyCode: string,
+    exact?: WalletSnapshot["balance"]["exactAccountingBalance"],
+  ) => (balanceVisible ? formatWalletAmount(value, currencyCode, exact) : "••••••");
 
   useEffect(() => {
     void load();
@@ -193,8 +215,9 @@ export function HomeScreen({
               ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`
               : "Solde disponible masqué"
           }
-          style={styles.balanceSurface}
+          style={[styles.balanceSurface, appearance.kind === "photo" ? styles.photoBalance : null]}
         >
+          <HomeAppearanceBackdrop appearance={appearance} />
           <View style={styles.balanceTopLine}>
             <Text style={styles.eyebrow}>SOLDE DISPONIBLE</Text>
             <HomeIconAction
@@ -214,7 +237,11 @@ export function HomeScreen({
             <View style={styles.balanceDetail}>
               <Text style={styles.detailLabel}>Comptable</Text>
               <Text style={styles.detailValue}>
-                {amount(snapshot.balance.accountingBalance, snapshot.balance.currencyCode, snapshot.balance.exactAccountingBalance)}
+                {amount(
+                  snapshot.balance.accountingBalance,
+                  snapshot.balance.currencyCode,
+                  snapshot.balance.exactAccountingBalance,
+                )}
               </Text>
             </View>
             {snapshot.balance.reservedBalance === "0" ? null : (
@@ -247,6 +274,14 @@ export function HomeScreen({
           </Text>
         </View>
       )}
+
+      <MotionPressable
+        accessibilityLabel="Personnaliser cet espace"
+        onPress={onCustomize}
+        style={styles.customize}
+      >
+        <Text style={styles.customizeText}>Personnaliser cet espace</Text>
+      </MotionPressable>
 
       <View style={styles.quickActions}>
         <HomeQuickAction
@@ -318,7 +353,9 @@ export function HomeScreen({
                 ]}
               >
                 <MansaIcon
-                  color={entry.direction === "CREDIT" ? foundation.positive : foundation.textSecondary}
+                  color={
+                    entry.direction === "CREDIT" ? foundation.positive : foundation.textSecondary
+                  }
                   name={entry.direction === "CREDIT" ? "activity" : "transfer"}
                   size={16}
                 />
@@ -352,13 +389,54 @@ export function HomeScreen({
         </View>
       </View>
       <View style={styles.journeyGrid}>
-        <HomeJourneyTile caption="Enveloppes et suivi" icon="activity" label="Budgets" onPress={() => { onOpenFinance("Budgets"); }} />
-        <HomeJourneyTile caption="Objectifs et règles" icon="services" label="Coffres" onPress={() => { onOpenFinance("Coffres"); }} />
-        <HomeJourneyTile caption="Préparer vos projets" icon="plus" label="Crédit & Projets" onPress={() => { onOpenFinance("Crédit & Projets"); }} />
-        <HomeJourneyTile caption="Portefeuille et contrôles" icon="cards" label="Cartes" onPress={onOpenCards} />
-        <HomeJourneyTile caption="Reçus et relevés" icon="ticket" label="Documents" onPress={onOpenDocuments} />
-        <HomeJourneyTile caption="Points et avantages" icon="sparkle" label="Mansa+" onPress={onOpenMansaPlus} />
-        <HomeJourneyTile caption="Démarches et mobilité" icon="services" label="Services" onPress={onOpenServices} />
+        <HomeJourneyTile
+          caption="Enveloppes et suivi"
+          icon="activity"
+          label="Budgets"
+          onPress={() => {
+            onOpenFinance("Budgets");
+          }}
+        />
+        <HomeJourneyTile
+          caption="Objectifs et règles"
+          icon="services"
+          label="Coffres"
+          onPress={() => {
+            onOpenFinance("Coffres");
+          }}
+        />
+        <HomeJourneyTile
+          caption="Préparer vos projets"
+          icon="plus"
+          label="Crédit & Projets"
+          onPress={() => {
+            onOpenFinance("Crédit & Projets");
+          }}
+        />
+        <HomeJourneyTile
+          caption="Portefeuille et contrôles"
+          icon="cards"
+          label="Cartes"
+          onPress={onOpenCards}
+        />
+        <HomeJourneyTile
+          caption="Reçus et relevés"
+          icon="ticket"
+          label="Documents"
+          onPress={onOpenDocuments}
+        />
+        <HomeJourneyTile
+          caption="Points et avantages"
+          icon="sparkle"
+          label="Mansa+"
+          onPress={onOpenMansaPlus}
+        />
+        <HomeJourneyTile
+          caption="Démarches et mobilité"
+          icon="services"
+          label="Services"
+          onPress={onOpenServices}
+        />
       </View>
 
       <View style={styles.utilityRow}>
@@ -405,15 +483,24 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     gap: spacing.md,
+    overflow: "hidden",
     padding: spacing.md,
   },
+  photoBalance: { justifyContent: "flex-end", minHeight: 235 },
+  customize: { alignSelf: "flex-start", justifyContent: "center", minHeight: 44 },
+  customizeText: { color: home.accent, fontSize: 13, fontWeight: "700" },
   balanceTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
-  eyebrow: { color: foundation.textTertiary, fontSize: 11, fontWeight: "800", letterSpacing: 1.15 },
+  eyebrow: {
+    color: foundation.textSecondary,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 1.15,
+  },
   balance: { color: foundation.textPrimary, fontSize: 32, fontWeight: "700", letterSpacing: -1.2 },
   balanceDivider: { backgroundColor: foundation.border, height: StyleSheet.hairlineWidth },
   balanceDetails: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
   balanceDetail: { flex: 1, gap: 3 },
-  detailLabel: { color: foundation.textTertiary, fontSize: 12, fontWeight: "600" },
+  detailLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "600" },
   detailValue: { color: foundation.textSecondary, fontSize: 13, fontWeight: "700" },
   refreshAction: {
     alignItems: "center",
@@ -424,7 +511,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 36,
   },
-  updatedAt: { color: foundation.textTertiary, fontSize: 11, fontWeight: "500" },
+  updatedAt: { color: foundation.textSecondary, fontSize: 11, fontWeight: "500" },
   quickActions: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
   quickAction: { alignItems: "center", flex: 1, gap: spacing.sm },
   quickActionGlyph: {
@@ -439,7 +526,12 @@ const styles = StyleSheet.create({
   },
   quickActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
   sectionHeader: { alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" },
-  heading: { color: foundation.textPrimary, fontSize: typography.heading, fontWeight: "700", letterSpacing: -0.4 },
+  heading: {
+    color: foundation.textPrimary,
+    fontSize: typography.heading,
+    fontWeight: "700",
+    letterSpacing: -0.4,
+  },
   sectionCaption: { color: foundation.textTertiary, fontSize: 12, marginTop: 2 },
   sectionLink: { paddingBottom: 2, paddingLeft: spacing.sm, paddingTop: spacing.sm },
   sectionLinkText: { color: home.accent, fontSize: 13, fontWeight: "800" },
@@ -450,9 +542,21 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     overflow: "hidden",
   },
-  activity: { alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 66, padding: spacing.md },
+  activity: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 66,
+    padding: spacing.md,
+  },
   activityWithDivider: { borderColor: foundation.border, borderTopWidth: StyleSheet.hairlineWidth },
-  activityDirection: { alignItems: "center", borderRadius: radius.pill, height: 34, justifyContent: "center", width: 34 },
+  activityDirection: {
+    alignItems: "center",
+    borderRadius: radius.pill,
+    height: 34,
+    justifyContent: "center",
+    width: 34,
+  },
   creditDot: { backgroundColor: "rgba(66, 197, 152, 0.10)" },
   debitDot: { backgroundColor: "rgba(255, 255, 255, 0.06)" },
   activityText: { flex: 1, gap: 3 },
