@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { randomUUID } from "expo-crypto";
 import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
@@ -7,6 +8,7 @@ import {
   getSupportTicket,
   listSupportTickets,
   replyToSupportTicket,
+  SupportRequestError,
 } from "../api/support";
 import type { SupportTicket, SupportTicketDetail } from "../api/support";
 import { ActionButton } from "../components/ActionButton";
@@ -16,18 +18,50 @@ import type { TransactionSupportDraft } from "../utils/transaction-support";
 
 const categoryPattern = /^[a-z0-9_.-]{2,100}$/;
 const supportTheme = clientSpaceThemes.home;
+const statusLabels: Readonly<Record<string, string>> = {
+  OPEN: "Ouverte",
+  IN_PROGRESS: "En cours",
+  WAITING_CUSTOMER: "Votre réponse est attendue",
+  WAITING_INTERNAL: "En attente du support",
+  RESOLVED: "Résolue",
+  CLOSED: "Clôturée",
+  REOPENED: "Rouverte",
+};
+const supportStatus = (status: string) =>
+  (Object.hasOwn(statusLabels, status) ? statusLabels[status] : undefined) ?? "Statut à actualiser";
+const supportDate = new Intl.DateTimeFormat("fr", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const messageDate = new Intl.DateTimeFormat("fr", { dateStyle: "medium", timeStyle: "short" });
 
-export function SupportScreen({
+type SupportProps = ClientRuntime & {
+  onBack: () => void;
+  initialDraft?: TransactionSupportDraft;
+  backLabel?: string;
+};
+
+export function SupportScreen(props: SupportProps) {
+  return (
+    <SupportJourney
+      key={JSON.stringify([
+        props.session?.apiBaseUrl,
+        props.session?.payerWalletId,
+        props.initialDraft?.correlationId,
+      ])}
+      {...props}
+    />
+  );
+}
+
+function SupportJourney({
   connectionState,
   onBack,
   session,
   initialDraft,
   backLabel = "Retour au profil",
-}: ClientRuntime & {
-  onBack: () => void;
-  initialDraft?: TransactionSupportDraft;
-  backLabel?: string;
-}) {
+}: SupportProps) {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [selected, setSelected] = useState<SupportTicketDetail | null>(null);
   const [categoryCode, setCategoryCode] = useState(initialDraft?.categoryCode ?? "assistance");
@@ -37,34 +71,49 @@ export function SupportScreen({
   const [reply, setReply] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [uncertain, setUncertain] = useState<"create" | "reply" | null>(null);
+  const locked = useRef(false);
+  const createKey = useRef<string | null>(null);
+  const replyKey = useRef<string | null>(null);
 
-  const loadTickets = useCallback(async () => {
-    if (session === null || connectionState !== "online") return;
+  const begin = useCallback(() => {
+    if (locked.current) return false;
+    locked.current = true;
     setLoading(true);
     setError(null);
+    return true;
+  }, []);
+  const finish = useCallback(() => {
+    locked.current = false;
+    setLoading(false);
+  }, []);
+
+  const loadTickets = useCallback(async () => {
+    if (session === null || connectionState !== "online" || !begin()) return;
     try {
       setTickets(await listSupportTickets(session));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Les demandes sont indisponibles.");
+      setHasLoaded(true);
+    } catch {
+      setError("Les demandes sont momentanément indisponibles. Vous pouvez actualiser la liste.");
     } finally {
-      setLoading(false);
+      finish();
     }
-  }, [connectionState, session]);
+  }, [begin, connectionState, finish, session]);
 
   useEffect(() => {
     void loadTickets();
   }, [loadTickets]);
 
-  const openTicket = async (ticketId: string) => {
-    if (session === null || connectionState !== "online") return;
-    setLoading(true);
-    setError(null);
+  const openTicket = async (ticketId: string, preserveReply = false) => {
+    if (session === null || connectionState !== "online" || !begin()) return;
     try {
       setSelected(await getSupportTicket(session, ticketId));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La demande ne peut pas être ouverte.");
+      if (!preserveReply) setReply("");
+    } catch {
+      setError("La demande ne peut pas être ouverte. Réessayez dans un instant.");
     } finally {
-      setLoading(false);
+      finish();
     }
   };
 
@@ -79,25 +128,46 @@ export function SupportScreen({
       setError("Ajoutez un sujet et une description d’au moins 10 caractères.");
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!begin()) return;
     try {
-      const ticket = await createSupportTicket(session, {
-        categoryCode: normalizedCategory,
-        subject: subject.trim(),
-        description: description.trim(),
-        priority: "NORMAL",
-        ...(correlationId === undefined ? {} : { correlationId }),
-      });
+      const key = (createKey.current ??= randomUUID());
+      const ticket = await createSupportTicket(
+        session,
+        {
+          categoryCode: normalizedCategory,
+          subject: subject.trim(),
+          description: description.trim(),
+          priority: "NORMAL",
+          ...(correlationId === undefined ? {} : { correlationId }),
+        },
+        undefined,
+        key,
+      );
+      createKey.current = null;
+      setUncertain(null);
       setSubject("");
       setDescription("");
       setCorrelationId(undefined);
       setCategoryCode("assistance");
-      setTickets((current) => [ticket, ...current]);
-      await openTicket(ticket.id);
+      setTickets((current) => [ticket, ...current.filter(({ id }) => id !== ticket.id)]);
+      try {
+        setSelected(await getSupportTicket(session, ticket.id));
+      } catch {
+        setError(
+          `Demande ${ticket.publicReference} reçue. Ouvrez-la depuis la liste pour consulter les messages.`,
+        );
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La demande ne peut pas être créée.");
-      setLoading(false);
+      if (caught instanceof SupportRequestError && caught.status === 400) {
+        createKey.current = null;
+        setUncertain(null);
+        setError(caught.message);
+      } else {
+        setUncertain("create");
+        setError("Envoi non confirmé. Réessayez la même demande sans la recréer.");
+      }
+    } finally {
+      finish();
     }
   };
 
@@ -107,19 +177,54 @@ export function SupportScreen({
       setError("Écrivez une réponse avant de l’envoyer.");
       return;
     }
-    setLoading(true);
-    setError(null);
+    if (!begin()) return;
     try {
-      await replyToSupportTicket(session, selected.id, {
-        body: reply.trim(),
-        expectedVersion: selected.version,
-      });
+      const key = (replyKey.current ??= randomUUID());
+      const message = await replyToSupportTicket(
+        session,
+        selected.id,
+        {
+          body: reply.trim(),
+          expectedVersion: selected.version,
+        },
+        undefined,
+        key,
+      );
+      replyKey.current = null;
+      setUncertain(null);
       setReply("");
-      setSelected(await getSupportTicket(session, selected.id));
-      await loadTickets();
+      try {
+        const updated = await getSupportTicket(session, selected.id);
+        setSelected(updated);
+        setTickets((current) =>
+          current.map((ticket) => (ticket.id === updated.id ? updated : ticket)),
+        );
+      } catch {
+        setSelected({
+          ...selected,
+          version: selected.version + 1,
+          messages: [...selected.messages.filter(({ id }) => id !== message.id), message],
+        });
+        setError("Réponse envoyée. Actualisez la demande pour consulter les derniers messages.");
+      }
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La réponse ne peut pas être envoyée.");
-      setLoading(false);
+      if (caught instanceof SupportRequestError && [400, 409].includes(caught.status)) {
+        replyKey.current = null;
+        setUncertain(null);
+        setError(caught.message);
+        if (caught.status === 409) {
+          try {
+            setSelected(await getSupportTicket(session, selected.id));
+          } catch {
+            // Preserve the draft until the conversation can be refreshed manually.
+          }
+        }
+      } else {
+        setUncertain("reply");
+        setError("Réponse non confirmée. Réessayez le même message.");
+      }
+    } finally {
+      finish();
     }
   };
 
@@ -145,6 +250,7 @@ export function SupportScreen({
             accessibilityLabel="Catégorie du ticket"
             autoCapitalize="none"
             autoCorrect={false}
+            editable={!loading && uncertain !== "create"}
             maxLength={100}
             onChangeText={setCategoryCode}
             placeholder="assistance"
@@ -154,6 +260,7 @@ export function SupportScreen({
           />
           <TextInput
             accessibilityLabel="Sujet du ticket"
+            editable={!loading && uncertain !== "create"}
             maxLength={150}
             onChangeText={setSubject}
             placeholder="Sujet"
@@ -163,6 +270,7 @@ export function SupportScreen({
           />
           <TextInput
             accessibilityLabel="Description du problème"
+            editable={!loading && uncertain !== "create"}
             maxLength={2000}
             multiline
             onChangeText={setDescription}
@@ -177,27 +285,36 @@ export function SupportScreen({
             disabled={loading}
             onPress={() => void create()}
           >
-            {loading ? "Envoi…" : "Envoyer la demande"}
+            {uncertain === "create" ? "Réessayer la demande" : "Envoyer la demande"}
           </ActionButton>
           <Text style={styles.heading}>Mes demandes</Text>
+          <ActionButton
+            accessibilityHint="Récupère la liste à jour du support"
+            disabled={loading}
+            onPress={() => void loadTickets()}
+            variant="secondary"
+          >
+            Actualiser les demandes
+          </ActionButton>
           {loading && tickets.length === 0 ? (
             <ContentState message="Chargement des demandes…" state="loading" />
-          ) : tickets.length === 0 ? (
+          ) : tickets.length === 0 && hasLoaded ? (
             <ContentState message="Vous n’avez aucune demande de support." state="empty" />
           ) : (
             tickets.map((ticket) => (
               <MotionPressable
                 accessibilityHint="Ouvre le détail de cette demande"
-                accessibilityLabel={`${ticket.subject}, ${ticket.status}`}
+                accessibilityLabel={`${ticket.subject}, ${supportStatus(ticket.status)}`}
+                disabled={loading || uncertain !== null}
                 key={ticket.id}
                 onPress={() => void openTicket(ticket.id)}
                 style={styles.card}
               >
                 <Text style={styles.heading}>{ticket.subject}</Text>
                 <Text style={styles.body}>
-                  {ticket.publicReference} · {ticket.status}
+                  {ticket.publicReference} · {supportStatus(ticket.status)}
                 </Text>
-                <Text style={styles.body}>{new Date(ticket.createdAt).toLocaleDateString()}</Text>
+                <Text style={styles.body}>{supportDate.format(new Date(ticket.createdAt))}</Text>
               </MotionPressable>
             ))
           )}
@@ -208,13 +325,19 @@ export function SupportScreen({
             {selected.publicReference}
           </Text>
           <Text style={styles.heading}>{selected.subject}</Text>
-          <Text style={styles.body}>
-            Statut : {selected.status} · Priorité : {selected.priority}
-          </Text>
+          <Text style={styles.body}>{supportStatus(selected.status)}</Text>
+          <ActionButton
+            accessibilityHint="Récupère les derniers messages de cette demande"
+            disabled={loading || uncertain !== null}
+            onPress={() => void openTicket(selected.id, true)}
+            variant="secondary"
+          >
+            Actualiser les messages
+          </ActionButton>
           {selected.messages.map((message) => (
             <GlassPanel accentColor={supportTheme.accent} key={message.id} style={styles.card}>
               <Text style={styles.body}>{message.body}</Text>
-              <Text style={styles.date}>{new Date(message.createdAt).toLocaleString()}</Text>
+              <Text style={styles.date}>{messageDate.format(new Date(message.createdAt))}</Text>
             </GlassPanel>
           ))}
           {selected.status === "CLOSED" ? (
@@ -223,6 +346,7 @@ export function SupportScreen({
             <>
               <TextInput
                 accessibilityLabel="Réponse au support"
+                editable={!loading && uncertain !== "reply"}
                 maxLength={2000}
                 multiline
                 onChangeText={setReply}
@@ -237,12 +361,13 @@ export function SupportScreen({
                 disabled={loading}
                 onPress={() => void sendReply()}
               >
-                {loading ? "Envoi…" : "Répondre"}
+                {uncertain === "reply" ? "Réessayer le message" : "Répondre"}
               </ActionButton>
             </>
           )}
           <ActionButton
             accessibilityHint="Revient à la liste des demandes"
+            disabled={loading || uncertain !== null}
             onPress={() => {
               setSelected(null);
             }}

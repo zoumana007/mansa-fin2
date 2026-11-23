@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
 
 export type SupportPriority = "LOW" | "NORMAL" | "HIGH" | "URGENT" | "CRITICAL";
 
@@ -27,33 +28,114 @@ export interface SupportTicketDetail extends SupportTicket {
 }
 
 type Fetcher = typeof fetch;
+const priorities: readonly string[] = ["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"];
+
+function object(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw new SupportRequestError(0);
+  return value as Record<string, unknown>;
+}
+
+function field(record: Record<string, unknown>, key: string): string {
+  const value = record[key];
+  if (typeof value !== "string" || value.length === 0) throw new SupportRequestError(0);
+  return value;
+}
+
+function timestamp(record: Record<string, unknown>, key: string) {
+  const value = field(record, key);
+  if (!Number.isFinite(Date.parse(value))) throw new SupportRequestError(0);
+  return value;
+}
+
+function parseTicket(value: unknown): SupportTicket {
+  const record = object(value);
+  const priority = field(record, "priority");
+  const version = record.version;
+  if (
+    !priorities.includes(priority) ||
+    typeof version !== "number" ||
+    !Number.isSafeInteger(version) ||
+    version < 1
+  )
+    throw new SupportRequestError(0);
+  return {
+    id: field(record, "id"),
+    publicReference: field(record, "publicReference"),
+    productCode: field(record, "productCode"),
+    categoryCode: field(record, "categoryCode"),
+    subject: field(record, "subject"),
+    description: field(record, "description"),
+    status: field(record, "status"),
+    priority: priority as SupportPriority,
+    version,
+    createdAt: timestamp(record, "createdAt"),
+    updatedAt: timestamp(record, "updatedAt"),
+  };
+}
+
+function parseMessage(value: unknown): SupportMessage {
+  const message = object(value);
+  return {
+    id: field(message, "id"),
+    body: field(message, "body"),
+    createdAt: timestamp(message, "createdAt"),
+  };
+}
+
+export class SupportRequestError extends Error {
+  constructor(readonly status: number) {
+    super(
+      status === 409
+        ? "La demande a changé. Actualisez-la avant de répondre."
+        : status === 400
+          ? "Vérifiez les informations saisies."
+          : "Le support Mansa est momentanément indisponible.",
+    );
+  }
+}
 
 async function request<T>(
   session: ClientSession,
   path: string,
   init: RequestInit,
   fetcher: Fetcher,
+  parse: (value: unknown) => T,
+  key?: string,
 ): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
-    },
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Le support Mansa est momentanément indisponible.";
-    throw new Error(message);
+  const base = new URL(session.apiBaseUrl);
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(base.hostname);
+  if (
+    base.username ||
+    base.password ||
+    base.search ||
+    base.hash ||
+    (base.protocol !== "https:" && !(loopback && base.protocol === "http:"))
+  ) {
+    throw new SupportRequestError(0);
   }
-  return payload as T;
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(`${base.href.replace(/\/$/, "")}${path}`, {
+      ...init,
+      signal,
+      redirect: "error",
+      cache: "no-store",
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        ...(init.body === undefined ? {} : { "content-type": "application/json" }),
+        ...(key === undefined ? {} : { "idempotency-key": key }),
+      },
+    });
+    if (!response.ok) throw new SupportRequestError(response.status);
+    return parse(await response.json());
+  });
 }
 
 export function listSupportTickets(session: ClientSession, fetcher: Fetcher = fetch) {
-  return request<SupportTicket[]>(session, "/v1/support/tickets/me", {}, fetcher);
+  return request(session, "/v1/support/tickets/me", {}, fetcher, (value) => {
+    if (!Array.isArray(value)) throw new SupportRequestError(0);
+    return value.map(parseTicket);
+  });
 }
 
 export function getSupportTicket(
@@ -66,6 +148,12 @@ export function getSupportTicket(
     `/v1/support/tickets/me/${encodeURIComponent(ticketId)}`,
     {},
     fetcher,
+    (value) => {
+      const ticket = parseTicket(value);
+      const { messages } = object(value);
+      if (ticket.id !== ticketId || !Array.isArray(messages)) throw new SupportRequestError(0);
+      return { ...ticket, messages: messages.map(parseMessage) };
+    },
   );
 }
 
@@ -79,6 +167,7 @@ export function createSupportTicket(
     correlationId?: string;
   },
   fetcher: Fetcher = fetch,
+  key?: string,
 ) {
   return request<SupportTicket>(
     session,
@@ -88,6 +177,8 @@ export function createSupportTicket(
       body: JSON.stringify({ productCode: "mansa.client", ...input }),
     },
     fetcher,
+    parseTicket,
+    key,
   );
 }
 
@@ -96,11 +187,14 @@ export function replyToSupportTicket(
   ticketId: string,
   input: { body: string; expectedVersion: number },
   fetcher: Fetcher = fetch,
+  key?: string,
 ) {
   return request<SupportMessage>(
     session,
     `/v1/support/tickets/me/${encodeURIComponent(ticketId)}/messages`,
     { method: "POST", body: JSON.stringify(input) },
     fetcher,
+    parseMessage,
+    key,
   );
 }

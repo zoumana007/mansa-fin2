@@ -154,32 +154,66 @@ export class SupportService {
     return ticket;
   }
 
-  async addSelfMessage(ticketId: string, input: AddSupportMessageDto, userId: string) {
+  async addSelfMessage(
+    ticketId: string,
+    input: AddSupportMessageDto,
+    userId: string,
+    key?: string,
+  ) {
     const body = normalizeSupportText(input.body, "Message", 1, 2000);
-    return this.prisma.$transaction(async (database) => {
-      const result = await database.supportTicket.updateMany({
+    // A stable UUID lets an acknowledged or interrupted send be recovered without a schema change.
+    const digest =
+      key === undefined
+        ? undefined
+        : createHash("sha256")
+            .update(JSON.stringify(["support.reply.v1", ticketId, userId, key]))
+            .digest("hex");
+    const id = digest?.replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-8$3-8$4-$5");
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const result = await database.supportTicket.updateMany({
+          where: {
+            id: ticketId,
+            requesterUserId: userId,
+            version: input.expectedVersion,
+            status: { not: "CLOSED" },
+          },
+          data: { version: { increment: 1 } },
+        });
+        if (result.count !== 1)
+          throw new ConflictException("Support ticket is closed or was modified concurrently");
+        const message = await database.supportMessage.create({
+          data: { ticketId, authorUserId: userId, body, ...(id === undefined ? {} : { id }) },
+        });
+        await database.supportAudit.create({
+          data: {
+            ticketId,
+            actorUserId: userId,
+            action: "support.message.create",
+            details: { previousVersion: input.expectedVersion, version: input.expectedVersion + 1 },
+          },
+        });
+        return message;
+      });
+    } catch (error) {
+      if (
+        id === undefined ||
+        (!(error instanceof ConflictException) && !this.isUniqueConstraintError(error))
+      )
+        throw error;
+      const stored = await this.prisma.supportMessage.findFirst({
         where: {
-          id: ticketId,
-          requesterUserId: userId,
-          version: input.expectedVersion,
-          status: { not: "CLOSED" },
-        },
-        data: { version: { increment: 1 } },
-      });
-      if (result.count !== 1)
-        throw new ConflictException("Support ticket is closed or was modified concurrently");
-      const message = await database.supportMessage.create({
-        data: { ticketId, authorUserId: userId, body },
-      });
-      await database.supportAudit.create({
-        data: {
+          id,
           ticketId,
-          actorUserId: userId,
-          action: "support.message.create",
-          details: { previousVersion: input.expectedVersion, version: input.expectedVersion + 1 },
+          authorUserId: userId,
+          visibility: "CUSTOMER",
+          ticket: { requesterUserId: userId },
         },
       });
-      return message;
-    });
+      if (stored === null) throw error;
+      if (stored.body !== body)
+        throw new ConflictException("Idempotency key was already used with another message");
+      return stored;
+    }
   }
 }

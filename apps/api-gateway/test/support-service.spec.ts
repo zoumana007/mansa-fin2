@@ -181,3 +181,58 @@ void test("idempotent support creation replays only the exact same request", asy
     ConflictException,
   );
 });
+
+void test("a replayed reply returns the original message without incrementing the ticket again", async () => {
+  let version = 1;
+  let audits = 0;
+  let saved: { id: string; ticketId: string; authorUserId: string; body: string } | undefined;
+  const database = {
+    supportTicket: {
+      updateMany: ({ where }: { where: { version: number } }) => {
+        if (where.version !== version) return Promise.resolve({ count: 0 });
+        version++;
+        return Promise.resolve({ count: 1 });
+      },
+    },
+    supportMessage: {
+      create: ({ data }: { data: NonNullable<typeof saved> }) => Promise.resolve((saved = data)),
+    },
+    supportAudit: { create: () => Promise.resolve(++audits) },
+  };
+  const prisma = {
+    $transaction: <T>(callback: (db: typeof database) => Promise<T>) => callback(database),
+    supportMessage: {
+      findFirst: ({
+        where,
+      }: {
+        where: {
+          id: string;
+          ticketId: string;
+          authorUserId: string;
+          ticket: { requesterUserId: string };
+        };
+      }) =>
+        Promise.resolve(
+          saved?.id === where.id &&
+            saved.ticketId === where.ticketId &&
+            saved.authorUserId === where.authorUserId &&
+            where.ticket.requesterUserId === "alice"
+            ? saved
+            : null,
+        ),
+    },
+  };
+  const service = new SupportService(prisma as unknown as PrismaService);
+  const request = { body: "Bonjour", expectedVersion: 1 };
+  const key = "stable-reply-attempt";
+  const first = await service.addSelfMessage("ticket-id", request, "alice", key);
+  assert.match(first.id, /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(await service.addSelfMessage("ticket-id", request, "alice", key), first);
+  await assert.rejects(
+    service.addSelfMessage("ticket-id", { ...request, body: "Autre message" }, "alice", key),
+    ConflictException,
+  );
+  await assert.rejects(service.addSelfMessage("ticket-id", request, "bob", key), ConflictException);
+  assert.equal(version, 2);
+  assert.equal(audits, 1);
+});
