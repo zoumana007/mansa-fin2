@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Easing, StyleSheet } from "react-native";
 import { useReducedMotion } from "@mansa/mobile-ui";
 import { resolveClientMotion, type ClientMotionKind } from "../theme/client-motion";
+import { useClientMotionSettings } from "./ClientMotionPreferences";
 
 /** Animates the incoming layer without keeping an outgoing screen or remounting children. */
 export function ClientMotionFrame({
@@ -16,6 +17,7 @@ export function ClientMotionFrame({
   enabled?: boolean;
 }) {
   const reduced = useReducedMotion();
+  const level = useClientMotionSettings()?.preferences.level ?? "subtle";
   const previousRoute = useRef(route);
   const [opacity] = useState(() => new Animated.Value(1));
   const [offset] = useState(() => new Animated.Value(0));
@@ -25,6 +27,7 @@ export function ClientMotionFrame({
       kind,
       reduced || !enabled,
       previousRoute.current !== route,
+      level,
     );
     previousRoute.current = route;
     opacity.setValue(transition.opacity);
@@ -44,7 +47,7 @@ export function ClientMotionFrame({
     return () => {
       animation.stop();
     };
-  }, [enabled, kind, offset, opacity, reduced, route]);
+  }, [enabled, kind, level, offset, opacity, reduced, route]);
 
   return (
     <Animated.View style={[styles.frame, { opacity, transform: [{ translateY: offset }] }]}>

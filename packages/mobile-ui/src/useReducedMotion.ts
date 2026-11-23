@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { AccessibilityInfo } from "react-native";
 
+const motionReduction = createContext<boolean | null>(null);
+export const MotionReductionProvider = motionReduction.Provider;
+
 export function useReducedMotion(): boolean {
+  const override = useContext(motionReduction);
+  const managed = override !== null;
   const [reducedMotion, setReducedMotion] = useState(true);
 
   useEffect(() => {
+    if (managed) return;
     let active = true;
     let preferenceChanged = false;
     const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
@@ -22,7 +28,7 @@ export function useReducedMotion(): boolean {
       active = false;
       subscription.remove();
     };
-  }, []);
+  }, [managed]);
 
-  return reducedMotion;
+  return override ?? reducedMotion;
 }

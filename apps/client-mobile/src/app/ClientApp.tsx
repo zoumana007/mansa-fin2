@@ -15,6 +15,7 @@ import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
 import { ActionButton } from "../components/ActionButton";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
+import { ClientMotionPreferencesProvider } from "../components/ClientMotionPreferences";
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
 import { PasswordRecoveryScreen } from "../screens/PasswordRecoveryScreen";
@@ -251,27 +252,29 @@ export function ClientApp({
 
   return (
     <SafeAreaProvider>
-      <SafeAreaView style={styles.safeArea}>
-        {session === null ? null : <AuthenticatedScreenCaptureGuard />}
-        <StatusBar style="light" />
-        <ConnectionBanner state={connectionState} />
-        {sessionError === null ? null : <ContentState message={sessionError} state="error" />}
-        <ClientMotionFrame
-          enabled={!restoring && session === null && !signOutFailed}
-          kind="entry"
-          route={
-            restoring
-              ? "restore"
-              : session !== null
-                ? "session"
-                : onboardingComplete
-                  ? authView
-                  : "onboarding"
-          }
-        >
-          {content}
-        </ClientMotionFrame>
-      </SafeAreaView>
+      <ClientMotionPreferencesProvider>
+        <SafeAreaView style={styles.safeArea}>
+          {session === null ? null : <AuthenticatedScreenCaptureGuard />}
+          <StatusBar style="light" />
+          <ConnectionBanner state={connectionState} />
+          {sessionError === null ? null : <ContentState message={sessionError} state="error" />}
+          <ClientMotionFrame
+            enabled={!restoring && session === null && !signOutFailed}
+            kind="entry"
+            route={
+              restoring
+                ? "restore"
+                : session !== null
+                  ? "session"
+                  : onboardingComplete
+                    ? authView
+                    : "onboarding"
+            }
+          >
+            {content}
+          </ClientMotionFrame>
+        </SafeAreaView>
+      </ClientMotionPreferencesProvider>
     </SafeAreaProvider>
   );
 }

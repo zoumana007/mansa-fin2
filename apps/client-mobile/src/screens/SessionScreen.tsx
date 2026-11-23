@@ -13,6 +13,7 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, spacing, typography } from "../theme/tokens";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
+import { ClientMotionSettings } from "../components/ClientMotionSettings";
 
 const profileTheme = clientSpaceThemes.home;
 
@@ -46,6 +47,7 @@ export function SessionScreen({
   onLogout: () => Promise<void>;
 }) {
   const [overview, setOverview] = useState<ClientProfileOverview | null>(null);
+  const [motionSettingsOpen, setMotionSettingsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [securitySessions, setSecuritySessions] = useState<ClientSecuritySession[]>([]);
@@ -297,9 +299,27 @@ export function SessionScreen({
           </GlassPanel>
         </>
       )}
+      <Text style={styles.sectionTitle}>Sur cet appareil</Text>
+      <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
+        <ProfileRow
+          icon="activity"
+          label="Animations et vibrations"
+          detail="Choisir l’intensité et le retour tactile"
+          onPress={() => {
+            setMotionSettingsOpen(true);
+          }}
+        />
+      </GlassPanel>
       <Text style={styles.body}>
         Votre session est protégée sur cet appareil et peut être révoquée à tout moment.
       </Text>
+      {motionSettingsOpen ? (
+        <ClientMotionSettings
+          onClose={() => {
+            setMotionSettingsOpen(false);
+          }}
+        />
+      ) : null}
       <ActionButton
         accessibilityHint="Révoque cette session et efface les jetons de cet appareil"
         onPress={() => void onLogout()}

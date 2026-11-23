@@ -4,7 +4,7 @@ export { ContentState } from "./ContentState";
 export { GlassPanel } from "./GlassPanel";
 export { GlassActionButton, GlassIdentityBubble } from "./GlassActionButton";
 export { MotionPressable, motionPressFeedback } from "./MotionPressable";
-export { useReducedMotion } from "./useReducedMotion";
+export { MotionReductionProvider, useReducedMotion } from "./useReducedMotion";
 export { connectionMessage } from "./connectivity";
 export type { ConnectionState } from "./connectivity";
 export { formatMinorAmount } from "./money";

@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
+import { useClientMotionSettings } from "../components/ClientMotionPreferences";
 import { CountryPicker } from "../components/CountryPicker";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { defaultCountryOption } from "../config/countries";
@@ -61,6 +62,7 @@ export function OnboardingScreen({
   const pages = useRef<ScrollView>(null);
   const { width } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
+  const vibration = useClientMotionSettings()?.preferences.vibration === true;
   const configuring = step === stories.length;
   const selectStep = (next: number, options: { animated?: boolean; feedback?: boolean } = {}) => {
     const bounded = Math.max(0, Math.min(stories.length, next));
@@ -70,8 +72,7 @@ export function OnboardingScreen({
       y: 0,
     });
     setStep(bounded);
-    if (options.feedback ?? true) {
-      // Discret : le système respecte ses propres préférences de vibration/silence.
+    if (vibration && (options.feedback ?? true)) {
       Vibration.vibrate(8);
     }
   };
@@ -149,7 +150,7 @@ export function OnboardingScreen({
                     key={language.locale}
                     onPress={() => {
                       setLocale(language.locale);
-                      Vibration.vibrate(8);
+                      if (vibration) Vibration.vibrate(8);
                     }}
                     style={[styles.language, selected ? styles.languageActive : null]}
                   >

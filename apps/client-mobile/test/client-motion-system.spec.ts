@@ -2,9 +2,43 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { canonicalMansaClientVisualDirection as visual } from "../src/theme/canonical-visual-direction";
-import { clientMotion, resolveClientMotion } from "../src/theme/client-motion";
+import {
+  clientMotion,
+  clientMotionIsReduced,
+  defaultMotionPreferences,
+  parseClientMotionPreferences,
+  resolveClientMotion,
+} from "../src/theme/client-motion";
 
 const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+
+void test("the native preference has priority over all three local levels", () => {
+  assert.equal(clientMotionIsReduced("full", true), true);
+  assert.equal(clientMotionIsReduced("full", false, false), true);
+  assert.equal(clientMotionIsReduced("reduced", false), true);
+  assert.equal(clientMotionIsReduced("subtle", false), false);
+  assert.equal(clientMotionIsReduced("full", false), false);
+  assert.deepEqual(resolveClientMotion("detail", true, true, "full"), clientMotion.settled);
+  assert.deepEqual(resolveClientMotion("detail", false, true, "reduced"), clientMotion.settled);
+  assert.equal(resolveClientMotion("detail", false, true, "full").offset, 12);
+});
+
+void test("preferences are local, versioned, and corrupt records never opt in to vibration", () => {
+  assert.deepEqual(parseClientMotionPreferences(null), defaultMotionPreferences);
+  assert.deepEqual(parseClientMotionPreferences("invalid"), defaultMotionPreferences);
+  assert.deepEqual(
+    parseClientMotionPreferences('{"version":2,"level":"full","vibration":true}'),
+    defaultMotionPreferences,
+  );
+  assert.deepEqual(
+    parseClientMotionPreferences('{"version":1,"level":"reduced","vibration":true}'),
+    { level: "reduced", vibration: true },
+  );
+  const provider = source("components/ClientMotionPreferences.tsx");
+  assert.match(provider, /MotionReductionProvider/);
+  assert.doesNotMatch(provider, /fetch\(|accessToken/);
+  assert.match(source("screens/WalletHistoryScreen.tsx"), /if \(vibration && candidate !== null/);
+});
 
 void test("global navigation uses brief fades and details have bounded movement", () => {
   assert.equal(resolveClientMotion("space", false, true).offset, 0);

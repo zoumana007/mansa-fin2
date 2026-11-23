@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { ClientModal as Modal } from "../components/ClientModal";
+import { useClientMotionSettings } from "../components/ClientMotionPreferences";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientPaymentReceipts } from "../api/payments";
 import { getClientTransferReceipts } from "../api/transfers";
@@ -94,6 +95,7 @@ export function WalletHistoryScreen({
 }) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
+  const vibration = useClientMotionSettings()?.preferences.vibration === true;
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState<WalletHistoryDirectionFilter>("ALL");
   const [operationType, setOperationType] = useState("ALL");
@@ -344,14 +346,14 @@ export function WalletHistoryScreen({
         visibleEntryId.current = candidate;
         setHistoricalEntryId(candidate);
         const now = Date.now();
-        if (candidate !== null && now - lastHistoricalFeedbackAt.current >= 90) {
+        if (vibration && candidate !== null && now - lastHistoricalFeedbackAt.current >= 90) {
           // Retour tactile discret lors du passage à un solde comptable précédent.
           Vibration.vibrate(4);
           lastHistoricalFeedbackAt.current = now;
         }
       }
     },
-    [activityMode, filtered],
+    [activityMode, filtered, vibration],
   );
   const filterControls = (
     <>
