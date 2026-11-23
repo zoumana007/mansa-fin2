@@ -1,3 +1,5 @@
+import { withDocumentRequestDeadline } from "./document-request-deadline";
+
 export interface ResolvedMerchantQr {
   qrReference: string;
   merchant: { reference: string; tradeName: string; categoryCode: string };
@@ -46,20 +48,25 @@ async function post<T>(
   body: unknown,
   fetcher: Fetcher,
 ): Promise<T> {
-  const response = await fetcher(`${baseUrl.replace(/\/$/, "")}${path}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(`${baseUrl.replace(/\/$/, "")}${path}`, {
+      method: "POST",
+      redirect: "error",
+      cache: "no-store",
+      signal,
+      headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const payload: unknown = await response.json();
+    if (!response.ok) {
+      const message =
+        typeof payload === "object" && payload !== null && "message" in payload
+          ? String(payload.message)
+          : "La demande Mansa a échoué.";
+      throw new MansaApiError(message, response.status);
+    }
+    return payload as T;
   });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "La demande Mansa a échoué.";
-    throw new MansaApiError(message, response.status);
-  }
-  return payload as T;
 }
 
 export function resolveMerchantQr(
@@ -77,7 +84,7 @@ export function resolveMerchantQr(
   );
 }
 
-export function payMerchantQr(
+export async function payMerchantQr(
   baseUrl: string,
   accessToken: string,
   input: {
@@ -88,7 +95,47 @@ export function payMerchantQr(
   },
   fetcher: Fetcher = fetch,
 ) {
-  return post<CompletedQrPayment>(baseUrl, "/v1/payments/qr", accessToken, input, fetcher);
+  return parseCompletedQrPayment(
+    await post<unknown>(baseUrl, "/v1/payments/qr", accessToken, input, fetcher),
+  );
+}
+
+export function parseCompletedQrPayment(value: unknown): CompletedQrPayment {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("status" in value) ||
+    value.status !== "COMPLETED" ||
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    value.id.length === 0 ||
+    !("publicReference" in value) ||
+    typeof value.publicReference !== "string" ||
+    !/^pay_[a-zA-Z0-9_-]+$/.test(value.publicReference) ||
+    !("receiptReference" in value) ||
+    typeof value.receiptReference !== "string" ||
+    !/^rcp_[a-zA-Z0-9_-]+$/.test(value.receiptReference) ||
+    !("amount" in value) ||
+    typeof value.amount !== "string" ||
+    !/^[1-9]\d{0,38}$/.test(value.amount) ||
+    !("feeAmount" in value) ||
+    typeof value.feeAmount !== "string" ||
+    !/^(?:0|[1-9]\d{0,38})$/.test(value.feeAmount) ||
+    !("currencyCode" in value) ||
+    typeof value.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(value.currencyCode)
+  ) {
+    throw new Error("Le résultat du paiement n’est pas confirmé.");
+  }
+  return {
+    id: value.id,
+    publicReference: value.publicReference,
+    status: value.status,
+    receiptReference: value.receiptReference,
+    amount: value.amount,
+    feeAmount: value.feeAmount,
+    currencyCode: value.currencyCode,
+  };
 }
 
 export function createQrPaymentIdempotencyKey(now = Date.now(), random = Math.random()): string {

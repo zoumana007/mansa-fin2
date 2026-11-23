@@ -5,9 +5,31 @@ import {
   createQrPaymentIdempotencyKey,
   MansaApiError,
   normalizeMerchantQrPayload,
+  parseCompletedQrPayment,
   payMerchantQr,
   resolveMerchantQr,
 } from "../src/api/qr-payment";
+
+void test("QR confirmation requires a completed response, an issued receipt reference and exact amounts", () => {
+  const payment = {
+    id: "one",
+    publicReference: "pay_test",
+    status: "COMPLETED",
+    amount: "9007199254740993",
+    feeAmount: "0",
+    currencyCode: "XOF",
+    receiptReference: "rcp_test",
+  };
+  assert.deepEqual(parseCompletedQrPayment(payment), payment);
+  for (const fields of [
+    { status: "PROCESSING" },
+    { receiptReference: null },
+    { amount: 900 },
+    { currencyCode: "xof" },
+  ]) {
+    assert.throws(() => parseCompletedQrPayment({ ...payment, ...fields }));
+  }
+});
 
 void test("QR scanner accepts only bounded Mansa merchant payloads", () => {
   const valid = `mqr_${"a".repeat(120)}`;

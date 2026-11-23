@@ -264,11 +264,13 @@ export class PaymentService {
       input.qrPayload,
       this.config.get("TOKEN_HASH_SECRET", { infer: true }),
     );
-    if (payload === null || new Date(payload.expiresAt) <= new Date())
-      throw new BadRequestException("Invalid or expired merchant QR");
+    if (payload === null) throw new BadRequestException("Invalid or expired merchant QR");
     const hash = hashQrRequest(input, payload.qrReference);
     const existing = await this.findQrIdempotent(payload.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveQrIdempotent(existing, hash, userId);
+    // An expired QR can identify an existing outcome, never authorize a new payment.
+    if (new Date(payload.expiresAt) <= new Date())
+      throw new BadRequestException("Invalid or expired merchant QR");
     try {
       return await this.prisma.$transaction(
         async (database) => {

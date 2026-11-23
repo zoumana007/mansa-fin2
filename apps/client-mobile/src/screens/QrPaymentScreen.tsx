@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
+import { formatMinorAmount } from "../api/wallet";
 import {
   canUseQrPayment,
   createQrPaymentIdempotencyKey,
@@ -25,6 +26,8 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   const [completed, setCompleted] = useState<CompletedQrPayment | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [loading, setLoading] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
+  const inFlight = useRef(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<ClientProfile | null>(null);
@@ -55,9 +58,11 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
     setIdempotencyKey("");
     setError(null);
     setScanning(false);
+    setUncertain(false);
   };
 
   const resolve = async (candidate = qrPayload) => {
+    if (inFlight.current || uncertain) return;
     if (!canUseQrPayment(connectionState, true)) {
       setError("Un paiement QR doit être validé en ligne par Mansa.");
       return;
@@ -67,6 +72,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
       setError("Ce code n’est pas un QR de paiement commerçant Mansa valide.");
       return;
     }
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     setQrPayload(normalized);
@@ -77,11 +83,13 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "QR impossible à valider.");
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   };
 
   const confirm = async () => {
+    if (inFlight.current) return;
     if (
       !canUseQrPayment(connectionState, true) ||
       resolved === null ||
@@ -90,20 +98,24 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
       setError("La confirmation du paiement exige une connexion active.");
       return;
     }
+    inFlight.current = true;
     setLoading(true);
     setError(null);
     try {
-      setCompleted(
-        await payMerchantQr(session.apiBaseUrl, session.accessToken, {
-          payerWalletId: session.payerWalletId,
-          qrPayload,
-          idempotencyKey,
-          description: `Paiement QR ${resolved.transactionReference}`,
-        }),
-      );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Paiement impossible à confirmer.");
+      const payment = await payMerchantQr(session.apiBaseUrl, session.accessToken, {
+        payerWalletId: session.payerWalletId,
+        qrPayload,
+        idempotencyKey,
+        description: `Paiement QR ${resolved.transactionReference}`,
+      });
+      if (payment.amount !== resolved.amount || payment.currencyCode !== resolved.currencyCode)
+        throw new Error("Montant ou devise inattendus.");
+      setCompleted(payment);
+      setUncertain(false);
+    } catch {
+      setUncertain(true);
     } finally {
+      inFlight.current = false;
       setLoading(false);
     }
   };
@@ -129,10 +141,17 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
         </Text>
         <GlassPanel accentColor={qrTheme.accent} style={styles.card}>
           <Text style={styles.amount}>
-            {completed.amount} {completed.currencyCode}
+            {formatMinorAmount(completed.amount, completed.currencyCode)}
           </Text>
-          <Text style={styles.body}>Référence : {completed.publicReference}</Text>
-          <Text style={styles.body}>Reçu : {completed.receiptReference}</Text>
+          <Text accessibilityLiveRegion="polite" style={styles.success}>
+            Paiement comptabilisé
+          </Text>
+          <Text selectable style={styles.body}>
+            Référence : {completed.publicReference}
+          </Text>
+          <Text selectable style={styles.body}>
+            Reçu : {completed.receiptReference}
+          </Text>
         </GlassPanel>
         <ActionButton accessibilityHint="Prépare un nouveau paiement QR" onPress={reset}>
           Nouveau paiement
@@ -158,23 +177,40 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
           <View style={styles.qrActions}>
             <ActionButton
               accessibilityHint="Affiche votre QR Mansa personnel"
-              onPress={() => { setShowPersonalQr((current) => !current); }}
+              onPress={() => {
+                setShowPersonalQr((current) => !current);
+              }}
               variant="secondary"
             >
               {showPersonalQr ? "Masquer mon QR" : "Afficher mon QR"}
             </ActionButton>
           </View>
           {!showPersonalQr ? null : profile === null ? (
-            <ContentState message="Votre QR personnel sera disponible dès que votre profil Mansa aura été chargé." state="loading" />
+            <ContentState
+              message="Votre QR personnel sera disponible dès que votre profil Mansa aura été chargé."
+              state="loading"
+            />
           ) : (
             <GlassPanel accentColor={qrTheme.accent} style={styles.personalQrCard}>
               <Text style={styles.label}>MON QR MANSA</Text>
               <View accessibilityLabel="QR personnel Mansa" style={styles.qrFrame}>
-                <QRCode backgroundColor="#F7F9FC" color="#101828" size={188} value={`mansa://transfer/${profile.username}`} />
+                <QRCode
+                  backgroundColor="#F7F9FC"
+                  color="#101828"
+                  size={188}
+                  value={`mansa://transfer/${profile.username}`}
+                />
               </View>
-              <Text style={styles.heading}>{profile.firstName} {profile.lastName}</Text>
-              <Text selectable style={styles.personalHandle}>@{profile.username}</Text>
-              <Text style={styles.body}>Ce QR partage uniquement votre identifiant Mansa public. Il ne contient ni solde, ni jeton, ni donnée bancaire.</Text>
+              <Text style={styles.heading}>
+                {profile.firstName} {profile.lastName}
+              </Text>
+              <Text selectable style={styles.personalHandle}>
+                @{profile.username}
+              </Text>
+              <Text style={styles.body}>
+                Ce QR partage uniquement votre identifiant Mansa public. Il ne contient ni solde, ni
+                jeton, ni donnée bancaire.
+              </Text>
             </GlassPanel>
           )}
           <ActionButton
@@ -211,29 +247,43 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
             <Text style={styles.label}>Commerçant vérifié</Text>
             <Text style={styles.heading}>{resolved.merchant.tradeName}</Text>
             <Text style={styles.amount}>
-              {resolved.amount} {resolved.currencyCode}
+              {formatMinorAmount(resolved.amount, resolved.currencyCode)}
             </Text>
             <Text style={styles.body}>Référence : {resolved.transactionReference}</Text>
             <Text style={styles.body}>
               Expire : {new Date(resolved.expiresAt).toLocaleString()}
             </Text>
           </GlassPanel>
-          <Text style={styles.warning}>
-            Confirmez uniquement si le commerçant et le montant correspondent à votre achat.
-          </Text>
+          {uncertain ? (
+            <ContentState
+              state="error"
+              message="Résultat non confirmé. Réessayez avec la même demande ou consultez l’historique des paiements avant de recommencer."
+            />
+          ) : (
+            <Text style={styles.warning}>
+              Confirmez uniquement si le commerçant et le montant correspondent à votre achat.
+            </Text>
+          )}
           <ActionButton
-            accessibilityHint="Confirme et débite le wallet sélectionné"
+            accessibilityHint={
+              uncertain
+                ? "Vérifie la demande avec sa clé d’origine"
+                : "Confirme et débite le wallet sélectionné"
+            }
+            disabled={connectionState !== "online"}
             onPress={() => void confirm()}
           >
-            Confirmer le paiement
+            {uncertain ? "Vérifier le paiement" : "Confirmer le paiement"}
           </ActionButton>
-          <ActionButton
-            accessibilityHint="Abandonne ce paiement"
-            onPress={reset}
-            variant="secondary"
-          >
-            Annuler
-          </ActionButton>
+          {uncertain ? null : (
+            <ActionButton
+              accessibilityHint="Abandonne ce paiement"
+              onPress={reset}
+              variant="secondary"
+            >
+              Annuler
+            </ActionButton>
+          )}
         </>
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
@@ -249,6 +299,7 @@ const styles = StyleSheet.create({
   label: { color: colors.textMuted, fontSize: typography.caption },
   amount: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   warning: { color: qrTheme.accent, fontSize: typography.body, lineHeight: 24 },
+  success: { color: colors.success, fontSize: typography.body, fontWeight: "700" },
   card: {
     gap: spacing.sm,
   },
