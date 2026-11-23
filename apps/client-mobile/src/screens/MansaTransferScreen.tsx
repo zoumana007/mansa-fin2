@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Easing, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   clearPendingMansaTransfer,
@@ -10,28 +10,32 @@ import type { PendingMansaTransfer } from "../api/pending-transfer";
 import {
   createMansaTransfer,
   createTransferIdempotencyKey,
+  getClientTransfer,
   majorAmountToMinor,
   quoteMansaTransfer,
   reconfirmReviewedMansaTransfer,
   transferEstimatedCompletionLabel,
-  transferStatusLabel,
 } from "../api/transfers";
 import type { ClientTransfer, MansaTransferQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, useReducedMotion } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { assertTransferMatchesIntent, describeTransferOutcome } from "../utils/transfer-outcome";
+import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 
 export function MansaTransferScreen({
   connectionState,
   initialRecipientHandle,
   onClearReviewedTransfer,
+  onOpenHistory,
   reviewedTransfer,
   session,
 }: ClientRuntime & {
   initialRecipientHandle: string | null;
   onClearReviewedTransfer: () => void;
+  onOpenHistory: () => void;
   reviewedTransfer: ClientTransfer | null;
 }) {
   const [recipientHandle, setRecipientHandle] = useState("");
@@ -44,6 +48,8 @@ export function MansaTransferScreen({
   const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restored, setRestored] = useState(false);
+  const submitting = useRef(false);
 
   useEffect(() => {
     if (session === null || connectionState !== "online") return;
@@ -74,11 +80,13 @@ export function MansaTransferScreen({
     let active = true;
     void loadPendingMansaTransfer()
       .then((pending) => {
-        if (active && pending?.senderWalletId === session.payerWalletId)
-          setPendingTransfer(pending);
+        if (active) {
+          if (pending?.senderWalletId === session.payerWalletId) setPendingTransfer(pending);
+          setRestored(true);
+        }
       })
       .catch(() => {
-        // L’absence du stockage sécurisé ne doit jamais déclencher un nouveau débit.
+        if (active) setError("Impossible de vérifier les transferts en attente sur cet appareil.");
       });
     return () => {
       active = false;
@@ -100,13 +108,12 @@ export function MansaTransferScreen({
     setCompleted(null);
     setIdempotencyKey("");
     setPendingTransfer(null);
-    void clearPendingMansaTransfer();
     setError(null);
     onClearReviewedTransfer();
   };
 
   const previewReviewed = async () => {
-    if (reviewedTransfer === null) return;
+    if (reviewedTransfer === null || !restored) return;
     setLoading(true);
     setError(null);
     try {
@@ -126,6 +133,7 @@ export function MansaTransferScreen({
   };
 
   const preview = async () => {
+    if (!restored) return;
     const normalizedHandle = recipientHandle.trim().toLowerCase();
     if (!/^[a-z0-9_.-]{3,30}$/.test(normalizedHandle)) {
       setError("Saisissez un identifiant Mansa valide.");
@@ -157,73 +165,85 @@ export function MansaTransferScreen({
     }
   };
 
-  const confirm = async () => {
-    if (quote === null || !quote.canProceed || idempotencyKey.length === 0) return;
+  const submit = async (pending: PendingMansaTransfer, restore: boolean, transferId?: string) => {
+    if (submitting.current) return;
+    submitting.current = true;
     setLoading(true);
     setError(null);
-    const pending: PendingMansaTransfer = {
-      senderWalletId: quote.senderWallet.id,
-      recipientHandle: quote.recipient.mansaIdentifier,
-      amount: quote.amount,
-      currencyCode: quote.currencyCode,
-      countryCode: quote.countryCode,
-      environment: quote.environment,
-      idempotencyKey,
-      ...(message.trim().length === 0 ? {} : { message: message.trim() }),
-      ...(reviewedTransfer === null ? {} : { reviewedTransferId: reviewedTransfer.id }),
-    };
-    let stored = false;
+    let stored = restore;
     try {
-      await savePendingMansaTransfer(pending);
-      stored = true;
-      const transfer =
-        pending.reviewedTransferId === undefined
-          ? await createMansaTransfer(session, pending)
-          : await reconfirmReviewedMansaTransfer(session, pending.reviewedTransferId, pending);
-      setPendingTransfer(null);
+      if (!restore) {
+        await savePendingMansaTransfer(pending);
+        stored = true;
+      }
+      // A known reference is refreshed by GET. Replay the original key only when no valid response was received.
+      const transfer = await withDocumentRequestDeadline((signal) => {
+        const fetcher: typeof fetch = (input, init) =>
+          fetch(input, { ...init, signal, redirect: "error", cache: "no-store" });
+        const { reviewedTransferId, ...command } = pending;
+        return transferId !== undefined
+          ? getClientTransfer(session, transferId, fetcher)
+          : reviewedTransferId === undefined
+            ? createMansaTransfer(session, command, fetcher)
+            : reconfirmReviewedMansaTransfer(session, reviewedTransferId, command, fetcher);
+      });
+      assertTransferMatchesIntent(transfer, pending);
+      if (transferId !== undefined && transfer.id !== transferId)
+        throw new Error("La référence de suivi ne correspond pas au transfert.");
+      const outcome = describeTransferOutcome(transfer);
+      if (outcome.acknowledged) {
+        await clearPendingMansaTransfer().catch(() => undefined);
+        setPendingTransfer(null);
+      } else setPendingTransfer(pending);
       setCompleted(transfer);
-      void clearPendingMansaTransfer().catch(() => undefined);
     } catch (caught) {
       if (stored) setPendingTransfer(pending);
       setError(caught instanceof Error ? caught.message : "Transfert impossible à confirmer.");
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
+  };
+
+  const confirm = async () => {
+    if (
+      !restored ||
+      pendingTransfer !== null ||
+      quote === null ||
+      !quote.canProceed ||
+      !quote.recipient.verified ||
+      idempotencyKey.length === 0
+    )
+      return;
+    await submit(
+      {
+        senderWalletId: quote.senderWallet.id,
+        recipientHandle: reviewedTransfer?.recipientHandle ?? quote.recipient.mansaIdentifier,
+        amount: quote.amount,
+        currencyCode: quote.currencyCode,
+        countryCode: quote.countryCode,
+        environment: quote.environment,
+        idempotencyKey,
+        ...(message.trim().length === 0 ? {} : { message: message.trim() }),
+        ...(reviewedTransfer === null ? {} : { reviewedTransferId: reviewedTransfer.id }),
+      },
+      false,
+    );
   };
 
   const verifyPending = async () => {
     if (pendingTransfer === null) return;
-    setLoading(true);
-    setError(null);
-    try {
-      const transfer =
-        pendingTransfer.reviewedTransferId === undefined
-          ? await createMansaTransfer(session, pendingTransfer)
-          : await reconfirmReviewedMansaTransfer(
-              session,
-              pendingTransfer.reviewedTransferId,
-              pendingTransfer,
-            );
-      setPendingTransfer(null);
-      setCompleted(transfer);
-      void clearPendingMansaTransfer().catch(() => undefined);
-    } catch (caught) {
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : "La vérification du transfert reste indisponible.",
-      );
-    } finally {
-      setLoading(false);
-    }
+    await submit(pendingTransfer, true, completed?.id);
   };
 
   if (loading) return <ContentState message="Vérification sécurisée par Mansa…" state="loading" />;
-  if (completed !== null)
+  if (completed !== null) {
+    const outcome = describeTransferOutcome(completed);
     return (
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
+        {outcome.tone === "success" ? <ConfirmedTransferMark key={completed.id} /> : null}
         <Text accessibilityRole="header" style={styles.title}>
-          {completed.status === "UNDER_REVIEW" ? "Transfert en revue" : "Transfert confirmé"}
+          {outcome.title}
         </Text>
         <View style={styles.card}>
           <Text style={styles.amount}>
@@ -233,20 +253,43 @@ export function MansaTransferScreen({
           <Text selectable style={styles.body}>
             Référence : {completed.publicReference}
           </Text>
-          <Text style={styles.verified}>
-            Statut confirmé par Mansa : {transferStatusLabel(completed.status)}
+          <Text
+            accessibilityLiveRegion="polite"
+            style={
+              outcome.tone === "success"
+                ? styles.success
+                : outcome.tone === "error"
+                  ? styles.failure
+                  : styles.body
+            }
+          >
+            {outcome.detail}
           </Text>
-          {completed.status === "UNDER_REVIEW" ? (
-            <Text style={styles.warning}>
-              Aucun montant n’a été débité. Mansa vous notifiera de la décision de conformité.
-            </Text>
-          ) : null}
         </View>
-        <ActionButton accessibilityHint="Prépare un nouveau transfert" onPress={reset}>
-          Nouveau transfert
+        {error === null ? null : <ContentState message={error} state="error" />}
+        {outcome.acknowledged ? (
+          <ActionButton accessibilityHint="Prépare un nouveau transfert" onPress={reset}>
+            Nouveau transfert
+          </ActionButton>
+        ) : (
+          <ActionButton
+            accessibilityHint="Lit le statut de ce transfert sans demander un nouveau débit"
+            disabled={pendingTransfer === null}
+            onPress={() => void verifyPending()}
+          >
+            Actualiser le statut
+          </ActionButton>
+        )}
+        <ActionButton
+          accessibilityHint="Consulte le statut et les reçus disponibles dans l’historique"
+          onPress={onOpenHistory}
+          variant="secondary"
+        >
+          Voir l’historique
         </ActionButton>
-      </View>
+      </ScrollView>
     );
+  }
 
   if (pendingTransfer !== null)
     return (
@@ -290,6 +333,7 @@ export function MansaTransferScreen({
         {error === null ? null : <ContentState message={error} state="error" />}
         <ActionButton
           accessibilityHint="Vérifie le nouveau devis du transfert approuvé"
+          disabled={!restored}
           onPress={() => void previewReviewed()}
         >
           Obtenir le nouveau devis
@@ -374,7 +418,7 @@ export function MansaTransferScreen({
         {error === null ? null : <ContentState message={error} state="error" />}
         <ActionButton
           accessibilityHint="Confirme et exécute le transfert affiché"
-          disabled={!quote.canProceed || !quote.recipient.verified}
+          disabled={!restored || !quote.canProceed || !quote.recipient.verified}
           onPress={() => void confirm()}
         >
           Confirmer le transfert
@@ -436,12 +480,45 @@ export function MansaTransferScreen({
       />
       <ActionButton
         accessibilityHint="Vérifie le transfert sans débiter le wallet"
+        disabled={!restored}
         onPress={() => void preview()}
       >
         Prévisualiser
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
     </ScrollView>
+  );
+}
+
+function ConfirmedTransferMark() {
+  const reduced = useReducedMotion();
+  const [scale] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (reduced) {
+      scale.setValue(1);
+      return;
+    }
+    scale.setValue(0.9);
+    const animation = Animated.timing(scale, {
+      toValue: 1,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+      isInteraction: false,
+    });
+    animation.start();
+    return () => {
+      animation.stop();
+    };
+  }, [reduced, scale]);
+  return (
+    <Animated.View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.successMark, { transform: [{ scale }] }]}
+    >
+      <Text style={styles.markText}>✓</Text>
+    </Animated.View>
   );
 }
 
@@ -454,6 +531,19 @@ const styles = StyleSheet.create({
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
   warning: { color: colors.primary, fontSize: typography.body, lineHeight: 22 },
   verified: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
+  success: { color: colors.success, fontSize: typography.body },
+  failure: { color: colors.danger, fontSize: typography.body },
+  successMark: {
+    alignItems: "center",
+    backgroundColor: colors.surfaceRaised,
+    borderColor: colors.success,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    height: 48,
+    justifyContent: "center",
+    width: 48,
+  },
+  markText: { color: colors.success, fontSize: 26, fontWeight: "700" },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,

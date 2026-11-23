@@ -206,6 +206,10 @@ export function PaymentsScreen({
             onClearReviewedTransfer={() => {
               setReviewedTransfer(null);
             }}
+            onOpenHistory={() => {
+              setReviewedTransfer(null);
+              setView("Transferts");
+            }}
           />
         ) : view === "Demander" ? (
           <PaymentRequestScreen
