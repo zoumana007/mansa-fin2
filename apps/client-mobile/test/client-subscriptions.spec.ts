@@ -15,6 +15,7 @@ import {
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
 import { createSubscriptionWithRecovery } from "../src/services/subscription-creation.js";
+import { forecastNextSubscriptionMonth } from "../src/utils/subscription-forecast.js";
 import type { ClientSubscriptionCandidate } from "../src/api/transaction-categories.js";
 import { subscriptionCandidateDraft } from "../src/utils/subscription-candidate-draft.js";
 import {
@@ -52,6 +53,38 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Next month forecast counts exact charges per currency and respects trial dates", () => {
+  const forecast = forecastNextSubscriptionMonth(
+    [
+      { ...subscription, amount: "9007199254740993", nextBillingAt: "2028-01-31T00:00:00.000Z" },
+      {
+        ...subscription,
+        amount: "500",
+        nextBillingAt: "2028-02-01T00:00:00.000Z",
+        trialEndsAt: "2028-02-15T00:00:00.000Z",
+        frequency: "CUSTOM_DAYS",
+        customFrequencyDays: 7,
+      },
+      {
+        ...subscription,
+        amount: "2000",
+        currencyCode: "EUR",
+        frequency: "ANNUAL",
+        nextBillingAt: "2027-02-28T00:00:00.000Z",
+      },
+      { ...subscription, status: "PAUSED", nextBillingAt: "2028-02-01T00:00:00.000Z" },
+      subscription,
+    ],
+    new Date(2028, 0, 31),
+  );
+  assert.equal(forecast.start, Date.UTC(2028, 1, 1));
+  assert.equal(forecast.missingDates, 1);
+  assert.deepEqual(forecast.totals, [
+    { currencyCode: "EUR", amount: "2000", occurrences: 1 },
+    { currencyCode: "XOF", amount: "9007199254742493", occurrences: 4 },
+  ]);
+});
 
 void test("Paged subscriptions include every record beyond the previous mobile limit", async () => {
   const entries = Array.from({ length: 205 }, (_, index) => ({

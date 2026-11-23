@@ -37,6 +37,7 @@ import { ContentState } from "../components/ContentState";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
+import { forecastNextSubscriptionMonth } from "../utils/subscription-forecast";
 import {
   subscriptionAmountInput,
   subscriptionCandidateDraft,
@@ -179,6 +180,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   }, [load, loadBudgets]);
 
   const today = new Date();
+  const forecast = forecastNextSubscriptionMonth(items ?? [], today);
   const upcoming = upcomingSubscriptionDates(items ?? [], today, horizon);
   const reminders = activeSubscriptionReminders(items ?? [], today);
   const costs = estimateSubscriptionCosts(items ?? []);
@@ -687,6 +689,33 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           Configurer un budget
         </ActionButton>
       </GlassPanel>
+      {items === null || items.length === 0 || subscriptionsReadFailed ? null : (
+        <GlassPanel style={styles.reminder}>
+          <Text accessibilityRole="header" style={styles.name}>
+            Prévision ·{" "}
+            {new Intl.DateTimeFormat("fr-FR", {
+              month: "long",
+              year: "numeric",
+              timeZone: "UTC",
+            }).format(forecast.start)}
+          </Text>
+          {forecast.totals.length === 0 ? (
+            <Text style={styles.text}>Aucune échéance payante estimée pour ce mois.</Text>
+          ) : (
+            forecast.totals.map(({ currencyCode, amount, occurrences }) => (
+              <Text key={currencyCode} style={styles.text}>
+                {formatMinorAmount(amount, currencyCode)} · {occurrences}{" "}
+                {occurrences === 1 ? "échéance estimée" : "échéances estimées"}
+              </Text>
+            ))
+          )}
+          {forecast.missingDates > 0 ? (
+            <Text style={styles.text}>
+              Abonnements actifs sans date d’échéance : {forecast.missingDates}
+            </Text>
+          ) : null}
+        </GlassPanel>
+      )}
       {items === null || items.length === 0 ? null : (
         <GlassPanel style={styles.reminder}>
           <Text accessibilityRole="header" style={styles.name}>
