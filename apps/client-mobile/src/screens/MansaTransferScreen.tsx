@@ -21,8 +21,14 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { GlassPanel, useReducedMotion } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
+import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { colors, radius, spacing, typography } from "../theme/tokens";
-import { assertTransferMatchesIntent, describeTransferOutcome } from "../utils/transfer-outcome";
+import {
+  assertTransferMatchesIntent,
+  confirmedTransferReceipt,
+  describeTransferOutcome,
+} from "../utils/transfer-outcome";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 
 export function MansaTransferScreen({
@@ -239,6 +245,7 @@ export function MansaTransferScreen({
   if (loading) return <ContentState message="Vérification sécurisée par Mansa…" state="loading" />;
   if (completed !== null) {
     const outcome = describeTransferOutcome(completed);
+    const receipt = confirmedTransferReceipt(completed);
     return (
       <ScrollView contentContainerStyle={styles.container}>
         {outcome.tone === "success" ? <ConfirmedTransferMark key={completed.id} /> : null}
@@ -253,6 +260,11 @@ export function MansaTransferScreen({
           <Text selectable style={styles.body}>
             Référence : {completed.publicReference}
           </Text>
+          {receipt === null ? null : (
+            <Text selectable style={styles.body}>
+              Reçu : {receipt.reference}
+            </Text>
+          )}
           <Text
             accessibilityLiveRegion="polite"
             style={
@@ -266,6 +278,22 @@ export function MansaTransferScreen({
             {outcome.detail}
           </Text>
         </View>
+        {receipt === null ? null : (
+          <>
+            <OperationReceiptPreviewButton
+              key={`view-${receipt.id}`}
+              session={session}
+              identity={{
+                ...receipt,
+                kind: "TRANSFER",
+                operationReference: completed.publicReference,
+                amount: completed.amount,
+                currencyCode: completed.currencyCode,
+              }}
+            />
+            <OperationReceiptPdfButton session={session} kind="TRANSFER" receiptId={receipt.id} />
+          </>
+        )}
         {error === null ? null : <ContentState message={error} state="error" />}
         {outcome.acknowledged ? (
           <ActionButton accessibilityHint="Prépare un nouveau transfert" onPress={reset}>

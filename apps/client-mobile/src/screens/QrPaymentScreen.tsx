@@ -19,6 +19,7 @@ import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme
 import type { PendingQrPayment } from "../api/pending-qr-record";
 import { loadPendingQr, submitPendingQr } from "../services/pending-qr-payment";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
+import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 
 const qrTheme = clientSpaceThemes.transfers;
 
@@ -228,11 +229,25 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
           </Text>
         </GlassPanel>
         {completed.receiptId === undefined ? null : (
-          <OperationReceiptPdfButton
-            session={session}
-            kind="PAYMENT"
-            receiptId={completed.receiptId}
-          />
+          <>
+            <OperationReceiptPreviewButton
+              key={`view-${completed.receiptId}`}
+              session={session}
+              identity={{
+                kind: "PAYMENT",
+                id: completed.receiptId,
+                reference: completed.receiptReference,
+                operationReference: completed.publicReference,
+                amount: completed.amount,
+                currencyCode: completed.currencyCode,
+              }}
+            />
+            <OperationReceiptPdfButton
+              session={session}
+              kind="PAYMENT"
+              receiptId={completed.receiptId}
+            />
+          </>
         )}
         <ActionButton accessibilityHint="Prépare un nouveau paiement QR" onPress={reset}>
           Nouveau paiement

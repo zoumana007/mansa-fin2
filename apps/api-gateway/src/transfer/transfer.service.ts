@@ -126,6 +126,13 @@ function serializationError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2034";
 }
 
+const transferReceiptLinkSelect = { id: true, publicReference: true, status: true } as const;
+interface TransferReceiptLink {
+  id: string;
+  publicReference: string;
+  status: string;
+}
+
 @Injectable()
 export class TransferService {
   constructor(
@@ -692,7 +699,7 @@ export class TransferService {
                 },
               },
             });
-            return created;
+            return { ...created, receipt: null };
           }
           if (p2pLimit.ruleId === null)
             throw new ConflictException("Applicable P2P limit rule is unavailable");
@@ -835,11 +842,18 @@ export class TransferService {
               },
             },
           });
-          return created;
+          return {
+            ...created,
+            receipt: {
+              id: receipt.id,
+              publicReference: receipt.publicReference,
+              status: receipt.status,
+            },
+          };
         },
         { isolationLevel: "Serializable" },
       );
-      return this.serialize(transfer);
+      return this.serializeTransferResult(transfer);
     } catch (error) {
       if (serializationError(error))
         throw new ConflictException("Transfer was modified concurrently; retry safely");
@@ -2082,9 +2096,12 @@ export class TransferService {
     return this.prisma.transferAudit.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
   }
   async getSelf(id: string, userId: string) {
-    const item = await this.prisma.transfer.findFirst({ where: { id, initiatedByUserId: userId } });
+    const item = await this.prisma.transfer.findFirst({
+      where: { id, initiatedByUserId: userId },
+      include: { receipt: { select: transferReceiptLinkSelect } },
+    });
     if (item === null) throw new NotFoundException("Transfer not found");
-    return this.serialize(item);
+    return this.serializeTransferResult(item);
   }
   listSelfReceipts(userId: string) {
     return this.prisma.transferReceipt
@@ -2254,15 +2271,32 @@ export class TransferService {
           idempotencyKey,
         },
       },
+      include: { receipt: { select: transferReceiptLinkSelect } },
     });
   }
   private resolveIdempotent<
-    T extends { requestHash: string; amount: bigint; initiatedByUserId: string },
+    T extends {
+      requestHash: string;
+      amount: bigint;
+      initiatedByUserId: string;
+      status: string;
+      receipt: TransferReceiptLink | null;
+    },
   >(transfer: T, hash: string, userId: string) {
     if (transfer.initiatedByUserId !== userId) throw new NotFoundException("Transfer not found");
     if (transfer.requestHash !== hash)
       throw new ConflictException("Idempotency key was already used with another request");
-    return this.serialize(transfer);
+    return this.serializeTransferResult(transfer);
+  }
+  private serializeTransferResult<
+    T extends { amount: bigint; status: string; receipt: TransferReceiptLink | null },
+  >({ receipt, ...transfer }: T) {
+    return {
+      ...this.serialize(transfer),
+      ...(transfer.status === "COMPLETED" && receipt?.status === "ISSUED"
+        ? { receiptId: receipt.id, receiptReference: receipt.publicReference }
+        : {}),
+    };
   }
   private serialize<T extends { amount: bigint }>(transfer: T) {
     return { ...transfer, amount: transfer.amount.toString() };

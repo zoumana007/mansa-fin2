@@ -51,6 +51,7 @@ export class PaymentController {
     return this.payments.listSelfReceipts(request.authentication.userId);
   }
   @Get("me/receipts/:receiptId")
+  @Header("Cache-Control", "private, no-store")
   @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfRead)
   @ApiOkResponse()
   getSelfReceipt(

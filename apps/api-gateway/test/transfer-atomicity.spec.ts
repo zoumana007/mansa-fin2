@@ -171,7 +171,7 @@ function createHarness(
     },
     transferReceipt: {
       create: ({ data }: { data: Record<string, unknown> }) => {
-        createdReceipt = { id: "receipt-id", ...data };
+        createdReceipt = { id: "receipt-id", status: "ISSUED", ...data };
         return Promise.resolve(createdReceipt);
       },
     },
@@ -254,6 +254,9 @@ void test("Transfer delegates Payment posting to the same serializable transacti
   const transfer = await harness.service.createMansa(input, "sender-user-id");
 
   assert.equal(transfer.id, "transfer-id");
+  assert.equal(transfer.receiptId, "receipt-id");
+  assert.equal(transfer.receiptReference, harness.state().createdReceipt?.publicReference);
+  assert.equal("receipt" in transfer, false);
   assert.equal(harness.state().committedPayment, true);
   assert.equal(harness.state().paymentCalls, 1);
   assert.equal(harness.state().paymentClient, harness.state().transactionClient);

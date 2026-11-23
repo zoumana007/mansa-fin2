@@ -305,6 +305,7 @@ export class TransferController {
     return this.transfers.listSelfReceipts(request.authentication.userId);
   }
   @Get("me/receipts/:receiptId")
+  @Header("Cache-Control", "private, no-store")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
   @ApiOkResponse()
   getSelfReceipt(

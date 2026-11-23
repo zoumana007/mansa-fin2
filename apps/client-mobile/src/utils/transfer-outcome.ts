@@ -1,6 +1,18 @@
 import type { PendingMansaTransfer } from "../api/pending-transfer-record";
 import type { ClientTransfer } from "../api/transfers";
 
+export function confirmedTransferReceipt(transfer: ClientTransfer) {
+  if (
+    describeTransferOutcome(transfer).tone !== "success" ||
+    typeof transfer.receiptId !== "string" ||
+    !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(transfer.receiptId) ||
+    typeof transfer.receiptReference !== "string" ||
+    !/^trr_[\da-f]{32}$/.test(transfer.receiptReference)
+  )
+    return null;
+  return { id: transfer.receiptId, reference: transfer.receiptReference };
+}
+
 export function describeTransferOutcome(transfer: ClientTransfer) {
   const state = transfer.status;
   if (

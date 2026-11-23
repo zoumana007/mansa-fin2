@@ -13,6 +13,8 @@ export interface ClientTransfer {
   message: string | null;
   completedAt: string | null;
   createdAt: string;
+  receiptId?: string;
+  receiptReference?: string;
 }
 
 export interface ClientTransferReceipt {
@@ -157,6 +159,18 @@ export function getClientTransferReceipts(
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransferReceipt[]> {
   return request<ClientTransferReceipt[]>(session, "/v1/transfers/me/receipts", fetcher);
+}
+
+export function getClientTransferReceipt(
+  session: ClientSession,
+  receiptId: string,
+  fetcher: Fetcher = fetch,
+) {
+  return request<ClientTransferReceipt>(
+    session,
+    `/v1/transfers/me/receipts/${encodeURIComponent(receiptId)}`,
+    fetcher,
+  );
 }
 export function getScheduledTransfers(
   session: ClientSession,
