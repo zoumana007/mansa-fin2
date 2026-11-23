@@ -32,6 +32,13 @@ export interface ClientHomeAnalysis {
   comparison: ClientSpendingPeriodComparison[];
   merchants: ClientMerchantSpendingTotal[];
 }
+
+export interface ClientHomeSpendingCountry {
+  countryCode: string;
+  currencyCode: string;
+  amount: string;
+  count: number;
+}
 export interface ClientSubscriptionCandidate {
   merchantId: string;
   merchantName: string;
@@ -178,6 +185,31 @@ export async function getClientHomeAnalysis(session: ClientSession, fetcher?: ty
       fetcher,
     ),
   );
+}
+
+export async function getClientHomeSpendingCountries(
+  session: ClientSession,
+  fetcher?: typeof fetch,
+) {
+  const response = await request<unknown>(
+    session,
+    "/v1/transaction-categories/summary/home/countries",
+    "GET",
+    undefined,
+    fetcher,
+  );
+  const seen = new Set<string>();
+  return analysisList<ClientHomeSpendingCountry>(response, (row) => {
+    const countryCode = analysisField(row, "countryCode", /^[A-Z]{2}$/);
+    const currencyCode = analysisField(row, "currencyCode", /^[A-Z]{3}$/);
+    const amount = analysisField(row, "amount", /^[1-9]\d{0,39}$/);
+    const count = row.count;
+    const key = `${countryCode}:${currencyCode}`;
+    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 1 || seen.has(key))
+      throw new Error("Carte des paiements invalide.");
+    seen.add(key);
+    return { countryCode, currencyCode, amount, count };
+  });
 }
 export function listClientTransactionCategories(session: ClientSession, fetcher?: typeof fetch) {
   return request<ClientTransactionCategory[]>(

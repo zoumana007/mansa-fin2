@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, type DimensionValue } from "react-native";
+import Svg, { Path } from "react-native-svg";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
   getClientHomeAnalysis,
+  getClientHomeSpendingCountries,
   getClientSubscriptionCandidates,
   getClientUnusualMerchantSpending,
   type ClientHomeAnalysis,
+  type ClientHomeSpendingCountry,
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
@@ -17,6 +20,7 @@ import { MotionPressable } from "@mansa/mobile-ui";
 import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
 import { radius, spacing, typography } from "../theme/tokens";
 import { listHomeAnalysisCurrencies, selectHomeAnalysisCurrency } from "../utils/home-analysis";
+import { worldCountries } from "../maps/world-countries";
 
 const visual = canonicalMansaClientVisualDirection;
 const foundation = visual.foundations;
@@ -45,6 +49,8 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
   const [analysis, setAnalysis] = useState<Load<ClientHomeAnalysis>>(pending);
   const [subscriptions, setSubscriptions] = useState<Load<ClientSubscriptionCandidate[]>>(pending);
   const [unusual, setUnusual] = useState<Load<ClientUnusualMerchantSpending[]>>(pending);
+  const [countryPayments, setCountryPayments] =
+    useState<Load<ClientHomeSpendingCountry[]>>(pending);
   const [requestedCurrency, setRequestedCurrency] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
 
@@ -62,6 +68,7 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
         });
     };
     load(getClientHomeAnalysis(runtime.session), setAnalysis);
+    load(getClientHomeSpendingCountries(runtime.session), setCountryPayments);
     load(getClientSubscriptionCandidates(runtime.session), setSubscriptions);
     load(getClientUnusualMerchantSpending(runtime.session), setUnusual);
     return () => {
@@ -83,8 +90,11 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
     if (unusual.state === "ready") {
       for (const signal of unusual.value) choices.add(signal.currencyCode);
     }
+    if (countryPayments.state === "ready") {
+      for (const payment of countryPayments.value) choices.add(payment.currencyCode);
+    }
     return [...choices].sort();
-  }, [snapshot, periodCurrencies, subscriptions, unusual]);
+  }, [snapshot, periodCurrencies, subscriptions, unusual, countryPayments]);
   const currency =
     requestedCurrency !== null && currencies.includes(requestedCurrency)
       ? requestedCurrency
@@ -332,20 +342,131 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
           </Section>
 
           <Section title="Dépenses dans le monde">
-            <View style={styles.mapSurface}>
-              <MansaIcon color={home.accent} name="globe" size={28} />
-              <View style={styles.mapCopy}>
-                <Text style={styles.mapTitle}>Carte de vos dépenses</Text>
-                <Text style={styles.mapBody}>
-                  Les pays et lieux s’afficheront uniquement à partir des opérations dont la
-                  localisation est vérifiée.
-                </Text>
-              </View>
-            </View>
+            <SpendingWorldMap data={countryPayments} currency={currency} />
           </Section>
         </>
       )}
     </ScrollView>
+  );
+}
+
+const mapNames =
+  typeof Intl.DisplayNames === "function"
+    ? new Intl.DisplayNames(["fr"], { type: "region", fallback: "none" })
+    : null;
+const countryName = (code: string) =>
+  mapNames?.of(code) ?? worldCountries.find((country) => country.code === code)?.name ?? code;
+const noCountries: readonly ClientHomeSpendingCountry[] = [];
+
+function SpendingWorldMap({
+  data,
+  currency,
+}: {
+  data: Load<ClientHomeSpendingCountry[]>;
+  currency: string | undefined;
+}) {
+  const [selected, setSelected] = useState<string | null>(null);
+  const entries = data.state === "ready" ? data.value : noCountries;
+  const groups = useMemo(() => {
+    const groups = new Map<string, ClientHomeSpendingCountry[]>();
+    for (const entry of entries) {
+      if (currency !== undefined && entry.currencyCode !== currency) continue;
+      const current = groups.get(entry.countryCode);
+      if (current === undefined) groups.set(entry.countryCode, [entry]);
+      else current.push(entry);
+    }
+    return groups;
+  }, [currency, entries]);
+  const selectedCode =
+    selected !== null && groups.has(selected) ? selected : groups.keys().next().value;
+  const selectedEntries = selectedCode === undefined ? [] : (groups.get(selectedCode) ?? []);
+
+  return (
+    <View style={styles.mapSurface}>
+      <Text style={styles.mapTitle}>Paiements QR par pays · 30 derniers jours</Text>
+      <Text style={styles.mapBody}>
+        Pays indiqué sur le reçu, sans localisation de l’appareil. Montants hors frais.
+      </Text>
+      <View
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+        style={styles.worldCanvas}
+      >
+        <Svg width="100%" height="100%" viewBox="0 0 720 360">
+          {worldCountries.map((country) => {
+            const code = country.code;
+            const active = code !== null && groups.has(code);
+            return (
+              <Path
+                key={country.name}
+                d={country.path}
+                fillRule="evenodd"
+                {...(active
+                  ? {
+                      onPress: () => {
+                        setSelected(code);
+                      },
+                    }
+                  : {})}
+                fill={active ? (code === selectedCode ? home.accent : "#74572F") : "#272B31"}
+                stroke={foundation.canvas}
+                strokeWidth={0.8}
+              />
+            );
+          })}
+        </Svg>
+      </View>
+      {data.state === "pending" ? (
+        <EmptyInsight label="Chargement des pays indiqués sur vos reçus…" />
+      ) : null}
+      {data.state === "failed" ? (
+        <ContentState
+          message="Les données de la carte sont indisponibles. Actualisez l’analyse pour réessayer."
+          state="error"
+        />
+      ) : null}
+      {data.state === "ready" && groups.size === 0 ? (
+        <EmptyInsight label="Aucun paiement QR comptabilisé avec reçu pour cette période et cette devise." />
+      ) : null}
+      {groups.size === 0 ? null : (
+        <>
+          <View accessibilityRole="radiogroup" style={styles.currencyList}>
+            {[...groups.keys()].map((code) => (
+              <MotionPressable
+                key={code}
+                accessibilityLabel={countryName(code)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: code === selectedCode }}
+                onPress={() => {
+                  setSelected(code);
+                }}
+                style={[styles.currency, code === selectedCode ? styles.currencyActive : null]}
+              >
+                <Text
+                  style={[
+                    styles.chartLabel,
+                    code === selectedCode ? styles.currencyTextActive : null,
+                  ]}
+                >
+                  {countryName(code)}
+                </Text>
+              </MotionPressable>
+            ))}
+          </View>
+          {selectedEntries.map((entry) => (
+            <View key={entry.currencyCode} style={styles.mapDataRow}>
+              <Text style={styles.mapBody}>
+                {entry.count} {entry.count === 1 ? "paiement QR" : "paiements QR"}
+              </Text>
+              <Text style={styles.mapTitle}>
+                {formatMinorAmount(entry.amount, entry.currencyCode)}
+              </Text>
+            </View>
+          ))}
+        </>
+      )}
+      <Text style={styles.mapBody}>Fond de carte : Natural Earth, frontières indicatives.</Text>
+    </View>
   );
 }
 
@@ -530,17 +651,27 @@ const styles = StyleSheet.create({
   insightLabel: { color: home.accent, fontSize: 11, fontWeight: "800" },
   insightValue: { color: foundation.textPrimary, fontSize: 13, fontWeight: "600" },
   mapSurface: {
-    alignItems: "center",
     backgroundColor: foundation.surface,
     borderColor: foundation.border,
     borderRadius: radius.md,
     borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 106,
+    gap: spacing.sm,
     padding: spacing.md,
   },
-  mapCopy: { flex: 1, gap: 3 },
+  worldCanvas: {
+    aspectRatio: 2,
+    backgroundColor: foundation.canvas,
+    borderRadius: radius.sm,
+    overflow: "hidden",
+    width: "100%",
+  },
+  mapDataRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: spacing.xs,
+  },
   mapTitle: { color: foundation.textPrimary, fontSize: 14, fontWeight: "700" },
   mapBody: { color: foundation.textSecondary, fontSize: 12, lineHeight: 17 },
 });

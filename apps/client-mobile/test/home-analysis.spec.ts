@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getClientHomeAnalysis, parseHomeAnalysis } from "../src/api/transaction-categories";
+import {
+  getClientHomeAnalysis,
+  getClientHomeSpendingCountries,
+  parseHomeAnalysis,
+} from "../src/api/transaction-categories";
+import { worldCountries } from "../src/maps/world-countries";
 import { listHomeAnalysisCurrencies, selectHomeAnalysisCurrency } from "../src/utils/home-analysis";
 
 const payload = {
@@ -27,6 +32,33 @@ const payload = {
     { merchantId: "a", merchantName: "A", currencyCode: "EUR", amount: "800" },
   ],
 };
+void test("world map uses a local basemap and only accepts exact, grouped country amounts", async () => {
+  assert.ok(worldCountries.length > 170);
+  assert.ok(worldCountries.some(({ code, path }) => code === "ML" && path.startsWith("M")));
+  assert.ok(worldCountries.some(({ code, path }) => code === "FR" && path.startsWith("M")));
+  const session = {
+    apiBaseUrl: "https://api.mansa.test",
+    payerWalletId: "wallet",
+    accessToken: "token",
+  };
+  const valid = { countryCode: "ML", currencyCode: "XOF", amount: "9007199254740993", count: 1 };
+  const actual = await getClientHomeSpendingCountries(session, (url, init) => {
+    assert.equal(url, "https://api.mansa.test/v1/transaction-categories/summary/home/countries");
+    assert.ok(init);
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer token");
+    assert.equal(init.cache, "no-store");
+    return Promise.resolve(Response.json([{ ...valid, latitude: 0, address: "ignore" }]));
+  });
+  assert.deepEqual(actual, [valid]);
+  await assert.rejects(
+    getClientHomeSpendingCountries(session, () => Promise.resolve(Response.json([valid, valid]))),
+  );
+  await assert.rejects(
+    getClientHomeSpendingCountries(session, () =>
+      Promise.resolve(Response.json([{ ...valid, amount: 1 }])),
+    ),
+  );
+});
 
 void test("home analysis uses a private, authenticated route with an exact validated period", async () => {
   const result = await getClientHomeAnalysis(

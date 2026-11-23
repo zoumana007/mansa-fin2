@@ -78,6 +78,40 @@ export class TransactionCategoryService {
     };
   }
 
+  async homeSpendingCountries(userId: string, now = new Date()) {
+    await this.guard(userId);
+    const start = new Date(now.getTime() - comparisonWindowMs);
+    const rows = await this.prisma.paymentReceipt.groupBy({
+      by: ["countryCode", "currencyCode"],
+      where: {
+        payerUserId: userId,
+        status: "ISSUED",
+        payment: {
+          initiatedByUserId: userId,
+          payerWallet: { ownerUserId: userId },
+          status: "COMPLETED",
+          merchantQrCode: { status: "CONSUMED" },
+          ledgerTransaction: { status: "POSTED", effectiveAt: { gte: start, lt: now } },
+        },
+      },
+      _count: { _all: true },
+      _sum: { amount: true },
+      orderBy: [{ countryCode: "asc" }, { currencyCode: "asc" }],
+    });
+    return rows.flatMap((row) =>
+      row._sum.amount === null || row._sum.amount <= 0n || !/^[A-Z]{2}$/.test(row.countryCode)
+        ? []
+        : [
+            {
+              countryCode: row.countryCode,
+              currencyCode: row.currencyCode,
+              amount: row._sum.amount.toString(),
+              count: row._count._all,
+            },
+          ],
+    );
+  }
+
   private async readCategoryTotals(userId: string, range?: AnalysisRange) {
     const periodScope =
       range === undefined ? {} : { transaction: { status: "POSTED" as const, effectiveAt: range } };

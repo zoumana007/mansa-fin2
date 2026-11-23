@@ -3,6 +3,54 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
+void test("map groups only the owner's posted QR receipts without returning coordinates or receipt identifiers", async () => {
+  const now = new Date("2027-03-01T12:00:00.000Z");
+  let grouped: unknown;
+  const service = new TransactionCategoryService(
+    {
+      paymentReceipt: {
+        groupBy: (query: unknown) => {
+          grouped = query;
+          return Promise.resolve([
+            {
+              countryCode: "ML",
+              currencyCode: "XOF",
+              _sum: { amount: 9007199254740993n },
+              _count: { _all: 2 },
+            },
+            { countryCode: "FR", currencyCode: "EUR", _sum: { amount: 150n }, _count: { _all: 1 } },
+            { countryCode: "??", currencyCode: "XOF", _sum: { amount: 500n }, _count: { _all: 1 } },
+          ]);
+        },
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(await service.homeSpendingCountries("owner", now), [
+    { countryCode: "ML", currencyCode: "XOF", amount: "9007199254740993", count: 2 },
+    { countryCode: "FR", currencyCode: "EUR", amount: "150", count: 1 },
+  ]);
+  assert.deepEqual(grouped, {
+    by: ["countryCode", "currencyCode"],
+    where: {
+      payerUserId: "owner",
+      status: "ISSUED",
+      payment: {
+        initiatedByUserId: "owner",
+        payerWallet: { ownerUserId: "owner" },
+        status: "COMPLETED",
+        merchantQrCode: { status: "CONSUMED" },
+        ledgerTransaction: {
+          status: "POSTED",
+          effectiveAt: { gte: new Date("2027-01-30T12:00:00.000Z"), lt: now },
+        },
+      },
+    },
+    _count: { _all: true },
+    _sum: { amount: true },
+    orderBy: [{ countryCode: "asc" }, { currencyCode: "asc" }],
+  });
+});
 void test("Accueil scopes categories, comparison and posted merchant data to the same server window", async () => {
   const now = new Date("2027-03-01T12:00:00.000Z");
   const start = new Date("2027-01-30T12:00:00.000Z");

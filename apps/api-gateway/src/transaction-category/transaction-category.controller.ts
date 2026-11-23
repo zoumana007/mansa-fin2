@@ -25,6 +25,11 @@ export class TransactionCategoryController {
   homeAnalysis(@Req() request: AuthenticatedRequest) {
     return this.categories.homeAnalysis(request.authentication.userId);
   }
+  @Get("summary/home/countries")
+  @Header("Cache-Control", "private, no-store")
+  homeSpendingCountries(@Req() request: AuthenticatedRequest) {
+    return this.categories.homeSpendingCountries(request.authentication.userId);
+  }
   @Get("summary/periods") periodComparison(@Req() request: AuthenticatedRequest) {
     return this.categories.periodComparison(request.authentication.userId);
   }
