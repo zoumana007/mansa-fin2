@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { randomUUID } from "expo-crypto";
 import { ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
@@ -10,7 +9,6 @@ import {
 } from "../api/transaction-categories";
 import {
   archiveClientSubscription,
-  createClientSubscription,
   listClientSubscriptions,
   listSubscriptionPriceChanges,
   listSubscriptionBudgets,
@@ -114,8 +112,8 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submissionInFlight = useRef(false);
-  const pendingCreations = useRef(new Map<string, string>());
   const [exportGate] = useState(createDocumentRequestGate);
+  const [creationGate] = useState(createDocumentRequestGate);
   const exporting = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [budgets, setBudgets] = useState<ClientSubscriptionBudget[]>([]);
@@ -134,8 +132,9 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   useEffect(
     () => () => {
       exportGate.invalidate();
+      creationGate.invalidate();
     },
-    [exportGate],
+    [exportGate, creationGate],
   );
 
   const load = useCallback(async () => {
@@ -285,11 +284,9 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       };
       let created: ClientSubscription;
       if (editing === null) {
-        const fingerprint = JSON.stringify(input);
-        const requestKey = pendingCreations.current.get(fingerprint) ?? randomUUID();
-        pendingCreations.current.set(fingerprint, requestKey);
-        created = await createClientSubscription(session, { ...input, requestKey });
-        pendingCreations.current.delete(fingerprint);
+        const current = creationGate.begin("subscription-creation");
+        const { createPrivateSubscription } = await import("../services/subscription-creation");
+        created = await createPrivateSubscription(session, input, current);
       } else {
         created = await replaceClientSubscription(session, editing.id, input);
       }

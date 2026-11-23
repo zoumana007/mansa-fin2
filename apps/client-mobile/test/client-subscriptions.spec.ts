@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 
 import {
@@ -11,6 +12,7 @@ import {
   type ClientSubscription,
 } from "../src/api/client-subscriptions.js";
 import type { ClientSession } from "../src/api/client-session.js";
+import { createSubscriptionWithRecovery } from "../src/services/subscription-creation.js";
 import type { ClientSubscriptionCandidate } from "../src/api/transaction-categories.js";
 import { subscriptionCandidateDraft } from "../src/utils/subscription-candidate-draft.js";
 import {
@@ -48,6 +50,52 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Subscription creation reuses a stored request key after a lost response", async () => {
+  const saved = new Map<string, string>();
+  const key = "00000000-0000-4000-8000-000000000001";
+  const input = {
+    displayName: "Musique",
+    currencyCode: "XOF",
+    amount: "2500",
+    frequency: "MONTHLY",
+    note: "Note privée",
+  } as const;
+  const store = () => ({
+    read: (name: string) => Promise.resolve(saved.get(name) ?? null),
+    write: (name: string, value: string) => {
+      saved.set(name, value);
+      return Promise.resolve();
+    },
+    remove: (name: string) => {
+      saved.delete(name);
+      return Promise.resolve();
+    },
+    digest: (value: string) => Promise.resolve(createHash("sha256").update(value).digest("hex")),
+    newKey: () => key,
+  });
+  await assert.rejects(
+    createSubscriptionWithRecovery(session, input, store(), () => {
+      assert.deepEqual([...saved.values()], [key]);
+      return Promise.reject(new Error("Connection lost"));
+    }),
+  );
+  assert.ok(!JSON.stringify([...saved]).includes("Note privée"));
+  const restored = {
+    ...store(),
+    newKey: () => {
+      throw new Error("Must reuse the persisted request key");
+    },
+  };
+  const received = await createSubscriptionWithRecovery(session, input, restored, (_url, init) => {
+    const body = init?.body;
+    assert.ok(typeof body === "string");
+    assert.match(body, /"requestKey":"00000000-0000-4000-8000-000000000001"/);
+    return Promise.resolve(new Response(JSON.stringify(subscription)));
+  });
+  assert.equal(received.id, subscription.id);
+  assert.equal(saved.size, 0);
+});
 
 void test("Budget alerts use the exact monthly estimate before display rounding", () => {
   const active = { currencyCode: "XOF", monthlyLimit: "1", warningPercent: 90, enabled: true };
