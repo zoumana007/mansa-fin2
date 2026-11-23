@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useRef } from "react";
+import { useLayoutEffect, useState } from "react";
 import {
   Animated,
   Pressable,
@@ -38,7 +38,14 @@ export function MotionPressable({
   style?: StyleProp<ViewStyle>;
 }) {
   const reducedMotion = useReducedMotion();
-  const scale = useRef(new Animated.Value(1)).current;
+  const [scale] = useState(() => new Animated.Value(1));
+
+  useLayoutEffect(() => {
+    if (reducedMotion || disabled) scale.setValue(1);
+    return () => {
+      scale.stopAnimation();
+    };
+  }, [disabled, reducedMotion, scale]);
 
   const animate = (toValue: number) => {
     if (reducedMotion) {
@@ -49,6 +56,7 @@ export function MotionPressable({
       duration: PRESS_DURATION_MS,
       toValue,
       useNativeDriver: true,
+      isInteraction: false,
     }).start();
   };
 

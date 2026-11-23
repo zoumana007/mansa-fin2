@@ -3,7 +3,6 @@ import { AnalyticalSplitEditor } from "../components/AnalyticalSplitEditor";
 import { TransactionAnnotationsEditor } from "../components/TransactionAnnotationsEditor";
 import {
   KeyboardAvoidingView,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
   Vibration,
   View,
 } from "react-native";
+import { ClientModal as Modal } from "../components/ClientModal";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientPaymentReceipts } from "../api/payments";
 import { getClientTransferReceipts } from "../api/transfers";
@@ -484,7 +484,9 @@ export function WalletHistoryScreen({
             {formatWalletAmount(
               historicalBalance ?? balance.accountingBalance,
               historicalCurrency ?? balance.currencyCode,
-              historicalBalance === null ? balance.exactAccountingBalance : historicalEntry?.exactAccountingBalanceAfter,
+              historicalBalance === null
+                ? balance.exactAccountingBalance
+                : historicalEntry?.exactAccountingBalanceAfter,
             )}
           </Text>
           <Text style={styles.balanceHint}>
@@ -808,7 +810,11 @@ export function WalletHistoryScreen({
                   </Text>
                   <Text style={selectedEntry.direction === "CREDIT" ? styles.credit : styles.debit}>
                     {selectedEntry.direction === "CREDIT" ? "+" : "−"}
-                    {formatWalletAmount(selectedEntry.amount, selectedEntry.currencyCode, selectedEntry.exactAmount)}
+                    {formatWalletAmount(
+                      selectedEntry.amount,
+                      selectedEntry.currencyCode,
+                      selectedEntry.exactAmount,
+                    )}
                   </Text>
                   <Text style={styles.body}>
                     Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
@@ -822,14 +828,18 @@ export function WalletHistoryScreen({
                   <GlassPanel accentColor={activityTheme.accent}>
                     <Text style={styles.detailLabel}>Vos annotations</Text>
                     <Text style={styles.body}>
-                      {notes[selectedEntry.transaction.id]?.body
-                        ?? selectedEntry.transaction.personalNote?.body
-                        ?? "Aucune note personnelle."}
+                      {notes[selectedEntry.transaction.id]?.body ??
+                        selectedEntry.transaction.personalNote?.body ??
+                        "Aucune note personnelle."}
                     </Text>
                     <Text style={styles.body}>
-                      {(tags[selectedEntry.transaction.id]
-                        ?? selectedEntry.transaction.personalTags
-                        ?? []).map((tag) => `#${tag.tag}`).join(" · ") || "Aucun tag personnel."}
+                      {(
+                        tags[selectedEntry.transaction.id] ??
+                        selectedEntry.transaction.personalTags ??
+                        []
+                      )
+                        .map((tag) => `#${tag.tag}`)
+                        .join(" · ") || "Aucun tag personnel."}
                     </Text>
                   </GlassPanel>
                   {!canSplitExpense || onSplitExpense === undefined ? null : (

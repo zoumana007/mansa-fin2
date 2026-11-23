@@ -1,5 +1,6 @@
 import { useDeferredValue, useState } from "react";
-import { FlatList, Modal, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ClientModal as Modal } from "./ClientModal";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { countryFlag, countryOptions, type CountryOption } from "../config/countries";
 import { colors, radius, spacing, typography } from "../theme/tokens";

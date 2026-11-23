@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
@@ -205,7 +206,7 @@ export function FinanceScreen({
           </View>
         </View>
       )}
-      <View style={styles.content}>
+      <ClientMotionFrame kind="detail" route={view}>
         {view === "Aperçu" ? (
           <FinanceOverview
             capabilities={capabilities}
@@ -273,7 +274,7 @@ export function FinanceScreen({
         ) : (
           <CreditScreen {...runtime} />
         )}
-      </View>
+      </ClientMotionFrame>
     </View>
   );
 }
@@ -695,7 +696,6 @@ function FinanceAnalysisScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { flex: 1 },
   journeyHeader: {
     alignItems: "center",
     flexDirection: "row",

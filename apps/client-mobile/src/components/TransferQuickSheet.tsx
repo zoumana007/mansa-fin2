@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassActionButton, GlassIdentityBubble, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
+import { useEffect, useState } from "react";
+import { Animated, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { GlassActionButton, GlassIdentityBubble, MotionPressable } from "@mansa/mobile-ui";
+import { ClientModal as Modal } from "./ClientModal";
+import { useClientSheetDrag } from "./useClientSheetDrag";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientProfileOverview, type ClientProfile } from "../api/profile";
 import { colors, radius, spacing, typography } from "../theme/tokens";
@@ -31,9 +33,7 @@ export function TransferQuickSheet({
 }) {
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
-  const reducedMotion = useReducedMotion();
-  const progress = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
+  const { dragY, panHandlers } = useClientSheetDrag(onClose);
   useEffect(() => {
     if (runtime.session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
@@ -49,39 +49,13 @@ export function TransferQuickSheet({
     };
   }, [runtime.connectionState, runtime.session]);
   const initials =
-    profile === null ? null : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
+    profile === null
+      ? null
+      : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
   const enteredRecipientHandle = query.trim().replace(/^@/, "").toLowerCase();
   const canSendToEnteredHandle = /^[a-z0-9_.-]{3,30}$/.test(enteredRecipientHandle);
-  useEffect(() => {
-    if (reducedMotion) {
-      progress.setValue(1);
-      return;
-    }
-    Animated.spring(progress, { bounciness: 0, speed: 24, toValue: 1, useNativeDriver: true }).start();
-  }, [progress, reducedMotion]);
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 8 && Math.abs(gesture.dx) < 24,
-        onPanResponderMove: (_event, gesture) => { dragY.setValue(Math.max(0, gesture.dy)); },
-        onPanResponderRelease: (_event, gesture) => {
-          if (gesture.dy >= 88) {
-            onClose();
-            return;
-          }
-          if (reducedMotion) {
-            dragY.setValue(0);
-            return;
-          }
-          Animated.spring(dragY, { bounciness: 0, speed: 24, toValue: 0, useNativeDriver: true }).start();
-        },
-        onPanResponderTerminate: () => { dragY.setValue(0); },
-      }),
-    [dragY, onClose, reducedMotion],
-  );
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [64, 0] });
   return (
-    <Modal animationType={reducedMotion ? "none" : "fade"} onRequestClose={onClose} transparent visible>
+    <Modal onRequestClose={onClose} transparent visible>
       <View style={styles.backdrop}>
         <Pressable
           accessibilityLabel="Fermer le nouveau paiement"
@@ -90,13 +64,13 @@ export function TransferQuickSheet({
         />
         <Animated.View
           accessibilityViewIsModal
-          style={[styles.sheet, { opacity: progress, transform: [{ translateY: Animated.add(translateY, dragY) }] }]}
+          style={[styles.sheet, { transform: [{ translateY: dragY }] }]}
         >
           <View
             accessible
             accessibilityHint="Glissez vers le bas ou utilisez Fermer"
             accessibilityLabel="Poignée de fermeture"
-            {...panResponder.panHandlers}
+            {...panHandlers}
             style={styles.handle}
           />
           <View style={styles.sheetHeader}>
@@ -127,11 +101,17 @@ export function TransferQuickSheet({
               value={query}
             />
           </View>
-          <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+          <ScrollView
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
             <View style={styles.intro}>
               <Text style={styles.eyebrow}>VIREMENTS</Text>
               <Text style={styles.introTitle}>Envoyer ou demander</Text>
-              <Text style={styles.introBody}>Commencez par un contact, un identifiant Mansa ou un numéro.</Text>
+              <Text style={styles.introBody}>
+                Commencez par un contact, un identifiant Mansa ou un numéro.
+              </Text>
             </View>
             <MotionPressable
               accessibilityHint={
@@ -158,7 +138,9 @@ export function TransferQuickSheet({
               </View>
               <View style={styles.actionCopy}>
                 <Text style={styles.primaryActionTitle}>
-                  {canSendToEnteredHandle ? `Envoyer à @${enteredRecipientHandle}` : "Envoyer à un contact"}
+                  {canSendToEnteredHandle
+                    ? `Envoyer à @${enteredRecipientHandle}`
+                    : "Envoyer à un contact"}
                 </Text>
                 <Text style={styles.primaryActionDetail}>
                   {canSendToEnteredHandle
@@ -166,7 +148,9 @@ export function TransferQuickSheet({
                     : "Mansa, numéro, identifiant ou bénéficiaire"}
                 </Text>
               </View>
-              <Text accessibilityElementsHidden style={styles.primaryActionChevron}>›</Text>
+              <Text accessibilityElementsHidden style={styles.primaryActionChevron}>
+                ›
+              </Text>
             </MotionPressable>
             <View style={styles.shortcutRail}>
               {quickActions.map((action) => (
@@ -180,19 +164,27 @@ export function TransferQuickSheet({
                   containerStyle={styles.shortcutCell}
                   style={styles.shortcut}
                 >
-                  <View style={styles.shortcutIcon}><MansaIcon color={colors.text} name={action.icon} size={19} /></View>
+                  <View style={styles.shortcutIcon}>
+                    <MansaIcon color={colors.text} name={action.icon} size={19} />
+                  </View>
                   <Text style={styles.shortcutLabel}>{action.label}</Text>
                 </MotionPressable>
               ))}
             </View>
             <Text style={styles.sectionTitle}>Moyens de paiement</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modeRail}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.modeRail}
+            >
               {paymentModes.map((mode) => (
                 <MotionPressable
                   accessibilityHint={`Prépare un paiement ${mode}`}
                   accessibilityLabel={`Payer avec ${mode}`}
                   key={mode}
-                  onPress={() => { onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer"); }}
+                  onPress={() => {
+                    onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer");
+                  }}
                   style={styles.modePill}
                 >
                   <Text style={styles.modeText}>{mode}</Text>
@@ -242,10 +234,10 @@ export function TransferQuickSheet({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { backgroundColor: "rgba(3, 8, 20, 0.56)", flex: 1, justifyContent: "flex-end" },
+  backdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
   dismiss: { ...StyleSheet.absoluteFill },
   sheet: {
-    backgroundColor: "rgba(18, 24, 40, 0.86)",
+    backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -256,7 +248,7 @@ const styles = StyleSheet.create({
   },
   handle: {
     alignSelf: "center",
-    backgroundColor: colors.border,
+    backgroundColor: colors.grip,
     borderRadius: radius.pill,
     height: 5,
     marginBottom: spacing.xs,
@@ -283,10 +275,25 @@ const styles = StyleSheet.create({
   input: { color: colors.text, flex: 1, minHeight: 48 },
   content: { gap: spacing.md, padding: spacing.lg },
   intro: { gap: spacing.xs, paddingBottom: spacing.xs },
-  eyebrow: { color: colors.accent, fontSize: typography.caption, fontWeight: "800", letterSpacing: 1.1 },
-  introTitle: { color: colors.text, fontSize: typography.title, fontWeight: "800", letterSpacing: -0.3 },
+  eyebrow: {
+    color: colors.accent,
+    fontSize: typography.caption,
+    fontWeight: "800",
+    letterSpacing: 1.1,
+  },
+  introTitle: {
+    color: colors.text,
+    fontSize: typography.title,
+    fontWeight: "800",
+    letterSpacing: -0.3,
+  },
   introBody: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
-  sectionTitle: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "800", letterSpacing: 0.3 },
+  sectionTitle: {
+    color: colors.textMuted,
+    fontSize: typography.caption,
+    fontWeight: "800",
+    letterSpacing: 0.3,
+  },
   primaryAction: {
     alignItems: "center",
     backgroundColor: colors.primary,
@@ -311,8 +318,18 @@ const styles = StyleSheet.create({
   },
   actionCopy: { flex: 1, gap: 1 },
   primaryActionTitle: { color: colors.primaryText, fontSize: typography.body, fontWeight: "800" },
-  primaryActionDetail: { color: colors.primaryText, fontSize: typography.caption, lineHeight: 17, opacity: 0.82 },
-  primaryActionChevron: { color: colors.primaryText, fontSize: 28, fontWeight: "300", lineHeight: 28 },
+  primaryActionDetail: {
+    color: colors.primaryText,
+    fontSize: typography.caption,
+    lineHeight: 17,
+    opacity: 0.82,
+  },
+  primaryActionChevron: {
+    color: colors.primaryText,
+    fontSize: 28,
+    fontWeight: "300",
+    lineHeight: 28,
+  },
   shortcutRail: { flexDirection: "row", gap: spacing.xs },
   shortcutCell: { flex: 1 },
   shortcut: { alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xs },

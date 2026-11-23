@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { ClientModal as Modal } from "./ClientModal";
 import { GlassActionButton } from "@mansa/mobile-ui";
 
 import { MansaIcon } from "./MansaIcon";
@@ -28,7 +29,9 @@ export function FinanceActionSheet({
         >
           <View style={styles.handle} />
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={styles.title}>{title}</Text>
+            <Text accessibilityRole="header" style={styles.title}>
+              {title}
+            </Text>
             <GlassActionButton accessibilityLabel="Fermer" onPress={onClose}>
               <MansaIcon color={colors.text} name="close" size={18} />
             </GlassActionButton>
@@ -41,7 +44,7 @@ export function FinanceActionSheet({
 }
 
 const styles = StyleSheet.create({
-  scrim: { backgroundColor: "rgba(0, 0, 0, 0.46)", flex: 1, justifyContent: "flex-end" },
+  scrim: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
   sheet: {
     backgroundColor: colors.surfaceRaised,
     borderColor: colors.border,
@@ -52,7 +55,13 @@ const styles = StyleSheet.create({
     maxHeight: "88%",
     padding: spacing.lg,
   },
-  handle: { alignSelf: "center", backgroundColor: colors.border, borderRadius: radius.pill, height: 4, width: 42 },
+  handle: {
+    alignSelf: "center",
+    backgroundColor: colors.grip,
+    borderRadius: radius.pill,
+    height: 4,
+    width: 42,
+  },
   header: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   title: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
 });

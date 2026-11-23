@@ -14,6 +14,7 @@ import { logout, refreshSession } from "../api/auth";
 import { clearSession, loadSession, saveSession } from "../api/session-storage";
 import { ContentState } from "../components/ContentState";
 import { ActionButton } from "../components/ActionButton";
+import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import { LoginScreen } from "../screens/LoginScreen";
 import { RegisterScreen } from "../screens/RegisterScreen";
 import { PasswordRecoveryScreen } from "../screens/PasswordRecoveryScreen";
@@ -255,7 +256,21 @@ export function ClientApp({
         <StatusBar style="light" />
         <ConnectionBanner state={connectionState} />
         {sessionError === null ? null : <ContentState message={sessionError} state="error" />}
-        {content}
+        <ClientMotionFrame
+          enabled={!restoring && session === null && !signOutFailed}
+          kind="entry"
+          route={
+            restoring
+              ? "restore"
+              : session !== null
+                ? "session"
+                : onboardingComplete
+                  ? authView
+                  : "onboarding"
+          }
+        >
+          {content}
+        </ClientMotionFrame>
       </SafeAreaView>
     </SafeAreaProvider>
   );

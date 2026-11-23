@@ -2,12 +2,16 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import {
+  canonicalMansaClientVisualDirection,
+  MANSA_CLIENT_SPACES,
+} from "../src/theme/canonical-visual-direction";
+import { clientSpaceThemes } from "../src/theme/tokens";
 
 test("client shell keeps exactly five distinct accessible spaces", async () => {
-  const [navigation, header, tokens] = await Promise.all([
+  const [navigation, header] = await Promise.all([
     readFile(new URL("../src/navigation/MainNavigation.tsx", import.meta.url), "utf8"),
     readFile(new URL("../src/components/ClientSpaceHeader.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../src/theme/tokens.ts", import.meta.url), "utf8"),
   ]);
 
   for (const label of ["Accueil", "Virements", "Finances", "Mansa+", "Services"])
@@ -23,6 +27,9 @@ test("client shell keeps exactly five distinct accessible spaces", async () => {
   assert.match(navigation, /getClientProfileOverview\(runtime\.session\)/);
   assert.match(header, /profileInitials \?\? <MansaIcon color=\{theme\.accent\} name="profile"/);
   assert.doesNotMatch(header, />\s*M\s*</);
-  for (const key of ["home", "transfers", "finance", "plus", "services"])
-    assert.match(tokens, new RegExp(`${key}: \\{ accent:`));
+  assert.deepEqual(Object.keys(clientSpaceThemes), MANSA_CLIENT_SPACES);
+  for (const key of MANSA_CLIENT_SPACES) {
+    const { accent, ambientGlow: glow } = canonicalMansaClientVisualDirection.spaces[key];
+    assert.deepEqual(clientSpaceThemes[key], { accent, glow });
+  }
 });

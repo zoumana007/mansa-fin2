@@ -1,15 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  Animated,
-  Modal,
-  PanResponder,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
+import { useEffect, useMemo, useState } from "react";
+import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { ClientModal as Modal } from "../components/ClientModal";
+import { useClientSheetDrag } from "../components/useClientSheetDrag";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -170,63 +163,13 @@ function availabilityDescription(availability: MansaPlusAvailability | undefined
 }
 
 function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: () => void }) {
-  const reducedMotion = useReducedMotion();
-  const progress = useRef(new Animated.Value(0)).current;
-  const dragY = useRef(new Animated.Value(0)).current;
-  useEffect(() => {
-    if (reducedMotion) {
-      progress.setValue(1);
-      return;
-    }
-    Animated.spring(progress, {
-      bounciness: 0,
-      speed: 22,
-      toValue: 1,
-      useNativeDriver: true,
-    }).start();
-  }, [progress, reducedMotion]);
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [72, 0] });
-  const panResponder = useMemo(
-    () =>
-      PanResponder.create({
-        onMoveShouldSetPanResponder: (_event, gesture) =>
-          gesture.dy > 8 && Math.abs(gesture.dx) < 24,
-        onPanResponderMove: (_event, gesture) => {
-          dragY.setValue(Math.max(0, gesture.dy));
-        },
-        onPanResponderRelease: (_event, gesture) => {
-          if (gesture.dy >= 88) {
-            onClose();
-            return;
-          }
-          if (reducedMotion) {
-            dragY.setValue(0);
-            return;
-          }
-          Animated.spring(dragY, {
-            bounciness: 0,
-            speed: 24,
-            toValue: 0,
-            useNativeDriver: true,
-          }).start();
-        },
-        onPanResponderTerminate: () => {
-          dragY.setValue(0);
-        },
-      }),
-    [dragY, onClose, reducedMotion],
-  );
+  const { dragY, panHandlers } = useClientSheetDrag(onClose);
   const availability =
     item.availability === undefined
       ? "À vérifier"
       : (availabilityLabel[item.availability] ?? "À vérifier");
   return (
-    <Modal
-      animationType={reducedMotion ? "none" : "fade"}
-      onRequestClose={onClose}
-      transparent
-      visible
-    >
+    <Modal onRequestClose={onClose} transparent visible>
       <View style={styles.sheetBackdrop}>
         <Pressable
           accessibilityLabel={`Fermer ${item.title}`}
@@ -235,16 +178,13 @@ function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: (
         />
         <Animated.View
           accessibilityViewIsModal
-          style={[
-            styles.itemSheet,
-            { opacity: progress, transform: [{ translateY: Animated.add(translateY, dragY) }] },
-          ]}
+          style={[styles.itemSheet, { transform: [{ translateY: dragY }] }]}
         >
           <View
             accessibilityHint="Glissez vers le bas ou utilisez Fermer"
             accessibilityLabel="Poignée de fermeture"
             accessible
-            {...panResponder.panHandlers}
+            {...panHandlers}
             style={styles.sheetHandle}
           />
           <View style={styles.sheetHeader}>
@@ -686,7 +626,7 @@ const styles = StyleSheet.create({
   catalogueHero: { gap: spacing.sm, padding: spacing.xl },
   catalogueNotice: {
     backgroundColor: plusTheme.glow,
-    borderColor: "rgba(222, 163, 156, 0.34)",
+    borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
     padding: spacing.md,
@@ -828,7 +768,7 @@ const styles = StyleSheet.create({
   compactVersion: { color: colors.textMuted, fontSize: typography.caption },
   freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" },
   safeActions: { gap: spacing.sm },
-  sheetBackdrop: { backgroundColor: "rgba(2, 7, 16, 0.7)", flex: 1, justifyContent: "flex-end" },
+  sheetBackdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
   sheetDismiss: { ...StyleSheet.absoluteFill },
   itemSheet: {
     backgroundColor: colors.surfaceRaised,
@@ -843,7 +783,7 @@ const styles = StyleSheet.create({
   },
   sheetHandle: {
     alignSelf: "center",
-    backgroundColor: colors.border,
+    backgroundColor: colors.grip,
     borderRadius: radius.pill,
     height: 4,
     width: 44,

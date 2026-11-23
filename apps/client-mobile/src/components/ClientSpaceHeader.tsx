@@ -48,10 +48,7 @@ export function ClientSpaceHeader({
           accessibilityHint="Ouvre la recherche dans l’application Mansa"
           accessibilityLabel="Recherche Mansa"
           onPress={onOpenSearch}
-          style={[
-            styles.search,
-            { backgroundColor: theme.glow, borderColor: "rgba(244, 248, 245, 0.16)" },
-          ]}
+          style={styles.search}
         >
           <MansaIcon color={theme.accent} name="search" size={19} />
           <Text numberOfLines={1} style={styles.searchText}>
@@ -93,7 +90,7 @@ const styles = StyleSheet.create({
   search: {
     alignItems: "center",
     backgroundColor: colors.surfaceGlass,
-    borderColor: "rgba(244, 248, 245, 0.18)",
+    borderColor: colors.border,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: "row",

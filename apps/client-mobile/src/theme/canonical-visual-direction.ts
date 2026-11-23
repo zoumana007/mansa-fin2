@@ -1,19 +1,11 @@
 /**
  * Canonical visual direction for future Mansa Client screen work.
  *
- * This is intentionally a non-rendering contract. Do not import it into an
- * existing screen until that screen has received an explicit visual approval.
- * It records the approved direction without restyling the live application
- * prematurely or changing any functional journey.
+ * Shared foundations may be applied across the client. Compositions and
+ * functional journeys still require screen-by-screen visual approval.
  */
 
-export const MANSA_CLIENT_SPACES = [
-  "home",
-  "transfers",
-  "finance",
-  "plus",
-  "services",
-] as const;
+export const MANSA_CLIENT_SPACES = ["home", "transfers", "finance", "plus", "services"] as const;
 
 export type MansaClientSpace = (typeof MANSA_CLIENT_SPACES)[number];
 
@@ -61,17 +53,20 @@ export const canonicalMansaClientVisualDirection = {
     },
     services: {
       label: "Services",
-      accent: "#D6A75B",
-      ambientGlow: "rgba(214, 167, 91, 0.12)",
+      accent: "#D7A684",
+      ambientGlow: "rgba(215, 166, 132, 0.12)",
     },
   } satisfies Record<MansaClientSpace, { label: string; accent: string; ambientGlow: string }>,
   componentPrinciples: {
     density: "compact",
-    cards: "Use rows, small tiles and editorial media only when information needs it; avoid large decorative cards.",
-    glass: "Use selectively for transient chrome, pickers, camera overlays or navigation—not as a default surface.",
+    cards:
+      "Use rows, small tiles and editorial media only when information needs it; avoid large decorative cards.",
+    glass:
+      "Use selectively for transient chrome, pickers, camera overlays or navigation—not as a default surface.",
     hierarchy: "Create contrast through graphite surfaces, spacing and type before adding colour.",
     primaryAction: "A white CTA with dark text is the default high-emphasis action.",
     feedback: "Use green only for success and red only for error, warning or destructive feedback.",
-    motion: "Keep movement short, deliberate, reduced-motion aware and never required to understand state.",
+    motion:
+      "Keep movement short, deliberate, reduced-motion aware and never required to understand state.",
   },
 } as const;

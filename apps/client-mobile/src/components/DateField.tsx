@@ -1,6 +1,7 @@
 import { useState } from "react";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ClientModal as Modal } from "./ClientModal";
 import { GlassActionButton, MotionPressable } from "@mansa/mobile-ui";
 import { MansaIcon } from "./MansaIcon";
 import { colors, radius, spacing, typography } from "../theme/tokens";

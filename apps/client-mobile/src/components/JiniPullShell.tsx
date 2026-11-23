@@ -165,7 +165,8 @@ export function JiniPullShell({
           pointerEvents="none"
           style={[
             styles.pullHint,
-            { opacity: pullLabelOpacity, transform: [{ translateY: pull }] },
+            { opacity: pullLabelOpacity },
+            reducedMotion ? null : { transform: [{ translateY: pull }] },
           ]}
         >
           <Text style={styles.pullHintText}>

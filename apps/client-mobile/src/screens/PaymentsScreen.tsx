@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
+import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
@@ -184,7 +185,7 @@ export function PaymentsScreen({
           </MotionPressable>
         ))}
       </ScrollView>
-      <View style={styles.content}>
+      <ClientMotionFrame kind="detail" route={view}>
         {runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
           <ContentState message="Vérification de la disponibilité des services…" state="loading" />
         ) : decision !== undefined && (!decision.visible || !decision.allowed) ? (
@@ -261,7 +262,7 @@ export function PaymentsScreen({
             }}
           />
         )}
-      </View>
+      </ClientMotionFrame>
       {!quickSheetOpen ? null : (
         <TransferQuickSheet
           {...runtime}
@@ -285,7 +286,6 @@ export function PaymentsScreen({
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  content: { flex: 1 },
   switcher: {
     flexDirection: "row",
     gap: spacing.sm,

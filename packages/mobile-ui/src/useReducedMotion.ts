@@ -6,17 +6,18 @@ export function useReducedMotion(): boolean {
 
   useEffect(() => {
     let active = true;
+    let preferenceChanged = false;
+    const subscription = AccessibilityInfo.addEventListener("reduceMotionChanged", (enabled) => {
+      preferenceChanged = true;
+      if (active) setReducedMotion(enabled);
+    });
     void AccessibilityInfo.isReduceMotionEnabled()
       .then((enabled) => {
-        if (active) setReducedMotion(enabled);
+        if (active && !preferenceChanged) setReducedMotion(enabled);
       })
       .catch(() => {
-        if (active) setReducedMotion(true);
+        // Keep the conservative initial value or the more recent event.
       });
-    const subscription = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      setReducedMotion,
-    );
     return () => {
       active = false;
       subscription.remove();

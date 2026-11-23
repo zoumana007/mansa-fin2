@@ -36,6 +36,7 @@ import {
 import { MyServicesScreen } from "../screens/MyServicesScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
+import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { JiniPullShell } from "../components/JiniPullShell";
 import type { ClientRuntime } from "../api/client-session";
@@ -361,7 +362,10 @@ export function MainNavigation(
     <JiniPullShell {...runtime} onNavigate={handleJiniNavigate} route={jiniRouteForView(active)}>
       <View style={styles.container}>
         {header}
-        <View style={styles.content}>
+        <ClientMotionFrame
+          kind={isPrimaryTab(active) && mansaPlusJourney === null ? "space" : "detail"}
+          route={mansaPlusJourney === null ? active : `${active}:${mansaPlusJourney}`}
+        >
           {active === "Accueil" ? (
             <HomeScreen
               {...runtime}
@@ -578,7 +582,9 @@ export function MainNavigation(
           ) : active === "BillingProfile" ? (
             <SubscriptionBillingProfileScreen
               {...runtime}
-              onBack={() => { setActive("Profil"); }}
+              onBack={() => {
+                setActive("Profil");
+              }}
             />
           ) : active === "EditProfile" ? (
             <ProfileEditorScreen
@@ -635,7 +641,7 @@ export function MainNavigation(
               }}
             />
           )}
-        </View>
+        </ClientMotionFrame>
         <View accessibilityRole="tablist" style={styles.tabs}>
           {tabDefinitions.map((tab) => {
             const selected = active === tab.label;
@@ -655,16 +661,16 @@ export function MainNavigation(
                 }}
                 style={[
                   styles.tab,
-                  selected ? styles.tabActive : null,
-                  selected
-                    ? { backgroundColor: theme.glow, borderColor: "rgba(244, 248, 245, 0.16)" }
-                    : null,
+                  selected ? { backgroundColor: theme.glow, borderColor: colors.border } : null,
                 ]}
               >
                 <MansaIcon color={selected ? theme.accent : colors.textMuted} name={tab.icon} />
                 <Text style={[styles.tabText, selected ? { color: theme.accent } : null]}>
                   {tab.label}
                 </Text>
+                <View
+                  style={[styles.tabIndicator, selected ? { backgroundColor: theme.accent } : null]}
+                />
               </MotionPressable>
             );
           })}
@@ -676,11 +682,10 @@ export function MainNavigation(
 
 const styles = StyleSheet.create({
   container: { backgroundColor: colors.background, flex: 1 },
-  content: { flex: 1 },
   tabs: {
     alignSelf: "stretch",
-    backgroundColor: "rgba(18, 31, 29, 0.92)",
-    borderColor: "rgba(244, 248, 245, 0.16)",
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
     elevation: 4,
@@ -708,6 +713,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   tabContainer: { flex: 1 },
-  tabActive: { backgroundColor: colors.surfaceRaised },
+  tabIndicator: { backgroundColor: "transparent", borderRadius: radius.pill, height: 2, width: 12 },
   tabText: { color: colors.textMuted, fontSize: 10, fontWeight: "800", letterSpacing: 0.1 },
 });

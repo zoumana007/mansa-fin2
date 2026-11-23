@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Platform, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Platform, ScrollView, Text, View } from "react-native";
+import { ClientModal as Modal } from "../components/ClientModal";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import type { ClientRuntime, ClientSession } from "../api/client-session";
 import { formatMinorAmount } from "../api/wallet";

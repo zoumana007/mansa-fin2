@@ -9,21 +9,33 @@ export function ActionButton({
   disabled = false,
   onPress,
   variant = "primary",
+  palette = colors,
 }: {
   accessibilityHint: string;
   children: ReactNode;
   disabled?: boolean;
   onPress: () => void;
   variant?: "primary" | "secondary";
+  palette?: Pick<typeof colors, "primary" | "primaryText" | "border" | "text">;
 }) {
   return (
     <MotionPressable
       accessibilityHint={accessibilityHint}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.base, variant === "secondary" ? styles.secondary : styles.primary]}
+      style={[
+        styles.base,
+        variant === "secondary"
+          ? { borderColor: palette.border, borderWidth: 1 }
+          : { backgroundColor: palette.primary },
+      ]}
     >
-      <Text style={variant === "secondary" ? styles.secondaryText : styles.primaryText}>
+      <Text
+        style={[
+          styles.label,
+          { color: variant === "secondary" ? palette.text : palette.primaryText },
+        ]}
+      >
         {children}
       </Text>
     </MotionPressable>
@@ -38,8 +50,5 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: spacing.lg,
   },
-  primary: { backgroundColor: colors.primary },
-  secondary: { borderColor: colors.border, borderWidth: 1 },
-  primaryText: { color: colors.primaryText, fontSize: typography.body, fontWeight: "700" },
-  secondaryText: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  label: { fontSize: typography.body, fontWeight: "700" },
 });
