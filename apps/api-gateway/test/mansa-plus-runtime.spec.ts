@@ -2,6 +2,35 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { MansaPlusService } from "../src/mansa-plus/mansa-plus.service.js";
+import { isMansaPlusRuntimeSectionCollection } from "../src/mansa-plus/mansa-plus-runtime.js";
+
+void test("published banner classification is explicit, validated and backward compatible", () => {
+  const section = {
+    sectionId: "banner",
+    componentType: "SMART_BANNER_CAROUSEL",
+    placementKey: "DISCOVER",
+    position: 0,
+    contentVersion: 1,
+    emptyBehavior: "COLLAPSE",
+    trackingKey: "discover",
+  };
+  const items = [
+    { id: "offer", title: "Offre publiée", bannerKind: "PROMOTION" },
+    { id: "notice", title: "Information", bannerKind: "NOTICE" },
+    { id: "legacy", title: "Contenu non classé" },
+  ];
+  assert.equal(isMansaPlusRuntimeSectionCollection([{ ...section, items }]), true);
+  assert.equal(
+    isMansaPlusRuntimeSectionCollection([
+      { ...section, items: [{ ...items[0], bannerKind: "UNKNOWN" }] },
+    ]),
+    false,
+  );
+  assert.equal(
+    isMansaPlusRuntimeSectionCollection([{ ...section, componentType: "LEGAL_NOTICE", items }]),
+    false,
+  );
+});
 
 const prisma = {
   user: { findUnique: () => Promise.resolve({ countryCode: "ML" }) },
@@ -109,9 +138,10 @@ void test("Mansa+ returns only a current validated published snapshot for the cl
     },
   };
 
-  const runtime = await new MansaPlusService(capabilities as never, snapshotPrisma as never).getRuntime(
-    "user-1",
-  );
+  const runtime = await new MansaPlusService(
+    capabilities as never,
+    snapshotPrisma as never,
+  ).getRuntime("user-1");
 
   assert.equal(runtime.state, "READY");
   assert.ok(runtime.snapshot);

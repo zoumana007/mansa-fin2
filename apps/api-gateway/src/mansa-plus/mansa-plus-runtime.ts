@@ -76,6 +76,7 @@ export interface MansaPlusRuntimeItem {
   pointsLabel?: string;
   iconKey?: MansaPlusIconKey;
   availability?: MansaPlusAvailability;
+  bannerKind?: "PROMOTION" | "NOTICE";
 }
 
 export interface MansaPlusRuntimeSection {
@@ -104,6 +105,9 @@ function isItem(value: unknown): value is MansaPlusRuntimeItem {
   return (
     (value.subtitle === undefined || typeof value.subtitle === "string") &&
     (value.badge === undefined || typeof value.badge === "string") &&
+    (value.bannerKind === undefined ||
+      value.bannerKind === "PROMOTION" ||
+      value.bannerKind === "NOTICE") &&
     (value.pointsLabel === undefined || typeof value.pointsLabel === "string") &&
     (value.iconKey === undefined ||
       (typeof value.iconKey === "string" && iconKeys.has(value.iconKey))) &&
@@ -136,7 +140,11 @@ export function isMansaPlusRuntimeSectionCollection(
         (section.emptyBehavior === "COLLAPSE" || section.emptyBehavior === "SHOW_EMPTY_STATE") &&
         typeof section.trackingKey === "string" &&
         Array.isArray(section.items) &&
-        section.items.every(isItem),
+        section.items.every(
+          (item) =>
+            isItem(item) &&
+            (item.bannerKind === undefined || section.componentType === "SMART_BANNER_CAROUSEL"),
+        ),
     )
   );
 }

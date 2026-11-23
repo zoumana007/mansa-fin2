@@ -76,6 +76,7 @@ export interface MansaPlusItem {
   pointsLabel?: string;
   iconKey?: MansaPlusIconKey;
   availability?: MansaPlusAvailability;
+  bannerKind?: "PROMOTION" | "NOTICE";
 }
 
 export interface MansaPlusSection {
@@ -123,7 +124,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function validItem(value: unknown): boolean {
+function validItem(value: unknown, allowBannerKind: boolean): boolean {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.title !== "string")
     return false;
   if (
@@ -134,6 +135,8 @@ function validItem(value: unknown): boolean {
   return (
     (value.subtitle === undefined || typeof value.subtitle === "string") &&
     (value.badge === undefined || typeof value.badge === "string") &&
+    (value.bannerKind === undefined ||
+      (allowBannerKind && (value.bannerKind === "PROMOTION" || value.bannerKind === "NOTICE"))) &&
     (value.pointsLabel === undefined || typeof value.pointsLabel === "string") &&
     (value.iconKey === undefined ||
       (typeof value.iconKey === "string" && iconKeys.has(value.iconKey))) &&
@@ -154,7 +157,7 @@ function validSection(value: unknown): boolean {
     (value.emptyBehavior === "COLLAPSE" || value.emptyBehavior === "SHOW_EMPTY_STATE") &&
     typeof value.trackingKey === "string" &&
     Array.isArray(value.items) &&
-    value.items.every(validItem)
+    value.items.every((item) => validItem(item, value.componentType === "SMART_BANNER_CAROUSEL"))
   );
 }
 

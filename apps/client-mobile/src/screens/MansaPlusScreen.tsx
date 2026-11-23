@@ -1,6 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
-import { Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Animated,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  useWindowDimensions,
+} from "react-native";
+import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
 import { ClientModal as Modal } from "../components/ClientModal";
 import { useClientSheetDrag } from "../components/useClientSheetDrag";
 
@@ -24,6 +33,12 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { bannerPage, selectMansaPlusBanners } from "../utils/mansa-plus-banners";
+import {
+  bannerPreferencesKey,
+  loadBannerPreference,
+  saveBannerPreference,
+} from "../services/mansa-plus-banner-preferences";
 
 const supportedTypes = new Set<string>(MANSA_PLUS_COMPONENT_TYPES);
 const plusTheme = clientSpaceThemes.plus;
@@ -408,6 +423,68 @@ function DiscoveryChips({
   );
 }
 
+function MansaPlusBannerRail({ items }: { items: readonly { id: string; element: ReactNode }[] }) {
+  const { width } = useWindowDimensions();
+  const [measured, setMeasured] = useState(0);
+  const viewport = measured || width - spacing.lg * 2;
+  const cardWidth = Math.max(1, viewport - (items.length > 1 ? 28 : 0));
+  const stride = cardWidth + spacing.md;
+  const [page, setPage] = useState(0);
+  const scroll = useRef<ScrollView>(null);
+  const reduced = useReducedMotion();
+
+  useEffect(() => {
+    setPage(0);
+    scroll.current?.scrollTo({ x: 0, animated: false });
+  }, [stride]);
+
+  return (
+    <View
+      onLayout={(event) => {
+        setMeasured(event.nativeEvent.layout.width);
+      }}
+    >
+      <ScrollView
+        ref={scroll}
+        horizontal
+        snapToInterval={stride}
+        decelerationRate="fast"
+        contentContainerStyle={[styles.bannerRail, { paddingRight: viewport - cardWidth }]}
+        onScroll={(event) => {
+          setPage(bannerPage(event.nativeEvent.contentOffset.x, stride, items.length));
+        }}
+        scrollEventThrottle={48}
+        showsHorizontalScrollIndicator={false}
+      >
+        {items.map(({ id, element }) => (
+          <View key={id} style={{ width: cardWidth }}>
+            {element}
+          </View>
+        ))}
+      </ScrollView>
+      {items.length < 2 ? null : (
+        <View accessibilityRole="tablist" style={styles.pagination}>
+          {items.map(({ id }, index) => (
+            <MotionPressable
+              key={id}
+              accessibilityRole="tab"
+              accessibilityLabel={`Bannière ${String(index + 1)} sur ${String(items.length)}`}
+              accessibilityState={{ selected: index === page }}
+              style={styles.pageTarget}
+              onPress={() => {
+                scroll.current?.scrollTo({ x: index * stride, animated: !reduced });
+                setPage(index);
+              }}
+            >
+              <View style={[styles.pageDot, index === page ? styles.pageDotActive : null]} />
+            </MotionPressable>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
 function MansaPlusSectionRenderer({
   section,
   onNavigate,
@@ -417,7 +494,6 @@ function MansaPlusSectionRenderer({
   onNavigate: (destination: MansaPlusDestination) => void;
   onOpenItem: (item: MansaPlusItem) => void;
 }) {
-  const [activeBannerIndex, setActiveBannerIndex] = useState(0);
   if (!supportedTypes.has(section.componentType)) return null;
   if (section.items.length === 0) {
     return section.emptyBehavior === "COLLAPSE" ? null : (
@@ -432,17 +508,44 @@ function MansaPlusSectionRenderer({
   if (section.componentType === "DISCOVERY_CHIP_ROW" || section.componentType === "FILTER_CHIP_ROW")
     return <DiscoveryChips onNavigate={onNavigate} section={section} />;
 
-  const isBanner = section.componentType === "SMART_BANNER_CAROUSEL";
+  if (section.componentType === "SMART_BANNER_CAROUSEL") {
+    const notices = section.items.filter(({ bannerKind }) => bannerKind === "NOTICE");
+    const banners = section.items.filter(({ bannerKind }) => bannerKind !== "NOTICE");
+    return (
+      <View style={styles.section}>
+        <Text style={styles.eyebrow}>{section.placementKey.replaceAll("_", " ")}</Text>
+        {notices.map((item) => (
+          <SectionItem key={item.id} item={item} onNavigate={onNavigate} onOpenItem={onOpenItem} />
+        ))}
+        {banners.length === 0 ? null : (
+          <MansaPlusBannerRail
+            key={JSON.stringify(banners.map(({ id }) => id))}
+            items={banners.map((item) => ({
+              id: item.id,
+              element: (
+                <SectionItem
+                  item={item}
+                  onNavigate={onNavigate}
+                  onOpenItem={onOpenItem}
+                  variant="banner"
+                />
+              ),
+            }))}
+          />
+        )}
+      </View>
+    );
+  }
   const isMiniGrid =
     section.componentType === "MINI_PRODUCT_GRID" || section.componentType === "PRIMARY_ACTION_ROW";
-  const horizontal = isBanner || section.componentType === "PARTNER_HORIZONTAL_RAIL";
+  const horizontal = section.componentType === "PARTNER_HORIZONTAL_RAIL";
   const items = section.items.map((item) => (
     <SectionItem
       item={item}
       key={item.id}
       onNavigate={onNavigate}
       onOpenItem={onOpenItem}
-      variant={isBanner ? "banner" : isMiniGrid ? "mini" : "card"}
+      variant={isMiniGrid ? "mini" : "card"}
     />
   ));
 
@@ -450,32 +553,13 @@ function MansaPlusSectionRenderer({
     <View style={styles.section}>
       <Text style={styles.eyebrow}>{section.placementKey.replaceAll("_", " ")}</Text>
       {horizontal ? (
-        <>
-          <ScrollView
-            horizontal
-            onMomentumScrollEnd={(event) => {
-              const next = Math.round(event.nativeEvent.contentOffset.x / 302);
-              setActiveBannerIndex(Math.max(0, Math.min(section.items.length - 1, next)));
-            }}
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.horizontalRail}
-          >
-            {items}
-          </ScrollView>
-          {isBanner ? (
-            <View
-              accessibilityLabel={`Pagination des bannières : ${String(activeBannerIndex + 1)} sur ${String(section.items.length)}`}
-              style={styles.pagination}
-            >
-              {section.items.map((item, index) => (
-                <View
-                  key={item.id}
-                  style={[styles.pageDot, index === activeBannerIndex && styles.pageDotActive]}
-                />
-              ))}
-            </View>
-          ) : null}
-        </>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.horizontalRail}
+        >
+          {items}
+        </ScrollView>
       ) : (
         <View style={isMiniGrid ? styles.miniGrid : styles.grid}>{items}</View>
       )}
@@ -483,10 +567,18 @@ function MansaPlusSectionRenderer({
   );
 }
 
-export function MansaPlusScreen({
-  onNavigate,
-  ...runtime
-}: ClientRuntime & { onNavigate: (destination: MansaPlusDestination) => void }) {
+type MansaPlusProps = ClientRuntime & { onNavigate: (destination: MansaPlusDestination) => void };
+
+export function MansaPlusScreen(props: MansaPlusProps) {
+  return (
+    <MansaPlusJourney
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [data, setData] = useState<MansaPlusRuntime | null>(null);
   const [loyalty, setLoyalty] = useState<ClientLoyaltyRuntime | null>(null);
@@ -494,6 +586,48 @@ export function MansaPlusScreen({
   const [refreshKey, setRefreshKey] = useState(0);
   const [compactHeader, setCompactHeader] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MansaPlusItem | null>(null);
+  const [hidePromotions, setHidePromotions] = useState(true);
+  const [preferencesKey, setPreferencesKey] = useState<string | null>(null);
+  const [preferenceSaving, setPreferenceSaving] = useState(false);
+  const [preferenceError, setPreferenceError] = useState(false);
+  const saving = useRef(false);
+  const apiBaseUrl = runtime.session?.apiBaseUrl;
+  const payerWalletId = runtime.session?.payerWalletId;
+
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void bannerPreferencesKey({ apiBaseUrl, payerWalletId })
+      .then(async (key) => {
+        const hidden = await loadBannerPreference(key);
+        if (active) {
+          setPreferencesKey(key);
+          setHidePromotions(hidden);
+        }
+      })
+      .catch(() => {
+        if (active) setPreferenceError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
+
+  const updatePromotions = async (hidden: boolean) => {
+    if (preferencesKey === null || saving.current) return;
+    saving.current = true;
+    setPreferenceSaving(true);
+    setPreferenceError(false);
+    try {
+      await saveBannerPreference(preferencesKey, hidden);
+      setHidePromotions(hidden);
+    } catch {
+      setPreferenceError(true);
+    } finally {
+      saving.current = false;
+      setPreferenceSaving(false);
+    }
+  };
 
   useEffect(() => {
     if (runtime.session === null) {
@@ -535,6 +669,11 @@ export function MansaPlusScreen({
     () =>
       [...(data?.snapshot?.sections ?? [])].sort((left, right) => left.position - right.position),
     [data?.snapshot?.sections],
+  );
+  const hasPromotions = sections.some(
+    (section) =>
+      section.componentType === "SMART_BANNER_CAROUSEL" &&
+      section.items.some((item) => item.bannerKind === "PROMOTION"),
   );
   const pointsMembership = useMemo(
     () => loyalty?.memberships.find((membership) => membership.program.type === "POINTS") ?? null,
@@ -597,14 +736,40 @@ export function MansaPlusScreen({
         <Text style={styles.compactVersion}>v{data.snapshot.version}</Text>
       </View>
       {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
-      {sections.map((section) => (
-        <MansaPlusSectionRenderer
-          key={section.sectionId}
-          onNavigate={onNavigate}
-          onOpenItem={setSelectedItem}
-          section={section}
+      {hasPromotions ? (
+        <View style={styles.promotionSetting}>
+          <View style={styles.promotionCopy}>
+            <Text style={styles.itemTitle}>Bannières promotionnelles</Text>
+            <Text style={styles.body}>Les informations importantes restent visibles.</Text>
+          </View>
+          <Switch
+            accessibilityLabel="Afficher les bannières promotionnelles"
+            disabled={preferencesKey === null || preferenceSaving}
+            value={!hidePromotions}
+            onValueChange={(visible) => {
+              void updatePromotions(!visible);
+            }}
+          />
+        </View>
+      ) : null}
+      {hasPromotions && preferenceError ? (
+        <ContentState
+          message="Le réglage des promotions est indisponible sur cet appareil."
+          state="error"
         />
-      ))}
+      ) : null}
+      {sections
+        .map((section) => selectMansaPlusBanners(section, hidePromotions))
+        .map((section) =>
+          section === null ? null : (
+            <MansaPlusSectionRenderer
+              key={section.sectionId}
+              onNavigate={onNavigate}
+              onOpenItem={setSelectedItem}
+              section={section}
+            />
+          ),
+        )}
       <Text style={styles.freshness}>Contenu publié · version {data.snapshot.version}</Text>
       {selectedItem === null ? null : (
         <MansaPlusItemSheet
@@ -711,6 +876,9 @@ const styles = StyleSheet.create({
   chipText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   chipTextSelected: { color: colors.text },
   horizontalRail: { gap: spacing.md, paddingRight: spacing.lg },
+  bannerRail: { gap: spacing.md },
+  promotionSetting: { alignItems: "center", flexDirection: "row", gap: spacing.md },
+  promotionCopy: { flex: 1 },
   grid: { gap: spacing.md },
   miniGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   itemCard: {
@@ -722,7 +890,7 @@ const styles = StyleSheet.create({
     minWidth: 196,
     padding: spacing.lg,
   },
-  bannerCard: { minHeight: 188, width: 286 },
+  bannerCard: { minHeight: 170, width: "100%" },
   miniCard: { flexGrow: 1, minHeight: 136, minWidth: "47%", padding: spacing.md },
   itemTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   itemIcon: {
@@ -749,12 +917,14 @@ const styles = StyleSheet.create({
   pagination: {
     alignItems: "center",
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 5,
     justifyContent: "center",
     minHeight: 12,
   },
   pageDot: { backgroundColor: colors.border, borderRadius: radius.pill, height: 5, width: 5 },
   pageDotActive: { backgroundColor: plusTheme.accent, width: 16 },
+  pageTarget: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
   compactHeader: {
     alignItems: "center",
     flexDirection: "row",
