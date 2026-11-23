@@ -54,7 +54,7 @@ void test("expired signed QR returns only the same payer's existing payment and 
             .digest("hex"),
           amount: 1000n,
           feeAmount: 0n,
-          receipt: { publicReference: "rcp_test" },
+          receipt: { id: "receipt-id", publicReference: "rcp_test" },
         });
       },
     },
@@ -70,6 +70,7 @@ void test("expired signed QR returns only the same payer's existing payment and 
     {} as never,
   );
   assert.equal((await service.createQr(input, "payer-a")).receiptReference, "rcp_test");
+  assert.equal((await service.createQr(input, "payer-a")).receiptId, "receipt-id");
   await assert.rejects(service.createQr(input, "payer-b"), BadRequestException);
   await assert.rejects(
     service.createQr({ ...input, description: "Autre demande" }, "payer-a"),

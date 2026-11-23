@@ -17,6 +17,7 @@ export interface CompletedQrPayment {
   feeAmount: string;
   currencyCode: string;
   receiptReference: string;
+  receiptId?: string;
 }
 
 type Fetcher = typeof fetch;
@@ -132,6 +133,11 @@ export function parseCompletedQrPayment(value: unknown): CompletedQrPayment {
     publicReference: value.publicReference,
     status: value.status,
     receiptReference: value.receiptReference,
+    ...("receiptId" in value &&
+    typeof value.receiptId === "string" &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(value.receiptId)
+      ? { receiptId: value.receiptId }
+      : {}),
     amount: value.amount,
     feeAmount: value.feeAmount,
     currencyCode: value.currencyCode,

@@ -475,7 +475,11 @@ export class PaymentService {
               },
             }),
           ]);
-          return { ...this.serialize(completed), receiptReference: receipt.publicReference };
+          return {
+            ...this.serialize(completed),
+            receiptId: receipt.id,
+            receiptReference: receipt.publicReference,
+          };
         },
         { isolationLevel: "Serializable" },
       );
@@ -574,7 +578,7 @@ export class PaymentService {
           idempotencyKey,
         },
       },
-      include: { receipt: { select: { publicReference: true } } },
+      include: { receipt: { select: { id: true, publicReference: true } } },
     });
   }
   private resolveIdempotent<
@@ -596,7 +600,7 @@ export class PaymentService {
       amount: bigint;
       feeAmount: bigint;
       initiatedByUserId: string;
-      receipt: { publicReference: string } | null;
+      receipt: { id: string; publicReference: string } | null;
     },
   >(payment: T, hash: string, userId: string) {
     if (payment.initiatedByUserId !== userId) throw new NotFoundException("Payment not found");
@@ -604,7 +608,11 @@ export class PaymentService {
       throw new ConflictException("Idempotency key was already used with another request");
     if (payment.receipt === null) throw new ConflictException("QR payment receipt is unavailable");
     const { receipt, ...details } = payment;
-    return { ...this.serialize(details), receiptReference: receipt.publicReference };
+    return {
+      ...this.serialize(details),
+      receiptId: receipt.id,
+      receiptReference: receipt.publicReference,
+    };
   }
   private serialize<T extends { amount: bigint; feeAmount: bigint }>(payment: T) {
     return {

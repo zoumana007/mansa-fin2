@@ -7,7 +7,6 @@ import {
   canUseQrPayment,
   createQrPaymentIdempotencyKey,
   normalizeMerchantQrPayload,
-  payMerchantQr,
   resolveMerchantQr,
 } from "../api/qr-payment";
 import type { CompletedQrPayment, ResolvedMerchantQr } from "../api/qr-payment";
@@ -17,21 +16,56 @@ import { ContentState } from "../components/ContentState";
 import { QrScanner } from "../components/QrScanner";
 import { getClientProfileOverview, type ClientProfile } from "../api/profile";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import type { PendingQrPayment } from "../api/pending-qr-record";
+import { loadPendingQr, submitPendingQr } from "../services/pending-qr-payment";
+import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 
 const qrTheme = clientSpaceThemes.transfers;
 
-export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
+export function QrPaymentScreen(props: ClientRuntime) {
+  return (
+    <QrPaymentJourney
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
   const [qrPayload, setQrPayload] = useState("");
   const [resolved, setResolved] = useState<ResolvedMerchantQr | null>(null);
   const [completed, setCompleted] = useState<CompletedQrPayment | null>(null);
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [pending, setPending] = useState<PendingQrPayment | null>(null);
+  const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
   const inFlight = useRef(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [showPersonalQr, setShowPersonalQr] = useState(false);
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
+
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void loadPendingQr({ apiBaseUrl, payerWalletId })
+      .then((intent) => {
+        if (active) {
+          setPending(intent);
+          setUncertain(intent !== null);
+          setJournal("ready");
+        }
+      })
+      .catch(() => {
+        if (active) setJournal("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
 
   useEffect(() => {
     if (session === null || connectionState !== "online") return;
@@ -62,7 +96,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   };
 
   const resolve = async (candidate = qrPayload) => {
-    if (inFlight.current || uncertain) return;
+    if (inFlight.current || uncertain || journal !== "ready") return;
     if (!canUseQrPayment(connectionState, true)) {
       setError("Un paiement QR doit être validé en ligne par Mansa.");
       return;
@@ -92,27 +126,37 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
     if (inFlight.current) return;
     if (
       !canUseQrPayment(connectionState, true) ||
-      resolved === null ||
-      idempotencyKey.length === 0
+      journal !== "ready" ||
+      (pending === null && (resolved === null || idempotencyKey.length === 0))
     ) {
       setError("La confirmation du paiement exige une connexion active.");
       return;
     }
+    const intent =
+      pending ??
+      (resolved === null
+        ? null
+        : {
+            command: {
+              payerWalletId: session.payerWalletId,
+              qrPayload,
+              idempotencyKey,
+              description: `Paiement QR ${resolved.transactionReference}`,
+            },
+            amount: resolved.amount,
+            currencyCode: resolved.currencyCode,
+          });
+    if (intent === null) return;
     inFlight.current = true;
     setLoading(true);
     setError(null);
     try {
-      const payment = await payMerchantQr(session.apiBaseUrl, session.accessToken, {
-        payerWalletId: session.payerWalletId,
-        qrPayload,
-        idempotencyKey,
-        description: `Paiement QR ${resolved.transactionReference}`,
-      });
-      if (payment.amount !== resolved.amount || payment.currencyCode !== resolved.currencyCode)
-        throw new Error("Montant ou devise inattendus.");
+      const payment = await submitPendingQr(session, intent);
       setCompleted(payment);
+      setPending(null);
       setUncertain(false);
     } catch {
+      setPending(intent);
       setUncertain(true);
     } finally {
       inFlight.current = false;
@@ -121,6 +165,36 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
   };
 
   if (loading) return <ContentState message="Validation sécurisée par Mansa…" state="loading" />;
+  if (journal === "loading")
+    return <ContentState message="Recherche d’un paiement QR en attente…" state="loading" />;
+  if (journal === "error")
+    return (
+      <ContentState
+        message="Le stockage sécurisé des paiements QR est indisponible. Consultez l’historique avant de réessayer."
+        state="error"
+      />
+    );
+  if (pending !== null && completed === null)
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Paiement QR à vérifier
+        </Text>
+        <Text style={styles.amount}>{formatMinorAmount(pending.amount, pending.currencyCode)}</Text>
+        <Text style={styles.body}>
+          Le résultat reste inconnu. Vérifiez la demande d’origine ou consultez l’historique avant
+          tout autre paiement.
+        </Text>
+        {error === null ? null : <ContentState message={error} state="error" />}
+        <ActionButton
+          accessibilityHint="Réutilise la référence de la demande d’origine"
+          disabled={connectionState !== "online"}
+          onPress={() => void confirm()}
+        >
+          Vérifier le paiement
+        </ActionButton>
+      </ScrollView>
+    );
   if (scanning)
     return (
       <QrScanner
@@ -135,7 +209,7 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
     );
   if (completed !== null)
     return (
-      <View style={styles.container}>
+      <ScrollView contentContainerStyle={styles.container}>
         <Text accessibilityRole="header" style={styles.title}>
           Paiement confirmé
         </Text>
@@ -153,10 +227,17 @@ export function QrPaymentScreen({ connectionState, session }: ClientRuntime) {
             Reçu : {completed.receiptReference}
           </Text>
         </GlassPanel>
+        {completed.receiptId === undefined ? null : (
+          <OperationReceiptPdfButton
+            session={session}
+            kind="PAYMENT"
+            receiptId={completed.receiptId}
+          />
+        )}
         <ActionButton accessibilityHint="Prépare un nouveau paiement QR" onPress={reset}>
           Nouveau paiement
         </ActionButton>
-      </View>
+      </ScrollView>
     );
 
   return (
