@@ -12,6 +12,7 @@ import {
   listClientSubscriptions,
   listSubscriptionPriceChanges,
   listSubscriptionBudgets,
+  SubscriptionAccessError,
   saveSubscriptionBudget,
   type ClientSubscriptionBudget,
   linkClientSubscriptionTransaction,
@@ -114,6 +115,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
   const submissionInFlight = useRef(false);
   const [exportGate] = useState(createDocumentRequestGate);
   const [creationGate] = useState(createDocumentRequestGate);
+  const [readGate] = useState(createDocumentRequestGate);
   const exporting = useRef(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [budgets, setBudgets] = useState<ClientSubscriptionBudget[]>([]);
@@ -133,33 +135,43 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     () => () => {
       exportGate.invalidate();
       creationGate.invalidate();
+      readGate.invalidate();
     },
-    [exportGate, creationGate],
+    [exportGate, creationGate, readGate],
   );
 
   const load = useCallback(async () => {
+    const current = readGate.begin("subscriptions");
     setError(null);
-    setSubscriptionsReadFailed(false);
     try {
-      setItems(await listClientSubscriptions(session));
+      const entries = await listClientSubscriptions(session);
+      if (!current()) return;
+      setItems(entries);
+      setSubscriptionsReadFailed(false);
     } catch (caught) {
-      setItems([]);
+      if (!current()) return;
+      if (caught instanceof SubscriptionAccessError) setItems(null);
       setSubscriptionsReadFailed(true);
       setError(caught instanceof Error ? caught.message : "Abonnements indisponibles.");
     }
-  }, [session]);
+  }, [session, readGate]);
 
   const loadBudgets = useCallback(async () => {
+    const current = readGate.begin("budgets");
     setBudgetReading(true);
     try {
-      setBudgets(await listSubscriptionBudgets(session));
+      const entries = await listSubscriptionBudgets(session);
+      if (!current()) return;
+      setBudgets(entries);
       setBudgetReadFailed(false);
-    } catch {
+    } catch (caught) {
+      if (!current()) return;
+      if (caught instanceof SubscriptionAccessError) setBudgets([]);
       setBudgetReadFailed(true);
     } finally {
-      setBudgetReading(false);
+      if (current()) setBudgetReading(false);
     }
-  }, [session]);
+  }, [session, readGate]);
 
   useEffect(() => {
     void load();
@@ -225,6 +237,8 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
         warningPercent: threshold,
         enabled: budgetForm.enabled,
       });
+      readGate.invalidate("budgets");
+      setBudgetReading(false);
       setBudgets((current) =>
         [...current.filter((budget) => budget.currencyCode !== currency), saved].sort(
           (left, right) => left.currencyCode.localeCompare(right.currencyCode),
@@ -290,6 +304,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
       } else {
         created = await replaceClientSubscription(session, editing.id, input);
       }
+      readGate.invalidate("subscriptions");
       setItems((current) =>
         editing === null
           ? [created, ...(current ?? []).filter((item) => item.id !== created.id)]
@@ -317,6 +332,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setError(null);
     try {
       await archiveClientSubscription(session, subscription.id);
+      readGate.invalidate("subscriptions");
       setItems((current) => current?.filter((item) => item.id !== subscription.id) ?? []);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Archivage non confirmé.");
@@ -420,6 +436,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     setError(null);
     try {
       await updateClientSubscriptionStatus(session, subscription.id, status);
+      readGate.invalidate("subscriptions");
       setItems(
         (current) =>
           current?.map((item) => (item.id === subscription.id ? { ...item, status } : item)) ?? [],
@@ -707,10 +724,15 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
           ))}
         </GlassPanel>
       )}
-      {items === null ? (
+      {items === null && !subscriptionsReadFailed ? (
         <ContentState message="Chargement des abonnements…" state="loading" />
       ) : null}
-      {items?.length === 0 ? (
+      {items !== null && subscriptionsReadFailed ? (
+        <Text style={styles.text}>
+          Dernière liste chargée. Actualisez pour vérifier les changements.
+        </Text>
+      ) : null}
+      {!subscriptionsReadFailed && items?.length === 0 ? (
         <ContentState message="Aucun abonnement personnel pour le moment." state="empty" />
       ) : null}
       {items !== null && items.length > 0 ? (

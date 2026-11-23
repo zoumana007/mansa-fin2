@@ -6,6 +6,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  SubscriptionAccessError,
   listSubscriptionPriceChanges,
   linkClientSubscriptionTransaction,
   updateClientSubscriptionStatus,
@@ -50,6 +51,16 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Subscription reads time out even when the transport ignores cancellation", async () => {
+  const blocked: typeof fetch = () => new Promise(() => undefined);
+  await assert.rejects(listClientSubscriptions(session, blocked, 10), /trop de temps/);
+});
+
+void test("Subscription reads distinguish access denial from a transient refresh failure", async () => {
+  const denied: typeof fetch = () => Promise.resolve(new Response(null, { status: 403 }));
+  await assert.rejects(listClientSubscriptions(session, denied), SubscriptionAccessError);
+});
 
 void test("Subscription creation reuses a stored request key after a lost response", async () => {
   const saved = new Map<string, string>();

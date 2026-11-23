@@ -24,6 +24,8 @@ export interface ClientSubscription {
 
 type Fetcher = typeof fetch;
 
+export class SubscriptionAccessError extends Error {}
+
 export interface ClientSubscriptionBudget {
   currencyCode: string;
   monthlyLimit: string;
@@ -193,44 +195,56 @@ async function request<T>(
   method: "GET" | "POST",
   body?: unknown,
   fetcher: Fetcher = fetch,
-  signal?: AbortSignal,
+  timeoutMs?: number,
 ): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    ...(signal === undefined ? {} : { signal }),
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  }).catch(() => {
-    throw new Error("Connexion interrompue. Actualisez vos abonnements avant de réessayer.");
-  });
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new Error("Réponse illisible. Actualisez vos abonnements avant de réessayer.");
-  }
-  if (!response.ok) {
-    throw new Error(
-      response.status === 401
-        ? "Reconnectez-vous pour gérer vos abonnements."
-        : response.status === 409
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+      method,
+      signal,
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }).catch(() => {
+      throw new Error("Connexion interrompue. Actualisez vos abonnements avant de réessayer.");
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new SubscriptionAccessError(
+        response.status === 401
+          ? "Reconnectez-vous pour gérer vos abonnements."
+          : "Accès aux abonnements refusé.",
+      );
+    }
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      throw new Error("Réponse illisible. Actualisez vos abonnements avant de réessayer.");
+    }
+    if (!response.ok) {
+      throw new Error(
+        response.status === 409
           ? "Cet abonnement a changé. Actualisez la liste avant de réessayer."
           : "La demande n’a pas pu être confirmée. Actualisez la liste avant de réessayer.",
-    );
-  }
-  return payload as T;
+      );
+    }
+    return payload as T;
+  }, timeoutMs);
 }
 
-export async function listClientSubscriptions(session: ClientSession, fetcher?: Fetcher) {
+export async function listClientSubscriptions(
+  session: ClientSession,
+  fetcher?: Fetcher,
+  timeoutMs?: number,
+) {
   const value = await request<unknown>(
     session,
     "/v1/client-subscriptions",
     "GET",
     undefined,
     fetcher,
+    timeoutMs,
   );
   if (!Array.isArray(value) || value.length > 200)
     throw new Error("Liste d’abonnements non confirmée.");
@@ -256,9 +270,7 @@ export async function createClientSubscription(
   fetcher?: Fetcher,
 ) {
   return parseSubscription(
-    await withDocumentRequestDeadline((signal) =>
-      request<unknown>(session, "/v1/client-subscriptions", "POST", input, fetcher, signal),
-    ),
+    await request<unknown>(session, "/v1/client-subscriptions", "POST", input, fetcher),
   );
 }
 
