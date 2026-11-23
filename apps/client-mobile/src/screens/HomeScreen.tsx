@@ -11,6 +11,18 @@ import {
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
 import { HomeAppearanceBackdrop } from "../components/HomeAppearanceBackdrop";
+import { HomeWidgetEditor } from "../components/HomeWidgetEditor";
+import {
+  HOME_WIDGETS,
+  defaultHomeWidgets,
+  type HomeWidget,
+  type HomeWidgetId,
+} from "../theme/home-widgets";
+import {
+  homeWidgetKey,
+  loadHomeWidgets,
+  saveHomeWidgets,
+} from "../services/home-widget-preferences";
 import type { HomeAppearance } from "../theme/home-appearance";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
@@ -77,16 +89,19 @@ function HomeJourneyTile({
   icon,
   label,
   onPress,
+  wide,
 }: {
   caption: string;
   icon: MansaIconName;
   label: string;
   onPress: () => void;
+  wide: boolean;
 }) {
   return (
     <MotionPressable
       accessibilityLabel={`Ouvrir ${label}`}
       onPress={onPress}
+      containerStyle={[styles.journeyContainer, wide ? styles.journeyWide : null]}
       style={styles.journeyTile}
     >
       <View style={styles.journeyIcon}>
@@ -138,6 +153,52 @@ export function HomeScreen({
   const [error, setError] = useState<string | null>(null);
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [widgets, setWidgets] = useState(defaultHomeWidgets);
+  const [layoutKey, setLayoutKey] = useState<string | null>(null);
+  const [editingWidgets, setEditingWidgets] = useState(false);
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void homeWidgetKey({ apiBaseUrl, payerWalletId })
+      .then(async (key) => {
+        const stored = await loadHomeWidgets(key).catch(defaultHomeWidgets);
+        if (active) {
+          setWidgets(stored);
+          setLayoutKey(key);
+        }
+      })
+      .catch(() => {
+        /* Keep the initial layout when this device cannot derive the scope. */
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
+
+  const applyWidgets = async (next: HomeWidget[]) => {
+    if (layoutKey === null) throw new Error("Disposition indisponible.");
+    await saveHomeWidgets(layoutKey, next);
+    setWidgets(next);
+    setEditingWidgets(false);
+  };
+
+  const openWidget: Record<HomeWidgetId, () => void> = {
+    budgets: () => {
+      onOpenFinance("Budgets");
+    },
+    vaults: () => {
+      onOpenFinance("Coffres");
+    },
+    projects: () => {
+      onOpenFinance("Crédit & Projets");
+    },
+    cards: onOpenCards,
+    documents: onOpenDocuments,
+    plus: onOpenMansaPlus,
+    services: onOpenServices,
+  };
 
   useEffect(() => {
     void loadBalanceVisibility()
@@ -388,56 +449,48 @@ export function HomeScreen({
           <Text style={styles.sectionCaption}>Pilotez chaque partie de votre quotidien Mansa</Text>
         </View>
       </View>
+      <MotionPressable
+        accessibilityLabel="Organiser les widgets"
+        disabled={layoutKey === null}
+        onPress={() => {
+          setEditingWidgets(true);
+        }}
+        style={styles.customize}
+      >
+        <Text style={styles.customizeText}>Organiser les widgets</Text>
+      </MotionPressable>
+      {widgets.some(({ visible }) => visible) ? null : (
+        <ContentState
+          message="Tous vos widgets sont masqués. Vous pouvez en afficher à nouveau depuis Organiser les widgets."
+          state="empty"
+        />
+      )}
       <View style={styles.journeyGrid}>
-        <HomeJourneyTile
-          caption="Enveloppes et suivi"
-          icon="activity"
-          label="Budgets"
-          onPress={() => {
-            onOpenFinance("Budgets");
-          }}
-        />
-        <HomeJourneyTile
-          caption="Objectifs et règles"
-          icon="services"
-          label="Coffres"
-          onPress={() => {
-            onOpenFinance("Coffres");
-          }}
-        />
-        <HomeJourneyTile
-          caption="Préparer vos projets"
-          icon="plus"
-          label="Crédit & Projets"
-          onPress={() => {
-            onOpenFinance("Crédit & Projets");
-          }}
-        />
-        <HomeJourneyTile
-          caption="Portefeuille et contrôles"
-          icon="cards"
-          label="Cartes"
-          onPress={onOpenCards}
-        />
-        <HomeJourneyTile
-          caption="Reçus et relevés"
-          icon="ticket"
-          label="Documents"
-          onPress={onOpenDocuments}
-        />
-        <HomeJourneyTile
-          caption="Points et avantages"
-          icon="sparkle"
-          label="Mansa+"
-          onPress={onOpenMansaPlus}
-        />
-        <HomeJourneyTile
-          caption="Démarches et mobilité"
-          icon="services"
-          label="Services"
-          onPress={onOpenServices}
-        />
+        {widgets
+          .filter(({ visible }) => visible)
+          .map((widget) => {
+            const definition = HOME_WIDGETS.find(({ id }) => id === widget.id);
+            return definition === undefined ? null : (
+              <HomeJourneyTile
+                key={widget.id}
+                caption={definition.caption}
+                icon={definition.icon}
+                label={definition.label}
+                onPress={openWidget[widget.id]}
+                wide={widget.size === "wide"}
+              />
+            );
+          })}
       </View>
+      {editingWidgets ? (
+        <HomeWidgetEditor
+          initial={widgets}
+          onApply={applyWidgets}
+          onClose={() => {
+            setEditingWidgets(false);
+          }}
+        />
+      ) : null}
 
       <View style={styles.utilityRow}>
         <MotionPressable
@@ -579,6 +632,8 @@ const styles = StyleSheet.create({
   },
   utilityActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
   journeyGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  journeyContainer: { width: "48%" },
+  journeyWide: { width: "100%" },
   journeyTile: {
     backgroundColor: foundation.surface,
     borderColor: foundation.border,
@@ -587,7 +642,6 @@ const styles = StyleSheet.create({
     gap: 4,
     minHeight: 112,
     padding: spacing.sm,
-    width: "48.6%",
   },
   journeyIcon: {
     alignItems: "center",
