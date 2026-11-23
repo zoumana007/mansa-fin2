@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
 import {
   IsDateString,
   IsBoolean,
@@ -50,6 +50,14 @@ export class ClientSubscriptionController {
   @Get()
   list(@Req() request: AuthenticatedRequest) {
     return this.subscriptions.list(request.authentication.userId);
+  }
+
+  @Get("page")
+  listPage(
+    @Req() request: AuthenticatedRequest,
+    @Query("after", new ParseUUIDPipe({ optional: true })) after?: string,
+  ) {
+    return this.subscriptions.listPage(request.authentication.userId, after);
   }
 
   @Get("budgets")

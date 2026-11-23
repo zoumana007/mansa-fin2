@@ -6,6 +6,7 @@ import {
   archiveClientSubscription,
   createClientSubscription,
   listClientSubscriptions,
+  listAllClientSubscriptionPages,
   SubscriptionAccessError,
   listSubscriptionPriceChanges,
   linkClientSubscriptionTransaction,
@@ -51,6 +52,28 @@ const subscription: ClientSubscription = {
   createdAt: "2027-01-01T00:00:00.000Z",
   updatedAt: "2027-01-01T00:00:00.000Z",
 };
+
+void test("Paged subscriptions include every record beyond the previous mobile limit", async () => {
+  const entries = Array.from({ length: 205 }, (_, index) => ({
+    ...subscription,
+    id: `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
+  }));
+  let calls = 0;
+  const fetcher: typeof fetch = () => {
+    const start = calls++ * 100;
+    const items = entries.slice(start, start + 100);
+    return Promise.resolve(
+      new Response(
+        JSON.stringify({
+          items,
+          nextCursor: start + 100 < entries.length ? items.at(-1)?.id : null,
+        }),
+      ),
+    );
+  };
+  assert.equal((await listAllClientSubscriptionPages(session, fetcher)).length, 205);
+  assert.equal(calls, 3);
+});
 
 void test("Subscription reads time out even when the transport ignores cancellation", async () => {
   const blocked: typeof fetch = () => new Promise(() => undefined);

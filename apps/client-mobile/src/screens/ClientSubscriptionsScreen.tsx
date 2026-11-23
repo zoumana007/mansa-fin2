@@ -9,7 +9,7 @@ import {
 } from "../api/transaction-categories";
 import {
   archiveClientSubscription,
-  listClientSubscriptions,
+  listAllClientSubscriptionPages,
   listSubscriptionPriceChanges,
   listSubscriptionBudgets,
   SubscriptionAccessError,
@@ -144,7 +144,7 @@ function ClientSubscriptionsContent({ session }: { session: ClientSession }) {
     const current = readGate.begin("subscriptions");
     setError(null);
     try {
-      const entries = await listClientSubscriptions(session);
+      const entries = await listAllClientSubscriptionPages(session);
       if (!current()) return;
       setItems(entries);
       setSubscriptionsReadFailed(false);

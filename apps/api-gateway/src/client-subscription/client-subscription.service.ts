@@ -13,6 +13,21 @@ export class ClientSubscriptionService {
     });
   }
 
+  async listPage(ownerUserId: string, after?: string) {
+    const pageSize = 100;
+    const rows = await this.prisma.clientSubscription.findMany({
+      where: {
+        ownerUserId,
+        status: { not: "ARCHIVED" },
+        ...(after === undefined ? {} : { id: { gt: after } }),
+      },
+      orderBy: { id: "asc" },
+      take: pageSize + 1,
+    });
+    const items = rows.slice(0, pageSize);
+    return { items, nextCursor: rows.length > pageSize ? (items.at(-1)?.id ?? null) : null };
+  }
+
   listBudgets(ownerUserId: string) {
     return this.prisma.clientSubscriptionBudget.findMany({
       where: { ownerUserId },

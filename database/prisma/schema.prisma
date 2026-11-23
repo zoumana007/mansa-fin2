@@ -2079,6 +2079,7 @@ model ClientSubscription {
   creationRequest     ClientSubscriptionCreationRequest?
 
   @@index([ownerUserId, status, nextBillingAt], map: "client_subscriptions_owner_status_billing_idx")
+  @@index([ownerUserId, id], map: "client_subscriptions_owner_page_idx")
   @@map("client_subscriptions")
 }
 

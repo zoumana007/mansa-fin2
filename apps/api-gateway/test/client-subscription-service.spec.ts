@@ -4,6 +4,26 @@ import test from "node:test";
 import { ClientSubscriptionService } from "../src/client-subscription/client-subscription.service.js";
 import { Prisma } from "../src/generated/prisma/client.js";
 
+void test("Subscription pagination is owner-scoped and excludes archives", async () => {
+  const rows = Array.from({ length: 101 }, (_, index) => ({ id: String(index) }));
+  const service = new ClientSubscriptionService({
+    clientSubscription: {
+      findMany: (input: unknown) => {
+        assert.deepEqual(input, {
+          where: { ownerUserId: "owner-a", status: { not: "ARCHIVED" }, id: { gt: "cursor" } },
+          orderBy: { id: "asc" },
+          take: 101,
+        });
+        return Promise.resolve(rows);
+      },
+    },
+  } as never);
+  assert.deepEqual(await service.listPage("owner-a", "cursor"), {
+    items: rows.slice(0, 100),
+    nextCursor: "99",
+  });
+});
+
 void test("A retried subscription creation returns the same subscription and rejects a changed payload", async () => {
   const subscription = { id: "sub-a", ownerUserId: "owner-a", status: "ACTIVE" };
   const requestKey = "00000000-0000-4000-8000-000000000001";

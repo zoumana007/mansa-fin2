@@ -251,6 +251,46 @@ export async function listClientSubscriptions(
   return value.map(parseSubscription);
 }
 
+export async function listAllClientSubscriptionPages(session: ClientSession, fetcher?: Fetcher) {
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const items: ClientSubscription[] = [];
+  let after = "";
+  for (;;) {
+    const page = await request<unknown>(
+      session,
+      `/v1/client-subscriptions/page${after === "" ? "" : `?after=${encodeURIComponent(after)}`}`,
+      "GET",
+      undefined,
+      fetcher,
+    );
+    if (
+      !page ||
+      typeof page !== "object" ||
+      !("items" in page) ||
+      !("nextCursor" in page) ||
+      !Array.isArray(page.items) ||
+      page.items.length > 100
+    )
+      throw new Error("Page d’abonnements non confirmée.");
+    const entries = page.items.map(parseSubscription);
+    for (const item of entries) {
+      if (!uuid.test(item.id) || item.id <= after || item.status === "ARCHIVED")
+        throw new Error("Ordre des abonnements non confirmé.");
+      items.push(item);
+      after = item.id;
+    }
+    if (page.nextCursor === null) break;
+    if (entries.length !== 100 || page.nextCursor !== after)
+      throw new Error("Suite de la liste d’abonnements non confirmée.");
+  }
+  return items.sort((left, right) => {
+    const leftDate = left.nextBillingAt === null ? Infinity : Date.parse(left.nextBillingAt);
+    const rightDate = right.nextBillingAt === null ? Infinity : Date.parse(right.nextBillingAt);
+    if (leftDate !== rightDate) return leftDate - rightDate;
+    return Date.parse(right.updatedAt) - Date.parse(left.updatedAt);
+  });
+}
+
 export async function createClientSubscription(
   session: ClientSession,
   input: {
