@@ -1,0 +1,73 @@
+import type { createClientPaymentRequest } from "../api/transfers";
+
+export type RequestCreation = Parameters<typeof createClientPaymentRequest>[1];
+
+interface Storage {
+  read: (key: string) => Promise<string | null>;
+  write: (key: string, value: string) => Promise<void>;
+  remove: (key: string) => Promise<void>;
+}
+
+function decode(raw: string | null): RequestCreation | null {
+  if (raw === null) return null;
+  const entry = JSON.parse(raw) as { version?: unknown; command?: Partial<RequestCreation> } | null;
+  const command = entry?.command;
+  if (
+    entry?.version !== 1 ||
+    !command ||
+    typeof command.idempotencyKey !== "string" ||
+    command.idempotencyKey.length < 8 ||
+    typeof command.expiresAt !== "string" ||
+    !Number.isFinite(Date.parse(command.expiresAt)) ||
+    typeof command.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(command.currencyCode) ||
+    typeof command.countryCode !== "string" ||
+    !/^[A-Z]{2}$/.test(command.countryCode) ||
+    typeof command.environment !== "string" ||
+    (command.recipientHandle !== undefined &&
+      (typeof command.recipientHandle !== "string" ||
+        !/^[a-z0-9_.-]{3,30}$/.test(command.recipientHandle))) ||
+    (command.amount !== undefined &&
+      (typeof command.amount !== "string" || !/^[1-9]\d*$/.test(command.amount))) ||
+    (command.reason !== undefined &&
+      (typeof command.reason !== "string" || command.reason.length > 280))
+  )
+    throw new Error("La demande enregistrée ne peut pas être restaurée.");
+  return command as RequestCreation;
+}
+
+export function createRequestCreationJournal(storage: Storage) {
+  const active = new Set<string>();
+  const load = async (key: string) => decode(await storage.read(key));
+  return {
+    load,
+    async run<T>(
+      key: string,
+      command: RequestCreation,
+      send: (original: RequestCreation, resumed: boolean) => Promise<T>,
+      definitiveRejection: (error: unknown) => boolean,
+    ): Promise<T> {
+      if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
+      active.add(key);
+      try {
+        const previous = await load(key);
+        const record = JSON.stringify({ version: 1, command });
+        decode(record);
+        if (previous !== null && JSON.stringify(previous) !== JSON.stringify(command))
+          throw new Error("La demande d’origine doit d’abord être vérifiée.");
+        if (previous === null) await storage.write(key, record);
+        let result: T;
+        try {
+          result = await send(previous ?? command, previous !== null);
+        } catch (error) {
+          if (previous === null && definitiveRejection(error)) await storage.remove(key);
+          throw error;
+        }
+        await storage.remove(key).catch(() => undefined);
+        return result;
+      } finally {
+        active.delete(key);
+      }
+    },
+  };
+}

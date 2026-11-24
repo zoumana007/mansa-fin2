@@ -32,8 +32,9 @@ void test("scheduled transfers keep server-backed lifecycle controls", async () 
 
 void test("an uncertain request creation retries the original command", async () => {
   const source = await readScreen("PaymentRequestScreen");
-  assert.match(source, /if \(creating\.current\) return/);
-  assert.match(source, /setCreationToRetry\(command\)/);
+  assert.match(source, /if \(creating\.current \|\| creationJournal !== "ready"\) return/);
+  assert.match(source, /loadRequestCreation/);
+  assert.match(source, /submitRequestCreation\(session, command\)/);
   assert.match(source, /sendCreation\(creationToRetry\)/);
   assert.match(source, /editable=\{!loading && creationToRetry === null\}/);
   assert.match(source, /Demande créée\. La liste n’a pas pu être actualisée/);

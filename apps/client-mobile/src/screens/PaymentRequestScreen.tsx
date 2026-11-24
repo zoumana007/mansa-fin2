@@ -2,10 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
-import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   cancelClientPaymentRequest,
-  createClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
   declineClientPaymentRequest,
   getClientPaymentRequests,
@@ -27,6 +25,8 @@ import {
   loadRequestAcceptance,
   submitRequestAcceptance,
 } from "../services/payment-request-acceptance";
+import { loadRequestCreation, submitRequestCreation } from "../services/payment-request-creation";
+import type { RequestCreation } from "../services/request-creation-journal";
 
 const requestTheme = clientSpaceThemes.transfers;
 
@@ -70,11 +70,27 @@ function PaymentRequestJourney({
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const accepting = useRef(false);
   const creating = useRef(false);
-  const [creationToRetry, setCreationToRetry] = useState<
-    Parameters<typeof createClientPaymentRequest>[1] | null
-  >(null);
+  const [creationToRetry, setCreationToRetry] = useState<RequestCreation | null>(null);
+  const [creationJournal, setCreationJournal] = useState<"loading" | "ready" | "error">("loading");
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
+
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void loadRequestCreation({ apiBaseUrl, payerWalletId })
+      .then((command) => {
+        if (!active) return;
+        setCreationToRetry(command);
+        setCreationJournal("ready");
+      })
+      .catch(() => {
+        if (active) setCreationJournal("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
 
   useEffect(() => {
     if (apiBaseUrl === undefined || payerWalletId === undefined) return;
@@ -133,22 +149,13 @@ function PaymentRequestJourney({
       <ContentState message="Une demande d’argent est créée et vérifiée en ligne." state="empty" />
     );
 
-  const sendCreation = async (command: Parameters<typeof createClientPaymentRequest>[1]) => {
-    if (creating.current) return;
+  const sendCreation = async (command: RequestCreation) => {
+    if (creating.current || creationJournal !== "ready") return;
     creating.current = true;
     setLoading(true);
     setError(null);
-    let status: number | undefined;
     try {
-      const result = await withDocumentRequestDeadline((signal) =>
-        createClientPaymentRequest(session, command, async (input, init) => {
-          const response = await fetch(input, { ...init, signal, redirect: "error" });
-          status = response.status;
-          return response;
-        }),
-      );
-      if (!/^cpr_[a-f0-9]{32}$/.test(result.publicReference))
-        throw new Error("Référence de demande invalide.");
+      const result = await submitRequestCreation(session, command);
       setCreationToRetry(null);
       setCreated(result);
       setRecipientHandle("");
@@ -160,15 +167,18 @@ function PaymentRequestJourney({
         setError("Demande créée. La liste n’a pas pu être actualisée.");
       }
     } catch (caught) {
-      if (
-        creationToRetry === null &&
-        status !== undefined &&
-        [400, 401, 403, 404, 422].includes(status)
-      ) {
-        setError(caught instanceof Error ? caught.message : "Création de la demande refusée.");
-      } else {
-        setCreationToRetry(command);
-        setError("Création non confirmée. Réessayez la même demande sans en créer une autre.");
+      try {
+        const original = await loadRequestCreation(session);
+        setCreationToRetry(original);
+        setError(
+          original !== null
+            ? "Création non confirmée. Réessayez la demande d’origine."
+            : caught instanceof Error
+              ? caught.message
+              : "Création de la demande impossible.",
+        );
+      } catch {
+        setCreationJournal("error");
       }
     } finally {
       creating.current = false;
@@ -355,11 +365,29 @@ function PaymentRequestJourney({
       </Text>
       <ActionButton
         accessibilityHint="Crée une demande qui nécessitera toujours l’accord du payeur"
-        disabled={loading}
+        disabled={loading || creationJournal !== "ready"}
         onPress={() => void (creationToRetry === null ? submit() : sendCreation(creationToRetry))}
       >
         {creationToRetry === null ? "Créer la demande" : "Réessayer la même demande"}
       </ActionButton>
+      {creationJournal === "error" ? (
+        <ContentState
+          message="Impossible de lire le stockage sécurisé des demandes. Rouvrez cet écran avant de réessayer."
+          state="error"
+        />
+      ) : null}
+      {creationToRetry === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          Demande enregistrée ·{" "}
+          {creationToRetry.recipientHandle
+            ? `@${creationToRetry.recipientHandle}`
+            : "Lien personnel"}{" "}
+          ·{" "}
+          {creationToRetry.amount === undefined
+            ? "Montant libre"
+            : formatMinorAmount(creationToRetry.amount, creationToRetry.currencyCode)}
+        </Text>
+      )}
       {loading ? (
         <ContentState message="Vérification sécurisée par Mansa…" state="loading" />
       ) : null}
