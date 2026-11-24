@@ -1827,6 +1827,15 @@ export class TransferService {
         const item = await database.clientPaymentRequest.findUnique({
           where: { publicReference },
           include: {
+            acceptedPayment: {
+              select: {
+                status: true,
+                initiatedByUserId: true,
+                payerWalletId: true,
+                idempotencyKey: true,
+                amount: true,
+              },
+            },
             requester: {
               select: {
                 kycProfile: { select: { status: true, expiresAt: true } },
@@ -1844,6 +1853,51 @@ export class TransferService {
           },
         });
         if (item === null) throw new NotFoundException("Payment request not found");
+        if (item.status === "ACCEPTED") {
+          const payment = item.acceptedPayment;
+          if (
+            payment?.status === "COMPLETED" &&
+            payment.initiatedByUserId === userId &&
+            payment.payerWalletId === input.payerWalletId &&
+            payment.idempotencyKey ===
+              `client-payment-request:${item.id}:${input.idempotencyKey}` &&
+            (input.amount ?? item.amount?.toString()) === payment.amount.toString()
+          ) {
+            const audit = await database.clientPaymentRequestAudit.findFirst({
+              where: {
+                clientPaymentRequestId: item.id,
+                actorUserId: userId,
+                action: "client.payment_request.accept",
+              },
+              select: { details: true },
+            });
+            const evidence = audit?.details;
+            if (
+              typeof evidence === "object" &&
+              evidence !== null &&
+              !Array.isArray(evidence) &&
+              evidence.pricingRuleId === input.pricingRuleId &&
+              (input.expectedTotalDebit === undefined ||
+                evidence.totalDebit === input.expectedTotalDebit)
+            ) {
+              return this.serializeClientPaymentRequest({
+                id: item.id,
+                publicReference: item.publicReference,
+                recipientHandle: item.recipientHandle,
+                amount: item.amount,
+                currencyCode: item.currencyCode,
+                reason: item.reason,
+                reference: item.reference,
+                status: item.status,
+                expiresAt: item.expiresAt,
+                createdAt: item.createdAt,
+                acceptedAt: item.acceptedAt,
+                acceptedPaymentId: item.acceptedPaymentId,
+              });
+            }
+          }
+          throw new ConflictException("Payment request is no longer active");
+        }
         if (item.status !== "ACTIVE")
           throw new ConflictException("Payment request is no longer active");
         if (item.expiresAt <= new Date()) {
@@ -1891,6 +1945,9 @@ export class TransferService {
         });
         if (pricing.ruleId !== input.pricingRuleId)
           throw new ConflictException("Payment request pricing changed; review the updated quote");
+        const totalDebit = (BigInt(amount) + pricing.totalFeeAmount).toString();
+        if (input.expectedTotalDebit !== undefined && input.expectedTotalDebit !== totalDebit)
+          throw new ConflictException("Payment request total changed; review the updated quote");
         const wallets = item.requester.wallets.filter(
           (wallet) =>
             wallet.currencyCode === item.currencyCode &&
@@ -1937,6 +1994,7 @@ export class TransferService {
               paymentId: payment.id,
               pricingRuleId: pricing.ruleId,
               pricingRuleVersion: pricing.ruleVersion,
+              totalDebit,
             },
           },
         });

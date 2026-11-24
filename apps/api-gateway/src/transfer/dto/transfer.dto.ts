@@ -110,6 +110,7 @@ export class AcceptClientPaymentRequestDto {
   amount?: string;
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
   @ApiProperty() @IsUUID() pricingRuleId!: string;
+  @ApiPropertyOptional() @IsOptional() @Matches(/^[1-9]\d{0,38}$/) expectedTotalDebit?: string;
 }
 
 export class QuoteClientPaymentRequestDto {
@@ -159,7 +160,11 @@ export class CreateExpenseGroupDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) description?: string;
   @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @ApiProperty() @IsString() @Length(2, 30) environment!: string;
-  @ApiProperty({ type: [String] }) @IsArray() @IsString({ each: true }) @Length(1, 100, { each: true }) memberHandles!: string[];
+  @ApiProperty({ type: [String] })
+  @IsArray()
+  @IsString({ each: true })
+  @Length(1, 100, { each: true })
+  memberHandles!: string[];
 }
 export class BindMansaTransferPricingLedgerDto {
   @ApiProperty() @IsUUID() operatingContextId!: string;

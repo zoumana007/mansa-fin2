@@ -441,7 +441,13 @@ export function reportClientBeneficiary(
 export function acceptClientPaymentRequest(
   session: ClientSession,
   publicReference: string,
-  input: { payerWalletId: string; idempotencyKey: string; pricingRuleId: string; amount?: string },
+  input: {
+    payerWalletId: string;
+    idempotencyKey: string;
+    pricingRuleId: string;
+    amount?: string;
+    expectedTotalDebit?: string;
+  },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
   return request<ClientPaymentRequest>(

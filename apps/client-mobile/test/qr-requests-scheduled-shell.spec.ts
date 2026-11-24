@@ -18,7 +18,7 @@ void test("payment requests preserve voluntary acceptance and backend quotes", a
   const source = await readScreen("PaymentRequestScreen");
   assert.match(source, /ne peut jamais\s+débit(?:er|er son wallet) automatiquement/s);
   assert.match(source, /quoteClientPaymentRequest/);
-  assert.match(source, /acceptClientPaymentRequest/);
+  assert.match(source, /submitRequestAcceptance/);
   assert.match(source, /createClientPaymentRequestIdempotencyKey/);
 });
 

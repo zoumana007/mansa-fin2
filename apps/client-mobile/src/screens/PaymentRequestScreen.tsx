@@ -1,9 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
 import {
-  acceptClientPaymentRequest,
   cancelClientPaymentRequest,
   createClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
@@ -19,6 +18,14 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import {
+  buildPaymentRequestIntent,
+  type PaymentRequestIntent,
+} from "../api/payment-request-intent";
+import {
+  loadRequestAcceptance,
+  submitRequestAcceptance,
+} from "../services/payment-request-acceptance";
 
 const requestTheme = clientSpaceThemes.transfers;
 
@@ -27,12 +34,26 @@ function defaultExpiry() {
   return expiry.toISOString();
 }
 
-export function PaymentRequestScreen({
+type Props = ClientRuntime & {
+  initialRecipientHandle?: string | null;
+  recipientRequestKey?: number;
+};
+
+export function PaymentRequestScreen(props: Props) {
+  return (
+    <PaymentRequestJourney
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function PaymentRequestJourney({
   connectionState,
   session,
   initialRecipientHandle,
   recipientRequestKey,
-}: ClientRuntime & { initialRecipientHandle?: string | null; recipientRequestKey?: number }) {
+}: Props) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -43,6 +64,30 @@ export function PaymentRequestScreen({
   const [paymentQuotes, setPaymentQuotes] = useState<Record<string, ClientPaymentRequestQuote>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState<PaymentRequestIntent | null>(null);
+  const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
+  const [confirmed, setConfirmed] = useState<string | null>(null);
+  const accepting = useRef(false);
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
+
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void loadRequestAcceptance({ apiBaseUrl, payerWalletId })
+      .then((intent) => {
+        if (active) {
+          setPending(intent);
+          setJournal("ready");
+        }
+      })
+      .catch(() => {
+        if (active) setJournal("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
 
   const reload = async () => {
     if (session === null) return;
@@ -129,7 +174,7 @@ export function PaymentRequestScreen({
   };
 
   const accept = async (item: ClientPaymentRequest) => {
-    if (wallet === null) return;
+    if (wallet === null || pending !== null || journal !== "ready") return;
     const enteredAmount = paymentAmounts[item.id] ?? "";
     const amountMinor =
       item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
@@ -151,28 +196,48 @@ export function PaymentRequestScreen({
     }
   };
 
-  const confirmAcceptance = async (item: ClientPaymentRequest) => {
-    if (wallet === null) return;
-    const enteredAmount = paymentAmounts[item.id] ?? "";
-    const amountMinor =
-      item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
+  const executeAcceptance = async (intent: PaymentRequestIntent) => {
+    if (journal !== "ready" || accepting.current) return;
+    accepting.current = true;
     setLoading(true);
     setError(null);
     try {
-      await acceptClientPaymentRequest(session, item.publicReference, {
-        payerWalletId: session.payerWalletId,
-        idempotencyKey: createClientPaymentRequestIdempotencyKey(),
-        pricingRuleId: paymentQuotes[item.id]?.pricingRuleId ?? "",
-        ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
-      });
-      setPaymentQuotes((current) =>
-        Object.fromEntries(Object.entries(current).filter(([id]) => id !== item.id)),
+      const result = await submitRequestAcceptance(session, intent);
+      setPending(null);
+      setConfirmed(result.publicReference);
+      setItems((current) =>
+        current.map((item) => (item.id === result.id ? { ...item, status: result.status } : item)),
       );
-      await reload();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Paiement de la demande impossible.");
+      setPaymentQuotes((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([, quote]) => quote.publicReference !== intent.reference),
+        ),
+      );
+      await reload().catch(() => undefined);
+    } catch {
+      setPending(intent);
+      setError("Paiement non confirmé. La reprise conserve le devis et la clé d’origine.");
     } finally {
+      accepting.current = false;
       setLoading(false);
+    }
+  };
+
+  const confirmAcceptance = async (item: ClientPaymentRequest) => {
+    if (wallet === null || pending !== null || journal !== "ready" || accepting.current) return;
+    const quote = paymentQuotes[item.id];
+    if (quote === undefined) return;
+    try {
+      await executeAcceptance(
+        buildPaymentRequestIntent(
+          item,
+          quote,
+          session.payerWalletId,
+          createClientPaymentRequestIdempotencyKey(),
+        ),
+      );
+    } catch {
+      setError("Le devis n’est pas valide. Rechargez-le avant de confirmer.");
     }
   };
 
@@ -261,6 +326,37 @@ export function PaymentRequestScreen({
         <ContentState message="Vérification sécurisée par Mansa…" state="loading" />
       ) : null}
       {error === null ? null : <ContentState message={error} state="error" />}
+      {journal === "error" ? (
+        <ContentState
+          message="Le stockage sécurisé est indisponible. Aucun paiement de demande ne peut être lancé."
+          state="error"
+        />
+      ) : null}
+      {confirmed === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          Paiement confirmé · {confirmed}
+        </Text>
+      )}
+      {pending === null ? null : (
+        <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Paiement à reprendre
+          </Text>
+          <Text style={styles.body}>
+            Demande {pending.reference} ·{" "}
+            {formatMinorAmount(pending.command.expectedTotalDebit, pending.currencyCode)}
+          </Text>
+          <ActionButton
+            disabled={loading}
+            accessibilityHint="Relance uniquement le paiement déjà autorisé avec la même clé"
+            onPress={() => {
+              void executeAcceptance(pending);
+            }}
+          >
+            Reprendre le paiement
+          </ActionButton>
+        </GlassPanel>
+      )}
       {created === null ? null : (
         <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
           <Text style={styles.label}>DEMANDE CRÉÉE</Text>
@@ -334,9 +430,15 @@ export function PaymentRequestScreen({
                   {item.amount !== null ? null : (
                     <TextInput
                       accessibilityLabel={`Montant à payer pour ${item.publicReference}`}
+                      editable={!loading && pending === null}
                       keyboardType="decimal-pad"
                       onChangeText={(value) => {
                         setPaymentAmounts((current) => ({ ...current, [item.id]: value }));
+                        setPaymentQuotes((current) =>
+                          Object.fromEntries(
+                            Object.entries(current).filter(([id]) => id !== item.id),
+                          ),
+                        );
                       }}
                       placeholder={`Montant en ${item.currencyCode}`}
                       placeholderTextColor={colors.textMuted}
@@ -346,7 +448,7 @@ export function PaymentRequestScreen({
                   )}
                   <ActionButton
                     accessibilityHint="Confirme le paiement volontaire de cette demande"
-                    disabled={loading}
+                    disabled={loading || pending !== null || journal !== "ready"}
                     onPress={() => void accept(item)}
                   >
                     Voir le devis
@@ -370,7 +472,7 @@ export function PaymentRequestScreen({
                       </Text>
                       <ActionButton
                         accessibilityHint="Confirme le montant total et autorise le paiement"
-                        disabled={loading}
+                        disabled={loading || pending !== null || journal !== "ready"}
                         onPress={() => void confirmAcceptance(item)}
                       >
                         Confirmer et payer
@@ -379,7 +481,7 @@ export function PaymentRequestScreen({
                   )}
                   <ActionButton
                     accessibilityHint="Refuse cette demande sans débiter votre wallet"
-                    disabled={loading}
+                    disabled={loading || pending?.reference === item.publicReference}
                     onPress={() => void decline(item)}
                     variant="secondary"
                   >
