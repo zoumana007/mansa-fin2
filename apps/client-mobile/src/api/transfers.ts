@@ -228,6 +228,7 @@ export interface ExpenseShare {
     status: string;
     userId: string | null;
     reminderCount: number;
+    paymentRequestPublicReference?: string | null;
     lastRemindedAt: string | null;
   }[];
 }

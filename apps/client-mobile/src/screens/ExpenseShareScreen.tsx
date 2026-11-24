@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -6,6 +6,7 @@ import {
   createExpenseGroup,
   listExpenseGroups,
   listExpenseShares,
+  majorAmountToMinor,
   remindExpenseShareParticipant,
   transitionExpenseShare,
   type ExpenseShare,
@@ -19,13 +20,24 @@ import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
-import {
-  computePercentageAllocation,
-  splitByPercentage,
-  splitEqual,
-} from "../utils/transaction-splitting";
+import { buildExpenseSharePlan, normalizeExpenseParticipant } from "../api/expense-share-plan";
 
-interface DraftParticipant { reference: string; amount: string }
+interface DraftParticipant {
+  reference: string;
+  amount: string;
+}
+const shareStatus: Record<string, string> = {
+  OPEN: "Ouvert",
+  CLOSED: "Clôturé",
+  CANCELLED: "Annulé",
+};
+const participantStatus: Record<string, string> = {
+  PENDING: "En attente",
+  PAID: "Payé",
+  CANCELLED: "Annulé",
+  DECLINED: "Refusé",
+  EXPIRED: "Expiré",
+};
 
 export function ExpenseShareScreen({
   session,
@@ -48,10 +60,12 @@ export function ExpenseShareScreen({
   const [participants, setParticipants] = useState<DraftParticipant[]>([]);
   const [participantReference, setParticipantReference] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [currency, setCurrency] = useState("XOF");
+  const [walletCurrency, setWalletCurrency] = useState("XOF");
+  const currency = sourceEntry?.currencyCode ?? walletCurrency;
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const busy = useRef(false);
   const [splitMode, setSplitMode] = useState<"CUSTOM" | "EQUAL" | "PERCENTAGE">("CUSTOM");
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
@@ -63,7 +77,7 @@ export function ExpenseShareScreen({
       ]);
       setItems(shares);
       setGroups(expenseGroups);
-      setCurrency(wallet.currencyCode);
+      setWalletCurrency(wallet.currencyCode);
     } catch {
       setError("Partages indisponibles.");
     }
@@ -71,11 +85,6 @@ export function ExpenseShareScreen({
   useEffect(() => {
     void load();
   }, [load]);
-  useEffect(() => {
-    if (sourceEntry === null) return;
-    setTotal(sourceEntry.amount);
-    setCurrency(sourceEntry.currencyCode);
-  }, [sourceEntry]);
   useEffect(() => {
     if (initialGroupReference === undefined || initialGroupReference === null) return;
     const group = groups.find((item) => item.publicReference === initialGroupReference);
@@ -85,158 +94,99 @@ export function ExpenseShareScreen({
       .map((reference) => ({ reference, amount: "" }));
     setSelectedGroupReference(group.publicReference);
     setParticipants(members);
-    setError(members.length === 0 ? "Ce groupe ne contient pas encore de contact Mansa exploitable." : null);
+    setError(
+      members.length === 0
+        ? "Ce groupe ne contient pas encore de contact Mansa exploitable."
+        : null,
+    );
   }, [groups, initialGroupReference, groupRequestKey]);
   if (!session || connectionState !== "online")
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
+  const buildPlan = () =>
+    buildExpenseSharePlan(
+      sourceEntry?.amount ?? majorAmountToMinor(total, currency) ?? "",
+      currency,
+      splitMode,
+      participants,
+    );
+  let preview: ReturnType<typeof buildExpenseSharePlan> | null = null;
+  try {
+    preview = buildPlan();
+  } catch {
+    // Incomplete drafts are not payable; detailed validation is shown on submit.
+  }
   const submit = async () => {
-    if (submitting) return;
-    let entries = participants.map((participant) => ({
-      participantRef: participant.reference.trim(), amount: participant.amount.trim(),
-    }));
-    if (splitMode === "PERCENTAGE" && /^\d+$/.test(total)) {
-      try {
-        const result = splitByPercentage(
-          BigInt(total),
-          entries.map((item) => ({
-            id: item.participantRef,
-            displayName: item.participantRef,
-            isMansaUser: true,
-          })),
-          Object.fromEntries(entries.map((item) => [item.participantRef, Number(item.amount)])),
-        );
-        entries = result.allocations.map((allocation) => ({
-          participantRef: allocation.participantId,
-          amount: allocation.amountMinor.toString(),
-        }));
-      } catch (caught) {
-        setError(caught instanceof Error ? caught.message : "Pourcentages invalides.");
-        return;
-      }
-    }
-    if (
-      !/^\d+$/.test(total) ||
-      entries.some((item) => item.participantRef.length < 1 || !/^\d+$/.test(item.amount))
-    ) {
-      setError("Indiquez un montant valide pour chaque participant.");
-      return;
-    }
-    if (entries.length === 0) {
-      setError("Ajoutez au moins un participant.");
-      return;
-    }
-    if (new Set(entries.map((item) => item.participantRef)).size !== entries.length) {
-      setError("Un participant ne peut apparaître qu’une seule fois.");
-      return;
-    }
-    const allocated = entries.reduce((sum, item) => sum + BigInt(item.amount), 0n);
-    if (allocated > BigInt(total)) {
-      setError("Les parts saisies dépassent le montant de la dépense.");
-      return;
-    }
+    if (busy.current) return;
+    busy.current = true;
+    setSubmitting(true);
+    setError(null);
     try {
-      setSubmitting(true);
+      const plan = buildPlan();
+      const totalAmount = sourceEntry?.amount ?? majorAmountToMinor(total, currency);
+      if (totalAmount === null) throw new Error("Indiquez un total positif valide.");
       const wallet = await getWalletContext(session);
+      if (sourceEntry === null && currency !== wallet.currencyCode) {
+        setWalletCurrency(wallet.currencyCode);
+        throw new Error(
+          "La devise du portefeuille a changé. Vérifiez les montants avant de confirmer.",
+        );
+      }
       await createExpenseShare(session, {
-        totalAmount: total,
+        totalAmount,
         currencyCode: currency,
         countryCode: wallet.countryCode,
         environment: wallet.environment,
         ...(sourceEntry === null ? {} : { sourceTransactionId: sourceEntry.transaction.id }),
-        ...(selectedGroupReference === null ? {} : { expenseGroupReference: selectedGroupReference }),
-        participants: entries,
+        ...(selectedGroupReference === null
+          ? {}
+          : { expenseGroupReference: selectedGroupReference }),
+        participants: plan.participants,
       });
       setTotal("");
       setParticipants([]);
       setSelectedGroupReference(null);
       if (sourceEntry !== null) onSourceShared?.();
       await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Création impossible.");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Création impossible.");
     } finally {
+      busy.current = false;
       setSubmitting(false);
     }
   };
-  const splitEqually = () => {
-    const participantRefs = participants.map((participant) => participant.reference.trim()).filter(Boolean);
-    if (!/^\d+$/.test(total) || participantRefs.length === 0) {
-      setError("Ajoutez des participants avant de répartir la dépense.");
-      return;
-    }
+  const changeMode = (mode: "CUSTOM" | "EQUAL" | "PERCENTAGE") => {
+    if (mode === splitMode) return;
+    setSplitMode(mode);
+    setParticipants((previous) => previous.map((item) => ({ ...item, amount: "" })));
+    setError(null);
+  };
+  const manageShare = async (operation: () => Promise<unknown>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setSubmitting(true);
+    setError(null);
     try {
-      const result = splitEqual(
-        BigInt(total),
-        participantRefs.map((participantRef) => ({
-          id: participantRef,
-          displayName: participantRef,
-          isMansaUser: true,
-        })),
-      );
-      setParticipants((current) => current.map((participant) => ({
-        ...participant,
-        amount: result.allocations.find((allocation) => allocation.participantId === participant.reference)?.amountMinor.toString() ?? "",
-      })));
-      setError(null);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Répartition impossible.");
+      await operation();
+      await load();
+    } catch {
+      setError("Mansa n’a pas confirmé cette action. Actualisez le partage avant de réessayer.");
+      await load();
+    } finally {
+      busy.current = false;
+      setSubmitting(false);
     }
   };
-  const changeMode = (nextMode: "CUSTOM" | "PERCENTAGE") => {
-    if (nextMode === splitMode) return;
-    setSplitMode(nextMode);
-    setParticipants((current) => current.map((participant) => ({ ...participant, amount: "" })));
-    setError(
-      nextMode === "PERCENTAGE"
-        ? "Saisissez maintenant la part de chaque personne en pourcentage."
-        : "Saisissez maintenant la part de chaque personne dans la devise du partage.",
-    );
-  };
-  const allocatedMinor = (() => {
-    if (!/^\d+$/.test(total)) return null;
-    if (splitMode === "PERCENTAGE") {
-      const percentages = Object.fromEntries(participants.map((participant) => [participant.reference.trim(), Number(participant.amount)]));
-      try {
-        return computePercentageAllocation(
-          BigInt(total),
-          participants
-            .filter((participant) => participant.reference.trim() !== "")
-            .map((participant) => ({
-              id: participant.reference.trim(),
-              displayName: participant.reference.trim(),
-              isMansaUser: true,
-            })),
-          percentages,
-        );
-      } catch {
-        return null;
-      }
-    }
-    return participants.reduce((sum, participant) => {
-      const amount = participant.amount.trim();
-      return /^\d+$/.test(amount) ? sum + BigInt(amount) : sum;
-    }, 0n);
-  })();
-  const remainingPercentage = (() => {
-    if (splitMode !== "PERCENTAGE") return null;
-    const percentages = participants
-      .filter((participant) => participant.reference.trim() !== "")
-      .map((participant) => {
-        const parsed = Number(participant.amount.trim());
-        return Number.isFinite(parsed) ? parsed : 0;
-      })
-      .filter((value) => value >= 0);
-    if (percentages.length === 0) return null;
-    const used = percentages.reduce((sum, value) => sum + value, 0);
-    return Math.max(0, 100 - used);
-  })();
-  const remainingMinor = allocatedMinor === null ? null : BigInt(total) - allocatedMinor;
   const selectGroup = (group: ExpenseGroup) => {
     const members = group.members
-      .flatMap((member) => member.mansaIdentifier === null ? [] : [member.mansaIdentifier])
+      .flatMap((member) => (member.mansaIdentifier === null ? [] : [member.mansaIdentifier]))
       .map((reference) => ({ reference, amount: "" }));
     setSelectedGroupReference(group.publicReference);
     setParticipants(members);
-    setError(members.length === 0 ? "Ce groupe ne contient pas encore de contact Mansa exploitable." : null);
+    setError(
+      members.length === 0
+        ? "Ce groupe ne contient pas encore de contact Mansa exploitable."
+        : null,
+    );
   };
   const saveCurrentGroup = async () => {
     const name = groupName.trim();
@@ -267,7 +217,9 @@ export function ExpenseShareScreen({
       <GlassPanel>
         <View style={styles.sourceSummary}>
           <Text style={styles.sourceLabel}>Groupes Mansa</Text>
-          <Text style={styles.body}>Réutilisez un cercle de dépenses pour un voyage, une famille ou une colocation.</Text>
+          <Text style={styles.body}>
+            Réutilisez un cercle de dépenses pour un voyage, une famille ou une colocation.
+          </Text>
           <View style={styles.modeRow}>
             {groups.map((group) => (
               <ActionButton
@@ -290,7 +242,11 @@ export function ExpenseShareScreen({
             style={styles.input}
             value={groupName}
           />
-          <ActionButton accessibilityHint="Enregistre les participants actuels comme groupe Mansa" onPress={() => void saveCurrentGroup()} variant="secondary">
+          <ActionButton
+            accessibilityHint="Enregistre les participants actuels comme groupe Mansa"
+            onPress={() => void saveCurrentGroup()}
+            variant="secondary"
+          >
             Enregistrer le groupe actuel
           </ActionButton>
         </View>
@@ -313,39 +269,99 @@ export function ExpenseShareScreen({
           </View>
         </GlassPanel>
       )}
-      <TextInput
-        accessibilityLabel="Montant total"
-        editable={sourceEntry === null}
-        keyboardType="number-pad"
-        onChangeText={setTotal}
-        placeholder={`Total en ${currency}`}
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={total}
-      />
+      {sourceEntry === null ? (
+        <TextInput
+          accessibilityLabel="Montant total"
+          editable={!submitting}
+          keyboardType="decimal-pad"
+          onChangeText={setTotal}
+          placeholder={`Total en ${currency}`}
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={total}
+        />
+      ) : null}
       <View style={styles.participantComposer}>
-        <TextInput accessibilityLabel="Identifiant du participant" onChangeText={setParticipantReference} placeholder="Identifiant Mansa" placeholderTextColor={colors.textMuted} style={styles.input} value={participantReference} />
+        <TextInput
+          accessibilityLabel="Identifiant du participant"
+          onChangeText={setParticipantReference}
+          placeholder="Identifiant Mansa"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={participantReference}
+        />
         <ActionButton
           accessibilityHint="Ajoute ce participant au partage"
           onPress={() => {
-            const reference = participantReference.trim();
-            if (reference === "") { setError("Saisissez un identifiant avant de l’ajouter."); return; }
-            if (participants.some((participant) => participant.reference === reference)) { setError("Ce participant est déjà ajouté."); return; }
+            const reference = normalizeExpenseParticipant(participantReference);
+            if (reference.length === 0 || reference.length > 100) {
+              setError("Saisissez un identifiant de participant valide.");
+              return;
+            }
+            if (
+              participants.some(
+                (participant) => normalizeExpenseParticipant(participant.reference) === reference,
+              )
+            ) {
+              setError("Ce participant est déjà ajouté.");
+              return;
+            }
             setParticipants((current) => [...current, { reference, amount: "" }]);
-            setParticipantReference(""); setError(null);
+            setParticipantReference("");
+            setError(null);
           }}
           variant="secondary"
-        >Ajouter</ActionButton>
+        >
+          Ajouter
+        </ActionButton>
       </View>
-      {participants.map((participant) => (
-        <GlassPanel key={participant.reference}>
-          <View style={styles.participantRow}>
-            <Text style={styles.sourceTitle}>{participant.reference}</Text>
-            <TextInput accessibilityLabel={`Part de ${participant.reference}`} keyboardType="decimal-pad" onChangeText={(amount) => { setParticipants((current) => current.map((value) => value.reference === participant.reference ? { ...value, amount } : value)); }} placeholder={splitMode === "PERCENTAGE" ? "%" : `Montant ${currency}`} placeholderTextColor={colors.textMuted} style={styles.participantAmount} value={participant.amount} />
-            <ActionButton accessibilityHint={`Retire ${participant.reference} du partage`} onPress={() => { setParticipants((current) => current.filter((value) => value.reference !== participant.reference)); }} variant="secondary">Retirer</ActionButton>
-          </View>
-        </GlassPanel>
-      ))}
+      {participants.map((participant) => {
+        const calculated = preview?.participants.find(
+          (item) => item.participantRef === normalizeExpenseParticipant(participant.reference),
+        );
+        return (
+          <GlassPanel key={participant.reference}>
+            <View style={styles.participantRow}>
+              <Text style={styles.sourceTitle}>{participant.reference}</Text>
+              {splitMode === "EQUAL" ? (
+                <Text style={styles.body}>
+                  {calculated === undefined
+                    ? "Part calculée automatiquement"
+                    : formatMinorAmount(calculated.amount, currency)}
+                </Text>
+              ) : (
+                <TextInput
+                  accessibilityLabel={`Part de ${participant.reference}`}
+                  editable={!submitting}
+                  keyboardType="decimal-pad"
+                  onChangeText={(amount) => {
+                    setParticipants((current) =>
+                      current.map((value) =>
+                        value.reference === participant.reference ? { ...value, amount } : value,
+                      ),
+                    );
+                  }}
+                  placeholder={splitMode === "PERCENTAGE" ? "%" : `Montant ${currency}`}
+                  placeholderTextColor={colors.textMuted}
+                  style={styles.participantAmount}
+                  value={participant.amount}
+                />
+              )}
+              <ActionButton
+                accessibilityHint={`Retire ${participant.reference} du partage`}
+                onPress={() => {
+                  setParticipants((current) =>
+                    current.filter((value) => value.reference !== participant.reference),
+                  );
+                }}
+                variant="secondary"
+              >
+                Retirer
+              </ActionButton>
+            </View>
+          </GlassPanel>
+        );
+      })}
       <View style={styles.modeRow}>
         <ActionButton
           accessibilityHint="Répartissez librement les montants"
@@ -359,8 +375,7 @@ export function ExpenseShareScreen({
         <ActionButton
           accessibilityHint="Partage le total équitablement"
           onPress={() => {
-            setSplitMode("EQUAL");
-            splitEqually();
+            changeMode("EQUAL");
           }}
           variant="secondary"
         >
@@ -376,20 +391,10 @@ export function ExpenseShareScreen({
           Pourcentage
         </ActionButton>
       </View>
-      {splitMode === "PERCENTAGE" && remainingPercentage !== null ? (
-        <GlassPanel>
-          <Text style={styles.sourceLabel}>Reste à répartir</Text>
-          <Text style={styles.sourceAmount}>{remainingPercentage.toFixed(2)}%</Text>
-          <Text style={styles.body}>
-            Il reste {remainingPercentage.toFixed(2)} % du montant total à attribuer.
-          </Text>
-        </GlassPanel>
-      ) : remainingMinor === null || remainingMinor < 0n ? null : (
+      {preview === null ? null : (
         <GlassPanel>
           <Text style={styles.sourceLabel}>Votre part restante</Text>
-          <Text style={styles.sourceAmount}>
-            {formatMinorAmount(remainingMinor.toString(), currency)}
-          </Text>
+          <Text style={styles.sourceAmount}>{formatMinorAmount(preview.remainder, currency)}</Text>
           <Text style={styles.body}>
             Elle reste à votre charge ; aucune demande n’est créée pour ce montant.
           </Text>
@@ -431,7 +436,11 @@ export function ExpenseShareScreen({
             <ActionButton
               accessibilityHint={`Ajoute ${contact.firstName} au partage`}
               onPress={() => {
-                setParticipants((current) => current.some((participant) => participant.reference === contact.mansaIdentifier) ? current : [...current, { reference: contact.mansaIdentifier, amount: "" }]);
+                setParticipants((current) =>
+                  current.some((participant) => participant.reference === contact.mansaIdentifier)
+                    ? current
+                    : [...current, { reference: contact.mansaIdentifier, amount: "" }],
+                );
               }}
               variant="secondary"
             >
@@ -440,48 +449,52 @@ export function ExpenseShareScreen({
           </View>
         </GlassPanel>
       ))}
-      {splitMode === "EQUAL" ? null : (
-        <ActionButton
-          accessibilityHint="Répartit exactement le montant entre les participants ajoutés"
-          onPress={splitEqually}
-          variant="secondary"
-        >
-          Répartir également
-        </ActionButton>
-      )}
       {error ? <ContentState state="error" message={error} /> : null}
-      <ActionButton accessibilityHint="Crée le partage de dépense" disabled={submitting} onPress={() => void submit()}>
+      <ActionButton
+        accessibilityHint="Crée le partage de dépense"
+        disabled={submitting}
+        onPress={() => void submit()}
+      >
         {submitting ? "Création…" : "Créer le partage"}
       </ActionButton>
       {items.map((item) => (
-        <ScrollView key={item.publicReference}>
+        <GlassPanel key={item.publicReference}>
           <Text style={styles.body}>
-            {formatMinorAmount(item.totalAmount, item.currencyCode)} · {item.status} ·{" "}
-            {item.publicReference}
+            {formatMinorAmount(item.totalAmount, item.currencyCode)} ·{" "}
+            {shareStatus[item.status] ?? item.status} · {item.publicReference}
           </Text>
           {item.participants.map((participant) => (
             <Text key={participant.id} style={styles.body}>
               {participant.participantRef} ·{" "}
-              {formatMinorAmount(participant.amount, item.currencyCode)} · {participant.status}
+              {formatMinorAmount(participant.amount, item.currencyCode)} ·{" "}
+              {participant.status === "PENDING" && participant.paymentRequestPublicReference == null
+                ? "Aucune demande envoyée"
+                : (participantStatus[participant.status] ?? participant.status)}
             </Text>
           ))}
           {item.status === "OPEN"
             ? item.participants
                 .filter(
-                  (participant) => participant.status === "PENDING" && participant.userId !== null,
+                  (participant) =>
+                    participant.status === "PENDING" &&
+                    participant.paymentRequestPublicReference != null &&
+                    participant.reminderCount < 3 &&
+                    (participant.lastRemindedAt === null ||
+                      Date.now() - Date.parse(participant.lastRemindedAt) >= 86_400_000),
                 )
                 .map((participant) => (
                   <ActionButton
                     key={`remind-${participant.id}`}
                     accessibilityHint="Envoie une relance bornée au participant"
+                    disabled={submitting}
                     onPress={() =>
-                      void remindExpenseShareParticipant(
-                        session,
-                        item.publicReference,
-                        participant.id,
-                      ).then(() => {
-                        void load();
-                      })
+                      void manageShare(() =>
+                        remindExpenseShareParticipant(
+                          session,
+                          item.publicReference,
+                          participant.id,
+                        ),
+                      )
                     }
                     variant="secondary"
                   >
@@ -493,16 +506,22 @@ export function ExpenseShareScreen({
             <>
               <ActionButton
                 accessibilityHint="Clôture le partage"
+                disabled={submitting}
                 onPress={() =>
-                  void transitionExpenseShare(session, item.publicReference, "close").then(load)
+                  void manageShare(() =>
+                    transitionExpenseShare(session, item.publicReference, "close"),
+                  )
                 }
               >
                 Clôturer
               </ActionButton>
               <ActionButton
                 accessibilityHint="Annule le partage"
+                disabled={submitting}
                 onPress={() =>
-                  void transitionExpenseShare(session, item.publicReference, "cancel").then(load)
+                  void manageShare(() =>
+                    transitionExpenseShare(session, item.publicReference, "cancel"),
+                  )
                 }
                 variant="secondary"
               >
@@ -510,7 +529,7 @@ export function ExpenseShareScreen({
               </ActionButton>
             </>
           ) : null}
-        </ScrollView>
+        </GlassPanel>
       ))}
     </ScrollView>
   );
@@ -533,7 +552,16 @@ const styles = StyleSheet.create({
   modeRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   participantComposer: { gap: spacing.sm },
   participantRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  participantAmount: { backgroundColor: colors.surfaceGlass, borderColor: colors.border, borderRadius: 12, borderWidth: 1, color: colors.text, flex: 1, minWidth: 96, padding: spacing.sm },
+  participantAmount: {
+    backgroundColor: colors.surfaceGlass,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    color: colors.text,
+    flex: 1,
+    minWidth: 96,
+    padding: spacing.sm,
+  },
   input: {
     borderColor: colors.border,
     borderWidth: 1,

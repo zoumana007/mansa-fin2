@@ -1685,6 +1685,7 @@ export class TransferService {
             amount: bigint;
             userId: string | null;
           }[];
+          const assignedUsers = new Set<string>();
           for (const item of input.participants) {
             const participantRef = item.participantRef.trim().toLowerCase();
             const profile = await database.userProfile.findFirst({
@@ -1693,6 +1694,11 @@ export class TransferService {
             });
             if (profile?.userId === userId) {
               throw new BadRequestException("The creator cannot be an expense-share participant");
+            }
+            if (profile !== null) {
+              if (assignedUsers.has(profile.userId))
+                throw new BadRequestException("Each Mansa account can receive only one share");
+              assignedUsers.add(profile.userId);
             }
             participants.push({
               participantRef,
@@ -1878,15 +1884,36 @@ export class TransferService {
       where: { publicReference, creatorUserId: userId },
     });
     if (share === null) throw new NotFoundException("Expense share not found");
-    if (share.status !== "OPEN") throw new ConflictException("Expense share is already final");
-    const updated = await this.prisma.expenseShare.update({
-      where: { id: share.id },
-      data: { status },
-      include: { participants: true },
-    });
+    const updated = await this.prisma.$transaction(
+      async (database) => {
+        const changed = await database.expenseShare.updateMany({
+          where: { id: share.id, creatorUserId: userId, status: "OPEN" },
+          data: { status },
+        });
+        if (changed.count !== 1) throw new ConflictException("Expense share is already final");
+        await database.clientPaymentRequest.updateMany({
+          where: {
+            requesterUserId: userId,
+            reference: share.publicReference,
+            idempotencyKey: { startsWith: `expense-share:${share.id}:` },
+            status: "ACTIVE",
+          },
+          data: { status: "CANCELLED" },
+        });
+        await database.expenseShareParticipant.updateMany({
+          where: { expenseShareId: share.id, status: "PENDING" },
+          data: { status: "CANCELLED" },
+        });
+        return database.expenseShare.findUniqueOrThrow({
+          where: { id: share.id },
+          include: { participants: true },
+        });
+      },
+      { isolationLevel: "Serializable" },
+    );
     if (status === "CANCELLED" && this.notifications !== undefined) {
       for (const participant of updated.participants) {
-        if (participant.userId === null || participant.status !== "PENDING") continue;
+        if (participant.userId === null || participant.status !== "CANCELLED") continue;
         try {
           await this.notifications.create(
             {
@@ -2059,6 +2086,21 @@ export class TransferService {
         }
         if (item.status !== "ACTIVE")
           throw new ConflictException("Payment request is no longer active");
+        if (
+          item.reference?.startsWith("exp_") &&
+          item.idempotencyKey.startsWith("expense-share:")
+        ) {
+          const share = await database.expenseShare.findFirst({
+            where: {
+              publicReference: item.reference,
+              creatorUserId: item.requesterUserId,
+              status: "OPEN",
+            },
+            select: { id: true },
+          });
+          if (share === null || !item.idempotencyKey.startsWith(`expense-share:${share.id}:`))
+            throw new ConflictException("Expense share is no longer open");
+        }
         if (item.expiresAt <= new Date()) {
           await database.clientPaymentRequest.update({
             where: { id: item.id },
