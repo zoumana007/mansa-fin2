@@ -38,6 +38,12 @@ export class PaymentController {
   createQr(@Body() input: CreateQrPaymentDto, @Req() request: AuthenticatedRequest) {
     return this.payments.createQr(input, request.authentication.userId);
   }
+  @Post("qr/resolve-pending")
+  @Header("Cache-Control", "private, no-store")
+  @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfCreate)
+  resolvePendingQr(@Body() input: CreateQrPaymentDto, @Req() request: AuthenticatedRequest) {
+    return this.payments.resolvePendingQr(input, request.authentication.userId);
+  }
   @Get("me")
   @RequireSelfPermissions(PAYMENT_PERMISSIONS.selfRead)
   @ApiOkResponse()

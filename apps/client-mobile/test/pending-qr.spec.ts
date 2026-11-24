@@ -49,6 +49,6 @@ void test("only a trusted receipt UUID can enable the native PDF action", () => 
   );
   assert.ok(
     service.indexOf("payment.amount !== intent.amount") <
-      service.indexOf("await SecureStore.deleteItemAsync"),
+      service.lastIndexOf("await SecureStore.deleteItemAsync"),
   );
 });

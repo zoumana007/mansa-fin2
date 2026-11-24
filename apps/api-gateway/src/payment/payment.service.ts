@@ -497,6 +497,86 @@ export class PaymentService {
     }
   }
 
+  /** Resolves the original request without creating a payment or touching the ledger. */
+  async resolvePendingQr(input: CreateQrPaymentDto, userId: string, now = new Date()) {
+    const payload = verifyMerchantQr(
+      input.qrPayload,
+      this.config.get("TOKEN_HASH_SECRET", { infer: true }),
+    );
+    if (payload === null) throw new BadRequestException("Invalid merchant QR");
+    const hash = hashQrRequest(input, payload.qrReference);
+    const existing = await this.findQrIdempotent(payload.environment, userId, input.idempotencyKey);
+    if (existing !== null)
+      return {
+        state: "COMPLETED" as const,
+        payment: this.resolveQrIdempotent(existing, hash, userId),
+      };
+
+    const wallet = await this.prisma.wallet.findFirst({
+      where: {
+        id: input.payerWalletId,
+        ownerUserId: userId,
+        environment: payload.environment,
+        countryCode: payload.countryCode,
+        currencyCode: payload.currencyCode,
+      },
+      select: { id: true },
+    });
+    if (wallet === null) throw new NotFoundException("Wallet not found");
+    const unknown = { state: "UNKNOWN" as const };
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const qr = await database.merchantQrCode.findFirst({
+            where: {
+              publicReference: payload.qrReference,
+              environment: payload.environment,
+              nonceHash: hashMerchantQrNonce(payload.nonce),
+            },
+            select: {
+              id: true,
+              merchantProfileId: true,
+              status: true,
+              expiresAt: true,
+              paymentId: true,
+              consumedAt: true,
+            },
+          });
+          if (qr?.paymentId !== null || qr.consumedAt !== null) return unknown;
+          if (qr.status === "EXPIRED" || qr.status === "CANCELLED")
+            return { state: "NOT_EXECUTED" as const };
+          if (qr.status !== "ACTIVE" || qr.expiresAt > now) return unknown;
+          // Competes with the payment's own conditional consume on the same row. Only the winner commits.
+          const expired = await database.merchantQrCode.updateMany({
+            where: {
+              id: qr.id,
+              status: "ACTIVE",
+              paymentId: null,
+              consumedAt: null,
+              expiresAt: { lte: now },
+            },
+            data: { status: "EXPIRED" },
+          });
+          if (expired.count !== 1) return unknown;
+          await database.merchantAudit.create({
+            data: {
+              merchantProfileId: qr.merchantProfileId,
+              actorUserId: userId,
+              action: "merchant.qr.expire",
+              previousValue: { status: "ACTIVE" },
+              newValue: { status: "EXPIRED", qrReference: payload.qrReference },
+            },
+          });
+          return { state: "NOT_EXECUTED" as const };
+        },
+        { isolationLevel: "Serializable" },
+      );
+    } catch (error) {
+      if (isSerializationConflict(error)) return unknown;
+      throw error;
+    }
+  }
+
   listSelf(userId: string) {
     return this.prisma.payment
       .findMany({ where: { initiatedByUserId: userId }, orderBy: { createdAt: "desc" }, take: 100 })

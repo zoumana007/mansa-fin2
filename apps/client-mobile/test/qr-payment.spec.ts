@@ -8,7 +8,28 @@ import {
   parseCompletedQrPayment,
   payMerchantQr,
   resolveMerchantQr,
+  verifyPendingMerchantQr,
 } from "../src/api/qr-payment";
+
+void test("pending QR is checked through the non-debit route", async () => {
+  const command = {
+    payerWalletId: "wallet",
+    qrPayload: "mqr_payload",
+    idempotencyKey: "original-key",
+    description: "Paiement QR",
+  };
+  const result = await verifyPendingMerchantQr(
+    "https://api.mansa.test",
+    "token",
+    command,
+    (input, init) => {
+      assert.equal(input, "https://api.mansa.test/v1/payments/qr/resolve-pending");
+      assert.equal(init?.body, JSON.stringify(command));
+      return Promise.resolve(Response.json({ state: "NOT_EXECUTED" }));
+    },
+  );
+  assert.deepEqual(result, { state: "NOT_EXECUTED" });
+});
 
 void test("QR confirmation requires a completed response, an issued receipt reference and exact amounts", () => {
   const payment = {

@@ -101,6 +101,28 @@ export async function payMerchantQr(
   );
 }
 
+export async function verifyPendingMerchantQr(
+  baseUrl: string,
+  token: string,
+  command: Parameters<typeof payMerchantQr>[2],
+  fetcher: Fetcher = fetch,
+) {
+  const value = await post<unknown>(
+    baseUrl,
+    "/v1/payments/qr/resolve-pending",
+    token,
+    command,
+    fetcher,
+  );
+  if (typeof value !== "object" || value === null || !("state" in value))
+    throw new Error("Vérification QR invalide.");
+  if (value.state === "UNKNOWN") return { state: "UNKNOWN" as const };
+  if (value.state === "NOT_EXECUTED") return { state: "NOT_EXECUTED" as const };
+  if (value.state === "COMPLETED" && "payment" in value)
+    return { state: "COMPLETED" as const, payment: parseCompletedQrPayment(value.payment) };
+  throw new Error("Vérification QR invalide.");
+}
+
 export function parseCompletedQrPayment(value: unknown): CompletedQrPayment {
   if (
     typeof value !== "object" ||

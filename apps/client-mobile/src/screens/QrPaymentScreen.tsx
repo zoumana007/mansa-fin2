@@ -39,6 +39,8 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
   const [idempotencyKey, setIdempotencyKey] = useState("");
   const [loading, setLoading] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [checkedUnknown, setCheckedUnknown] = useState(false);
+  const [notExecuted, setNotExecuted] = useState(false);
   const [pending, setPending] = useState<PendingQrPayment | null>(null);
   const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
   const inFlight = useRef(false);
@@ -94,6 +96,9 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     setError(null);
     setScanning(false);
     setUncertain(false);
+    setPending(null);
+    setNotExecuted(false);
+    setCheckedUnknown(false);
   };
 
   const resolve = async (candidate = qrPayload) => {
@@ -110,6 +115,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     inFlight.current = true;
     setLoading(true);
     setError(null);
+    setNotExecuted(false);
     setQrPayload(normalized);
     try {
       const result = await resolveMerchantQr(session.apiBaseUrl, session.accessToken, normalized);
@@ -123,7 +129,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     }
   };
 
-  const confirm = async () => {
+  const confirm = async (verifyOnly = false) => {
     if (inFlight.current) return;
     if (
       !canUseQrPayment(connectionState, true) ||
@@ -152,13 +158,22 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     setLoading(true);
     setError(null);
     try {
-      const payment = await submitPendingQr(session, intent);
-      setCompleted(payment);
-      setPending(null);
-      setUncertain(false);
+      const result = await submitPendingQr(session, intent, verifyOnly);
+      if (result.state === "NOT_EXECUTED") {
+        reset();
+        setNotExecuted(true);
+      } else if (result.state === "UNKNOWN") {
+        setPending(intent);
+        setCheckedUnknown(true);
+      } else {
+        setCompleted(result.payment);
+        setPending(null);
+        setUncertain(false);
+      }
     } catch {
       setPending(intent);
       setUncertain(true);
+      setError("Le résultat n’a pas pu être vérifié. La demande d’origine est conservée.");
     } finally {
       inFlight.current = false;
       setLoading(false);
@@ -188,12 +203,22 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
         </Text>
         {error === null ? null : <ContentState message={error} state="error" />}
         <ActionButton
-          accessibilityHint="Réutilise la référence de la demande d’origine"
+          accessibilityHint="Demande le résultat au serveur sans déclencher de paiement"
           disabled={connectionState !== "online"}
-          onPress={() => void confirm()}
+          onPress={() => void confirm(true)}
         >
           Vérifier le paiement
         </ActionButton>
+        {checkedUnknown ? (
+          <ActionButton
+            variant="secondary"
+            accessibilityHint="Renvoie uniquement le paiement déjà autorisé avec la même clé"
+            disabled={connectionState !== "online"}
+            onPress={() => void confirm()}
+          >
+            Relancer la demande d’origine
+          </ActionButton>
+        ) : null}
       </ScrollView>
     );
   if (scanning)
@@ -257,6 +282,12 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
 
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      {notExecuted ? (
+        <ContentState
+          message="Mansa a confirmé qu’aucun paiement n’a été exécuté avec ce QR. Vous pouvez scanner un nouveau code."
+          state="empty"
+        />
+      ) : null}
       <GlassPanel accentColor={qrTheme.accent}>
         <Text accessibilityRole="header" style={styles.title}>
           Payer par QR
