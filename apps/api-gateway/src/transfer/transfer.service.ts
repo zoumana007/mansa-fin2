@@ -1033,8 +1033,16 @@ export class TransferService {
   }
 
   async runDueScheduledTransfers() {
+    const now = new Date();
+    const retryBefore = new Date(now.getTime() - 5 * 60_000);
     const due = await this.prisma.scheduledTransfer.findMany({
-      where: { status: "ACTIVE", nextExecutionAt: { lte: new Date() } },
+      where: {
+        status: "ACTIVE",
+        nextExecutionAt: { lte: now },
+        runs: {
+          none: { status: { in: ["PROCESSING", "FAILED"] }, updatedAt: { gt: retryBefore } },
+        },
+      },
       take: 50,
       orderBy: { nextExecutionAt: "asc" },
     });
@@ -1047,14 +1055,65 @@ export class TransferService {
     });
     if (schedule === null) return;
     const occurrenceAt = schedule.nextExecutionAt;
-    const run = await this.prisma.scheduledTransferRun.upsert({
-      where: {
-        scheduledTransferId_scheduledAt: { scheduledTransferId: id, scheduledAt: occurrenceAt },
-      },
-      update: {},
-      create: { scheduledTransferId: id, scheduledAt: occurrenceAt },
+    const claim = await this.prisma.$transaction(async (database) => {
+      const now = new Date();
+      // Serialize claims and client transitions on the schedule row.
+      const locked = await database.scheduledTransfer.updateMany({
+        where: { id, status: "ACTIVE", nextExecutionAt: occurrenceAt },
+        data: { updatedAt: now },
+      });
+      if (locked.count !== 1) return null;
+      const current = await database.scheduledTransferRun.findUnique({
+        where: {
+          scheduledTransferId_scheduledAt: { scheduledTransferId: id, scheduledAt: occurrenceAt },
+        },
+      });
+      if (current === null && schedule.failureAttempts > 0) {
+        // Legacy workers moved nextExecutionAt on failures, changing the debit key.
+        // Do not guess which older key was committed.
+        const legacy = await database.scheduledTransferRun.findFirst({
+          where: { scheduledTransferId: id, scheduledAt: { lt: occurrenceAt }, status: "FAILED" },
+          orderBy: { scheduledAt: "desc" },
+        });
+        if (legacy !== null) {
+          await database.scheduledTransfer.update({ where: { id }, data: { status: "PAUSED" } });
+          return { run: legacy, legacy: true };
+        }
+      }
+      if (current === null) {
+        return {
+          run: await database.scheduledTransferRun.create({
+            data: { scheduledTransferId: id, scheduledAt: occurrenceAt },
+          }),
+          legacy: false,
+        };
+      }
+      if (
+        current.status === "COMPLETED" ||
+        current.updatedAt.getTime() > now.getTime() - 5 * 60_000
+      )
+        return null;
+      return {
+        run: await database.scheduledTransferRun.update({
+          where: { id: current.id },
+          data: { status: "PROCESSING", updatedAt: now },
+        }),
+        legacy: false,
+      };
     });
-    if (run.status === "COMPLETED") return;
+    if (claim === null) return;
+    const { run } = claim;
+    if (claim.legacy) {
+      await this.notifyScheduledTransfer(
+        schedule,
+        run.id,
+        "failed",
+        undefined,
+        "La programmation a été mise en pause pour vérifier une tentative antérieure.",
+      );
+      return;
+    }
+    const lease = { id: run.id, status: "PROCESSING" as const, updatedAt: run.updatedAt };
     try {
       const transfer = await this.createMansa(
         {
@@ -1069,37 +1128,57 @@ export class TransferService {
         },
         schedule.ownerUserId,
       );
-      if (transfer.status === "UNDER_REVIEW") {
-        await this.prisma.$transaction(async (database) => {
-          await database.scheduledTransferRun.update({
-            where: { id: run.id },
+      if (transfer.status !== "COMPLETED") {
+        const recorded = await this.prisma.$transaction(async (database) => {
+          const locked = await database.scheduledTransfer.updateMany({
+            where: { id, nextExecutionAt: occurrenceAt },
+            data: { updatedAt: new Date() },
+          });
+          if (locked.count !== 1) return false;
+          const changed = await database.scheduledTransferRun.updateMany({
+            where: lease,
             data: {
               status: "FAILED",
               transferId: transfer.id,
-              failureCode: "P2P_LIMIT_REVIEW",
-              failureMessage: "Transfer requires compliance review",
+              failureCode:
+                transfer.status === "UNDER_REVIEW" ? "P2P_LIMIT_REVIEW" : "TRANSFER_NOT_COMPLETED",
             },
           });
+          if (changed.count !== 1) return false;
           await database.scheduledTransfer.updateMany({
-            where: { id, status: "ACTIVE" },
+            where: { id, status: "ACTIVE", nextExecutionAt: occurrenceAt },
             data: { status: "PAUSED" },
           });
+          return true;
         });
-        await this.notifyScheduledTransfer(
-          schedule,
-          run.id,
-          "failed",
-          transfer.publicReference,
-          "Le transfert nécessite une revue de conformité.",
-        );
+        if (recorded)
+          await this.notifyScheduledTransfer(
+            schedule,
+            run.id,
+            "failed",
+            transfer.publicReference,
+            "La programmation est en pause : le résultat du virement doit être vérifié.",
+          );
         return;
       }
       const nextExecutionAt = this.nextOccurrence(schedule, occurrenceAt);
-      await this.prisma.$transaction(async (database) => {
-        await database.scheduledTransferRun.update({
-          where: { id: run.id },
-          data: { status: "COMPLETED", transferId: transfer.id, completedAt: new Date() },
+      const recorded = await this.prisma.$transaction(async (database) => {
+        const locked = await database.scheduledTransfer.updateMany({
+          where: { id, nextExecutionAt: occurrenceAt },
+          data: { updatedAt: new Date() },
         });
+        if (locked.count !== 1) return false;
+        const changed = await database.scheduledTransferRun.updateMany({
+          where: lease,
+          data: {
+            status: "COMPLETED",
+            transferId: transfer.id,
+            completedAt: new Date(),
+            failureCode: null,
+            failureMessage: null,
+          },
+        });
+        if (changed.count !== 1) return false;
         await database.scheduledTransfer.update({
           where: { id },
           data: {
@@ -1114,25 +1193,38 @@ export class TransferService {
             data: { status: "COMPLETED" },
           });
         }
+        return true;
       });
-      await this.notifyScheduledTransfer(schedule, run.id, "completed", transfer.publicReference);
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message.slice(0, 280) : "Scheduled transfer failed";
-      await this.prisma.$transaction(async (database) => {
-        await database.scheduledTransferRun.update({
-          where: { id: run.id },
-          data: { status: "FAILED", failureCode: "EXECUTION_REJECTED", failureMessage: message },
+      if (recorded)
+        await this.notifyScheduledTransfer(schedule, run.id, "completed", transfer.publicReference);
+    } catch {
+      const recorded = await this.prisma.$transaction(async (database) => {
+        const locked = await database.scheduledTransfer.updateMany({
+          where: { id, nextExecutionAt: occurrenceAt },
+          data: { updatedAt: new Date() },
         });
+        if (locked.count !== 1) return false;
+        const changed = await database.scheduledTransferRun.updateMany({
+          where: lease,
+          data: { status: "FAILED", failureCode: "EXECUTION_UNCONFIRMED", failureMessage: null },
+        });
+        if (changed.count !== 1) return false;
         await database.scheduledTransfer.update({
           where: { id },
           data: {
             failureAttempts: { increment: 1 },
-            nextExecutionAt: new Date(Date.now() + 5 * 60_000),
           },
         });
+        return true;
       });
-      await this.notifyScheduledTransfer(schedule, run.id, "failed", undefined, message);
+      if (recorded)
+        await this.notifyScheduledTransfer(
+          schedule,
+          run.id,
+          "failed",
+          undefined,
+          "Mansa vérifiera à nouveau la même occurrence après le délai de reprise.",
+        );
     }
   }
 
@@ -1160,11 +1252,12 @@ export class TransferService {
           priority: outcome === "failed" ? "HIGH" : "NORMAL",
           sensitivity: "PRIVATE",
           title:
-            outcome === "completed" ? "Virement planifié exécuté" : "Virement planifié non exécuté",
+            outcome === "completed" ? "Virement planifié exécuté" : "Virement planifié à vérifier",
           body:
             outcome === "completed"
               ? `Votre virement planifié de ${schedule.amount.toString()} ${schedule.currencyCode} a été exécuté.`
-              : `Votre virement planifié n’a pas été exécuté. Nouvelle tentative selon la politique Mansa. ${failureMessage ?? ""}`.trim(),
+              : (failureMessage ??
+                "Le résultat de votre virement planifié n’a pas encore été confirmé."),
           locale: "fr-FR",
           countryCode: schedule.countryCode,
           environment: schedule.environment,
