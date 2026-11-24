@@ -60,6 +60,7 @@ export function ExpenseShareScreen({
   const [participants, setParticipants] = useState<DraftParticipant[]>([]);
   const [participantReference, setParticipantReference] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [walletCurrency, setWalletCurrency] = useState("XOF");
   const currency = sourceEntry?.currencyCode ?? walletCurrency;
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
@@ -160,13 +161,15 @@ export function ExpenseShareScreen({
     setParticipants((previous) => previous.map((item) => ({ ...item, amount: "" })));
     setError(null);
   };
-  const manageShare = async (operation: () => Promise<unknown>) => {
+  const manageShare = async (operation: () => Promise<unknown>, confirmation?: string) => {
     if (busy.current) return;
     busy.current = true;
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
       await operation();
+      setNotice(confirmation ?? null);
       await load();
     } catch {
       setError("Mansa n’a pas confirmé cette action. Actualisez le partage avant de réessayer.");
@@ -450,6 +453,11 @@ export function ExpenseShareScreen({
         </GlassPanel>
       ))}
       {error ? <ContentState state="error" message={error} /> : null}
+      {notice === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          {notice}
+        </Text>
+      )}
       <ActionButton
         accessibilityHint="Crée le partage de dépense"
         disabled={submitting}
@@ -477,30 +485,44 @@ export function ExpenseShareScreen({
                 .filter(
                   (participant) =>
                     participant.status === "PENDING" &&
-                    participant.paymentRequestPublicReference != null &&
-                    participant.reminderCount < 3 &&
-                    (participant.lastRemindedAt === null ||
-                      Date.now() - Date.parse(participant.lastRemindedAt) >= 86_400_000),
+                    participant.paymentRequestPublicReference != null,
                 )
-                .map((participant) => (
-                  <ActionButton
-                    key={`remind-${participant.id}`}
-                    accessibilityHint="Envoie une relance bornée au participant"
-                    disabled={submitting}
-                    onPress={() =>
-                      void manageShare(() =>
-                        remindExpenseShareParticipant(
-                          session,
-                          item.publicReference,
-                          participant.id,
-                        ),
-                      )
-                    }
-                    variant="secondary"
-                  >
-                    Relancer {participant.participantRef}
-                  </ActionButton>
-                ))
+                .map((participant) => {
+                  const capped = participant.reminderCount >= 3;
+                  const cooling =
+                    participant.lastRemindedAt !== null &&
+                    Date.now() - Date.parse(participant.lastRemindedAt) < 86_400_000;
+                  if (capped || cooling)
+                    return (
+                      <Text key={`remind-${participant.id}`} style={styles.body}>
+                        {participant.participantRef} ·{" "}
+                        {capped
+                          ? "Limite de trois relances atteinte"
+                          : "Une seule relance est possible toutes les 24 h"}
+                      </Text>
+                    );
+                  return (
+                    <ActionButton
+                      key={`remind-${participant.id}`}
+                      accessibilityHint="Envoie une relance bornée au participant"
+                      disabled={submitting}
+                      onPress={() =>
+                        void manageShare(
+                          () =>
+                            remindExpenseShareParticipant(
+                              session,
+                              item.publicReference,
+                              participant.id,
+                            ),
+                          `Relance enregistrée pour ${participant.participantRef}.`,
+                        )
+                      }
+                      variant="secondary"
+                    >
+                      Relancer {participant.participantRef}
+                    </ActionButton>
+                  );
+                })
             : null}
           {item.status === "OPEN" ? (
             <>

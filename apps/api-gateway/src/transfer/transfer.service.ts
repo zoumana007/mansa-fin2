@@ -9,6 +9,7 @@ import {
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
+import { notificationChannels } from "../notification/dto/notification.dto.js";
 import { PaymentService } from "../payment/payment.service.js";
 import { PaymentConversationService } from "../payment-conversation/payment-conversation.service.js";
 import {
@@ -1947,60 +1948,95 @@ export class TransferService {
     participantId: string,
     userId: string,
   ) {
-    const share = await this.prisma.expenseShare.findFirst({
-      where: { publicReference, creatorUserId: userId, status: "OPEN" },
-      include: { participants: { where: { id: participantId } } },
-    });
-    const participant = share?.participants[0];
-    if (share === null || participant === undefined)
-      throw new NotFoundException("Expense share participant not found");
-    if (participant.status !== "PENDING" || participant.userId === null)
-      throw new ConflictException("Participant is not eligible for a reminder");
-    if (participant.paymentRequestPublicReference === null)
-      throw new ConflictException("No payment request is linked to this participant");
-    const paymentRequest = await this.prisma.clientPaymentRequest.findUnique({
-      where: { publicReference: participant.paymentRequestPublicReference },
-      select: { status: true, expiresAt: true },
-    });
-    if (paymentRequest === null)
-      throw new ConflictException("The linked payment request is no longer active");
-    if (paymentRequest.status !== "ACTIVE" || paymentRequest.expiresAt <= new Date())
-      throw new ConflictException("The linked payment request is no longer active");
-    if (participant.reminderCount >= 3) throw new ConflictException("Reminder limit reached");
-    if (
-      participant.lastRemindedAt !== null &&
-      Date.now() - participant.lastRemindedAt.getTime() < 24 * 60 * 60 * 1000
-    )
-      throw new ConflictException("A reminder was already sent recently");
-    if (this.notifications !== undefined) {
-      await this.notifications.create(
-        {
-          recipientUserId: participant.userId,
-          type: "client.expense_share.reminder",
-          category: "REMINDER",
-          priority: "NORMAL",
-          sensitivity: "PRIVATE",
-          title: "Rappel de partage de dépense",
-          body: `Votre participation de ${participant.amount.toString()} ${share.currencyCode} est toujours en attente.`,
-          locale: "fr-FR",
-          countryCode: share.countryCode,
-          environment: share.environment,
-          idempotencyKey: `expense-share-reminder:${participant.id}:${String(participant.reminderCount + 1)}`,
-          source: "transfer-service",
-          businessReference: share.publicReference,
-          correlationId: participant.id,
-          metadata: {
-            kind: "EXPENSE_SHARE_REMINDER",
-            paymentRequestPublicReference: participant.paymentRequestPublicReference,
-          },
+    const notifications = this.notifications;
+    if (notifications === undefined)
+      throw new ConflictException("Reminder delivery is unavailable");
+    try {
+      return await this.prisma.$transaction(
+        async (database) => {
+          const now = new Date();
+          const cutoff = new Date(now.getTime() - 86_400_000);
+          const share = await database.expenseShare.findFirst({
+            where: { publicReference, creatorUserId: userId, status: "OPEN" },
+            include: { participants: { where: { id: participantId } } },
+          });
+          const participant = share?.participants[0];
+          if (share === null || participant === undefined)
+            throw new NotFoundException("Expense share participant not found");
+          if (
+            participant.status !== "PENDING" ||
+            participant.userId === null ||
+            participant.paymentRequestPublicReference === null
+          )
+            throw new ConflictException("Participant is not eligible for a reminder");
+          const paymentRequest = await database.clientPaymentRequest.findFirst({
+            where: {
+              publicReference: participant.paymentRequestPublicReference,
+              recipientUserId: participant.userId,
+              requesterUserId: userId,
+              status: "ACTIVE",
+              expiresAt: { gt: now },
+            },
+            select: { expiresAt: true },
+          });
+          if (paymentRequest === null)
+            throw new ConflictException("The linked payment request is no longer active");
+          const optedOut = await database.notificationPreference.count({
+            where: { recipientUserId: participant.userId, category: "REMINDER", enabled: false },
+          });
+          if (optedOut >= notificationChannels.length)
+            throw new ConflictException("Reminder is unavailable for this participant");
+          if (
+            participant.reminderCount >= 3 ||
+            (participant.lastRemindedAt !== null && participant.lastRemindedAt > cutoff)
+          )
+            throw new ConflictException("Reminder limit or cooldown reached");
+          const [updated] = await database.expenseShareParticipant.updateManyAndReturn({
+            where: {
+              id: participant.id,
+              expenseShareId: share.id,
+              status: "PENDING",
+              reminderCount: participant.reminderCount,
+              OR: [{ lastRemindedAt: null }, { lastRemindedAt: { lte: cutoff } }],
+            },
+            data: { reminderCount: { increment: 1 }, lastRemindedAt: now },
+          });
+          if (updated === undefined)
+            throw new ConflictException("Reminder limit or cooldown reached");
+          await notifications.createWithClient(
+            database,
+            {
+              recipientUserId: participant.userId,
+              type: "client.expense_share.reminder",
+              category: "REMINDER",
+              priority: "NORMAL",
+              sensitivity: "PRIVATE",
+              title: "Rappel de partage de dépense",
+              body: `Votre participation de ${participant.amount.toString()} ${share.currencyCode} est toujours en attente.`,
+              locale: "fr-FR",
+              countryCode: share.countryCode,
+              environment: share.environment,
+              expiresAt: paymentRequest.expiresAt.toISOString(),
+              idempotencyKey: `expense-share-reminder:${participant.id}:${String(updated.reminderCount)}`,
+              source: "transfer-service",
+              businessReference: share.publicReference,
+              correlationId: participant.id,
+              metadata: {
+                kind: "EXPENSE_SHARE_REMINDER",
+                paymentRequestPublicReference: participant.paymentRequestPublicReference,
+              },
+            },
+            userId,
+          );
+          return updated;
         },
-        userId,
+        { isolationLevel: "Serializable" },
       );
+    } catch (error) {
+      if (serializationError(error) || uniqueError(error))
+        throw new ConflictException("Reminder could not be confirmed; refresh the expense share");
+      throw error;
     }
-    return this.prisma.expenseShareParticipant.update({
-      where: { id: participant.id },
-      data: { reminderCount: { increment: 1 }, lastRemindedAt: new Date() },
-    });
   }
 
   async acceptClientPaymentRequest(
