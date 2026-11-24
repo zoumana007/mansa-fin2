@@ -30,10 +30,18 @@ void test("creation replay after expiry returns the same expired reference witho
         findUnique: ({
           where,
         }: {
-          where: { environment_requesterUserId_idempotencyKey: { idempotencyKey: string } };
+          where: {
+            environment_requesterUserId_idempotencyKey: {
+              idempotencyKey: string;
+              requesterUserId: string;
+            };
+          };
         }) =>
           Promise.resolve(
-            where.environment_requesterUserId_idempotencyKey.idempotencyKey === input.idempotencyKey
+            where.environment_requesterUserId_idempotencyKey.idempotencyKey ===
+              input.idempotencyKey &&
+              where.environment_requesterUserId_idempotencyKey.requesterUserId ===
+                item.requesterUserId
               ? item
               : null,
           ),
@@ -44,6 +52,26 @@ void test("creation replay after expiry returns the same expired reference witho
   const result = await service.createClientPaymentRequest(input, "requester");
   assert.equal(result.publicReference, item.publicReference);
   assert.equal(result.status, "EXPIRED");
+  const lookup = await service.reconcileClientPaymentRequest(input, "requester");
+  assert.ok(lookup.request);
+  assert.equal(lookup.request.publicReference, item.publicReference);
+  assert.equal(lookup.request.status, "EXPIRED");
+  assert.equal("requestHash" in lookup.request, false);
+  assert.equal("requesterUserId" in lookup.request, false);
+  assert.deepEqual(await service.reconcileClientPaymentRequest(input, "other-user"), {
+    request: null,
+  });
+  assert.deepEqual(
+    await service.reconcileClientPaymentRequest(
+      { ...input, idempotencyKey: "new-key" },
+      "requester",
+    ),
+    { request: null },
+  );
+  await assert.rejects(
+    service.reconcileClientPaymentRequest({ ...input, amount: "1001" }, "requester"),
+    ConflictException,
+  );
   await assert.rejects(
     service.createClientPaymentRequest({ ...input, amount: "1001" }, "requester"),
     ConflictException,

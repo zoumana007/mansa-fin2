@@ -1308,6 +1308,52 @@ export class TransferService {
     }
   }
 
+  async reconcileClientPaymentRequest(input: CreateClientPaymentRequestDto, userId: string) {
+    const existing = await this.prisma.clientPaymentRequest.findUnique({
+      where: {
+        environment_requesterUserId_idempotencyKey: {
+          environment: input.environment,
+          requesterUserId: userId,
+          idempotencyKey: input.idempotencyKey,
+        },
+      },
+      select: {
+        id: true,
+        publicReference: true,
+        requesterUserId: true,
+        requestHash: true,
+        recipientHandle: true,
+        amount: true,
+        currencyCode: true,
+        reason: true,
+        reference: true,
+        expiresAt: true,
+        status: true,
+        createdAt: true,
+      },
+    });
+    if (existing === null) return { request: null };
+    const item = this.resolveClientPaymentRequestIdempotency(
+      existing,
+      clientPaymentRequestHash(input),
+      userId,
+    );
+    return {
+      request: {
+        id: item.id,
+        publicReference: item.publicReference,
+        recipientHandle: item.recipientHandle,
+        amount: item.amount,
+        currencyCode: item.currencyCode,
+        reason: item.reason,
+        reference: item.reference,
+        expiresAt: item.expiresAt,
+        status: item.status,
+        createdAt: item.createdAt,
+      },
+    };
+  }
+
   async quoteClientPaymentRequest(
     publicReference: string,
     input: QuoteClientPaymentRequestDto,

@@ -41,6 +41,19 @@ export function createRequestCreationJournal(storage: Storage) {
   const load = async (key: string) => decode(await storage.read(key));
   return {
     load,
+    async reconcile<T>(key: string, lookup: (original: RequestCreation) => Promise<T | null>) {
+      if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
+      active.add(key);
+      try {
+        const original = await load(key);
+        if (original === null) return null;
+        const result = await lookup(original);
+        if (result !== null) await storage.remove(key).catch(() => undefined);
+        return result;
+      } finally {
+        active.delete(key);
+      }
+    },
     async run<T>(
       key: string,
       command: RequestCreation,

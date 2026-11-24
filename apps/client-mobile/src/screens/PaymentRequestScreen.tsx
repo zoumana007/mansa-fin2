@@ -25,7 +25,11 @@ import {
   loadRequestAcceptance,
   submitRequestAcceptance,
 } from "../services/payment-request-acceptance";
-import { loadRequestCreation, submitRequestCreation } from "../services/payment-request-creation";
+import {
+  loadRequestCreation,
+  submitRequestCreation,
+  verifyRequestCreation,
+} from "../services/payment-request-creation";
 import type { RequestCreation } from "../services/request-creation-journal";
 
 const requestTheme = clientSpaceThemes.transfers;
@@ -149,13 +153,19 @@ function PaymentRequestJourney({
       <ContentState message="Une demande d’argent est créée et vérifiée en ligne." state="empty" />
     );
 
-  const sendCreation = async (command: RequestCreation) => {
+  const sendCreation = async (command: RequestCreation, verifyOnly = false) => {
     if (creating.current || creationJournal !== "ready") return;
     creating.current = true;
     setLoading(true);
     setError(null);
     try {
-      const result = await submitRequestCreation(session, command);
+      const result = verifyOnly
+        ? await verifyRequestCreation(session)
+        : await submitRequestCreation(session, command);
+      if (result === null) {
+        setError("Demande pas encore retrouvée. Aucun renvoi n’a été effectué.");
+        return;
+      }
       setCreationToRetry(null);
       setCreated(result);
       setRecipientHandle("");
@@ -370,6 +380,16 @@ function PaymentRequestJourney({
       >
         {creationToRetry === null ? "Créer la demande" : "Réessayer la même demande"}
       </ActionButton>
+      {creationToRetry === null ? null : (
+        <ActionButton
+          accessibilityHint="Consulte Mansa sans renvoyer la demande"
+          disabled={loading || creationJournal !== "ready"}
+          onPress={() => void sendCreation(creationToRetry, true)}
+          variant="secondary"
+        >
+          Vérifier sans renvoyer
+        </ActionButton>
+      )}
       {creationJournal === "error" ? (
         <ContentState
           message="Impossible de lire le stockage sécurisé des demandes. Rouvrez cet écran avant de réessayer."

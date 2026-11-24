@@ -21,6 +21,28 @@ function storage() {
   };
 }
 
+void test("read-only reconciliation retains unknown requests and clears only a known result", async () => {
+  const journal = createRequestCreationJournal(storage());
+  await assert.rejects(
+    journal.run(
+      "scope",
+      command,
+      () => Promise.reject(new Error("lost")),
+      () => false,
+    ),
+  );
+  assert.equal(await journal.reconcile("scope", () => Promise.resolve(null)), null);
+  assert.deepEqual(await journal.load("scope"), command);
+  assert.equal(
+    await journal.reconcile("scope", (original) => {
+      assert.deepEqual(original, command);
+      return Promise.resolve("existing-reference");
+    }),
+    "existing-reference",
+  );
+  assert.equal(await journal.load("scope"), null);
+});
+
 void test("persists the exact command before sending and recovers it after restart", async () => {
   const disk = storage();
   const first = createRequestCreationJournal(disk);

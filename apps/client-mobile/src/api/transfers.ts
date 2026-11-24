@@ -400,6 +400,17 @@ export function createClientPaymentRequest(
     body: input,
   });
 }
+export function reconcileClientPaymentRequest(
+  session: ClientSession,
+  input: Parameters<typeof createClientPaymentRequest>[1],
+  fetcher: Fetcher = fetch,
+): Promise<{ request: ClientPaymentRequest | null }> {
+  return request(session, "/v1/transfers/payment-requests/reconcile", fetcher, {
+    method: "POST",
+    body: input,
+  });
+}
+
 export function getClientBeneficiaries(
   session: ClientSession,
   fetcher: Fetcher = fetch,

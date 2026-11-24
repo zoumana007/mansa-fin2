@@ -235,6 +235,15 @@ export class TransferController {
   ) {
     return this.transfers.createClientPaymentRequest(input, request.authentication.userId);
   }
+  @Post("payment-requests/reconcile")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  reconcilePaymentRequest(
+    @Body() input: CreateClientPaymentRequestDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.reconcileClientPaymentRequest(input, request.authentication.userId);
+  }
   @Post("payment-requests/:publicReference/quote")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
   quotePaymentRequest(
