@@ -1010,11 +1010,16 @@ export class TransferService {
       where: { publicReference, ownerUserId: userId },
     });
     if (item === null) throw new NotFoundException("Scheduled transfer not found");
+    if (item.status === status) return this.serializeScheduled(item);
     if (item.status === "COMPLETED" || item.status === "CANCELLED")
       throw new ConflictException("Scheduled transfer is final");
-    return this.serializeScheduled(
-      await this.prisma.scheduledTransfer.update({ where: { id: item.id }, data: { status } }),
-    );
+    const [updated] = await this.prisma.scheduledTransfer.updateManyAndReturn({
+      where: { id: item.id, ownerUserId: userId, status: item.status },
+      data: { status },
+    });
+    if (updated === undefined)
+      throw new ConflictException("Scheduled transfer changed; refresh before retrying");
+    return this.serializeScheduled(updated);
   }
 
   async runDueScheduledTransfers() {
@@ -1065,8 +1070,8 @@ export class TransferService {
               failureMessage: "Transfer requires compliance review",
             },
           });
-          await database.scheduledTransfer.update({
-            where: { id },
+          await database.scheduledTransfer.updateMany({
+            where: { id, status: "ACTIVE" },
             data: { status: "PAUSED" },
           });
         });
@@ -1091,9 +1096,14 @@ export class TransferService {
             completedOccurrences: { increment: 1 },
             failureAttempts: 0,
             nextExecutionAt: nextExecutionAt ?? occurrenceAt,
-            status: nextExecutionAt === null ? "COMPLETED" : "ACTIVE",
           },
         });
+        if (nextExecutionAt === null) {
+          await database.scheduledTransfer.updateMany({
+            where: { id, status: { in: ["ACTIVE", "PAUSED"] } },
+            data: { status: "COMPLETED" },
+          });
+        }
       });
       await this.notifyScheduledTransfer(schedule, run.id, "completed", transfer.publicReference);
     } catch (error) {

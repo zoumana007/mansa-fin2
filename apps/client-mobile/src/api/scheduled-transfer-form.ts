@@ -1,0 +1,54 @@
+import type { ScheduledTransfer } from "./transfers";
+
+export const scheduledFrequencyLabels: Record<ScheduledTransfer["frequency"], string> = {
+  ONCE: "Une fois",
+  WEEKLY: "Chaque semaine",
+  MONTHLY: "Chaque mois",
+  CUSTOM_DAYS: "Personnalisée",
+};
+
+function localDateTime(date: string, time: string, seconds = "00") {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
+  const parsed = new Date(`${date}T${time}:${seconds}`);
+  if (!Number.isFinite(parsed.getTime())) return null;
+  const local = new Date(parsed.getTime() - parsed.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16) === `${date}T${time}` ? parsed : null;
+}
+
+function positiveInteger(value: string, max: number) {
+  return /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= max;
+}
+
+export function buildScheduledTiming(
+  input: {
+    date: string;
+    time: string;
+    frequency: ScheduledTransfer["frequency"];
+    intervalDays: string;
+    endDate: string;
+    maxOccurrences: string;
+  },
+  now = Date.now(),
+) {
+  const first = localDateTime(input.date, input.time);
+  if (first === null || first.getTime() <= now)
+    throw new Error("Choisissez une date et une heure futures valides.");
+  const firstExecutionAt = first.toISOString();
+  if (input.frequency === "ONCE") return { firstExecutionAt };
+  const interval = input.intervalDays.trim();
+  const maximum = input.maxOccurrences.trim();
+  const endDate = input.endDate.trim();
+  if (input.frequency === "CUSTOM_DAYS" && !positiveInteger(interval, 365))
+    throw new Error("Choisissez un intervalle compris entre 1 et 365 jours.");
+  if (maximum !== "" && !positiveInteger(maximum, 10_000))
+    throw new Error("Choisissez un maximum compris entre 1 et 10 000 virements.");
+  const end = endDate === "" ? null : localDateTime(endDate, "23:59", "59");
+  if (endDate !== "" && (end === null || end <= first))
+    throw new Error("La date de fin doit être valide et ne pas précéder le premier virement.");
+  return {
+    firstExecutionAt,
+    ...(input.frequency === "CUSTOM_DAYS" ? { intervalDays: Number(interval) } : {}),
+    ...(maximum === "" ? {} : { maxOccurrences: Number(maximum) }),
+    ...(end === null ? {} : { endsAt: end.toISOString() }),
+  };
+}
