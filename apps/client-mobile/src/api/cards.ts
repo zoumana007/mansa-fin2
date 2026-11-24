@@ -1,5 +1,6 @@
 import type { ClientCapabilityDecision } from "./capabilities";
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
 
 export const CARD_TYPES = ["PHYSICAL", "VIRTUAL", "TEMPORARY", "DISPOSABLE", "EMPLOYEE"] as const;
 export type CardType = (typeof CARD_TYPES)[number];
@@ -116,7 +117,55 @@ function validControls(value: unknown): value is CardControl[] {
   );
 }
 
-function validProduct(value: unknown): boolean {
+function parseCapability(value: Record<string, unknown>): ClientCapabilityDecision {
+  const {
+    allowed,
+    backendEnabled,
+    configVersion,
+    mode,
+    newOperationsEnabled,
+    reasonCode,
+    servicingEnabled,
+    visible,
+    clientPresentation,
+    clientMessage,
+  } = value;
+  if (
+    typeof allowed !== "boolean" ||
+    typeof backendEnabled !== "boolean" ||
+    typeof newOperationsEnabled !== "boolean" ||
+    typeof servicingEnabled !== "boolean" ||
+    typeof visible !== "boolean" ||
+    typeof reasonCode !== "string" ||
+    (configVersion !== null &&
+      (typeof configVersion !== "number" || !Number.isSafeInteger(configVersion))) ||
+    (clientMessage !== null && typeof clientMessage !== "string") ||
+    (mode !== "DISABLED" &&
+      mode !== "ENABLED" &&
+      mode !== "MAINTENANCE" &&
+      mode !== "READ_ONLY" &&
+      mode !== "SERVICING_ONLY") ||
+    (clientPresentation !== "STANDARD" &&
+      clientPresentation !== "COMING_SOON" &&
+      clientPresentation !== "UNAVAILABLE" &&
+      clientPresentation !== "CUSTOM_MESSAGE")
+  )
+    throw new Error("Règles Cartes non supportées.");
+  return {
+    allowed,
+    backendEnabled,
+    configVersion,
+    mode,
+    newOperationsEnabled,
+    reasonCode,
+    servicingEnabled,
+    visible,
+    clientPresentation,
+    clientMessage,
+  };
+}
+
+function validProduct(value: unknown): value is ClientCardProduct {
   if (!isRecord(value)) return false;
   return (
     typeof value.productId === "string" &&
@@ -129,8 +178,11 @@ function validProduct(value: unknown): boolean {
     typeof value.issuerName === "string" &&
     typeof value.networkName === "string" &&
     validNullableString(value.minimumKycLevel) &&
-    validNullableString(value.issuanceFeeMinor) &&
-    validNullableString(value.issuanceFeeCurrency) &&
+    ((value.issuanceFeeMinor === null && value.issuanceFeeCurrency === null) ||
+      (typeof value.issuanceFeeMinor === "string" &&
+        /^(?:0|[1-9]\d{0,38})$/.test(value.issuanceFeeMinor) &&
+        typeof value.issuanceFeeCurrency === "string" &&
+        /^[A-Z]{3}$/.test(value.issuanceFeeCurrency))) &&
     validControls(value.controls) &&
     (value.status === "AVAILABLE" ||
       value.status === "COMING_SOON" ||
@@ -138,7 +190,7 @@ function validProduct(value: unknown): boolean {
   );
 }
 
-function validCard(value: unknown): boolean {
+function validCard(value: unknown): value is ClientCardSummary {
   if (!isRecord(value)) return false;
   if (forbiddenSensitiveCardFields.some((field) => field in value)) return false;
   return (
@@ -182,17 +234,105 @@ export function parseCardsRuntime(payload: unknown): CardsRuntime {
     throw new Error("Cartes incohérentes sans émetteur connecté.");
   if (payload.state !== "READY" && (payload.products.length > 0 || payload.cards.length > 0))
     throw new Error("Cartes incohérentes pour cet état.");
-  return payload as unknown as CardsRuntime;
+  if (
+    new Set(payload.cards.map(({ cardId }) => cardId)).size !== payload.cards.length ||
+    new Set(payload.products.map(({ productId, version }) => JSON.stringify([productId, version])))
+      .size !== payload.products.length
+  )
+    throw new Error("Cartes ou produits dupliqués.");
+  // Keep only the documented display fields; issuer metadata must never enter UI state.
+  const products = payload.products.map(
+    ({
+      productId,
+      version,
+      name,
+      cardType,
+      countryCode,
+      currencyCode,
+      issuerName,
+      networkName,
+      minimumKycLevel,
+      issuanceFeeMinor,
+      issuanceFeeCurrency,
+      controls,
+      status,
+    }) => ({
+      productId,
+      version,
+      name,
+      cardType,
+      countryCode,
+      currencyCode,
+      issuerName,
+      networkName,
+      minimumKycLevel,
+      issuanceFeeMinor,
+      issuanceFeeCurrency,
+      controls,
+      status,
+    }),
+  );
+  const cards = payload.cards.map(
+    ({
+      cardId,
+      productId,
+      productVersion,
+      displayName,
+      cardType,
+      last4,
+      networkName,
+      state,
+      expiryLabel,
+      fundingWalletId,
+      controls,
+      sensitiveDataAvailable,
+    }) => ({
+      cardId,
+      productId,
+      productVersion,
+      displayName,
+      cardType,
+      last4,
+      networkName,
+      state,
+      expiryLabel,
+      fundingWalletId,
+      controls,
+      sensitiveDataAvailable,
+    }),
+  );
+  const capability = parseCapability(payload.capability);
+  if (
+    payload.state === "READY" &&
+    (!capability.visible ||
+      !capability.allowed ||
+      !capability.backendEnabled ||
+      capability.mode === "MAINTENANCE")
+  )
+    throw new Error("Cartes non autorisées pour ce compte.");
+  return {
+    schemaVersion: 1,
+    state: payload.state,
+    capability,
+    issuerConnected: payload.issuerConnected,
+    message: payload.message,
+    products,
+    cards,
+  };
 }
 
 export async function getCardsRuntime(
   session: ClientSession,
   fetcher: typeof fetch = fetch,
 ): Promise<CardsRuntime> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}/v1/cards/runtime`, {
-    headers: { authorization: `Bearer ${session.accessToken}` },
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}/v1/cards/runtime`, {
+      headers: { authorization: `Bearer ${session.accessToken}` },
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) throw new Error("Le portefeuille Cartes est momentanément indisponible.");
+    return parseCardsRuntime(await response.json());
   });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new Error("Le portefeuille Cartes est momentanément indisponible.");
-  return parseCardsRuntime(payload);
 }

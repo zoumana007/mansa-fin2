@@ -55,6 +55,30 @@ void test("cards runtime accepts truthful empty state", () => {
   assert.equal(parsed.issuerConnected, false);
 });
 
+void test("cards projection removes private metadata and rejects ambiguous card identities", () => {
+  const runtime = {
+    schemaVersion: 1,
+    state: "READY",
+    capability: { ...capability, privateIssuerMetadata: "discard" },
+    issuerConnected: true,
+    products: [],
+    cards: [activeVirtualCard({ internalIssuerReference: "discard" })],
+    message: "ready",
+    debug: "discard",
+  };
+  const result = parseCardsRuntime(runtime);
+  assert.equal(result.cards[0]?.last4, "1234");
+  assert.equal("internalIssuerReference" in result.cards[0], false);
+  assert.equal("privateIssuerMetadata" in result.capability, false);
+  assert.equal("debug" in result, false);
+  assert.throws(() =>
+    parseCardsRuntime({ ...runtime, cards: [...runtime.cards, ...runtime.cards] }),
+  );
+  assert.throws(() =>
+    parseCardsRuntime({ ...runtime, capability: { ...capability, visible: false } }),
+  );
+});
+
 void test("cards runtime rejects READY when no issuer is connected", () => {
   assert.throws(() =>
     parseCardsRuntime({

@@ -17,3 +17,12 @@ void test("cards screen never renders a full PAN or CVV placeholder", () => {
 void test("cards empty state states that no card is simulated", () => {
   assert.equal(source.includes("Aucune carte, aucun numéro et aucun avantage n’est simulé"), true);
 });
+
+void test("the card wallet and issuer data fail independently, while details stay informational", () => {
+  assert.doesNotMatch(source, /Promise\.all/);
+  assert.match(source, /getWalletContext\(runtime\.session\)/);
+  assert.match(source, /getCardsRuntime\(runtime\.session\)/);
+  assert.match(source, /Détail et contrôles/);
+  assert.match(source, /Aucune modification\s+n’est\s+disponible/);
+  assert.doesNotMatch(source, /Portefeuille lié : \{card.fundingWalletId\}/);
+});
