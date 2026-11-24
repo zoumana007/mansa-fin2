@@ -3,7 +3,6 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-nati
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import {
-  createScheduledTransfer,
   createTransferIdempotencyKey,
   getScheduledTransfers,
   majorAmountToMinor,
@@ -11,6 +10,11 @@ import {
 } from "../api/transfers";
 import type { ScheduledTransfer } from "../api/transfers";
 import { buildScheduledTiming, scheduledFrequencyLabels } from "../api/scheduled-transfer-form";
+import {
+  loadScheduledCreation,
+  submitScheduledCreation,
+  type ScheduledCreation,
+} from "../services/scheduled-transfer-creation";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import type { ClientWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
@@ -53,6 +57,26 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mutation = useRef(false);
+  const [pendingCreation, setPendingCreation] = useState<ScheduledCreation | null>(null);
+  const [creationStorage, setCreationStorage] = useState<"loading" | "ready" | "error">("loading");
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void loadScheduledCreation({ apiBaseUrl, payerWalletId })
+      .then((command) => {
+        if (!active) return;
+        setPendingCreation(command);
+        setCreationStorage("ready");
+      })
+      .catch(() => {
+        if (active) setCreationStorage("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     setLoading(true);
@@ -86,50 +110,65 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
       <ContentState state="empty" message="Connectez-vous pour gérer les virements planifiés." />
     );
   const submit = async () => {
-    if (mutation.current) return;
-    if (currency === null || wallet === null) {
-      setError("Le contexte du wallet n’est pas disponible.");
-      return;
-    }
-    const minor = majorAmountToMinor(amount, currency);
-    const recipient = handle.trim().replace(/^@/, "").toLowerCase();
-    if (!/^[a-z0-9_.-]{3,30}$/.test(recipient) || minor === null) {
-      setError("Saisissez un bénéficiaire et un montant valides.");
-      return;
-    }
+    if (mutation.current || creationStorage !== "ready") return;
     mutation.current = true;
     setLoading(true);
     setError(null);
     setNotice(null);
     try {
-      const timing = buildScheduledTiming({
-        date: executionDate,
-        time: executionTime,
-        frequency,
-        intervalDays,
-        endDate: endsAt,
-        maxOccurrences,
-      });
-      const created = await createScheduledTransfer(session, {
-        senderWalletId: session.payerWalletId,
-        recipientHandle: recipient,
-        amount: minor,
-        currencyCode: currency,
-        countryCode: wallet.countryCode,
-        environment: wallet.environment,
-        idempotencyKey: createTransferIdempotencyKey(),
-        frequency,
-        ...timing,
-      });
+      let command = pendingCreation;
+      if (command === null) {
+        if (currency === null || wallet === null)
+          throw new Error("Le contexte du wallet n’est pas disponible.");
+        const minor = majorAmountToMinor(amount, currency);
+        const recipient = handle.trim().replace(/^@/, "").toLowerCase();
+        if (!/^[a-z0-9_.-]{3,30}$/.test(recipient) || minor === null)
+          throw new Error("Saisissez un bénéficiaire et un montant valides.");
+        const timing = buildScheduledTiming({
+          date: executionDate,
+          time: executionTime,
+          frequency,
+          intervalDays,
+          endDate: endsAt,
+          maxOccurrences,
+        });
+        command = {
+          senderWalletId: session.payerWalletId,
+          recipientHandle: recipient,
+          amount: minor,
+          currencyCode: currency,
+          countryCode: wallet.countryCode,
+          environment: wallet.environment,
+          idempotencyKey: createTransferIdempotencyKey(),
+          frequency,
+          ...timing,
+        };
+      }
+      const created = await submitScheduledCreation(session, command);
+      setPendingCreation(null);
       setItems((previous) => [
         created,
         ...previous.filter((item) => item.publicReference !== created.publicReference),
       ]);
-      setNotice("Virement programmé.");
+      setNotice(
+        pendingCreation === null ? "Virement programmé." : "Programmation d’origine retrouvée.",
+      );
       setHandle("");
       setAmount("");
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Création impossible.");
+      try {
+        const saved = await loadScheduledCreation(session);
+        setPendingCreation(saved);
+        setError(
+          saved === null
+            ? caught instanceof Error
+              ? caught.message
+              : "Création impossible."
+            : "Programmation non confirmée. Reprenez la programmation d’origine.",
+        );
+      } catch {
+        setCreationStorage("error");
+      }
     } finally {
       mutation.current = false;
       setLoading(false);
@@ -226,127 +265,155 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           ) : null}
         </GlassPanel>
       ))}
-      <View style={styles.composerHeader}>
-        <Text style={styles.heading}>Programmer une occurrence</Text>
-        <Text style={styles.body}>Sélectionnez le premier passage, puis la fréquence.</Text>
-      </View>
-      <GlassPanel accentColor={scheduledTheme.accent} style={styles.calendarPanel}>
-        <View style={styles.calendarHeader}>
-          <Text style={styles.calendarTitle}>Premier virement</Text>
-          <Text style={styles.calendarMonth}>
-            {new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(calendarDays[0])}
-          </Text>
-        </View>
-        <View style={styles.dayRail}>
-          {calendarDays.map((day) => {
-            const key = dateKey(day);
-            const selected = key === executionDate;
-            return (
-              <MotionPressable
-                accessibilityHint={`Programme le premier virement le ${day.toLocaleDateString("fr-FR")}`}
-                accessibilityLabel={day.toLocaleDateString("fr-FR", {
-                  weekday: "long",
-                  day: "numeric",
-                  month: "long",
-                })}
-                accessibilityState={{ selected }}
-                key={key}
-                onPress={() => {
-                  setExecutionDate(key);
-                }}
-                style={[styles.dayCell, selected && styles.dayCellSelected]}
-              >
-                <Text style={[styles.dayName, selected && styles.dayTextSelected]}>
-                  {new Intl.DateTimeFormat("fr-FR", { weekday: "short" }).format(day).slice(0, 3)}
-                </Text>
-                <Text style={[styles.dayNumber, selected && styles.dayTextSelected]}>
-                  {day.getDate()}
-                </Text>
-              </MotionPressable>
-            );
-          })}
-        </View>
-        <TextInput
-          accessibilityLabel="Date de première exécution, année mois jour"
-          onChangeText={setExecutionDate}
-          placeholder="AAAA-MM-JJ"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={executionDate}
-        />
-        <TextInput
-          accessibilityLabel="Heure de première exécution"
-          onChangeText={setExecutionTime}
-          placeholder="09:00"
-          placeholderTextColor={colors.textMuted}
-          style={styles.timeInput}
-          value={executionTime}
-        />
-      </GlassPanel>
-      <View style={styles.frequencies}>
-        {(["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"] as const).map((item) => (
-          <ActionButton
-            key={item}
-            accessibilityHint={`Choisit la fréquence : ${scheduledFrequencyLabels[item]}`}
-            onPress={() => {
-              setFrequency(item);
-            }}
-            variant={frequency === item ? "primary" : "secondary"}
-          >
-            {scheduledFrequencyLabels[item]}
-          </ActionButton>
-        ))}
-      </View>
-      {frequency === "CUSTOM_DAYS" ? (
-        <TextInput
-          accessibilityLabel="Intervalle personnalisé en jours"
-          keyboardType="number-pad"
-          onChangeText={setIntervalDays}
-          placeholder="Tous les combien de jours ?"
-          placeholderTextColor={colors.textMuted}
-          style={styles.input}
-          value={intervalDays}
-        />
-      ) : null}
-      {frequency === "ONCE" ? null : (
+      {pendingCreation === null ? (
         <>
+          <View style={styles.composerHeader}>
+            <Text style={styles.heading}>Programmer une occurrence</Text>
+            <Text style={styles.body}>Sélectionnez le premier passage, puis la fréquence.</Text>
+          </View>
+          <GlassPanel accentColor={scheduledTheme.accent} style={styles.calendarPanel}>
+            <View style={styles.calendarHeader}>
+              <Text style={styles.calendarTitle}>Premier virement</Text>
+              <Text style={styles.calendarMonth}>
+                {new Intl.DateTimeFormat("fr-FR", { month: "long" }).format(calendarDays[0])}
+              </Text>
+            </View>
+            <View style={styles.dayRail}>
+              {calendarDays.map((day) => {
+                const key = dateKey(day);
+                const selected = key === executionDate;
+                return (
+                  <MotionPressable
+                    accessibilityHint={`Programme le premier virement le ${day.toLocaleDateString("fr-FR")}`}
+                    accessibilityLabel={day.toLocaleDateString("fr-FR", {
+                      weekday: "long",
+                      day: "numeric",
+                      month: "long",
+                    })}
+                    accessibilityState={{ selected }}
+                    key={key}
+                    onPress={() => {
+                      setExecutionDate(key);
+                    }}
+                    style={[styles.dayCell, selected && styles.dayCellSelected]}
+                  >
+                    <Text style={[styles.dayName, selected && styles.dayTextSelected]}>
+                      {new Intl.DateTimeFormat("fr-FR", { weekday: "short" })
+                        .format(day)
+                        .slice(0, 3)}
+                    </Text>
+                    <Text style={[styles.dayNumber, selected && styles.dayTextSelected]}>
+                      {day.getDate()}
+                    </Text>
+                  </MotionPressable>
+                );
+              })}
+            </View>
+            <TextInput
+              accessibilityLabel="Date de première exécution, année mois jour"
+              onChangeText={setExecutionDate}
+              placeholder="AAAA-MM-JJ"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+              value={executionDate}
+            />
+            <TextInput
+              accessibilityLabel="Heure de première exécution"
+              onChangeText={setExecutionTime}
+              placeholder="09:00"
+              placeholderTextColor={colors.textMuted}
+              style={styles.timeInput}
+              value={executionTime}
+            />
+          </GlassPanel>
+          <View style={styles.frequencies}>
+            {(["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"] as const).map((item) => (
+              <ActionButton
+                key={item}
+                accessibilityHint={`Choisit la fréquence : ${scheduledFrequencyLabels[item]}`}
+                onPress={() => {
+                  setFrequency(item);
+                }}
+                variant={frequency === item ? "primary" : "secondary"}
+              >
+                {scheduledFrequencyLabels[item]}
+              </ActionButton>
+            ))}
+          </View>
+          {frequency === "CUSTOM_DAYS" ? (
+            <TextInput
+              accessibilityLabel="Intervalle personnalisé en jours"
+              keyboardType="number-pad"
+              onChangeText={setIntervalDays}
+              placeholder="Tous les combien de jours ?"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+              value={intervalDays}
+            />
+          ) : null}
+          {frequency === "ONCE" ? null : (
+            <>
+              <TextInput
+                accessibilityLabel="Date de fin facultative, année mois jour"
+                onChangeText={setEndsAt}
+                placeholder="Date de fin (AAAA-MM-JJ)"
+                placeholderTextColor={colors.textMuted}
+                style={styles.input}
+                value={endsAt}
+              />
+              <TextInput
+                accessibilityLabel="Nombre maximal d’occurrences facultatif"
+                keyboardType="number-pad"
+                onChangeText={setMaxOccurrences}
+                placeholder="Nombre maximal d’occurrences"
+                placeholderTextColor={colors.textMuted}
+                style={styles.input}
+                value={maxOccurrences}
+              />
+            </>
+          )}
           <TextInput
-            accessibilityLabel="Date de fin facultative, année mois jour"
-            onChangeText={setEndsAt}
-            placeholder="Date de fin (AAAA-MM-JJ)"
+            accessibilityLabel="Bénéficiaire du virement planifié"
+            autoCapitalize="none"
+            onChangeText={setHandle}
+            placeholder="identifiant Mansa"
             placeholderTextColor={colors.textMuted}
             style={styles.input}
-            value={endsAt}
+            value={handle}
           />
           <TextInput
-            accessibilityLabel="Nombre maximal d’occurrences facultatif"
-            keyboardType="number-pad"
-            onChangeText={setMaxOccurrences}
-            placeholder="Nombre maximal d’occurrences"
+            accessibilityLabel="Montant du virement planifié"
+            keyboardType="decimal-pad"
+            onChangeText={setAmount}
+            placeholder={`Montant ${currency ?? ""} (ex. 5 000,00)`}
             placeholderTextColor={colors.textMuted}
             style={styles.input}
-            value={maxOccurrences}
+            value={amount}
           />
         </>
+      ) : (
+        <GlassPanel accentColor={scheduledTheme.accent} style={styles.card}>
+          <Text accessibilityRole="header" style={styles.heading}>
+            Programmation à reprendre
+          </Text>
+          <Text style={styles.body}>
+            {formatMinorAmount(pendingCreation.amount, pendingCreation.currencyCode)} · @
+            {pendingCreation.recipientHandle}
+          </Text>
+          <Text style={styles.body}>
+            {scheduledFrequencyLabels[pendingCreation.frequency]} ·{" "}
+            {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(
+              new Date(pendingCreation.firstExecutionAt),
+            )}
+          </Text>
+        </GlassPanel>
       )}
-      <TextInput
-        accessibilityLabel="Bénéficiaire du virement planifié"
-        autoCapitalize="none"
-        onChangeText={setHandle}
-        placeholder="identifiant Mansa"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={handle}
-      />
-      <TextInput
-        accessibilityLabel="Montant du virement planifié"
-        keyboardType="decimal-pad"
-        onChangeText={setAmount}
-        placeholder={`Montant ${currency ?? ""} (ex. 5 000,00)`}
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={amount}
-      />
+      {creationStorage === "error" ? (
+        <ContentState
+          state="error"
+          message="Stockage sécurisé des programmations indisponible. Rouvrez cet écran avant de réessayer."
+        />
+      ) : null}
       {error === null ? null : <ContentState state="error" message={error} />}
       {notice === null ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.body}>
@@ -355,10 +422,14 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
       )}
       <ActionButton
         accessibilityHint="Programme le virement aux date, heure et fréquence choisies"
-        disabled={loading}
+        disabled={loading || creationStorage !== "ready"}
         onPress={() => void submit()}
       >
-        {loading ? "Vérification…" : "Programmer"}
+        {loading
+          ? "Vérification…"
+          : pendingCreation === null
+            ? "Programmer"
+            : "Reprendre la programmation"}
       </ActionButton>
     </ScrollView>
   );

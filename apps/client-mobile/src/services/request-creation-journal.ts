@@ -37,11 +37,18 @@ function decode(raw: string | null): RequestCreation | null {
 }
 
 export function createRequestCreationJournal(storage: Storage) {
+  return createCommandJournal(storage, decode);
+}
+
+export function createCommandJournal<Command>(
+  storage: Storage,
+  decodeCommand: (raw: string | null) => Command | null,
+) {
   const active = new Set<string>();
-  const load = async (key: string) => decode(await storage.read(key));
+  const load = async (key: string) => decodeCommand(await storage.read(key));
   return {
     load,
-    async reconcile<T>(key: string, lookup: (original: RequestCreation) => Promise<T | null>) {
+    async reconcile<T>(key: string, lookup: (original: Command) => Promise<T | null>) {
       if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
       active.add(key);
       try {
@@ -56,8 +63,8 @@ export function createRequestCreationJournal(storage: Storage) {
     },
     async run<T>(
       key: string,
-      command: RequestCreation,
-      send: (original: RequestCreation, resumed: boolean) => Promise<T>,
+      command: Command,
+      send: (original: Command, resumed: boolean) => Promise<T>,
       definitiveRejection: (error: unknown) => boolean,
     ): Promise<T> {
       if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
@@ -65,7 +72,7 @@ export function createRequestCreationJournal(storage: Storage) {
       try {
         const previous = await load(key);
         const record = JSON.stringify({ version: 1, command });
-        decode(record);
+        decodeCommand(record);
         if (previous !== null && JSON.stringify(previous) !== JSON.stringify(command))
           throw new Error("La demande d’origine doit d’abord être vérifiée.");
         if (previous === null) await storage.write(key, record);

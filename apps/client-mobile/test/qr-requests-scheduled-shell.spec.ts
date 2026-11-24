@@ -26,6 +26,8 @@ void test("scheduled transfers keep server-backed lifecycle controls", async () 
   const source = await readScreen("ScheduledTransfersScreen");
   assert.match(source, /getScheduledTransfers/);
   assert.match(source, /transitionScheduledTransfer/);
+  assert.match(source, /loadScheduledCreation/);
+  assert.match(source, /submitScheduledCreation\(session, command\)/);
   assert.match(source, /Chaque exécution est vérifiée par Mansa avant débit/);
   assert.match(source, /GlassPanel/);
 });

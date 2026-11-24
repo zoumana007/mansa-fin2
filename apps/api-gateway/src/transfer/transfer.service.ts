@@ -944,6 +944,24 @@ export class TransferService {
   }
 
   async createScheduled(input: CreateScheduledTransferDto, userId: string) {
+    const requestHash = scheduledTransferHash(input);
+    const findExisting = async () => {
+      const item = await this.prisma.scheduledTransfer.findUnique({
+        where: {
+          environment_ownerUserId_idempotencyKey: {
+            environment: input.environment,
+            ownerUserId: userId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
+      });
+      if (item === null) return null;
+      if (item.requestHash !== requestHash)
+        throw new ConflictException("Idempotency key was already used with another request");
+      return this.serializeScheduled(item);
+    };
+    const existing = await findExisting();
+    if (existing !== null) return existing;
     const firstExecutionAt = new Date(input.firstExecutionAt);
     const endsAt = input.endsAt === undefined ? null : new Date(input.endsAt);
     if (firstExecutionAt <= new Date())
@@ -957,42 +975,34 @@ export class TransferService {
     const quote = await this.quoteMansa(input, userId);
     if (!quote.canProceed)
       throw new BadRequestException("Insufficient available balance for scheduled transfer");
-    const requestHash = scheduledTransferHash(input);
-    const existing = await this.prisma.scheduledTransfer.findUnique({
-      where: {
-        environment_ownerUserId_idempotencyKey: {
-          environment: input.environment,
+    try {
+      const item = await this.prisma.scheduledTransfer.create({
+        data: {
+          publicReference: `str_${randomUUID().replaceAll("-", "")}`,
           ownerUserId: userId,
+          senderWalletId: input.senderWalletId,
+          recipientHandle: input.recipientHandle.toLowerCase(),
+          amount: BigInt(input.amount),
+          currencyCode: input.currencyCode,
+          countryCode: input.countryCode,
+          environment: input.environment,
+          message: input.message ?? null,
+          frequency: input.frequency,
+          intervalDays: input.intervalDays ?? null,
+          nextExecutionAt: firstExecutionAt,
+          endsAt,
+          maxOccurrences: input.maxOccurrences ?? null,
           idempotencyKey: input.idempotencyKey,
+          requestHash,
         },
-      },
-    });
-    if (existing !== null) {
-      if (existing.requestHash !== requestHash)
-        throw new ConflictException("Idempotency key was already used with another request");
-      return this.serializeScheduled(existing);
+      });
+      return this.serializeScheduled(item);
+    } catch (error) {
+      if (!uniqueError(error)) throw error;
+      const concurrent = await findExisting();
+      if (concurrent === null) throw error;
+      return concurrent;
     }
-    const item = await this.prisma.scheduledTransfer.create({
-      data: {
-        publicReference: `str_${randomUUID().replaceAll("-", "")}`,
-        ownerUserId: userId,
-        senderWalletId: input.senderWalletId,
-        recipientHandle: input.recipientHandle.toLowerCase(),
-        amount: BigInt(input.amount),
-        currencyCode: input.currencyCode,
-        countryCode: input.countryCode,
-        environment: input.environment,
-        message: input.message ?? null,
-        frequency: input.frequency,
-        intervalDays: input.intervalDays ?? null,
-        nextExecutionAt: firstExecutionAt,
-        endsAt,
-        maxOccurrences: input.maxOccurrences ?? null,
-        idempotencyKey: input.idempotencyKey,
-        requestHash,
-      },
-    });
-    return this.serializeScheduled(item);
   }
 
   listScheduled(userId: string) {
