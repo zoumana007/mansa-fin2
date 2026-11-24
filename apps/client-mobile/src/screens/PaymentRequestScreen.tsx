@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
+import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   cancelClientPaymentRequest,
   createClientPaymentRequest,
@@ -68,6 +69,10 @@ function PaymentRequestJourney({
   const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
   const [confirmed, setConfirmed] = useState<string | null>(null);
   const accepting = useRef(false);
+  const creating = useRef(false);
+  const [creationToRetry, setCreationToRetry] = useState<
+    Parameters<typeof createClientPaymentRequest>[1] | null
+  >(null);
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
 
@@ -128,6 +133,49 @@ function PaymentRequestJourney({
       <ContentState message="Une demande d’argent est créée et vérifiée en ligne." state="empty" />
     );
 
+  const sendCreation = async (command: Parameters<typeof createClientPaymentRequest>[1]) => {
+    if (creating.current) return;
+    creating.current = true;
+    setLoading(true);
+    setError(null);
+    let status: number | undefined;
+    try {
+      const result = await withDocumentRequestDeadline((signal) =>
+        createClientPaymentRequest(session, command, async (input, init) => {
+          const response = await fetch(input, { ...init, signal, redirect: "error" });
+          status = response.status;
+          return response;
+        }),
+      );
+      if (!/^cpr_[a-f0-9]{32}$/.test(result.publicReference))
+        throw new Error("Référence de demande invalide.");
+      setCreationToRetry(null);
+      setCreated(result);
+      setRecipientHandle("");
+      setAmount("");
+      setReason("");
+      try {
+        await reload();
+      } catch {
+        setError("Demande créée. La liste n’a pas pu être actualisée.");
+      }
+    } catch (caught) {
+      if (
+        creationToRetry === null &&
+        status !== undefined &&
+        [400, 401, 403, 404, 422].includes(status)
+      ) {
+        setError(caught instanceof Error ? caught.message : "Création de la demande refusée.");
+      } else {
+        setCreationToRetry(command);
+        setError("Création non confirmée. Réessayez la même demande sans en créer une autre.");
+      }
+    } finally {
+      creating.current = false;
+      setLoading(false);
+    }
+  };
+
   const submit = async () => {
     const normalizedHandle = recipientHandle.trim().toLowerCase();
     if (normalizedHandle.length > 0 && !/^[a-z0-9_.-]{3,30}$/.test(normalizedHandle)) {
@@ -148,29 +196,16 @@ function PaymentRequestJourney({
       );
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await createClientPaymentRequest(session, {
-        ...(normalizedHandle.length === 0 ? {} : { recipientHandle: normalizedHandle }),
-        ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
-        currencyCode: wallet.currencyCode,
-        countryCode: wallet.countryCode,
-        environment: wallet.environment,
-        idempotencyKey: createClientPaymentRequestIdempotencyKey(),
-        expiresAt: defaultExpiry(),
-        ...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
-      });
-      setCreated(result);
-      setRecipientHandle("");
-      setAmount("");
-      setReason("");
-      await reload();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Création de la demande impossible.");
-    } finally {
-      setLoading(false);
-    }
+    await sendCreation({
+      ...(normalizedHandle.length === 0 ? {} : { recipientHandle: normalizedHandle }),
+      ...(typeof amountMinor === "string" ? { amount: amountMinor } : {}),
+      currencyCode: wallet.currencyCode,
+      countryCode: wallet.countryCode,
+      environment: wallet.environment,
+      idempotencyKey: createClientPaymentRequestIdempotencyKey(),
+      expiresAt: defaultExpiry(),
+      ...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
+    });
   };
 
   const accept = async (item: ClientPaymentRequest) => {
@@ -283,6 +318,7 @@ function PaymentRequestJourney({
         accessibilityLabel="Identifiant de la personne sollicitée"
         autoCapitalize="none"
         autoCorrect={false}
+        editable={!loading && creationToRetry === null}
         onChangeText={setRecipientHandle}
         placeholder="mansa_… ou utilisateur"
         placeholderTextColor={colors.textMuted}
@@ -295,6 +331,7 @@ function PaymentRequestJourney({
       <TextInput
         accessibilityLabel="Montant demandé"
         keyboardType="decimal-pad"
+        editable={!loading && creationToRetry === null}
         onChangeText={setAmount}
         placeholder="Ex. 5 000,00 ou montant libre"
         placeholderTextColor={colors.textMuted}
@@ -305,6 +342,7 @@ function PaymentRequestJourney({
       <TextInput
         accessibilityLabel="Motif de la demande"
         maxLength={280}
+        editable={!loading && creationToRetry === null}
         onChangeText={setReason}
         placeholder="Ex. participation au repas"
         placeholderTextColor={colors.textMuted}
@@ -318,9 +356,9 @@ function PaymentRequestJourney({
       <ActionButton
         accessibilityHint="Crée une demande qui nécessitera toujours l’accord du payeur"
         disabled={loading}
-        onPress={() => void submit()}
+        onPress={() => void (creationToRetry === null ? submit() : sendCreation(creationToRetry))}
       >
-        Créer la demande
+        {creationToRetry === null ? "Créer la demande" : "Réessayer la même demande"}
       </ActionButton>
       {loading ? (
         <ContentState message="Vérification sécurisée par Mansa…" state="loading" />
@@ -357,7 +395,12 @@ function PaymentRequestJourney({
           </ActionButton>
         </GlassPanel>
       )}
-      {created === null ? null : (
+      {created !== null && created.status !== "ACTIVE" ? (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          Demande retrouvée · {created.publicReference}. Elle n’est plus active.
+        </Text>
+      ) : null}
+      {created?.status !== "ACTIVE" ? null : (
         <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
           <Text style={styles.label}>DEMANDE CRÉÉE</Text>
           <Text style={styles.heading}>Partagez votre demande</Text>

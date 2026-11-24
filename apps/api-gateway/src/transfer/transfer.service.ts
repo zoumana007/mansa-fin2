@@ -1191,8 +1191,6 @@ export class TransferService {
 
   async createClientPaymentRequest(input: CreateClientPaymentRequestDto, userId: string) {
     const expiresAt = new Date(input.expiresAt);
-    if (expiresAt <= new Date())
-      throw new BadRequestException("Payment request must expire in the future");
     const hash = clientPaymentRequestHash(input);
     const existing = await this.prisma.clientPaymentRequest.findUnique({
       where: {
@@ -1205,6 +1203,8 @@ export class TransferService {
     });
     if (existing !== null)
       return this.resolveClientPaymentRequestIdempotency(existing, hash, userId);
+    if (expiresAt <= new Date())
+      throw new BadRequestException("Payment request must expire in the future");
 
     try {
       const created = await this.prisma.$transaction(

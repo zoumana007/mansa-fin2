@@ -1,7 +1,58 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
-import { ConflictException } from "@nestjs/common";
+import { BadRequestException, ConflictException } from "@nestjs/common";
 import { TransferService } from "../src/transfer/transfer.service.js";
+
+void test("creation replay after expiry returns the same expired reference without creating another request", async () => {
+  const input = {
+    amount: "1000",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "SANDBOX" as const,
+    expiresAt: "2020-01-01T00:00:00.000Z",
+    idempotencyKey: "original-key",
+  };
+  const requestHash = createHash("sha256")
+    .update(JSON.stringify([null, "1000", "XOF", "ML", "SANDBOX", input.expiresAt, null, null, 1]))
+    .digest("hex");
+  const item = {
+    requesterUserId: "requester",
+    requestHash,
+    publicReference: "cpr_existing",
+    status: "ACTIVE",
+    expiresAt: new Date(input.expiresAt),
+    amount: 1000n,
+  };
+  const service = new TransferService(
+    {
+      clientPaymentRequest: {
+        findUnique: ({
+          where,
+        }: {
+          where: { environment_requesterUserId_idempotencyKey: { idempotencyKey: string } };
+        }) =>
+          Promise.resolve(
+            where.environment_requesterUserId_idempotencyKey.idempotencyKey === input.idempotencyKey
+              ? item
+              : null,
+          ),
+      },
+    } as never,
+    {} as never,
+  );
+  const result = await service.createClientPaymentRequest(input, "requester");
+  assert.equal(result.publicReference, item.publicReference);
+  assert.equal(result.status, "EXPIRED");
+  await assert.rejects(
+    service.createClientPaymentRequest({ ...input, amount: "1001" }, "requester"),
+    ConflictException,
+  );
+  await assert.rejects(
+    service.createClientPaymentRequest({ ...input, idempotencyKey: "new-key" }, "requester"),
+    BadRequestException,
+  );
+});
 
 void test("accepted requests replay the original payer and audited quote without another debit", async () => {
   let reads = 0;
