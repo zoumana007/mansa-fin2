@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import * as LocalAuthentication from "expo-local-authentication";
 import { usePreventScreenCapture } from "expo-screen-capture";
@@ -21,6 +21,7 @@ import { RegisterScreen } from "../screens/RegisterScreen";
 import { PasswordRecoveryScreen } from "../screens/PasswordRecoveryScreen";
 import { SplashScreen } from "../screens/SplashScreen";
 import { createSessionLifecycle } from "../services/session-lifecycle";
+import { checkLocalUnlock, shouldLockClient } from "../services/local-unlock";
 
 export function ClientApp({
   // Expo injects public build-time variables as an untyped runtime map.
@@ -43,6 +44,9 @@ export function ClientApp({
   const [startPhoneVerification, setStartPhoneVerification] = useState(false);
   const [appLocked, setAppLocked] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  const unlockInFlight = useRef(false);
+  const lockVersion = useRef(0);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [lifecycle] = useState(() =>
@@ -108,7 +112,10 @@ export function ClientApp({
       return;
     }
     const subscription = AppState.addEventListener("change", (nextState) => {
-      if (nextState !== "active") setAppLocked(true);
+      if (shouldLockClient(nextState)) {
+        lockVersion.current += 1;
+        setAppLocked(true);
+      }
     });
     return () => {
       subscription.remove();
@@ -120,6 +127,7 @@ export function ClientApp({
   };
 
   const signOut = async () => {
+    lockVersion.current += 1;
     setStartPhoneVerification(false);
     setAuthView("login");
     setOnboardingComplete(true);
@@ -136,22 +144,26 @@ export function ClientApp({
   };
 
   const unlock = async () => {
+    if (unlockInFlight.current) return;
+    unlockInFlight.current = true;
+    const version = lockVersion.current;
+    setUnlocking(true);
     setUnlockError(null);
-    const [hasHardware, enrolled] = await Promise.all([
-      LocalAuthentication.hasHardwareAsync(),
-      LocalAuthentication.isEnrolledAsync(),
-    ]);
-    if (!hasHardware || !enrolled) {
-      setUnlockError(
-        "La biométrie n’est pas disponible sur cet appareil. Connectez-vous à nouveau.",
-      );
-      return;
-    }
-    const result = await LocalAuthentication.authenticateAsync({
-      cancelLabel: "Annuler",
-      promptMessage: "Déverrouiller Mansa",
+    const result = await checkLocalUnlock({
+      hasHardwareAsync: LocalAuthentication.hasHardwareAsync,
+      isEnrolledAsync: LocalAuthentication.isEnrolledAsync,
+      authenticateAsync: () =>
+        LocalAuthentication.authenticateAsync({
+          cancelLabel: "Annuler",
+          promptMessage: "Déverrouiller Mansa",
+        }),
     });
-    if (result.success) setAppLocked(false);
+    unlockInFlight.current = false;
+    setUnlocking(false);
+    if (lockVersion.current !== version) return;
+    if (result === "unlocked") setAppLocked(false);
+    else if (result === "unavailable")
+      setUnlockError("La biométrie n’est pas disponible. Vous pouvez vous reconnecter.");
     else setUnlockError("Le déverrouillage n’a pas été confirmé.");
   };
 
@@ -232,8 +244,13 @@ export function ClientApp({
         <Text accessibilityLiveRegion="polite" style={styles.lockError}>
           {unlockError}
         </Text>
-        <Text accessibilityRole="button" onPress={() => void unlock()} style={styles.unlockButton}>
-          Déverrouiller
+        <Text
+          accessibilityRole="button"
+          accessibilityState={{ disabled: unlocking }}
+          onPress={() => void unlock()}
+          style={styles.unlockButton}
+        >
+          {unlocking ? "Vérification…" : "Déverrouiller"}
         </Text>
         <Text accessibilityRole="button" onPress={() => void signOut()} style={styles.signOutLink}>
           Se connecter à nouveau

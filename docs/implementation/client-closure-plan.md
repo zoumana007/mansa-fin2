@@ -77,6 +77,39 @@ sans être renommés « terminés » ou oubliés pour accélérer.
 
 ## 4. Bloc exécuté avec ce registre
 
+### Qualification de clôture — 25 novembre 2026
+
+La référence distante de `main` reste celle du registre. Deux tests et la
+vérification de l’index ont confirmé la couverture des 348 documents. Ce contrôle
+ne valide pas les exigences fonctionnelles à la place d’une recette.
+
+Le contrôle de compilation a produit les deux bundles Expo, iOS et Android, sans
+ouvrir de simulateur. TypeScript Client/API a passé ; 604 tests Client et 1 131
+tests API ont réussi, avec un test API ignoré. Le nouveau test de session distingue une permission native
+transitoire d’un passage en arrière-plan : le premier ne verrouille plus Mansa,
+le second reste protégé. Une erreur native n’ouvre pas la session, un résultat
+obsolète ne déverrouille pas après un nouveau verrouillage, et la configuration
+Expo génère le motif d’usage Face ID.
+
+La clôture complète reste conditionnée à des preuves distinctes, à collecter
+sur un environnement de recette avec des comptes et fonds de test :
+
+- **Accès et Accueil** : installation, inscription et connexion, reprise de session,
+  permissions, historique, détail et reçu privé, analyse et carte.
+- **Virements et Finances** : confirmation, reprise après coupure, statut Ledger,
+  calendrier, partage, budgets, création de coffre, Crédit & Projets et parcours collectifs.
+- **Mansa+ et Services** : sous-parcours et navigation, catalogue, contrôle des
+  modes publié depuis Mansa Control, refus propre sans connecteur, exécution
+  réelle uniquement pour les fournisseurs configurés en recette.
+- **Qualification native** : essais iOS et Android sur appareil, validation visuelle
+  écran par écran et contrôle des fonctions natives. Un export Expo n’est ni un
+  build signé ni un essai fonctionnel sur appareil.
+
+Aucune de ces preuves n’est remplacée par le nombre de tests ou par la présence
+d’un écran. Aucun changement n’a été apporté au cahier officiel.
+
+### Bloc initial : coffres partagés
+
 Correction fonctionnelle confirmée : les coffres partagés étaient absents de la
 liste des participants. Le serveur les découvre désormais selon l’adhésion ACTIVE
 et la visibilité SHARED, dans le même snapshot que les soldes. Une projection
