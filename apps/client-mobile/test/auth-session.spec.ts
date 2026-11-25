@@ -3,6 +3,8 @@ import test from "node:test";
 import {
   AuthApiError,
   authenticationErrorMessage,
+  startPasswordRecovery,
+  verifyPasswordRecovery,
   login,
   refreshSession,
   register,
@@ -11,6 +13,38 @@ import type { PersistedClientSession } from "../src/api/client-session";
 import { parseStoredSession } from "../src/api/session-record";
 
 const tokens = { accessToken: "access-one", refreshToken: "refresh-one", expiresIn: 900 };
+
+void test("recovery refuses incomplete responses and exposes only the opaque identifier", async () => {
+  const challengeId = "00000000-0000-4000-8000-000000000001";
+  const response =
+    (payload: unknown): typeof fetch =>
+    () =>
+      Promise.resolve(new Response(JSON.stringify(payload)));
+  assert.deepEqual(
+    await startPasswordRecovery(
+      "https://api.mansa.test",
+      "client@example.test",
+      response({ accepted: true, challengeId, maskedContact: "ignored" }),
+    ),
+    { accepted: true, challengeId },
+  );
+  await assert.rejects(
+    startPasswordRecovery(
+      "https://api.mansa.test",
+      "client@example.test",
+      response({ accepted: true }),
+    ),
+    /récupération/,
+  );
+  await assert.rejects(
+    verifyPasswordRecovery(
+      "https://api.mansa.test",
+      { challengeId, code: "123456", verificationRequestId: "request" },
+      response({ recoveryToken: "" }),
+    ),
+    /jeton/,
+  );
+});
 
 void test("login binds the authenticated session to the active main wallet", async () => {
   const requests: { url: string; init: RequestInit | undefined }[] = [];
@@ -195,7 +229,7 @@ void test("invalid credentials expose an authentication error without returning 
 void test("authentication errors shown to the client are localized and actionable", () => {
   assert.equal(
     authenticationErrorMessage(new AuthApiError("Unable to create account", 409), "register"),
-    "Un compte existe déjà avec cette adresse. Connectez-vous avec le même e-mail et le même mot de passe.",
+    "Cette adresse e-mail ou cet identifiant est déjà utilisé. Si vous avez déjà un compte, connectez-vous.",
   );
   assert.equal(
     authenticationErrorMessage(new AuthApiError("password must contain a digit", 400), "register"),

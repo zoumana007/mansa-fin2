@@ -1,8 +1,9 @@
-import { ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
-import { randomUUID } from "node:crypto";
+import { ConflictException, Injectable, Logger, UnauthorizedException } from "@nestjs/common";
+import { randomUUID, timingSafeEqual } from "node:crypto";
 import { argon2id, hash, verify } from "argon2";
 
 import { PrismaService } from "../database/prisma.service.js";
+import { NotificationService } from "../notification/notification.service.js";
 import type { DeviceDto, LegalConsentDto, LoginDto, RegisterDto } from "./dto/auth.dto.js";
 import { TokenService } from "./token.service.js";
 import { VerificationChallengeService } from "./verification-challenge.service.js";
@@ -18,10 +19,12 @@ export interface AuthTokens {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   constructor(
     private readonly prisma: PrismaService,
     private readonly tokens: TokenService,
     private readonly challenges: VerificationChallengeService,
+    private readonly notifications?: NotificationService,
   ) {}
 
   async register(input: RegisterDto): Promise<AuthTokens & { userId: string }> {
@@ -311,47 +314,60 @@ export class AuthService {
 
   async startPasswordRecovery(emailInput: string) {
     const email = normalizeEmailContact(emailInput);
-    // Never reveal whether this address owns a Mansa account.
-    if (email === null) return { accepted: true };
+    const neutral = { accepted: true as const, challengeId: randomUUID() };
+    if (email === null) return neutral;
     const user = await this.prisma.user.findUnique({
       where: { email },
       select: { id: true, countryCode: true, status: true },
     });
-    if (user === null || user.status === "CLOSED") return { accepted: true };
-    const issued = await this.challenges.issue({
-      application: "CLIENT",
-      channel: "EMAIL_OTP",
-      clientRequestId: `recovery_${randomUUID().replaceAll("-", "")}`,
-      contact: email,
-      contactType: "EMAIL",
-      maskedContact: maskVerificationContact(email, "EMAIL"),
-      policyVersion: "2026-09",
-      purpose: "PASSWORD_RECOVERY_EMAIL",
-      userId: user.id,
-      ...(user.countryCode === null ? {} : { countryCode: user.countryCode }),
-    });
-    return {
-      accepted: true,
-      challengeId: issued.challengeId,
-      expiresAt: issued.expiresAt,
-      maskedContact: issued.maskedContact,
-    };
+    if (user === null || user.status === "CLOSED") return neutral;
+    try {
+      const issued = await this.challenges.issue({
+        application: "CLIENT",
+        channel: "EMAIL_OTP",
+        clientRequestId: `recovery_${randomUUID().replaceAll("-", "")}`,
+        contact: email,
+        contactType: "EMAIL",
+        maskedContact: maskVerificationContact(email, "EMAIL"),
+        policyVersion: "2026-09",
+        purpose: "PASSWORD_RECOVERY_EMAIL",
+        userId: user.id,
+        ...(user.countryCode === null ? {} : { countryCode: user.countryCode }),
+      });
+      return { ...neutral, challengeId: issued.challengeId };
+    } catch {
+      this.logger.warn("Password recovery challenge could not be issued");
+      return neutral;
+    }
   }
 
   async verifyPasswordRecovery(challengeId: string, code: string, verificationRequestId: string) {
     const challenge = await this.prisma.verificationChallenge.findUnique({
       where: { id: challengeId },
-      select: { purpose: true, userId: true },
+      select: { purpose: true, userId: true, challengeHash: true, expiresAt: true },
     });
-    if (challenge?.purpose !== "PASSWORD_RECOVERY_EMAIL") {
+    if (challenge?.purpose !== "PASSWORD_RECOVERY_EMAIL" || challenge.expiresAt <= new Date()) {
       throw new UnauthorizedException("Invalid password recovery");
     }
-    await this.challenges.verify({
-      challengeId,
-      code,
-      userId: challenge.userId,
-      verificationRequestId,
-    });
+    try {
+      await this.challenges.verify({
+        challengeId,
+        code,
+        userId: challenge.userId,
+        verificationRequestId,
+      });
+    } catch {
+      throw new UnauthorizedException("Invalid password recovery");
+    }
+    // A generic challenge replay is not proof of possession for password recovery.
+    const expected = Buffer.from(challenge.challengeHash, "utf8");
+    const presented = Buffer.from(this.tokens.hash(code), "utf8");
+    if (
+      expected.length !== presented.length ||
+      !timingSafeEqual(expected, presented) ||
+      challenge.expiresAt <= new Date()
+    )
+      throw new UnauthorizedException("Invalid password recovery");
     return {
       recoveryToken: await this.tokens.createPasswordRecoveryToken(challenge.userId, challengeId),
     };
@@ -396,6 +412,33 @@ export class AuthService {
         where: { userId: recovered.userId, status: "ACTIVE" },
         data: { status: "REVOKED", revokedAt: new Date() },
       });
+      if (this.notifications !== undefined) {
+        const wallet = await tx.wallet.findFirst({
+          where: { ownerUserId: recovered.userId, type: "MAIN" },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: { countryCode: true, environment: true },
+        });
+        if (wallet !== null) {
+          await this.notifications.createWithClient(
+            tx,
+            {
+              recipientUserId: recovered.userId,
+              type: "identity.password.recovered",
+              category: "SECURITY",
+              priority: "HIGH",
+              sensitivity: "PRIVATE",
+              title: "Mot de passe Mansa modifié",
+              body: "Vos sessions ont été révoquées. Si vous n’avez pas effectué cette modification, contactez l’assistance Mansa.",
+              locale: "fr-FR",
+              countryCode: wallet.countryCode,
+              environment: wallet.environment,
+              idempotencyKey: `password-recovered:${challenge.id}`,
+              source: "identity-password-recovery",
+            },
+            recovered.userId,
+          );
+        }
+      }
     });
   }
 

@@ -7,12 +7,6 @@ export interface AuthTokens {
   expiresIn: number;
 }
 
-interface WalletSummary {
-  id: string;
-  status: string;
-  type: string;
-}
-
 type Fetcher = typeof fetch;
 
 export class AuthApiError extends Error {
@@ -24,7 +18,14 @@ export class AuthApiError extends Error {
   }
 }
 
+class AuthWalletSetupError extends Error {}
+
 export function authenticationErrorMessage(error: unknown, action: "login" | "register"): string {
+  if (error instanceof AuthWalletSetupError) {
+    return action === "register"
+      ? "Compte créé, mais l’ouverture du portefeuille n’a pas été confirmée. Essayez de vous connecter sans recréer le compte."
+      : "Identifiants acceptés, mais le portefeuille n’est pas accessible. Réessayez dans un instant.";
+  }
   if (!(error instanceof AuthApiError)) {
     return action === "login"
       ? "Le service Mansa est inaccessible. Vérifiez votre connexion puis réessayez."
@@ -37,7 +38,7 @@ export function authenticationErrorMessage(error: unknown, action: "login" | "re
     return "Vérifiez les informations saisies. Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule et un chiffre.";
   }
   if (action === "register" && error.status === 409) {
-    return "Un compte existe déjà avec cette adresse. Connectez-vous avec le même e-mail et le même mot de passe.";
+    return "Cette adresse e-mail ou cet identifiant est déjà utilisé. Si vous avez déjà un compte, connectez-vous.";
   }
   if (error.status === 429) {
     return "Trop de tentatives. Patientez un instant avant de réessayer.";
@@ -120,11 +121,11 @@ export async function login(
   );
   try {
     return await completeSession(baseUrl, tokens, fetcher);
-  } catch (error) {
-    await revokeTokens(baseUrl, tokens.refreshToken, fetcher).catch(() => {
+  } catch {
+    void revokeTokens(baseUrl, tokens.refreshToken, fetcher).catch(() => {
       // The short-lived access token expires server-side if revocation is temporarily unavailable.
     });
-    throw error;
+    throw new AuthWalletSetupError("Aucun wallet principal disponible ou accessible.");
   }
 }
 
@@ -174,17 +175,15 @@ export async function register(
   );
   try {
     return await completeSession(baseUrl, tokens, fetcher);
-  } catch (error) {
+  } catch {
     void revokeTokens(baseUrl, tokens.refreshToken, fetcher).catch(() => undefined);
-    throw error;
+    throw new AuthWalletSetupError("Aucun wallet principal disponible ou accessible.");
   }
 }
 
 export interface PasswordRecoveryChallenge {
   accepted: true;
-  challengeId?: string;
-  expiresAt?: string;
-  maskedContact?: string;
+  challengeId: string;
 }
 
 export async function startPasswordRecovery(
@@ -200,7 +199,20 @@ export async function startPasswordRecovery(
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: email.trim() }),
     },
-    json<PasswordRecoveryChallenge>,
+    async (response) => {
+      const data = await json<unknown>(response);
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("accepted" in data) ||
+        data.accepted !== true ||
+        !("challengeId" in data) ||
+        typeof data.challengeId !== "string" ||
+        !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(data.challengeId)
+      )
+        throw new Error("La demande de récupération n’a pas pu être confirmée.");
+      return { accepted: true, challengeId: data.challengeId };
+    },
   );
 }
 
@@ -217,7 +229,18 @@ export async function verifyPasswordRecovery(
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
     },
-    json<{ recoveryToken: string }>,
+    async (response) => {
+      const data = await json<unknown>(response);
+      if (
+        typeof data !== "object" ||
+        data === null ||
+        !("recoveryToken" in data) ||
+        typeof data.recoveryToken !== "string" ||
+        data.recoveryToken.length === 0
+      )
+        throw new Error("Le jeton de récupération est invalide.");
+      return { recoveryToken: data.recoveryToken };
+    },
   );
 }
 
@@ -299,12 +322,23 @@ async function completeSession(
     {
       headers: { authorization: `Bearer ${tokens.accessToken}` },
     },
-    json<WalletSummary[]>,
+    json<unknown>,
   );
-  const wallet = wallets.find(
-    (candidate) =>
-      ["PENDING", "LIMITED", "ACTIVE"].includes(candidate.status) && candidate.type === "MAIN",
-  );
+  const wallet = Array.isArray(wallets)
+    ? (wallets as unknown[]).find(
+        (candidate): candidate is { id: string } =>
+          typeof candidate === "object" &&
+          candidate !== null &&
+          "type" in candidate &&
+          candidate.type === "MAIN" &&
+          "id" in candidate &&
+          typeof candidate.id === "string" &&
+          candidate.id.trim() !== "" &&
+          "status" in candidate &&
+          typeof candidate.status === "string" &&
+          ["PENDING", "LIMITED", "ACTIVE"].includes(candidate.status),
+      )
+    : undefined;
   if (wallet === undefined)
     throw new Error("Aucun wallet principal disponible n’est associé au compte.");
   return {

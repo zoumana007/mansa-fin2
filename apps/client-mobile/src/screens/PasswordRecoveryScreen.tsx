@@ -59,14 +59,10 @@ export function PasswordRecoveryScreen({
     setMessage(null);
     try {
       const result = await startPasswordRecovery(apiBaseUrl, email);
-      if (result.challengeId === undefined) {
-        setMessage(
-          "Si cette adresse correspond à un compte Mansa, un code de récupération sera envoyé.",
-        );
-        return;
-      }
       setChallengeId(result.challengeId);
-      setMessage(`Code envoyé à ${result.maskedContact ?? "votre adresse e-mail"}.`);
+      setMessage(
+        "Si cette adresse correspond à un compte Mansa, vous recevrez un code de récupération.",
+      );
       setStep("code");
     } catch {
       setError("La récupération est indisponible pour le moment. Réessayez plus tard.");
@@ -162,6 +158,7 @@ export function PasswordRecoveryScreen({
                 autoCapitalize="none"
                 autoComplete="email"
                 keyboardType="email-address"
+                editable={!loading}
                 onChangeText={setEmail}
                 placeholder="nom@exemple.com"
                 placeholderTextColor={colors.textMuted}
@@ -178,7 +175,10 @@ export function PasswordRecoveryScreen({
                 autoComplete="one-time-code"
                 keyboardType="number-pad"
                 maxLength={6}
-                onChangeText={setCode}
+                editable={!loading}
+                onChangeText={(value) => {
+                  setCode(value.replace(/\D/g, "").slice(0, 6));
+                }}
                 placeholder="000000"
                 placeholderTextColor={colors.textMuted}
                 style={styles.input}
@@ -192,6 +192,7 @@ export function PasswordRecoveryScreen({
               <TextInput
                 accessibilityLabel="Nouveau mot de passe"
                 autoComplete="new-password"
+                editable={!loading}
                 onChangeText={setPassword}
                 placeholder="12 caractères, majuscule, minuscule, chiffre"
                 placeholderTextColor={colors.textMuted}
@@ -209,7 +210,7 @@ export function PasswordRecoveryScreen({
           disabled={
             loading ||
             (step === "email"
-              ? email.trim().length === 0
+              ? !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
               : step === "code"
                 ? !/^\d{6}$/.test(code)
                 : password.length < 12 ||
