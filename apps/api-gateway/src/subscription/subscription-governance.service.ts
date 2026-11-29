@@ -4,7 +4,10 @@ import { randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { parseSubscriptionTaxConfiguration } from "./subscription-tax-policy.js";
-import { hashSubscriptionInvoiceDocument, type SubscriptionInvoiceDocumentSnapshot } from "./subscription-invoice-document.js";
+import {
+  hashSubscriptionInvoiceDocument,
+  type SubscriptionInvoiceDocumentSnapshot,
+} from "./subscription-invoice-document.js";
 
 interface CreatePlanInput {
   ownerType: string;
@@ -29,14 +32,7 @@ interface CreateVersionInput {
   currencyCode: string;
   baseAmount: string;
   billingInterval:
-    | "DAY"
-    | "WEEK"
-    | "MONTH"
-    | "QUARTER"
-    | "SEMESTER"
-    | "YEAR"
-    | "CUSTOM_DAYS"
-    | "CUSTOM_CALENDAR";
+    "DAY" | "WEEK" | "MONTH" | "QUARTER" | "SEMESTER" | "YEAR" | "CUSTOM_DAYS" | "CUSTOM_CALENDAR";
   intervalCount?: number;
   trialDays?: number;
   termsVersion: string;
@@ -49,7 +45,10 @@ export class SubscriptionGovernanceService {
 
   listPlans() {
     return this.prisma.subscriptionPlan.findMany({
-      include: { countryAvailability: true, versions: { orderBy: { versionNumber: "desc" }, take: 1 } },
+      include: {
+        countryAvailability: true,
+        versions: { orderBy: { versionNumber: "desc" }, take: 1 },
+      },
       orderBy: { updatedAt: "desc" },
       take: 100,
     });
@@ -117,7 +116,8 @@ export class SubscriptionGovernanceService {
       where: { publicReference, status: "DRAFT" },
       data: { status: "ACTIVE" },
     });
-    if (updated.count !== 1) throw new ConflictException("Only a draft subscription plan can be activated");
+    if (updated.count !== 1)
+      throw new ConflictException("Only a draft subscription plan can be activated");
     return this.prisma.subscriptionPlan.findUniqueOrThrow({ where: { publicReference } });
   }
 
@@ -127,12 +127,20 @@ export class SubscriptionGovernanceService {
       await database.$queryRaw`SELECT id FROM subscription_invoices WHERE public_reference = ${publicReference} FOR UPDATE`;
       const invoice = await database.subscriptionInvoice.findFirst({
         where: { publicReference, status: "DRAFT" },
-        include: { subscription: { select: {
-          subscriberUserId: true, countryCode: true,
-          planVersion: { select: { plan: { select: { ownerType: true, ownerReference: true, name: true } } } },
-        } } },
+        include: {
+          subscription: {
+            select: {
+              subscriberUserId: true,
+              countryCode: true,
+              planVersion: {
+                select: { plan: { select: { ownerType: true, ownerReference: true, name: true } } },
+              },
+            },
+          },
+        },
       });
-      if (invoice === null) throw new ConflictException("Only a draft subscription invoice can be issued");
+      if (invoice === null)
+        throw new ConflictException("Only a draft subscription invoice can be issued");
       if (invoice.legalNumber !== null || invoice.financialDocumentId !== null)
         throw new ConflictException("Draft invoice already has issuance records");
       const issuedAt = new Date();
@@ -151,7 +159,9 @@ export class SubscriptionGovernanceService {
         },
       });
       if (issuer === null)
-        throw new ConflictException("An active legal invoice issuer is required before invoice issuance");
+        throw new ConflictException(
+          "An active legal invoice issuer is required before invoice issuance",
+        );
       const billingProfile = await database.subscriptionBillingProfile.findFirst({
         where: {
           userId: invoice.subscription.subscriberUserId,
@@ -165,7 +175,7 @@ export class SubscriptionGovernanceService {
         update: { nextValue: { increment: 1 } },
       });
       // The full series identifier distinguishes issuers without lossy slugs.
-      const legalNumber = `${scope.countryCode}-${scope.calendarYear}-${sequence.id}-${String(sequence.nextValue - 1).padStart(8, "0")}`;
+      const legalNumber = `${scope.countryCode}-${String(scope.calendarYear)}-${sequence.id}-${String(sequence.nextValue - 1).padStart(8, "0")}`;
       const snapshot: SubscriptionInvoiceDocumentSnapshot = {
         legalNumber,
         invoiceReference: invoice.publicReference,
@@ -179,19 +189,24 @@ export class SubscriptionGovernanceService {
           legalMentions: issuer.legalMentions,
         },
         subscriberUserId: invoice.subscription.subscriberUserId,
-        customer: billingProfile === null ? null : {
-          legalName: billingProfile.legalName,
-          taxIdentifier: billingProfile.taxIdentifier,
-          address: billingProfile.address as Record<string, unknown>,
-        },
-        lines: [{
-          description: invoice.subscription.planVersion.plan.name,
-          quantity: "1",
-          unitAmount: (invoice.subtotalAmount + invoice.discountAmount).toString(),
-          discountAmount: invoice.discountAmount.toString(),
-          taxAmount: invoice.taxAmount.toString(),
-          totalAmount: invoice.totalAmount.toString(),
-        }],
+        customer:
+          billingProfile === null
+            ? null
+            : {
+                legalName: billingProfile.legalName,
+                taxIdentifier: billingProfile.taxIdentifier,
+                address: billingProfile.address as Record<string, unknown>,
+              },
+        lines: [
+          {
+            description: invoice.subscription.planVersion.plan.name,
+            quantity: "1",
+            unitAmount: (invoice.subtotalAmount + invoice.discountAmount).toString(),
+            discountAmount: invoice.discountAmount.toString(),
+            taxAmount: invoice.taxAmount.toString(),
+            totalAmount: invoice.totalAmount.toString(),
+          },
+        ],
         currencyCode: invoice.currencyCode,
         periodStart: invoice.periodStart.toISOString(),
         periodEnd: invoice.periodEnd.toISOString(),

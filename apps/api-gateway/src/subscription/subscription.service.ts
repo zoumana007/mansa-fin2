@@ -5,7 +5,10 @@ import { PrismaService } from "../database/prisma.service.js";
 import { isKycEligible } from "../transfer/transfer-policy.js";
 import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
 import { calculateSubscriptionCouponDiscount } from "./subscription-coupon-policy.js";
-import { calculateSubscriptionProration, type SubscriptionProrationMode } from "./subscription-proration-policy.js";
+import {
+  calculateSubscriptionProration,
+  type SubscriptionProrationMode,
+} from "./subscription-proration-policy.js";
 
 /**
  * Read model for the client subscription surface.  Mutation and billing stay
@@ -20,7 +23,9 @@ export class SubscriptionService {
       where: { subscriberUserId: userId },
       include: {
         planVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
-        pendingPlanVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
+        pendingPlanVersion: {
+          include: { plan: { select: { publicReference: true, name: true } } },
+        },
         invoices: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -37,7 +42,9 @@ export class SubscriptionService {
       where: { subscriberUserId: userId, publicReference },
       include: {
         planVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
-        pendingPlanVersion: { include: { plan: { select: { publicReference: true, name: true } } } },
+        pendingPlanVersion: {
+          include: { plan: { select: { publicReference: true, name: true } } },
+        },
         invoices: {
           orderBy: { createdAt: "desc" },
           take: 100,
@@ -115,12 +122,18 @@ export class SubscriptionService {
       where: { planId: replacementPlan.id, effectiveAt: { lte: new Date() } },
       orderBy: { effectiveAt: "desc" },
     });
-    if (replacementVersion === null || replacementVersion.currencyCode !== subscription.currencyCode)
+    if (replacementVersion?.currencyCode !== subscription.currencyCode)
       throw new ConflictException("Replacement plan is not compatible with this subscription");
     return {
       subscriptionReference: subscription.publicReference,
-      currentPlan: { publicReference: subscription.planVersion.plan.publicReference, name: subscription.planVersion.plan.name },
-      replacementPlan: { publicReference: replacementPlan.publicReference, name: replacementPlan.name },
+      currentPlan: {
+        publicReference: subscription.planVersion.plan.publicReference,
+        name: subscription.planVersion.plan.name,
+      },
+      replacementPlan: {
+        publicReference: replacementPlan.publicReference,
+        name: replacementPlan.name,
+      },
       currencyCode: subscription.currencyCode,
       ...calculateSubscriptionProration({
         currentAmount: subscription.planVersion.baseAmount,
@@ -168,7 +181,7 @@ export class SubscriptionService {
       where: { planId: replacementPlan.id, effectiveAt: { lte: new Date() } },
       orderBy: { effectiveAt: "desc" },
     });
-    if (replacementVersion === null || replacementVersion.currencyCode !== subscription.currencyCode)
+    if (replacementVersion?.currencyCode !== subscription.currencyCode)
       throw new ConflictException("Replacement plan is not compatible with this subscription");
     if (replacementVersion.id === subscription.planVersionId)
       throw new ConflictException("The selected plan is already active");
@@ -179,17 +192,22 @@ export class SubscriptionService {
         pendingPlanVersionId: replacementVersion.id,
         pendingPlanChangeAt: subscription.currentPeriodEnd,
       },
-      include: { pendingPlanVersion: { include: { plan: { select: { publicReference: true, name: true } } } } },
+      include: {
+        pendingPlanVersion: {
+          include: { plan: { select: { publicReference: true, name: true } } },
+        },
+      },
     });
     return {
       subscriptionReference: updated.publicReference,
       effectiveAt: updated.pendingPlanChangeAt,
-      replacementPlan: updated.pendingPlanVersion === null
-        ? null
-        : {
-            publicReference: updated.pendingPlanVersion.plan.publicReference,
-            name: updated.pendingPlanVersion.plan.name,
-          },
+      replacementPlan:
+        updated.pendingPlanVersion === null
+          ? null
+          : {
+              publicReference: updated.pendingPlanVersion.plan.publicReference,
+              name: updated.pendingPlanVersion.plan.name,
+            },
     };
   }
 
@@ -223,7 +241,8 @@ export class SubscriptionService {
       where: { id: subscription.id },
       data: {
         status: "ACTIVE",
-        nextBillingAt: subscription.planVersion.baseAmount === 0n ? null : subscription.currentPeriodEnd,
+        nextBillingAt:
+          subscription.planVersion.baseAmount === 0n ? null : subscription.currentPeriodEnd,
       },
     });
   }
@@ -280,23 +299,29 @@ export class SubscriptionService {
     });
     if (version === null) throw new ConflictException("Subscription plan has no effective version");
     const couponCode = input.couponCode?.trim().toUpperCase();
-    const coupon = couponCode === undefined || couponCode.length === 0
-      ? null
-      : await this.prisma.subscriptionCoupon.findFirst({
-          where: {
-            ownerType: plan.ownerType,
-            ownerReference: plan.ownerReference,
-            code: couponCode,
-            status: "ACTIVE",
-            AND: [
-              { OR: [{ validFrom: null }, { validFrom: { lte: new Date() } }] },
-              { OR: [{ validUntil: null }, { validUntil: { gte: new Date() } }] },
-              { OR: [{ currencyCode: null }, { currencyCode: version.currencyCode }] },
-              { OR: [{ minimumAmount: null }, { minimumAmount: { lte: version.baseAmount } }] },
-              { OR: [{ eligiblePlans: { none: {} } }, { eligiblePlans: { some: { planId: plan.id } } }] },
-            ],
-          },
-        });
+    const coupon =
+      couponCode === undefined || couponCode.length === 0
+        ? null
+        : await this.prisma.subscriptionCoupon.findFirst({
+            where: {
+              ownerType: plan.ownerType,
+              ownerReference: plan.ownerReference,
+              code: couponCode,
+              status: "ACTIVE",
+              AND: [
+                { OR: [{ validFrom: null }, { validFrom: { lte: new Date() } }] },
+                { OR: [{ validUntil: null }, { validUntil: { gte: new Date() } }] },
+                { OR: [{ currencyCode: null }, { currencyCode: version.currencyCode }] },
+                { OR: [{ minimumAmount: null }, { minimumAmount: { lte: version.baseAmount } }] },
+                {
+                  OR: [
+                    { eligiblePlans: { none: {} } },
+                    { eligiblePlans: { some: { planId: plan.id } } },
+                  ],
+                },
+              ],
+            },
+          });
     if (couponCode !== undefined && couponCode.length > 0 && coupon === null)
       throw new ConflictException("Subscription coupon is not eligible");
     if (coupon !== null) calculateSubscriptionCouponDiscount(version.baseAmount, coupon);
@@ -307,9 +332,14 @@ export class SubscriptionService {
         select: { status: true, expiresAt: true },
       });
       if (!isKycEligible(kyc?.status, kyc?.expiresAt))
-        throw new ConflictException("An approved, valid KYC profile is required for this subscription");
+        throw new ConflictException(
+          "An approved, valid KYC profile is required for this subscription",
+        );
     }
-    if (!isFree && (input.paymentMethodType !== "WALLET" || input.paymentMethodReference === undefined))
+    if (
+      !isFree &&
+      (input.paymentMethodType !== "WALLET" || input.paymentMethodReference === undefined)
+    )
       throw new ConflictException("An eligible Mansa Wallet is required for this subscription");
     if (input.paymentMethodType === "WALLET") {
       const walletId = input.paymentMethodReference;
@@ -332,13 +362,20 @@ export class SubscriptionService {
       where: {
         subscriberUserId: userId,
         planVersion: { planId: plan.id },
-        status: { in: ["TRIALING", "ACTIVE", "PAST_DUE", "GRACE_PERIOD", "PAUSED", "CANCEL_AT_PERIOD_END"] },
+        status: {
+          in: ["TRIALING", "ACTIVE", "PAST_DUE", "GRACE_PERIOD", "PAUSED", "CANCEL_AT_PERIOD_END"],
+        },
       },
       select: { publicReference: true },
     });
-    if (existing !== null) throw new ConflictException("An active subscription already exists for this plan");
+    if (existing !== null)
+      throw new ConflictException("An active subscription already exists for this plan");
     const now = new Date();
-    const periodEnd = nextSubscriptionPeriodEnd(now, version.billingInterval, version.intervalCount);
+    const periodEnd = nextSubscriptionPeriodEnd(
+      now,
+      version.billingInterval,
+      version.intervalCount,
+    );
     const purpose = `subscription-renewal:${randomUUID()}`;
     return this.prisma.$transaction(async (database) => {
       const consent = await database.consentRecord.create({
@@ -349,14 +386,15 @@ export class SubscriptionService {
           policyVersion: version.termsVersion,
           channel: "CLIENT_MOBILE",
           locale: input.locale,
-          proofReference: `subscription:${plan.publicReference}:${version.versionNumber}`,
+          proofReference: `subscription:${plan.publicReference}:${String(version.versionNumber)}`,
         },
       });
       if (coupon?.firstSubscriptionOnly) {
         const previousSubscriptions = await database.subscription.count({
           where: { subscriberUserId: userId },
         });
-        if (previousSubscriptions > 0) throw new ConflictException("Coupon applies to a first subscription only");
+        if (previousSubscriptions > 0)
+          throw new ConflictException("Coupon applies to a first subscription only");
       }
       if (coupon !== null) {
         const claimed = await database.subscriptionCoupon.updateMany({
@@ -369,7 +407,8 @@ export class SubscriptionService {
           },
           data: { consumedRedemptions: { increment: 1 } },
         });
-        if (claimed.count !== 1) throw new ConflictException("Subscription coupon usage limit reached");
+        if (claimed.count !== 1)
+          throw new ConflictException("Subscription coupon usage limit reached");
       }
       const subscription = await database.subscription.create({
         data: {
@@ -380,7 +419,10 @@ export class SubscriptionService {
           currencyCode: version.currencyCode,
           ...(input.paymentMethodType === undefined
             ? {}
-            : { paymentMethodType: input.paymentMethodType, paymentMethodReference: input.paymentMethodReference }),
+            : {
+                paymentMethodType: input.paymentMethodType,
+                paymentMethodReference: input.paymentMethodReference,
+              }),
           status: version.trialDays > 0 ? "TRIALING" : "ACTIVE",
           startedAt: now,
           currentPeriodStart: now,
@@ -398,5 +440,4 @@ export class SubscriptionService {
       return subscription;
     });
   }
-
 }

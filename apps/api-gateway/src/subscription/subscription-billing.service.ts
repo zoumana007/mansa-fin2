@@ -3,7 +3,10 @@ import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
 import { nextSubscriptionPeriodEnd } from "./subscription-billing-policy.js";
-import { calculateSubscriptionCouponDiscount, couponCanApplyForCycle } from "./subscription-coupon-policy.js";
+import {
+  calculateSubscriptionCouponDiscount,
+  couponCanApplyForCycle,
+} from "./subscription-coupon-policy.js";
 import { calculateSubscriptionTax } from "./subscription-tax-policy.js";
 
 /** Prepares idempotent invoice drafts. Charging is owned by a later payment lot. */
@@ -40,12 +43,16 @@ export class SubscriptionBillingService {
           subscription.pendingPlanVersion !== null &&
           subscription.pendingPlanChangeAt !== null &&
           subscription.pendingPlanChangeAt <= now;
-        const billablePlanVersion = usePendingPlan ? subscription.pendingPlanVersion! : subscription.planVersion;
+        const billablePlanVersion = usePendingPlan
+          ? (subscription.pendingPlanVersion ?? subscription.planVersion)
+          : subscription.planVersion;
         const couponRedemption = subscription.couponRedemptions.find((redemption) => {
           const { coupon } = redemption;
-          return coupon.status === "ACTIVE" &&
+          return (
+            coupon.status === "ACTIVE" &&
             (coupon.currencyCode === null || coupon.currencyCode === subscription.currencyCode) &&
-            (coupon.minimumAmount === null || billablePlanVersion.baseAmount >= coupon.minimumAmount) &&
+            (coupon.minimumAmount === null ||
+              billablePlanVersion.baseAmount >= coupon.minimumAmount) &&
             couponCanApplyForCycle({
               duration: coupon.duration,
               durationCycles: coupon.durationCycles,
@@ -53,11 +60,16 @@ export class SubscriptionBillingService {
               validFrom: coupon.validFrom,
               validUntil: coupon.validUntil,
               now,
-            });
+            })
+          );
         });
-        const couponAmount = couponRedemption === undefined
-          ? { appliedDiscount: 0n, discountedAmount: billablePlanVersion.baseAmount }
-          : calculateSubscriptionCouponDiscount(billablePlanVersion.baseAmount, couponRedemption.coupon);
+        const couponAmount =
+          couponRedemption === undefined
+            ? { appliedDiscount: 0n, discountedAmount: billablePlanVersion.baseAmount }
+            : calculateSubscriptionCouponDiscount(
+                billablePlanVersion.baseAmount,
+                couponRedemption.coupon,
+              );
         const periodEnd = nextSubscriptionPeriodEnd(
           subscription.currentPeriodEnd,
           billablePlanVersion.billingInterval,
@@ -88,7 +100,11 @@ export class SubscriptionBillingService {
             currentPeriodEnd: periodEnd,
             nextBillingAt: periodEnd,
             ...(usePendingPlan
-              ? { planVersionId: billablePlanVersion.id, pendingPlanVersionId: null, pendingPlanChangeAt: null }
+              ? {
+                  planVersionId: billablePlanVersion.id,
+                  pendingPlanVersionId: null,
+                  pendingPlanChangeAt: null,
+                }
               : {}),
           },
         });

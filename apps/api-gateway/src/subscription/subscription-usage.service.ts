@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
 
 import { PrismaService } from "../database/prisma.service.js";
-import { aggregateSubscriptionUsage, type UsageAggregation } from "./subscription-usage-policy.js";
+import { aggregateSubscriptionUsage } from "./subscription-usage-policy.js";
 
 /** Internal ingestion boundary for trusted product/provider events, never client supplied counters. */
 @Injectable()
@@ -18,14 +18,22 @@ export class SubscriptionUsageService {
   }) {
     if (input.quantity < 0n) throw new Error("Usage quantity cannot be negative");
     const subscription = await this.prisma.subscription.findFirst({
-      where: { publicReference: input.subscriptionPublicReference, status: { in: ["TRIALING", "ACTIVE", "GRACE_PERIOD"] } },
+      where: {
+        publicReference: input.subscriptionPublicReference,
+        status: { in: ["TRIALING", "ACTIVE", "GRACE_PERIOD"] },
+      },
       select: {
         id: true,
-        planVersion: { select: { usageMetrics: { where: { internalCode: input.metricCode }, select: { id: true } } } },
+        planVersion: {
+          select: {
+            usageMetrics: { where: { internalCode: input.metricCode }, select: { id: true } },
+          },
+        },
       },
     });
     const metric = subscription?.planVersion.usageMetrics[0];
-    if (subscription === null || metric === undefined) throw new NotFoundException("Subscription usage metric not found");
+    if (subscription === null || metric === undefined)
+      throw new NotFoundException("Subscription usage metric not found");
     return this.prisma.subscriptionUsageEvent.upsert({
       where: {
         subscriptionId_metricId_sourceReference: {
@@ -58,9 +66,13 @@ export class SubscriptionUsageService {
     });
     if (metric === null) throw new NotFoundException("Subscription usage metric not found");
     const events = await this.prisma.subscriptionUsageEvent.findMany({
-      where: { subscriptionId, metricId, occurredAt: { gte: subscription.currentPeriodStart, lt: subscription.currentPeriodEnd } },
+      where: {
+        subscriptionId,
+        metricId,
+        occurredAt: { gte: subscription.currentPeriodStart, lt: subscription.currentPeriodEnd },
+      },
       select: { quantity: true, occurredAt: true, sourceReference: true },
     });
-    return aggregateSubscriptionUsage(metric.aggregation as UsageAggregation, events);
+    return aggregateSubscriptionUsage(metric.aggregation, events);
   }
 }

@@ -133,7 +133,6 @@ void test("expired signed QR returns only the same payer's existing payment and 
   assert.equal((await service.createQr(input, "payer-a")).receiptId, "receipt-id");
   const resolution = await service.resolvePendingQr(input, "payer-a");
   assert.equal(resolution.state, "COMPLETED");
-  if (resolution.state !== "COMPLETED") assert.fail("Le reçu existant doit être retrouvé.");
   assert.equal(resolution.payment.receiptId, "receipt-id");
   await assert.rejects(service.createQr(input, "payer-b"), BadRequestException);
   await assert.rejects(

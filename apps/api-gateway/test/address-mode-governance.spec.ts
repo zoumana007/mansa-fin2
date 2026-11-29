@@ -6,12 +6,13 @@ import { AddressModeService } from "../src/address-mode/address-mode.service.js"
 void test("address mode maker cannot approve their own country configuration", async () => {
   const service = new AddressModeService({
     addressModeConfiguration: {
-      findUnique: async () => ({
-        id: "configuration-id",
-        countryCode: "ML",
-        createdByUserId: "maker-id",
-        approvedByUserId: null,
-      }),
+      findUnique: () =>
+        Promise.resolve({
+          id: "configuration-id",
+          countryCode: "ML",
+          createdByUserId: "maker-id",
+          approvedByUserId: null,
+        }),
     },
   } as never);
 
@@ -24,12 +25,13 @@ void test("address mode maker cannot approve their own country configuration", a
 void test("address mode publishing requires a distinct maker and approver", async () => {
   const service = new AddressModeService({
     addressModeConfiguration: {
-      findUnique: async () => ({
-        id: "configuration-id",
-        countryCode: "ML",
-        createdByUserId: "maker-id",
-        approvedByUserId: "approver-id",
-      }),
+      findUnique: () =>
+        Promise.resolve({
+          id: "configuration-id",
+          countryCode: "ML",
+          createdByUserId: "maker-id",
+          approvedByUserId: "approver-id",
+        }),
     },
   } as never);
 

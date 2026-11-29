@@ -11,31 +11,49 @@ function serviceWith(
   let queryLocked = false;
   let created: Record<string, unknown> | null = null;
   const service = new SubscriptionCreditNoteService({
-    $transaction: (run: (database: unknown) => unknown) => run({
-      $queryRaw: () => { queryLocked = true; return Promise.resolve([]); },
-      subscriptionInvoice: { findFirst: () => { assert.equal(queryLocked, true); return Promise.resolve(invoice); } },
-      subscriptionCreditNote: {
-        aggregate: () => Promise.resolve({ _sum: { totalAmount: reserved } }),
-        create: ({ data }: { data: Record<string, unknown> }) => { created = data; return Promise.resolve(data); },
-      },
-    }),
+    $transaction: (run: (database: unknown) => unknown) =>
+      run({
+        $queryRaw: () => {
+          queryLocked = true;
+          return Promise.resolve([]);
+        },
+        subscriptionInvoice: {
+          findFirst: () => {
+            assert.equal(queryLocked, true);
+            return Promise.resolve(invoice);
+          },
+        },
+        subscriptionCreditNote: {
+          aggregate: () => Promise.resolve({ _sum: { totalAmount: reserved } }),
+          create: ({ data }: { data: Record<string, unknown> }) => {
+            created = data;
+            return Promise.resolve(data);
+          },
+        },
+      }),
   } as never);
   return { service, created: () => created };
 }
 
 const base = {
-  invoicePublicReference: "inv_1", reason: "Double prélèvement", correctedLines: [{ description: "Abonnement" }],
-  subtotalAmount: "100", taxAmount: "18", totalAmount: "118", resolution: "NEXT_INVOICE_CREDIT" as const,
+  invoicePublicReference: "inv_1",
+  reason: "Double prélèvement",
+  correctedLines: [{ description: "Abonnement" }],
+  subtotalAmount: "100",
+  taxAmount: "18",
+  totalAmount: "118",
+  resolution: "NEXT_INVOICE_CREDIT" as const,
 };
 
 void test("credit note draft locks the invoice and reserves a bounded amount", async () => {
   const setup = serviceWith({ id: "invoice", currencyCode: "XOF", totalAmount: 500n }, 200n);
   await setup.service.createDraft("operator", base);
   const created = setup.created();
-  assert.equal(created?.invoiceId, "invoice");
-  assert.equal(created?.currencyCode, "XOF");
-  assert.equal(created?.createdByUserId, "operator");
-  assert.equal(created?.status, undefined);
+  assert.ok(created);
+  assert.equal(created.invoiceId, "invoice");
+  assert.equal(created.currencyCode, "XOF");
+  assert.equal(created.createdByUserId, "operator");
+  assert.equal(created.status, undefined);
 });
 
 void test("credit note refuses amounts beyond the remaining invoice amount", async () => {
@@ -48,6 +66,12 @@ void test("credit note requires an issued source invoice and a consistent correc
   const absent = serviceWith(null);
   await assert.rejects(absent.service.createDraft("operator", base), NotFoundException);
   const setup = serviceWith({ id: "invoice", currencyCode: "XOF", totalAmount: 500n });
-  await assert.rejects(setup.service.createDraft("operator", { ...base, totalAmount: "119" }), ConflictException);
-  await assert.rejects(setup.service.createDraft("operator", { ...base, resolution: "REFUND_PENDING" }), ConflictException);
+  await assert.rejects(
+    setup.service.createDraft("operator", { ...base, totalAmount: "119" }),
+    ConflictException,
+  );
+  await assert.rejects(
+    setup.service.createDraft("operator", { ...base, resolution: "REFUND_PENDING" }),
+    ConflictException,
+  );
 });

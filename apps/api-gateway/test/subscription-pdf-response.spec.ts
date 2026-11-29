@@ -10,10 +10,10 @@ void test("invoice endpoint returns an unchanged binary stream through the JSON 
   const controller = new SubscriptionController(
     {} as never,
     {
-      renderForSubscriber: async (user: string, reference: string) => {
+      renderForSubscriber: (user: string, reference: string) => {
         assert.equal(user, "authenticated-user");
         assert.equal(reference, "invoice-1");
-        return bytes;
+        return Promise.resolve(bytes);
       },
     } as never,
   );

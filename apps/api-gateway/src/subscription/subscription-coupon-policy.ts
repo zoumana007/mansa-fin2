@@ -1,7 +1,7 @@
-export type SubscriptionCouponDiscount = {
+export interface SubscriptionCouponDiscount {
   discountType: "FIXED_AMOUNT" | "PERCENTAGE";
   discountValue: bigint;
-};
+}
 
 /**
  * Computes a bounded discount in minor currency units. A coupon can never
@@ -14,9 +14,10 @@ export function calculateSubscriptionCouponDiscount(
 ) {
   if (amount < 0n) throw new Error("Coupon base amount cannot be negative");
   if (coupon.discountValue < 0n) throw new Error("Coupon discount cannot be negative");
-  const discount = coupon.discountType === "FIXED_AMOUNT"
-    ? coupon.discountValue
-    : (amount * coupon.discountValue) / 10_000n;
+  const discount =
+    coupon.discountType === "FIXED_AMOUNT"
+      ? coupon.discountValue
+      : (amount * coupon.discountValue) / 10_000n;
   if (coupon.discountType === "PERCENTAGE" && coupon.discountValue > 10_000n)
     throw new Error("Coupon percentage exceeds 100 percent");
   const appliedDiscount = discount > amount ? amount : discount;

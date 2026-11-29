@@ -60,7 +60,10 @@ export class TontineRefundSettlementService {
     if (rows.length === 0 || rows.length > 10_000)
       throw new ConflictException("Paid round refunds are required for reconciliation");
     return rows.map((row) => {
-      if (row.instruction.tontineId !== tontineId || row.instruction.contribution.round.roundNumber !== roundNumber)
+      if (
+        row.instruction.tontineId !== tontineId ||
+        row.instruction.contribution.round.roundNumber !== roundNumber
+      )
         throw new ConflictException("Refund round evidence is inconsistent");
       const paid = this.paid(row, context);
       return { ...paid, snapshotHash: row.snapshotHash };
@@ -857,7 +860,7 @@ export class TontineRefundSettlementService {
             },
             actor,
           );
-          if (reservation?.status !== "POSTED")
+          if (reservation.status !== "POSTED")
             throw new ConflictException("Refund reservation was not posted");
           const settlement = await database.tontineRefundSettlement.create({
             data: {
@@ -899,7 +902,7 @@ export class TontineRefundSettlementService {
             },
             actor,
           );
-          if (payment?.status !== "POSTED")
+          if (payment.status !== "POSTED")
             throw new ConflictException("Refund payment was not posted");
           const paidAt = new Date(Math.max(Date.now(), now.getTime()));
           const claim = await database.tontineRefundSettlement.updateMany({

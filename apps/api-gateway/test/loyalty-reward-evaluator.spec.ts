@@ -13,7 +13,7 @@ const context = {
   paymentType: "CARD",
 };
 
-test("reward evaluator derives whole points without floating-point money", () => {
+void test("reward evaluator derives whole points without floating-point money", () => {
   const result = evaluateRewardRule(
     context,
     { countries: ["ML"], currencies: ["XOF"], minimumAmount: "10000" },
@@ -22,20 +22,26 @@ test("reward evaluator derives whole points without floating-point money", () =>
   assert.deepEqual(result, { eligible: true, reason: null, points: 10n });
 });
 
-test("reward evaluator enforces exclusions and caps before a grant can be created", () => {
+void test("reward evaluator enforces exclusions and caps before a grant can be created", () => {
   assert.deepEqual(
-    evaluateRewardRule({ ...context, isRefunded: true }, { excludeRefunded: true }, { kind: "FIXED_POINTS", points: "25" }),
+    evaluateRewardRule(
+      { ...context, isRefunded: true },
+      { excludeRefunded: true },
+      { kind: "FIXED_POINTS", points: "25" },
+    ),
     { eligible: false, reason: "refunded", points: 0n },
   );
-  assert.deepEqual(
-    evaluateRewardRule(context, {}, { kind: "FIXED_POINTS", points: "25" }, 8n),
-    { eligible: true, reason: null, points: 8n },
-  );
+  assert.deepEqual(evaluateRewardRule(context, {}, { kind: "FIXED_POINTS", points: "25" }, 8n), {
+    eligible: true,
+    reason: null,
+    points: 8n,
+  });
 });
 
-test("reward evaluator rejects imprecise or unsafe formulas", () => {
+void test("reward evaluator rejects imprecise or unsafe formulas", () => {
   assert.throws(
-    () => evaluateRewardRule(context, { minimumAmount: "1.5" }, { kind: "FIXED_POINTS", points: "1" }),
+    () =>
+      evaluateRewardRule(context, { minimumAmount: "1.5" }, { kind: "FIXED_POINTS", points: "1" }),
     /minimumAmount/,
   );
   assert.throws(

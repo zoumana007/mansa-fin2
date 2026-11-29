@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-export type SubscriptionInvoiceDocumentSnapshot = {
+export interface SubscriptionInvoiceDocumentSnapshot {
   legalNumber: string;
   invoiceReference: string;
   issuer: {
@@ -19,14 +19,14 @@ export type SubscriptionInvoiceDocumentSnapshot = {
     address: Record<string, unknown>;
   } | null;
   /** Present on invoices issued after line-item support was introduced. */
-  lines?: Array<{
+  lines?: {
     description: string;
     quantity: string;
     unitAmount: string;
     discountAmount: string;
     taxAmount: string;
     totalAmount: string;
-  }>;
+  }[];
   currencyCode: string;
   periodStart: string;
   periodEnd: string;
@@ -35,7 +35,7 @@ export type SubscriptionInvoiceDocumentSnapshot = {
   taxAmount: string;
   totalAmount: string;
   issuedAt: string;
-};
+}
 
 export function hashSubscriptionInvoiceDocument(snapshot: SubscriptionInvoiceDocumentSnapshot) {
   return createHash("sha256").update(JSON.stringify(snapshot)).digest("hex");

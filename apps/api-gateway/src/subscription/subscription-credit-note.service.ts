@@ -7,7 +7,8 @@ import type { Prisma } from "../generated/prisma/client.js";
 type CreditResolution = "NONE" | "NEXT_INVOICE_CREDIT" | "REFUND_PENDING";
 
 function parseAmount(value: string, field: string): bigint {
-  if (!/^\d+$/.test(value)) throw new ConflictException(`${field} must be a non-negative minor amount`);
+  if (!/^\d+$/.test(value))
+    throw new ConflictException(`${field} must be a non-negative minor amount`);
   return BigInt(value);
 }
 
@@ -55,7 +56,8 @@ export class SubscriptionCreditNoteService {
     if (totalAmount === 0n || subtotalAmount + taxAmount !== totalAmount)
       throw new ConflictException("Credit note amounts are inconsistent");
     const correctedLines = validateCorrectedLines(input.correctedLines);
-    const resolutionReference = input.resolutionReference?.trim() || null;
+    const rawResolutionReference = input.resolutionReference?.trim() ?? "";
+    const resolutionReference = rawResolutionReference === "" ? null : rawResolutionReference;
     if (input.resolution === "REFUND_PENDING" && resolutionReference === null)
       throw new ConflictException("A refund reference is required for a pending refund");
 
