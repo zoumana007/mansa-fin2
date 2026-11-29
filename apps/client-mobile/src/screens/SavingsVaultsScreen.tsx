@@ -45,6 +45,8 @@ export function SavingsVaultsScreen(props: ClientRuntime) {
 
 function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   const [vaults, setVaults] = useState<ClientSavingsVault[] | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
@@ -117,11 +119,18 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     const current = requests.begin("list");
+    setLoading(true);
+    setLoadError(null);
     try {
       const result = await listClientSavingsVaults(session);
       if (current()) setVaults(result);
-    } catch (caught) {
-      if (current()) setError(caught instanceof Error ? caught.message : "Coffres indisponibles.");
+    } catch {
+      if (current()) {
+        setVaults(null);
+        setLoadError("Impossible d’actualiser les coffres. Réessayez.");
+      }
+    } finally {
+      if (current()) setLoading(false);
     }
   }, [connectionState, session, requests]);
 
@@ -523,7 +532,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
       )}
       <ActionButton
         accessibilityHint="Relit les coffres et leur solde depuis Mansa"
-        disabled={submitting}
+        disabled={submitting || loading}
         onPress={() => {
           setError(null);
           void load();
@@ -631,10 +640,13 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           </ActionButton>
         </GlassPanel>
       )}
-      {vaults === null && error === null ? (
-        <ContentState message="Chargement des coffres…" state="loading" />
-      ) : null}
-      {vaults?.length === 0 ? (
+      {loading ? <ContentState message="Chargement des coffres…" state="loading" /> : null}
+      {loadError === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {loadError}
+        </Text>
+      )}
+      {!loading && vaults?.length === 0 ? (
         <ContentState message="Aucun coffre pour le moment." state="empty" />
       ) : null}
       {vaults?.map((vault) => {

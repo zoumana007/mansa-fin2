@@ -1925,6 +1925,7 @@ model User {
   transactionCategories                ClientTransactionCategory[]           @relation("ClientTransactionCategoryOwner")
   subscriptionCandidateDecisions       ClientSubscriptionCandidateDecision[] @relation("ClientSubscriptionCandidateDecisionOwner")
   clientSubscriptions                  ClientSubscription[]                  @relation("ClientSubscriptionOwner")
+  clientSubscriptionTransactions       ClientSubscriptionTransaction[]
   clientSubscriptionBudgets            ClientSubscriptionBudget[]
   profileAuditEntries                  UserProfileAudit[]                    @relation("UserProfileAuditActor")
   initiatedTransfers                   Transfer[]                            @relation("TransferInitiator")
@@ -2039,13 +2040,13 @@ model ClientTransactionCategory {
 /// An owner-scoped acknowledgement of a recurring-payment candidate. It is not
 /// a provider mandate, cancellation request, or payment instruction.
 model ClientSubscriptionCandidateDecision {
-  id           String                              @id @default(uuid()) @db.Uuid
+  id           String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ownerUserId  String                              @map("owner_user_id") @db.Uuid
   merchantId   String                              @map("merchant_id") @db.Uuid
   currencyCode String                              @map("currency_code") @db.Char(3)
   decision     ClientSubscriptionCandidateDecisionStatus
   createdAt    DateTime                            @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt    DateTime                            @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedAt    DateTime                            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   owner        User                                @relation("ClientSubscriptionCandidateDecisionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
 
   @@unique([ownerUserId, merchantId, currencyCode], map: "client_sub_candidate_decisions_owner_merchant_currency_key")
@@ -2056,7 +2057,7 @@ model ClientSubscriptionCandidateDecision {
 /// Private personal subscription tracking. This never represents a Mansa billing
 /// agreement, provider mandate, collection instruction, or cancellation.
 model ClientSubscription {
-  id                  String                      @id @default(uuid()) @db.Uuid
+  id                  String                      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   ownerUserId         String                      @map("owner_user_id") @db.Uuid
   displayName         String                      @map("display_name") @db.VarChar(120)
   merchantId          String?                     @map("merchant_id") @db.Uuid
@@ -2072,8 +2073,8 @@ model ClientSubscription {
   isEssential         Boolean                     @default(false) @map("is_essential")
   note                String?                     @db.VarChar(1000)
   createdAt           DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt           DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
-  owner               User                        @relation("ClientSubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict)
+  updatedAt           DateTime                    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  owner               User                        @relation("ClientSubscriptionOwner", fields: [ownerUserId], references: [id], onDelete: Restrict, map: "client_subscriptions_owner_fkey")
   transactionLinks    ClientSubscriptionTransaction[]
   priceChanges        ClientSubscriptionPriceChange[]
   creationRequest     ClientSubscriptionCreationRequest?
@@ -2123,16 +2124,17 @@ model ClientSubscriptionPriceChange {
 
 /// Private reference only; it never changes the linked Ledger transaction.
 model ClientSubscriptionTransaction {
-  id                     String             @id @default(uuid()) @db.Uuid
+  id                     String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   subscriptionId         String             @map("subscription_id") @db.Uuid
   ownerUserId            String             @map("owner_user_id") @db.Uuid
   transactionId          String             @map("transaction_id") @db.Uuid
   createdAt              DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
-  subscription           ClientSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  transaction            LedgerTransaction  @relation(fields: [transactionId], references: [id], onDelete: Restrict)
+  subscription           ClientSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict, map: "client_subscription_transactions_subscription_fkey")
+  owner                  User               @relation(fields: [ownerUserId], references: [id], onDelete: Restrict, map: "client_subscription_transactions_owner_fkey")
+  transaction            LedgerTransaction  @relation(fields: [transactionId], references: [id], onDelete: Restrict, map: "client_subscription_transactions_transaction_fkey")
 
-  @@unique([subscriptionId, transactionId])
-  @@index([ownerUserId, transactionId])
+  @@unique([subscriptionId, transactionId], map: "client_subscription_transactions_subscription_transaction_key")
+  @@index([ownerUserId, transactionId], map: "client_subscription_transactions_owner_transaction_idx")
   @@map("client_subscription_transactions")
 }
 

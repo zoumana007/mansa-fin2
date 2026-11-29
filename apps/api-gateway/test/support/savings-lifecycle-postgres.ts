@@ -1167,6 +1167,14 @@ try {
     ]);
     assert.equal(created[0].id, created[1].id);
     const budgetId = created[0].id;
+    const reloaded = (await budgets.list(audited.owner.id)).find((row) => row.id === budgetId);
+    assert.ok(reloaded);
+    assert.equal(reloaded.limitAmount, BigInt(input.limitAmount));
+    assert.equal(reloaded.periodEnd.toISOString(), input.periodEnd);
+    assert.equal(
+      (await budgets.list(f.owner.id)).some((row) => row.id === budgetId),
+      false,
+    );
     const events = () =>
       prisma.accessAudit.findMany({
         where: { targetType: "client_budget", targetId: budgetId },
@@ -2499,6 +2507,7 @@ try {
       sourceWalletId: f.source.id,
       title: "Projet A",
       category: "urgence",
+      targetAmount: "9007199254740993",
       idempotencyKey: randomUUID(),
     },
     {
@@ -2515,11 +2524,17 @@ try {
     if (attempt.status === "rejected")
       assert.equal((attempt.reason as { getStatus(): number }).getStatus(), 409);
   // Deliberately replay the exact inputs after all concurrent attempts settled.
-  const distinct = [];
+  const distinct: Awaited<ReturnType<SavingsService["create"]>>[] = [];
   for (const input of distinctInputs) distinct.push(await service.create(f.owner.id, input));
   assert.equal(distinct.length, 2);
   assert.ok(distinct[0] && distinct[1]);
   assert.notEqual(distinct[0].wallet.id, distinct[1].wallet.id);
+  const reloadedVaults = await service.list(f.owner.id);
+  assert.equal(
+    reloadedVaults.find((vault) => vault.id === distinct[0]?.id)?.targetAmount,
+    "9007199254740993",
+  );
+  assert.equal(reloadedVaults.find((vault) => vault.id === distinct[1]?.id)?.targetAmount, null);
   const fund = { walletId: f.source.id, amount: "300", idempotencyKey: randomUUID() };
   const first = await service.fund(f.owner.id, f.vault.id, fund);
   assert.equal(first.status, "POSTED");

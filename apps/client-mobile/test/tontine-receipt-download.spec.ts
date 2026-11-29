@@ -63,6 +63,10 @@ function device(failure = "") {
       failure === "read"
         ? Promise.reject(new Error("Read failed"))
         : Promise.resolve(failure === "signature" ? "eyJlc" : "JVBERi0="),
+    readTail: () =>
+      Promise.resolve(
+        Buffer.from("\nstartxref\n30\n%%EOF\n".padStart(100, " ")).toString("base64"),
+      ),
     fileSize: () =>
       failure === "size" ? Promise.reject(new Error("Size read failed")) : Promise.resolve(100),
     share: (uri) => {

@@ -12,6 +12,7 @@ void test("pending transfer records retain only a complete retry-safe request", 
       countryCode: "ML",
       environment: "test",
       idempotencyKey: "client-transfer-key",
+      expectedTotalDebit: "5075",
       message: "Partage",
     }),
   );
@@ -23,6 +24,7 @@ void test("pending transfer records retain only a complete retry-safe request", 
     countryCode: "ML",
     environment: "test",
     idempotencyKey: "client-transfer-key",
+    expectedTotalDebit: "5075",
     message: "Partage",
   });
 });

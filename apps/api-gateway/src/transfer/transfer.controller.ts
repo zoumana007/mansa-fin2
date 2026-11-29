@@ -30,6 +30,7 @@ import {
   CreateExpenseGroupDto,
   BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
+  ReconcileMansaTransferDto,
   CreateScheduledTransferDto,
   DecideTransferReviewDto,
   QuoteMansaTransferDto,
@@ -61,6 +62,12 @@ export class TransferController {
   @ApiCreatedResponse()
   create(@Body() input: CreateMansaTransferDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createMansa(input, request.authentication.userId);
+  }
+  @Post("mansa/reconcile")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  reconcileMansa(@Body() input: ReconcileMansaTransferDto, @Req() request: AuthenticatedRequest) {
+    return this.transfers.reconcileMansaTransfer(input, request.authentication.userId);
   }
   @Post("mansa/:transferId/reconfirm")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)

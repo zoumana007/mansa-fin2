@@ -12,6 +12,10 @@ void test("activity keeps ledger-derived historical balances and accessible glas
   assert.match(source, /MotionPressable/);
   assert.match(source, /clientSpaceThemes\.home/);
   assert.match(source, /ActivityReceiptScreen/);
+  assert.match(source, /key=\{JSON.stringify\(\[session.apiBaseUrl, session.payerWalletId\]\)\}/);
+  assert.match(source, /historyRequests.invalidate\(\)/);
+  assert.match(source, /Catégories indisponibles. Les transactions restent consultables./);
+  assert.ok(source.indexOf("setEntries(snapshot.history)") < source.indexOf("await categoryRead"));
 });
 
 void test("payment history renders authenticated transaction details and receipts", async () => {

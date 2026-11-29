@@ -52,9 +52,11 @@ function FinancialDocumentsContent({
 }: ClientRuntime & { onBack: () => void }) {
   const [documents, setDocuments] = useState<ClientFinancialDocument[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const listLock = useRef(false);
+  const listLock = useRef<symbol | null>(null);
   const [selected, setSelected] = useState<ClientFinancialDocument | null>(null);
   const [loading, setLoading] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -64,8 +66,10 @@ function FinancialDocumentsContent({
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
     const current = requests.begin("list");
+    const lock = Symbol();
+    listLock.current = lock;
     setLoading(true);
-    setError(null);
+    setListError(null);
     try {
       const result = await listClientFinancialDocumentPage(session);
       if (current()) {
@@ -74,8 +78,9 @@ function FinancialDocumentsContent({
       }
     } catch (caught) {
       if (current())
-        setError(caught instanceof Error ? caught.message : "Documents indisponibles.");
+        setListError(caught instanceof Error ? caught.message : "Documents indisponibles.");
     } finally {
+      if (listLock.current === lock) listLock.current = null;
       if (current()) setLoading(false);
     }
   }, [connectionState, session, requests]);
@@ -85,13 +90,14 @@ function FinancialDocumentsContent({
       documents === null ||
       nextCursor === null ||
       loading ||
-      listLock.current
+      listLock.current !== null
     )
       return;
-    listLock.current = true;
+    const lock = Symbol();
+    listLock.current = lock;
     const current = requests.begin("list");
     setLoading(true);
-    setError(null);
+    setListError(null);
     try {
       const page = await listClientFinancialDocumentPage(session, nextCursor);
       if (current()) {
@@ -101,19 +107,20 @@ function FinancialDocumentsContent({
       }
     } catch (caught) {
       if (current())
-        setError(
+        setListError(
           caught instanceof Error
             ? caught.message
             : "La suite des documents est indisponible. Réessayez.",
         );
     } finally {
-      listLock.current = false;
+      if (listLock.current === lock) listLock.current = null;
       if (current()) setLoading(false);
     }
   };
   useEffect(() => {
     setArchiving(false);
     setArchiveNotice(null);
+    setOpening(null);
     void load();
     return () => {
       requests.invalidate();
@@ -121,24 +128,35 @@ function FinancialDocumentsContent({
   }, [load, requests]);
 
   const open = useCallback(
-    async (document: Pick<ClientFinancialDocument, "id">, reference?: string) => {
-      if (session === null) return;
-      if (reference === undefined) requests.invalidate("confirmed");
+    async (
+      document: Pick<ClientFinancialDocument, "id"> &
+        Partial<Pick<ClientFinancialDocument, "publicReference">>,
+      confirmedReference?: string,
+    ) => {
+      if (session === null) return false;
+      if (confirmedReference === undefined) requests.invalidate("confirmed");
+      const reference = confirmedReference ?? document.publicReference;
       const current = requests.begin("detail");
       requests.invalidate("download");
       requests.invalidate("archive");
       setArchiveNotice(null);
       setError(null);
+      setOpening(document.id);
       try {
         const result = await getClientFinancialDocument(session, document.id);
         if (result.id !== document.id)
           throw new Error("Le document retourné ne correspond pas à votre sélection.");
         if (reference !== undefined && result.publicReference !== reference)
-          throw new Error("Le relevé retourné ne correspond pas à la confirmation.");
-        if (current()) setSelected(result);
+          throw new Error("Le document retourné ne correspond pas à la référence attendue.");
+        if (!current()) return false;
+        setSelected(result);
+        return true;
       } catch (caught) {
         if (current())
           setError(caught instanceof Error ? caught.message : "Document indisponible.");
+        return false;
+      } finally {
+        if (current()) setOpening(null);
       }
     },
     [session, requests],
@@ -149,8 +167,8 @@ function FinancialDocumentsContent({
       const current = requests.begin("confirmed");
       await load();
       if (current() && result.documentId !== undefined) {
-        await open({ id: result.documentId }, result.publicReference);
-        if (current() && result.artifactArchived)
+        const opened = await open({ id: result.documentId }, result.publicReference);
+        if (opened && current() && result.artifactArchived)
           setArchiveNotice(
             "Copie privée archivée et vérifiée. Elle reste non signée et non officielle.",
           );
@@ -365,8 +383,10 @@ function FinancialDocumentsContent({
       {loading && documents === null ? (
         <ContentState message="Chargement des documents…" state="loading" />
       ) : null}
+      {listError === null ? null : <ContentState message={listError} state="error" />}
       {error === null ? null : <ContentState message={error} state="error" />}
-      {documents?.length === 0 ? (
+      {opening === null ? null : <ContentState message="Ouverture du document…" state="loading" />}
+      {!loading && listError === null && documents?.length === 0 ? (
         <ContentState message="Aucun document pour le moment." state="empty" />
       ) : null}
       {documents?.map((document) => (

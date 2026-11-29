@@ -1,4 +1,11 @@
 import type { ClientSession } from "./client-session";
+import {
+  annotationRecord,
+  annotationSegment,
+  annotationText,
+  requestTransactionAnnotation,
+} from "./transaction-annotation-request";
+
 export interface ClientTransactionNote {
   id: string;
   transactionId: string;
@@ -6,45 +13,60 @@ export interface ClientTransactionNote {
   createdAt: string;
   updatedAt: string;
 }
-async function request<T>(
-  session: ClientSession,
-  path: string,
-  method: "GET" | "PUT",
-  body?: unknown,
-  fetcher: typeof fetch = fetch,
-): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new Error("La note de transaction est indisponible.");
-  return payload as T;
+
+function parseNote(value: unknown): ClientTransactionNote {
+  const row = annotationRecord(value);
+  if (
+    typeof row.id !== "string" ||
+    !row.id ||
+    typeof row.transactionId !== "string" ||
+    !row.transactionId ||
+    typeof row.body !== "string" ||
+    !row.body ||
+    typeof row.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(row.createdAt)) ||
+    typeof row.updatedAt !== "string" ||
+    !Number.isFinite(Date.parse(row.updatedAt))
+  )
+    throw new Error("Réponse d’annotation invalide.");
+  return {
+    id: row.id,
+    transactionId: row.transactionId,
+    body: row.body,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
 }
-export function listClientTransactionNotes(session: ClientSession, fetcher?: typeof fetch) {
-  return request<ClientTransactionNote[]>(
+
+export async function listClientTransactionNotes(session: ClientSession, fetcher?: typeof fetch) {
+  const rows = await requestTransactionAnnotation(
     session,
     "/v1/transaction-notes",
     "GET",
     undefined,
     fetcher,
   );
+  if (!Array.isArray(rows)) throw new Error("Liste d’annotations invalide.");
+  return rows.map(parseNote);
 }
-export function setClientTransactionNote(
+
+export async function setClientTransactionNote(
   session: ClientSession,
   transactionId: string,
   body: string,
   fetcher?: typeof fetch,
 ) {
-  return request<ClientTransactionNote>(
-    session,
-    `/v1/transaction-notes/${encodeURIComponent(transactionId)}`,
-    "PUT",
-    { body },
-    fetcher,
+  const normalized = annotationText(body, 1000);
+  const row = parseNote(
+    await requestTransactionAnnotation(
+      session,
+      `/v1/transaction-notes/${annotationSegment(transactionId)}`,
+      "PUT",
+      { body: normalized },
+      fetcher,
+    ),
   );
+  if (row.transactionId !== transactionId || row.body !== normalized)
+    throw new Error("L’annotation enregistrée ne correspond pas à la demande.");
+  return row;
 }

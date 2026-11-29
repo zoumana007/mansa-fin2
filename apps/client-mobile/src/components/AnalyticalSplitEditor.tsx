@@ -5,7 +5,7 @@ import { ActionButton } from "./ActionButton";
 import type { ClientSession } from "../api/client-session";
 import {
   getAnalyticalSplitContext,
-  replaceAnalyticalSplit,
+  saveAndReadAnalyticalSplit,
   type AnalyticalSplitContext,
 } from "../api/analytical-splits";
 import {
@@ -104,22 +104,14 @@ export function AnalyticalSplitEditor({
     setMessage(null);
     setSuccess(false);
     try {
-      await replaceAnalyticalSplit(
+      const confirmed = await saveAndReadAnalyticalSplit(
         session,
         transactionId,
-        context.currencyCode,
+        context,
         allocations,
-        context.revision?.version ?? 0,
       );
       if (ticket !== sequence.current) return;
-      setContext({
-        ...context,
-        revision: {
-          version: (context.revision?.version ?? 0) + 1,
-          currencyCode: context.currencyCode,
-          allocations,
-        },
-      });
+      setContext(confirmed);
       setRows((current) =>
         current.map((row, index) => ({
           ...row,

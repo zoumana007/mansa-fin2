@@ -43,6 +43,30 @@ const reply =
   (value: unknown): typeof fetch =>
   () =>
     Promise.resolve(new Response(JSON.stringify(value)));
+void test("a fresh budget read returns the saved limit even if the usage endpoint fails", async () => {
+  let saved: typeof budget | undefined;
+  const fetcher: typeof fetch = (url, init) => {
+    assert.equal(typeof url, "string");
+    if ((url as string).endsWith("/usage"))
+      return Promise.resolve(new Response(null, { status: 503 }));
+    if (init?.method === "POST") {
+      assert.equal(typeof init.body, "string");
+      assert.partialDeepStrictEqual(JSON.parse(init.body as string), {
+        limitAmount: budget.limitAmount,
+      });
+      saved = budget;
+      return reply(saved)(url);
+    }
+    return reply(saved === undefined ? [] : [saved])(url);
+  };
+  await createClientBudget(session, input, fetcher);
+  const [list, usage] = await Promise.allSettled([
+    listClientBudgets({ ...session }, fetcher),
+    getClientBudgetUsage(session, fetcher),
+  ]);
+  assert.deepEqual(list, { status: "fulfilled", value: [budget] });
+  assert.equal(usage.status, "rejected");
+});
 void test("budget projection retains exact money and dates, discards internal fields, rejects unsafe render values", () => {
   assert.deepEqual(
     parseClientBudgets([{ ...budget, ownerUserId: "private", privateHash: "private" }]),

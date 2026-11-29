@@ -177,12 +177,12 @@ export class WalletService {
                     type: true,
                     status: true,
                     feeAmount: true,
-                    receipt: { select: { publicReference: true } },
+                    receipt: { select: { id: true, publicReference: true } },
                     transfer: {
                       select: {
                         publicReference: true,
                         status: true,
-                        receipt: { select: { publicReference: true } },
+                        receipt: { select: { id: true, publicReference: true } },
                       },
                     },
                   },
@@ -214,6 +214,7 @@ export class WalletService {
                 status: payment.status,
                 feeAmount: payment.feeAmount.toString(),
                 receiptReference: payment.receipt?.publicReference ?? null,
+                receiptId: payment.receipt?.id ?? null,
               }
             : {
                 kind: "TRANSFER" as const,
@@ -221,6 +222,7 @@ export class WalletService {
                 status: payment.transfer.status,
                 feeAmount: payment.feeAmount.toString(),
                 receiptReference: payment.transfer.receipt?.publicReference ?? null,
+                receiptId: payment.transfer.receipt?.id ?? null,
               };
       const result = {
         ...entry,
@@ -313,7 +315,9 @@ export class WalletService {
         return {
           ...entry,
           amount: entry.amount.toString(),
-          exactAmount: exactLedgerAmountFromAtoms(entry.amount * EXACT_LEDGER_SCALE + BigInt(entry.fractionalAtoms)),
+          exactAmount: exactLedgerAmountFromAtoms(
+            entry.amount * EXACT_LEDGER_SCALE + BigInt(entry.fractionalAtoms),
+          ),
           transaction: {
             ...transaction,
             personalNote: transactionNotes[0] ?? null,

@@ -13,8 +13,10 @@ import {
   getClientTransfer,
   majorAmountToMinor,
   quoteMansaTransfer,
+  reconcileMansaTransfer,
   reconfirmReviewedMansaTransfer,
   transferEstimatedCompletionLabel,
+  TransferApiError,
 } from "../api/transfers";
 import type { ClientTransfer, MansaTransferQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
@@ -31,19 +33,30 @@ import {
 } from "../utils/transfer-outcome";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 
-export function MansaTransferScreen({
+type Props = ClientRuntime & {
+  initialRecipientHandle: string | null;
+  onClearReviewedTransfer: () => void;
+  onOpenHistory: () => void;
+  reviewedTransfer: ClientTransfer | null;
+};
+
+export function MansaTransferScreen(props: Props) {
+  return (
+    <MansaTransferJourney
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function MansaTransferJourney({
   connectionState,
   initialRecipientHandle,
   onClearReviewedTransfer,
   onOpenHistory,
   reviewedTransfer,
   session,
-}: ClientRuntime & {
-  initialRecipientHandle: string | null;
-  onClearReviewedTransfer: () => void;
-  onOpenHistory: () => void;
-  reviewedTransfer: ClientTransfer | null;
-}) {
+}: Props) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [message, setMessage] = useState("");
@@ -55,7 +68,11 @@ export function MansaTransferScreen({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
+  const [notFoundOnServer, setNotFoundOnServer] = useState(false);
+  const [legacyPending, setLegacyPending] = useState(false);
   const submitting = useRef(false);
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
 
   useEffect(() => {
     if (session === null || connectionState !== "online") return;
@@ -82,12 +99,13 @@ export function MansaTransferScreen({
   }, [initialRecipientHandle]);
 
   useEffect(() => {
-    if (session === null || connectionState !== "online") return;
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
     let active = true;
-    void loadPendingMansaTransfer()
+    void loadPendingMansaTransfer({ apiBaseUrl, payerWalletId })
       .then((pending) => {
         if (active) {
-          if (pending?.senderWalletId === session.payerWalletId) setPendingTransfer(pending);
+          setPendingTransfer(pending?.command ?? null);
+          setLegacyPending(pending?.legacy ?? false);
           setRestored(true);
         }
       })
@@ -97,7 +115,7 @@ export function MansaTransferScreen({
     return () => {
       active = false;
     };
-  }, [connectionState, session]);
+  }, [apiBaseUrl, payerWalletId]);
 
   if (session === null)
     return <ContentState message="Connectez-vous pour effectuer un transfert." state="empty" />;
@@ -171,39 +189,76 @@ export function MansaTransferScreen({
     }
   };
 
-  const submit = async (pending: PendingMansaTransfer, restore: boolean, transferId?: string) => {
-    if (submitting.current) return;
+  const submit = async (
+    pending: PendingMansaTransfer,
+    restore: boolean,
+    transferId?: string,
+    readOnly = false,
+  ) => {
+    if (submitting.current || (legacyPending && !readOnly)) return;
     submitting.current = true;
     setLoading(true);
     setError(null);
+    setNotFoundOnServer(false);
     let stored = restore;
     try {
       if (!restore) {
-        await savePendingMansaTransfer(pending);
+        await savePendingMansaTransfer(session, pending);
         stored = true;
       }
-      // A known reference is refreshed by GET. Replay the original key only when no valid response was received.
-      const transfer = await withDocumentRequestDeadline((signal) => {
+      const transfer = await withDocumentRequestDeadline(async (signal) => {
         const fetcher: typeof fetch = (input, init) =>
           fetch(input, { ...init, signal, redirect: "error", cache: "no-store" });
         const { reviewedTransferId, ...command } = pending;
-        return transferId !== undefined
-          ? getClientTransfer(session, transferId, fetcher)
-          : reviewedTransferId === undefined
-            ? createMansaTransfer(session, command, fetcher)
-            : reconfirmReviewedMansaTransfer(session, reviewedTransferId, command, fetcher);
+        if (transferId !== undefined) return getClientTransfer(session, transferId, fetcher);
+        if (readOnly) return (await reconcileMansaTransfer(session, pending, fetcher)).transfer;
+        return reviewedTransferId === undefined
+          ? createMansaTransfer(session, command, fetcher)
+          : reconfirmReviewedMansaTransfer(session, reviewedTransferId, command, fetcher);
       });
+      if (transfer === null) {
+        setNotFoundOnServer(true);
+        return;
+      }
       assertTransferMatchesIntent(transfer, pending);
       if (transferId !== undefined && transfer.id !== transferId)
         throw new Error("La référence de suivi ne correspond pas au transfert.");
       const outcome = describeTransferOutcome(transfer);
       if (outcome.acknowledged) {
-        await clearPendingMansaTransfer().catch(() => undefined);
+        await clearPendingMansaTransfer(session, pending, legacyPending).catch(() => undefined);
         setPendingTransfer(null);
+        setLegacyPending(false);
       } else setPendingTransfer(pending);
       setCompleted(transfer);
     } catch (caught) {
+      if (
+        stored &&
+        !restore &&
+        caught instanceof TransferApiError &&
+        caught.status === 409 &&
+        caught.code === "TRANSFER_QUOTE_CHANGED"
+      ) {
+        try {
+          await clearPendingMansaTransfer(session, pending);
+          setPendingTransfer(null);
+          setQuote(null);
+          setIdempotencyKey("");
+          setError("Le total a changé. Consultez un nouveau devis avant de confirmer.");
+          return;
+        } catch {
+          // Keep the original record locked when secure storage cannot be cleared.
+        }
+      }
       if (stored) setPendingTransfer(pending);
+      else {
+        try {
+          const existing = await loadPendingMansaTransfer(session);
+          setPendingTransfer(existing?.command ?? null);
+          setLegacyPending(existing?.legacy ?? false);
+        } catch {
+          setRestored(false);
+        }
+      }
       setError(caught instanceof Error ? caught.message : "Transfert impossible à confirmer.");
     } finally {
       submitting.current = false;
@@ -218,6 +273,7 @@ export function MansaTransferScreen({
       quote === null ||
       !quote.canProceed ||
       !quote.recipient.verified ||
+      !/^[1-9]\d{0,38}$/.test(quote.totalDebit) ||
       idempotencyKey.length === 0
     )
       return;
@@ -230,6 +286,7 @@ export function MansaTransferScreen({
         countryCode: quote.countryCode,
         environment: quote.environment,
         idempotencyKey,
+        expectedTotalDebit: quote.totalDebit,
         ...(message.trim().length === 0 ? {} : { message: message.trim() }),
         ...(reviewedTransfer === null ? {} : { reviewedTransferId: reviewedTransfer.id }),
       },
@@ -239,7 +296,7 @@ export function MansaTransferScreen({
 
   const verifyPending = async () => {
     if (pendingTransfer === null) return;
-    await submit(pendingTransfer, true, completed?.id);
+    await submit(pendingTransfer, true, completed?.id, true);
   };
 
   if (loading) return <ContentState message="Vérification sécurisée par Mansa…" state="loading" />;
@@ -326,8 +383,7 @@ export function MansaTransferScreen({
           Vérification du transfert en cours
         </Text>
         <Text style={styles.body}>
-          Mansa vérifie le résultat avec la même référence sécurisée. Ne créez pas un nouveau
-          transfert pendant cette vérification.
+          Vérifiez d’abord si Mansa a reçu le transfert. Cette vérification ne lance aucun débit.
         </Text>
         <Text style={styles.body}>
           Montant : {formatMinorAmount(pendingTransfer.amount, pendingTransfer.currencyCode)}
@@ -340,6 +396,26 @@ export function MansaTransferScreen({
         >
           Vérifier le transfert
         </ActionButton>
+        {notFoundOnServer && legacyPending ? (
+          <Text style={styles.body}>
+            Ce virement a été enregistré avant la mise à jour et son serveur d’origine est inconnu.
+            Il n’a pas été renvoyé. Vérifiez votre historique ou contactez l’assistance Mansa.
+          </Text>
+        ) : null}
+        {notFoundOnServer && !legacyPending ? (
+          <>
+            <Text style={styles.body}>
+              Transfert pas encore retrouvé. Aucun ordre n’a été renvoyé.
+            </Text>
+            <ActionButton
+              accessibilityHint="Renvoie uniquement le transfert déjà confirmé avec sa clé d’origine"
+              onPress={() => void submit(pendingTransfer, true)}
+              variant="secondary"
+            >
+              Renvoyer le transfert d’origine
+            </ActionButton>
+          </>
+        ) : null}
       </View>
     );
 

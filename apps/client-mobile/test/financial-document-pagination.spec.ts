@@ -24,6 +24,7 @@ void test("page API sends authenticated bounded requests and appends beyond 100 
     assert.equal(url, "https://api.test/v1/financial-documents/me/page");
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer private");
     assert.equal(init?.redirect, "error");
+    assert.equal(init.cache, "no-store");
     return reply({ documents: first, nextCursor: id(49) })(url, init);
   });
   const second = await listClientFinancialDocumentPage(
@@ -100,6 +101,8 @@ void test("refresh invalidates an older page while the screen preserves retry an
     "utf8",
   );
   assert.ok(source.includes("listLock.current"));
+  assert.ok(source.includes("listLock.current === lock"));
+  assert.ok(source.includes("opened && current() && result.artifactArchived"));
   assert.ok(source.includes("appendClientFinancialDocumentPage(documents, page)"));
   assert.ok(source.includes("setNextCursor(page.nextCursor)"));
   assert.ok(source.includes("Charger plus"));

@@ -8,18 +8,21 @@ export function useOperationReceiptPdfShare(
   receiptId: string,
 ) {
   const [action] = useState(() => createOperationReceiptShareAction());
-  const mounted = useRef(false);
+  const scope = useRef<symbol | null>(null);
   const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    mounted.current = true;
+    scope.current = Symbol();
+    setSharing(false);
+    setError(null);
     return () => {
-      mounted.current = false;
+      scope.current = null;
     };
-  }, []);
+  }, [session, kind, receiptId]);
 
   const share = async () => {
-    const isActive = () => mounted.current;
+    const current = scope.current;
+    const isActive = () => current !== null && scope.current === current;
     if (!isActive() || action.isBusy()) return;
     setSharing(true);
     setError(null);

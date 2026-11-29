@@ -27,10 +27,13 @@ void test("conversation client transport submits opaque envelopes only", async (
       const body = request?.body;
       if (typeof body !== "string") throw new Error("Conversation request body must be JSON");
       received = JSON.parse(body);
-      return new Response(JSON.stringify({ publicReference: "pcm_test", createdAt: "2026-10-04T00:00:00.000Z" }), {
-        status: 201,
-        headers: { "content-type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ publicReference: "pcm_test", createdAt: "2026-10-04T00:00:00.000Z" }),
+        {
+          status: 201,
+          headers: { "content-type": "application/json" },
+        },
+      );
     },
   );
   assert.deepEqual(received, {
@@ -52,11 +55,14 @@ void test("conversation envelope history requests an opaque cursor", async () =>
     { apiBaseUrl: "https://api.example.test", accessToken: "token", payerWalletId: "wallet" },
     "pcv_test",
     "11111111-1111-4111-8111-111111111111",
-    async (url) => {
-      requestedUrl = String(url);
-      return new Response(JSON.stringify({ items: [], nextCursor: null }), {
-        headers: { "content-type": "application/json" },
-      });
+    (url) => {
+      assert.ok(typeof url === "string");
+      requestedUrl = url;
+      return Promise.resolve(
+        new Response(JSON.stringify({ items: [], nextCursor: null }), {
+          headers: { "content-type": "application/json" },
+        }),
+      );
     },
   );
   assert.match(requestedUrl, /messages\?before=11111111-1111-4111-8111-111111111111$/);

@@ -119,6 +119,7 @@ async function requestWithSignal(
   const response = await fetcher(`${walletStatementApiBaseUrl(session)}${path}`, {
     headers: { authorization: `Bearer ${session.accessToken}` },
     redirect: "error",
+    cache: "no-store",
     signal,
   }).catch(() => {
     throw new Error("Connexion interrompue. Réessayez de charger vos documents.");

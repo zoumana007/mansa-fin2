@@ -41,6 +41,7 @@ function device() {
     },
     fileSize: () => Promise.resolve(100),
     readPrefix: () => Promise.resolve(Buffer.from("schem").toString("base64")),
+    readTail: () => Promise.reject(new Error("CSV must not read a PDF trailer")),
     share: (uri) => {
       shared.push(uri);
       return Promise.resolve();

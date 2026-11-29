@@ -2,6 +2,7 @@ import type { ClientSession } from "../api/client-session";
 import { getPaymentReceipt } from "../api/payments";
 import { getClientTransferReceipt } from "../api/transfers";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
+import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
 import type { ActivityReceipt } from "../utils/activity-receipt";
 
 export interface OperationReceiptIdentity {
@@ -15,31 +16,38 @@ export interface OperationReceiptIdentity {
 
 export async function readOperationReceiptPreview(
   session: ClientSession,
-  expected: OperationReceiptIdentity,
+  expected: Omit<OperationReceiptIdentity, "amount"> & { amount?: string },
   fetcher: typeof fetch = fetch,
 ): Promise<ActivityReceipt> {
-  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(expected.id))
+  const identity = { ...expected };
+  if (
+    !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(identity.id)
+  )
     throw new Error("Identifiant de reçu invalide.");
+  const authorizedSession = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
   return withDocumentRequestDeadline(async (signal) => {
     const fetchPrivate: typeof fetch = (input, init) =>
       fetcher(input, { ...init, signal, redirect: "error", cache: "no-store" });
     const receipt: ActivityReceipt =
-      expected.kind === "PAYMENT"
-        ? { kind: "PAYMENT", value: await getPaymentReceipt(session, expected.id, fetchPrivate) }
+      identity.kind === "PAYMENT"
+        ? {
+            kind: "PAYMENT",
+            value: await getPaymentReceipt(authorizedSession, identity.id, fetchPrivate),
+          }
         : {
             kind: "TRANSFER",
-            value: await getClientTransferReceipt(session, expected.id, fetchPrivate),
+            value: await getClientTransferReceipt(authorizedSession, identity.id, fetchPrivate),
           };
     const operation =
       receipt.kind === "PAYMENT" ? receipt.value.paymentReference : receipt.value.transferReference;
     const value = receipt.value;
     if (
-      value.id !== expected.id ||
-      value.reference !== expected.reference ||
-      operation !== expected.operationReference ||
+      value.id !== identity.id ||
+      value.reference !== identity.reference ||
+      operation !== identity.operationReference ||
       value.status !== "ISSUED" ||
-      value.amount !== expected.amount ||
-      value.currencyCode !== expected.currencyCode
+      (identity.amount !== undefined && value.amount !== identity.amount) ||
+      value.currencyCode !== identity.currencyCode
     ) {
       throw new Error("Le reçu ne correspond pas à cette opération.");
     }

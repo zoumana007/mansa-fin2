@@ -1,4 +1,7 @@
 import type { ClientSession } from "./client-session";
+import type { PendingMansaTransfer } from "./pending-transfer-record";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 
 export interface ClientTransfer {
   id: string;
@@ -65,6 +68,15 @@ export interface MansaTransferQuote {
   canProceed: boolean;
 }
 
+export interface ClientPaymentRequestConfirmation {
+  paymentReference: string;
+  amount: string;
+  feesAndTaxes: string;
+  totalDebit: string;
+  currencyCode: string;
+  completedAt: string;
+}
+
 export interface ClientPaymentRequest {
   id: string;
   publicReference: string;
@@ -78,6 +90,14 @@ export interface ClientPaymentRequest {
   createdAt: string;
   audience?: "SENT" | "RECEIVED";
   requester?: { firstName: string; mansaIdentifier: string } | null;
+  confirmation?: ClientPaymentRequestConfirmation | null;
+  receipt?: {
+    id: string;
+    reference: string;
+    operationReference: string;
+    amount: string;
+    currencyCode: string;
+  } | null;
 }
 export interface ClientPaymentRequestQuote {
   publicReference: string;
@@ -110,6 +130,16 @@ export interface ScheduledTransfer {
 
 type Fetcher = typeof fetch;
 
+export class TransferApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code: string | undefined,
+  ) {
+    super(message);
+  }
+}
+
 async function request<T>(
   session: ClientSession,
   path: string,
@@ -130,7 +160,14 @@ async function request<T>(
       typeof payload === "object" && payload !== null && "message" in payload
         ? String(payload.message)
         : "Le service de transfert est indisponible.";
-    throw new Error(message);
+    const code =
+      typeof payload === "object" &&
+      payload !== null &&
+      "code" in payload &&
+      typeof payload.code === "string"
+        ? payload.code
+        : undefined;
+    throw new TransferApiError(message, response.status, code);
   }
   return payload as T;
 }
@@ -240,13 +277,82 @@ export interface ExpenseGroup {
   environment: string;
   members: { role: "OWNER" | "MEMBER"; firstName: string; mansaIdentifier: string | null }[];
 }
-export function listExpenseGroups(
+function parseExpenseGroup(value: unknown): ExpenseGroup {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("publicReference" in value) ||
+    typeof value.publicReference !== "string" ||
+    !/^exg_[a-f0-9]{32}$/.test(value.publicReference) ||
+    !("name" in value) ||
+    typeof value.name !== "string" ||
+    !value.name.trim() ||
+    !("description" in value) ||
+    (value.description !== null && typeof value.description !== "string") ||
+    !("countryCode" in value) ||
+    typeof value.countryCode !== "string" ||
+    !/^[A-Z]{2}$/.test(value.countryCode) ||
+    !("environment" in value) ||
+    typeof value.environment !== "string" ||
+    !("members" in value) ||
+    !Array.isArray(value.members)
+  )
+    throw new Error("Le groupe de dépenses est invalide.");
+  const members: unknown[] = value.members;
+  const parsed = members.map((member): ExpenseGroup["members"][number] => {
+    if (
+      typeof member !== "object" ||
+      member === null ||
+      !("role" in member) ||
+      (member.role !== "OWNER" && member.role !== "MEMBER") ||
+      !("firstName" in member) ||
+      typeof member.firstName !== "string" ||
+      !("mansaIdentifier" in member) ||
+      (member.mansaIdentifier !== null && typeof member.mansaIdentifier !== "string")
+    )
+      throw new Error("Un membre du groupe de dépenses est invalide.");
+    return {
+      role: member.role,
+      firstName: member.firstName,
+      mansaIdentifier: member.mansaIdentifier,
+    };
+  });
+  return {
+    publicReference: value.publicReference,
+    name: value.name,
+    description: value.description,
+    countryCode: value.countryCode,
+    environment: value.environment,
+    members: parsed,
+  };
+}
+
+function requestPrivateExpense(
+  session: ClientSession,
+  path: string,
+  fetcher: Fetcher,
+  options?: { body: unknown; method: "POST" },
+): Promise<unknown> {
+  const runtime = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
+  return withDocumentRequestDeadline((signal) =>
+    request(
+      runtime,
+      path,
+      (url, init) => fetcher(url, { ...init, signal, redirect: "error", cache: "no-store" }),
+      options,
+    ),
+  );
+}
+
+export async function listExpenseGroups(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseGroup[]> {
-  return request(session, "/v1/transfers/expense-groups/me", fetcher);
+  const values = await requestPrivateExpense(session, "/v1/transfers/expense-groups/me", fetcher);
+  if (!Array.isArray(values)) throw new Error("La liste des groupes de dépenses est invalide.");
+  return values.map(parseExpenseGroup);
 }
-export function createExpenseGroup(
+export async function createExpenseGroup(
   session: ClientSession,
   input: {
     name: string;
@@ -257,15 +363,41 @@ export function createExpenseGroup(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseGroup> {
-  return request(session, "/v1/transfers/expense-groups", fetcher, { method: "POST", body: input });
+  const runtime = { ...session };
+  const submitted = { ...input, name: input.name.trim(), memberHandles: [...input.memberHandles] };
+  const created = await requestPrivateExpense(runtime, "/v1/transfers/expense-groups", fetcher, {
+    method: "POST",
+    body: submitted,
+  });
+  const unconfirmed = "Groupe non confirmé. Actualisez vos groupes avant de réessayer.";
+  if (
+    typeof created !== "object" ||
+    created === null ||
+    !("publicReference" in created) ||
+    typeof created.publicReference !== "string" ||
+    !/^exg_[a-f0-9]{32}$/.test(created.publicReference)
+  )
+    throw new Error(unconfirmed);
+  const reference = created.publicReference;
+  const groups = await listExpenseGroups(runtime, fetcher);
+  const saved = groups.find((group) => group.publicReference === reference);
+  if (
+    saved?.name !== submitted.name ||
+    saved.countryCode !== submitted.countryCode ||
+    saved.environment !== submitted.environment
+  )
+    throw new Error(unconfirmed);
+  return saved;
 }
-export function listExpenseShares(
+export async function listExpenseShares(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseShare[]> {
-  return request(session, "/v1/transfers/expense-shares/me", fetcher);
+  const values = await requestPrivateExpense(session, "/v1/transfers/expense-shares/me", fetcher);
+  if (!Array.isArray(values)) throw new Error("La liste des partages de dépenses est invalide.");
+  return values as ExpenseShare[];
 }
-export function createExpenseShare(
+export async function createExpenseShare(
   session: ClientSession,
   input: {
     totalAmount: string;
@@ -278,33 +410,122 @@ export function createExpenseShare(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseShare> {
-  return request(session, "/v1/transfers/expense-shares", fetcher, { method: "POST", body: input });
+  const submitted = { ...input, participants: input.participants.map((item) => ({ ...item })) };
+  const expected = new Map(
+    submitted.participants.map((item) => [item.participantRef, item.amount]),
+  );
+  const saved = await requestPrivateExpense(session, "/v1/transfers/expense-shares", fetcher, {
+    method: "POST",
+    body: submitted,
+  });
+  if (
+    typeof saved !== "object" ||
+    saved === null ||
+    !("publicReference" in saved) ||
+    !("sourceTransactionId" in saved) ||
+    !("currencyCode" in saved) ||
+    !("totalAmount" in saved) ||
+    !("participants" in saved) ||
+    typeof saved.publicReference !== "string" ||
+    !/^exp_[a-f0-9]{32}$/.test(saved.publicReference) ||
+    saved.sourceTransactionId !== (submitted.sourceTransactionId ?? null) ||
+    saved.currencyCode !== submitted.currencyCode ||
+    saved.totalAmount !== submitted.totalAmount ||
+    !Array.isArray(saved.participants) ||
+    saved.participants.length !== expected.size
+  )
+    throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
+  const participants: unknown[] = saved.participants;
+  for (const participant of participants) {
+    if (
+      typeof participant !== "object" ||
+      participant === null ||
+      !("amount" in participant) ||
+      !("participantRef" in participant) ||
+      typeof participant.participantRef !== "string" ||
+      typeof participant.amount !== "string" ||
+      expected.get(participant.participantRef) !== participant.amount
+    )
+      throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
+    expected.delete(participant.participantRef);
+  }
+  return saved as ExpenseShare;
 }
-export function transitionExpenseShare(
+export async function transitionExpenseShare(
   session: ClientSession,
   ref: string,
   action: "cancel" | "close",
   fetcher: Fetcher = fetch,
-): Promise<ExpenseShare> {
-  return request(
+) {
+  const status = action === "close" ? "CLOSED" : "CANCELLED";
+  if (!/^exp_[a-f0-9]{32}$/.test(ref)) throw new Error("Référence de partage invalide.");
+  const result = await requestPrivateExpense(
     session,
     `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/${action}`,
     fetcher,
     { method: "POST", body: {} },
   );
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("publicReference" in result) ||
+    result.publicReference !== ref ||
+    !("status" in result) ||
+    result.status !== status
+  )
+    throw new Error("Le changement de statut du partage n’est pas confirmé.");
+  return { publicReference: ref, status };
 }
-export function remindExpenseShareParticipant(
+export async function remindExpenseShareParticipant(
   session: ClientSession,
   ref: string,
   participantId: string,
   fetcher: Fetcher = fetch,
-): Promise<ExpenseShare["participants"][number]> {
-  return request(
+) {
+  if (
+    !/^exp_[a-f0-9]{32}$/.test(ref) ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(participantId)
+  )
+    throw new Error("Référence de participant invalide.");
+  const result = await requestPrivateExpense(
     session,
     `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/remind/${encodeURIComponent(participantId)}`,
     fetcher,
     { method: "POST", body: {} },
   );
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("id" in result) ||
+    result.id !== participantId ||
+    !("status" in result) ||
+    result.status !== "PENDING" ||
+    !("reminderCount" in result) ||
+    typeof result.reminderCount !== "number" ||
+    !Number.isInteger(result.reminderCount) ||
+    result.reminderCount < 1 ||
+    result.reminderCount > 3 ||
+    !("lastRemindedAt" in result) ||
+    typeof result.lastRemindedAt !== "string" ||
+    !Number.isFinite(Date.parse(result.lastRemindedAt))
+  )
+    throw new Error("La relance de ce participant n’est pas confirmée.");
+  return {
+    id: participantId,
+    reminderCount: result.reminderCount,
+    lastRemindedAt: result.lastRemindedAt,
+  };
+}
+
+export function reconcileMansaTransfer(
+  session: ClientSession,
+  intent: PendingMansaTransfer,
+  fetcher: Fetcher = fetch,
+): Promise<{ transfer: ClientTransfer | null }> {
+  return request(session, "/v1/transfers/mansa/reconcile", fetcher, {
+    method: "POST",
+    body: intent,
+  });
 }
 
 export function quoteMansaTransfer(
@@ -320,16 +541,7 @@ export function quoteMansaTransfer(
 
 export function createMansaTransfer(
   session: ClientSession,
-  input: {
-    senderWalletId: string;
-    recipientHandle: string;
-    amount: string;
-    currencyCode: string;
-    countryCode: string;
-    environment: string;
-    idempotencyKey: string;
-    message?: string;
-  },
+  input: Omit<PendingMansaTransfer, "reviewedTransferId">,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
   return request<ClientTransfer>(session, "/v1/transfers/mansa", fetcher, {
@@ -341,16 +553,7 @@ export function createMansaTransfer(
 export function reconfirmReviewedMansaTransfer(
   session: ClientSession,
   reviewedTransferId: string,
-  input: {
-    senderWalletId: string;
-    recipientHandle: string;
-    amount: string;
-    currencyCode: string;
-    countryCode: string;
-    environment: string;
-    idempotencyKey: string;
-    message?: string;
-  },
+  input: Omit<PendingMansaTransfer, "reviewedTransferId">,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
   return request<ClientTransfer>(

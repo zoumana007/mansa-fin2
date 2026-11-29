@@ -36,3 +36,40 @@ test("wallet annotation search encodes its query and cursor and authenticates th
   assert.equal(authorization, "Bearer access-token");
   assert.deepEqual(result, { items: [], nextCursor: null });
 });
+
+test("annotation search rejects malformed requests without sending credentials", async () => {
+  for (const [query, cursor] of [
+    [" ", undefined],
+    ["a".repeat(81), undefined],
+    ["note", "../"],
+  ] as const) {
+    let called = false;
+    await assert.rejects(
+      searchWalletAnnotations(session, query, cursor, () => {
+        called = true;
+        return Promise.resolve(Response.json({}));
+      }),
+      /Recherche.*invalide/,
+    );
+    assert.equal(called, false);
+  }
+});
+
+test("annotation pagination refuses repeated and invalid cursors or duplicate rows", async () => {
+  const id = "11111111-1111-4111-8111-111111111111";
+  const row = { id, transaction: { id } };
+  for (const { payload, cursor } of [
+    { payload: { items: [] } },
+    { payload: { items: [row], nextCursor: id } },
+    { payload: { items: [row, row], nextCursor: null } },
+    { payload: { items: [{ id }], nextCursor: null } },
+    { payload: { items: [row], nextCursor: null }, cursor: id },
+  ]) {
+    await assert.rejects(
+      searchWalletAnnotations(session, "note", cursor, () =>
+        Promise.resolve(Response.json(payload)),
+      ),
+      /résultats.*invalide/,
+    );
+  }
+});

@@ -1,5 +1,11 @@
 import type { ClientSession } from "./client-session";
 import { withDocumentRequestDeadline } from "./document-request-deadline";
+import {
+  annotationRecord,
+  annotationSegment,
+  annotationText,
+  requestTransactionAnnotation,
+} from "./transaction-annotation-request";
 export interface ClientTransactionCategory {
   id: string;
   transactionId: string;
@@ -211,28 +217,58 @@ export async function getClientHomeSpendingCountries(
     return { countryCode, currencyCode, amount, count };
   });
 }
-export function listClientTransactionCategories(session: ClientSession, fetcher?: typeof fetch) {
-  return request<ClientTransactionCategory[]>(
+function parseTransactionCategory(value: unknown): ClientTransactionCategory {
+  const { id, transactionId, category, source } = annotationRecord(value);
+  if (
+    typeof id !== "string" ||
+    !id ||
+    typeof transactionId !== "string" ||
+    !transactionId ||
+    typeof category !== "string" ||
+    !category ||
+    (source !== "USER" && source !== "SYSTEM_SUGGESTION")
+  )
+    throw new Error("Catégorie de transaction invalide.");
+  return { id, transactionId, category, source };
+}
+
+export async function listClientTransactionCategories(
+  session: ClientSession,
+  fetcher?: typeof fetch,
+) {
+  const values = await requestTransactionAnnotation(
     session,
     "/v1/transaction-categories",
     "GET",
     undefined,
     fetcher,
   );
+  if (!Array.isArray(values)) throw new Error("Liste de catégories invalide.");
+  return values.map(parseTransactionCategory);
 }
-export function setClientTransactionCategory(
+export async function setClientTransactionCategory(
   session: ClientSession,
   transactionId: string,
   category: string,
   fetcher?: typeof fetch,
 ) {
-  return request<ClientTransactionCategory>(
-    session,
-    `/v1/transaction-categories/${encodeURIComponent(transactionId)}`,
-    "POST",
-    { category },
-    fetcher,
+  const normalized = annotationText(category, 80);
+  const saved = parseTransactionCategory(
+    await requestTransactionAnnotation(
+      session,
+      `/v1/transaction-categories/${annotationSegment(transactionId)}`,
+      "POST",
+      { category: normalized },
+      fetcher,
+    ),
   );
+  if (
+    saved.transactionId !== transactionId ||
+    saved.category !== normalized ||
+    saved.source !== "USER"
+  )
+    throw new Error("La catégorie enregistrée ne correspond pas à la demande.");
+  return saved;
 }
 export function getClientSpendingSummary(session: ClientSession, fetcher?: typeof fetch) {
   return request<ClientSpendingCategoryTotal[]>(

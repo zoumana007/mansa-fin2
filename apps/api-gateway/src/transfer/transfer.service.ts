@@ -30,12 +30,20 @@ import type {
   CreateExpenseGroupDto,
   BindMansaTransferPricingLedgerDto,
   CreateMansaTransferDto,
+  ReconcileMansaTransferDto,
   CreateScheduledTransferDto,
   QuoteMansaTransferDto,
   UpdateClientBeneficiaryDto,
 } from "./dto/transfer.dto.js";
 import { isKycEligible } from "./transfer-policy.js";
 import { decideP2pLimit, type P2pLimitDecision } from "./p2p-limit-policy.js";
+import { assertConfirmedTransferTotal } from "./transfer-confirmed-total.js";
+import {
+  acceptedRequestPaymentSelect,
+  issueRequestTransferReceipt,
+  paymentRequestConfirmation,
+  paymentRequestReceipt,
+} from "./payment-request-confirmation.js";
 import {
   isTransferReceiptVerificationCode,
   serializePublicTransferReceipt,
@@ -48,20 +56,21 @@ import {
 } from "./transfer-notification.js";
 
 function requestHash(
-  input: Omit<CreateMansaTransferDto, "message"> & { message: string | undefined },
+  input: Omit<CreateMansaTransferDto, "message"> & { message?: string | undefined },
   reviewedTransferId?: string,
 ): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
         input.senderWalletId,
-        input.recipientHandle,
+        input.recipientHandle.toLowerCase(),
         input.amount,
         input.currencyCode,
         input.countryCode,
         input.environment,
         input.message,
         reviewedTransferId,
+        ...(input.expectedTotalDebit === undefined ? [] : [input.expectedTotalDebit]),
       ]),
     )
     .digest("hex");
@@ -551,6 +560,29 @@ export class TransferService {
     return this.createMansaWithReview(input, userId);
   }
 
+  async reconcileMansaTransfer(input: ReconcileMansaTransferDto, userId: string) {
+    const item = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
+    if (item === null) return { transfer: null };
+    const hash = requestHash(input, input.reviewedTransferId);
+    const transfer = this.resolveIdempotent(item, hash, userId);
+    return {
+      transfer: {
+        id: transfer.id,
+        publicReference: transfer.publicReference,
+        status: transfer.status,
+        senderWalletId: transfer.senderWalletId,
+        recipientHandle: transfer.recipientHandle,
+        amount: transfer.amount,
+        currencyCode: transfer.currencyCode,
+        message: transfer.message,
+        completedAt: transfer.completedAt,
+        createdAt: transfer.createdAt,
+        receiptId: transfer.receiptId,
+        receiptReference: transfer.receiptReference,
+      },
+    };
+  }
+
   async reconfirmReviewedMansa(
     reviewedTransferId: string,
     input: CreateMansaTransferDto,
@@ -565,19 +597,7 @@ export class TransferService {
     reviewedTransferId?: string,
   ) {
     const normalizedHandle = input.recipientHandle.toLowerCase();
-    const hash = requestHash(
-      {
-        senderWalletId: input.senderWalletId,
-        recipientHandle: normalizedHandle,
-        amount: input.amount,
-        currencyCode: input.currencyCode,
-        countryCode: input.countryCode,
-        environment: input.environment,
-        idempotencyKey: input.idempotencyKey,
-        message: input.message,
-      },
-      reviewedTransferId,
-    );
+    const hash = requestHash(input, reviewedTransferId);
     const existing = await this.findIdempotent(input.environment, userId, input.idempotencyKey);
     if (existing !== null) return this.resolveIdempotent(existing, hash, userId);
 
@@ -704,6 +724,12 @@ export class TransferService {
           }
           if (p2pLimit.ruleId === null)
             throw new ConflictException("Applicable P2P limit rule is unavailable");
+          const pricing = await this.resolveInternalTransferPricing(database, input);
+          assertConfirmedTransferTotal(
+            input.expectedTotalDebit,
+            BigInt(input.amount),
+            pricing.totalFeeAmount,
+          );
           await this.consumeP2pLimits(database, {
             amount: BigInt(input.amount),
             walletId: input.senderWalletId,
@@ -712,8 +738,6 @@ export class TransferService {
             environment: input.environment,
             ruleId: p2pLimit.ruleId,
           });
-          const pricing = await this.resolveInternalTransferPricing(database, input);
-
           const payment = await this.payments.createInternalWithClient(
             database,
             {
@@ -1668,10 +1692,14 @@ export class TransferService {
                 status: "POSTED",
                 account: { wallet: { ownerUserId: userId } },
               },
-              select: { amount: true, currencyCode: true },
+              select: { amount: true, currencyCode: true, fractionalAtoms: true },
               orderBy: { sequence: "asc" },
             });
             if (sourceEntry === null) throw new NotFoundException("Source transaction not found");
+            if (sourceEntry.fractionalAtoms !== 0)
+              throw new BadRequestException(
+                "Fractional expenses cannot be shared without rounding",
+              );
             if (sourceEntry.amount !== total || sourceEntry.currencyCode !== input.currencyCode)
               throw new BadRequestException("Expense share must match its source transaction");
             const existingShare = await database.expenseShare.findFirst({
@@ -2050,17 +2078,12 @@ export class TransferService {
           where: { publicReference },
           include: {
             acceptedPayment: {
-              select: {
-                status: true,
-                initiatedByUserId: true,
-                payerWalletId: true,
-                idempotencyKey: true,
-                amount: true,
-              },
+              select: acceptedRequestPaymentSelect,
             },
             requester: {
               select: {
                 kycProfile: { select: { status: true, expiresAt: true } },
+                profile: { select: { mansaIdentifier: true } },
                 wallets: {
                   select: {
                     id: true,
@@ -2102,20 +2125,24 @@ export class TransferService {
               (input.expectedTotalDebit === undefined ||
                 evidence.totalDebit === input.expectedTotalDebit)
             ) {
-              return this.serializeClientPaymentRequest({
-                id: item.id,
-                publicReference: item.publicReference,
-                recipientHandle: item.recipientHandle,
-                amount: item.amount,
-                currencyCode: item.currencyCode,
-                reason: item.reason,
-                reference: item.reference,
-                status: item.status,
-                expiresAt: item.expiresAt,
-                createdAt: item.createdAt,
-                acceptedAt: item.acceptedAt,
-                acceptedPaymentId: item.acceptedPaymentId,
-              });
+              return {
+                ...this.serializeClientPaymentRequest({
+                  id: item.id,
+                  publicReference: item.publicReference,
+                  recipientHandle: item.recipientHandle,
+                  amount: item.amount,
+                  currencyCode: item.currencyCode,
+                  reason: item.reason,
+                  reference: item.reference,
+                  status: item.status,
+                  expiresAt: item.expiresAt,
+                  createdAt: item.createdAt,
+                  acceptedAt: item.acceptedAt,
+                  acceptedPaymentId: item.acceptedPaymentId,
+                }),
+                confirmation: paymentRequestConfirmation(payment, userId),
+                receipt: paymentRequestReceipt(payment.transfer),
+              };
             }
           }
           throw new ConflictException("Payment request is no longer active");
@@ -2194,6 +2221,9 @@ export class TransferService {
         );
         if (wallets.length !== 1 || wallets[0] === undefined)
           throw new BadRequestException("A unique compatible requester wallet is required");
+        const requesterHandle = item.requester.profile?.mansaIdentifier;
+        if (requesterHandle === undefined)
+          throw new ConflictException("Requester profile is unavailable");
         const payment = await this.payments.createInternalWithClient(
           database,
           {
@@ -2218,6 +2248,20 @@ export class TransferService {
           },
           userId,
         );
+        const receipt = await issueRequestTransferReceipt(database, payment, {
+          requestId: item.id,
+          payerUserId: userId,
+          requesterUserId: item.requesterUserId,
+          requesterHandle,
+          payerWalletId: input.payerWalletId,
+          amount,
+          currencyCode: item.currencyCode,
+          countryCode: item.countryCode,
+          environment: item.environment,
+          reason: item.reason,
+          feeAmount: pricing.feeAmount,
+          taxAmount: pricing.taxAmount,
+        });
         const accepted = await database.clientPaymentRequest.update({
           where: { id: item.id },
           data: { status: "ACCEPTED", acceptedPaymentId: payment.id, acceptedAt: new Date() },
@@ -2232,6 +2276,7 @@ export class TransferService {
               pricingRuleId: pricing.ruleId,
               pricingRuleVersion: pricing.ruleVersion,
               totalDebit,
+              receiptReference: receipt.reference,
             },
           },
         });
@@ -2254,7 +2299,11 @@ export class TransferService {
             });
           }
         }
-        return this.serializeClientPaymentRequest(accepted);
+        return {
+          ...this.serializeClientPaymentRequest(accepted),
+          confirmation: paymentRequestConfirmation(payment, userId),
+          receipt,
+        };
       },
       { isolationLevel: "Serializable" },
     );
@@ -2293,6 +2342,7 @@ export class TransferService {
     const items = await this.prisma.clientPaymentRequest.findMany({
       where: { OR: [{ requesterUserId: userId }, { recipientUserId: userId }] },
       include: {
+        acceptedPayment: { select: acceptedRequestPaymentSelect },
         requester: {
           select: { profile: { select: { firstName: true, mansaIdentifier: true } } },
         },
@@ -2300,10 +2350,13 @@ export class TransferService {
       orderBy: { createdAt: "desc" },
       take: 100,
     });
-    return items.map((item) => ({
+    return items.map(({ acceptedPayment, ...item }) => ({
       ...this.serializeClientPaymentRequest(item),
       audience: item.requesterUserId === userId ? "SENT" : "RECEIVED",
       requester: item.requester.profile,
+      confirmation:
+        item.status === "ACCEPTED" ? paymentRequestConfirmation(acceptedPayment, userId) : null,
+      receipt: item.status === "ACCEPTED" ? paymentRequestReceipt(acceptedPayment?.transfer) : null,
     }));
   }
 

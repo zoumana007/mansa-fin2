@@ -1,63 +1,91 @@
 import type { ClientSession } from "./client-session";
+import {
+  annotationRecord,
+  annotationSegment,
+  annotationText,
+  requestTransactionAnnotation,
+} from "./transaction-annotation-request";
+
 export interface ClientTransactionTag {
   id: string;
   transactionId: string;
   tag: string;
   createdAt: string;
 }
-async function request<T>(
-  session: ClientSession,
-  path: string,
-  method: "GET" | "POST" | "DELETE",
-  body?: unknown,
-  fetcher: typeof fetch = fetch,
-): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new Error("Les tags de transaction sont indisponibles.");
-  return payload as T;
+
+function parseTag(value: unknown): ClientTransactionTag {
+  const row = annotationRecord(value);
+  if (
+    typeof row.id !== "string" ||
+    !row.id ||
+    typeof row.transactionId !== "string" ||
+    !row.transactionId ||
+    typeof row.tag !== "string" ||
+    !row.tag ||
+    typeof row.createdAt !== "string" ||
+    !Number.isFinite(Date.parse(row.createdAt))
+  )
+    throw new Error("Réponse d’annotation invalide.");
+  return {
+    id: row.id,
+    transactionId: row.transactionId,
+    tag: row.tag,
+    createdAt: row.createdAt,
+  };
 }
-export function listClientTransactionTags(session: ClientSession, fetcher?: typeof fetch) {
-  return request<ClientTransactionTag[]>(
+
+export async function listClientTransactionTags(session: ClientSession, fetcher?: typeof fetch) {
+  const rows = await requestTransactionAnnotation(
     session,
     "/v1/transaction-tags",
     "GET",
     undefined,
     fetcher,
   );
+  if (!Array.isArray(rows)) throw new Error("Liste d’annotations invalide.");
+  return rows.map(parseTag);
 }
-export function addClientTransactionTag(
+
+export async function addClientTransactionTag(
   session: ClientSession,
   transactionId: string,
   tag: string,
   fetcher?: typeof fetch,
 ) {
-  return request<ClientTransactionTag>(
-    session,
-    `/v1/transaction-tags/${encodeURIComponent(transactionId)}`,
-    "POST",
-    { tag },
-    fetcher,
+  const normalized = annotationText(tag, 80);
+  if (normalized === "." || normalized === "..")
+    throw new Error("Ce tag ne peut pas être utilisé.");
+  const row = parseTag(
+    await requestTransactionAnnotation(
+      session,
+      `/v1/transaction-tags/${annotationSegment(transactionId)}`,
+      "POST",
+      { tag: normalized },
+      fetcher,
+    ),
   );
+  if (row.transactionId !== transactionId || row.tag !== normalized)
+    throw new Error("L’annotation enregistrée ne correspond pas à la demande.");
+  return row;
 }
-export function removeClientTransactionTag(
+
+export async function removeClientTransactionTag(
   session: ClientSession,
   transactionId: string,
   tag: string,
   fetcher?: typeof fetch,
 ) {
-  return request<{ count: number }>(
-    session,
-    `/v1/transaction-tags/${encodeURIComponent(transactionId)}/${encodeURIComponent(tag)}`,
-    "DELETE",
-    undefined,
-    fetcher,
+  const normalized = annotationText(tag, 80);
+  const result = annotationRecord(
+    await requestTransactionAnnotation(
+      session,
+      `/v1/transaction-tags/${annotationSegment(transactionId)}/${annotationSegment(normalized)}`,
+      "DELETE",
+      undefined,
+      fetcher,
+    ),
   );
+  if (result.count !== 0 && result.count !== 1)
+    throw new Error("Suppression du tag non confirmée.");
+  return { count: result.count };
 }

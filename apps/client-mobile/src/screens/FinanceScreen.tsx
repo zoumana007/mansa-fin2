@@ -28,7 +28,7 @@ import {
 import {
   formatMinorAmount,
   formatWalletAmount,
-  getWalletSnapshot,
+  getClientWalletBalance,
   type WalletBalance,
 } from "../api/wallet";
 import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-preferences";
@@ -38,6 +38,10 @@ import { CreditScreen } from "./CreditScreen";
 import { TontineScreen } from "./TontineScreen";
 import { ClientSubscriptionsScreen } from "./ClientSubscriptionsScreen";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
+import { sumSpendingByCurrency } from "../api/finance-overview";
+import { withDocumentRequestDeadline } from "../api/document-request-deadline";
+import type { ClientSession } from "../api/client-session";
+import { ActionButton } from "../components/ActionButton";
 
 function formatBasisPoints(value: string) {
   try {
@@ -63,14 +67,38 @@ export type FinanceView =
   | "Tontine";
 
 const financeTheme = clientSpaceThemes.finance;
-export function FinanceScreen({
-  initialView = "Wallet",
-  viewRequestKey,
-  ...runtime
-}: ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number }) {
+type FinanceProps = ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number };
+
+export function FinanceScreen(props: FinanceProps) {
+  return (
+    <FinanceJourney
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function readFinance<T>(
+  session: ClientSession,
+  reader: (activeSession: ClientSession, fetcher: typeof fetch) => Promise<T>,
+) {
+  return withDocumentRequestDeadline((signal) =>
+    reader(session, (input, init) =>
+      fetch(input, { ...init, signal, cache: "no-store", redirect: "error" }),
+    ),
+  );
+}
+
+function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: FinanceProps) {
   const [view, setView] = useState<FinanceView>(initialView);
   const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
-  const [balanceVisible, setBalanceVisible] = useState(true);
+  const [balanceVisible, setBalanceVisible] = useState(false);
+  const [financeRetry, setFinanceRetry] = useState(0);
+  const [capabilityUnavailable, setCapabilityUnavailable] = useState(false);
+  const [summaryUnavailable, setSummaryUnavailable] = useState(false);
+  const [summaryReady, setSummaryReady] = useState(false);
+  const [analysisIncomplete, setAnalysisIncomplete] = useState(false);
+  const [balanceUnavailable, setBalanceUnavailable] = useState(false);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
@@ -94,96 +122,139 @@ export function FinanceScreen({
     const session = runtime.session;
     if (session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
-    void getClientCapabilities(session, [
-      CLIENT_CAPABILITY_KEYS.budgets,
-      CLIENT_CAPABILITY_KEYS.savingsVaults,
-      CLIENT_CAPABILITY_KEYS.spendingAnalysis,
-    ])
+    setCapabilityUnavailable(false);
+    void readFinance(session, (activeSession, fetcher) =>
+      getClientCapabilities(
+        activeSession,
+        [
+          CLIENT_CAPABILITY_KEYS.budgets,
+          CLIENT_CAPABILITY_KEYS.savingsVaults,
+          CLIENT_CAPABILITY_KEYS.spendingAnalysis,
+        ],
+        fetcher,
+      ),
+    )
       .then((entries) => {
-        if (!cancelled) setCapabilities(entries);
+        if (!cancelled) {
+          setCapabilities(entries);
+          setCapabilityUnavailable(entries[CLIENT_CAPABILITY_KEYS.spendingAnalysis] === undefined);
+        }
       })
       .catch(() => {
-        if (!cancelled) setCapabilities({});
-      });
-    void getClientSpendingSummary(session)
-      .then((summary) => {
-        if (!cancelled) setSpendingSummary(summary);
-      })
-      .catch(() => {
-        if (!cancelled) setSpendingSummary([]);
-      });
-    void getClientSpendingPeriodComparison(session)
-      .then((comparison) => {
-        if (!cancelled) setPeriodComparison(comparison);
-      })
-      .catch(() => {
-        if (!cancelled) setPeriodComparison([]);
-      });
-    void getClientMerchantSpendingSummary(session)
-      .then((summary) => {
-        if (!cancelled) setMerchantSummary(summary);
-      })
-      .catch(() => {
-        if (!cancelled) setMerchantSummary([]);
-      });
-    void getClientSubscriptionCandidates(session)
-      .then((candidates) => {
-        if (!cancelled) setSubscriptionCandidates(candidates);
-      })
-      .catch(() => {
-        if (!cancelled) setSubscriptionCandidates([]);
-      });
-    void getClientSubscriptionOverview(session)
-      .then((overview) => {
-        if (!cancelled) setSubscriptionOverview(overview);
-      })
-      .catch(() => {
-        if (!cancelled) setSubscriptionOverview([]);
-      });
-    void getClientSubscriptionPriceChanges(session)
-      .then((changes) => {
-        if (!cancelled) setSubscriptionPriceChanges(changes);
-      })
-      .catch(() => {
-        if (!cancelled) setSubscriptionPriceChanges([]);
-      });
-    void getClientUnusualMerchantSpending(session)
-      .then((items) => {
-        if (!cancelled) setUnusualSpending(items);
-      })
-      .catch(() => {
-        if (!cancelled) setUnusualSpending([]);
+        if (!cancelled) {
+          setCapabilities({});
+          setCapabilityUnavailable(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [runtime.connectionState, runtime.session]);
+  }, [runtime.connectionState, runtime.session, financeRetry]);
+
+  const analysis = capabilities[CLIENT_CAPABILITY_KEYS.spendingAnalysis];
+  const analysisEnabled = analysis?.visible === true && analysis.allowed;
+  const showFinanceSummary = view === "Aperçu" || view === "Analyse";
+  const showAnalysis = view === "Analyse";
+  useEffect(() => {
+    const session = runtime.session;
+    if (
+      session === null ||
+      runtime.connectionState !== "online" ||
+      !showFinanceSummary ||
+      !analysisEnabled
+    ) {
+      setSpendingSummary([]);
+      setSummaryReady(false);
+      return;
+    }
+    let cancelled = false;
+    setSummaryUnavailable(false);
+    setSummaryReady(false);
+    setAnalysisIncomplete(false);
+    void readFinance(session, getClientSpendingSummary)
+      .then((summary) => {
+        if (!cancelled) {
+          sumSpendingByCurrency(summary);
+          setSpendingSummary(summary);
+          setSummaryReady(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setSpendingSummary([]);
+          setSummaryUnavailable(true);
+        }
+      });
+    function panel<T>(
+      reader: (activeSession: ClientSession, fetcher: typeof fetch) => Promise<T[]>,
+      publish: (value: T[]) => void,
+    ) {
+      if (session === null) return;
+      void readFinance(session, reader)
+        .then((rows) => {
+          if (!cancelled) publish(rows);
+        })
+        .catch(() => {
+          if (!cancelled) {
+            publish([]);
+            setAnalysisIncomplete(true);
+          }
+        });
+    }
+    if (showAnalysis) {
+      panel(getClientSpendingPeriodComparison, setPeriodComparison);
+      panel(getClientMerchantSpendingSummary, setMerchantSummary);
+      panel(getClientSubscriptionCandidates, setSubscriptionCandidates);
+      panel(getClientSubscriptionOverview, setSubscriptionOverview);
+      panel(getClientSubscriptionPriceChanges, setSubscriptionPriceChanges);
+      panel(getClientUnusualMerchantSpending, setUnusualSpending);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    analysisEnabled,
+    showFinanceSummary,
+    showAnalysis,
+    runtime.connectionState,
+    runtime.session,
+    financeRetry,
+  ]);
 
   useEffect(() => {
     void loadBalanceVisibility()
       .then(setBalanceVisible)
       .catch(() => {
-        setBalanceVisible(true);
+        setBalanceVisible(false);
       });
   }, []);
 
   useEffect(() => {
-    if (runtime.session === null || runtime.connectionState !== "online") {
+    if (runtime.session === null || runtime.connectionState !== "online" || view !== "Aperçu") {
       setWalletBalance(null);
       return;
     }
     let cancelled = false;
-    void getWalletSnapshot(runtime.session)
-      .then((snapshot) => {
-        if (!cancelled) setWalletBalance(snapshot.balance);
+    setBalanceUnavailable(false);
+    void readFinance(runtime.session, getClientWalletBalance)
+      .then((balance) => {
+        if (!cancelled) setWalletBalance(balance);
       })
       .catch(() => {
-        if (!cancelled) setWalletBalance(null);
+        if (!cancelled) {
+          setWalletBalance(null);
+          setBalanceUnavailable(true);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [runtime.connectionState, runtime.session]);
+  }, [runtime.connectionState, runtime.session, view, financeRetry]);
+
+  const online = runtime.session !== null && runtime.connectionState === "online";
+  const retryFinance = () => {
+    setFinanceRetry((value) => value + 1);
+  };
 
   return (
     <View style={styles.container}>
@@ -211,6 +282,9 @@ export function FinanceScreen({
           <FinanceOverview
             capabilities={capabilities}
             balanceVisible={balanceVisible}
+            balanceUnavailable={balanceUnavailable || !online}
+            summaryUnavailable={summaryUnavailable}
+            onRetry={retryFinance}
             onOpen={setView}
             onSetBalanceVisible={(visible) => {
               setBalanceVisible(visible);
@@ -218,8 +292,8 @@ export function FinanceScreen({
                 // The display remains private for the current session even if persistence fails.
               });
             }}
-            spendingSummary={spendingSummary}
-            walletBalance={walletBalance}
+            spendingSummary={online && analysisEnabled ? spendingSummary : []}
+            walletBalance={online ? walletBalance : null}
           />
         ) : view === "Tontine" ? (
           <TontineScreen
@@ -230,7 +304,13 @@ export function FinanceScreen({
           />
         ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
-            decision={capabilities.spendingAnalysis}
+            decision={analysis}
+            capabilityUnavailable={capabilityUnavailable || !online}
+            balanceVisible={balanceVisible}
+            summaryReady={summaryReady}
+            summaryUnavailable={summaryUnavailable}
+            analysisIncomplete={analysisIncomplete}
+            onRetry={retryFinance}
             merchantSummary={merchantSummary}
             periodComparison={periodComparison}
             spendingSummary={spendingSummary}
@@ -255,7 +335,9 @@ export function FinanceScreen({
                         ),
                   );
                 })
-                .catch(() => undefined);
+                .catch(() => {
+                  setAnalysisIncomplete(true);
+                });
             }}
             unusualSpending={unusualSpending}
           />
@@ -282,6 +364,9 @@ export function FinanceScreen({
 function FinanceOverview({
   capabilities,
   balanceVisible,
+  balanceUnavailable,
+  summaryUnavailable,
+  onRetry,
   onOpen,
   onSetBalanceVisible,
   spendingSummary,
@@ -289,13 +374,15 @@ function FinanceOverview({
 }: {
   capabilities: Record<string, ClientCapabilityDecision>;
   balanceVisible: boolean;
+  balanceUnavailable: boolean;
+  summaryUnavailable: boolean;
+  onRetry: () => void;
   onOpen: (view: FinanceView) => void;
   onSetBalanceVisible: (visible: boolean) => void;
   spendingSummary: ClientSpendingCategoryTotal[];
   walletBalance: WalletBalance | null;
 }) {
-  const spendingTotal = spendingSummary.reduce((total, item) => total + BigInt(item.amount), 0n);
-  const spendingCurrency = spendingSummary[0]?.currencyCode ?? null;
+  const spendingTotals = sumSpendingByCurrency(spendingSummary);
   const displayAmount = (
     amount: string,
     currencyCode: string,
@@ -385,7 +472,9 @@ function FinanceOverview({
         </View>
         {walletBalance === null ? (
           <Text style={styles.balanceUnavailable}>
-            Le solde apparaît après synchronisation sécurisée.
+            {balanceUnavailable
+              ? "Solde indisponible. Vérifiez la connexion puis réessayez."
+              : "Le solde apparaît après synchronisation sécurisée."}
           </Text>
         ) : (
           <>
@@ -423,11 +512,23 @@ function FinanceOverview({
         <Text accessibilityRole="header" style={styles.overviewTitle}>
           Gérer mes finances
         </Text>
-        {spendingCurrency === null ? null : (
-          <Text style={styles.overviewSubtitle}>
-            Dépenses catégorisées : {displayAmount(spendingTotal.toString(), spendingCurrency)}
+        {spendingTotals.map(({ currencyCode, amount }) => (
+          <Text key={currencyCode} style={styles.overviewSubtitle}>
+            Dépenses catégorisées ({currencyCode}) : {displayAmount(amount, currencyCode)}
           </Text>
-        )}
+        ))}
+        {summaryUnavailable ? (
+          <Text style={styles.overviewSubtitle}>Synthèse des dépenses indisponible.</Text>
+        ) : null}
+        {summaryUnavailable || balanceUnavailable ? (
+          <ActionButton
+            accessibilityHint="Relit les données financières sans effectuer d’opération"
+            onPress={onRetry}
+            variant="secondary"
+          >
+            Actualiser les données
+          </ActionButton>
+        ) : null}
       </View>
 
       {(["Mon argent", "Planifier", "Suivre"] as const).map((section) => (
@@ -520,6 +621,12 @@ function FinanceMarketsScreen() {
 
 function FinanceAnalysisScreen({
   decision,
+  capabilityUnavailable,
+  balanceVisible,
+  summaryReady,
+  summaryUnavailable,
+  analysisIncomplete,
+  onRetry,
   merchantSummary,
   periodComparison,
   spendingSummary,
@@ -530,6 +637,12 @@ function FinanceAnalysisScreen({
   unusualSpending,
 }: {
   decision: ClientCapabilityDecision | undefined;
+  capabilityUnavailable: boolean;
+  balanceVisible: boolean;
+  summaryReady: boolean;
+  summaryUnavailable: boolean;
+  analysisIncomplete: boolean;
+  onRetry: () => void;
   merchantSummary: ClientMerchantSpendingTotal[];
   periodComparison: ClientSpendingPeriodComparison[];
   spendingSummary: ClientSpendingCategoryTotal[];
@@ -543,6 +656,16 @@ function FinanceAnalysisScreen({
   ) => void;
   unusualSpending: ClientUnusualMerchantSpending[];
 }) {
+  if (capabilityUnavailable) {
+    return (
+      <View accessibilityLiveRegion="polite" style={styles.analysisState}>
+        <Text style={styles.summaryText}>Analyse indisponible pour le moment.</Text>
+        <ActionButton accessibilityHint="Revérifie l’accès à l’analyse" onPress={onRetry}>
+          Réessayer
+        </ActionButton>
+      </View>
+    );
+  }
   if (decision === undefined) {
     return (
       <View accessibilityLiveRegion="polite" style={styles.analysisState}>
@@ -559,6 +682,8 @@ function FinanceAnalysisScreen({
       </View>
     );
   }
+  const displayAmount = (amount: string, currencyCode: string) =>
+    balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
   return (
     <ScrollView contentContainerStyle={styles.analysisContent}>
       <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
@@ -568,15 +693,36 @@ function FinanceAnalysisScreen({
         <Text style={styles.summaryText}>
           Synthèses calculées à partir de vos opérations catégorisées.
         </Text>
+        {!balanceVisible ? (
+          <Text style={styles.summaryText}>Les montants sont masqués.</Text>
+        ) : null}
+        {summaryUnavailable || analysisIncomplete ? (
+          <>
+            <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
+              Certaines données n’ont pas pu être chargées.
+            </Text>
+            <ActionButton
+              accessibilityHint="Recharge les synthèses"
+              onPress={onRetry}
+              variant="secondary"
+            >
+              Actualiser l’analyse
+            </ActionButton>
+          </>
+        ) : null}
       </GlassPanel>
       <GlassPanel style={styles.summary}>
         <Text style={styles.summaryTitle}>Dépenses catégorisées</Text>
-        {spendingSummary.length === 0 ? (
+        {summaryUnavailable ? (
+          <Text style={styles.summaryText}>Données indisponibles.</Text>
+        ) : !summaryReady ? (
+          <Text style={styles.summaryText}>Chargement des dépenses…</Text>
+        ) : spendingSummary.length === 0 ? (
           <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text>
         ) : (
           spendingSummary.map((item) => (
             <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.category} · {formatMinorAmount(item.amount, item.currencyCode)}
+              {item.category} · {displayAmount(item.amount, item.currencyCode)}
             </Text>
           ))
         )}
@@ -587,10 +733,10 @@ function FinanceAnalysisScreen({
           {periodComparison.map((item) => (
             <View key={item.currencyCode}>
               <Text style={styles.summaryText}>
-                30 derniers jours : {formatMinorAmount(item.currentAmount, item.currencyCode)} ·
-                période précédente : {formatMinorAmount(item.previousAmount, item.currencyCode)} ·
-                écart : {item.differenceAmount.startsWith("-") ? "−" : "+"}
-                {formatMinorAmount(
+                30 derniers jours : {displayAmount(item.currentAmount, item.currencyCode)} · période
+                précédente : {displayAmount(item.previousAmount, item.currencyCode)} · écart :{" "}
+                {balanceVisible ? (item.differenceAmount.startsWith("-") ? "−" : "+") : ""}
+                {displayAmount(
                   item.differenceAmount.startsWith("-")
                     ? item.differenceAmount.slice(1)
                     : item.differenceAmount,
@@ -598,7 +744,7 @@ function FinanceAnalysisScreen({
                 )}
               </Text>
               <Text style={styles.summaryText}>
-                Moyenne par jour : {formatMinorAmount(item.averageDailyAmount, item.currencyCode)}{" "}
+                Moyenne par jour : {displayAmount(item.averageDailyAmount, item.currencyCode)}{" "}
                 (arrondie à l’unité mineure)
               </Text>
             </View>
@@ -610,12 +756,14 @@ function FinanceAnalysisScreen({
           <Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>
           {merchantSummary.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)}
+              {item.merchantName} · {displayAmount(item.amount, item.currencyCode)}
             </Text>
           ))}
         </GlassPanel>
       )}
-      {subscriptionCandidates.length === 0 ? null : (
+      {subscriptionCandidates.length === 0 &&
+      subscriptionOverview.length === 0 &&
+      subscriptionPriceChanges.length === 0 ? null : (
         <GlassPanel style={styles.summary}>
           <Text style={styles.summaryTitle}>Abonnements détectés</Text>
           <Text style={styles.summaryText}>
@@ -623,16 +771,16 @@ function FinanceAnalysisScreen({
           </Text>
           {subscriptionOverview.map((item) => (
             <Text key={item.currencyCode} style={styles.summaryText}>
-              Confirmés · {formatMinorAmount(item.estimatedMonthlyAmount, item.currencyCode)} / mois
-              · {formatMinorAmount(item.estimatedAnnualAmount, item.currencyCode)} / an ·{" "}
+              Confirmés · {displayAmount(item.estimatedMonthlyAmount, item.currencyCode)} / mois ·{" "}
+              {displayAmount(item.estimatedAnnualAmount, item.currencyCode)} / an ·{" "}
               {String(item.dueIn30Days)} échéance(s) sous 30 jours
             </Text>
           ))}
           {subscriptionPriceChanges.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
               Hausse potentielle · {item.merchantName} ·{" "}
-              {formatMinorAmount(item.currentAmount, item.currencyCode)} au lieu de{" "}
-              {formatMinorAmount(item.previousAmount, item.currencyCode)}
+              {displayAmount(item.currentAmount, item.currencyCode)} au lieu de{" "}
+              {displayAmount(item.previousAmount, item.currencyCode)}
             </Text>
           ))}
           {subscriptionCandidates.map((item) => (
@@ -641,7 +789,7 @@ function FinanceAnalysisScreen({
               style={styles.subscriptionCandidate}
             >
               <Text style={styles.summaryText}>
-                {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} · prochain
+                {item.merchantName} · {displayAmount(item.amount, item.currencyCode)} · prochain
                 passage estimé le {new Date(item.nextExpectedAt).toLocaleDateString()}
                 {" · "}
                 {item.confidence === "CONFIRMED_BY_USER"
@@ -683,9 +831,9 @@ function FinanceAnalysisScreen({
           </Text>
           {unusualSpending.map((item) => (
             <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {formatMinorAmount(item.amount, item.currencyCode)} au lieu
-              d’environ {formatMinorAmount(item.typicalAmount, item.currencyCode)} · hausse de{" "}
-              {formatBasisPoints(item.increaseBasisPoints)}
+              {item.merchantName} · {displayAmount(item.amount, item.currencyCode)} au lieu
+              d’environ {displayAmount(item.typicalAmount, item.currencyCode)} · hausse de{" "}
+              {balanceVisible ? formatBasisPoints(item.increaseBasisPoints) : "••••••"}
             </Text>
           ))}
         </GlassPanel>

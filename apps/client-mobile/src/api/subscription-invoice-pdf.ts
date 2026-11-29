@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 
 export function isValidInvoicePdfDownload(
   status: number,
@@ -23,7 +24,9 @@ export function subscriptionInvoicePdfUrl(
   session: ClientSession,
   invoiceReference: string,
 ): string {
-  return `${session.apiBaseUrl.replace(/\/$/, "")}/v1/subscriptions/invoices/${encodeURIComponent(invoiceReference)}/pdf`;
+  if (invoiceReference.trim() === "" || /^\.{1,2}$/.test(invoiceReference))
+    throw new Error("Référence de facture invalide.");
+  return `${walletStatementApiBaseUrl(session)}/v1/subscriptions/invoices/${encodeURIComponent(invoiceReference)}/pdf`;
 }
 
 export function subscriptionInvoicePdfFileName(invoiceReference: string): string {

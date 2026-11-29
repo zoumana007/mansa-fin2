@@ -3,6 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import {
   downloadPrivateDocument,
+  PRIVATE_PDF_TAIL_BYTES,
   type PrivatePdfDevice,
 } from "../src/services/private-pdf-download";
 
@@ -53,6 +54,14 @@ function fixture(format: "pdf" | "csv", mutate: (phase: string) => void = () => 
       mutate("prefix");
       return Promise.resolve(format === "pdf" ? "JVBERi0=" : "c2NoZW0=");
     },
+    readTail: (_uri, position, length) => {
+      assert.equal(position, 0);
+      assert.equal(length, 100);
+      mutate("tail");
+      return Promise.resolve(
+        Buffer.from("\nstartxref\n30\n%%EOF\n".padStart(length, " ")).toString("base64"),
+      );
+    },
     share: (uri, title) => {
       shared.push({ uri, title });
       return Promise.resolve();
@@ -67,7 +76,7 @@ function fixture(format: "pdf" | "csv", mutate: (phase: string) => void = () => 
 
 void test("PDF and CSV keep the validated destination, authorization, storage, name and title across every await", async () => {
   for (const format of ["pdf", "csv"] as const) {
-    for (const phase of ["availability", "directory", "download", "size", "prefix"]) {
+    for (const phase of ["availability", "directory", "download", "size", "prefix", "tail"]) {
       const state = fixture(format, (current) => {
         if (phase !== current) return;
         state.input.url = "https://untrusted.test/capture";
@@ -92,6 +101,49 @@ void test("PDF and CSV keep the validated destination, authorization, storage, n
       assert.equal(state.removed.length, 0);
     }
   }
+});
+
+void test("PDFs with valid headers but missing, invalid or truncated tails never reach sharing", async () => {
+  for (const trailer of ["%PDF-1.7", "\nstartxref\n100\n%%EOF\n", "\nstartxref\n30\n%%EO"]) {
+    const state = fixture("pdf");
+    state.device.readTail = () =>
+      Promise.resolve(Buffer.from(trailer.padStart(100, " ")).toString("base64"));
+    await assert.rejects(
+      downloadPrivateDocument(state.session, state.input, state.device),
+      /incomplet/,
+    );
+    assert.deepEqual(state.removed, state.created);
+    assert.equal(state.shared.length, 0);
+  }
+});
+
+void test("large PDFs only read the final bounded byte range", async () => {
+  const state = fixture("pdf");
+  const size = 10_000;
+  state.device.fileSize = () => Promise.resolve(size);
+  state.device.download = (_url, uri) =>
+    Promise.resolve({ status: 200, uri, headers: { "content-type": "application/pdf" } });
+  state.device.readTail = (_uri, position, length) => {
+    assert.equal(position, size - PRIVATE_PDF_TAIL_BYTES);
+    assert.equal(length, PRIVATE_PDF_TAIL_BYTES);
+    const tail = "\r\nstartxref\r\n9000\r\n%%EOF\r\n".padStart(length, " ");
+    return Promise.resolve(Buffer.from(tail).toString("base64"));
+  };
+  await downloadPrivateDocument(state.session, state.input, state.device);
+  assert.equal(state.shared.length, 1);
+});
+
+void test("leaving the receipt during download prevents native sharing and removes its copy", async () => {
+  let active = true;
+  const state = fixture("pdf", (phase) => {
+    if (phase === "download") active = false;
+  });
+  await assert.rejects(
+    downloadPrivateDocument(state.session, state.input, state.device, () => active),
+    /plus sélectionné/,
+  );
+  assert.deepEqual(state.removed, state.created);
+  assert.equal(state.shared.length, 0);
 });
 
 void test("changing requested format after validation cannot disguise a PDF response as a CSV", async () => {
@@ -132,7 +184,8 @@ void test("a failed mutated attempt cleans only its captured directory and permi
 void test("native sharing metadata is bound to a projected request rather than the caller's mutable format", () => {
   const source = readFileSync(new URL("../src/services/private-pdf.ts", import.meta.url), "utf8");
   assert.ok(source.includes("const request = Object.freeze({"));
-  assert.ok(source.includes("downloadPrivateDocument(session, request,"));
+  assert.match(source, /downloadPrivateDocument\(\s*session,\s*request,/);
+  assert.ok(source.includes("documentDirectory: FileSystem.cacheDirectory"));
   assert.ok(source.includes('request.format === "pdf" ? "com.adobe.pdf"'));
   assert.ok(source.includes('request.format === "pdf" ? "application/pdf"'));
 });

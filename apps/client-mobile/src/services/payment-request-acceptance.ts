@@ -7,6 +7,7 @@ import {
 } from "../api/payment-request-intent";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import { acceptClientPaymentRequest } from "../api/transfers";
+import { parseRequestConfirmation } from "../api/payment-request-confirmation";
 
 type Scope = Pick<ClientSession, "apiBaseUrl" | "payerWalletId">;
 const active = new Set<string>();
@@ -50,6 +51,13 @@ export async function submitRequestAcceptance(
       (response.amount !== null && response.amount !== intent.command.amount)
     )
       throw new Error("Le résultat du paiement ne correspond pas à la demande.");
+    const confirmation = parseRequestConfirmation(response.confirmation, intent.currencyCode);
+    if (
+      response.confirmation != null &&
+      (confirmation?.amount !== intent.command.amount ||
+        confirmation.totalDebit !== intent.command.expectedTotalDebit)
+    )
+      throw new Error("La confirmation ne correspond pas au total autorisé.");
     await SecureStore.deleteItemAsync(storageKey).catch(() => undefined);
     return response;
   } finally {

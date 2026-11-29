@@ -4,6 +4,7 @@ type Download = (
   session: ClientSession,
   kind: "PAYMENT" | "TRANSFER",
   receiptId: string,
+  isActive: () => boolean,
 ) => Promise<string>;
 type LoadDownload = () => Promise<Download>;
 export type ReceiptShareResult = "opened" | "busy" | "inactive" | "failed";
@@ -32,7 +33,7 @@ export function createOperationReceiptShareAction(load: LoadDownload = loadDownl
       try {
         const download = await load();
         if (!isActive()) return "inactive";
-        await download(request.session, request.kind, request.receiptId);
+        await download(request.session, request.kind, request.receiptId, isActive);
         return isActive() ? "opened" : "inactive";
       } catch {
         // Native failures can contain private URLs or headers. Never forward them to UI/logs.

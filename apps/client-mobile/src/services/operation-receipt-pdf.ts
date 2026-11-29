@@ -6,6 +6,11 @@ export function downloadAndShareOperationReceiptPdf(
   session: ClientSession,
   kind: "PAYMENT" | "TRANSFER",
   receiptId: string,
+  canShare?: () => boolean,
 ): Promise<string> {
-  return downloadAndSharePrivatePdf(session, operationReceiptPdfRequest(session, kind, receiptId));
+  return downloadAndSharePrivatePdf(
+    session,
+    operationReceiptPdfRequest(session, kind, receiptId),
+    canShare,
+  );
 }

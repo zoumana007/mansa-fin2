@@ -2,9 +2,41 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { reconcileMansaTransfer } from "../src/api/transfers";
+
+test("an unknown transfer is checked without sending a new order", async () => {
+  const intent = {
+    senderWalletId: "wallet",
+    recipientHandle: "recipient",
+    amount: "500",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "sandbox",
+    idempotencyKey: "original-key",
+  };
+  const result = await reconcileMansaTransfer(
+    { apiBaseUrl: "https://api.mansa.test", accessToken: "token", payerWalletId: "wallet" },
+    intent,
+    (url, init) => {
+      assert.equal(url, "https://api.mansa.test/v1/transfers/mansa/reconcile");
+      assert.equal(init?.body, JSON.stringify(intent));
+      return Promise.resolve(Response.json({ transfer: null }));
+    },
+  );
+  assert.equal(result.transfer, null);
+  const screen = await readFile(
+    new URL("../src/screens/MansaTransferScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(screen, /submit\(pendingTransfer, true, completed\?\.id, true\)/);
+  assert.match(screen, /Renvoyer le transfert d’origine/);
+});
 
 test("transfer space exposes connected accessible routes and Control unavailability copy", async () => {
-  const source = await readFile(new URL("../src/screens/PaymentsScreen.tsx", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../src/screens/PaymentsScreen.tsx", import.meta.url),
+    "utf8",
+  );
 
   for (const view of [
     "Payer",

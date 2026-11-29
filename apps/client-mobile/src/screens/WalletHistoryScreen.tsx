@@ -14,8 +14,7 @@ import {
 import { ClientModal as Modal } from "../components/ClientModal";
 import { useClientMotionSettings } from "../components/ClientMotionPreferences";
 import type { ClientRuntime } from "../api/client-session";
-import { getClientPaymentReceipts } from "../api/payments";
-import { getClientTransferReceipts } from "../api/transfers";
+import { readOperationReceiptPreview } from "../services/operation-receipt-preview";
 import {
   formatMinorAmount,
   formatWalletAmount,
@@ -43,6 +42,7 @@ import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
 import type { ActivityReceipt } from "../utils/activity-receipt";
 import type { ClientTransactionNote } from "../api/transaction-notes";
 import type { ClientTransactionTag } from "../api/transaction-tags";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
 const periodOptions = [
   { label: "Tout", value: null },
@@ -76,7 +76,28 @@ function operationTypeLabel(type: string): string {
   return labels[type] ?? type;
 }
 
-export function WalletHistoryScreen({
+type WalletHistoryProps = ClientRuntime & {
+  onBack: () => void;
+  showBack?: boolean;
+  activityMode?: boolean;
+  initialSelectedEntryId?: string | null;
+  onOpenSupport?: (draft: TransactionSupportDraft) => void;
+  onSplitExpense?: (entry: WalletHistoryEntry) => void;
+};
+
+export function WalletHistoryScreen(props: WalletHistoryProps) {
+  const session = props.session;
+  if (session === null)
+    return <ContentState message="Connectez-vous pour consulter votre historique." state="empty" />;
+  return (
+    <WalletHistoryContent
+      key={JSON.stringify([session.apiBaseUrl, session.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function WalletHistoryContent({
   connectionState,
   onBack,
   session,
@@ -85,14 +106,7 @@ export function WalletHistoryScreen({
   initialSelectedEntryId,
   onOpenSupport,
   onSplitExpense,
-}: ClientRuntime & {
-  onBack: () => void;
-  showBack?: boolean;
-  activityMode?: boolean;
-  initialSelectedEntryId?: string | null;
-  onOpenSupport?: (draft: TransactionSupportDraft) => void;
-  onSplitExpense?: (entry: WalletHistoryEntry) => void;
-}) {
+}: WalletHistoryProps) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
   const vibration = useClientMotionSettings()?.preferences.vibration === true;
@@ -103,6 +117,8 @@ export function WalletHistoryScreen({
   const [sort, setSort] = useState<WalletHistorySort>("NEWEST");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [categoryReadFailed, setCategoryReadFailed] = useState(false);
+  const [historyRequests] = useState(createDocumentRequestGate);
   const [categories, setCategories] = useState<Record<string, ClientTransactionCategory>>({});
   const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null);
   const entryOffsets = useRef<Record<string, number>>({});
@@ -114,6 +130,20 @@ export function WalletHistoryScreen({
   const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
   const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState<string | null>(null);
+  const receiptRequest = useRef<symbol | null>(null);
+  const resetReceipt = useCallback(() => {
+    receiptRequest.current = null;
+    setSelectedReceipt(null);
+    setReceiptError(null);
+    setReceiptLoading(false);
+  }, []);
+  useEffect(() => {
+    resetReceipt();
+    return () => {
+      receiptRequest.current = null;
+    };
+  }, [resetReceipt, connectionState, session]);
   const [detailActionsOpen, setDetailActionsOpen] = useState(false);
   const [notes, setNotes] = useState<Record<string, ClientTransactionNote>>({});
   const [tags, setTags] = useState<Record<string, ClientTransactionTag[]>>({});
@@ -122,7 +152,7 @@ export function WalletHistoryScreen({
   const [annotationSearchCursor, setAnnotationSearchCursor] = useState<string | null>(null);
   const [annotationSearchLoading, setAnnotationSearchLoading] = useState(false);
   const [annotationSearchError, setAnnotationSearchError] = useState<string | null>(null);
-  const annotationSearchRevision = useRef(0);
+  const annotationSearchRequest = useRef<symbol | null>(null);
   const [splitOpen, setSplitOpen] = useState(false);
   const splitBackAction = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -133,54 +163,65 @@ export function WalletHistoryScreen({
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
     [selectedEntry],
   );
-  const hasDetailActions =
-    selectedEntry?.operation?.receiptReference !== null &&
-    selectedEntry?.operation?.receiptReference !== undefined
-      ? true
-      : selectedSupportDraft !== null;
+  const hasReceipt = Boolean(
+    selectedEntry?.operation?.receiptId && selectedEntry.operation.receiptReference,
+  );
+  const hasDetailActions = hasReceipt || selectedSupportDraft !== null;
   const canSplitExpense =
     selectedEntry?.direction === "DEBIT" && selectedEntry.transaction.postedAt !== null;
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
+    const current = historyRequests.begin("history");
+    const categoriesCurrent = historyRequests.begin("categories");
+    const annotationsCurrent = historyRequests.begin("annotations");
     setLoading(true);
     setError(null);
+    setCategoryReadFailed(false);
+    const categoryRead = listClientTransactionCategories(session).catch(() => null);
     try {
-      const [snapshot, categoryList] = await Promise.all([
-        getWalletSnapshot(session),
-        listClientTransactionCategories(session),
-      ]);
+      const snapshot = await getWalletSnapshot(session);
+      if (!current()) return;
       entryOffsets.current = {};
       visibleEntryId.current = null;
       setHistoricalEntryId(null);
       setBalance(snapshot.balance);
       setEntries(snapshot.history);
+      if (annotationsCurrent()) {
+        setNotes(
+          Object.fromEntries(
+            snapshot.history.flatMap(({ transaction }) =>
+              transaction.personalNote === null || transaction.personalNote === undefined
+                ? []
+                : [[transaction.id, transaction.personalNote]],
+            ),
+          ),
+        );
+        setTags(
+          Object.fromEntries(
+            snapshot.history
+              .filter(({ transaction }) => (transaction.personalTags?.length ?? 0) > 0)
+              .map(({ transaction }) => [transaction.id, transaction.personalTags ?? []]),
+          ),
+        );
+      }
+    } catch (caught) {
+      if (current())
+        setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
+      return;
+    } finally {
+      if (current()) setLoading(false);
+    }
+    const categoryList = await categoryRead;
+    if (!current() || !categoriesCurrent()) return;
+    if (categoryList === null) setCategoryReadFailed(true);
+    else
       setCategories(
         Object.fromEntries(categoryList.map((category) => [category.transactionId, category])),
       );
-      setNotes(
-        Object.fromEntries(
-          snapshot.history.flatMap(({ transaction }) =>
-            transaction.personalNote === null || transaction.personalNote === undefined
-              ? []
-              : [[transaction.id, transaction.personalNote]],
-          ),
-        ),
-      );
-      setTags(
-        Object.fromEntries(
-          snapshot.history
-            .filter(({ transaction }) => (transaction.personalTags?.length ?? 0) > 0)
-            .map(({ transaction }) => [transaction.id, transaction.personalTags ?? []]),
-        ),
-      );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Historique impossible à charger.");
-    } finally {
-      setLoading(false);
-    }
-  }, [connectionState, session]);
+  }, [connectionState, session, historyRequests]);
   const setCategory = async (transactionId: string, category: string) => {
     if (session === null) return;
+    historyRequests.invalidate("categories");
     setUpdatingCategoryId(transactionId);
     try {
       const updated = await setClientTransactionCategory(session, transactionId, category);
@@ -195,48 +236,59 @@ export function WalletHistoryScreen({
     const operation = selectedEntry?.operation;
     if (
       session === null ||
-      operation?.receiptReference === null ||
-      operation?.receiptReference === undefined
+      selectedEntry === null ||
+      !operation?.receiptReference ||
+      receiptRequest.current !== null
     )
       return;
+    if (connectionState !== "online" || !operation.receiptId) {
+      setReceiptError("Reçu indisponible. Vérifiez la connexion et actualisez l’activité.");
+      return;
+    }
+    const request = Symbol("receipt");
+    receiptRequest.current = request;
     setReceiptLoading(true);
-    setError(null);
+    setReceiptError(null);
     try {
-      if (operation.kind === "PAYMENT") {
-        const receipt = (await getClientPaymentReceipts(session)).find(
-          (candidate) => candidate.reference === operation.receiptReference,
-        );
-        if (receipt === undefined) throw new Error("Le reçu n’est plus disponible.");
-        setSelectedReceipt({ kind: "PAYMENT", value: receipt });
-      } else {
-        const receipt = (await getClientTransferReceipts(session)).find(
-          (candidate) => candidate.reference === operation.receiptReference,
-        );
-        if (receipt === undefined) throw new Error("Le reçu n’est plus disponible.");
-        setSelectedReceipt({ kind: "TRANSFER", value: receipt });
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Reçu impossible à consulter.");
+      const receipt = await readOperationReceiptPreview(session, {
+        kind: operation.kind,
+        id: operation.receiptId,
+        reference: operation.receiptReference,
+        operationReference: operation.reference,
+        currencyCode: selectedEntry.currencyCode,
+      });
+      if (receiptRequest.current === request) setSelectedReceipt(receipt);
+    } catch {
+      if (receiptRequest.current === request)
+        setReceiptError("Impossible de consulter ce reçu. Réessayez depuis ce détail.");
     } finally {
-      setReceiptLoading(false);
+      if (receiptRequest.current === request) {
+        receiptRequest.current = null;
+        setReceiptLoading(false);
+      }
     }
   };
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      historyRequests.invalidate();
+    };
+  }, [historyRequests, load]);
   const loadAnnotationSearch = useCallback(
     async (needle: string, cursor?: string) => {
-      if (session === null || connectionState !== "online") return;
-      const revision =
-        cursor === undefined
-          ? annotationSearchRevision.current + 1
-          : annotationSearchRevision.current;
-      if (cursor === undefined) annotationSearchRevision.current = revision;
+      if (
+        session === null ||
+        connectionState !== "online" ||
+        annotationSearchRequest.current !== null
+      )
+        return;
+      const request = Symbol();
+      annotationSearchRequest.current = request;
       setAnnotationSearchLoading(true);
       setAnnotationSearchError(null);
       try {
         const page = await searchWalletAnnotations(session, needle, cursor);
-        if (revision !== annotationSearchRevision.current) return;
+        if (annotationSearchRequest.current !== request) return;
         setAnnotationSearchEntries((current) => {
           const merged = new Map(
             (cursor === undefined ? [] : current).map((entry) => [entry.id, entry]),
@@ -246,43 +298,50 @@ export function WalletHistoryScreen({
         });
         setAnnotationSearchCursor(page.nextCursor);
       } catch (caught) {
-        if (revision !== annotationSearchRevision.current) return;
+        if (annotationSearchRequest.current !== request) return;
         setAnnotationSearchError(
           caught instanceof Error
             ? caught.message
             : "La recherche dans tout l’historique est indisponible.",
         );
       } finally {
-        if (revision === annotationSearchRevision.current) setAnnotationSearchLoading(false);
+        if (annotationSearchRequest.current === request) {
+          annotationSearchRequest.current = null;
+          setAnnotationSearchLoading(false);
+        }
       }
     },
     [connectionState, session],
   );
   useEffect(() => {
     const needle = query.trim();
-    annotationSearchRevision.current += 1;
+    annotationSearchRequest.current = null;
     setAnnotationSearchEntries([]);
     setAnnotationSearchCursor(null);
     setAnnotationSearchError(null);
-    if (needle.length < 2) {
+    if (needle.length < 2 || connectionState !== "online") {
       setAnnotationSearchLoading(false);
       return;
     }
+    setAnnotationSearchLoading(true);
     const timeout = setTimeout(() => {
       void loadAnnotationSearch(needle);
     }, 350);
     return () => {
       clearTimeout(timeout);
+      annotationSearchRequest.current = null;
     };
-  }, [loadAnnotationSearch, query]);
+  }, [connectionState, loadAnnotationSearch, query]);
   useEffect(() => {
     if (initialSelectedEntryId === null) {
+      resetReceipt();
       setSelectedEntry(null);
       return;
     }
     if (initialSelectedEntryId === undefined || entries === null) return;
+    resetReceipt();
     setSelectedEntry(entries.find((entry) => entry.id === initialSelectedEntryId) ?? null);
-  }, [entries, initialSelectedEntryId]);
+  }, [entries, initialSelectedEntryId, resetReceipt]);
   const operationTypes = useMemo(
     () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).sort(),
     [entries],
@@ -415,7 +474,7 @@ export function WalletHistoryScreen({
       </ActionButton>
     </>
   );
-  if (selectedReceipt !== null) {
+  if (selectedReceipt !== null && session !== null && connectionState === "online") {
     return (
       <ActivityReceiptScreen
         onBack={() => {
@@ -501,7 +560,11 @@ export function WalletHistoryScreen({
       {!searchOpen ? null : (
         <TextInput
           accessibilityLabel="Rechercher une transaction"
-          onChangeText={setQuery}
+          onChangeText={(value) => {
+            if (value !== query) annotationSearchRequest.current = null;
+            setQuery(value);
+          }}
+          maxLength={80}
           placeholder="Référence, libellé ou montant"
           placeholderTextColor={colors.textMuted}
           style={styles.input}
@@ -541,16 +604,37 @@ export function WalletHistoryScreen({
         filterControls
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
+      {categoryReadFailed ? (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          Catégories indisponibles. Les transactions restent consultables.
+        </Text>
+      ) : null}
       {annotationSearchError === null ? null : (
         <ContentState message={annotationSearchError} state="error" />
       )}
+      {annotationSearchError !== null && annotationSearchCursor === null ? (
+        <ActionButton
+          accessibilityHint="Relance la recherche dans tout l’historique"
+          onPress={() => void loadAnnotationSearch(query.trim())}
+          variant="secondary"
+        >
+          Réessayer la recherche
+        </ActionButton>
+      ) : null}
       {query.trim().length < 2 || !annotationSearchLoading ? null : (
         <Text style={styles.body}>Recherche dans tout l’historique…</Text>
       )}
-      {entries === null && loading ? (
-        <ContentState message="Chargement de l’historique…" state="loading" />
+      {entries === null ? (
+        loading ? (
+          <ContentState message="Chargement de l’historique…" state="loading" />
+        ) : null
       ) : filtered.length === 0 ? (
-        <ContentState message="Aucune transaction ne correspond à cette recherche." state="empty" />
+        annotationSearchLoading || annotationSearchError !== null ? null : (
+          <ContentState
+            message="Aucune transaction ne correspond à cette recherche."
+            state="empty"
+          />
+        )
       ) : activityMode ? (
         activityMonths.map((month) => (
           <View key={month.label} style={styles.monthSection}>
@@ -568,7 +652,7 @@ export function WalletHistoryScreen({
                     accessibilityHint="Ouvre le détail de cette opération"
                     onPress={() => {
                       setDetailActionsOpen(false);
-                      setSelectedReceipt(null);
+                      resetReceipt();
                       setSelectedEntry(entry);
                     }}
                     style={styles.activityCard}
@@ -657,7 +741,7 @@ export function WalletHistoryScreen({
             return;
           }
           setDetailActionsOpen(false);
-          setSelectedReceipt(null);
+          resetReceipt();
           setSelectedEntry(null);
         }}
         transparent
@@ -681,7 +765,7 @@ export function WalletHistoryScreen({
                     return;
                   }
                   setDetailActionsOpen(false);
-                  setSelectedReceipt(null);
+                  resetReceipt();
                   setSelectedEntry(null);
                 }}
                 shape="circle"
@@ -712,6 +796,7 @@ export function WalletHistoryScreen({
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={{ gap: spacing.md }}
             >
+              {receiptError === null ? null : <ContentState message={receiptError} state="error" />}
               {selectedEntry === null ? null : splitOpen ? (
                 <AnalyticalSplitEditor
                   key={`${selectedEntry.transaction.id}:${session.payerWalletId}`}
@@ -728,12 +813,22 @@ export function WalletHistoryScreen({
                   session={session}
                   transactionId={selectedEntry.transaction.id}
                   mode={annotationMode}
-                  initialNote={notes[selectedEntry.transaction.id]?.body ?? ""}
-                  tags={tags[selectedEntry.transaction.id] ?? []}
+                  initialNote={
+                    notes[selectedEntry.transaction.id]?.body ??
+                    selectedEntry.transaction.personalNote?.body ??
+                    ""
+                  }
+                  tags={
+                    tags[selectedEntry.transaction.id] ??
+                    selectedEntry.transaction.personalTags ??
+                    []
+                  }
                   onNote={(note) => {
+                    historyRequests.invalidate("annotations");
                     setNotes((current) => ({ ...current, [note.transactionId]: note }));
                   }}
                   onTags={(updated) => {
+                    historyRequests.invalidate("annotations");
                     setTags((current) => ({ ...current, [selectedEntry.transaction.id]: updated }));
                   }}
                   backAction={splitBackAction}
@@ -750,8 +845,7 @@ export function WalletHistoryScreen({
                   )}
                   {!detailActionsOpen ? null : (
                     <View style={styles.actionPopover}>
-                      {selectedEntry.operation?.receiptReference === null ||
-                      selectedEntry.operation?.receiptReference === undefined ? null : (
+                      {!hasReceipt ? null : (
                         <ActionButton
                           accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
                           disabled={receiptLoading}

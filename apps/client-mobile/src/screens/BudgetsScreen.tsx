@@ -78,6 +78,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
   const [access, setAccess] = useState<{ canCreate: boolean; canService: boolean } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [journey] = useState(createBudgetJourney);
   const [pendingCreation, setPendingCreation] = useState<BudgetCreationRecord | null>(null);
   const [creationReady, setCreationReady] = useState(false);
@@ -110,21 +111,26 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
     if (session === null || connectionState !== "online") return;
     const current = journey.beginRead();
     setLoading(true);
+    setLoadError(null);
     try {
-      const [nextBudgets, usage, rights] = await Promise.all([
+      const [nextBudgets, usage, rights] = await Promise.allSettled([
         listClientBudgets(session),
         getClientBudgetUsage(session),
         getBudgetAccess(session),
       ]);
       if (current()) {
-        setBudgets(nextBudgets);
-        setAccess(rights);
-        setUsageByBudgetId(Object.fromEntries(usage.map((item) => [item.budgetId, item])));
-      }
-    } catch (caught) {
-      if (current()) {
-        setAccess(null);
-        setError(caught instanceof Error ? caught.message : "Budgets indisponibles.");
+        setBudgets(nextBudgets.status === "fulfilled" ? nextBudgets.value : null);
+        setAccess(rights.status === "fulfilled" ? rights.value : null);
+        setUsageByBudgetId(
+          usage.status === "fulfilled"
+            ? Object.fromEntries(usage.value.map((item) => [item.budgetId, item]))
+            : {},
+        );
+        if (nextBudgets.status === "rejected") {
+          setLoadError("Impossible d’actualiser les budgets. Réessayez.");
+        } else if (usage.status === "rejected" || rights.status === "rejected") {
+          setLoadError("Certaines données des budgets sont indisponibles. Réessayez.");
+        }
       }
     } finally {
       if (current()) setLoading(false);
@@ -406,6 +412,11 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
         Actualiser les budgets
       </ActionButton>
       {loading ? <ContentState message="Chargement des budgets…" state="loading" /> : null}
+      {loadError === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {loadError}
+        </Text>
+      )}
       {!loading && budgets?.length === 0 ? (
         <ContentState message="Aucun budget pour le moment." state="empty" />
       ) : null}

@@ -45,6 +45,17 @@ export class CreateMansaTransferDto {
   @ApiProperty() @IsString() @Length(2, 30) environment!: string;
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) message?: string;
+  @ApiPropertyOptional({ description: "Total débité confirmé par le client, en unité minimale" })
+  @IsOptional()
+  @Matches(/^[1-9]\d{0,38}$/)
+  expectedTotalDebit?: string;
+}
+
+export class ReconcileMansaTransferDto extends CreateMansaTransferDto {
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsUUID()
+  reviewedTransferId?: string;
 }
 
 export class CreateScheduledTransferDto extends CreateMansaTransferDto {

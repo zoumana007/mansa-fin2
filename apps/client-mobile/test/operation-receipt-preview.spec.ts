@@ -9,6 +9,44 @@ const session = {
 };
 const id = "11111111-1111-4111-8111-111111111111";
 
+void test("preview freezes operation identity and rejects an unsafe destination before fetching", async () => {
+  const expected = {
+    kind: "PAYMENT" as const,
+    id,
+    reference: "receipt-reference",
+    operationReference: "operation-reference",
+    currencyCode: "XOF",
+  };
+  let requests = 0;
+  const fetcher: typeof fetch = (_url, init) => {
+    requests++;
+    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer token");
+    return Promise.resolve(
+      Response.json({
+        id,
+        status: "ISSUED",
+        currencyCode: "XOF",
+        reference: "receipt-reference",
+        paymentReference: "operation-reference",
+      }),
+    );
+  };
+  await assert.rejects(
+    readOperationReceiptPreview(
+      { ...session, apiBaseUrl: "http://api.mansa.test" },
+      expected,
+      fetcher,
+    ),
+    /Destination/,
+  );
+  assert.equal(requests, 0);
+  const runtime = { ...session };
+  const pending = readOperationReceiptPreview(runtime, expected, fetcher);
+  runtime.accessToken = "changed";
+  expected.reference = "other";
+  assert.equal((await pending).value.reference, "receipt-reference");
+});
+
 void test("receipt preview reads the exact private receipt for each rail", async () => {
   for (const kind of ["PAYMENT", "TRANSFER"] as const) {
     const expected = {
@@ -51,4 +89,36 @@ void test("receipt preview reads the exact private receipt for each rail", async
       );
     }
   }
+});
+
+void test("history validates receipt identity without comparing net ledger and gross operation amounts", async () => {
+  const expected = {
+    kind: "TRANSFER" as const,
+    id,
+    reference: "receipt-reference",
+    operationReference: "operation-reference",
+    currencyCode: "XOF",
+  };
+  const payload = {
+    id,
+    reference: expected.reference,
+    transferReference: expected.operationReference,
+    amount: "5000",
+    currencyCode: "XOF",
+    status: "ISSUED",
+  };
+  const get =
+    (value: typeof payload): typeof fetch =>
+    () =>
+      Promise.resolve(Response.json(value));
+  assert.equal(
+    (await readOperationReceiptPreview(session, expected, get(payload))).value.amount,
+    "5000",
+  );
+  await assert.rejects(
+    readOperationReceiptPreview(session, expected, get({ ...payload, currencyCode: "EUR" })),
+  );
+  await assert.rejects(
+    readOperationReceiptPreview(session, expected, get({ ...payload, transferReference: "other" })),
+  );
 });

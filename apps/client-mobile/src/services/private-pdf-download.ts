@@ -5,6 +5,7 @@ import { walletStatementApiBaseUrl } from "../api/wallet-statement-pdf";
 // Technical device protection, not a server retention or document-generation policy.
 export const PRIVATE_DOCUMENT_MAX_BYTES = 32 * 1024 * 1024;
 export const PRIVATE_PDF_MAX_BYTES = PRIVATE_DOCUMENT_MAX_BYTES;
+export const PRIVATE_PDF_TAIL_BYTES = 1024;
 
 export interface PrivatePdfDevice {
   documentDirectory: string | null;
@@ -16,9 +17,38 @@ export interface PrivatePdfDevice {
     authorization: string,
   ): Promise<{ status: number; headers: Record<string, string>; uri: string }>;
   readPrefix(uri: string): Promise<string>;
+  readTail(uri: string, position: number, length: number): Promise<string>;
   fileSize(uri: string): Promise<number>;
   share(uri: string, title: string): Promise<void>;
   removeDirectory(directory: string): Promise<void>;
+}
+
+function hasPdfTrailer(base64: string, size: number): boolean {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  if (base64.length > Math.ceil(PRIVATE_PDF_TAIL_BYTES / 3) * 4 || base64.length % 4 !== 0)
+    return false;
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) return false;
+  let bits = 0;
+  let remaining = 0;
+  let text = "";
+  for (const character of base64.replace(/=+$/, "")) {
+    bits = (bits << 6) | alphabet.indexOf(character);
+    remaining += 6;
+    if (remaining >= 8) {
+      remaining -= 8;
+      text += String.fromCharCode((bits >>> remaining) & 255);
+    }
+  }
+  if (text.length !== Math.min(size, PRIVATE_PDF_TAIL_BYTES)) return false;
+  const offset = /(?:^|[\r\n])startxref[ \t]*[\r\n]+([0-9]+)[ \t]*[\r\n]+%%EOF[ \t\r\n]*$/.exec(
+    text,
+  )?.[1];
+  return (
+    offset !== undefined &&
+    Number.isSafeInteger(Number(offset)) &&
+    Number(offset) > 0 &&
+    Number(offset) < size
+  );
 }
 
 export async function downloadPrivatePdf(
@@ -33,6 +63,7 @@ export async function downloadPrivateDocument(
   session: ClientSession,
   input: { url: string; fileName: string; dialogTitle: string; format: "pdf" | "csv" },
   device: PrivatePdfDevice,
+  canShare: () => boolean = () => true,
 ): Promise<string> {
   // All authorization and file decisions use the same values, including after awaits.
   const request = Object.freeze({
@@ -93,6 +124,13 @@ export async function downloadPrivateDocument(
         : header("content-type")?.split(";")[0]?.trim().toLowerCase() === "text/csv" &&
           prefix === "c2NoZW0=";
     if (!valid) throw new Error("Le fichier reçu ne correspond pas au format demandé. Réessayez.");
+    if (request.format === "pdf") {
+      const length = Math.min(size, PRIVATE_PDF_TAIL_BYTES);
+      const trailer = await device.readTail(result.uri, size - length, length);
+      if (!hasPdfTrailer(trailer, size))
+        throw new Error("Le PDF téléchargé est incomplet. Réessayez.");
+    }
+    if (!canShare()) throw new Error("Le document n’est plus sélectionné.");
     await device.share(result.uri, request.dialogTitle);
     return result.uri;
   } catch (error) {

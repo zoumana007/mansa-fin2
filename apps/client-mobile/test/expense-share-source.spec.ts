@@ -9,13 +9,24 @@ const session: ClientSession = {
   apiBaseUrl: "https://api.mansa.test/",
   payerWalletId: "wallet-a",
 };
+const input = {
+  sourceTransactionId: "00000000-0000-4000-8000-000000000001",
+  totalAmount: "1200",
+  currencyCode: "XOF",
+  countryCode: "ML",
+  environment: "test",
+  participants: [{ participantRef: "amina", amount: "600" }],
+};
+const confirmation = { ...input, publicReference: `exp_${"a".repeat(32)}` };
 
 void test("a transaction-linked expense share sends only the selected transaction identifier", async () => {
   let payload: unknown = null;
   const fetcher = ((_input: URL | RequestInfo, init?: RequestInit) => {
     if (typeof init?.body !== "string") throw new Error("Expected a JSON request body");
     payload = JSON.parse(init.body) as unknown;
-    return Promise.resolve(new Response(JSON.stringify({}), { status: 200 }));
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    return Promise.resolve(Response.json(confirmation));
   }) as typeof fetch;
 
   await createExpenseShare(
@@ -39,4 +50,18 @@ void test("a transaction-linked expense share sends only the selected transactio
     environment: "test",
     participants: [{ participantRef: "amina", amount: "600" }],
   });
+});
+
+void test("a mismatched or incomplete share is never confirmed to the caller", async () => {
+  for (const response of [
+    {},
+    { ...confirmation, sourceTransactionId: "other" },
+    { ...confirmation, totalAmount: "1201" },
+    { ...confirmation, participants: [{ participantRef: "amina", amount: "601" }] },
+  ]) {
+    await assert.rejects(
+      createExpenseShare(session, input, () => Promise.resolve(Response.json(response))),
+      /non confirmée/,
+    );
+  }
 });

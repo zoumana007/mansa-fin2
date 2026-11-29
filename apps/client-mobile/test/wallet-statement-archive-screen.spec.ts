@@ -162,7 +162,9 @@ void test("archive UI is explicit, shares busy guards, refreshes metadata and ke
   assert.ok(screen.includes("onPress={() => void archiveDocument()}"));
   assert.ok(screen.includes("disabled={downloading || archiving}"));
   assert.ok(screen.includes('requests.invalidate("archive")'));
-  assert.ok(screen.includes('if (reference === undefined) requests.invalidate("confirmed")'));
+  assert.ok(
+    screen.includes('if (confirmedReference === undefined) requests.invalidate("confirmed")'),
+  );
   assert.ok(screen.includes("if (!current()) return;"));
   assert.ok(screen.includes("await getClientFinancialDocument(session, document.id)"));
   assert.ok(

@@ -14,6 +14,7 @@ import {
 } from "../src/api/savings-contract";
 import {
   createClientSavingsRule,
+  createClientSavingsVault,
   fundClientSavingsVault,
   listClientSavingsRules,
   listClientSavingsVaultParticipants,
@@ -40,6 +41,39 @@ const vault = {
   withdrawalPolicy: "FREE",
   wallet: { id: "vault-wallet", currencyCode: "XOF", countryCode: "ML", environment: "SANDBOX" },
 };
+void test("a fresh savings read returns the created goal and exact ledger balance", async () => {
+  const created = { ...vault, balance: "9007199254740993" };
+  let saved: typeof created | undefined;
+  const fetcher: typeof fetch = (_url, init) => {
+    if (init?.method === "POST") {
+      assert.equal(typeof init.body, "string");
+      assert.partialDeepStrictEqual(JSON.parse(init.body as string), {
+        targetAmount: created.targetAmount,
+      });
+      saved = created;
+      return reply(saved)(_url);
+    }
+    return reply(saved === undefined ? [] : [saved])(_url);
+  };
+  await createClientSavingsVault(
+    session,
+    {
+      sourceWalletId: session.payerWalletId,
+      title: created.title,
+      category: created.category,
+      targetAmount: created.targetAmount,
+      targetDate: created.targetDate,
+      idempotencyKey: "create-test-goal",
+    },
+    fetcher,
+  );
+  const [reloaded] = await listClientSavingsVaults({ ...session }, fetcher);
+  assert.partialDeepStrictEqual(reloaded, {
+    balance: created.balance,
+    targetAmount: created.targetAmount,
+    targetDate: created.targetDate,
+  });
+});
 const rule = {
   id: "rule",
   amount: "100",

@@ -16,6 +16,8 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
+import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import {
   buildPaymentRequestIntent,
@@ -31,8 +33,16 @@ import {
   verifyRequestCreation,
 } from "../services/payment-request-creation";
 import type { RequestCreation } from "../services/request-creation-journal";
+import { parseRequestConfirmation } from "../api/payment-request-confirmation";
 
 const requestTheme = clientSpaceThemes.transfers;
+const requestStatusLabels: Record<string, string> = {
+  ACTIVE: "En attente",
+  ACCEPTED: "Payée",
+  DECLINED: "Refusée",
+  CANCELLED: "Annulée",
+  EXPIRED: "Expirée",
+};
 
 function defaultExpiry() {
   const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
@@ -261,7 +271,7 @@ function PaymentRequestJourney({
       setPending(null);
       setConfirmed(result.publicReference);
       setItems((current) =>
-        current.map((item) => (item.id === result.id ? { ...item, status: result.status } : item)),
+        current.map((item) => (item.id === result.id ? { ...item, ...result } : item)),
       );
       setPaymentQuotes((current) =>
         Object.fromEntries(
@@ -496,6 +506,19 @@ function PaymentRequestJourney({
       ) : (
         items.map((item) => {
           const paymentQuote = paymentQuotes[item.id];
+          const confirmation =
+            item.status === "ACCEPTED"
+              ? parseRequestConfirmation(item.confirmation, item.currencyCode)
+              : null;
+          const receipt = item.status === "ACCEPTED" ? item.receipt : null;
+          const hasReceipt =
+            receipt != null &&
+            /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(receipt.id) &&
+            /^trr_[a-f0-9]{32}$/.test(receipt.reference) &&
+            /^trf_[a-f0-9]{32}$/.test(receipt.operationReference) &&
+            /^[1-9]\d{0,38}$/.test(receipt.amount) &&
+            receipt.currencyCode === item.currencyCode &&
+            (confirmation === null || confirmation.amount === receipt.amount);
           return (
             <GlassPanel accentColor={requestTheme.accent} key={item.id} style={styles.card}>
               <Text style={styles.label}>
@@ -507,15 +530,51 @@ function PaymentRequestJourney({
                 </Text>
               )}
               <Text style={styles.body}>
-                {item.amount === null
-                  ? "Montant libre"
-                  : formatMinorAmount(item.amount, item.currencyCode)}
+                {confirmation !== null
+                  ? formatMinorAmount(confirmation.amount, confirmation.currencyCode)
+                  : item.amount === null
+                    ? "Montant libre"
+                    : formatMinorAmount(item.amount, item.currencyCode)}
               </Text>
               <Text style={styles.body}>{item.reason ?? "Sans motif"}</Text>
-              <Text style={styles.status}>{item.status}</Text>
+              <Text style={styles.status}>{requestStatusLabels[item.status] ?? item.status}</Text>
               <Text selectable style={styles.reference}>
                 {item.publicReference}
               </Text>
+              {confirmation === null ? null : (
+                <View>
+                  <Text accessibilityRole="header" style={styles.heading}>
+                    Confirmation de paiement
+                  </Text>
+                  <Text style={styles.body}>
+                    Total débité :{" "}
+                    {formatMinorAmount(confirmation.totalDebit, confirmation.currencyCode)}
+                  </Text>
+                  <Text style={styles.body}>
+                    Frais et taxes :{" "}
+                    {formatMinorAmount(confirmation.feesAndTaxes, confirmation.currencyCode)}
+                  </Text>
+                  <Text style={styles.body}>
+                    Payé le {new Date(confirmation.completedAt).toLocaleString("fr-FR")}
+                  </Text>
+                  <Text selectable style={styles.reference}>
+                    Paiement : {confirmation.paymentReference}
+                  </Text>
+                </View>
+              )}
+              {hasReceipt ? (
+                <>
+                  <OperationReceiptPreviewButton
+                    session={session}
+                    identity={{ ...receipt, kind: "TRANSFER" }}
+                  />
+                  <OperationReceiptPdfButton
+                    session={session}
+                    kind="TRANSFER"
+                    receiptId={receipt.id}
+                  />
+                </>
+              ) : null}
               {item.audience !== "RECEIVED" || item.status !== "ACTIVE" ? null : (
                 <>
                   {item.amount !== null ? null : (

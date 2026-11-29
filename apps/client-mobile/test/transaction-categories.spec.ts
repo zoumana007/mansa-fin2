@@ -22,7 +22,11 @@ void test("transaction categories use authenticated owner-scoped routes", async 
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     requests.push(init === undefined ? { url } : { url, init });
-    return Promise.resolve(new Response(JSON.stringify([]), { status: 200 }));
+    const payload =
+      init?.method === "POST"
+        ? { id: "category", transactionId: "transaction/a", category: "transport", source: "USER" }
+        : [];
+    return Promise.resolve(Response.json(payload));
   }) as typeof fetch;
   await listClientTransactionCategories(session, fetcher);
   await getClientSpendingPeriodComparison(session, fetcher);

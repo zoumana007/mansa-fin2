@@ -1,4 +1,6 @@
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 import { assertExactProjection, type ExactMinorAmount } from "./wallet-exact";
 export { formatWalletAmount } from "./wallet-exact";
 export { formatMinorAmount } from "@mansa/mobile-ui/money";
@@ -41,6 +43,7 @@ export interface WalletHistoryEntry {
     status: string;
     feeAmount: string;
     receiptReference: string | null;
+    receiptId?: string | null;
   } | null;
   transaction: {
     id: string;
@@ -77,19 +80,25 @@ export interface WalletAnnotationSearchPage {
 
 type Fetcher = typeof fetch;
 
-async function get<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    headers: { authorization: `Bearer ${session.accessToken}` },
+function get<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
+  const runtime = { ...session };
+  const authorization = `Bearer ${runtime.accessToken}`;
+  return withDocumentRequestDeadline(async (signal) => {
+    const url = `${walletStatementApiBaseUrl(runtime)}${path}`;
+    const response = await fetcher(url, {
+      headers: { authorization },
+      cache: "no-store",
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok)
+      throw new Error(
+        response.status === 401
+          ? "Reconnectez-vous pour consulter votre compte."
+          : "Les données du compte sont indisponibles.",
+      );
+    return (await response.json()) as T;
   });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Les données du wallet sont indisponibles.";
-    throw new Error(message);
-  }
-  return payload as T;
 }
 
 export async function getWalletSnapshot(
@@ -98,13 +107,19 @@ export async function getWalletSnapshot(
 ): Promise<WalletSnapshot> {
   const walletPath = `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}`;
   const [balance, history] = await Promise.all([
-    get<WalletBalance>(session, `${walletPath}/balance`, fetcher),
+    getClientWalletBalance(session, fetcher),
     get<WalletHistoryEntry[]>(session, `${walletPath}/history`, fetcher),
   ]);
-  if (balance.exactAccountingBalance !== undefined)
-    assertExactProjection(balance.accountingBalance, balance.exactAccountingBalance);
   validateHistoryPrecision(history);
   return { balance, history };
+}
+
+export async function getClientWalletBalance(session: ClientSession, fetcher: Fetcher = fetch) {
+  const path = `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}/balance`;
+  const balance = await get<WalletBalance>(session, path, fetcher);
+  if (balance.exactAccountingBalance !== undefined)
+    assertExactProjection(balance.accountingBalance, balance.exactAccountingBalance);
+  return balance;
 }
 
 export function validateHistoryPrecision(history: WalletHistoryEntry[]) {
@@ -172,13 +187,51 @@ export async function searchWalletAnnotations(
   cursor?: string,
   fetcher: Fetcher = fetch,
 ): Promise<WalletAnnotationSearchPage> {
-  const parameters = [`query=${encodeURIComponent(query)}`, "limit=25"];
+  const needle = query.trim();
+  const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  const limit = 25;
+  if (needle.length < 2 || needle.length > 80 || (cursor !== undefined && !uuid.test(cursor)))
+    throw new Error("Recherche dans l’historique invalide.");
+  const parameters = [`query=${encodeURIComponent(needle)}`, `limit=${String(limit)}`];
   if (cursor !== undefined) parameters.push(`cursor=${encodeURIComponent(cursor)}`);
-  const page = await get<WalletAnnotationSearchPage>(
+  const raw = await get<unknown>(
     session,
     `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}/history/annotations?${parameters.join("&")}`,
     fetcher,
   );
+  const invalid = "La page de résultats est invalide. Relancez la recherche.";
+  if (typeof raw !== "object" || raw === null || !("items" in raw) || !("nextCursor" in raw))
+    throw new Error(invalid);
+  const { items, nextCursor } = raw;
+  if (!Array.isArray(items) || items.length > limit) throw new Error(invalid);
+  const ids = new Set<string>();
+  for (const item of items as unknown[]) {
+    if (
+      typeof item !== "object" ||
+      item === null ||
+      !("id" in item) ||
+      typeof item.id !== "string" ||
+      !uuid.test(item.id) ||
+      item.id === cursor ||
+      ids.has(item.id) ||
+      !("transaction" in item) ||
+      typeof item.transaction !== "object" ||
+      item.transaction === null ||
+      !("id" in item.transaction) ||
+      typeof item.transaction.id !== "string"
+    )
+      throw new Error(invalid);
+    ids.add(item.id);
+  }
+  if (
+    nextCursor !== null &&
+    (typeof nextCursor !== "string" ||
+      !uuid.test(nextCursor) ||
+      items.length !== limit ||
+      nextCursor !== [...ids].at(-1))
+  )
+    throw new Error(invalid);
+  const page = { items: items as WalletHistoryEntry[], nextCursor };
   validateHistoryPrecision(page.items);
   return page;
 }

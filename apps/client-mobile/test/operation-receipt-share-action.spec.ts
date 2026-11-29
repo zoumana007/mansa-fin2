@@ -69,10 +69,16 @@ void test("closing during module loading prevents a download and unlocks the act
   assert.equal(action.isBusy(), false);
 });
 
-void test("closing during a native download suppresses completion feedback, not invented cancellation", async () => {
+void test("closing during a native download revokes authorization to show sharing", async () => {
   const gate = deferred<string>();
   let live = true;
-  const action = createOperationReceiptShareAction(() => Promise.resolve(() => gate.promise));
+  const action = createOperationReceiptShareAction(() =>
+    Promise.resolve(async (_session, _kind, _id, canShare) => {
+      const uri = await gate.promise;
+      assert.equal(canShare(), false);
+      return uri;
+    }),
+  );
   const pending = action.run(request(), () => live);
   await Promise.resolve();
   live = false;

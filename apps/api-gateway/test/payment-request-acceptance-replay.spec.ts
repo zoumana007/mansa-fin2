@@ -103,6 +103,18 @@ void test("accepted requests replay the original payer and audited quote without
       payerWalletId: "wallet-a",
       idempotencyKey: "client-payment-request:request-id:original-key",
       amount: 1000n,
+      feeAmount: 10n,
+      currencyCode: "XOF",
+      publicReference: "pay_confirmed",
+      completedAt: new Date("2019-12-31T09:00:00Z"),
+      ledgerTransactionId: "ledger-posted",
+      transfer: {
+        status: "COMPLETED",
+        publicReference: "trf_confirmed",
+        amount: 1000n,
+        currencyCode: "XOF",
+        receipt: { id: "receipt-id", publicReference: "trr_confirmed", status: "ISSUED" },
+      },
     },
     requester: {},
   };
@@ -122,6 +134,21 @@ void test("accepted requests replay the original payer and audited quote without
   const accepted = await service.acceptClientPaymentRequest(item.publicReference, input, "payer-a");
   assert.equal(accepted.status, "ACCEPTED");
   assert.equal("acceptedPayment" in accepted, false);
+  assert.deepEqual(accepted.receipt, {
+    id: "receipt-id",
+    reference: "trr_confirmed",
+    operationReference: "trf_confirmed",
+    amount: "1000",
+    currencyCode: "XOF",
+  });
+  assert.deepEqual(accepted.confirmation, {
+    paymentReference: "pay_confirmed",
+    amount: "1000",
+    feesAndTaxes: "10",
+    totalDebit: "1010",
+    currencyCode: "XOF",
+    completedAt: "2019-12-31T09:00:00.000Z",
+  });
   await assert.rejects(
     service.acceptClientPaymentRequest(item.publicReference, input, "payer-b"),
     ConflictException,

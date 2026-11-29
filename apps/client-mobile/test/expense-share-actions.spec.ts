@@ -1,0 +1,66 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { remindExpenseShareParticipant, transitionExpenseShare } from "../src/api/transfers";
+
+const session = {
+  apiBaseUrl: "https://api.mansa.test",
+  accessToken: "fixture",
+  payerWalletId: "w",
+};
+const reference = `exp_${"a".repeat(32)}`;
+const id = "11111111-1111-4111-8111-111111111111";
+const lastRemindedAt = "2026-11-29T00:00:00.000Z";
+const reminder = { id, status: "PENDING", reminderCount: 1, lastRemindedAt };
+const reply =
+  (value: unknown): typeof fetch =>
+  () =>
+    Promise.resolve(Response.json(value));
+
+void test("terminal actions confirm the selected share and exact requested status", async () => {
+  const closed = { publicReference: reference, status: "CLOSED" };
+  assert.deepEqual(
+    await transitionExpenseShare(session, reference, "close", (url, init) => {
+      assert.equal(url, `https://api.mansa.test/v1/transfers/expense-shares/${reference}/close`);
+      assert.ok(init);
+      assert.equal(init.method, "POST");
+      assert.equal(init.redirect, "error");
+      assert.equal(init.cache, "no-store");
+      return Promise.resolve(Response.json(closed));
+    }),
+    closed,
+  );
+  await assert.rejects(
+    transitionExpenseShare(session, reference, "cancel", reply(closed)),
+    /confirmé/,
+  );
+  await assert.rejects(
+    transitionExpenseShare(
+      session,
+      reference,
+      "close",
+      reply({
+        ...closed,
+        publicReference: `exp_${"b".repeat(32)}`,
+      }),
+    ),
+    /confirmé/,
+  );
+});
+
+void test("reminder confirmation binds the participant and checks the actual count and timestamp", async () => {
+  assert.deepEqual(await remindExpenseShareParticipant(session, reference, id, reply(reminder)), {
+    id,
+    reminderCount: 1,
+    lastRemindedAt,
+  });
+  for (const patch of [
+    { id: "other" },
+    { status: "PAID" },
+    { reminderCount: 4 },
+    { lastRemindedAt: null },
+  ])
+    await assert.rejects(
+      remindExpenseShareParticipant(session, reference, id, reply({ ...reminder, ...patch })),
+      /confirmée/,
+    );
+});

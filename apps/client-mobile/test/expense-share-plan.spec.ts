@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildExpenseSharePlan } from "../src/api/expense-share-plan";
+import { buildExpenseSharePlan, expenseShareSourceAmount } from "../src/api/expense-share-plan";
+import type { WalletHistoryEntry } from "../src/api/wallet";
 
 const people = [
   { reference: "@Awa", amount: "150,00" },
@@ -16,6 +17,29 @@ void test("custom shares convert displayed currency exactly and preserve the org
     remainder: "5000",
   });
   assert.throws(() => buildExpenseSharePlan("20000", "XOF", "CUSTOM", people), /part valide/);
+});
+
+void test("sharing from Activity only accepts an exact posted debit", () => {
+  const entry: WalletHistoryEntry = {
+    id: "entry",
+    direction: "DEBIT",
+    amount: "9007199254740993",
+    currencyCode: "XOF",
+    label: "Dépense",
+    reference: null,
+    createdAt: "2027-01-01T10:00:00.000Z",
+    transaction: {
+      id: "tx",
+      type: "PAYMENT",
+      description: "Dépense",
+      effectiveAt: "2027-01-01T10:00:00.000Z",
+      postedAt: "2027-01-01T10:00:00.000Z",
+      businessReference: null,
+    },
+  };
+  assert.equal(expenseShareSourceAmount(entry), entry.amount);
+  assert.throws(() => expenseShareSourceAmount({ ...entry, fractionalAtoms: 1 }), /sans arrondi/);
+  assert.throws(() => expenseShareSourceAmount({ ...entry, direction: "CREDIT" }), /comptabilisée/);
 });
 
 void test("equal and percentage plans account for every minor unit", () => {

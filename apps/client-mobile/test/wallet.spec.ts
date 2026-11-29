@@ -11,9 +11,13 @@ void test("wallet snapshot reads server balance and bounded history with authent
   };
   const calls: { url: string; authorization: string | null }[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
+    assert.ok(init);
+    assert.equal(init.cache, "no-store");
+    assert.equal(init.redirect, "error");
+    assert.ok(init.signal);
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    calls.push({ url, authorization: new Headers(init?.headers).get("authorization") });
+    calls.push({ url, authorization: new Headers(init.headers).get("authorization") });
     const payload = url.endsWith("/balance")
       ? {
           walletId: "wallet/id",
@@ -41,6 +45,25 @@ void test("wallet snapshot reads server balance and bounded history with authent
     ],
   );
   assert.ok(calls.every((call) => call.authorization === "Bearer access-token"));
+});
+
+void test("wallet reads reject unsafe destinations and hide backend error details", async () => {
+  const session = {
+    accessToken: "access-token",
+    apiBaseUrl: "http://api.mansa.test",
+    payerWalletId: "wallet",
+  };
+  let requests = 0;
+  const fetcher: typeof fetch = () => {
+    requests++;
+    return Promise.resolve(Response.json({ message: "internal details" }, { status: 503 }));
+  };
+  await assert.rejects(getWalletSnapshot(session, fetcher), /Destination/);
+  assert.equal(requests, 0);
+  await assert.rejects(
+    getWalletSnapshot({ ...session, apiBaseUrl: "https://api.mansa.test" }, fetcher),
+    { message: "Les données du compte sont indisponibles." },
+  );
 });
 
 void test("minor-unit formatting preserves precision without converting amounts to Number", () => {

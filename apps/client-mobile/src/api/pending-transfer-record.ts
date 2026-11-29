@@ -6,6 +6,7 @@ export interface PendingMansaTransfer {
   countryCode: string;
   environment: string;
   idempotencyKey: string;
+  expectedTotalDebit?: string;
   message?: string;
   reviewedTransferId?: string;
 }
@@ -24,6 +25,9 @@ export function parsePendingMansaTransfer(raw: string | null): PendingMansaTrans
       typeof candidate.countryCode !== "string" ||
       typeof candidate.environment !== "string" ||
       typeof candidate.idempotencyKey !== "string" ||
+      (candidate.expectedTotalDebit !== undefined &&
+        (typeof candidate.expectedTotalDebit !== "string" ||
+          !/^[1-9]\d{0,38}$/.test(candidate.expectedTotalDebit))) ||
       (candidate.message !== undefined && typeof candidate.message !== "string") ||
       (candidate.reviewedTransferId !== undefined &&
         typeof candidate.reviewedTransferId !== "string")
@@ -37,6 +41,9 @@ export function parsePendingMansaTransfer(raw: string | null): PendingMansaTrans
       countryCode: candidate.countryCode,
       environment: candidate.environment,
       idempotencyKey: candidate.idempotencyKey,
+      ...(candidate.expectedTotalDebit === undefined
+        ? {}
+        : { expectedTotalDebit: candidate.expectedTotalDebit }),
       ...(candidate.message === undefined ? {} : { message: candidate.message }),
       ...(candidate.reviewedTransferId === undefined
         ? {}

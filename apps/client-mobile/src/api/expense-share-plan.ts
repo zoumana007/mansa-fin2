@@ -1,8 +1,24 @@
 import { splitEqual } from "../utils/transaction-splitting";
 import { majorAmountToMinor } from "./transfers";
+import type { WalletHistoryEntry } from "./wallet";
+import { assertExactProjection } from "./wallet-exact";
 
 export function normalizeExpenseParticipant(reference: string) {
   return reference.trim().replace(/^@/, "").toLowerCase();
+}
+
+export function expenseShareSourceAmount(entry: WalletHistoryEntry): string {
+  if (entry.direction !== "DEBIT" || entry.transaction.postedAt === null)
+    throw new Error("Seule une dépense comptabilisée peut être partagée.");
+  if (
+    (entry.fractionalAtoms ?? 0) !== 0 ||
+    (entry.exactAmount !== undefined &&
+      assertExactProjection(entry.amount, entry.exactAmount) % 10000n !== 0n)
+  )
+    throw new Error(
+      "Cette dépense comporte une fraction d’unité qui ne peut pas être partagée sans arrondi.",
+    );
+  return entry.amount;
 }
 
 export function buildExpenseSharePlan(

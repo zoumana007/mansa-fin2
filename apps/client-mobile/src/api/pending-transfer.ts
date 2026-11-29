@@ -1,19 +1,34 @@
 import * as SecureStore from "expo-secure-store";
-import { parsePendingMansaTransfer } from "./pending-transfer-record";
+import * as Crypto from "expo-crypto";
+import type { ClientSession } from "./client-session";
+import { createPendingTransferStore } from "./pending-transfer-store";
 import type { PendingMansaTransfer } from "./pending-transfer-record";
 
 export type { PendingMansaTransfer } from "./pending-transfer-record";
 
-const PENDING_TRANSFER_KEY = "mansa.client.pending-transfer.v1";
+type Scope = Pick<ClientSession, "apiBaseUrl" | "payerWalletId">;
+const store = createPendingTransferStore(SecureStore);
 
-export async function loadPendingMansaTransfer(): Promise<PendingMansaTransfer | null> {
-  return parsePendingMansaTransfer(await SecureStore.getItemAsync(PENDING_TRANSFER_KEY));
+async function key(scope: Scope) {
+  const digest = await Crypto.digestStringAsync(
+    Crypto.CryptoDigestAlgorithm.SHA256,
+    JSON.stringify([scope.apiBaseUrl.replace(/\/$/, ""), scope.payerWalletId]),
+  );
+  return `mansa.client.pending-transfer.v2.${digest}`;
 }
 
-export async function savePendingMansaTransfer(input: PendingMansaTransfer): Promise<void> {
-  await SecureStore.setItemAsync(PENDING_TRANSFER_KEY, JSON.stringify(input));
+export async function loadPendingMansaTransfer(scope: Scope) {
+  return store.load(await key(scope), scope.payerWalletId);
 }
 
-export async function clearPendingMansaTransfer(): Promise<void> {
-  await SecureStore.deleteItemAsync(PENDING_TRANSFER_KEY);
+export async function savePendingMansaTransfer(scope: Scope, input: PendingMansaTransfer) {
+  return store.save(await key(scope), scope.payerWalletId, input);
+}
+
+export async function clearPendingMansaTransfer(
+  scope: Scope,
+  input: PendingMansaTransfer,
+  legacy = false,
+) {
+  return store.clear(await key(scope), input, legacy);
 }

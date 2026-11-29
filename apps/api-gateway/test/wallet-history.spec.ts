@@ -55,7 +55,7 @@ test("wallet history exposes only the linked operation summary for an owned ledg
                 type: "INTERNAL",
                 status: "COMPLETED",
                 feeAmount: 25n,
-                receipt: { publicReference: "receipt_reference" },
+                receipt: { id: "receipt-id", publicReference: "receipt_reference" },
                 transfer: null,
               },
             },
@@ -76,6 +76,7 @@ test("wallet history exposes only the linked operation summary for an owned ledg
     status: "COMPLETED",
     feeAmount: "25",
     receiptReference: "receipt_reference",
+    receiptId: "receipt-id",
   });
   assert.equal("payment" in entry.transaction, false);
   assert.equal(entry.transaction.personalNote?.body, "Ma note");

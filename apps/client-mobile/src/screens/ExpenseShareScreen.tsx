@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
@@ -12,15 +12,20 @@ import {
   type ExpenseShare,
   type ExpenseGroup,
 } from "../api/transfers";
-import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { formatMinorAmount, formatWalletAmount, getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { colors, spacing, typography } from "../theme/tokens";
+import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
-import { buildExpenseSharePlan, normalizeExpenseParticipant } from "../api/expense-share-plan";
+import {
+  buildExpenseSharePlan,
+  expenseShareSourceAmount,
+  normalizeExpenseParticipant,
+} from "../api/expense-share-plan";
 
 interface DraftParticipant {
   reference: string;
@@ -38,6 +43,11 @@ const participantStatus: Record<string, string> = {
   DECLINED: "Refusé",
   EXPIRED: "Expiré",
 };
+const splitModes = [
+  { id: "CUSTOM", label: "Montants" },
+  { id: "EQUAL", label: "Parts égales" },
+  { id: "PERCENTAGE", label: "Pourcentages" },
+] as const;
 
 export function ExpenseShareScreen({
   session,
@@ -60,6 +70,7 @@ export function ExpenseShareScreen({
   const [participants, setParticipants] = useState<DraftParticipant[]>([]);
   const [participantReference, setParticipantReference] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [listError, setListError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [walletCurrency, setWalletCurrency] = useState("XOF");
   const currency = sourceEntry?.currencyCode ?? walletCurrency;
@@ -67,29 +78,45 @@ export function ExpenseShareScreen({
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const busy = useRef(false);
+  const appliedGroupRequest = useRef<string | null>(null);
+  const [listRequests] = useState(createDocumentRequestGate);
   const [splitMode, setSplitMode] = useState<"CUSTOM" | "EQUAL" | "PERCENTAGE">("CUSTOM");
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
-    try {
-      const [shares, expenseGroups, wallet] = await Promise.all([
-        listExpenseShares(session),
-        listExpenseGroups(session),
-        getWalletContext(session),
-      ]);
-      setItems(shares);
-      setGroups(expenseGroups);
-      setWalletCurrency(wallet.currencyCode);
-    } catch {
-      setError("Partages indisponibles.");
-    }
-  }, [connectionState, session]);
+    const current = listRequests.begin("list");
+    setListError(null);
+    const [shares, expenseGroups, wallet] = await Promise.allSettled([
+      listExpenseShares(session),
+      listExpenseGroups(session),
+      getWalletContext(session),
+    ]);
+    if (!current()) return;
+    if (shares.status === "fulfilled") setItems(shares.value);
+    if (expenseGroups.status === "fulfilled") setGroups(expenseGroups.value);
+    if (wallet.status === "fulfilled") setWalletCurrency(wallet.value.currencyCode);
+    if (
+      shares.status === "rejected" ||
+      expenseGroups.status === "rejected" ||
+      wallet.status === "rejected"
+    )
+      setListError("Une partie des partages est indisponible. Réessayez d’actualiser.");
+  }, [connectionState, listRequests, session]);
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      listRequests.invalidate();
+    };
+  }, [listRequests, load]);
   useEffect(() => {
-    if (initialGroupReference === undefined || initialGroupReference === null) return;
+    if (initialGroupReference == null) {
+      appliedGroupRequest.current = null;
+      return;
+    }
+    const key = JSON.stringify([initialGroupReference, groupRequestKey]);
+    if (appliedGroupRequest.current === key) return;
     const group = groups.find((item) => item.publicReference === initialGroupReference);
     if (group === undefined) return;
+    appliedGroupRequest.current = key;
     const members = group.members
       .flatMap((member) => (member.mansaIdentifier === null ? [] : [member.mansaIdentifier]))
       .map((reference) => ({ reference, amount: "" }));
@@ -105,7 +132,9 @@ export function ExpenseShareScreen({
     return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
   const buildPlan = () =>
     buildExpenseSharePlan(
-      sourceEntry?.amount ?? majorAmountToMinor(total, currency) ?? "",
+      sourceEntry === null
+        ? (majorAmountToMinor(total, currency) ?? "")
+        : expenseShareSourceAmount(sourceEntry),
       currency,
       splitMode,
       participants,
@@ -116,6 +145,7 @@ export function ExpenseShareScreen({
   } catch {
     // Incomplete drafts are not payable; detailed validation is shown on submit.
   }
+  const previewTotal = preview?.participants.reduce((sum, part) => sum + BigInt(part.amount), 0n);
   const submit = async () => {
     if (busy.current) return;
     busy.current = true;
@@ -123,7 +153,10 @@ export function ExpenseShareScreen({
     setError(null);
     try {
       const plan = buildPlan();
-      const totalAmount = sourceEntry?.amount ?? majorAmountToMinor(total, currency);
+      const totalAmount =
+        sourceEntry === null
+          ? majorAmountToMinor(total, currency)
+          : expenseShareSourceAmount(sourceEntry);
       if (totalAmount === null) throw new Error("Indiquez un total positif valide.");
       const wallet = await getWalletContext(session);
       if (sourceEntry === null && currency !== wallet.currencyCode) {
@@ -192,12 +225,21 @@ export function ExpenseShareScreen({
     );
   };
   const saveCurrentGroup = async () => {
+    if (busy.current) return;
     const name = groupName.trim();
-    const handles = participants.map((participant) => participant.reference.trim()).filter(Boolean);
+    const handles = participants
+      .map((participant) => normalizeExpenseParticipant(participant.reference))
+      .filter(Boolean);
     if (name === "" || handles.length === 0) {
       setError("Nommez le groupe et ajoutez au moins un contact Mansa.");
       return;
     }
+    if (new Set(handles).size !== handles.length) {
+      setError("Chaque membre du groupe doit apparaître une seule fois.");
+      return;
+    }
+    busy.current = true;
+    setSubmitting(true);
     try {
       const wallet = await getWalletContext(session);
       const group = await createExpenseGroup(session, {
@@ -206,17 +248,26 @@ export function ExpenseShareScreen({
         environment: wallet.environment,
         memberHandles: handles,
       });
-      setGroups((current) => [group, ...current]);
+      listRequests.invalidate("list");
+      setGroups((current) => [
+        group,
+        ...current.filter((item) => item.publicReference !== group.publicReference),
+      ]);
       setSelectedGroupReference(group.publicReference);
       setGroupName("");
       setError(null);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création du groupe impossible.");
+    } finally {
+      busy.current = false;
+      setSubmitting(false);
     }
   };
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Partager une dépense</Text>
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <Text accessibilityRole="header" style={styles.title}>
+        Partager une dépense
+      </Text>
       <GlassPanel>
         <View style={styles.sourceSummary}>
           <Text style={styles.sourceLabel}>Groupes Mansa</Text>
@@ -228,6 +279,7 @@ export function ExpenseShareScreen({
               <ActionButton
                 key={group.publicReference}
                 accessibilityHint={`Utilise le groupe ${group.name}`}
+                disabled={submitting}
                 onPress={() => {
                   selectGroup(group);
                 }}
@@ -239,6 +291,7 @@ export function ExpenseShareScreen({
           </View>
           <TextInput
             accessibilityLabel="Nom du groupe de dépense"
+            editable={!submitting}
             onChangeText={setGroupName}
             placeholder="Nommer ce groupe"
             placeholderTextColor={colors.textMuted}
@@ -247,6 +300,7 @@ export function ExpenseShareScreen({
           />
           <ActionButton
             accessibilityHint="Enregistre les participants actuels comme groupe Mansa"
+            disabled={submitting}
             onPress={() => void saveCurrentGroup()}
             variant="secondary"
           >
@@ -254,9 +308,7 @@ export function ExpenseShareScreen({
           </ActionButton>
         </View>
       </GlassPanel>
-      {sourceEntry === null ? (
-        <Text style={styles.body}>Exemple : ali:2000, awa:3000</Text>
-      ) : (
+      {sourceEntry === null ? null : (
         <GlassPanel>
           <View style={styles.sourceSummary}>
             <Text style={styles.sourceLabel}>Dépense sélectionnée</Text>
@@ -264,7 +316,11 @@ export function ExpenseShareScreen({
               {sourceEntry.transaction.description || sourceEntry.label}
             </Text>
             <Text style={styles.sourceAmount}>
-              {formatMinorAmount(sourceEntry.amount, sourceEntry.currencyCode)}
+              {formatWalletAmount(
+                sourceEntry.amount,
+                sourceEntry.currencyCode,
+                sourceEntry.exactAmount,
+              )}
             </Text>
             <Text style={styles.body}>
               Le montant et la devise sont verrouillés pour cette dépense.
@@ -284,9 +340,31 @@ export function ExpenseShareScreen({
           value={total}
         />
       ) : null}
+      <Text accessibilityRole="header" style={styles.sourceTitle}>
+        Répartition
+      </Text>
+      <View style={styles.modeSelector}>
+        {splitModes.map((mode) => (
+          <Pressable
+            key={mode.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected: splitMode === mode.id, disabled: submitting }}
+            disabled={submitting}
+            onPress={() => {
+              changeMode(mode.id);
+            }}
+            style={[styles.modeOption, splitMode === mode.id ? styles.modeSelected : null]}
+          >
+            <Text style={splitMode === mode.id ? styles.sourceTitle : styles.body}>
+              {mode.label}
+            </Text>
+          </Pressable>
+        ))}
+      </View>
       <View style={styles.participantComposer}>
         <TextInput
           accessibilityLabel="Identifiant du participant"
+          editable={!submitting}
           onChangeText={setParticipantReference}
           placeholder="Identifiant Mansa"
           placeholderTextColor={colors.textMuted}
@@ -295,6 +373,7 @@ export function ExpenseShareScreen({
         />
         <ActionButton
           accessibilityHint="Ajoute ce participant au partage"
+          disabled={submitting}
           onPress={() => {
             const reference = normalizeExpenseParticipant(participantReference);
             if (reference.length === 0 || reference.length > 100) {
@@ -323,7 +402,7 @@ export function ExpenseShareScreen({
           (item) => item.participantRef === normalizeExpenseParticipant(participant.reference),
         );
         return (
-          <GlassPanel key={participant.reference}>
+          <View key={participant.reference} style={styles.participantItem}>
             <View style={styles.participantRow}>
               <Text style={styles.sourceTitle}>{participant.reference}</Text>
               {splitMode === "EQUAL" ? (
@@ -333,25 +412,33 @@ export function ExpenseShareScreen({
                     : formatMinorAmount(calculated.amount, currency)}
                 </Text>
               ) : (
-                <TextInput
-                  accessibilityLabel={`Part de ${participant.reference}`}
-                  editable={!submitting}
-                  keyboardType="decimal-pad"
-                  onChangeText={(amount) => {
-                    setParticipants((current) =>
-                      current.map((value) =>
-                        value.reference === participant.reference ? { ...value, amount } : value,
-                      ),
-                    );
-                  }}
-                  placeholder={splitMode === "PERCENTAGE" ? "%" : `Montant ${currency}`}
-                  placeholderTextColor={colors.textMuted}
-                  style={styles.participantAmount}
-                  value={participant.amount}
-                />
+                <View style={styles.amountColumn}>
+                  <TextInput
+                    accessibilityLabel={`Part de ${participant.reference}`}
+                    editable={!submitting}
+                    keyboardType="decimal-pad"
+                    onChangeText={(amount) => {
+                      setParticipants((current) =>
+                        current.map((value) =>
+                          value.reference === participant.reference ? { ...value, amount } : value,
+                        ),
+                      );
+                    }}
+                    placeholder={splitMode === "PERCENTAGE" ? "%" : `Montant ${currency}`}
+                    placeholderTextColor={colors.textMuted}
+                    style={styles.participantAmount}
+                    value={participant.amount}
+                  />
+                  {splitMode === "PERCENTAGE" && calculated !== undefined ? (
+                    <Text style={styles.body}>
+                      {formatMinorAmount(calculated.amount, currency)}
+                    </Text>
+                  ) : null}
+                </View>
               )}
               <ActionButton
                 accessibilityHint={`Retire ${participant.reference} du partage`}
+                disabled={submitting}
                 onPress={() => {
                   setParticipants((current) =>
                     current.filter((value) => value.reference !== participant.reference),
@@ -362,50 +449,33 @@ export function ExpenseShareScreen({
                 Retirer
               </ActionButton>
             </View>
-          </GlassPanel>
+          </View>
         );
       })}
-      <View style={styles.modeRow}>
-        <ActionButton
-          accessibilityHint="Répartissez librement les montants"
-          onPress={() => {
-            changeMode("CUSTOM");
-          }}
-          variant="secondary"
-        >
-          Montants
-        </ActionButton>
-        <ActionButton
-          accessibilityHint="Partage le total équitablement"
-          onPress={() => {
-            changeMode("EQUAL");
-          }}
-          variant="secondary"
-        >
-          Égal
-        </ActionButton>
-        <ActionButton
-          accessibilityHint="Utilisez des pourcentages par participant"
-          onPress={() => {
-            changeMode("PERCENTAGE");
-          }}
-          variant="secondary"
-        >
-          Pourcentage
-        </ActionButton>
-      </View>
-      {preview === null ? null : (
-        <GlassPanel>
-          <Text style={styles.sourceLabel}>Votre part restante</Text>
-          <Text style={styles.sourceAmount}>{formatMinorAmount(preview.remainder, currency)}</Text>
-          <Text style={styles.body}>
-            Elle reste à votre charge ; aucune demande n’est créée pour ce montant.
-          </Text>
-        </GlassPanel>
+      {preview === null || previewTotal === undefined ? null : (
+        <View style={styles.preview}>
+          <View style={styles.contactRow}>
+            <Text style={styles.body}>Total de la dépense</Text>
+            <Text style={styles.sourceTitle}>
+              {formatMinorAmount((previewTotal + BigInt(preview.remainder)).toString(), currency)}
+            </Text>
+          </View>
+          <View style={styles.contactRow}>
+            <Text style={styles.body}>À demander aux participants</Text>
+            <Text style={styles.sourceTitle}>
+              {formatMinorAmount(previewTotal.toString(), currency)}
+            </Text>
+          </View>
+          <View style={styles.contactRow}>
+            <Text style={styles.sourceTitle}>Reste à votre charge</Text>
+            <Text style={styles.sourceTitle}>{formatMinorAmount(preview.remainder, currency)}</Text>
+          </View>
+          <Text style={styles.body}>Aucune demande n’est créée pour votre part.</Text>
+        </View>
       )}
       <ActionButton
         accessibilityHint="Demande l’autorisation puis affiche les contacts déjà sur Mansa"
-        disabled={loadingContacts}
+        disabled={loadingContacts || submitting}
         onPress={() => {
           void (async () => {
             setLoadingContacts(true);
@@ -438,6 +508,7 @@ export function ExpenseShareScreen({
             </View>
             <ActionButton
               accessibilityHint={`Ajoute ${contact.firstName} au partage`}
+              disabled={submitting}
               onPress={() => {
                 setParticipants((current) =>
                   current.some((participant) => participant.reference === contact.mansaIdentifier)
@@ -453,6 +524,15 @@ export function ExpenseShareScreen({
         </GlassPanel>
       ))}
       {error ? <ContentState state="error" message={error} /> : null}
+      {listError === null ? null : <ContentState state="error" message={listError} />}
+      <ActionButton
+        accessibilityHint="Relit les groupes et les partages sans modifier votre saisie"
+        disabled={submitting}
+        onPress={() => void load()}
+        variant="secondary"
+      >
+        Actualiser les groupes et partages
+      </ActionButton>
       {notice === null ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.body}>
           {notice}
@@ -507,15 +587,28 @@ export function ExpenseShareScreen({
                       accessibilityHint="Envoie une relance bornée au participant"
                       disabled={submitting}
                       onPress={() =>
-                        void manageShare(
-                          () =>
-                            remindExpenseShareParticipant(
-                              session,
-                              item.publicReference,
-                              participant.id,
+                        void manageShare(async () => {
+                          const confirmed = await remindExpenseShareParticipant(
+                            session,
+                            item.publicReference,
+                            participant.id,
+                          );
+                          listRequests.invalidate("list");
+                          setItems((current) =>
+                            current.map((share) =>
+                              share.publicReference === item.publicReference
+                                ? {
+                                    ...share,
+                                    participants: share.participants.map((member) =>
+                                      member.id === confirmed.id
+                                        ? { ...member, ...confirmed }
+                                        : member,
+                                    ),
+                                  }
+                                : share,
                             ),
-                          `Relance enregistrée pour ${participant.participantRef}.`,
-                        )
+                          );
+                        }, `Relance enregistrée pour ${participant.participantRef}.`)
                       }
                       variant="secondary"
                     >
@@ -530,9 +623,21 @@ export function ExpenseShareScreen({
                 accessibilityHint="Clôture le partage"
                 disabled={submitting}
                 onPress={() =>
-                  void manageShare(() =>
-                    transitionExpenseShare(session, item.publicReference, "close"),
-                  )
+                  void manageShare(async () => {
+                    const confirmed = await transitionExpenseShare(
+                      session,
+                      item.publicReference,
+                      "close",
+                    );
+                    listRequests.invalidate("list");
+                    setItems((current) =>
+                      current.map((share) =>
+                        share.publicReference === confirmed.publicReference
+                          ? { ...share, status: confirmed.status }
+                          : share,
+                      ),
+                    );
+                  }, "Partage clôturé.")
                 }
               >
                 Clôturer
@@ -541,9 +646,21 @@ export function ExpenseShareScreen({
                 accessibilityHint="Annule le partage"
                 disabled={submitting}
                 onPress={() =>
-                  void manageShare(() =>
-                    transitionExpenseShare(session, item.publicReference, "cancel"),
-                  )
+                  void manageShare(async () => {
+                    const confirmed = await transitionExpenseShare(
+                      session,
+                      item.publicReference,
+                      "cancel",
+                    );
+                    listRequests.invalidate("list");
+                    setItems((current) =>
+                      current.map((share) =>
+                        share.publicReference === confirmed.publicReference
+                          ? { ...share, status: confirmed.status }
+                          : share,
+                      ),
+                    );
+                  }, "Partage annulé.")
                 }
                 variant="secondary"
               >
@@ -572,6 +689,37 @@ const styles = StyleSheet.create({
   },
   contactCopy: { flex: 1, gap: spacing.xs },
   modeRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  modeSelector: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+    padding: spacing.xs,
+    borderRadius: radius.lg,
+    borderColor: colors.border,
+    borderWidth: 1,
+  },
+  modeOption: {
+    flexGrow: 1,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.md,
+  },
+  modeSelected: { backgroundColor: colors.surfaceGlass },
+  participantItem: {
+    borderBottomColor: colors.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: spacing.sm,
+  },
+  amountColumn: { flex: 1, minWidth: 96, gap: spacing.xs },
+  preview: {
+    gap: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+  },
   participantComposer: { gap: spacing.sm },
   participantRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   participantAmount: {
@@ -580,7 +728,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     borderWidth: 1,
     color: colors.text,
-    flex: 1,
     minWidth: 96,
     padding: spacing.sm,
   },

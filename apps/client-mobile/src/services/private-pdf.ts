@@ -6,13 +6,15 @@ import { downloadPrivateDocument } from "./private-pdf-download";
 export function downloadAndSharePrivatePdf(
   session: ClientSession,
   input: { url: string; fileName: string; dialogTitle: string },
+  canShare?: () => boolean,
 ): Promise<string> {
-  return downloadAndSharePrivateDocument(session, { ...input, format: "pdf" });
+  return downloadAndSharePrivateDocument(session, { ...input, format: "pdf" }, canShare);
 }
 
 export function downloadAndSharePrivateDocument(
   session: ClientSession,
   input: { url: string; fileName: string; dialogTitle: string; format: "pdf" | "csv" },
+  canShare?: () => boolean,
 ): Promise<string> {
   const request = Object.freeze({
     url: input.url,
@@ -20,28 +22,42 @@ export function downloadAndSharePrivateDocument(
     dialogTitle: input.dialogTitle,
     format: input.format,
   });
-  return downloadPrivateDocument(session, request, {
-    documentDirectory: FileSystem.documentDirectory,
-    isSharingAvailable: () => Sharing.isAvailableAsync(),
-    makeDirectory: (directory) => FileSystem.makeDirectoryAsync(directory, { intermediates: true }),
-    download: (url, destination, authorization) =>
-      FileSystem.downloadAsync(url, destination, { headers: { authorization } }),
-    readPrefix: (uri) =>
-      FileSystem.readAsStringAsync(uri, {
-        encoding: FileSystem.EncodingType.Base64,
-        position: 0,
-        length: 5,
-      }),
-    fileSize: async (uri) => {
-      const info = await FileSystem.getInfoAsync(uri);
-      return info.exists && !info.isDirectory ? info.size : 0;
+  return downloadPrivateDocument(
+    session,
+    request,
+    {
+      // Sharing can consume the file after shareAsync returns; keep successful
+      // copies in reclaimable app cache, not in the persistent documents folder.
+      documentDirectory: FileSystem.cacheDirectory,
+      isSharingAvailable: () => Sharing.isAvailableAsync(),
+      makeDirectory: (directory) =>
+        FileSystem.makeDirectoryAsync(directory, { intermediates: true }),
+      download: (url, destination, authorization) =>
+        FileSystem.downloadAsync(url, destination, { headers: { authorization } }),
+      readPrefix: (uri) =>
+        FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+          position: 0,
+          length: 5,
+        }),
+      readTail: (uri, position, length) =>
+        FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+          position,
+          length,
+        }),
+      fileSize: async (uri) => {
+        const info = await FileSystem.getInfoAsync(uri);
+        return info.exists && !info.isDirectory ? info.size : 0;
+      },
+      share: (uri, dialogTitle) =>
+        Sharing.shareAsync(uri, {
+          UTI: request.format === "pdf" ? "com.adobe.pdf" : "public.comma-separated-values-text",
+          mimeType: request.format === "pdf" ? "application/pdf" : "text/csv",
+          dialogTitle,
+        }),
+      removeDirectory: (directory) => FileSystem.deleteAsync(directory, { idempotent: true }),
     },
-    share: (uri, dialogTitle) =>
-      Sharing.shareAsync(uri, {
-        UTI: request.format === "pdf" ? "com.adobe.pdf" : "public.comma-separated-values-text",
-        mimeType: request.format === "pdf" ? "application/pdf" : "text/csv",
-        dialogTitle,
-      }),
-    removeDirectory: (directory) => FileSystem.deleteAsync(directory, { idempotent: true }),
-  });
+    canShare,
+  );
 }

@@ -1,4 +1,7 @@
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { annotationSegment } from "./transaction-annotation-request";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 
 export interface AnalyticalAllocation {
   category: string;
@@ -47,18 +50,22 @@ async function request<T>(
   const headers = new Headers(init?.headers);
   headers.set("authorization", `Bearer ${session.accessToken}`);
   if (init?.body !== undefined) headers.set("content-type", "application/json");
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    ...init,
-    headers,
+  const url = `${walletStatementApiBaseUrl(session)}${path}`;
+  return withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(url, {
+      ...init,
+      headers,
+      signal,
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (!response.ok) throw new AnalyticalSplitApiError(response.status);
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new Error("Réponse de répartition illisible. Rechargez avant de réessayer.");
+    }
   });
-  if (!response.ok) throw new AnalyticalSplitApiError(response.status);
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    throw new Error("Réponse de répartition illisible. Rechargez avant de réessayer.");
-  }
-  return payload as T;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -72,7 +79,7 @@ export async function getAnalyticalSplitContext(
 ): Promise<AnalyticalSplitContext> {
   const value = await request<unknown>(
     session,
-    `/v1/transaction-category-splits/${encodeURIComponent(transactionId)}/context`,
+    `/v1/transaction-category-splits/${annotationSegment(transactionId)}/context`,
     undefined,
     fetcher,
   );
@@ -128,7 +135,7 @@ export function getAnalyticalSplit(
 ): Promise<AnalyticalSplitRevision | null> {
   return request(
     session,
-    `/v1/transaction-category-splits/${encodeURIComponent(transactionId)}`,
+    `/v1/transaction-category-splits/${annotationSegment(transactionId)}`,
     undefined,
     fetcher,
   );
@@ -142,18 +149,23 @@ export async function replaceAnalyticalSplit(
   expectedVersion: number,
   fetcher: Fetcher = fetch,
 ): Promise<AnalyticalAllocation[]> {
+  const submitted = allocations.map((line) => ({
+    category: line.category.normalize("NFC").trim(),
+    amount: line.amount,
+  }));
+  const expected = new Map(submitted.map((line) => [line.category, line.amount]));
   const result = await request<unknown>(
     session,
-    `/v1/transaction-category-splits/${encodeURIComponent(transactionId)}`,
-    { method: "PUT", body: JSON.stringify({ currencyCode, allocations, expectedVersion }) },
+    `/v1/transaction-category-splits/${annotationSegment(transactionId)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ currencyCode, allocations: submitted, expectedVersion }),
+    },
     fetcher,
   );
-  if (!Array.isArray(result) || result.length !== allocations.length)
+  if (!Array.isArray(result) || result.length !== submitted.length)
     throw new Error("Enregistrement non confirmé. Rechargez la répartition.");
   const saved: AnalyticalAllocation[] = [];
-  const expected = new Map(
-    allocations.map((line) => [line.category.normalize("NFC").trim(), line.amount]),
-  );
   for (const item of result as unknown[]) {
     if (
       !isRecord(item) ||
@@ -169,4 +181,36 @@ export async function replaceAnalyticalSplit(
   if (expected.size !== 0)
     throw new Error("Enregistrement non confirmé. Rechargez la répartition.");
   return saved;
+}
+
+export async function saveAndReadAnalyticalSplit(
+  session: ClientSession,
+  transactionId: string,
+  context: AnalyticalSplitContext,
+  allocations: { category: string; amount: string }[],
+  fetcher: Fetcher = fetch,
+): Promise<AnalyticalSplitContext> {
+  const runtime = { ...session };
+  const { currencyCode, baseAmount } = context;
+  const version = context.revision?.version ?? 0;
+  const saved = await replaceAnalyticalSplit(
+    runtime,
+    transactionId,
+    currencyCode,
+    allocations,
+    version,
+    fetcher,
+  );
+  const confirmed = await getAnalyticalSplitContext(runtime, transactionId, fetcher);
+  const revision = confirmed.revision;
+  const expected = new Map(saved.map((line) => [line.category, line.amount]));
+  if (
+    confirmed.currencyCode !== currencyCode ||
+    confirmed.baseAmount !== baseAmount ||
+    revision?.version !== version + 1 ||
+    revision.allocations.length !== saved.length ||
+    revision.allocations.some((line) => expected.get(line.category) !== line.amount)
+  )
+    throw new Error("Enregistrement non confirmé. Rechargez la répartition.");
+  return confirmed;
 }
