@@ -120,9 +120,14 @@ export function TontineDetailScreen({
   };
   if (page?.kind === "receipt")
     return <TontineReceiptScreen {...runtime} roundNumber={page.roundNumber} />;
-  if (page?.kind === "refund-receipts") return <TontineRefundReceiptsScreen key={`${session.apiBaseUrl}:${session.accessToken}:${group.publicReference}`} {...runtime} />;
-  if (page?.kind === "support")
-    return <TontineSupportScreen {...runtime} ownHandle={ownHandle} />;
+  if (page?.kind === "refund-receipts")
+    return (
+      <TontineRefundReceiptsScreen
+        key={`${session.apiBaseUrl}:${session.accessToken}:${group.publicReference}`}
+        {...runtime}
+      />
+    );
+  if (page?.kind === "support") return <TontineSupportScreen {...runtime} ownHandle={ownHandle} />;
   if (page?.kind === "governance")
     return (
       <TontineGovernanceScreen key={group.publicReference} {...runtime} ownHandle={ownHandle} />
@@ -233,7 +238,13 @@ export function TontineDetailScreen({
         {data === null ? null : (
           <>
             {tab === "Règles" ? (
-              <TontineButton secondary disabled={!safe} onPress={() => { setPage({ kind: "support" }); }}>
+              <TontineButton
+                secondary
+                disabled={!safe}
+                onPress={() => {
+                  setPage({ kind: "support" });
+                }}
+              >
                 Demandes et assistance
               </TontineButton>
             ) : null}
@@ -528,7 +539,14 @@ export function TontineDetailScreen({
               </>
             ) : tab === "Versements" ? (
               <TontineSection title="Versements des tours">
-                <TontineButton disabled={!safe} onPress={() => { setPage({ kind: "refund-receipts" }); }}>Mes remboursements et reçus</TontineButton>
+                <TontineButton
+                  disabled={!safe}
+                  onPress={() => {
+                    setPage({ kind: "refund-receipts" });
+                  }}
+                >
+                  Mes remboursements et reçus
+                </TontineButton>
                 <Text style={styles.subtitle}>
                   La collecte, les contrôles et le versement sont distincts. Aucun versement n’est
                   affiché comme reçu avant confirmation du Ledger.

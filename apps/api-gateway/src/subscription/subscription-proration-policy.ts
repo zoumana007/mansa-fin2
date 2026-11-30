@@ -19,7 +19,7 @@ export function calculateSubscriptionProration(input: {
   const wholePeriod = BigInt(input.periodEnd.getTime() - input.periodStart.getTime());
   const remaining = BigInt(input.periodEnd.getTime() - input.effectiveAt.getTime());
   const delta = input.replacementAmount - input.currentAmount;
-  const adjustment = (delta < 0n ? -delta : delta) * remaining / wholePeriod;
+  const adjustment = ((delta < 0n ? -delta : delta) * remaining) / wholePeriod;
   return delta >= 0n
     ? { chargeAmount: adjustment, creditAmount: 0n, effectiveAt: input.effectiveAt }
     : { chargeAmount: 0n, creditAmount: adjustment, effectiveAt: input.effectiveAt };

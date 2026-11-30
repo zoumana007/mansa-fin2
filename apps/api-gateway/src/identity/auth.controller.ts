@@ -3,7 +3,15 @@ import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle } from "@nestjs/throttler";
 
 import { AuthService } from "./auth.service.js";
-import { CompletePasswordRecoveryDto, LoginDto, LogoutDto, RefreshDto, RegisterDto, StartPasswordRecoveryDto, VerifyPasswordRecoveryDto } from "./dto/auth.dto.js";
+import {
+  CompletePasswordRecoveryDto,
+  LoginDto,
+  LogoutDto,
+  RefreshDto,
+  RegisterDto,
+  StartPasswordRecoveryDto,
+  VerifyPasswordRecoveryDto,
+} from "./dto/auth.dto.js";
 import { Public } from "../security/access.decorators.js";
 
 @ApiTags("identity")
@@ -38,7 +46,11 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   verifyPasswordRecovery(@Body() input: VerifyPasswordRecoveryDto) {
-    return this.auth.verifyPasswordRecovery(input.challengeId, input.code, input.verificationRequestId);
+    return this.auth.verifyPasswordRecovery(
+      input.challengeId,
+      input.code,
+      input.verificationRequestId,
+    );
   }
 
   @Post("password-recovery/complete")

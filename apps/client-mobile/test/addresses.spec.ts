@@ -31,10 +31,20 @@ const address = {
 void test("client address routes are authenticated and owner-scoped", async () => {
   const calls: { url: string; method: string; body: string | null }[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
-    calls.push({ url, method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : null });
-    return Promise.resolve(new Response(JSON.stringify({ id: "address-id" }), { status: 200, headers: { "content-type": "application/json" } }));
+    calls.push({
+      url,
+      method: init?.method ?? "GET",
+      body: typeof init?.body === "string" ? init.body : null,
+    });
+    return Promise.resolve(
+      new Response(JSON.stringify({ id: "address-id" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
   }) as typeof fetch;
 
   await listClientAddresses(session, fetcher);
@@ -44,13 +54,19 @@ void test("client address routes are authenticated and owner-scoped", async () =
   await getClientAddressMode(session, "ml", fetcher);
   await removeClientAddressLocation(session, "address/id", fetcher);
 
-  assert.deepEqual(calls.map(({ url, method }) => ({ url, method })), [
-    { url: "https://api.mansa.test/v1/profiles/me/addresses", method: "GET" },
-    { url: "https://api.mansa.test/v1/profiles/me/addresses", method: "POST" },
-    { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid", method: "PUT" },
-    { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid", method: "DELETE" },
-    { url: "https://api.mansa.test/v1/address-modes/ML", method: "GET" },
-    { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid/location", method: "DELETE" },
-  ]);
+  assert.deepEqual(
+    calls.map(({ url, method }) => ({ url, method })),
+    [
+      { url: "https://api.mansa.test/v1/profiles/me/addresses", method: "GET" },
+      { url: "https://api.mansa.test/v1/profiles/me/addresses", method: "POST" },
+      { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid", method: "PUT" },
+      { url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid", method: "DELETE" },
+      { url: "https://api.mansa.test/v1/address-modes/ML", method: "GET" },
+      {
+        url: "https://api.mansa.test/v1/profiles/me/addresses/address%2Fid/location",
+        method: "DELETE",
+      },
+    ],
+  );
   assert.deepEqual(JSON.parse(calls[1]?.body ?? "{}"), address);
 });

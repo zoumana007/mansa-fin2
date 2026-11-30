@@ -24,10 +24,16 @@ const session: ClientSession = {
 void test("financial documents use only authenticated self-service routes", async () => {
   const calls: string[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
     calls.push(url);
-    return Promise.resolve(new Response(JSON.stringify(url.endsWith("/me") ? [] : financialDocumentFixture()), { status: 200, headers: { "content-type": "application/json" } }));
+    return Promise.resolve(
+      new Response(JSON.stringify(url.endsWith("/me") ? [] : financialDocumentFixture()), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
   }) as typeof fetch;
   await listClientFinancialDocuments(session, fetcher);
   await getClientFinancialDocument(session, "document/id", fetcher);
@@ -54,11 +60,19 @@ void test("subscription invoice PDF keeps credentials out of the URL", () => {
 
 void test("private statement download is limited to unissued live Wallet captures", () => {
   const document: ClientFinancialDocument = {
-    id: "document", publicReference: `fnd_${"a".repeat(40)}`,
-    documentType: "WALLET_ACTIVITY_STATEMENT", status: "GENERATING",
-    countryCode: "ML", currencyCode: "XOF", periodStart: null, periodEnd: null,
-    createdAt: "2026-10-18T00:00:00.000Z", issuedAt: null, voidedAt: null,
-    subscriptionInvoice: null, versions: [],
+    id: "document",
+    publicReference: `fnd_${"a".repeat(40)}`,
+    documentType: "WALLET_ACTIVITY_STATEMENT",
+    status: "GENERATING",
+    countryCode: "ML",
+    currencyCode: "XOF",
+    periodStart: null,
+    periodEnd: null,
+    createdAt: "2026-10-18T00:00:00.000Z",
+    issuedAt: null,
+    voidedAt: null,
+    subscriptionInvoice: null,
+    versions: [],
   };
   assert.equal(canRequestPrivateWalletStatement(document), true);
   for (const status of ["DRAFT", "AVAILABLE", "ISSUED", "VOIDED", "REPLACED", "EXPIRED"]) {
@@ -66,7 +80,10 @@ void test("private statement download is limited to unissued live Wallet capture
   }
   for (const change of [
     { documentType: "SUBSCRIPTION_INVOICE" },
-    { issuedAt: document.createdAt }, { voidedAt: document.createdAt },
-    { publicReference: "../private" }, { publicReference: "legacy-reference" },
-  ]) assert.equal(canRequestPrivateWalletStatement({ ...document, ...change }), false);
+    { issuedAt: document.createdAt },
+    { voidedAt: document.createdAt },
+    { publicReference: "../private" },
+    { publicReference: "legacy-reference" },
+  ])
+    assert.equal(canRequestPrivateWalletStatement({ ...document, ...change }), false);
 });

@@ -54,19 +54,43 @@ const rule = {
   partnerCommissionBps: 0,
 };
 void test("reduced exact snapshot binds refunded principal and preserves fractional beneficiary rights", () => {
-  const snapshot = buildReducedPayoutSnapshot("tnd_exact", plan, {
-    version: 3, evidenceHash: "c".repeat(64), pricingRuleId: "pricing", pricingVersion: 1,
-    amounts: calculatePrecisionTontinePayout(15000n, { ...rule, fixedFeeAmount: 401n }, recipients),
-    feeAccountId: "fee", commissionAccountId: "commission", taxAccountId: "tax",
-  }, null, ["proposer", "payer", "creator"]);
+  const snapshot = buildReducedPayoutSnapshot(
+    "tnd_exact",
+    plan,
+    {
+      version: 3,
+      evidenceHash: "c".repeat(64),
+      pricingRuleId: "pricing",
+      pricingVersion: 1,
+      amounts: calculatePrecisionTontinePayout(
+        15000n,
+        { ...rule, fixedFeeAmount: 401n },
+        recipients,
+      ),
+      feeAccountId: "fee",
+      commissionAccountId: "commission",
+      taxAccountId: "tax",
+    },
+    null,
+    ["proposer", "payer", "creator"],
+  );
   assert.deepEqual(parseReducedPayoutSnapshot(snapshot, payoutSnapshotHash(snapshot)), snapshot);
   assert.equal(snapshot.payout.amounts.allocations[0]?.fractionalAtoms, 2500);
   for (const mutate of [
-    (value: typeof snapshot) => { value.plan.refundedPrincipal = "4999"; },
-    (value: typeof snapshot) => { const first = value.payout.amounts.allocations[0]; assert.ok(first); first.fractionalAtoms = 2501; },
-    (value: typeof snapshot) => { value.payout.version = 1; },
+    (value: typeof snapshot) => {
+      value.plan.refundedPrincipal = "4999";
+    },
+    (value: typeof snapshot) => {
+      const first = value.payout.amounts.allocations[0];
+      assert.ok(first);
+      first.fractionalAtoms = 2501;
+    },
+    (value: typeof snapshot) => {
+      value.payout.version = 1;
+    },
   ]) {
-    const changed = structuredClone(snapshot); mutate(changed);
+    const changed = structuredClone(snapshot);
+    mutate(changed);
     assert.throws(() => parseReducedPayoutSnapshot(changed, payoutSnapshotHash(changed)));
   }
 });

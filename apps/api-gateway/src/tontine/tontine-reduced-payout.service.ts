@@ -161,8 +161,12 @@ export class TontineReducedPayoutService {
       environment: snapshot.plan.environment,
       status: row.status,
       version: snapshot.version,
-      allocationPolicy: snapshot.payout.version === 3 ? "EXACT_FRACTIONAL_V1" as const : snapshot.payout.version === 2
-        ? "LARGEST_REMAINDER_V1" as const : "EXACT_V1" as const,
+      allocationPolicy:
+        snapshot.payout.version === 3
+          ? ("EXACT_FRACTIONAL_V1" as const)
+          : snapshot.payout.version === 2
+            ? ("LARGEST_REMAINDER_V1" as const)
+            : ("EXACT_V1" as const),
       roundNumber: snapshot.plan.roundNumber,
       originalGross: snapshot.plan.originalGross,
       refundedPrincipal: snapshot.plan.refundedPrincipal,

@@ -5,7 +5,10 @@ import { test } from "node:test";
 
 test("privacy requests are owner scoped, idempotent and immutably audited", async () => {
   const sql = await readFile(
-    new URL("../../../database/prisma/migrations/20261016000000_add_privacy_request_foundation/migration.sql", import.meta.url),
+    new URL(
+      "../../../database/prisma/migrations/20261016000000_add_privacy_request_foundation/migration.sql",
+      import.meta.url,
+    ),
     "utf8",
   );
   assert.match(sql, /CREATE TABLE "privacy_requests"/);

@@ -26,21 +26,37 @@ void test("expired pending invitations retire the invitation-only membership and
   };
   const prisma = {
     tontineInvitation: {
-      findMany: () => Promise.resolve([{ id: "invitation-id", tontineId: "tontine-id", recipientUserId: "recipient-id", publicReference: "tni_reference" }]),
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "invitation-id",
+            tontineId: "tontine-id",
+            recipientUserId: "recipient-id",
+            publicReference: "tni_reference",
+          },
+        ]),
     },
-    $transaction: async (callback: (client: typeof database) => Promise<void>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<void>) =>
+      callback(database),
   };
   const processor = new TontineInvitationProcessor(prisma as never);
 
   await processor.expirePendingInvitations();
 
-  assert.deepEqual(calls.map((call) => call.target), ["invitation", "member", "audit"]);
+  assert.deepEqual(
+    calls.map((call) => call.target),
+    ["invitation", "member", "audit"],
+  );
   assert.deepEqual(calls[1]?.value, {
     where: { tontineId: "tontine-id", userId: "recipient-id", status: "INVITED" },
     data: { status: "REMOVED" },
   });
   assert.deepEqual(calls[2]?.value, {
-    data: { tontineId: "tontine-id", action: "tontine.invitation.expired", details: { invitationReference: "tni_reference" } },
+    data: {
+      tontineId: "tontine-id",
+      action: "tontine.invitation.expired",
+      details: { invitationReference: "tni_reference" },
+    },
   });
 });
 
@@ -68,9 +84,18 @@ void test("a concurrently processed invitation cannot remove a member or produce
   };
   const prisma = {
     tontineInvitation: {
-      findMany: () => Promise.resolve([{ id: "invitation-id", tontineId: "tontine-id", recipientUserId: "recipient-id", publicReference: "tni_reference" }]),
+      findMany: () =>
+        Promise.resolve([
+          {
+            id: "invitation-id",
+            tontineId: "tontine-id",
+            recipientUserId: "recipient-id",
+            publicReference: "tni_reference",
+          },
+        ]),
     },
-    $transaction: async (callback: (client: typeof database) => Promise<void>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<void>) =>
+      callback(database),
   };
   const processor = new TontineInvitationProcessor(prisma as never);
 

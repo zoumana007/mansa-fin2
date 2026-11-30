@@ -26,13 +26,23 @@ void test("an expired invitation is immediately retired with its invitation-only
   };
   const prisma = {
     tontineInvitation: {
-      findFirst: () => Promise.resolve({ id: "invitation-id", tontineId: "tontine-id", status: "PENDING", expiresAt: new Date(0) }),
+      findFirst: () =>
+        Promise.resolve({
+          id: "invitation-id",
+          tontineId: "tontine-id",
+          status: "PENDING",
+          expiresAt: new Date(0),
+        }),
     },
-    $transaction: async (callback: (client: typeof database) => Promise<void>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<void>) =>
+      callback(database),
   };
   const service = new TontineService(prisma as never, {} as never, {} as never);
 
-  await assert.rejects(service.acceptInvitation("member-id", "tni_reference"), /Invitation has expired/);
+  await assert.rejects(
+    service.acceptInvitation("member-id", "tni_reference"),
+    /Invitation has expired/,
+  );
 
   assert.deepEqual(calls, ["invitation", "member", "audit"]);
 });
@@ -49,10 +59,17 @@ void test("removed and merely invited members cannot access tontine disputes", a
   };
   const service = new TontineService(prisma as never, {} as never, {} as never);
 
-  await assert.rejects(service.listDisputes("member-id", "tnt_reference"), /Tontine dispute list is unavailable/);
+  await assert.rejects(
+    service.listDisputes("member-id", "tnt_reference"),
+    /Tontine dispute list is unavailable/,
+  );
 
   assert.deepEqual(membershipQuery, {
-    where: { userId: "member-id", status: { notIn: ["INVITED", "REMOVED"] }, tontine: { publicReference: "tnt_reference" } },
+    where: {
+      userId: "member-id",
+      status: { notIn: ["INVITED", "REMOVED"] },
+      tontine: { publicReference: "tnt_reference" },
+    },
     select: { tontine: { select: { id: true, creatorUserId: true } } },
   });
 });

@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { collectionRecoveryDates, parseSubscriptionCollectionPolicy } from "../src/subscription/subscription-collection-policy.js";
+import {
+  collectionRecoveryDates,
+  parseSubscriptionCollectionPolicy,
+} from "../src/subscription/subscription-collection-policy.js";
 
 void test("default collection policy follows the documented retry cadence", () => {
   const policy = parseSubscriptionCollectionPolicy(null);
@@ -11,5 +14,7 @@ void test("default collection policy follows the documented retry cadence", () =
 });
 
 void test("collection policy rejects unbounded retry schedules", () => {
-  assert.throws(() => parseSubscriptionCollectionPolicy({ retryDelaysHours: [0], gracePeriodHours: 1 }));
+  assert.throws(() =>
+    parseSubscriptionCollectionPolicy({ retryDelaysHours: [0], gracePeriodHours: 1 }),
+  );
 });

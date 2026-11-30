@@ -22,8 +22,30 @@ import { SubscriptionCreditNoteController } from "./subscription-credit-note.con
 import { SubscriptionCreditNoteService } from "./subscription-credit-note.service.js";
 
 @Module({
-  controllers: [SubscriptionController, SubscriptionBillingProfileController, SubscriptionGovernanceController, SubscriptionCreditNoteController, SubscriptionLegalEntityController, SubscriptionReportingController],
-  providers: [SubscriptionBillingProcessor, SubscriptionBillingService, SubscriptionBillingProfileService, SubscriptionCollectionRecoveryService, SubscriptionCreditNoteService, SubscriptionGovernanceService, SubscriptionInvoicePdfService, SubscriptionLegalEntityService, SubscriptionLifecycleService, SubscriptionReportingService, SubscriptionService, SubscriptionUsageService, SubscriptionWebhookOutboxService, PrismaService],
+  controllers: [
+    SubscriptionController,
+    SubscriptionBillingProfileController,
+    SubscriptionGovernanceController,
+    SubscriptionCreditNoteController,
+    SubscriptionLegalEntityController,
+    SubscriptionReportingController,
+  ],
+  providers: [
+    SubscriptionBillingProcessor,
+    SubscriptionBillingService,
+    SubscriptionBillingProfileService,
+    SubscriptionCollectionRecoveryService,
+    SubscriptionCreditNoteService,
+    SubscriptionGovernanceService,
+    SubscriptionInvoicePdfService,
+    SubscriptionLegalEntityService,
+    SubscriptionLifecycleService,
+    SubscriptionReportingService,
+    SubscriptionService,
+    SubscriptionUsageService,
+    SubscriptionWebhookOutboxService,
+    PrismaService,
+  ],
   exports: [SubscriptionService],
 })
 export class SubscriptionModule {}

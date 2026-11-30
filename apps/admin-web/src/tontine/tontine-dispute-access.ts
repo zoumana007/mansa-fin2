@@ -6,9 +6,17 @@ export const TONTINE_DISPUTE_ACCESS = {
 } as const;
 
 export function canResolveTontineDisputes(access: AdminAccessContext): boolean {
-  return access.authenticated && access.mfaVerified && access.permissions.has(TONTINE_DISPUTE_ACCESS.resolve);
+  return (
+    access.authenticated &&
+    access.mfaVerified &&
+    access.permissions.has(TONTINE_DISPUTE_ACCESS.resolve)
+  );
 }
 
 export function canReviewTontineMemberIncidents(access: AdminAccessContext): boolean {
-  return access.authenticated && access.mfaVerified && access.permissions.has(TONTINE_DISPUTE_ACCESS.complianceReview);
+  return (
+    access.authenticated &&
+    access.mfaVerified &&
+    access.permissions.has(TONTINE_DISPUTE_ACCESS.complianceReview)
+  );
 }

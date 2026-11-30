@@ -238,7 +238,14 @@ function setup() {
     },
     tontineRefundSettlement: {
       findMany: (input: {
-        where: { instruction: { beneficiaryUserId?: string; tontine?: { publicReference: string }; tontineId?: string; contribution?: { round: { roundNumber: number } } } };
+        where: {
+          instruction: {
+            beneficiaryUserId?: string;
+            tontine?: { publicReference: string };
+            tontineId?: string;
+            contribution?: { round: { roundNumber: number } };
+          };
+        };
       }) => {
         const row = hydrate();
         if (input.where.instruction.tontineId !== undefined) {
@@ -389,14 +396,24 @@ function setup() {
 
 void test("round replan reuses complete paid Ledger proof and rejects missing, reserved or corrupted refunds", async () => {
   const fixture = setup();
-  const read = () => fixture.service.verifiedRoundRefundsWithClient(fixture.database as never, "group", 1, fixture.context);
+  const read = () =>
+    fixture.service.verifiedRoundRefundsWithClient(
+      fixture.database as never,
+      "group",
+      1,
+      fixture.context,
+    );
   await assert.rejects(read(), /Paid round refunds/);
   await fixture.execute();
-  const proof = await read(); assert.equal(proof.length, 1); assert.equal(proof[0]?.amount, "1000");
+  const proof = await read();
+  assert.equal(proof.length, 1);
+  assert.equal(proof[0]?.amount, "1000");
   assert.equal(fixture.state.postings.length, 2);
-  fixture.controls.corruptProof = true; await assert.rejects(read(), /Ledger proof/);
+  fixture.controls.corruptProof = true;
+  await assert.rejects(read(), /Ledger proof/);
   fixture.controls.corruptProof = false;
-  assert.ok(fixture.state.row); fixture.state.row.status = "RESERVED";
+  assert.ok(fixture.state.row);
+  fixture.state.row.status = "RESERVED";
   await assert.rejects(read(), /requires reconciliation/);
   assert.equal(fixture.state.postings.length, 2);
 });

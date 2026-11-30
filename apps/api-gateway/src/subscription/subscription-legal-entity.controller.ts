@@ -23,9 +23,13 @@ export class SubscriptionLegalEntityController {
 
   @Get()
   @RequirePermissions(SUBSCRIPTION_PERMISSIONS.legalEntityRead)
-  list() { return this.legalEntities.list(); }
+  list() {
+    return this.legalEntities.list();
+  }
 
   @Post()
   @RequirePermissions(SUBSCRIPTION_PERMISSIONS.legalEntityWrite)
-  save(@Body() body: SaveLegalEntityDto) { return this.legalEntities.save(body); }
+  save(@Body() body: SaveLegalEntityDto) {
+    return this.legalEntities.save(body);
+  }
 }

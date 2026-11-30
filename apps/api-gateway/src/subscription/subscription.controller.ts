@@ -25,7 +25,10 @@ class PlanChangeQuoteDto {
 @Controller("v1/subscriptions")
 @RequireAuthenticated()
 export class SubscriptionController {
-  constructor(private readonly subscriptions: SubscriptionService, private readonly invoicePdf: SubscriptionInvoicePdfService) {}
+  constructor(
+    private readonly subscriptions: SubscriptionService,
+    private readonly invoicePdf: SubscriptionInvoicePdfService,
+  ) {}
 
   @Get("me")
   @ApiOkResponse()
@@ -67,7 +70,10 @@ export class SubscriptionController {
   }
 
   @Post("me/:publicReference/cancel-at-period-end")
-  cancelAtPeriodEnd(@Param("publicReference") reference: string, @Req() request: AuthenticatedRequest) {
+  cancelAtPeriodEnd(
+    @Param("publicReference") reference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.subscriptions.cancelAtPeriodEnd(request.authentication.userId, reference);
   }
 
@@ -79,16 +85,32 @@ export class SubscriptionController {
 
   @Get("invoices/:publicReference")
   @ApiOkResponse()
-  getInvoice(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
-    return this.subscriptions.getInvoiceForSubscriber(request.authentication.userId, publicReference);
+  getInvoice(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.subscriptions.getInvoiceForSubscriber(
+      request.authentication.userId,
+      publicReference,
+    );
   }
 
   @Get("invoices/:publicReference/pdf")
   @Header("Content-Type", "application/pdf")
   @Header("Content-Disposition", "inline")
   @Header("Cache-Control", "private, no-store")
-  async getInvoicePdf(@Param("publicReference") publicReference: string, @Req() request: AuthenticatedRequest) {
-    const pdf = await this.invoicePdf.renderForSubscriber(request.authentication.userId, publicReference);
-    return new StreamableFile(pdf, { type: "application/pdf", disposition: "inline", length: pdf.length });
+  async getInvoicePdf(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    const pdf = await this.invoicePdf.renderForSubscriber(
+      request.authentication.userId,
+      publicReference,
+    );
+    return new StreamableFile(pdf, {
+      type: "application/pdf",
+      disposition: "inline",
+      length: pdf.length,
+    });
   }
 }

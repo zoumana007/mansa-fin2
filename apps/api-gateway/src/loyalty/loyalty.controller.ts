@@ -35,7 +35,10 @@ export class LoyaltyController {
   }
 
   @Post("programs/:programId/leave")
-  leave(@Param("programId", new ParseUUIDPipe()) programId: string, @Req() request: AuthenticatedRequest) {
+  leave(
+    @Param("programId", new ParseUUIDPipe()) programId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.loyalty.leaveProgram(request.authentication.userId, programId);
   }
 }

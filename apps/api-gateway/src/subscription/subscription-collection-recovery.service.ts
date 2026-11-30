@@ -2,7 +2,10 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
-import { collectionRecoveryDates, parseSubscriptionCollectionPolicy } from "./subscription-collection-policy.js";
+import {
+  collectionRecoveryDates,
+  parseSubscriptionCollectionPolicy,
+} from "./subscription-collection-policy.js";
 
 /**
  * Records a confirmed provider failure. This is deliberately not an HTTP
@@ -38,9 +41,10 @@ export class SubscriptionCollectionRecoveryService {
       });
       if (existing !== null) return existing;
 
-      const attemptNumber = await database.subscriptionPaymentAttempt.count({
-        where: { invoiceId: invoice.id },
-      }) + 1;
+      const attemptNumber =
+        (await database.subscriptionPaymentAttempt.count({
+          where: { invoiceId: invoice.id },
+        })) + 1;
       const attempt = await database.subscriptionPaymentAttempt.create({
         data: {
           publicReference: `subpa_${randomUUID().replaceAll("-", "")}`,
@@ -50,14 +54,21 @@ export class SubscriptionCollectionRecoveryService {
           attemptNumber,
           status: "FAILED",
           failureCategory: input.failureCategory,
-          ...(input.providerReference === undefined ? {} : { providerReference: input.providerReference }),
+          ...(input.providerReference === undefined
+            ? {}
+            : { providerReference: input.providerReference }),
           scheduledAt: failedAt,
           completedAt: failedAt,
         },
       });
-      const policy = parseSubscriptionCollectionPolicy(invoice.subscription.planVersion.collectionPolicy);
+      const policy = parseSubscriptionCollectionPolicy(
+        invoice.subscription.planVersion.collectionPolicy,
+      );
       const dates = collectionRecoveryDates(failedAt, attemptNumber, policy);
-      await database.subscriptionInvoice.update({ where: { id: invoice.id }, data: { status: "OVERDUE" } });
+      await database.subscriptionInvoice.update({
+        where: { id: invoice.id },
+        data: { status: "OVERDUE" },
+      });
       await database.subscription.update({
         where: { id: invoice.subscriptionId },
         data: {

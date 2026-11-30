@@ -23,7 +23,10 @@ void test("account surfaces use the shared glass and accessible motion primitive
 });
 
 void test("cards and support keep truthful server-backed safety copy", async () => {
-  const [cards, support] = await Promise.all([readScreen("CardsScreen"), readScreen("SupportScreen")]);
+  const [cards, support] = await Promise.all([
+    readScreen("CardsScreen"),
+    readScreen("SupportScreen"),
+  ]);
   assert.match(cards, /Aucune carte, aucun numéro et aucun avantage n’est simulé/);
   assert.match(cards, /getCardsRuntime/);
   assert.match(support, /listSupportTickets/);

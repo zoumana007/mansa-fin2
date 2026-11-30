@@ -6,7 +6,12 @@ void test("round history requests the share beneficiary and its allocation metad
   let roundQuery: unknown;
   const prisma = {
     tontine: { findFirst: () => Promise.resolve({ id: "tontine-id" }) },
-    tontineRound: { findMany: (query: unknown) => { roundQuery = query; return Promise.resolve([]); } },
+    tontineRound: {
+      findMany: (query: unknown) => {
+        roundQuery = query;
+        return Promise.resolve([]);
+      },
+    },
   };
   const service = new TontineService(prisma as never, {} as never, {} as never);
   await service.rounds("member-id", "tnt_reference");
@@ -19,12 +24,28 @@ void test("personal contribution schedule scopes source wallet to the authentica
   let membershipQuery: unknown;
   let contributionQuery: unknown;
   const prisma = {
-    tontineMember: { findFirst: (query: unknown) => { membershipQuery = query; return Promise.resolve({ id: "own-member" }); } },
-    tontineContribution: { findMany: (query: unknown) => { contributionQuery = query; return Promise.resolve([]); } },
+    tontineMember: {
+      findFirst: (query: unknown) => {
+        membershipQuery = query;
+        return Promise.resolve({ id: "own-member" });
+      },
+    },
+    tontineContribution: {
+      findMany: (query: unknown) => {
+        contributionQuery = query;
+        return Promise.resolve([]);
+      },
+    },
   };
   const service = new TontineService(prisma as never, {} as never, {} as never);
   await service.contributionSchedule("own-user", "tnt_reference");
-  assert.deepEqual(membershipQuery, { where: { userId: "own-user", tontine: { publicReference: "tnt_reference" } }, select: { id: true } });
+  assert.deepEqual(membershipQuery, {
+    where: { userId: "own-user", tontine: { publicReference: "tnt_reference" } },
+    select: { id: true },
+  });
   assert.equal((contributionQuery as { where: { memberId: string } }).where.memberId, "own-member");
-  assert.equal((contributionQuery as { select: { sourceWalletId: boolean } }).select.sourceWalletId, true);
+  assert.equal(
+    (contributionQuery as { select: { sourceWalletId: boolean } }).select.sourceWalletId,
+    true,
+  );
 });

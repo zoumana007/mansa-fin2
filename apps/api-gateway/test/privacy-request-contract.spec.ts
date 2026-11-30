@@ -13,6 +13,6 @@ test("privacy self-service creation and cancellation require MFA and preserve ow
   assert.match(service, /subjectUserId: userId/);
   assert.match(service, /requestHash/);
   assert.match(service, /privacy\.request\.created_mfa_verified/);
-  assert.match(service, /status: "VERIFIED", version: expectedVersion/);
+  assert.match(service, /status: "VERIFIED",\s+version: expectedVersion/);
   assert.doesNotMatch(service, /ledgerEntry|ledgerTransaction/);
 });

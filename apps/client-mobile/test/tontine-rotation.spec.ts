@@ -322,8 +322,14 @@ void test("swap review trims its reason and rejects empty or oversized reasons",
   const references = context.shares.slice(0, 2).map((share) => share.publicReference);
   const expiration = new Date("2027-01-01T00:00:00Z");
   const now = new Date("2026-01-01T00:00:00Z").getTime();
-  assert.equal(prepareTontineShareSwap(context, references, expiration, now, "  Accord commun  ").reason, "Accord commun");
+  assert.equal(
+    prepareTontineShareSwap(context, references, expiration, now, "  Accord commun  ").reason,
+    "Accord commun",
+  );
   for (const reason of ["", " ", "ab", "x".repeat(1001)]) {
-    assert.throws(() => prepareTontineShareSwap(context, references, expiration, now, reason), /motif/);
+    assert.throws(
+      () => prepareTontineShareSwap(context, references, expiration, now, reason),
+      /motif/,
+    );
   }
 });

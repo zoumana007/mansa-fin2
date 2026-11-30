@@ -53,7 +53,9 @@ export function ControlledMap({
     return (
       <View accessibilityRole="alert" style={styles.unavailable}>
         <Text style={styles.unavailableTitle}>Carte disponible dans la version native Mansa</Text>
-        <Text style={styles.unavailableCopy}>Aucune carte publique ni localisation simulée n’est affichée.</Text>
+        <Text style={styles.unavailableCopy}>
+          Aucune carte publique ni localisation simulée n’est affichée.
+        </Text>
       </View>
     );
   }
@@ -68,14 +70,22 @@ export function ControlledMap({
       logo
       mapStyle={styleUrl}
       onPress={(event: { nativeEvent: { lngLat: [number, number] } }) => {
-        onSelect?.({ latitude: event.nativeEvent.lngLat[1], longitude: event.nativeEvent.lngLat[0] });
+        onSelect?.({
+          latitude: event.nativeEvent.lngLat[1],
+          longitude: event.nativeEvent.lngLat[0],
+        });
       }}
       preferredFramesPerSecond={30}
       style={styles.map}
     >
       <Camera initialViewState={{ center: [longitude, latitude], zoom }} />
       {markers.map((marker) => (
-        <Marker anchor="bottom" id={marker.id} key={marker.id} lngLat={[marker.longitude, marker.latitude]}>
+        <Marker
+          anchor="bottom"
+          id={marker.id}
+          key={marker.id}
+          lngLat={[marker.longitude, marker.latitude]}
+        >
           <View style={styles.marker} />
         </Marker>
       ))}
@@ -85,7 +95,14 @@ export function ControlledMap({
 
 const styles = StyleSheet.create({
   map: { height: 260, width: "100%" },
-  marker: { backgroundColor: "#e0ac55", borderColor: "#071610", borderRadius: 9, borderWidth: 2, height: 18, width: 18 },
+  marker: {
+    backgroundColor: "#e0ac55",
+    borderColor: "#071610",
+    borderRadius: 9,
+    borderWidth: 2,
+    height: 18,
+    width: 18,
+  },
   unavailable: {
     alignItems: "center",
     backgroundColor: "#111915",

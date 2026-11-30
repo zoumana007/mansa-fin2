@@ -10,7 +10,10 @@ void test("phone contact lookup rejects oversized entries before phone normaliza
     contacts: ["+22376123456", "x".repeat(65)],
   });
   const errors = await validate(input);
-  assert.equal(errors.some((error) => error.property === "contacts"), true);
+  assert.equal(
+    errors.some((error) => error.property === "contacts"),
+    true,
+  );
 });
 
 void test("phone contact resolution returns only verified Mansa recipients", async () => {
@@ -58,13 +61,7 @@ void test("phone contact resolution returns only verified Mansa recipients", asy
   );
 
   const matches = await service.resolvePhoneContacts(
-    [
-      "+223 76 12 34 56",
-      "+22376123456",
-      "76 12 34 56",
-      "+22370112233",
-      "not-a-phone",
-    ],
+    ["+223 76 12 34 56", "+22376123456", "76 12 34 56", "+22370112233", "not-a-phone"],
     "current-user",
     "ML",
   );

@@ -41,7 +41,10 @@ void test("payment and transfer copies are deterministic, branded, private, and 
 void test("receipt PDFs reject inconsistent money, unsafe verification, invalid identity and unsupported glyphs", async () => {
   assert.equal(formatOperationReceiptAmount("12345", "EUR"), "123,45");
   assert.equal(formatOperationReceiptAmount("12345", "KWD"), "12,345");
-  assert.equal(formatOperationReceiptAmount("9223372036854775807", "XOF"), "9 223 372 036 854 775 807");
+  assert.equal(
+    formatOperationReceiptAmount("9223372036854775807", "XOF"),
+    "9 223 372 036 854 775 807",
+  );
   for (const patch of [
     { totalAmount: "12601" },
     { amount: "1e4" },

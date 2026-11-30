@@ -4,7 +4,10 @@ import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
 test("finance keeps credit and projects in dedicated journeys from its direct overview", async () => {
-  const source = await readFile(new URL("../src/screens/FinanceScreen.tsx", import.meta.url), "utf8");
+  const source = await readFile(
+    new URL("../src/screens/FinanceScreen.tsx", import.meta.url),
+    "utf8",
+  );
 
   for (const view of ["Wallet", "Paiements", "Budgets", "Coffres", "Crédit & Projets", "Analyse"])
     assert.match(source, new RegExp(`label: "${view.replace("&", "&")}"`));

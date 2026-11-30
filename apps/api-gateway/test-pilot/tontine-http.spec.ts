@@ -565,8 +565,31 @@ void test(
       actor,
       request,
     });
-    for (const [suffix, mode] of [["shared_three", "THREE"], ["shared_indivisible", "INDIVISIBLE"], ["shared_exact", "EXACT"]] as const) {
-      await exerciseSharedPayoutHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, suffix, mode);
+    for (const [suffix, mode] of [
+      ["shared_three", "THREE"],
+      ["shared_indivisible", "INDIVISIBLE"],
+      ["shared_exact", "EXACT"],
+    ] as const) {
+      await exerciseSharedPayoutHttp(
+        {
+          prisma,
+          ledger,
+          base,
+          creator,
+          member,
+          compliance,
+          fraud,
+          stranger,
+          walletA,
+          walletB,
+          pricingId: pricing.id,
+          fundingId: funding.id,
+          actor,
+          request,
+        },
+        suffix,
+        mode,
+      );
     }
     await exerciseSharedPayoutHttp({
       prisma,
@@ -687,10 +710,87 @@ void test(
       actor,
       request,
     });
-    await exerciseSchedulerLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineContributionProcessor));
-    await exerciseExpiryLifecycle({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, app.get(TontineInvitationProcessor), app.get(TontineDecisionProcessor));
-    await exerciseRefundReplanHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, "REDUCED_PAYOUT", false, true, true);
-    await exerciseWalletStatementHttp({ prisma, ledger, base, creator, member, compliance, fraud, stranger, walletA, walletB, pricingId: pricing.id, fundingId: funding.id, actor, request }, storage.objects, app.get(WalletStatementService));
+    await exerciseSchedulerLifecycle(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      app.get(TontineContributionProcessor),
+    );
+    await exerciseExpiryLifecycle(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      app.get(TontineInvitationProcessor),
+      app.get(TontineDecisionProcessor),
+    );
+    await exerciseRefundReplanHttp(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      "REDUCED_PAYOUT",
+      false,
+      true,
+      true,
+    );
+    await exerciseWalletStatementHttp(
+      {
+        prisma,
+        ledger,
+        base,
+        creator,
+        member,
+        compliance,
+        fraud,
+        stranger,
+        walletA,
+        walletB,
+        pricingId: pricing.id,
+        fundingId: funding.id,
+        actor,
+        request,
+      },
+      storage.objects,
+      app.get(WalletStatementService),
+    );
     await prisma.userSession.update({
       where: { id: creator.session.id },
       data: { revokedAt: new Date(), status: "REVOKED" },

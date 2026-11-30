@@ -15,16 +15,27 @@ const session: ClientSession = {
 void test("notification preferences use authenticated server-side settings", async () => {
   const calls: { method: string; url: string; body?: string }[] = [];
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
     const body = typeof init?.body === "string" ? init.body : undefined;
     calls.push({ method: init?.method ?? "GET", url, ...(body === undefined ? {} : { body }) });
-    return Promise.resolve(new Response("[]", { status: 200, headers: { "content-type": "application/json" } }));
+    return Promise.resolve(
+      new Response("[]", { status: 200, headers: { "content-type": "application/json" } }),
+    );
   }) as typeof fetch;
   await getClientNotificationPreferences(session, fetcher);
-  await updateClientNotificationPreference(session, { category: "PROMOTION", channel: "PUSH", enabled: false }, fetcher);
+  await updateClientNotificationPreference(
+    session,
+    { category: "PROMOTION", channel: "PUSH", enabled: false },
+    fetcher,
+  );
   assert.deepEqual(calls, [
     { method: "GET", url: "https://api.mansa.test/v1/notifications/me/preferences" },
-    { method: "PATCH", url: "https://api.mansa.test/v1/notifications/me/preferences", body: '{"category":"PROMOTION","channel":"PUSH","enabled":false}' },
+    {
+      method: "PATCH",
+      url: "https://api.mansa.test/v1/notifications/me/preferences",
+      body: '{"category":"PROMOTION","channel":"PUSH","enabled":false}',
+    },
   ]);
 });

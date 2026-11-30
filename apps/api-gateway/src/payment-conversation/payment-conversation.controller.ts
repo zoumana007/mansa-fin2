@@ -1,5 +1,12 @@
 import { Body, Controller, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
-import { ArrayMinSize, IsArray, IsOptional, IsUUID, Matches, ValidateNested } from "class-validator";
+import {
+  ArrayMinSize,
+  IsArray,
+  IsOptional,
+  IsUUID,
+  Matches,
+  ValidateNested,
+} from "class-validator";
 import { Type } from "class-transformer";
 
 import { RequireAuthenticated } from "../security/access.decorators.js";

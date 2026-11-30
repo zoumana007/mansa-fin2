@@ -30,7 +30,35 @@ import { TontineContributionReceiptController } from "./tontine-contribution-rec
 
 @Module({
   imports: [NotificationModule, LedgerModule],
-  controllers: [TontineContributionReceiptController, TontineCompletionController, TontineController, TontineRefundSettlementController, TontineRefundReceiptController, TontineRoundReplanController, TontineDeferredRoundController, TontineReducedPayoutController],
-  providers: [TontineContributionReceiptService, TontineCompletionService, TontineCompletionProcessor, PrismaService, TontineService, TontinePayoutService, TontineRefundService, TontineRefundSettlementService, TontineRefundProcessor, TontineRoundReplanService, TontineDeferredRoundService, TontineReducedPayoutService, TontineReducedPayoutSettlementService, TontineDocumentStorageService, TontineIncidentDocumentService, TontineContributionProcessor, TontineDecisionProcessor, TontineInvitationProcessor],
+  controllers: [
+    TontineContributionReceiptController,
+    TontineCompletionController,
+    TontineController,
+    TontineRefundSettlementController,
+    TontineRefundReceiptController,
+    TontineRoundReplanController,
+    TontineDeferredRoundController,
+    TontineReducedPayoutController,
+  ],
+  providers: [
+    TontineContributionReceiptService,
+    TontineCompletionService,
+    TontineCompletionProcessor,
+    PrismaService,
+    TontineService,
+    TontinePayoutService,
+    TontineRefundService,
+    TontineRefundSettlementService,
+    TontineRefundProcessor,
+    TontineRoundReplanService,
+    TontineDeferredRoundService,
+    TontineReducedPayoutService,
+    TontineReducedPayoutSettlementService,
+    TontineDocumentStorageService,
+    TontineIncidentDocumentService,
+    TontineContributionProcessor,
+    TontineDecisionProcessor,
+    TontineInvitationProcessor,
+  ],
 })
 export class TontineModule {}

@@ -390,7 +390,11 @@ export class TontineReducedPayoutSettlementService {
           netAmount: amounts.net,
           allocationBps: recipient.allocationBps,
           amountReceived: recipient.amount,
-          ...tontineAllocationReceiptProof(snapshot.payout.version, amounts.allocations, recipient.memberId),
+          ...tontineAllocationReceiptProof(
+            snapshot.payout.version,
+            amounts.allocations,
+            recipient.memberId,
+          ),
           ledgerTransactionId: transaction.id,
           paidAt: now.toISOString(),
           preparationReference: row.publicReference,
@@ -541,7 +545,11 @@ export class TontineReducedPayoutSettlementService {
         netAmount: dossier.snapshot.payout.amounts.net,
         allocationBps: recipient.allocationBps,
         amountReceived: recipient.amount,
-        ...tontineAllocationReceiptProof(dossier.snapshot.payout.version, dossier.snapshot.payout.amounts.allocations, recipient.memberId),
+        ...tontineAllocationReceiptProof(
+          dossier.snapshot.payout.version,
+          dossier.snapshot.payout.amounts.allocations,
+          recipient.memberId,
+        ),
         ledgerTransactionId: (
           await database.tontineReducedPayoutSettlement.findUniqueOrThrow({
             where: { preparationId: dossier.row.id },
@@ -624,7 +632,9 @@ export class TontineReducedPayoutSettlementService {
           ...paid,
           ledgerTransactionId: payment.ledgerTransactionId,
           createdAt: payment.createdAt,
-          ...(dossier.snapshot.payout.version === 3 ? { allocationPolicy: "EXACT_FRACTIONAL_V1" as const } : {}),
+          ...(dossier.snapshot.payout.version === 3
+            ? { allocationPolicy: "EXACT_FRACTIONAL_V1" as const }
+            : {}),
           amounts: {
             gross: amounts.gross,
             fee: amounts.fee,
@@ -634,7 +644,9 @@ export class TontineReducedPayoutSettlementService {
               memberId: item.memberId,
               allocationBps: item.allocationBps,
               amount: item.amount,
-              ...(dossier.snapshot.payout.version === 3 ? { fractionalAtoms: item.fractionalAtoms } : {}),
+              ...(dossier.snapshot.payout.version === 3
+                ? { fractionalAtoms: item.fractionalAtoms }
+                : {}),
             })),
           },
         });

@@ -1,4 +1,9 @@
-import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 
 import { PrismaService } from "../database/prisma.service.js";
@@ -131,7 +136,10 @@ export class PaymentConversationService {
     before?: string,
   ) {
     const device = await this.currentDevice(authentication);
-    const conversation = await this.memberConversation(authentication.userId, conversationReference);
+    const conversation = await this.memberConversation(
+      authentication.userId,
+      conversationReference,
+    );
     const envelopes = await this.prisma.paymentConversationMessageEnvelope.findMany({
       where: {
         message: { conversationId: conversation.id, deletedAt: null },
@@ -166,7 +174,7 @@ export class PaymentConversationService {
         createdAt: envelope.createdAt,
         message: envelope.message,
       })),
-      nextCursor: hasMore ? page.at(-1)?.id ?? null : null,
+      nextCursor: hasMore ? (page.at(-1)?.id ?? null) : null,
     };
   }
 
@@ -174,7 +182,10 @@ export class PaymentConversationService {
     authentication: AuthenticationContext,
     conversationReference: string,
   ) {
-    const conversation = await this.memberConversation(authentication.userId, conversationReference);
+    const conversation = await this.memberConversation(
+      authentication.userId,
+      conversationReference,
+    );
     const keys = await this.prisma.paymentConversationDeviceKey.findMany({
       where: {
         revokedAt: null,
@@ -236,7 +247,9 @@ export class PaymentConversationService {
         activeKeys.length !== suppliedKeyIds.size ||
         activeKeys.some((key) => !suppliedKeyIds.has(key.keyId))
       )
-        throw new ConflictException("An encrypted envelope is required for every active participant device");
+        throw new ConflictException(
+          "An encrypted envelope is required for every active participant device",
+        );
 
       const keyByExternalId = new Map(activeKeys.map((key) => [key.keyId, key.id]));
       const envelopes = input.envelopes.map((envelope) => {
@@ -369,10 +382,7 @@ export class PaymentConversationService {
 
   private parseX25519PublicKey(value: string): Buffer {
     const decoded = Buffer.from(value, "base64url");
-    if (
-      decoded.length !== x25519PublicKeyLength ||
-      decoded.toString("base64url") !== value
-    )
+    if (decoded.length !== x25519PublicKeyLength || decoded.toString("base64url") !== value)
       throw new BadRequestException("Conversation public key is invalid");
     return decoded;
   }

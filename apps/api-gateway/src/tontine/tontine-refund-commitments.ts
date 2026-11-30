@@ -68,7 +68,8 @@ export function projectTontineRefundCommitments(
     if (
       !round ||
       (round.payoutStatus === "PAID" &&
-        (!context.paidReducedRounds?.includes(round.roundNumber) || settlement.status !== "PAID")) ||
+        (!context.paidReducedRounds?.includes(round.roundNumber) ||
+          settlement.status !== "PAID")) ||
       !settlement.instructionId ||
       !posting.id ||
       !settlement.originalTransactionId ||

@@ -175,7 +175,11 @@ export function TontineCreationScreen({
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <TontineHeader title="Créer une tontine" onBack={onBack} />
-      <ScrollView key={step} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      <ScrollView
+        key={step}
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+      >
         <Text accessibilityLiveRegion="polite" style={styles.subtitle}>
           Étape {String(step + 1)} sur {String(steps.length)}
         </Text>

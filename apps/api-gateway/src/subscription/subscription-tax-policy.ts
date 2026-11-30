@@ -7,7 +7,9 @@ export interface SubscriptionTaxConfiguration {
   legalApprovalReference: string;
 }
 
-export function parseSubscriptionTaxConfiguration(value: unknown): SubscriptionTaxConfiguration | null {
+export function parseSubscriptionTaxConfiguration(
+  value: unknown,
+): SubscriptionTaxConfiguration | null {
   if (value === null || value === undefined) return null;
   if (typeof value !== "object" || Array.isArray(value))
     throw new ConflictException("Subscription tax configuration is invalid");
@@ -19,9 +21,12 @@ export function parseSubscriptionTaxConfiguration(value: unknown): SubscriptionT
     typeof tax.included !== "boolean" ||
     typeof tax.jurisdiction !== "string" ||
     typeof tax.legalApprovalReference !== "string" ||
-    rateBps < 0 || rateBps > 100_000 ||
-    tax.jurisdiction.trim() === "" || tax.legalApprovalReference.trim() === ""
-  ) throw new ConflictException("Subscription tax configuration is invalid");
+    rateBps < 0 ||
+    rateBps > 100_000 ||
+    tax.jurisdiction.trim() === "" ||
+    tax.legalApprovalReference.trim() === ""
+  )
+    throw new ConflictException("Subscription tax configuration is invalid");
   return {
     rateBps,
     included: tax.included,

@@ -29,20 +29,23 @@ void test("notification center uses authenticated self-service endpoints", async
     const body = url.includes("/me/page")
       ? '{"items":[],"nextCursor":null}'
       : url.endsWith("read-all")
-      ? '{"updated":1}'
-      : url.endsWith("/read")
-        ? '{"id":"notification-id"}'
-        : "[]";
+        ? '{"updated":1}'
+        : url.endsWith("/read")
+          ? '{"id":"notification-id"}'
+          : "[]";
     return Promise.resolve(
       new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
     );
   }) as typeof fetch;
 
   assert.deepEqual(await getClientNotifications(session, fetcher), []);
-  assert.deepEqual(await getClientNotificationPage(session, { cursor: "cursor-id", limit: 25 }, fetcher), {
-    items: [],
-    nextCursor: null,
-  });
+  assert.deepEqual(
+    await getClientNotificationPage(session, { cursor: "cursor-id", limit: 25 }, fetcher),
+    {
+      items: [],
+      nextCursor: null,
+    },
+  );
   await markClientNotificationRead(session, "notification/id", fetcher);
   await archiveClientNotification(session, "notification/id", fetcher);
   assert.deepEqual(await markAllClientNotificationsRead(session, fetcher), { updated: 1 });

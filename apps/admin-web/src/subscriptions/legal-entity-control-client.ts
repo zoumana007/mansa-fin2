@@ -14,22 +14,34 @@ export interface SubscriptionLegalEntity {
 }
 
 export function canReadSubscriptionLegalEntities(session: ControlSession) {
-  return session.access.mfaVerified && session.access.permissions.has("subscription.legal_entity.read");
+  return (
+    session.access.mfaVerified && session.access.permissions.has("subscription.legal_entity.read")
+  );
 }
 
 export function canWriteSubscriptionLegalEntities(session: ControlSession) {
-  return session.access.mfaVerified && session.access.permissions.has("subscription.legal_entity.write");
+  return (
+    session.access.mfaVerified && session.access.permissions.has("subscription.legal_entity.write")
+  );
 }
 
 async function request<T>(session: ControlSession, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${session.apiBaseUrl.replace(/\/$/, "")}/v1/admin/subscriptions/legal-entities`, {
-    ...init,
-    headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" },
-  });
+  const response = await fetch(
+    `${session.apiBaseUrl.replace(/\/$/, "")}/v1/admin/subscriptions/legal-entities`,
+    {
+      ...init,
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        "content-type": "application/json",
+      },
+    },
+  );
   const payload: unknown = await response.json();
   if (!response.ok) {
-    const message = typeof payload === "object" && payload !== null && "message" in payload
-      ? String(payload.message) : "La configuration légale est indisponible.";
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "La configuration légale est indisponible.";
     throw new Error(message);
   }
   return payload as T;
@@ -39,6 +51,9 @@ export function listSubscriptionLegalEntities(session: ControlSession) {
   return request<SubscriptionLegalEntity[]>(session);
 }
 
-export function saveSubscriptionLegalEntity(session: ControlSession, input: Omit<SubscriptionLegalEntity, "id" | "updatedAt">) {
+export function saveSubscriptionLegalEntity(
+  session: ControlSession,
+  input: Omit<SubscriptionLegalEntity, "id" | "updatedAt">,
+) {
   return request<SubscriptionLegalEntity>(session, { method: "POST", body: JSON.stringify(input) });
 }

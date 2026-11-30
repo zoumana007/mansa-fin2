@@ -48,7 +48,8 @@ async function renderPrivateWalletPdf(
   calendarPresentation = false,
 ): Promise<Buffer> {
   const snapshot = validateStatement(value, hash);
-  if (snapshot.pdfPresentation !== undefined) throw new Error("Statement presentation version differs");
+  if (snapshot.pdfPresentation !== undefined)
+    throw new Error("Statement presentation version differs");
   if ((snapshot.templateVersion === "wallet-csv-v2") !== calendarPresentation)
     throw new Error("Statement presentation version differs");
   if (!/^fnd_[a-f0-9]{40}$/.test(reference))

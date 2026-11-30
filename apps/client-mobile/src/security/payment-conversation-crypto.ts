@@ -60,7 +60,8 @@ function parseStoredKey(value: string | null): ConversationDeviceKeyMaterial | n
       typeof parsed.privateKey !== "string"
     )
       return null;
-    if (decode(parsed.publicKey).length !== 32 || decode(parsed.privateKey).length !== 32) return null;
+    if (decode(parsed.publicKey).length !== 32 || decode(parsed.privateKey).length !== 32)
+      return null;
     return {
       keyId: parsed.keyId,
       publicKey: parsed.publicKey,

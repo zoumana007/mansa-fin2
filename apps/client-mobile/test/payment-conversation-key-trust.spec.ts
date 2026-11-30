@@ -11,7 +11,9 @@ function createStore(): ConversationKeyTrustStore {
   const values = new Map<string, string>();
   return {
     getItem: async (key) => Promise.resolve(values.get(key) ?? null),
-    setItem: async (key, value) => { await Promise.resolve(values.set(key, value)); },
+    setItem: async (key, value) => {
+      await Promise.resolve(values.set(key, value));
+    },
   };
 }
 
@@ -25,7 +27,9 @@ void test("conversation keys require acknowledgement on first use and rotation",
   const [firstKey] = keys;
   assert.ok(firstKey);
   assert.equal(
-    await assessConversationKeyTrust(store, "pcv_test", [{ ...firstKey, fingerprint: "b".repeat(64) }]),
+    await assessConversationKeyTrust(store, "pcv_test", [
+      { ...firstKey, fingerprint: "b".repeat(64) },
+    ]),
     "KEY_CHANGED",
   );
 });

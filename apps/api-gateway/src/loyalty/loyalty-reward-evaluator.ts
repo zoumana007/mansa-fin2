@@ -67,20 +67,31 @@ export function evaluateRewardRule(
   if (!includes(conditions.paymentTypes, context.paymentType))
     return { eligible: false, reason: "payment_type", points: 0n };
 
-  const minimum = conditions.minimumAmount === undefined ? null : parsePositiveInteger(conditions.minimumAmount, "minimumAmount");
-  const maximum = conditions.maximumAmount === undefined ? null : parsePositiveInteger(conditions.maximumAmount, "maximumAmount");
-  if (minimum !== null && context.amount < minimum) return { eligible: false, reason: "minimum_amount", points: 0n };
-  if (maximum !== null && context.amount > maximum) return { eligible: false, reason: "maximum_amount", points: 0n };
+  const minimum =
+    conditions.minimumAmount === undefined
+      ? null
+      : parsePositiveInteger(conditions.minimumAmount, "minimumAmount");
+  const maximum =
+    conditions.maximumAmount === undefined
+      ? null
+      : parsePositiveInteger(conditions.maximumAmount, "maximumAmount");
+  if (minimum !== null && context.amount < minimum)
+    return { eligible: false, reason: "minimum_amount", points: 0n };
+  if (maximum !== null && context.amount > maximum)
+    return { eligible: false, reason: "maximum_amount", points: 0n };
 
   let points: bigint;
   if (formula.kind === "FIXED_POINTS") {
     points = parsePositiveInteger(formula.points, "points");
   } else {
     const divisor = parsePositiveInteger(formula.divisor, "divisor");
-    points = (context.amount / divisor) * parsePositiveInteger(formula.pointsPerDivisor, "pointsPerDivisor");
+    points =
+      (context.amount / divisor) *
+      parsePositiveInteger(formula.pointsPerDivisor, "pointsPerDivisor");
   }
   if (maximumPoints !== null && maximumPoints !== undefined && maximumPoints < 0n)
     throw new Error("maximumPoints cannot be negative");
-  if (maximumPoints !== null && maximumPoints !== undefined && points > maximumPoints) points = maximumPoints;
+  if (maximumPoints !== null && maximumPoints !== undefined && points > maximumPoints)
+    points = maximumPoints;
   return { eligible: points > 0n, reason: points > 0n ? null : "below_divisor", points };
 }

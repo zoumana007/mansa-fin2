@@ -15,6 +15,10 @@ class SaveBillingProfileDto {
 @RequireAuthenticated()
 export class SubscriptionBillingProfileController {
   constructor(private readonly profiles: SubscriptionBillingProfileService) {}
-  @Get() get(@Query("countryCode") countryCode: string, @Req() request: AuthenticatedRequest) { return this.profiles.getSelf(request.authentication.userId, countryCode); }
-  @Post() save(@Body() body: SaveBillingProfileDto, @Req() request: AuthenticatedRequest) { return this.profiles.saveSelf(request.authentication.userId, body); }
+  @Get() get(@Query("countryCode") countryCode: string, @Req() request: AuthenticatedRequest) {
+    return this.profiles.getSelf(request.authentication.userId, countryCode);
+  }
+  @Post() save(@Body() body: SaveBillingProfileDto, @Req() request: AuthenticatedRequest) {
+    return this.profiles.saveSelf(request.authentication.userId, body);
+  }
 }

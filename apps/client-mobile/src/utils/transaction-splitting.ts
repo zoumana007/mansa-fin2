@@ -84,10 +84,7 @@ export function computePercentageAllocation(
   const totalBasisPoints = basisPoints.reduce((sum, entry) => sum + entry.points, 0);
   if (totalBasisPoints > 10_000) throw new Error("Le partage dépasse 100 %.");
 
-  return basisPoints.reduce(
-    (sum, { points }) => sum + (totalMinor * BigInt(points)) / 10_000n,
-    0n,
-  );
+  return basisPoints.reduce((sum, { points }) => sum + (totalMinor * BigInt(points)) / 10_000n, 0n);
 }
 
 export function splitByPercentage(

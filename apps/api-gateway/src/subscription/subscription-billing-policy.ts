@@ -3,14 +3,7 @@ import { ConflictException } from "@nestjs/common";
 export function nextSubscriptionPeriodEnd(
   start: Date,
   interval:
-    | "DAY"
-    | "WEEK"
-    | "MONTH"
-    | "QUARTER"
-    | "SEMESTER"
-    | "YEAR"
-    | "CUSTOM_DAYS"
-    | "CUSTOM_CALENDAR",
+    "DAY" | "WEEK" | "MONTH" | "QUARTER" | "SEMESTER" | "YEAR" | "CUSTOM_DAYS" | "CUSTOM_CALENDAR",
   count: number,
 ) {
   if (count < 1) throw new ConflictException("Subscription interval is invalid");

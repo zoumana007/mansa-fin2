@@ -288,45 +288,102 @@ void test(
         assert.match(sql("SELECT status FROM tontine_refund_settlements"), /PAID/);
       },
     );
-    await t.test("round replans retain immutable evidence and require unanimous votes without executing a payout", () => {
-      sql(`ALTER TABLE tontine_decisions ADD COLUMN public_reference TEXT, ADD COLUMN proposed_by_user_id UUID,
+    await t.test(
+      "round replans retain immutable evidence and require unanimous votes without executing a payout",
+      () => {
+        sql(`ALTER TABLE tontine_decisions ADD COLUMN public_reference TEXT, ADD COLUMN proposed_by_user_id UUID,
         ADD COLUMN expires_at TIMESTAMPTZ DEFAULT now()+interval '1 day', ADD COLUMN approved_at TIMESTAMPTZ;
         INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000005');`);
-      sql(readFileSync(new URL("../database/prisma/migrations/20261220000000_protect_tontine_round_replans/migration.sql", import.meta.url), "utf8"));
-      const plan = `INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
+        sql(
+          readFileSync(
+            new URL(
+              "../database/prisma/migrations/20261220000000_protect_tontine_round_replans/migration.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        const plan = `INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
         VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000100','REFUND_ROUND_REPLAN','VOTING',
         jsonb_build_object('version',1,'roundNumber',1,'mode','REDUCED_PAYOUT','originalGross','20000','remainingGross','19000','refundedPrincipal','1000','snapshotHash',repeat('a',64),'evidenceHash',repeat('b',64)),
         '{"mode":"UNANIMOUS_ACTIVE_MEMBERS","requiredApprovals":2,"eligibleVoterUserIds":["00000000-0000-0000-0000-000000000001","00000000-0000-0000-0000-000000000002"]}',
         'tnd_replan','00000000-0000-0000-0000-000000000004')`;
-      const where = "WHERE id='00000000-0000-0000-0000-000000000401'";
-      sql(plan);
-      rejected(plan.replace("000000000401", "000000000402"), /tontine_round_replan_open_key/);
-      rejected(`UPDATE tontine_decisions SET payload=payload||'{"remainingGross":"20000"}' ${where}`, /evidence is immutable/);
-      rejected(`UPDATE tontine_decisions SET expires_at=now()+interval '2 days' ${where}`, /evidence is immutable/);
-      rejected(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`, /requires all votes/);
-      rejected(`UPDATE tontine_decisions SET status='EXECUTED' ${where}`, /consent, not execution/);
-      rejected("INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000005','APPROVE')", /not eligible/);
-      sql("INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000002','ABSTAIN')");
-      rejected(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`, /unanimous approval/);
-      sql("UPDATE tontine_decision_votes SET choice='APPROVE' WHERE decision_id='00000000-0000-0000-0000-000000000401'");
-      sql(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`);
-      rejected(`DELETE FROM tontine_decisions ${where}`, /history cannot be deleted/);
-      rejected(`UPDATE tontine_decisions SET status='VOTING' ${where}`, /Final round replans are immutable/);
-      rejected("UPDATE tontine_decision_votes SET choice='REJECT' WHERE decision_id='00000000-0000-0000-0000-000000000401'", /votes are immutable/);
-      rejected("DELETE FROM tontine_decision_votes WHERE decision_id='00000000-0000-0000-0000-000000000401'", /votes are immutable/);
-      assert.match(sql("SELECT status FROM tontine_payouts"), /APPROVED|PENDING_REVIEW/);
-    });
-    await t.test("deferred applications need fresh independent reviews and an actual blocked date change", () => {
-      sql(`ALTER TABLE tontine_rounds ADD COLUMN due_at TIMESTAMPTZ, ADD COLUMN grace_ends_at TIMESTAMPTZ,
+        const where = "WHERE id='00000000-0000-0000-0000-000000000401'";
+        sql(plan);
+        rejected(plan.replace("000000000401", "000000000402"), /tontine_round_replan_open_key/);
+        rejected(
+          `UPDATE tontine_decisions SET payload=payload||'{"remainingGross":"20000"}' ${where}`,
+          /evidence is immutable/,
+        );
+        rejected(
+          `UPDATE tontine_decisions SET expires_at=now()+interval '2 days' ${where}`,
+          /evidence is immutable/,
+        );
+        rejected(
+          `UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`,
+          /requires all votes/,
+        );
+        rejected(
+          `UPDATE tontine_decisions SET status='EXECUTED' ${where}`,
+          /consent, not execution/,
+        );
+        rejected(
+          "INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000005','APPROVE')",
+          /not eligible/,
+        );
+        sql(
+          "INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000002','ABSTAIN')",
+        );
+        rejected(
+          `UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`,
+          /unanimous approval/,
+        );
+        sql(
+          "UPDATE tontine_decision_votes SET choice='APPROVE' WHERE decision_id='00000000-0000-0000-0000-000000000401'",
+        );
+        sql(`UPDATE tontine_decisions SET status='APPROVED',approved_at=now() ${where}`);
+        rejected(`DELETE FROM tontine_decisions ${where}`, /history cannot be deleted/);
+        rejected(
+          `UPDATE tontine_decisions SET status='VOTING' ${where}`,
+          /Final round replans are immutable/,
+        );
+        rejected(
+          "UPDATE tontine_decision_votes SET choice='REJECT' WHERE decision_id='00000000-0000-0000-0000-000000000401'",
+          /votes are immutable/,
+        );
+        rejected(
+          "DELETE FROM tontine_decision_votes WHERE decision_id='00000000-0000-0000-0000-000000000401'",
+          /votes are immutable/,
+        );
+        assert.match(sql("SELECT status FROM tontine_payouts"), /APPROVED|PENDING_REVIEW/);
+      },
+    );
+    await t.test(
+      "deferred applications need fresh independent reviews and an actual blocked date change",
+      () => {
+        sql(`ALTER TABLE tontine_rounds ADD COLUMN due_at TIMESTAMPTZ, ADD COLUMN grace_ends_at TIMESTAMPTZ,
         ADD COLUMN payout_status TEXT, ADD COLUMN expected_gross_amount BIGINT, ADD COLUMN confirmed_gross_amount BIGINT;
         INSERT INTO users VALUES ('00000000-0000-0000-0000-000000000006'),('00000000-0000-0000-0000-000000000007'),('00000000-0000-0000-0000-000000000008');
         UPDATE tontine_rounds SET tontine_id='00000000-0000-0000-0000-000000000100',round_number=2,
           due_at='2026-01-01T00:00:00Z',grace_ends_at='2026-01-03T00:00:00Z',payout_status='APPROVED',expected_gross_amount=20000,confirmed_gross_amount=20000
           WHERE id='00000000-0000-0000-0000-000000000011';`);
-      sql(readFileSync(new URL("../database/prisma/migrations/20261221000000_add_tontine_deferred_round_applications/migration.sql",import.meta.url),"utf8"));
-      assert.match(sql("SELECT count(*) FROM permissions WHERE code='tontine.round.replan.apply' AND critical=true"),/\b1\b/);
-      assert.match(sql("SELECT count(*) FROM role_permissions"),/\b0\b/);
-      sql(`INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
+        sql(
+          readFileSync(
+            new URL(
+              "../database/prisma/migrations/20261221000000_add_tontine_deferred_round_applications/migration.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        assert.match(
+          sql(
+            "SELECT count(*) FROM permissions WHERE code='tontine.round.replan.apply' AND critical=true",
+          ),
+          /\b1\b/,
+        );
+        assert.match(sql("SELECT count(*) FROM role_permissions"), /\b0\b/);
+        sql(`INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
         VALUES ('00000000-0000-0000-0000-000000000403','00000000-0000-0000-0000-000000000100','REFUND_ROUND_REPLAN','VOTING',
         jsonb_build_object('version',1,'roundNumber',2,'mode','DEFER','originalGross','20000','remainingGross','15000','refundedPrincipal','5000',
         'previousDueAt','2026-01-01T00:00:00.000Z','newDueAt','2099-01-01T00:00:00.000Z','snapshotHash',repeat('a',64),'evidenceHash',repeat('b',64),'countryCode','ML','currencyCode','XOF','environment','SANDBOX'),
@@ -334,37 +391,87 @@ void test(
         'tnd_deferred','00000000-0000-0000-0000-000000000004');
         INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000403','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000403','00000000-0000-0000-0000-000000000002','APPROVE');
         UPDATE tontine_decisions SET status='APPROVED',approved_at=now() WHERE id='00000000-0000-0000-0000-000000000403';`);
-      const decisionWhere="WHERE id='00000000-0000-0000-0000-000000000403'";
-      rejected(`UPDATE tontine_decisions SET status='EXECUTED' ${decisionWhere}`,/requires an applied deferred proof/);
-      sql(`INSERT INTO tontine_deferred_round_applications(id,public_reference,decision_id,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
+        const decisionWhere = "WHERE id='00000000-0000-0000-0000-000000000403'";
+        rejected(
+          `UPDATE tontine_decisions SET status='EXECUTED' ${decisionWhere}`,
+          /requires an applied deferred proof/,
+        );
+        sql(`INSERT INTO tontine_deferred_round_applications(id,public_reference,decision_id,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
         SELECT '00000000-0000-0000-0000-000000000500','tnda_test',id,'00000000-0000-0000-0000-000000000011',
         payload || jsonb_build_object('operation','DEFER_ONLY','decisionReference',public_reference,'decisionSnapshotHash',payload->>'snapshotHash',
         'previousGraceEndsAt','2026-01-03T00:00:00.000Z','newGraceEndsAt','2099-01-03T00:00:00.000Z','originalPayoutStatus','APPROVED',
         'excludedUserIds',jsonb_build_array('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002')),
         repeat('c',64),'00000000-0000-0000-0000-000000000005',now() FROM tontine_decisions ${decisionWhere};`);
-      rejected("UPDATE tontine_deferred_round_applications SET status='APPROVED'",/approval/);
-      rejected("UPDATE tontine_deferred_round_applications SET snapshot=snapshot||'{\"newDueAt\":\"2100-01-01\"}'",/evidence is immutable/);
-      rejected("UPDATE tontine_deferred_round_applications SET compliance_reviewer_id=prepared_by_user_id",/independence/);
-      sql("UPDATE tontine_deferred_round_applications SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006'");
-      rejected("UPDATE tontine_deferred_round_applications SET fraud_reviewer_id=compliance_reviewer_id",/independence/);
-      sql("UPDATE tontine_deferred_round_applications SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'");
-      rejected("UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now()",/actual blocked round change/);
-      rejected(`BEGIN; UPDATE tontine_rounds SET due_at='2099-01-01T00:00:00Z',grace_ends_at='2099-01-03T00:00:00Z',payout_status='BLOCKED' WHERE round_number=2;
-        UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now(); COMMIT;`,/must commit with its executed consent/);
-      rejected(`BEGIN; UPDATE tontine_rounds SET due_at='2099-01-01T00:00:00Z',grace_ends_at='2099-01-03T00:00:00Z',payout_status='BLOCKED' WHERE round_number=2;
-        UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now(); SELECT 1/0; COMMIT;`,/division by zero/);
-      assert.match(sql("SELECT extract(year from due_at) FROM tontine_rounds WHERE round_number=2"),/2026/);
-      sql(`BEGIN; UPDATE tontine_rounds SET due_at='2099-01-01T00:00:00Z',grace_ends_at='2099-01-03T00:00:00Z',payout_status='BLOCKED' WHERE round_number=2;
+        rejected("UPDATE tontine_deferred_round_applications SET status='APPROVED'", /approval/);
+        rejected(
+          'UPDATE tontine_deferred_round_applications SET snapshot=snapshot||\'{"newDueAt":"2100-01-01"}\'',
+          /evidence is immutable/,
+        );
+        rejected(
+          "UPDATE tontine_deferred_round_applications SET compliance_reviewer_id=prepared_by_user_id",
+          /independence/,
+        );
+        sql(
+          "UPDATE tontine_deferred_round_applications SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006'",
+        );
+        rejected(
+          "UPDATE tontine_deferred_round_applications SET fraud_reviewer_id=compliance_reviewer_id",
+          /independence/,
+        );
+        sql(
+          "UPDATE tontine_deferred_round_applications SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'",
+        );
+        rejected(
+          "UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now()",
+          /actual blocked round change/,
+        );
+        rejected(
+          `BEGIN; UPDATE tontine_rounds SET due_at='2099-01-01T00:00:00Z',grace_ends_at='2099-01-03T00:00:00Z',payout_status='BLOCKED' WHERE round_number=2;
+        UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now(); COMMIT;`,
+          /must commit with its executed consent/,
+        );
+        rejected(
+          `BEGIN; UPDATE tontine_rounds SET due_at='2099-01-01T00:00:00Z',grace_ends_at='2099-01-03T00:00:00Z',payout_status='BLOCKED' WHERE round_number=2;
+        UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now(); SELECT 1/0; COMMIT;`,
+          /division by zero/,
+        );
+        assert.match(
+          sql("SELECT extract(year from due_at) FROM tontine_rounds WHERE round_number=2"),
+          /2026/,
+        );
+        sql(`BEGIN; UPDATE tontine_rounds SET due_at='2099-01-01T00:00:00Z',grace_ends_at='2099-01-03T00:00:00Z',payout_status='BLOCKED' WHERE round_number=2;
         UPDATE tontine_deferred_round_applications SET status='APPLIED',applied_by_user_id='00000000-0000-0000-0000-000000000008',applied_at=now();
         UPDATE tontine_decisions SET status='EXECUTED' ${decisionWhere}; COMMIT;`);
-      rejected("UPDATE tontine_deferred_round_applications SET status='PENDING_REVIEW'",/Final deferred applications are immutable/);
-      rejected("DELETE FROM tontine_deferred_round_applications",/history cannot be deleted/);
-      rejected(`UPDATE tontine_decisions SET status='APPROVED' ${decisionWhere}`,/Final round replans are immutable/);
-      assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=2"),/20000\s+\|\s+20000\s+\|\s+BLOCKED/);
-    });
-    await t.test("reduced preparations preserve history, require new ordered reviews and never execute consent", () => {
-      sql(readFileSync(new URL("../database/prisma/migrations/20261222000000_add_tontine_reduced_payout_preparations/migration.sql", import.meta.url), "utf8"));
-      sql(`INSERT INTO tontine_rounds(id,tontine_id,round_number,due_at,payout_status,expected_gross_amount,confirmed_gross_amount)
+        rejected(
+          "UPDATE tontine_deferred_round_applications SET status='PENDING_REVIEW'",
+          /Final deferred applications are immutable/,
+        );
+        rejected("DELETE FROM tontine_deferred_round_applications", /history cannot be deleted/);
+        rejected(
+          `UPDATE tontine_decisions SET status='APPROVED' ${decisionWhere}`,
+          /Final round replans are immutable/,
+        );
+        assert.match(
+          sql(
+            "SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=2",
+          ),
+          /20000\s+\|\s+20000\s+\|\s+BLOCKED/,
+        );
+      },
+    );
+    await t.test(
+      "reduced preparations preserve history, require new ordered reviews and never execute consent",
+      () => {
+        sql(
+          readFileSync(
+            new URL(
+              "../database/prisma/migrations/20261222000000_add_tontine_reduced_payout_preparations/migration.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        sql(`INSERT INTO tontine_rounds(id,tontine_id,round_number,due_at,payout_status,expected_gross_amount,confirmed_gross_amount)
         VALUES ('00000000-0000-0000-0000-000000000012','00000000-0000-0000-0000-000000000100',3,'2026-02-01T00:00:00Z','BLOCKED',20000,20000);
         INSERT INTO tontine_decisions(id,tontine_id,type,status,payload,quorum_rule,public_reference,proposed_by_user_id)
         VALUES ('00000000-0000-0000-0000-000000000404','00000000-0000-0000-0000-000000000100','REFUND_ROUND_REPLAN','VOTING',
@@ -374,8 +481,10 @@ void test(
         'tnd_reduced','00000000-0000-0000-0000-000000000004');
         INSERT INTO tontine_decision_votes VALUES ('00000000-0000-0000-0000-000000000404','00000000-0000-0000-0000-000000000001','APPROVE'),('00000000-0000-0000-0000-000000000404','00000000-0000-0000-0000-000000000002','APPROVE');
         UPDATE tontine_decisions SET status='APPROVED',approved_at=now() WHERE id='00000000-0000-0000-0000-000000000404';`);
-      const before = sql("SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id");
-      const create = `INSERT INTO tontine_reduced_payout_preparations(id,public_reference,decision_id,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
+        const before = sql(
+          "SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id",
+        );
+        const create = `INSERT INTO tontine_reduced_payout_preparations(id,public_reference,decision_id,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
         SELECT '00000000-0000-0000-0000-000000000600','tnrp_test',id,'00000000-0000-0000-0000-000000000012',
         jsonb_build_object('version',1,'operation','REDUCED_PAYOUT_PREPARATION','decisionReference',public_reference,'plan',payload,'originalPayout',NULL,
           'excludedUserIds',jsonb_build_array('00000000-0000-0000-0000-000000000004','00000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-000000000002'),
@@ -385,35 +494,101 @@ void test(
               'allocations',jsonb_build_array(jsonb_build_object('memberId','member','userId','00000000-0000-0000-0000-000000000001','walletId','wallet','accountId','00000000-0000-0000-0000-000000000203','allocationBps',7500,'amount','10920'),
                 jsonb_build_object('memberId','member2','userId','00000000-0000-0000-0000-000000000002','walletId','wallet2','accountId','00000000-0000-0000-0000-000000000206','allocationBps',2500,'amount','3640'))))),
         repeat('d',64),'00000000-0000-0000-0000-000000000005',now() FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'`;
-      rejected(create.replace("'net','14560'", "'net','14561'"), /Unbalanced reduced/);
-      rejected(create.replace("'amount','10920'", "'amount','10921'"), /shared allocation/);
-      rejected(create.replace("'gross','15000'", "'gross','20000'"), /Unbalanced reduced/);
-      sql(create);
-      rejected(create.replace("000000000600", "000000000601").replace("tnrp_test", "tnrp_duplicate"), /decision_id_key/);
-      rejected("UPDATE tontine_reduced_payout_preparations SET snapshot=snapshot||'{\"version\":2}'", /evidence is immutable/);
-      rejected("UPDATE tontine_reduced_payout_preparations SET status='APPROVED'", /approval/);
-      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006',fraud_reviewer_id='00000000-0000-0000-0000-000000000007'", /sequential/);
-      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id=prepared_by_user_id", /independence/);
-      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000001'", /independent/);
-      sql("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006'");
-      rejected("UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000008'", /cannot be replaced/);
-      rejected("UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id=compliance_reviewer_id", /independence/);
-      rejected("BEGIN; UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'; SELECT 1/0; COMMIT", /division by zero/);
-      assert.match(sql("SELECT status,fraud_reviewer_id FROM tontine_reduced_payout_preparations"), /PENDING_REVIEW/);
-      sql("UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'");
-      rejected("UPDATE tontine_reduced_payout_preparations SET status='PENDING_REVIEW'", /Final reduced/);
-      rejected("DELETE FROM tontine_reduced_payout_preparations", /history cannot be deleted/);
-      rejected("UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000404'", /deferred proof/);
-      assert.equal(sql("SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id"), before);
-      assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3"), /20000\s+\|\s+20000\s+\|\s+BLOCKED/);
-      assert.match(sql("SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'"), /APPROVED/);
-    });
-    await t.test("reduced settlement verifies actual Ledger, consumes consent atomically and freezes both payment paths", () => {
-      sql("ALTER TABLE ledger_transactions ADD COLUMN effective_at TIMESTAMPTZ");
-      sql(readFileSync(new URL("../database/prisma/migrations/20261223000000_add_tontine_reduced_payout_settlements/migration.sql", import.meta.url), "utf8"));
-      assert.match(sql("SELECT count(*) FROM permissions WHERE code='tontine.payout.reduced.execute' AND critical=true"), /\b1\b/);
-      assert.match(sql("SELECT count(*) FROM role_permissions"), /\b0\b/);
-      sql(`INSERT INTO ledger_transactions(id,type,business_reference,created_by_user_id,effective_at) VALUES
+        rejected(create.replace("'net','14560'", "'net','14561'"), /Unbalanced reduced/);
+        rejected(create.replace("'amount','10920'", "'amount','10921'"), /shared allocation/);
+        rejected(create.replace("'gross','15000'", "'gross','20000'"), /Unbalanced reduced/);
+        sql(create);
+        rejected(
+          create.replace("000000000600", "000000000601").replace("tnrp_test", "tnrp_duplicate"),
+          /decision_id_key/,
+        );
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET snapshot=snapshot||'{\"version\":2}'",
+          /evidence is immutable/,
+        );
+        rejected("UPDATE tontine_reduced_payout_preparations SET status='APPROVED'", /approval/);
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006',fraud_reviewer_id='00000000-0000-0000-0000-000000000007'",
+          /sequential/,
+        );
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id=prepared_by_user_id",
+          /independence/,
+        );
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000001'",
+          /independent/,
+        );
+        sql(
+          "UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000006'",
+        );
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET compliance_reviewer_id='00000000-0000-0000-0000-000000000008'",
+          /cannot be replaced/,
+        );
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id=compliance_reviewer_id",
+          /independence/,
+        );
+        rejected(
+          "BEGIN; UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'; SELECT 1/0; COMMIT",
+          /division by zero/,
+        );
+        assert.match(
+          sql("SELECT status,fraud_reviewer_id FROM tontine_reduced_payout_preparations"),
+          /PENDING_REVIEW/,
+        );
+        sql(
+          "UPDATE tontine_reduced_payout_preparations SET fraud_reviewer_id='00000000-0000-0000-0000-000000000007',status='APPROVED'",
+        );
+        rejected(
+          "UPDATE tontine_reduced_payout_preparations SET status='PENDING_REVIEW'",
+          /Final reduced/,
+        );
+        rejected("DELETE FROM tontine_reduced_payout_preparations", /history cannot be deleted/);
+        rejected(
+          "UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000404'",
+          /deferred proof/,
+        );
+        assert.equal(
+          sql("SELECT snapshot::TEXT,snapshot_hash,status FROM tontine_payouts ORDER BY id"),
+          before,
+        );
+        assert.match(
+          sql(
+            "SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3",
+          ),
+          /20000\s+\|\s+20000\s+\|\s+BLOCKED/,
+        );
+        assert.match(
+          sql(
+            "SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'",
+          ),
+          /APPROVED/,
+        );
+      },
+    );
+    await t.test(
+      "reduced settlement verifies actual Ledger, consumes consent atomically and freezes both payment paths",
+      () => {
+        sql("ALTER TABLE ledger_transactions ADD COLUMN effective_at TIMESTAMPTZ");
+        sql(
+          readFileSync(
+            new URL(
+              "../database/prisma/migrations/20261223000000_add_tontine_reduced_payout_settlements/migration.sql",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+        );
+        assert.match(
+          sql(
+            "SELECT count(*) FROM permissions WHERE code='tontine.payout.reduced.execute' AND critical=true",
+          ),
+          /\b1\b/,
+        );
+        assert.match(sql("SELECT count(*) FROM role_permissions"), /\b0\b/);
+        sql(`INSERT INTO ledger_transactions(id,type,business_reference,created_by_user_id,effective_at) VALUES
         ('00000000-0000-0000-0000-000000000700','TONTINE_PAYOUT','tnrpay_test','00000000-0000-0000-0000-000000000008','2026-03-01T00:00:00Z');
         INSERT INTO ledger_entries VALUES
         ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000201','DEBIT',15000,'POSTED','XOF'),
@@ -422,31 +597,78 @@ void test(
         ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000207','CREDIT',300,'POSTED','XOF'),
         ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000208','CREDIT',100,'POSTED','XOF'),
         ('00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000209','CREDIT',40,'POSTED','XOF');`);
-      const insertReduced = `INSERT INTO tontine_reduced_payout_settlements(id,public_reference,preparation_id,round_id,ledger_transaction_id,executed_by_user_id,preparation_snapshot_hash,paid_at)
+        const insertReduced = `INSERT INTO tontine_reduced_payout_settlements(id,public_reference,preparation_id,round_id,ledger_transaction_id,executed_by_user_id,preparation_snapshot_hash,paid_at)
         VALUES ('00000000-0000-0000-0000-000000000701','tnrpay_test','00000000-0000-0000-0000-000000000600','00000000-0000-0000-0000-000000000012',
         '00000000-0000-0000-0000-000000000700','00000000-0000-0000-0000-000000000008',repeat('d',64),'2026-03-01T00:00:00Z')`;
-      const begin = "BEGIN; UPDATE tontine_rounds SET payout_status='PAID' WHERE round_number=3; ";
-      const consume = "UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000404'";
-      rejected(insertReduced, /approved independent proof/);
-      rejected(consume, /confirmed reduced payment proof/);
-      rejected(begin + insertReduced + "; COMMIT", /consumed consent/);
-      rejected(begin + insertReduced.replace("repeat('d',64)", "repeat('e',64)") + ";" + consume + "; COMMIT", /approved independent proof/);
-      sql("UPDATE ledger_transactions SET status='PREPARED' WHERE id='00000000-0000-0000-0000-000000000700'");
-      rejected(begin + insertReduced + ";" + consume + "; COMMIT", /Ledger posting is invalid/);
-      sql("UPDATE ledger_transactions SET status='POSTED' WHERE id='00000000-0000-0000-0000-000000000700'");
-      sql("UPDATE ledger_entries SET amount=10921 WHERE transaction_id='00000000-0000-0000-0000-000000000700' AND account_id='00000000-0000-0000-0000-000000000203'");
-      rejected(begin + insertReduced + ";" + consume + "; COMMIT", /Ledger entries are invalid/);
-      sql("UPDATE ledger_entries SET amount=10920 WHERE transaction_id='00000000-0000-0000-0000-000000000700' AND account_id='00000000-0000-0000-0000-000000000203'");
-      rejected(begin + insertReduced + ";" + consume + "; UPDATE ledger_entries SET amount=1 WHERE transaction_id='00000000-0000-0000-0000-000000000700'; COMMIT", /Ledger entries are invalid/);
-      assert.match(sql("SELECT payout_status FROM tontine_rounds WHERE round_number=3"), /BLOCKED/);
-      sql(begin + insertReduced + ";" + consume + "; COMMIT");
-      rejected("UPDATE tontine_reduced_payout_settlements SET paid_at=now()", /history is immutable/);
-      rejected("DELETE FROM tontine_reduced_payout_settlements", /history is immutable/);
-      rejected("UPDATE tontine_rounds SET payout_status='APPROVED' WHERE round_number=3", /paid round history is immutable/);
-      rejected("INSERT INTO tontine_payouts(id,public_reference,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at) VALUES ('00000000-0000-0000-0000-000000000702','tnpay_after_reduced','00000000-0000-0000-0000-000000000012','{\"version\":1}',repeat('a',64),'00000000-0000-0000-0000-000000000001',now())", /frozen after reduced settlement/);
-      assert.match(sql("SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'"), /EXECUTED/);
-      assert.match(sql("SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3"), /20000\s+\|\s+20000\s+\|\s+PAID/);
-    });
+        const begin =
+          "BEGIN; UPDATE tontine_rounds SET payout_status='PAID' WHERE round_number=3; ";
+        const consume =
+          "UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000404'";
+        rejected(insertReduced, /approved independent proof/);
+        rejected(consume, /confirmed reduced payment proof/);
+        rejected(begin + insertReduced + "; COMMIT", /consumed consent/);
+        rejected(
+          begin +
+            insertReduced.replace("repeat('d',64)", "repeat('e',64)") +
+            ";" +
+            consume +
+            "; COMMIT",
+          /approved independent proof/,
+        );
+        sql(
+          "UPDATE ledger_transactions SET status='PREPARED' WHERE id='00000000-0000-0000-0000-000000000700'",
+        );
+        rejected(begin + insertReduced + ";" + consume + "; COMMIT", /Ledger posting is invalid/);
+        sql(
+          "UPDATE ledger_transactions SET status='POSTED' WHERE id='00000000-0000-0000-0000-000000000700'",
+        );
+        sql(
+          "UPDATE ledger_entries SET amount=10921 WHERE transaction_id='00000000-0000-0000-0000-000000000700' AND account_id='00000000-0000-0000-0000-000000000203'",
+        );
+        rejected(begin + insertReduced + ";" + consume + "; COMMIT", /Ledger entries are invalid/);
+        sql(
+          "UPDATE ledger_entries SET amount=10920 WHERE transaction_id='00000000-0000-0000-0000-000000000700' AND account_id='00000000-0000-0000-0000-000000000203'",
+        );
+        rejected(
+          begin +
+            insertReduced +
+            ";" +
+            consume +
+            "; UPDATE ledger_entries SET amount=1 WHERE transaction_id='00000000-0000-0000-0000-000000000700'; COMMIT",
+          /Ledger entries are invalid/,
+        );
+        assert.match(
+          sql("SELECT payout_status FROM tontine_rounds WHERE round_number=3"),
+          /BLOCKED/,
+        );
+        sql(begin + insertReduced + ";" + consume + "; COMMIT");
+        rejected(
+          "UPDATE tontine_reduced_payout_settlements SET paid_at=now()",
+          /history is immutable/,
+        );
+        rejected("DELETE FROM tontine_reduced_payout_settlements", /history is immutable/);
+        rejected(
+          "UPDATE tontine_rounds SET payout_status='APPROVED' WHERE round_number=3",
+          /paid round history is immutable/,
+        );
+        rejected(
+          "INSERT INTO tontine_payouts(id,public_reference,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at) VALUES ('00000000-0000-0000-0000-000000000702','tnpay_after_reduced','00000000-0000-0000-0000-000000000012','{\"version\":1}',repeat('a',64),'00000000-0000-0000-0000-000000000001',now())",
+          /frozen after reduced settlement/,
+        );
+        assert.match(
+          sql(
+            "SELECT status FROM tontine_decisions WHERE id='00000000-0000-0000-0000-000000000404'",
+          ),
+          /EXECUTED/,
+        );
+        assert.match(
+          sql(
+            "SELECT expected_gross_amount,confirmed_gross_amount,payout_status FROM tontine_rounds WHERE round_number=3",
+          ),
+          /20000\s+\|\s+20000\s+\|\s+PAID/,
+        );
+      },
+    );
     await t.test("approvals and payment require distinct reviewers and financial evidence", () => {
       rejected("UPDATE tontine_payouts SET status='APPROVED'", /approved_evidence/);
       rejected(
@@ -529,8 +751,10 @@ void test(
         );
       },
     );
-    await t.test("two concurrent reduced claims produce one settlement and preserve the original dossier", async () => {
-      sql(`INSERT INTO tontine_rounds(id,tontine_id,round_number,due_at,payout_status,expected_gross_amount,confirmed_gross_amount)
+    await t.test(
+      "two concurrent reduced claims produce one settlement and preserve the original dossier",
+      async () => {
+        sql(`INSERT INTO tontine_rounds(id,tontine_id,round_number,due_at,payout_status,expected_gross_amount,confirmed_gross_amount)
         VALUES ('00000000-0000-0000-0000-000000000013','00000000-0000-0000-0000-000000000100',4,'2026-03-01T00:00:00Z','BLOCKED',20000,20000);
         INSERT INTO tontine_payouts(id,public_reference,round_id,snapshot,snapshot_hash,prepared_by_user_id,updated_at)
         VALUES ('00000000-0000-0000-0000-000000000703','tnpay_concurrent','00000000-0000-0000-0000-000000000013','{"version":1}',repeat('a',64),'00000000-0000-0000-0000-000000000001',now());
@@ -549,8 +773,11 @@ void test(
         INSERT INTO ledger_transactions(id,type,business_reference,created_by_user_id,effective_at) VALUES
           ('00000000-0000-0000-0000-000000000703','TONTINE_PAYOUT','tnrpay_concurrent','00000000-0000-0000-0000-000000000008','2026-04-01T00:00:00Z');
         INSERT INTO ledger_entries SELECT '00000000-0000-0000-0000-000000000703',account_id,direction,amount,status,currency_code FROM ledger_entries WHERE transaction_id='00000000-0000-0000-0000-000000000700';`);
-      rejected("UPDATE tontine_payouts SET status='PROCESSING' WHERE public_reference='tnpay_concurrent'", /frozen by its approved reduced revision/);
-      const claim = `BEGIN; DO $$ DECLARE claimed UUID; BEGIN
+        rejected(
+          "UPDATE tontine_payouts SET status='PROCESSING' WHERE public_reference='tnpay_concurrent'",
+          /frozen by its approved reduced revision/,
+        );
+        const claim = `BEGIN; DO $$ DECLARE claimed UUID; BEGIN
         UPDATE tontine_rounds SET payout_status='PROCESSING' WHERE id='00000000-0000-0000-0000-000000000013' AND payout_status='BLOCKED' RETURNING id INTO claimed;
         IF claimed IS NULL THEN RETURN; END IF; PERFORM pg_sleep(0.15);
         UPDATE tontine_rounds SET payout_status='PAID' WHERE id=claimed;
@@ -559,16 +786,43 @@ void test(
             '00000000-0000-0000-0000-000000000703','00000000-0000-0000-0000-000000000008',repeat('e',64),'2026-04-01T00:00:00Z');
         UPDATE tontine_decisions SET status='EXECUTED' WHERE id='00000000-0000-0000-0000-000000000405';
         RAISE NOTICE 'reduced-claimed'; END $$; COMMIT;`;
-      /** @returns {Promise<string>} */
-      const run = () => new Promise((resolve,reject) => {
-        const child=spawn("psql",connection,{stdio:["pipe","pipe","pipe"]}); let output="";
-        child.stdout.on("data",(chunk)=>{output+=String(chunk);}); child.stderr.on("data",(chunk)=>{output+=String(chunk);});
-        child.on("error",reject); child.on("close",(code)=>{if(code===0)resolve(output);else reject(new Error(output));}); child.stdin.end(claim);
-      });
-      const outputs=await Promise.all([run(),run()]); assert.equal(outputs.filter((output)=>output.includes("reduced-claimed")).length,1);
-      assert.match(sql("SELECT count(*) FROM tontine_reduced_payout_settlements WHERE round_id='00000000-0000-0000-0000-000000000013'"),/\b1\b/);
-      assert.match(sql("SELECT status,snapshot_hash FROM tontine_payouts WHERE public_reference='tnpay_concurrent'"),/PENDING_REVIEW\s+\|\s+a{64}/);
-      rejected("DELETE FROM tontine_payouts WHERE public_reference='tnpay_concurrent'",/history is frozen/);
-    });
+        /** @returns {Promise<string>} */
+        const run = () =>
+          new Promise((resolve, reject) => {
+            const child = spawn("psql", connection, { stdio: ["pipe", "pipe", "pipe"] });
+            let output = "";
+            child.stdout.on("data", (chunk) => {
+              output += String(chunk);
+            });
+            child.stderr.on("data", (chunk) => {
+              output += String(chunk);
+            });
+            child.on("error", reject);
+            child.on("close", (code) => {
+              if (code === 0) resolve(output);
+              else reject(new Error(output));
+            });
+            child.stdin.end(claim);
+          });
+        const outputs = await Promise.all([run(), run()]);
+        assert.equal(outputs.filter((output) => output.includes("reduced-claimed")).length, 1);
+        assert.match(
+          sql(
+            "SELECT count(*) FROM tontine_reduced_payout_settlements WHERE round_id='00000000-0000-0000-0000-000000000013'",
+          ),
+          /\b1\b/,
+        );
+        assert.match(
+          sql(
+            "SELECT status,snapshot_hash FROM tontine_payouts WHERE public_reference='tnpay_concurrent'",
+          ),
+          /PENDING_REVIEW\s+\|\s+a{64}/,
+        );
+        rejected(
+          "DELETE FROM tontine_payouts WHERE public_reference='tnpay_concurrent'",
+          /history is frozen/,
+        );
+      },
+    );
   },
 );

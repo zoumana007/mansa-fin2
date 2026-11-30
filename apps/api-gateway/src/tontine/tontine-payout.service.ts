@@ -10,19 +10,31 @@ import { withSerializationRetry } from "../database/serialization-retry.js";
 import { Prisma } from "../generated/prisma/client.js";
 import { LedgerService } from "../ledger/ledger.service.js";
 import { isPostedLedgerResult } from "../ledger/ledger-policy.js";
-import { hasSufficientExactLedgerBalance, ledgerBalanceSum, wholeLedgerBalance } from "../ledger/ledger-balance.js";
+import {
+  hasSufficientExactLedgerBalance,
+  ledgerBalanceSum,
+  wholeLedgerBalance,
+} from "../ledger/ledger-balance.js";
 import { NotificationService } from "../notification/notification.service.js";
 import { beneficiaryRoundSelect, contributionEvidenceSelect } from "./tontine.service.js";
 import { assessTontineBeneficiaries } from "./tontine-beneficiary-policy.js";
 import { assessReplacementContributions } from "./tontine-replacement-assessment.js";
-import { calculateTontinePayout, calculatePrecisionTontinePayout, calculateExactTontineEntitlements, payoutSnapshotHash } from "./tontine-payout-policy.js";
+import {
+  calculateTontinePayout,
+  calculatePrecisionTontinePayout,
+  calculateExactTontineEntitlements,
+  payoutSnapshotHash,
+} from "./tontine-payout-policy.js";
 import { assertExactMinorBalanced, exactMinorAmount } from "../ledger/exact-minor-amount.js";
 import { encodeExactLedgerMagnitude } from "../ledger/exact-ledger-precision.js";
 import { parseTontineReceipt, renderTontineReceiptPdf } from "./tontine-receipt-pdf.js";
 import { assessTontineFundProtection } from "./tontine-fund-protection.js";
 import { readTontineRefundCommitments } from "./tontine-refund-commitment-reader.js";
 import { TONTINE_REFUND_FORMULA } from "./tontine-refund-formula.js";
-import { tontinePayoutLedgerEntries, assertTontinePayoutPosting } from "./tontine-payout-ledger-entries.js";
+import {
+  tontinePayoutLedgerEntries,
+  assertTontinePayoutPosting,
+} from "./tontine-payout-ledger-entries.js";
 import { allocateTontineNet, tontineAllocationReceiptProof } from "./tontine-allocation.js";
 
 const roundSelect = {
@@ -63,7 +75,9 @@ export interface Snapshot {
   pricingRuleId: string;
   pricingVersion: number;
   amounts: Omit<ReturnType<typeof calculateTontinePayout>, "allocations"> & {
-    allocations: (ReturnType<typeof calculateTontinePayout>["allocations"][number] & { fractionalAtoms?: number })[];
+    allocations: (ReturnType<typeof calculateTontinePayout>["allocations"][number] & {
+      fractionalAtoms?: number;
+    })[];
   };
   feeAccountId: string;
   commissionAccountId: string | null;
@@ -81,7 +95,9 @@ export class TontinePayoutService {
   private async transaction<T>(
     operation: (database: Prisma.TransactionClient) => Promise<T>,
   ): Promise<T> {
-    return withSerializationRetry(() => this.prisma.$transaction(operation, { isolationLevel: "Serializable" }));
+    return withSerializationRetry(() =>
+      this.prisma.$transaction(operation, { isolationLevel: "Serializable" }),
+    );
   }
   private round(
     database: Prisma.TransactionClient,
@@ -362,129 +378,325 @@ export class TontinePayoutService {
     let formula: typeof TONTINE_REFUND_FORMULA | null = null;
     let automaticExecutionEnabled = false;
     if (selection !== undefined) {
-      if (typeof selection !== "object" || selection === null || Array.isArray(selection) ||
-        selection.version !== 1 || (selection.mode !== "MANUAL" && selection.mode !== "AUTOMATIC") ||
+      if (
+        typeof selection !== "object" ||
+        selection === null ||
+        Array.isArray(selection) ||
+        selection.version !== 1 ||
+        (selection.mode !== "MANUAL" && selection.mode !== "AUTOMATIC") ||
         typeof selection.automaticExecutionEnabled !== "boolean" ||
-        (selection.mode === "MANUAL" && selection.automaticExecutionEnabled))
+        (selection.mode === "MANUAL" && selection.automaticExecutionEnabled)
+      )
         throw new ConflictException("Refund mode configuration is invalid");
       mode = selection.mode;
       automaticExecutionEnabled = selection.automaticExecutionEnabled;
       if (selection.formula !== undefined && selection.formula !== null) {
-        if (mode !== "AUTOMATIC" || payoutSnapshotHash(selection.formula) !== payoutSnapshotHash(TONTINE_REFUND_FORMULA)) throw new ConflictException("Refund formula configuration is invalid");
+        if (
+          mode !== "AUTOMATIC" ||
+          payoutSnapshotHash(selection.formula) !== payoutSnapshotHash(TONTINE_REFUND_FORMULA)
+        )
+          throw new ConflictException("Refund formula configuration is invalid");
         formula = TONTINE_REFUND_FORMULA;
       }
     }
-    if (automaticExecutionEnabled && formula === null) throw new ConflictException("Refund mode configuration is invalid: automatic formula required");
-    return { version: 1, mode, automaticExecutionEnabled,
-      readiness: automaticExecutionEnabled ? "AUTOMATIC_EXECUTION_CONFIGURED" : "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: mode === "AUTOMATIC" && formula === null, formula };
+    if (automaticExecutionEnabled && formula === null)
+      throw new ConflictException(
+        "Refund mode configuration is invalid: automatic formula required",
+      );
+    return {
+      version: 1,
+      mode,
+      automaticExecutionEnabled,
+      readiness: automaticExecutionEnabled
+        ? "AUTOMATIC_EXECUTION_CONFIGURED"
+        : "REFUND_EXECUTION_NOT_IMPLEMENTED",
+      requiresApprovedFormula: mode === "AUTOMATIC" && formula === null,
+      formula,
+    };
   }
-  async refundAssessment(actor: string, reference: string, contributionReference: string,
-    countryCode: string, environment: string) {
-    return this.transaction((database) => this.refundAssessmentWithClient(database, actor, reference, contributionReference, countryCode, environment));
+  async refundAssessment(
+    actor: string,
+    reference: string,
+    contributionReference: string,
+    countryCode: string,
+    environment: string,
+  ) {
+    return this.transaction((database) =>
+      this.refundAssessmentWithClient(
+        database,
+        actor,
+        reference,
+        contributionReference,
+        countryCode,
+        environment,
+      ),
+    );
   }
-  async refundAssessmentWithClient(database: Prisma.TransactionClient, actor: string, reference: string,
-    contributionReference: string, countryCode: string, environment: string) {
+  async refundAssessmentWithClient(
+    database: Prisma.TransactionClient,
+    actor: string,
+    reference: string,
+    contributionReference: string,
+    countryCode: string,
+    environment: string,
+  ) {
     if (!/^[A-Z]{2}$/.test(countryCode) || !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(environment))
       throw new BadRequestException("Invalid refund assessment context");
-      const contribution = await database.tontineContribution.findFirst({
-        where: { publicReference: contributionReference, tontine: { publicReference: reference, countryCode, environment } },
-        select: { ...contributionEvidenceSelect, memberId: true,
-          round: { select: { roundNumber: true } },
-          member: { select: { receivedTurnAt: true } },
-          tontine: { select: { id: true, publicReference: true, currencyCode: true, countryCode: true,
-            environment: true, collectionLedgerAccountId: true } } },
-      });
-      if (contribution === null) throw new UnauthorizedException("Refund assessment is unavailable");
-      if (contribution.status !== "CONFIRMED" || contribution.ledgerTransactionId === null)
-        throw new ConflictException("Refund assessment requires a confirmed contribution");
-      const postings = await database.ledgerTransaction.findMany({
-        where: { id: contribution.ledgerTransactionId },
-        select: { id: true, status: true, type: true, businessReference: true, currencyCode: true,
-          countryCode: true, environment: true, entries: { select: { accountId: true, direction: true,
-            amount: true, status: true, currencyCode: true } } },
-      });
-      const evidence = assessReplacementContributions([contribution], postings, contribution.tontine, new Date());
-      if (!evidence.contributionsLedgerVerified || evidence.verifiedContributionCount !== 1)
-        throw new ConflictException("Original contribution Ledger evidence is invalid");
-      const collectionId = contribution.tontine.collectionLedgerAccountId;
-      const account = collectionId === null ? null : await database.ledgerAccount.findFirst({
-        where: { id: collectionId, ownerType: "TECHNICAL", ownerId: contribution.tontine.id, subtype: "TONTINE_COLLECTION",
-          status: "ACTIVE", normalBalance: "CREDIT", countryCode, environment, currencyCode: contribution.tontine.currencyCode }, select: { id: true },
-      });
-      if (account === null) throw new ConflictException("Refund collection account is unavailable");
-      const [rounds, totals] = await Promise.all([
-        database.tontineRound.findMany({ where: { tontineId: contribution.tontine.id }, orderBy: { roundNumber: "asc" }, take: 10_001,
-          select: { roundNumber: true, payoutStatus: true, confirmedGrossAmount: true, expectedGrossAmount: true } }),
-        database.ledgerEntry.groupBy({ by: ["direction"], where: { accountId: account.id, status: "POSTED" }, _sum: ledgerBalanceSum }),
-      ]);
-      let fundProtection: ReturnType<typeof assessTontineFundProtection>;
-      try {
-        const reconciled = await readTontineRefundCommitments(database, rounds, {
-          tontineId: contribution.tontine.id, collectionAccountId: account.id,
-          countryCode, environment, currencyCode: contribution.tontine.currencyCode,
-        });
-        fundProtection = assessTontineFundProtection(wholeLedgerBalance(totals), reconciled, contribution.round.roundNumber, contribution.amountBase);
-      }
-      catch { throw new ConflictException("Refund funds require reconciliation"); }
-      const [disputes, incidents, priorRefunds] = await Promise.all([
-        database.tontineDispute.count({ where: { tontineId: contribution.tontine.id,
-          status: { notIn: ["RESOLVED", "FINAL"] } } }),
-        database.tontineMemberIncident.count({ where: { tontineId: contribution.tontine.id,
-          memberId: contribution.memberId, status: { not: "REJECTED" } } }),
-        database.ledgerTransaction.count({ where: { type: "TONTINE_REFUND", businessReference: contributionReference,
-          countryCode, environment, currencyCode: contribution.tontine.currencyCode } }),
-      ]);
-      const result = { contributionReference, tontineReference: reference, countryCode, environment,
+    const contribution = await database.tontineContribution.findFirst({
+      where: {
+        publicReference: contributionReference,
+        tontine: { publicReference: reference, countryCode, environment },
+      },
+      select: {
+        ...contributionEvidenceSelect,
+        memberId: true,
+        round: { select: { roundNumber: true } },
+        member: { select: { receivedTurnAt: true } },
+        tontine: {
+          select: {
+            id: true,
+            publicReference: true,
+            currencyCode: true,
+            countryCode: true,
+            environment: true,
+            collectionLedgerAccountId: true,
+          },
+        },
+      },
+    });
+    if (contribution === null) throw new UnauthorizedException("Refund assessment is unavailable");
+    if (contribution.status !== "CONFIRMED" || contribution.ledgerTransactionId === null)
+      throw new ConflictException("Refund assessment requires a confirmed contribution");
+    const postings = await database.ledgerTransaction.findMany({
+      where: { id: contribution.ledgerTransactionId },
+      select: {
+        id: true,
+        status: true,
+        type: true,
+        businessReference: true,
+        currencyCode: true,
+        countryCode: true,
+        environment: true,
+        entries: {
+          select: {
+            accountId: true,
+            direction: true,
+            amount: true,
+            status: true,
+            currencyCode: true,
+          },
+        },
+      },
+    });
+    const evidence = assessReplacementContributions(
+      [contribution],
+      postings,
+      contribution.tontine,
+      new Date(),
+    );
+    if (!evidence.contributionsLedgerVerified || evidence.verifiedContributionCount !== 1)
+      throw new ConflictException("Original contribution Ledger evidence is invalid");
+    const collectionId = contribution.tontine.collectionLedgerAccountId;
+    const account =
+      collectionId === null
+        ? null
+        : await database.ledgerAccount.findFirst({
+            where: {
+              id: collectionId,
+              ownerType: "TECHNICAL",
+              ownerId: contribution.tontine.id,
+              subtype: "TONTINE_COLLECTION",
+              status: "ACTIVE",
+              normalBalance: "CREDIT",
+              countryCode,
+              environment,
+              currencyCode: contribution.tontine.currencyCode,
+            },
+            select: { id: true },
+          });
+    if (account === null) throw new ConflictException("Refund collection account is unavailable");
+    const [rounds, totals] = await Promise.all([
+      database.tontineRound.findMany({
+        where: { tontineId: contribution.tontine.id },
+        orderBy: { roundNumber: "asc" },
+        take: 10_001,
+        select: {
+          roundNumber: true,
+          payoutStatus: true,
+          confirmedGrossAmount: true,
+          expectedGrossAmount: true,
+        },
+      }),
+      database.ledgerEntry.groupBy({
+        by: ["direction"],
+        where: { accountId: account.id, status: "POSTED" },
+        _sum: ledgerBalanceSum,
+      }),
+    ]);
+    let fundProtection: ReturnType<typeof assessTontineFundProtection>;
+    try {
+      const reconciled = await readTontineRefundCommitments(database, rounds, {
+        tontineId: contribution.tontine.id,
+        collectionAccountId: account.id,
+        countryCode,
+        environment,
         currencyCode: contribution.tontine.currencyCode,
-        originalPaymentVerified: true,
-        amounts: { principal: contribution.amountBase.toString(), charged: contribution.amountDue.toString(),
-          feesAndTaxes: (contribution.amountDue - contribution.amountBase).toString(), authorizedRefundAmount: null },
-        hasReceivedTurn: contribution.member.receivedTurnAt !== null,
-        checks: { unresolvedDisputes: disputes, memberIncidents: incidents, priorRefundTransactions: priorRefunds },
-        refundExecutionAvailable: false, requiresManualDecision: true,
-        fundProtection,
-        blockers: ["REFUND_EXECUTION_NOT_IMPLEMENTED", ...fundProtection.blockers, ...(disputes > 0 ? ["DISPUTE_REVIEW_REQUIRED"] : []),
-          ...(incidents > 0 ? ["INCIDENT_OR_SUCCESSION_REVIEW_REQUIRED"] : []),
-          ...(priorRefunds > 0 ? ["PRIOR_REFUND_RECONCILIATION_REQUIRED"] : []),
-          ...(contribution.member.receivedTurnAt !== null ? ["BENEFIT_ALREADY_RECEIVED_REVIEW_REQUIRED"] : [])] };
-      await database.tontineAudit.create({ data: { tontineId: contribution.tontine.id, actorUserId: actor,
-        action: "tontine.refund.assessment_viewed", details: { contributionReference, countryCode, environment } } });
-      return result;
+      });
+      fundProtection = assessTontineFundProtection(
+        wholeLedgerBalance(totals),
+        reconciled,
+        contribution.round.roundNumber,
+        contribution.amountBase,
+      );
+    } catch {
+      throw new ConflictException("Refund funds require reconciliation");
+    }
+    const [disputes, incidents, priorRefunds] = await Promise.all([
+      database.tontineDispute.count({
+        where: { tontineId: contribution.tontine.id, status: { notIn: ["RESOLVED", "FINAL"] } },
+      }),
+      database.tontineMemberIncident.count({
+        where: {
+          tontineId: contribution.tontine.id,
+          memberId: contribution.memberId,
+          status: { not: "REJECTED" },
+        },
+      }),
+      database.ledgerTransaction.count({
+        where: {
+          type: "TONTINE_REFUND",
+          businessReference: contributionReference,
+          countryCode,
+          environment,
+          currencyCode: contribution.tontine.currencyCode,
+        },
+      }),
+    ]);
+    const result = {
+      contributionReference,
+      tontineReference: reference,
+      countryCode,
+      environment,
+      currencyCode: contribution.tontine.currencyCode,
+      originalPaymentVerified: true,
+      amounts: {
+        principal: contribution.amountBase.toString(),
+        charged: contribution.amountDue.toString(),
+        feesAndTaxes: (contribution.amountDue - contribution.amountBase).toString(),
+        authorizedRefundAmount: null,
+      },
+      hasReceivedTurn: contribution.member.receivedTurnAt !== null,
+      checks: {
+        unresolvedDisputes: disputes,
+        memberIncidents: incidents,
+        priorRefundTransactions: priorRefunds,
+      },
+      refundExecutionAvailable: false,
+      requiresManualDecision: true,
+      fundProtection,
+      blockers: [
+        "REFUND_EXECUTION_NOT_IMPLEMENTED",
+        ...fundProtection.blockers,
+        ...(disputes > 0 ? ["DISPUTE_REVIEW_REQUIRED"] : []),
+        ...(incidents > 0 ? ["INCIDENT_OR_SUCCESSION_REVIEW_REQUIRED"] : []),
+        ...(priorRefunds > 0 ? ["PRIOR_REFUND_RECONCILIATION_REQUIRED"] : []),
+        ...(contribution.member.receivedTurnAt !== null
+          ? ["BENEFIT_ALREADY_RECEIVED_REVIEW_REQUIRED"]
+          : []),
+      ],
+    };
+    await database.tontineAudit.create({
+      data: {
+        tontineId: contribution.tontine.id,
+        actorUserId: actor,
+        action: "tontine.refund.assessment_viewed",
+        details: { contributionReference, countryCode, environment },
+      },
+    });
+    return result;
   }
-  async configureRefundMode(actor: string, reference: string, input: {
-    mode: "MANUAL" | "AUTOMATIC"; countryCode: string; environment: string; note: string; enableAutomaticExecution?: boolean;
-  }) {
-    if (!["MANUAL", "AUTOMATIC"].includes(input.mode) || !/^[A-Z]{2}$/.test(input.countryCode) ||
+  async configureRefundMode(
+    actor: string,
+    reference: string,
+    input: {
+      mode: "MANUAL" | "AUTOMATIC";
+      countryCode: string;
+      environment: string;
+      note: string;
+      enableAutomaticExecution?: boolean;
+    },
+  ) {
+    if (
+      !["MANUAL", "AUTOMATIC"].includes(input.mode) ||
+      !/^[A-Z]{2}$/.test(input.countryCode) ||
       !/^[A-Za-z][A-Za-z0-9_-]{0,29}$/.test(input.environment) ||
-      typeof input.note !== "string" || input.note.trim().length < 3 || input.note.length > 500 ||
-      (input.enableAutomaticExecution !== undefined && typeof input.enableAutomaticExecution !== "boolean") ||
-      (input.enableAutomaticExecution === true && input.mode !== "AUTOMATIC"))
+      typeof input.note !== "string" ||
+      input.note.trim().length < 3 ||
+      input.note.length > 500 ||
+      (input.enableAutomaticExecution !== undefined &&
+        typeof input.enableAutomaticExecution !== "boolean") ||
+      (input.enableAutomaticExecution === true && input.mode !== "AUTOMATIC")
+    )
       throw new BadRequestException("Invalid refund mode configuration");
     return this.transaction(async (database) => {
       const group = await database.tontine.findFirst({
-        where: { publicReference: reference, countryCode: input.countryCode, environment: input.environment },
+        where: {
+          publicReference: reference,
+          countryCode: input.countryCode,
+          environment: input.environment,
+        },
         select: { id: true, status: true, governancePolicy: true },
       });
       if (group === null) throw new UnauthorizedException("Refund configuration is unavailable");
-      if (group.status !== "DRAFT" || await database.tontineMember.count({
-        where: { tontineId: group.id, termsAcceptedAt: { not: null } },
-      }) !== 0) throw new ConflictException("Refund mode changes require unaccepted draft rules");
+      if (
+        group.status !== "DRAFT" ||
+        (await database.tontineMember.count({
+          where: { tontineId: group.id, termsAcceptedAt: { not: null } },
+        })) !== 0
+      )
+        throw new ConflictException("Refund mode changes require unaccepted draft rules");
       const policy = group.governancePolicy;
       if (policy !== null && (typeof policy !== "object" || Array.isArray(policy)))
         throw new ConflictException("Tontine governance policy is invalid");
-      const selection = { version: 1, mode: input.mode, automaticExecutionEnabled: input.enableAutomaticExecution === true,
-        readiness: input.enableAutomaticExecution === true ? "AUTOMATIC_EXECUTION_CONFIGURED" : "REFUND_EXECUTION_NOT_IMPLEMENTED", requiresApprovedFormula: false,
-        formula: input.mode === "AUTOMATIC" ? TONTINE_REFUND_FORMULA : null };
-      if (policy?.refundOperations !== undefined && payoutSnapshotHash(policy.refundOperations) === payoutSnapshotHash(selection))
+      const selection = {
+        version: 1,
+        mode: input.mode,
+        automaticExecutionEnabled: input.enableAutomaticExecution === true,
+        readiness:
+          input.enableAutomaticExecution === true
+            ? "AUTOMATIC_EXECUTION_CONFIGURED"
+            : "REFUND_EXECUTION_NOT_IMPLEMENTED",
+        requiresApprovedFormula: false,
+        formula: input.mode === "AUTOMATIC" ? TONTINE_REFUND_FORMULA : null,
+      };
+      if (
+        policy?.refundOperations !== undefined &&
+        payoutSnapshotHash(policy.refundOperations) === payoutSnapshotHash(selection)
+      )
         return selection;
       const changed = await database.tontine.updateMany({
-        where: { id: group.id, status: "DRAFT", governancePolicy: { equals: policy ?? Prisma.DbNull } },
+        where: {
+          id: group.id,
+          status: "DRAFT",
+          governancePolicy: { equals: policy ?? Prisma.DbNull },
+        },
         data: { governancePolicy: { ...policy, refundOperations: selection } },
       });
-      if (changed.count !== 1) throw new ConflictException("Refund configuration changed concurrently");
-      await database.tontineAudit.create({ data: { tontineId: group.id, actorUserId: actor,
-        action: "tontine.refund.mode_configured", details: { selection, reason: input.note.trim(),
-          countryCode: input.countryCode, environment: input.environment } } });
+      if (changed.count !== 1)
+        throw new ConflictException("Refund configuration changed concurrently");
+      await database.tontineAudit.create({
+        data: {
+          tontineId: group.id,
+          actorUserId: actor,
+          action: "tontine.refund.mode_configured",
+          details: {
+            selection,
+            reason: input.note.trim(),
+            countryCode: input.countryCode,
+            environment: input.environment,
+          },
+        },
+      });
       return selection;
     });
   }
@@ -498,9 +710,13 @@ export class TontinePayoutService {
     version?: 1 | 2 | 3,
   ) {
     if (version === undefined || version === 3) {
-      const journal = await database.ledgerJournal.findUnique({ where: { code: "GENERAL" }, select: { active: true, fractionalPostingEnabled: true } });
+      const journal = await database.ledgerJournal.findUnique({
+        where: { code: "GENERAL" },
+        select: { active: true, fractionalPostingEnabled: true },
+      });
       const enabled = journal?.active === true && journal.fractionalPostingEnabled;
-      if (version === 3 && !enabled) throw new ConflictException("Exact reduced journal is disabled");
+      if (version === 3 && !enabled)
+        throw new ConflictException("Exact reduced journal is disabled");
       version ??= enabled ? 3 : 1;
     }
     const round = await this.round(database, reference, number);
@@ -516,8 +732,10 @@ export class TontinePayoutService {
     const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
     let amounts: Snapshot["amounts"];
     try {
-      amounts = version === 3 ? calculatePrecisionTontinePayout(remainingGross, rule, position.recipients)
-        : calculateTontinePayout(remainingGross, rule, position.recipients);
+      amounts =
+        version === 3
+          ? calculatePrecisionTontinePayout(remainingGross, rule, position.recipients)
+          : calculateTontinePayout(remainingGross, rule, position.recipients);
     } catch (error) {
       throw new ConflictException(
         error instanceof Error ? error.message : "Invalid reduced pricing",
@@ -553,7 +771,9 @@ export class TontinePayoutService {
       if (round === null)
         throw new UnauthorizedException("Exact entitlement preview is unavailable");
       if (
-        ["PAID", "PROCESSING", "PARTIALLY_PAID", "REVERSED", "CANCELLED"].includes(round.payoutStatus)
+        ["PAID", "PROCESSING", "PARTIALLY_PAID", "REVERSED", "CANCELLED"].includes(
+          round.payoutStatus,
+        )
       )
         throw new ConflictException("A new entitlement preview cannot replace financial history");
       const now = new Date();
@@ -561,7 +781,11 @@ export class TontinePayoutService {
       const { rule } = await this.pricing(database, round, position.pricingRuleId, now);
       let amounts: ReturnType<typeof calculateExactTontineEntitlements>;
       try {
-        amounts = calculateExactTontineEntitlements(round.expectedGrossAmount, rule, position.recipients);
+        amounts = calculateExactTontineEntitlements(
+          round.expectedGrossAmount,
+          rule,
+          position.recipients,
+        );
       } catch (error) {
         throw new ConflictException(
           error instanceof Error ? error.message : "Invalid exact entitlement calculation",
@@ -580,7 +804,8 @@ export class TontinePayoutService {
         })),
       ]);
       await this.audit(database, round, actor, "tontine.payout.exact_entitlements_viewed", {
-        roundNumber: number, moneyMoved: false,
+        roundNumber: number,
+        moneyMoved: false,
       });
       return {
         kind: "EXACT_ENTITLEMENT_PREVIEW" as const,
@@ -591,7 +816,9 @@ export class TontinePayoutService {
         moneyMoved: false,
         persistedCredit: false,
         executionAvailable: false,
-        requiresPrecisionLedger: amounts.allocations.some((item) => item.entitlement.denominator !== "1"),
+        requiresPrecisionLedger: amounts.allocations.some(
+          (item) => item.entitlement.denominator !== "1",
+        ),
         amounts: {
           gross: amounts.gross,
           fee: amounts.fee,
@@ -618,11 +845,15 @@ export class TontinePayoutService {
       const now = new Date();
       const position = await this.eligiblePosition(database, round, now);
       const { rule, binding } = await this.pricing(database, round, position.pricingRuleId, now);
-      const journal = await database.ledgerJournal.findUnique({ where: { code: "GENERAL" }, select: { active: true, fractionalPostingEnabled: true } });
+      const journal = await database.ledgerJournal.findUnique({
+        where: { code: "GENERAL" },
+        select: { active: true, fractionalPostingEnabled: true },
+      });
       const precision = journal?.active === true && journal.fractionalPostingEnabled;
       let amounts: Snapshot["amounts"];
       try {
-        amounts = precision ? calculatePrecisionTontinePayout(round.expectedGrossAmount, rule, position.recipients)
+        amounts = precision
+          ? calculatePrecisionTontinePayout(round.expectedGrossAmount, rule, position.recipients)
           : calculateTontinePayout(round.expectedGrossAmount, rule, position.recipients);
       } catch (error) {
         throw new ConflictException(
@@ -667,7 +898,9 @@ export class TontinePayoutService {
       typeof payout.snapshot !== "object" ||
       payout.snapshot === null ||
       !("version" in payout.snapshot) ||
-      (payout.snapshot.version !== 1 && payout.snapshot.version !== 2 && payout.snapshot.version !== 3)
+      (payout.snapshot.version !== 1 &&
+        payout.snapshot.version !== 2 &&
+        payout.snapshot.version !== 3)
     )
       throw new ConflictException("Distribution snapshot evidence is invalid");
     // Created only by prepare(), inaccessible to client input; hash is checked before every use.
@@ -728,17 +961,24 @@ export class TontinePayoutService {
         amounts.allocations.length !== position.recipients.length
       )
         throw new Error("Unbalanced payout snapshot");
-      const expectedCredits = snapshot.version === 3 ? position.recipients.map((item) =>
-        encodeExactLedgerMagnitude(exactMinorAmount(net * BigInt(item.allocationBps), 10000n))) : allocateTontineNet(
-        net,
-        position.recipients.map((item) => item.allocationBps),
-        false,
-      ).map((amount) => ({ amount, fractionalAtoms: 0 }));
+      const expectedCredits =
+        snapshot.version === 3
+          ? position.recipients.map((item) =>
+              encodeExactLedgerMagnitude(
+                exactMinorAmount(net * BigInt(item.allocationBps), 10000n),
+              ),
+            )
+          : allocateTontineNet(
+              net,
+              position.recipients.map((item) => item.allocationBps),
+              false,
+            ).map((amount) => ({ amount, fractionalAtoms: 0 }));
       for (const [index, recipient] of position.recipients.entries()) {
         const matches = amounts.allocations.filter((item) => item.memberId === recipient.memberId);
         const item = matches[0];
         const expected = expectedCredits[index];
-        if (item === undefined || expected === undefined) throw new Error("Missing payout allocation");
+        if (item === undefined || expected === undefined)
+          throw new Error("Missing payout allocation");
         if (
           matches.length !== 1 ||
           item.userId !== recipient.userId ||
@@ -747,7 +987,8 @@ export class TontinePayoutService {
           item.allocationBps !== recipient.allocationBps ||
           !(snapshot.version === 3 ? /^(0|[1-9]\d*)$/ : /^[1-9]\d*$/).test(item.amount) ||
           item.amount !== expected.amount ||
-          (snapshot.version === 3 ? item.fractionalAtoms : item.fractionalAtoms ?? 0) !== expected.fractionalAtoms ||
+          (snapshot.version === 3 ? item.fractionalAtoms : (item.fractionalAtoms ?? 0)) !==
+            expected.fractionalAtoms ||
           amounts.allocations[index]?.memberId !== recipient.memberId
         )
           throw new Error("Changed payout allocation");
@@ -876,10 +1117,24 @@ export class TontinePayoutService {
           throw new ConflictException("Paid distribution evidence is incomplete");
         const snapshot = this.snapshot(payout);
         if (snapshot.version === 3) {
-          const posting = await database.ledgerTransaction.findUnique({ where: { id: payout.ledgerTransactionId }, include: { entries: true } });
-          if (posting === null || round.tontine.collectionLedgerAccountId === null) throw new ConflictException("Exact payout evidence is unavailable");
-          try { assertTontinePayoutPosting(snapshot, round.tontine.collectionLedgerAccountId, posting, { reference: payout.publicReference, actor, paidAt: payout.paidAt, countryCode: round.tontine.countryCode, currencyCode: round.tontine.currencyCode, environment: round.tontine.environment }); }
-          catch { throw new ConflictException("Exact payout evidence is invalid"); }
+          const posting = await database.ledgerTransaction.findUnique({
+            where: { id: payout.ledgerTransactionId },
+            include: { entries: true },
+          });
+          if (posting === null || round.tontine.collectionLedgerAccountId === null)
+            throw new ConflictException("Exact payout evidence is unavailable");
+          try {
+            assertTontinePayoutPosting(snapshot, round.tontine.collectionLedgerAccountId, posting, {
+              reference: payout.publicReference,
+              actor,
+              paidAt: payout.paidAt,
+              countryCode: round.tontine.countryCode,
+              currencyCode: round.tontine.currencyCode,
+              environment: round.tontine.environment,
+            });
+          } catch {
+            throw new ConflictException("Exact payout evidence is invalid");
+          }
         }
         return {
           publicReference: payout.publicReference,
@@ -966,26 +1221,49 @@ export class TontinePayoutService {
       if (!hasSufficientExactLedgerBalance(totals, BigInt(snapshot.amounts.gross)))
         throw new ConflictException("Insufficient collected funds for distribution");
       const committedRounds = await database.tontineRound.findMany({
-        where: { tontineId: round.tontine.id }, orderBy: { roundNumber: "asc" }, take: 10_001,
-        select: { roundNumber: true, payoutStatus: true, confirmedGrossAmount: true, expectedGrossAmount: true },
+        where: { tontineId: round.tontine.id },
+        orderBy: { roundNumber: "asc" },
+        take: 10_001,
+        select: {
+          roundNumber: true,
+          payoutStatus: true,
+          confirmedGrossAmount: true,
+          expectedGrossAmount: true,
+        },
       });
       let protection: ReturnType<typeof assessTontineFundProtection>;
       try {
         const reconciled = await readTontineRefundCommitments(database, committedRounds, {
-          tontineId: round.tontine.id, collectionAccountId: collectionId,
-          countryCode: round.tontine.countryCode, environment: round.tontine.environment,
+          tontineId: round.tontine.id,
+          collectionAccountId: collectionId,
+          countryCode: round.tontine.countryCode,
+          environment: round.tontine.environment,
           currencyCode: round.tontine.currencyCode,
         });
-        protection = assessTontineFundProtection(wholeLedgerBalance(totals), reconciled, number, BigInt(snapshot.amounts.gross));
+        protection = assessTontineFundProtection(
+          wholeLedgerBalance(totals),
+          reconciled,
+          number,
+          BigInt(snapshot.amounts.gross),
+        );
+      } catch {
+        throw new ConflictException("Distribution commitments require reconciliation");
       }
-      catch { throw new ConflictException("Distribution commitments require reconciliation"); }
       if (protection.fundingShortfall !== "0" || protection.sourceRoundStatus === "PAID")
         throw new ConflictException("Distribution cannot consume funds committed to other rounds");
       const pendingRelease = await database.tontineDecision.findFirst({
-        where: { tontineId: round.tontine.id, type: "REFUND_FUND_RELEASE", status: "APPROVED", payload: { path: ["sourceRoundNumber"], equals: number } },
+        where: {
+          tontineId: round.tontine.id,
+          type: "REFUND_FUND_RELEASE",
+          status: "APPROVED",
+          payload: { path: ["sourceRoundNumber"], equals: number },
+        },
         select: { publicReference: true },
       });
-      if (pendingRelease !== null) throw new ConflictException("Approved refund consent requires settlement reconciliation before distribution");
+      if (pendingRelease !== null)
+        throw new ConflictException(
+          "Approved refund consent requires settlement reconciliation before distribution",
+        );
       const claim = await database.tontinePayout.updateMany({
         where: { id: payout.id, status: "APPROVED", snapshotHash: payout.snapshotHash },
         data: { status: "PROCESSING" },
@@ -1053,7 +1331,11 @@ export class TontinePayoutService {
           netAmount: amounts.net,
           allocationBps: recipient.allocationBps,
           amountReceived: recipient.amount,
-          ...tontineAllocationReceiptProof(snapshot.version, amounts.allocations, recipient.memberId),
+          ...tontineAllocationReceiptProof(
+            snapshot.version,
+            amounts.allocations,
+            recipient.memberId,
+          ),
           ledgerTransactionId: transaction.id,
           paidAt: now.toISOString(),
         };
@@ -1168,7 +1450,16 @@ export class TontinePayoutService {
         round: {
           select: {
             roundNumber: true,
-            tontine: { select: { publicReference: true, currencyCode: true, countryCode: true, environment: true, creatorUserId: true, collectionLedgerAccountId: true } },
+            tontine: {
+              select: {
+                publicReference: true,
+                currencyCode: true,
+                countryCode: true,
+                environment: true,
+                creatorUserId: true,
+                collectionLedgerAccountId: true,
+              },
+            },
           },
         },
       },
@@ -1205,12 +1496,25 @@ export class TontinePayoutService {
       const allocation = preparation.amounts.allocations.find((item) => item.userId === actor);
       if (preparation.version === 3) {
         const group = payout.round.tontine;
-        if (payout.ledgerTransaction === null || group.collectionLedgerAccountId === null || payout.paidAt === null)
+        if (
+          payout.ledgerTransaction === null ||
+          group.collectionLedgerAccountId === null ||
+          payout.paidAt === null
+        )
           throw new Error("Exact receipt Ledger evidence is missing");
-        assertTontinePayoutPosting(preparation, group.collectionLedgerAccountId, payout.ledgerTransaction, {
-          reference: payout.publicReference, actor: group.creatorUserId, paidAt: payout.paidAt,
-          countryCode: group.countryCode, currencyCode: group.currencyCode, environment: group.environment,
-        });
+        assertTontinePayoutPosting(
+          preparation,
+          group.collectionLedgerAccountId,
+          payout.ledgerTransaction,
+          {
+            reference: payout.publicReference,
+            actor: group.creatorUserId,
+            paidAt: payout.paidAt,
+            countryCode: group.countryCode,
+            currencyCode: group.currencyCode,
+            environment: group.environment,
+          },
+        );
       }
       if (
         allocation === undefined ||
@@ -1233,14 +1537,25 @@ export class TontinePayoutService {
           allocationShares: receipt.allocationShares ?? null,
           allocationIndex: receipt.allocationIndex ?? null,
           amountReceivedFractionalAtoms: receipt.amountReceivedFractionalAtoms ?? null,
-        }) !== payoutSnapshotHash({
-          allocationPolicy: preparation.version === 3 ? "EXACT_FRACTIONAL_V1" : preparation.version === 2 ? "LARGEST_REMAINDER_V1" : null,
-          allocationShares: preparation.version === 2
-            ? preparation.amounts.allocations.map((item) => item.allocationBps) : null,
-          allocationIndex: preparation.version === 2
-            ? preparation.amounts.allocations.indexOf(allocation) : null,
-          amountReceivedFractionalAtoms: preparation.version === 3 ? allocation.fractionalAtoms : null,
-        })
+        }) !==
+          payoutSnapshotHash({
+            allocationPolicy:
+              preparation.version === 3
+                ? "EXACT_FRACTIONAL_V1"
+                : preparation.version === 2
+                  ? "LARGEST_REMAINDER_V1"
+                  : null,
+            allocationShares:
+              preparation.version === 2
+                ? preparation.amounts.allocations.map((item) => item.allocationBps)
+                : null,
+            allocationIndex:
+              preparation.version === 2
+                ? preparation.amounts.allocations.indexOf(allocation)
+                : null,
+            amountReceivedFractionalAtoms:
+              preparation.version === 3 ? allocation.fractionalAtoms : null,
+          })
       )
         throw new Error("Receipt differs from paid allocation");
     } catch {
@@ -1248,23 +1563,65 @@ export class TontinePayoutService {
     }
     return document;
   }
-  async disputeEvidencePdf(operator: string, reference: string, disputeReference: string, evidenceReference: string) {
+  async disputeEvidencePdf(
+    operator: string,
+    reference: string,
+    disputeReference: string,
+    evidenceReference: string,
+  ) {
     const evidence = await this.prisma.tontineDisputeEvidence.findFirst({
-      where: { publicReference: evidenceReference, dispute: { publicReference: disputeReference, tontine: { publicReference: reference } } },
-      select: { publicReference: true, submittedByUserId: true, dispute: { select: { tontineId: true } }, financialDocument: { select: { publicReference: true, userId: true, documentType: true, sourceSnapshot: true } } },
+      where: {
+        publicReference: evidenceReference,
+        dispute: { publicReference: disputeReference, tontine: { publicReference: reference } },
+      },
+      select: {
+        publicReference: true,
+        submittedByUserId: true,
+        dispute: { select: { tontineId: true } },
+        financialDocument: {
+          select: { publicReference: true, userId: true, documentType: true, sourceSnapshot: true },
+        },
+      },
     });
     if (evidence === null) throw new UnauthorizedException("Dispute receipt is unavailable");
-    if (evidence.financialDocument.userId === null || evidence.financialDocument.userId !== evidence.submittedByUserId || evidence.financialDocument.documentType !== "PAYMENT_RECEIPT") throw new UnauthorizedException("Dispute receipt is unavailable");
+    if (
+      evidence.financialDocument.userId === null ||
+      evidence.financialDocument.userId !== evidence.submittedByUserId ||
+      evidence.financialDocument.documentType !== "PAYMENT_RECEIPT"
+    )
+      throw new UnauthorizedException("Dispute receipt is unavailable");
     let round: number;
     try {
       const snapshot = parseTontineReceipt(evidence.financialDocument.sourceSnapshot);
       if (snapshot.tontineReference !== reference) throw new Error("Receipt scope differs");
       round = snapshot.roundNumber;
-    } catch { throw new ConflictException("Dispute receipt is unavailable"); }
+    } catch {
+      throw new ConflictException("Dispute receipt is unavailable");
+    }
     const document = await this.receipt(evidence.financialDocument.userId, reference, round);
-    if (document.publicReference !== evidence.financialDocument.publicReference || document.currencyCode === null || document.sourceSnapshotHash === null) throw new ConflictException("Dispute receipt is unavailable");
-    const pdf = await renderTontineReceiptPdf({ ...document, currencyCode: document.currencyCode, sourceSnapshotHash: document.sourceSnapshotHash });
-    await this.prisma.tontineAudit.create({ data: { tontineId: evidence.dispute.tontineId, actorUserId: operator, action: "tontine.dispute.evidence_downloaded", details: { disputeReference, evidenceReference, documentReference: document.publicReference } } });
+    if (
+      document.publicReference !== evidence.financialDocument.publicReference ||
+      document.currencyCode === null ||
+      document.sourceSnapshotHash === null
+    )
+      throw new ConflictException("Dispute receipt is unavailable");
+    const pdf = await renderTontineReceiptPdf({
+      ...document,
+      currencyCode: document.currencyCode,
+      sourceSnapshotHash: document.sourceSnapshotHash,
+    });
+    await this.prisma.tontineAudit.create({
+      data: {
+        tontineId: evidence.dispute.tontineId,
+        actorUserId: operator,
+        action: "tontine.dispute.evidence_downloaded",
+        details: {
+          disputeReference,
+          evidenceReference,
+          documentReference: document.publicReference,
+        },
+      },
+    });
     return pdf;
   }
   async receiptPdf(actor: string, reference: string, number: number) {

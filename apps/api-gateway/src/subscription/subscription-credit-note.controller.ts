@@ -1,5 +1,13 @@
 import { Body, Controller, Get, Post, Req } from "@nestjs/common";
-import { ArrayMaxSize, IsArray, IsIn, IsOptional, IsString, Length, Matches } from "class-validator";
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsOptional,
+  IsString,
+  Length,
+  Matches,
+} from "class-validator";
 
 import { RequireMfa, RequirePermissions } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -13,7 +21,8 @@ class CreateCreditNoteDto {
   @Matches(/^\d+$/) subtotalAmount!: string;
   @Matches(/^\d+$/) taxAmount!: string;
   @Matches(/^\d+$/) totalAmount!: string;
-  @IsIn(["NONE", "NEXT_INVOICE_CREDIT", "REFUND_PENDING"]) resolution!: "NONE" | "NEXT_INVOICE_CREDIT" | "REFUND_PENDING";
+  @IsIn(["NONE", "NEXT_INVOICE_CREDIT", "REFUND_PENDING"]) resolution!:
+    "NONE" | "NEXT_INVOICE_CREDIT" | "REFUND_PENDING";
   @IsOptional() @IsString() @Length(1, 160) resolutionReference?: string;
 }
 
@@ -24,7 +33,9 @@ export class SubscriptionCreditNoteController {
 
   @Get()
   @RequirePermissions(SUBSCRIPTION_PERMISSIONS.creditNoteRead)
-  list() { return this.creditNotes.list(); }
+  list() {
+    return this.creditNotes.list();
+  }
 
   @Post()
   @RequirePermissions(SUBSCRIPTION_PERMISSIONS.creditNoteCreate)

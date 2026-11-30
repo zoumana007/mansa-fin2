@@ -66,14 +66,19 @@ export function createClientPrivacyRequest(
   input: { type: ClientPrivacyRequestType; description: string; idempotencyKey?: string },
   fetcher: Fetcher = fetch,
 ) {
-  return request<ClientPrivacyRequest>(session, "/v1/privacy/requests/me", {
-    method: "POST",
-    body: JSON.stringify({
-      type: input.type,
-      description: input.description.trim(),
-      idempotencyKey: input.idempotencyKey ?? createPrivacyIdempotencyKey(),
-    }),
-  }, fetcher);
+  return request<ClientPrivacyRequest>(
+    session,
+    "/v1/privacy/requests/me",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        type: input.type,
+        description: input.description.trim(),
+        idempotencyKey: input.idempotencyKey ?? createPrivacyIdempotencyKey(),
+      }),
+    },
+    fetcher,
+  );
 }
 
 export function cancelClientPrivacyRequest(

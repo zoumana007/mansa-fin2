@@ -134,7 +134,9 @@ export function NotificationsScreen({
     setError(null);
     try {
       await archiveClientNotification(session, notification.id);
-      setNotifications((current) => current?.filter((candidate) => candidate.id !== notification.id) ?? null);
+      setNotifications(
+        (current) => current?.filter((candidate) => candidate.id !== notification.id) ?? null,
+      );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Archivage impossible.");
     } finally {
@@ -163,7 +165,11 @@ export function NotificationsScreen({
         <ActionButton accessibilityHint="Retourne à l’accueil" onPress={onBack} variant="secondary">
           Retour
         </ActionButton>
-        <ActionButton accessibilityHint="Ouvre les préférences de notification" onPress={onOpenPreferences} variant="secondary">
+        <ActionButton
+          accessibilityHint="Ouvre les préférences de notification"
+          onPress={onOpenPreferences}
+          variant="secondary"
+        >
           Préférences
         </ActionButton>
         <ActionButton
@@ -269,7 +275,9 @@ export function NotificationsScreen({
               <Text style={styles.heading}>{notification.title}</Text>
               <Text style={styles.body}>{notification.body}</Text>
               <Text style={styles.date}>{new Date(notification.createdAt).toLocaleString()}</Text>
-              <Text style={styles.date}>Statut : {notificationStatusLabel(notification.status)}</Text>
+              <Text style={styles.date}>
+                Statut : {notificationStatusLabel(notification.status)}
+              </Text>
               {notification.status === "CREATED" ? (
                 <ActionButton
                   accessibilityHint={`Marque la notification ${notification.title} comme lue`}

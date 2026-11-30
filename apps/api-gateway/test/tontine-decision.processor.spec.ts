@@ -20,17 +20,28 @@ void test("expired decisions are atomically retired and audited", async () => {
   };
   const prisma = {
     tontineDecision: {
-      findMany: () => Promise.resolve([{ id: "decision-id", tontineId: "tontine-id", publicReference: "tnd_reference" }]),
+      findMany: () =>
+        Promise.resolve([
+          { id: "decision-id", tontineId: "tontine-id", publicReference: "tnd_reference" },
+        ]),
     },
-    $transaction: async (callback: (client: typeof database) => Promise<void>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<void>) =>
+      callback(database),
   };
   const processor = new TontineDecisionProcessor(prisma as never);
 
   await processor.expireOpenDecisions();
 
-  assert.deepEqual(calls.map((call) => call.target), ["decision", "audit"]);
+  assert.deepEqual(
+    calls.map((call) => call.target),
+    ["decision", "audit"],
+  );
   assert.deepEqual(calls[1]?.value, {
-    data: { tontineId: "tontine-id", action: "tontine.decision.expired", details: { decisionReference: "tnd_reference" } },
+    data: {
+      tontineId: "tontine-id",
+      action: "tontine.decision.expired",
+      details: { decisionReference: "tnd_reference" },
+    },
   });
 });
 
@@ -52,9 +63,13 @@ void test("a concurrently finalized decision does not receive an expiry audit", 
   };
   const prisma = {
     tontineDecision: {
-      findMany: () => Promise.resolve([{ id: "decision-id", tontineId: "tontine-id", publicReference: "tnd_reference" }]),
+      findMany: () =>
+        Promise.resolve([
+          { id: "decision-id", tontineId: "tontine-id", publicReference: "tnd_reference" },
+        ]),
     },
-    $transaction: async (callback: (client: typeof database) => Promise<void>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<void>) =>
+      callback(database),
   };
   const processor = new TontineDecisionProcessor(prisma as never);
 

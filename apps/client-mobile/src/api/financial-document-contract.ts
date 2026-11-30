@@ -16,12 +16,7 @@ function object(value: unknown): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 function text(value: unknown, max = 256): string {
-  if (
-    typeof value !== "string" ||
-    !value.trim() ||
-    value.length > max ||
-    hasControl(value)
-  )
+  if (typeof value !== "string" || !value.trim() || value.length > max || hasControl(value))
     throw invalid();
   return value;
 }

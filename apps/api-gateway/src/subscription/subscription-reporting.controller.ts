@@ -11,5 +11,7 @@ export class SubscriptionReportingController {
 
   @Get("summary")
   @RequirePermissions(SUBSCRIPTION_PERMISSIONS.reportRead)
-  summary() { return this.reporting.summary(); }
+  summary() {
+    return this.reporting.summary();
+  }
 }

@@ -104,7 +104,9 @@ function fixture() {
       postTransactionWithClient: (_client: unknown, input: unknown) => {
         calls.posts += 1;
         posted.push(input);
-        return Promise.resolve(controls.ledgerAvailable ? { id: "ledger-transaction", status: "POSTED" } : null);
+        return Promise.resolve(
+          controls.ledgerAvailable ? { id: "ledger-transaction", status: "POSTED" } : null,
+        );
       },
     } as never,
   );

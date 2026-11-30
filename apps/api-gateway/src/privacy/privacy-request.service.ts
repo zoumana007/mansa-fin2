@@ -34,11 +34,17 @@ export class PrivacyRequestService {
     const hash = requestHash(input);
     return this.prisma.$transaction(async (database) => {
       const existing = await database.privacyRequest.findUnique({
-        where: { subjectUserId_idempotencyKey: { subjectUserId: userId, idempotencyKey: input.idempotencyKey } },
+        where: {
+          subjectUserId_idempotencyKey: {
+            subjectUserId: userId,
+            idempotencyKey: input.idempotencyKey,
+          },
+        },
         select: { id: true, requestHash: true },
       });
       if (existing !== null) {
-        if (existing.requestHash !== hash) throw new ConflictException("Idempotency key already used");
+        if (existing.requestHash !== hash)
+          throw new ConflictException("Idempotency key already used");
         return database.privacyRequest.findUniqueOrThrow({
           where: { id: existing.id },
           select: requestSelection,
@@ -115,10 +121,16 @@ export class PrivacyRequestService {
         throw new ConflictException("Privacy request can no longer be cancelled");
       const cancelledAt = new Date();
       const changed = await database.privacyRequest.updateMany({
-        where: { id: requestId, subjectUserId: userId, status: "VERIFIED", version: expectedVersion },
+        where: {
+          id: requestId,
+          subjectUserId: userId,
+          status: "VERIFIED",
+          version: expectedVersion,
+        },
         data: { status: "CANCELLED", cancelledAt, version: { increment: 1 } },
       });
-      if (changed.count !== 1) throw new ConflictException("Privacy request was modified concurrently");
+      if (changed.count !== 1)
+        throw new ConflictException("Privacy request was modified concurrently");
       await database.privacyRequestAudit.create({
         data: {
           requestId,
@@ -128,7 +140,10 @@ export class PrivacyRequestService {
           toStatus: "CANCELLED",
         },
       });
-      return database.privacyRequest.findUniqueOrThrow({ where: { id: requestId }, select: requestSelection });
+      return database.privacyRequest.findUniqueOrThrow({
+        where: { id: requestId },
+        select: requestSelection,
+      });
     });
   }
 }

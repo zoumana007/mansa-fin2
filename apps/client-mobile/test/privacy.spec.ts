@@ -31,16 +31,23 @@ void test("privacy requests stay authenticated, scoped and versioned", async () 
   await listClientPrivacyRequests(session, fetcher);
   await createClientPrivacyRequest(
     session,
-    { type: "PORTABILITY", description: "Je demande une copie de mes données.", idempotencyKey: "privacy-key" },
+    {
+      type: "PORTABILITY",
+      description: "Je demande une copie de mes données.",
+      idempotencyKey: "privacy-key",
+    },
     fetcher,
   );
   await cancelClientPrivacyRequest(session, { id: "request-id", version: 1 }, fetcher);
 
-  assert.deepEqual(requests.map(({ url }) => url), [
-    "https://api.mansa.test/v1/privacy/requests/me",
-    "https://api.mansa.test/v1/privacy/requests/me",
-    "https://api.mansa.test/v1/privacy/requests/me/request-id/cancel",
-  ]);
+  assert.deepEqual(
+    requests.map(({ url }) => url),
+    [
+      "https://api.mansa.test/v1/privacy/requests/me",
+      "https://api.mansa.test/v1/privacy/requests/me",
+      "https://api.mansa.test/v1/privacy/requests/me/request-id/cancel",
+    ],
+  );
   assert.equal(new Headers(requests[0]?.init?.headers).get("authorization"), "Bearer access-token");
   const createBody = requests[1]?.init?.body;
   if (typeof createBody !== "string") assert.fail("The create request must have a JSON body");

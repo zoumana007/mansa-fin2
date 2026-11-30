@@ -33,13 +33,20 @@ export class SubscriptionWebhookOutboxService {
         },
       });
       const endpoints = await database.subscriptionWebhookEndpoint.findMany({
-        where: { ownerType: input.ownerType, ownerReference: input.ownerReference, status: "ACTIVE" },
+        where: {
+          ownerType: input.ownerType,
+          ownerReference: input.ownerReference,
+          status: "ACTIVE",
+        },
         select: { id: true, eventTypes: true },
       });
-      const matching = endpoints.filter(({ eventTypes }) => Array.isArray(eventTypes) && eventTypes.includes(input.eventType));
-      if (matching.length > 0) await database.subscriptionWebhookDelivery.createMany({
-        data: matching.map((endpoint) => ({ endpointId: endpoint.id, eventId: event.id })),
-      });
+      const matching = endpoints.filter(
+        ({ eventTypes }) => Array.isArray(eventTypes) && eventTypes.includes(input.eventType),
+      );
+      if (matching.length > 0)
+        await database.subscriptionWebhookDelivery.createMany({
+          data: matching.map((endpoint) => ({ endpointId: endpoint.id, eventId: event.id })),
+        });
       return event;
     });
   }

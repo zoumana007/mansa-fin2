@@ -1,7 +1,11 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from "@nestjs/common";
 import { ApiOkResponse } from "@nestjs/swagger";
 import { IsBoolean, IsOptional, IsString, Length, Matches } from "class-validator";
-import { RequireMfa, RequirePermissions, RequireSelfPermissions } from "../security/access.decorators.js";
+import {
+  RequireMfa,
+  RequirePermissions,
+  RequireSelfPermissions,
+} from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
 import { PROFILE_PERMISSIONS } from "../profile/permissions.js";
 import { AddressModeService } from "./address-mode.service.js";
@@ -51,19 +55,31 @@ export class AddressModeAdminController {
 
   @Post(":id/submit")
   @RequirePermissions(ADDRESS_MODE_PERMISSIONS.submit)
-  submit(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: ReasonDto, @Req() request: AuthenticatedRequest) {
+  submit(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: ReasonDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.addressModes.submit(id, request.authentication.userId, body.reason);
   }
 
   @Post(":id/approve")
   @RequirePermissions(ADDRESS_MODE_PERMISSIONS.approve)
-  approve(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: ReasonDto, @Req() request: AuthenticatedRequest) {
+  approve(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: ReasonDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.addressModes.approve(id, request.authentication.userId, body.reason);
   }
 
   @Post(":id/publish")
   @RequirePermissions(ADDRESS_MODE_PERMISSIONS.publish)
-  publish(@Param("id", new ParseUUIDPipe()) id: string, @Body() body: ReasonDto, @Req() request: AuthenticatedRequest) {
+  publish(
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Body() body: ReasonDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
     return this.addressModes.publish(id, request.authentication.userId, body.reason);
   }
 }

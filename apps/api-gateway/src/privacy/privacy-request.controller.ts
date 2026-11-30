@@ -45,6 +45,10 @@ export class PrivacyRequestController {
     @Body() input: CancelPrivacyRequestDto,
     @Req() request: AuthenticatedRequest,
   ) {
-    return this.requests.cancelSelf(request.authentication.userId, requestId, input.expectedVersion);
+    return this.requests.cancelSelf(
+      request.authentication.userId,
+      requestId,
+      input.expectedVersion,
+    );
   }
 }

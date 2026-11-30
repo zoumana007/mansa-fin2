@@ -13,10 +13,9 @@ void test("same database is refused despite credentials, schema, protocol and en
     "postgresql://reviewer@127.0.0.1/mansa",
     "postgresql://reviewer@[::1]/mansa",
   ])
-    assert.throws(
-      () => { assertIsolatedShadowDatabase(application, shadow); },
-      /same PostgreSQL database/,
-    );
+    assert.throws(() => {
+      assertIsolatedShadowDatabase(application, shadow);
+    }, /same PostgreSQL database/);
 });
 
 void test("distinct database names and ports remain permitted", () => {
@@ -39,16 +38,18 @@ void test("invalid and ambiguous targets fail closed without revealing credentia
     ),
   ])
     assert.throws(
-      () => { assertIsolatedShadowDatabase(application, shadow); },
+      () => {
+        assertIsolatedShadowDatabase(application, shadow);
+      },
       (error) => {
         assert.ok(error instanceof Error);
         assert.doesNotMatch(error.message, /private-secret|reviewer|postgresql:\/\//);
         return true;
       },
     );
-  assert.throws(() =>
-    { assertIsolatedShadowDatabase("invalid", "postgresql://reviewer@localhost/mansa_shadow"); },
-  );
+  assert.throws(() => {
+    assertIsolatedShadowDatabase("invalid", "postgresql://reviewer@localhost/mansa_shadow");
+  });
 });
 
 void test("migration command stops before invoking Prisma for equivalent targets", () => {

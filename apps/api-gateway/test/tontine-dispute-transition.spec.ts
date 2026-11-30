@@ -6,7 +6,15 @@ void test("an internal triage advances an open dispute and writes its audit trai
   const calls: { target: string; value: unknown }[] = [];
   const database = {
     tontineDispute: {
-      findFirst: () => Promise.resolve({ id: "dispute-id", tontineId: "tontine-id", status: "OPEN", publicReference: "tndsp_reference", openedByUserId: "member-id", tontine: { countryCode: "ML", environment: "SANDBOX" } }),
+      findFirst: () =>
+        Promise.resolve({
+          id: "dispute-id",
+          tontineId: "tontine-id",
+          status: "OPEN",
+          publicReference: "tndsp_reference",
+          openedByUserId: "member-id",
+          tontine: { countryCode: "ML", environment: "SANDBOX" },
+        }),
       updateMany: (value: unknown) => {
         calls.push({ target: "dispute", value });
         return Promise.resolve({ count: 1 });
@@ -20,7 +28,8 @@ void test("an internal triage advances an open dispute and writes its audit trai
     },
   };
   const prisma = {
-    $transaction: async (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<unknown>) =>
+      callback(database),
   };
   const notifications = {
     createWithClient: (_database: unknown, value: unknown) => {
@@ -30,10 +39,18 @@ void test("an internal triage advances an open dispute and writes its audit trai
   };
   const service = new TontineService(prisma as never, notifications as never, {} as never);
 
-  const result = await service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "TRIAGE");
+  const result = await service.transitionDispute(
+    "operator-id",
+    "tnt_reference",
+    "tndsp_reference",
+    "TRIAGE",
+  );
 
   assert.deepEqual(result, { publicReference: "tndsp_reference", status: "TRIAGED" });
-  assert.deepEqual(calls.map((call) => call.target), ["dispute", "audit", "notification"]);
+  assert.deepEqual(
+    calls.map((call) => call.target),
+    ["dispute", "audit", "notification"],
+  );
   assert.deepEqual(calls[1]?.value, {
     data: {
       tontineId: "tontine-id",
@@ -62,7 +79,12 @@ void test("an internal triage advances an open dispute and writes its audit trai
 void test("a stale dispute cannot be transitioned twice", async () => {
   const database = {
     tontineDispute: {
-      findFirst: () => Promise.resolve({ id: "dispute-id", tontineId: "tontine-id", publicReference: "tndsp_reference" }),
+      findFirst: () =>
+        Promise.resolve({
+          id: "dispute-id",
+          tontineId: "tontine-id",
+          publicReference: "tndsp_reference",
+        }),
       updateMany: () => Promise.resolve({ count: 0 }),
     },
     tontineAudit: {
@@ -70,15 +92,22 @@ void test("a stale dispute cannot be transitioned twice", async () => {
     },
   };
   const prisma = {
-    $transaction: async (callback: (client: typeof database) => Promise<unknown>) => callback(database),
+    $transaction: async (callback: (client: typeof database) => Promise<unknown>) =>
+      callback(database),
   };
   const service = new TontineService(prisma as never, {} as never, {} as never);
 
-  await assert.rejects(service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "TRIAGE"), /transition is no longer available/);
+  await assert.rejects(
+    service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "TRIAGE"),
+    /transition is no longer available/,
+  );
 });
 
 void test("a resolution cannot be recorded without an operator note", async () => {
   const service = new TontineService({} as never, {} as never, {} as never);
 
-  await assert.rejects(service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "RESOLVE"), /resolution note is required/);
+  await assert.rejects(
+    service.transitionDispute("operator-id", "tnt_reference", "tndsp_reference", "RESOLVE"),
+    /resolution note is required/,
+  );
 });

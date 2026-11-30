@@ -288,7 +288,11 @@ export function TontineReceiptScreen({
         {receipt === null ? null : (
           <>
             <Text style={styles.amount}>
-              {formatMinorAmount(receipt.sourceSnapshot.amountReceived, receipt.currencyCode, receipt.sourceSnapshot.amountReceivedFractionalAtoms)}
+              {formatMinorAmount(
+                receipt.sourceSnapshot.amountReceived,
+                receipt.currencyCode,
+                receipt.sourceSnapshot.amountReceivedFractionalAtoms,
+              )}
             </Text>
             <Text style={styles.subtitle}>
               Reçu sur votre wallet · {tontineDate(receipt.sourceSnapshot.paidAt)}

@@ -16,7 +16,10 @@ interface Journey {
   providerNote: string;
 }
 
-interface JourneyCriterion { label: string; options: readonly string[] }
+interface JourneyCriterion {
+  label: string;
+  options: readonly string[];
+}
 
 const criteriaByDestination: Partial<Record<MansaPlusDestination, readonly JourneyCriterion[]>> = {
   TRAVEL: [

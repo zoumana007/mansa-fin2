@@ -403,9 +403,11 @@ export function CashNetworkScreen({
               setSelectedAgent(agent.publicReference);
             }}
           >
-            <GlassPanel accentColor={
-              selectedAgent === agent.publicReference ? cashTheme.accent : colors.border
-            }>
+            <GlassPanel
+              accentColor={
+                selectedAgent === agent.publicReference ? cashTheme.accent : colors.border
+              }
+            >
               <Text style={styles.heading}>{agentTypeLabels[agent.type] ?? "Agent Mansa"}</Text>
               <Text selectable style={styles.body}>
                 Référence : {agent.publicReference}

@@ -1,7 +1,11 @@
 import type { ControlSession } from "../auth/control-session";
-import { canResolveTontineDisputes, canReviewTontineMemberIncidents } from "./tontine-dispute-access";
+import {
+  canResolveTontineDisputes,
+  canReviewTontineMemberIncidents,
+} from "./tontine-dispute-access";
 
-export type TontineDisputeAction = "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
+export type TontineDisputeAction =
+  "TRIAGE" | "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "RESOLVE" | "ALLOW_APPEAL" | "FINALIZE";
 export interface TontineDisputeTransitionResult {
   publicReference: string;
   status: string;
@@ -12,10 +16,20 @@ export interface TontineDisputeEvidenceForReview {
   description: string | null;
   submittedAt: string;
   submittedBy: { profile: { firstName: string | null; mansaIdentifier: string | null } | null };
-  financialDocument: { publicReference: string; documentType: string; status: string; issuedAt: string | null };
+  financialDocument: {
+    publicReference: string;
+    documentType: string;
+    status: string;
+    issuedAt: string | null;
+  };
 }
-export type TontineMemberIncidentAction = "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "APPROVE" | "REJECT" | "CLOSE";
-export interface TontineMemberIncidentTransitionResult { publicReference: string; status: string; nextAction: unknown }
+export type TontineMemberIncidentAction =
+  "REQUEST_EVIDENCE" | "BEGIN_REVIEW" | "APPROVE" | "REJECT" | "CLOSE";
+export interface TontineMemberIncidentTransitionResult {
+  publicReference: string;
+  status: string;
+  nextAction: unknown;
+}
 export interface TontineMemberIncidentEvidenceForReview {
   publicReference: string;
   secureDocumentReference: string;
@@ -42,15 +56,19 @@ export async function transitionTontineDispute(
     {
       method: "POST",
       cache: "no-store",
-      headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" },
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        "content-type": "application/json",
+      },
       body: JSON.stringify({ action, ...(note === undefined ? {} : { note }) }),
     },
   );
   const payload: unknown = await response.json();
   if (!response.ok) {
-    const message = typeof payload === "object" && payload !== null && "message" in payload
-      ? String(payload.message)
-      : "Le litige Tontine ne peut pas être traité.";
+    const message =
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "Le litige Tontine ne peut pas être traité.";
     throw new Error(message);
   }
   return payload as TontineDisputeTransitionResult;
@@ -82,13 +100,27 @@ export async function transitionTontineMemberIncident(
   note?: string,
   fetcher: typeof fetch = fetch,
 ): Promise<TontineMemberIncidentTransitionResult> {
-  if (!canReviewTontineMemberIncidents(session.access)) throw new TontineDisputeControlAccessError("Traitement des incidents Tontine non autorisé");
+  if (!canReviewTontineMemberIncidents(session.access))
+    throw new TontineDisputeControlAccessError("Traitement des incidents Tontine non autorisé");
   const response = await fetcher(
     `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${encodeURIComponent(tontineReference)}/member-incidents/${encodeURIComponent(incidentReference)}/review`,
-    { method: "POST", cache: "no-store", headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" }, body: JSON.stringify({ action, ...(note === undefined ? {} : { note }) }) },
+    {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        authorization: `Bearer ${session.accessToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ action, ...(note === undefined ? {} : { note }) }),
+    },
   );
   const payload: unknown = await response.json();
-  if (!response.ok) throw new Error(typeof payload === "object" && payload !== null && "message" in payload ? String(payload.message) : "L’incident Tontine ne peut pas être traité.");
+  if (!response.ok)
+    throw new Error(
+      typeof payload === "object" && payload !== null && "message" in payload
+        ? String(payload.message)
+        : "L’incident Tontine ne peut pas être traité.",
+    );
   return payload as TontineMemberIncidentTransitionResult;
 }
 
@@ -98,12 +130,16 @@ export async function listTontineMemberIncidentEvidenceForReview(
   incidentReference: string,
   fetcher: typeof fetch = fetch,
 ): Promise<TontineMemberIncidentEvidenceForReview[]> {
-  if (!canReviewTontineMemberIncidents(session.access)) throw new TontineDisputeControlAccessError("Consultation des preuves d’incident Tontine non autorisée");
+  if (!canReviewTontineMemberIncidents(session.access))
+    throw new TontineDisputeControlAccessError(
+      "Consultation des preuves d’incident Tontine non autorisée",
+    );
   const response = await fetcher(
     `${session.apiBaseUrl.replace(/\/$/, "")}/v1/tontines/${encodeURIComponent(tontineReference)}/member-incidents/${encodeURIComponent(incidentReference)}/evidence/review`,
     { cache: "no-store", headers: { authorization: `Bearer ${session.accessToken}` } },
   );
   const payload: unknown = await response.json();
-  if (!response.ok) throw new Error("Les preuves de l’incident Tontine ne peuvent pas être chargées.");
+  if (!response.ok)
+    throw new Error("Les preuves de l’incident Tontine ne peuvent pas être chargées.");
   return payload as TontineMemberIncidentEvidenceForReview[];
 }

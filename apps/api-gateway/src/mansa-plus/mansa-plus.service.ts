@@ -72,7 +72,8 @@ export class MansaPlusService {
             sections: candidate.sections,
           };
 
-    if (state !== "UNAVAILABLE" && candidate !== undefined && snapshot === null) state = "UNAVAILABLE";
+    if (state !== "UNAVAILABLE" && candidate !== undefined && snapshot === null)
+      state = "UNAVAILABLE";
     if (snapshot !== null) state = "READY";
 
     return {

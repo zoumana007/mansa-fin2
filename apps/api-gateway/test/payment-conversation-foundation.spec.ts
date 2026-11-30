@@ -21,9 +21,7 @@ void test("payment conversations persist only encrypted message envelopes", asyn
   assert.match(schema, /model PaymentConversationMessageEnvelope \{/);
   assert.match(schema, /ciphertext\s+String/);
   assert.match(schema, /publicKey\s+String/);
-  const messageModel = /model PaymentConversationMessage \{([\s\S]*?)\n\}/.exec(
-    schema,
-  )?.[1];
+  const messageModel = /model PaymentConversationMessage \{([\s\S]*?)\n\}/.exec(schema)?.[1];
   assert.ok(messageModel, "PaymentConversationMessage model must exist");
   assert.doesNotMatch(messageModel, /^\s*(body|content|plaintext)\s+String/m);
   assert.match(migration, /CREATE TABLE "payment_conversation_message_envelopes"/);

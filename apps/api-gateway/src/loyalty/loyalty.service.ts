@@ -27,9 +27,9 @@ export function summarizePointEntries(entries: PointEntry[], now = new Date()) {
     (entry): entry is PointEntry & { expiresAt: Date } =>
       entry.amount > 0n && entry.expiresAt !== null,
   );
-  const nextExpiration = expiringCredits.sort(
-    (left, right) => left.expiresAt.getTime() - right.expiresAt.getTime(),
-  )[0]?.expiresAt ?? null;
+  const nextExpiration =
+    expiringCredits.sort((left, right) => left.expiresAt.getTime() - right.expiresAt.getTime())[0]
+      ?.expiresAt ?? null;
 
   return {
     balance: balance.toString(),
@@ -56,7 +56,14 @@ export class LoyaltyService {
         },
         pointEntries: {
           orderBy: { createdAt: "desc" },
-          select: { amount: true, createdAt: true, expiresAt: true, id: true, status: true, type: true },
+          select: {
+            amount: true,
+            createdAt: true,
+            expiresAt: true,
+            id: true,
+            status: true,
+            type: true,
+          },
         },
       },
     });
@@ -86,7 +93,8 @@ export class LoyaltyService {
 
   async getAvailablePrograms(userId: string) {
     const user = await this.prisma.user.findUnique({
-      where: { id: userId }, select: { countryCode: true },
+      where: { id: userId },
+      select: { countryCode: true },
     });
     if (user?.countryCode === null || user?.countryCode === undefined) return { programs: [] };
     const now = new Date();
@@ -101,8 +109,13 @@ export class LoyaltyService {
       },
       orderBy: { name: "asc" },
       select: {
-        code: true, countryCode: true, id: true, name: true, requiresConsent: true,
-        termsVersion: true, type: true,
+        code: true,
+        countryCode: true,
+        id: true,
+        name: true,
+        requiresConsent: true,
+        termsVersion: true,
+        type: true,
         memberships: { where: { userId }, select: { id: true, status: true } },
       },
     });
@@ -118,13 +131,16 @@ export class LoyaltyService {
     const now = new Date();
     return this.prisma.$transaction(async (database) => {
       const user = await database.user.findUnique({
-        where: { id: userId }, select: { countryCode: true },
+        where: { id: userId },
+        select: { countryCode: true },
       });
       if (user?.countryCode === null || user?.countryCode === undefined)
         throw new ConflictException("A verified country is required for loyalty enrollment");
       const program = await database.loyaltyProgram.findFirst({
         where: {
-          id: programId, countryCode: user.countryCode, status: "ACTIVE",
+          id: programId,
+          countryCode: user.countryCode,
+          status: "ACTIVE",
           AND: [
             { OR: [{ validFrom: null }, { validFrom: { lte: now } }] },
             { OR: [{ validUntil: null }, { validUntil: { gt: now } }] },
@@ -138,12 +154,14 @@ export class LoyaltyService {
         where: { programId_userId: { programId, userId } },
         create: { programId, userId, source: "SELF_SERVICE", consentedAt: consented ? now : null },
         update: {
-          status: "ACTIVE", endedAt: null,
+          status: "ACTIVE",
+          endedAt: null,
           ...(consented ? { consentedAt: now } : {}),
         },
       });
       await this.audit(database, programId, membership.id, userId, "loyalty.membership.joined", {
-        consented, termsVersion: program.termsVersion,
+        consented,
+        termsVersion: program.termsVersion,
       });
       return membership;
     });
@@ -157,7 +175,8 @@ export class LoyaltyService {
       if (membership === null) throw new NotFoundException("Active loyalty membership not found");
       const endedAt = new Date();
       const updated = await database.loyaltyMembership.update({
-        where: { id: membership.id }, data: { status: "LEFT", endedAt },
+        where: { id: membership.id },
+        data: { status: "LEFT", endedAt },
       });
       await this.audit(database, programId, membership.id, userId, "loyalty.membership.left");
       return updated;
@@ -174,7 +193,13 @@ export class LoyaltyService {
   ) {
     return Promise.all([
       database.loyaltyAudit.create({
-        data: { action, actorUserId, ...(details === undefined ? {} : { details }), membershipId, programId },
+        data: {
+          action,
+          actorUserId,
+          ...(details === undefined ? {} : { details }),
+          membershipId,
+          programId,
+        },
       }),
       database.accessAudit.create({
         data: {

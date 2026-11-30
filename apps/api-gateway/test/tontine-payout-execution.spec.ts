@@ -188,7 +188,10 @@ function setup(shared = true) {
     ],
   }));
   const database = {
-    ledgerJournal: { findUnique: () => Promise.resolve({ active: true, fractionalPostingEnabled: controls.precisionEnabled }) },
+    ledgerJournal: {
+      findUnique: () =>
+        Promise.resolve({ active: true, fractionalPostingEnabled: controls.precisionEnabled }),
+    },
     $queryRaw: () => Promise.resolve([{ available: false }]),
     payPricingRule: { findUnique: () => Promise.resolve(pricing) },
     tontineRound: {
@@ -487,13 +490,24 @@ void test("reduced exact quote selects v3 only under the journal gate and rechec
   f.controls.precisionEnabled = true;
   f.pricing.fixedFeeAmount = 401n;
   const before = structuredClone(f.state);
-  const quote = await f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n);
+  const quote = await f.service.reducedQuoteWithClient(
+    f.database as never,
+    "tnt_test",
+    1,
+    20000n,
+    15000n,
+  );
   assert.equal(quote.snapshot.version, 3);
   assert.equal(quote.snapshot.amounts.allocations[0]?.fractionalAtoms, 2500);
   assert.deepEqual(f.state, before);
   f.controls.precisionEnabled = false;
-  await assert.rejects(f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n, 3), /journal is disabled/);
-  await assert.rejects(f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n));
+  await assert.rejects(
+    f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n, 3),
+    /journal is disabled/,
+  );
+  await assert.rejects(
+    f.service.reducedQuoteWithClient(f.database as never, "tnt_test", 1, 20000n, 15000n),
+  );
   assert.deepEqual(f.state, before);
 });
 void test("reduced quote reuses live pricing and beneficiaries without changing any historical preparation", async () => {

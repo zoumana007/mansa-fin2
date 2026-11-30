@@ -101,7 +101,12 @@ export function createClientAddress(
   input: ClientAddressInput,
   fetcher: Fetcher = fetch,
 ): Promise<ClientAddress> {
-  return request(session, "/v1/profiles/me/addresses", { method: "POST", body: JSON.stringify(input) }, fetcher);
+  return request(
+    session,
+    "/v1/profiles/me/addresses",
+    { method: "POST", body: JSON.stringify(input) },
+    fetcher,
+  );
 }
 
 export function updateClientAddress(

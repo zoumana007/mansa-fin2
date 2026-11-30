@@ -1,10 +1,19 @@
 import { randomUUID } from "node:crypto";
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import { AddressModeService } from "../address-mode/address-mode.service.js";
 import { TokenService } from "../identity/token.service.js";
 import { normalizePhoneContact } from "../identity/contact-normalization.js";
-import type { CreateClientAddressDto, UpdateClientAddressDto, UpsertProfileDto } from "./dto/profile.dto.js";
+import type {
+  CreateClientAddressDto,
+  UpdateClientAddressDto,
+  UpsertProfileDto,
+} from "./dto/profile.dto.js";
 import { maskFamilyName } from "./profile-policy.js";
 const unique = (e: unknown) =>
   typeof e === "object" && e !== null && "code" in e && e.code === "P2002";
@@ -155,7 +164,9 @@ export class ProfileService {
           pickupPointLabel: input.pickupPointLabel?.trim() ?? null,
           countryCode: input.countryCode,
           isDelivery: input.isDelivery ?? false,
-          ...(input.location === undefined ? {} : { locationPoint: { create: locationData(input.location) } }),
+          ...(input.location === undefined
+            ? {}
+            : { locationPoint: { create: locationData(input.location) } }),
         },
       });
       await database.clientAddressAudit.create({
@@ -182,17 +193,27 @@ export class ProfileService {
         where: { id: addressId },
         data: {
           ...(input.label === undefined ? {} : { label: input.label.trim() }),
-          ...(input.recipientName === undefined ? {} : { recipientName: input.recipientName.trim() }),
+          ...(input.recipientName === undefined
+            ? {}
+            : { recipientName: input.recipientName.trim() }),
           ...(input.line1 === undefined ? {} : { line1: nullableText(input.line1) }),
           ...(input.line2 === undefined ? {} : { line2: nullableText(input.line2) }),
           ...(input.city === undefined ? {} : { city: input.city.trim() }),
           ...(input.region === undefined ? {} : { region: nullableText(input.region) }),
           ...(input.postalCode === undefined ? {} : { postalCode: nullableText(input.postalCode) }),
-          ...(input.neighborhood === undefined ? {} : { neighborhood: nullableText(input.neighborhood) }),
+          ...(input.neighborhood === undefined
+            ? {}
+            : { neighborhood: nullableText(input.neighborhood) }),
           ...(input.landmark === undefined ? {} : { landmark: nullableText(input.landmark) }),
-          ...(input.contactPhone === undefined ? {} : { contactPhone: nullableText(input.contactPhone) }),
-          ...(input.deliveryInstructions === undefined ? {} : { deliveryInstructions: nullableText(input.deliveryInstructions) }),
-          ...(input.pickupPointLabel === undefined ? {} : { pickupPointLabel: nullableText(input.pickupPointLabel) }),
+          ...(input.contactPhone === undefined
+            ? {}
+            : { contactPhone: nullableText(input.contactPhone) }),
+          ...(input.deliveryInstructions === undefined
+            ? {}
+            : { deliveryInstructions: nullableText(input.deliveryInstructions) }),
+          ...(input.pickupPointLabel === undefined
+            ? {}
+            : { pickupPointLabel: nullableText(input.pickupPointLabel) }),
           ...(input.countryCode === undefined ? {} : { countryCode: input.countryCode }),
           ...(input.isDelivery === undefined ? {} : { isDelivery: input.isDelivery }),
           ...(input.location === undefined
@@ -253,9 +274,13 @@ export class ProfileService {
     });
   }
 
-  private async assertLocationAllowed(countryCode: string, location: CreateClientAddressDto["location"]) {
+  private async assertLocationAllowed(
+    countryCode: string,
+    location: CreateClientAddressDto["location"],
+  ) {
     if (location === undefined) return;
-    if (this.addressModes === undefined) throw new BadRequestException("Address map policy is unavailable");
+    if (this.addressModes === undefined)
+      throw new BadRequestException("Address map policy is unavailable");
     const mode = await this.addressModes.getPublished(countryCode);
     if (!mode.mapSelectionEnabled || mode.mapStyleUrl === null) {
       throw new BadRequestException("Map selection is not enabled for this country");

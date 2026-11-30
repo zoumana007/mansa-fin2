@@ -41,7 +41,9 @@ void test("dispute evidence rejects invented documents, stale states and unconfi
     else if (init?.method === "POST") {
       posts++;
       assert.equal(typeof init.body, "string");
-      assert.deepEqual(JSON.parse(init.body as string), { financialDocumentReference: "doc_owned" });
+      assert.deepEqual(JSON.parse(init.body as string), {
+        financialDocumentReference: "doc_owned",
+      });
       payload = { publicReference: "evidence" };
     } else if (persisted)
       payload = [
