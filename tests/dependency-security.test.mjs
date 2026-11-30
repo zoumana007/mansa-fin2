@@ -9,11 +9,15 @@ const policy = await readFile(new URL("pnpm-workspace.yaml", root), "utf8");
 
 await test("resolved dependencies cannot regress below verified security patch floors", () => {
   const floors = {
-    next: [16, 3, 8],
+    next: [16, 4, 1],
     "proxy-addr": [2, 0, 8],
     "shell-quote": [1, 11, 0],
     sharp: [0, 35, 5],
-    multer: [2, 4, 0],
+    multer: [2, 5, 0],
+    "body-parser": [2, 4, 0],
+    effect: [3, 22, 1],
+    "node-forge": [1, 4, 1],
+    zod: [4, 6, 6],
     "fast-uri": [3, 1, 8],
     "source-map-js": [1, 2, 2],
     compression: [1, 8, 2],

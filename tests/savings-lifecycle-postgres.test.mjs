@@ -24,7 +24,8 @@ void test(
         env: {
           ...process.env,
           DATABASE_URL: db.databaseUrl,
-          SHADOW_DATABASE_URL: shadow.toString(),
+          // Reproduce the technical pilot: migrate deploy must not need a shadow target.
+          SHADOW_DATABASE_URL: "",
         },
         encoding: "utf8",
         timeout: 60000,
