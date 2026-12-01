@@ -24,12 +24,13 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
   const [resolutionReference, setResolutionReference] = useState("");
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const load = useCallback(
-    async () => setItems(await listSubscriptionCreditNotes(session)),
-    [session],
-  );
+  const load = useCallback(async () => {
+    setItems(await listSubscriptionCreditNotes(session));
+  }, [session]);
   useEffect(() => {
-    void load().catch(() => setFeedback("Les avoirs sont indisponibles."));
+    void load().catch(() => {
+      setFeedback("Les avoirs sont indisponibles.");
+    });
   }, [load]);
 
   async function create(event: SyntheticEvent<HTMLFormElement>) {
@@ -76,7 +77,9 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           id="credit-invoice"
           required
           value={invoicePublicReference}
-          onChange={(event) => setInvoicePublicReference(event.target.value)}
+          onChange={(event) => {
+            setInvoicePublicReference(event.target.value);
+          }}
         />
         <label htmlFor="credit-reason">Motif</label>
         <input
@@ -85,7 +88,9 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           maxLength={500}
           required
           value={reason}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => {
+            setReason(event.target.value);
+          }}
         />
         <label htmlFor="credit-line">Ligne corrigée</label>
         <input
@@ -93,7 +98,9 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           minLength={1}
           required
           value={description}
-          onChange={(event) => setDescription(event.target.value)}
+          onChange={(event) => {
+            setDescription(event.target.value);
+          }}
         />
         <label htmlFor="credit-subtotal">Montant HT, en unité mineure</label>
         <input
@@ -102,7 +109,9 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           pattern="[0-9]+"
           required
           value={subtotalAmount}
-          onChange={(event) => setSubtotalAmount(event.target.value)}
+          onChange={(event) => {
+            setSubtotalAmount(event.target.value);
+          }}
         />
         <label htmlFor="credit-tax">Taxes, en unité mineure</label>
         <input
@@ -111,7 +120,9 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           pattern="[0-9]+"
           required
           value={taxAmount}
-          onChange={(event) => setTaxAmount(event.target.value)}
+          onChange={(event) => {
+            setTaxAmount(event.target.value);
+          }}
         />
         <label htmlFor="credit-total">Montant TTC, en unité mineure</label>
         <input
@@ -120,13 +131,17 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           pattern="[0-9]+"
           required
           value={totalAmount}
-          onChange={(event) => setTotalAmount(event.target.value)}
+          onChange={(event) => {
+            setTotalAmount(event.target.value);
+          }}
         />
         <label htmlFor="credit-resolution">Destination</label>
         <select
           id="credit-resolution"
           value={resolution}
-          onChange={(event) => setResolution(event.target.value as typeof resolution)}
+          onChange={(event) => {
+            setResolution(event.target.value as typeof resolution);
+          }}
         >
           <option value="NEXT_INVOICE_CREDIT">Crédit sur prochaine facture</option>
           <option value="REFUND_PENDING">Remboursement à confirmer</option>
@@ -137,7 +152,9 @@ export function SubscriptionCreditNoteWorkspace({ session }: { session: ControlS
           id="credit-resolution-reference"
           required={resolution === "REFUND_PENDING"}
           value={resolutionReference}
-          onChange={(event) => setResolutionReference(event.target.value)}
+          onChange={(event) => {
+            setResolutionReference(event.target.value);
+          }}
         />
         <button disabled={!canCreateSubscriptionCreditNotes(session) || pending} type="submit">
           {pending ? "Création…" : "Créer le brouillon"}

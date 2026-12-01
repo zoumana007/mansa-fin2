@@ -24,12 +24,13 @@ export function SubscriptionLegalEntityWorkspace({ session }: { session: Control
   const [active, setActive] = useState(false);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
-  const load = useCallback(
-    async () => setItems(await listSubscriptionLegalEntities(session)),
-    [session],
-  );
+  const load = useCallback(async () => {
+    setItems(await listSubscriptionLegalEntities(session));
+  }, [session]);
   useEffect(() => {
-    void load().catch(() => setFeedback("Les entités légales sont indisponibles."));
+    void load().catch(() => {
+      setFeedback("Les entités légales sont indisponibles.");
+    });
   }, [load]);
 
   async function save(event: SyntheticEvent<HTMLFormElement>) {
@@ -80,7 +81,9 @@ export function SubscriptionLegalEntityWorkspace({ session }: { session: Control
           maxLength={40}
           required
           value={ownerType}
-          onChange={(event) => setOwnerType(event.target.value)}
+          onChange={(event) => {
+            setOwnerType(event.target.value);
+          }}
         />
         <label htmlFor="legal-owner-reference">Référence interne</label>
         <input
@@ -88,7 +91,9 @@ export function SubscriptionLegalEntityWorkspace({ session }: { session: Control
           maxLength={100}
           required
           value={ownerReference}
-          onChange={(event) => setOwnerReference(event.target.value)}
+          onChange={(event) => {
+            setOwnerReference(event.target.value);
+          }}
         />
         <label htmlFor="legal-country">Pays ISO</label>
         <input
@@ -97,7 +102,9 @@ export function SubscriptionLegalEntityWorkspace({ session }: { session: Control
           pattern="[A-Za-z]{2}"
           required
           value={countryCode}
-          onChange={(event) => setCountryCode(event.target.value)}
+          onChange={(event) => {
+            setCountryCode(event.target.value);
+          }}
         />
         <label htmlFor="legal-name">Raison sociale</label>
         <input
@@ -105,47 +112,61 @@ export function SubscriptionLegalEntityWorkspace({ session }: { session: Control
           maxLength={200}
           required
           value={legalName}
-          onChange={(event) => setLegalName(event.target.value)}
+          onChange={(event) => {
+            setLegalName(event.target.value);
+          }}
         />
         <label htmlFor="legal-tax">Identifiant fiscal</label>
         <input
           id="legal-tax"
           maxLength={100}
           value={taxIdentifier}
-          onChange={(event) => setTaxIdentifier(event.target.value)}
+          onChange={(event) => {
+            setTaxIdentifier(event.target.value);
+          }}
         />
         <label htmlFor="legal-street">Adresse</label>
         <input
           id="legal-street"
           required
           value={street}
-          onChange={(event) => setStreet(event.target.value)}
+          onChange={(event) => {
+            setStreet(event.target.value);
+          }}
         />
         <label htmlFor="legal-city">Ville</label>
         <input
           id="legal-city"
           required
           value={city}
-          onChange={(event) => setCity(event.target.value)}
+          onChange={(event) => {
+            setCity(event.target.value);
+          }}
         />
         <label htmlFor="legal-postal">Code postal</label>
         <input
           id="legal-postal"
           value={postalCode}
-          onChange={(event) => setPostalCode(event.target.value)}
+          onChange={(event) => {
+            setPostalCode(event.target.value);
+          }}
         />
         <label htmlFor="legal-mentions">Mentions légales</label>
         <textarea
           id="legal-mentions"
           maxLength={2000}
           value={legalMentions}
-          onChange={(event) => setLegalMentions(event.target.value)}
+          onChange={(event) => {
+            setLegalMentions(event.target.value);
+          }}
         />
         <label>
           <input
             checked={active}
             type="checkbox"
-            onChange={(event) => setActive(event.target.checked)}
+            onChange={(event) => {
+              setActive(event.target.checked);
+            }}
           />{" "}
           Utiliser pour les prochaines factures
         </label>
@@ -164,7 +185,8 @@ export function SubscriptionLegalEntityWorkspace({ session }: { session: Control
               {item.ownerType} / {item.ownerReference} · {item.active ? "actif" : "inactif"}
             </p>
             <p>
-              {String(item.address.street ?? "")} · {String(item.address.city ?? "")}
+              {typeof item.address.street === "string" ? item.address.street : ""} ·{" "}
+              {typeof item.address.city === "string" ? item.address.city : ""}
             </p>
           </article>
         ))}

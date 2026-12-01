@@ -19,6 +19,8 @@ minimumReleaseAgeExclude:
   - "deepmerge-ts@8.0.0"
   # Approved security fix for GHSA-4mjr-xmp4-gh2g; remove after 2026-09-06 UTC.
   - "qs@6.16.0"
+  # Security fix for GHSA-ghv9-86vm-4v8m; remove after 2026-12-05 18:49 UTC.
+  - "cross-spawn@7.1.0"
 trustPolicy: no-downgrade
 trustPolicyExclude:
   - "chokidar@4.0.3"
@@ -85,6 +87,10 @@ overrides:
   "@xmldom/xmldom@>=0.7.0 <0.8.15": 0.8.15
   "@xmldom/xmldom@>=0.9.0 <0.9.12": 0.9.12
   deepmerge-ts: 8.0.0
+  # GHSA-ghv9-86vm-4v8m and GHSA-37g9-w4hg-h9qr.
+  "cross-spawn@>=7.0.0 <7.1.0": 7.1.0
+  "ws@>=7.0.0 <7.5.14": 7.5.14
+  "ws@>=8.0.0 <8.23.0": 8.23.0
   # Security patches, scoped to compatible release lines (2026-10-10 audit).
   "fast-uri@>=3.0.0 <3.1.8": 3.1.8
   "js-yaml@>=4.0.0 <4.3.2": 4.3.2
