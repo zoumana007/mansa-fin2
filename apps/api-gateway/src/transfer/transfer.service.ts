@@ -750,13 +750,15 @@ export class TransferService {
               idempotencyKey: `transfer:${input.idempotencyKey}`,
               description: input.message ?? `Transfert vers ${recipient.mansaIdentifier}`,
               feeAmount: pricing.feeAmount.toString(),
-              feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId,
+              ...(pricing.feeAmount > 0n
+                ? { feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId }
+                : {}),
               taxAmount: pricing.taxAmount.toString(),
-              ...(pricing.taxLedgerAccountId === null
+              ...(pricing.taxAmount === 0n || pricing.taxLedgerAccountId === null
                 ? {}
                 : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
               commissionAmount: pricing.commissionAmount.toString(),
-              ...(pricing.commissionLedgerAccountId === null
+              ...(pricing.commissionAmount === 0n || pricing.commissionLedgerAccountId === null
                 ? {}
                 : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
             },
@@ -2236,13 +2238,15 @@ export class TransferService {
             idempotencyKey: `client-payment-request:${item.id}:${input.idempotencyKey}`,
             description: item.reason ?? `Demande d’argent ${item.publicReference}`,
             feeAmount: pricing.feeAmount.toString(),
-            feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId,
+            ...(pricing.feeAmount > 0n
+              ? { feeRevenueLedgerAccountId: pricing.feeRevenueLedgerAccountId }
+              : {}),
             taxAmount: pricing.taxAmount.toString(),
-            ...(pricing.taxLedgerAccountId === null
+            ...(pricing.taxAmount === 0n || pricing.taxLedgerAccountId === null
               ? {}
               : { taxLedgerAccountId: pricing.taxLedgerAccountId }),
             commissionAmount: pricing.commissionAmount.toString(),
-            ...(pricing.commissionLedgerAccountId === null
+            ...(pricing.commissionAmount === 0n || pricing.commissionLedgerAccountId === null
               ? {}
               : { commissionLedgerAccountId: pricing.commissionLedgerAccountId }),
           },

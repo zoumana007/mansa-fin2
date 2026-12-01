@@ -102,6 +102,8 @@ jobs:
         run: psql postgresql://postgres@localhost:5432/postgres -c "CREATE DATABASE mansa_quality_shadow"
 
       - name: Run quality gates
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
         run: pnpm check
 
       - name: Build

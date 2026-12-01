@@ -146,6 +146,11 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
           countryCode: "ML",
           currencyCode: "XOF",
           environment: "test",
+          locale: "fr-ML",
+          legalConsents: [
+            { purpose: "TERMS_OF_SERVICE", policyVersion: "mansa-terms-v1" },
+            { purpose: "PRIVACY_POLICY", policyVersion: "mansa-privacy-v1" },
+          ],
           device: {
             identifier: `pilot-${kind}-${suffix}`,
             name: `Pilot ${kind}`,
@@ -158,6 +163,7 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
 
     const [sender, recipient] = await Promise.all([register("sender"), register("recipient")]);
 
+    // Registration grants self-service and provisions the main wallet atomically.
     await request<unknown>(
       baseUrl,
       "/v1/wallets/me",
@@ -166,7 +172,7 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
         { type: "MAIN", currencyCode: "XOF", countryCode: "ML", environment: "test" },
         sender.accessToken,
       ),
-      403,
+      409,
     );
 
     const selfPermissions = [
@@ -377,25 +383,35 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
       1,
     );
 
+    const fundingInput = {
+      publicReference: `led_acc_pilot_${suffix}`,
+      ownerType: "MANSA",
+      ownerId: "PILOT",
+      type: "ASSET",
+      subtype: "PILOT_FUNDING",
+      currencyCode: "XOF",
+      countryCode: "ML",
+      environment: "test",
+      normalBalance: "DEBIT",
+      reason: "Isolated technical pilot funding",
+    };
+    await request(
+      baseUrl,
+      "/v1/ledger/accounts",
+      jsonRequest("POST", fundingInput, sender.accessToken),
+      403,
+    );
+    // Model verified sessions in the disposable database, not in application code.
+    const elevated = await prisma.userSession.updateMany({
+      where: { userId: { in: [sender.userId, recipient.userId] }, status: "ACTIVE" },
+      data: { authenticationAssurance: "MFA", mfaVerifiedAt: new Date() },
+    });
+    assert.equal(elevated.count, 2);
+
     const fundingAccount = await request<LedgerAccountResult>(
       baseUrl,
       "/v1/ledger/accounts",
-      jsonRequest(
-        "POST",
-        {
-          publicReference: `led_acc_pilot_${suffix}`,
-          ownerType: "MANSA",
-          ownerId: "PILOT",
-          type: "ASSET",
-          subtype: "PILOT_FUNDING",
-          currencyCode: "XOF",
-          countryCode: "ML",
-          environment: "test",
-          normalBalance: "DEBIT",
-          reason: "Isolated technical pilot funding",
-        },
-        sender.accessToken,
-      ),
+      jsonRequest("POST", fundingInput, sender.accessToken),
       201,
     );
 
@@ -435,6 +451,99 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
       201,
     );
 
+    const pilotContext = { countryCode: "ML", currencyCode: "XOF", environment: "test" };
+    const organization = await prisma.organization.create({
+      data: {
+        publicReference: `org_pilot_${suffix}`,
+        legalName: "Isolated technical pilot",
+        displayName: "Isolated technical pilot",
+        countryCode: "ML",
+        defaultCurrency: "XOF",
+        environment: "test",
+      },
+    });
+    const operating = await prisma.payOperatingContext.create({
+      data: {
+        ...pilotContext,
+        organizationId: organization.id,
+        mansaLegalEntityId: "pilot_mansa",
+        merchantLegalEntityId: "pilot_merchant",
+        allowedPaymentMethods: ["MANSA_INTERNAL_TRANSFER"],
+        status: "ACTIVE",
+        policyVersion: 1,
+        effectiveFrom: new Date(0),
+        createdByUserId: sender.userId,
+        approvedByUserId: recipient.userId,
+        activatedByUserId: recipient.userId,
+        lastChangeReason: "Isolated pilot configuration",
+      },
+    });
+    const feeAccount = await prisma.ledgerAccount.create({
+      data: {
+        ...pilotContext,
+        publicReference: `led_pilot_fees_${suffix}`,
+        ownerType: "MANSA",
+        ownerId: "PILOT",
+        type: "REVENUE",
+        subtype: "PILOT_FEES",
+        normalBalance: "CREDIT",
+      },
+    });
+    await prisma.payMethodCapability.create({
+      data: {
+        organizationId: organization.id,
+        operatingContextId: operating.id,
+        environment: "test",
+        method: "MANSA_INTERNAL_TRANSFER",
+        enabled: true,
+        countryReady: true,
+        legalReady: true,
+        complianceReady: true,
+        riskReady: true,
+        pricingReady: true,
+        providerReady: true,
+        requiredTerminalCapabilities: [],
+        configurationReference: "isolated_pilot",
+        configurationVersion: 1,
+      },
+    });
+    await prisma.payPricingRule.create({
+      data: {
+        organizationId: organization.id,
+        operatingContextId: operating.id,
+        environment: "test",
+        method: "MANSA_INTERNAL_TRANSFER",
+        status: "ACTIVE",
+        version: 1,
+        fixedFeeAmount: 0n,
+        effectiveFrom: new Date(0),
+        idempotencyKey: `pilot-pricing-${suffix}`,
+        requestHash: "a".repeat(64),
+        reason: "Isolated pilot pricing",
+        createdByUserId: sender.userId,
+        approvedByUserId: recipient.userId,
+        activatedByUserId: recipient.userId,
+      },
+    });
+    await prisma.mansaTransferPricingLedgerBinding.create({
+      data: {
+        operatingContextId: operating.id,
+        feeRevenueLedgerAccountId: feeAccount.id,
+        createdByUserId: sender.userId,
+      },
+    });
+
+    await prisma.p2pLimitRule.create({
+      data: {
+        ...pilotContext,
+        minimumKycLevel: "LEVEL_1",
+        maximumAmount: 1000n,
+        status: "ACTIVE",
+        version: 1,
+        effectiveFrom: new Date(0),
+      },
+    });
+
     const failedTransferKey = `pilot-transfer-rollback-${suffix}`;
     const failedPaymentKey = `transfer:${failedTransferKey}`;
     const failedLedgerKey = `payment:${failedPaymentKey}`;
@@ -443,7 +552,7 @@ test("P0 technical pilot preserves access, idempotency and Ledger invariants", a
     assert.match(suffix, /^[a-f0-9]{12}$/);
     await prisma.$executeRawUnsafe(`CREATE FUNCTION ${failureFunction}() RETURNS trigger AS $$
       BEGIN
-        IF NEW.idempotency_key = '${failedTransferKey}' THEN
+        IF NEW.idempotency_key = '${failedTransferKey}' AND NEW.status = 'COMPLETED' THEN
           RAISE EXCEPTION 'pilot injected failure after Payment and Ledger posting';
         END IF;
         RETURN NEW;
