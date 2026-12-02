@@ -18,11 +18,19 @@ void test("security sessions use only authenticated self-service routes", async 
   const calls: { method: string; url: string }[] = [];
   const fetcher: typeof fetch = (input, init) => {
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.cache, "no-store");
+    assert.ok(init?.signal);
     calls.push({
       method: init?.method ?? "GET",
       url: new Request(input).url,
     });
-    const body = init?.method === "DELETE" ? '{"current":true,"revoked":1}' : "[]";
+    const body =
+      init?.method !== "DELETE"
+        ? "[]"
+        : String(input).endsWith("session%2Fid")
+          ? '{"id":"session/id","current":false,"revoked":true}'
+          : '{"current":true,"revoked":1}';
     return Promise.resolve(
       new Response(body, { status: 200, headers: { "content-type": "application/json" } }),
     );
@@ -44,13 +52,39 @@ void test("security sessions use only authenticated self-service routes", async 
   ]);
 });
 
-void test("security session failures surface the safe backend message", async () => {
+void test("security session failures show safe local copy", async () => {
   const fetcher: typeof fetch = () =>
     Promise.resolve(
-      new Response(JSON.stringify({ message: "MFA required" }), {
+      new Response(JSON.stringify({ message: "internal-only-detail" }), {
         status: 403,
         headers: { "content-type": "application/json" },
       }),
     );
-  await assert.rejects(() => revokeAllSecuritySessions(session, fetcher), /MFA required/);
+  await assert.rejects(
+    () => revokeAllSecuritySessions(session, fetcher),
+    /authentification renforcée/,
+  );
+});
+
+void test("revocation never trusts another session's confirmation or a malformed count", async () => {
+  await assert.rejects(
+    revokeSecuritySession(session, "expected", () =>
+      Promise.resolve(Response.json({ id: "another", current: true, revoked: true })),
+    ),
+    /invalide/,
+  );
+  await assert.rejects(
+    revokeAllSecuritySessions(session, () =>
+      Promise.resolve(Response.json({ current: true, revoked: -1 })),
+    ),
+    /invalide/,
+  );
+  let called = false;
+  await assert.rejects(
+    listSecuritySessions({ ...session, apiBaseUrl: "http://remote.test" }, () => {
+      called = true;
+      return Promise.resolve(Response.json([]));
+    }),
+  );
+  assert.equal(called, false);
 });

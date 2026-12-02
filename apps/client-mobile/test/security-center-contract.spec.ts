@@ -40,7 +40,15 @@ void test("security center can revoke every server-side session and then clears 
   assert.match(source, /revokeAllSecuritySessions/);
   assert.match(source, /Déconnecter tous les appareils/);
   assert.match(source, /runtime\.onLogout\(\)/);
-  assert.match(apiSource, /"\/v1\/identity\/access\/sessions", "DELETE"/);
+  assert.match(apiSource, /const path = "\/v1\/identity\/access\/sessions"/);
+  assert.match(apiSource, /request\(session, path, "DELETE", fetcher\)/);
+});
+
+void test("failed sections remain distinguishable from empty results without blocking other sections", () => {
+  assert.ok(source.includes("Promise.allSettled"));
+  assert.ok(source.includes('nextSessions.status === "fulfilled"'));
+  assert.ok(source.includes("Impossible de vérifier les sessions actives."));
+  assert.ok(source.includes("Impossible de vérifier les passkeys actives."));
 });
 
 void test("security center exposes real device metadata and security alerts", () => {

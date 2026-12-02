@@ -18,9 +18,9 @@ const securityTheme = clientSpaceThemes.home;
 export function SecurityCenterScreen(
   runtime: ClientRuntime & { onBack: () => void; onLogout: () => Promise<void> },
 ) {
-  const [sessions, setSessions] = useState<ClientSecuritySession[]>([]);
-  const [passkeys, setPasskeys] = useState<ClientPasskey[]>([]);
-  const [securityAlerts, setSecurityAlerts] = useState<ClientNotification[]>([]);
+  const [sessions, setSessions] = useState<ClientSecuritySession[] | null>(null);
+  const [passkeys, setPasskeys] = useState<ClientPasskey[] | null>(null);
+  const [securityAlerts, setSecurityAlerts] = useState<ClientNotification[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -29,24 +29,27 @@ export function SecurityCenterScreen(
 
   const load = useCallback(async () => {
     const ticket = ++sequence.current;
-    setSessions([]);
-    setPasskeys([]);
-    setSecurityAlerts([]);
+    setSessions(null);
+    setPasskeys(null);
+    setSecurityAlerts(null);
     if (runtime.session === null || runtime.connectionState !== "online") return;
     setLoading(true);
     setError(null);
     try {
-      const [nextSessions, nextPasskeys, notifications] = await Promise.all([
+      const [nextSessions, nextPasskeys, notifications] = await Promise.allSettled([
         listSecuritySessions(runtime.session),
         listPasskeys(runtime.session),
         getClientNotifications(runtime.session),
       ]);
       if (ticket !== sequence.current) return;
-      setSessions(nextSessions);
-      setPasskeys(nextPasskeys);
-      setSecurityAlerts(
-        notifications.filter(({ category }) => category === "SECURITY").slice(0, 5),
-      );
+      if (nextSessions.status === "fulfilled") setSessions(nextSessions.value);
+      if (nextPasskeys.status === "fulfilled") setPasskeys(nextPasskeys.value);
+      if (notifications.status === "fulfilled" && Array.isArray(notifications.value))
+        setSecurityAlerts(
+          notifications.value.filter(({ category }) => category === "SECURITY").slice(0, 5),
+        );
+      if ([nextSessions, nextPasskeys, notifications].some(({ status }) => status === "rejected"))
+        setError("Certaines données de sécurité sont indisponibles. Vous pouvez les actualiser.");
     } catch (cause: unknown) {
       if (ticket !== sequence.current) return;
       setError(cause instanceof Error ? cause.message : "Centre de sécurité impossible à charger.");
@@ -234,6 +237,7 @@ export function SecurityCenterScreen(
               <Text style={styles.error}>{error}</Text>
               <MotionPressable
                 accessibilityLabel="Réessayer le chargement du centre de sécurité"
+                disabled={busyId !== null}
                 onPress={() => void load()}
                 style={styles.secondaryButton}
               >
@@ -247,7 +251,9 @@ export function SecurityCenterScreen(
             <Text style={styles.body}>
               Révoquez immédiatement un appareil que vous ne reconnaissez plus.
             </Text>
-            {sessions.length === 0 ? (
+            {sessions === null ? (
+              <Text style={styles.body}>Impossible de vérifier les sessions actives.</Text>
+            ) : sessions.length === 0 ? (
               <Text style={styles.body}>Aucune session active détectée.</Text>
             ) : (
               sessions.map((securitySession) => (
@@ -289,7 +295,7 @@ export function SecurityCenterScreen(
                 </View>
               ))
             )}
-            {sessions.length > 0 ? (
+            {sessions !== null && sessions.length > 0 ? (
               <MotionPressable
                 accessibilityLabel="Déconnecter tous les appareils"
                 disabled={busyId !== null}
@@ -307,7 +313,9 @@ export function SecurityCenterScreen(
 
           <GlassPanel accentColor={securityTheme.accent} style={styles.panel}>
             <Text style={styles.heading}>Alertes de sécurité récentes</Text>
-            {securityAlerts.length === 0 ? (
+            {securityAlerts === null ? (
+              <Text style={styles.body}>Impossible de vérifier les alertes récentes.</Text>
+            ) : securityAlerts.length === 0 ? (
               <Text style={styles.body}>Aucune alerte de sécurité récente.</Text>
             ) : (
               securityAlerts.map((notification) => (
@@ -333,7 +341,9 @@ export function SecurityCenterScreen(
               Les passkeys utilisent WebAuthn côté serveur. L’ajout d’une nouvelle passkey ne sera
               proposé dans l’app que lorsque le pont natif compatible sera raccordé et vérifié.
             </Text>
-            {passkeys.length === 0 ? (
+            {passkeys === null ? (
+              <Text style={styles.body}>Impossible de vérifier les passkeys actives.</Text>
+            ) : passkeys.length === 0 ? (
               <Text style={styles.body}>Aucune passkey active.</Text>
             ) : (
               passkeys.map((passkey) => (

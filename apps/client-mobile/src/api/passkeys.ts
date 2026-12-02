@@ -1,4 +1,6 @@
 import type { ClientSession } from "./client-session";
+import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 
 export interface ClientPasskey {
   id: string;
@@ -7,10 +9,6 @@ export interface ClientPasskey {
   backedUp: boolean;
   createdAt: string;
   lastUsedAt: string | null;
-}
-
-function baseUrl(session: ClientSession): string {
-  return session.apiBaseUrl.replace(/\/$/, "");
 }
 
 function headers(session: ClientSession): HeadersInit {
@@ -40,11 +38,18 @@ export async function listPasskeys(
   session: ClientSession,
   fetcher: typeof fetch = fetch,
 ): Promise<ClientPasskey[]> {
-  const response = await fetcher(`${baseUrl(session)}/v1/identity/passkeys`, {
-    headers: headers(session),
+  const url = `${walletStatementApiBaseUrl(session)}/v1/identity/passkeys`;
+  const requestHeaders = headers(session);
+  const payload = await withDocumentRequestDeadline(async (signal) => {
+    const response = await fetcher(url, {
+      headers: requestHeaders,
+      signal,
+      redirect: "error",
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error("Passkeys impossibles à charger.");
+    return (await response.json()) as unknown;
   });
-  const payload: unknown = await response.json();
-  if (!response.ok) throw new Error("Passkeys impossibles à charger.");
   if (!Array.isArray(payload)) throw new Error("Réponse passkeys invalide.");
   return payload.map(parsePasskey);
 }
@@ -55,14 +60,27 @@ export async function revokePasskey(
   reason: string,
   fetcher: typeof fetch = fetch,
 ): Promise<void> {
-  const response = await fetcher(`${baseUrl(session)}/v1/identity/passkeys/${passkeyId}`, {
-    method: "DELETE",
-    headers: headers(session),
-    body: JSON.stringify({ reason }),
-  });
-  if (response.status === 204) return;
+  if (passkeyId === "" || passkeyId === "." || passkeyId === "..")
+    throw new Error("La référence de la passkey est invalide.");
+  const url = `${walletStatementApiBaseUrl(session)}/v1/identity/passkeys/${encodeURIComponent(passkeyId)}`;
+  const requestHeaders = headers(session);
+  const body = JSON.stringify({ reason });
+  const status = await withDocumentRequestDeadline(
+    async (signal) =>
+      (
+        await fetcher(url, {
+          method: "DELETE",
+          headers: requestHeaders,
+          body,
+          signal,
+          redirect: "error",
+          cache: "no-store",
+        })
+      ).status,
+  );
+  if (status === 204) return;
   throw new Error(
-    response.status === 403
+    status === 403
       ? "Une authentification forte est requise pour révoquer cette passkey."
       : "Passkey impossible à révoquer.",
   );
