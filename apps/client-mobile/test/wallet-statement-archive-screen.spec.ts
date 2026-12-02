@@ -175,3 +175,21 @@ void test("archive UI is explicit, shares busy guards, refreshes metadata and ke
     for (const effect of effects) assert.ok(!effect[1]?.includes(".archive("));
   }
 });
+
+void test("back can cancel a download while an older completion cannot release a newer operation", () => {
+  const screen = readFileSync(
+    new URL("../src/screens/FinancialDocumentsScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  const back =
+    /accessibilityHint="Retourne à la liste des documents"([\s\S]*?)Retour aux documents/.exec(
+      screen,
+    )?.[1];
+  assert.ok(back);
+  assert.ok(back.includes("disabled={archiving}"));
+  assert.match(back, /requests\.invalidate\("download"\);[\s\S]*documentOperation\.current = null/);
+  assert.match(
+    screen,
+    /if \(documentOperation\.current === operation\) \{\s*documentOperation\.current = null;\s*setDownloading\(false\);/,
+  );
+});

@@ -61,7 +61,7 @@ function FinancialDocumentsContent({
   const [downloading, setDownloading] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
-  const downloadLock = useRef(false);
+  const documentOperation = useRef<symbol | null>(null);
   const [requests] = useState(createDocumentRequestGate);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
@@ -178,7 +178,7 @@ function FinancialDocumentsContent({
   );
 
   const downloadDocument = async (format: "pdf" | "csv" = "pdf") => {
-    if (session === null || selected === null || downloadLock.current) return;
+    if (session === null || selected === null || documentOperation.current !== null) return;
     const privateStatement = canRequestPrivateWalletStatement(selected);
     if (format === "csv" && !privateStatement) return;
     if (
@@ -186,7 +186,8 @@ function FinancialDocumentsContent({
       (selected.documentType !== "SUBSCRIPTION_INVOICE" || selected.subscriptionInvoice === null)
     )
       return;
-    downloadLock.current = true;
+    const operation = Symbol();
+    documentOperation.current = operation;
     const current = requests.begin("download");
     setDownloading(true);
     setError(null);
@@ -206,8 +207,10 @@ function FinancialDocumentsContent({
       if (current())
         setError(caught instanceof Error ? caught.message : "Le document est indisponible.");
     } finally {
-      setDownloading(false);
-      downloadLock.current = false;
+      if (documentOperation.current === operation) {
+        documentOperation.current = null;
+        setDownloading(false);
+      }
     }
   };
 
@@ -216,10 +219,11 @@ function FinancialDocumentsContent({
       session === null ||
       selected === null ||
       !canRequestPrivateWalletStatement(selected) ||
-      downloadLock.current
+      documentOperation.current !== null
     )
       return;
-    downloadLock.current = true;
+    const operation = Symbol();
+    documentOperation.current = operation;
     const current = requests.begin("archive");
     const document = selected;
     setArchiving(true);
@@ -257,7 +261,7 @@ function FinancialDocumentsContent({
         );
     } finally {
       if (current()) setArchiving(false);
-      downloadLock.current = false;
+      if (documentOperation.current === operation) documentOperation.current = null;
     }
   };
 
@@ -273,11 +277,12 @@ function FinancialDocumentsContent({
         </Text>
         <ActionButton
           accessibilityHint="Retourne à la liste des documents"
-          disabled={archiving || downloading}
+          disabled={archiving}
           onPress={() => {
             requests.invalidate("detail");
             requests.invalidate("download");
             requests.invalidate("archive");
+            documentOperation.current = null;
             setArchiveNotice(null);
             setDownloading(false);
             setSelected(null);
