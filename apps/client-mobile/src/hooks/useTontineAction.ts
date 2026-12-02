@@ -18,7 +18,7 @@ export function useTontineAction(scope: string, online: boolean) {
   const [gate] = useState(createTontineActionGate);
   const running = useRef(false);
   const latest = useRef({ scope, online, mounted: true });
-  latest.current.scope = scope;
+  if (latest.current.scope !== scope) latest.current = { ...latest.current, scope };
   latest.current.online = online;
   const [state, setState] = useState({ scope, busy: false, error: "", notice: "" });
   useEffect(() => {
@@ -29,25 +29,32 @@ export function useTontineAction(scope: string, online: boolean) {
   }, []);
   const valid = () => latest.current.mounted && latest.current.scope === scope;
   const run = async <T>(
-    task: () => Promise<T>,
+    task: (isCurrent: () => boolean) => Promise<T>,
     onSuccess: (result: T) => void,
     notice = "Action confirmée.",
   ) => {
     if (!latest.current.online || !valid() || running.current) return;
+    const lease = latest.current;
+    const isCurrent = () => valid() && latest.current === lease;
     running.current = true;
     try {
       await gate(async () => {
-        if (valid()) setState({ scope, busy: true, error: "", notice: "" });
-        const result = await task();
-        if (valid()) {
+        if (isCurrent()) setState({ scope, busy: true, error: "", notice: "" });
+        const result = await task(() => isCurrent() && latest.current.online);
+        if (isCurrent()) {
           onSuccess(result);
           setState({ scope, busy: false, error: "", notice });
         }
       });
     } catch (error) {
-      if (valid()) setState({ scope, busy: false, error: tontineActionError(error), notice: "" });
+      if (isCurrent())
+        setState({ scope, busy: false, error: tontineActionError(error), notice: "" });
     } finally {
       running.current = false;
+      if (!isCurrent() && latest.current.mounted)
+        setState((previous) =>
+          previous.scope === scope && previous.busy ? { ...previous, busy: false } : previous,
+        );
     }
   };
   return { ...(state.scope === scope ? state : { busy: false, error: "", notice: "" }), run };

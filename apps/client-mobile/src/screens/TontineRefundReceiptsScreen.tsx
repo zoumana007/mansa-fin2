@@ -30,7 +30,7 @@ export function TontineRefundReceiptsScreen({
   const [revision, setRevision] = useState(0);
   const online = connectionState === "online";
   const action = useTontineAction(
-    `${session.apiBaseUrl}:${session.accessToken}:${reference}`,
+    `${session.apiBaseUrl}:${session.accessToken}:${session.payerWalletId}:${reference}:${receipt?.publicReference ?? ""}`,
     online,
   );
   useEffect(() => {
@@ -119,13 +119,14 @@ export function TontineRefundReceiptsScreen({
               disabled={!online || action.busy}
               onPress={() => {
                 void action.run(
-                  async () => {
+                  async (isCurrent) => {
                     const { downloadAndShareTontineRefundReceiptPdf } =
                       await import("../services/tontine-receipt-pdf");
                     return downloadAndShareTontineRefundReceiptPdf(
                       session,
                       reference,
                       receipt.sourceSnapshot.refundReference,
+                      isCurrent,
                     );
                   },
                   () => undefined,

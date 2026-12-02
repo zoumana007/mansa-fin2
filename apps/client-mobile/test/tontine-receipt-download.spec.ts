@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   tontineReceiptPdfUrl,
   tontineReceiptPdfFileName,
@@ -213,6 +214,30 @@ void test("uncompressed Content-Length must match actual bytes; compressed lengt
     await downloadPrivatePdf(session, input, state.transport);
     assert.equal(state.shared.length, 1);
   }
+});
+
+void test("all three Tontine receipt screens forward the active action to native sharing", () => {
+  const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
+  const financial = source("screens/TontineFinancialScreen.tsx");
+  const refund = source("screens/TontineRefundReceiptsScreen.tsx");
+  const adapter = source("services/tontine-receipt-pdf.ts");
+  const action = source("hooks/useTontineAction.ts");
+  assert.match(
+    financial,
+    /downloadAndShareTontineContributionReceiptPdf\(\s*session,\s*record\.publicReference,\s*isCurrent/,
+  );
+  assert.match(
+    financial,
+    /downloadAndShareTontineReceiptPdf\(\s*session,\s*reference,\s*roundNumber,\s*isCurrent/,
+  );
+  assert.match(
+    refund,
+    /downloadAndShareTontineRefundReceiptPdf\(\s*session,\s*reference,\s*receipt\.sourceSnapshot\.refundReference,\s*isCurrent/,
+  );
+  assert.ok(refund.includes('receipt?.publicReference ?? ""'));
+  assert.equal((adapter.match(/},\s*canShare,?\s*\)/g) ?? []).length, 3);
+  assert.ok(action.includes("latest.current === lease"));
+  assert.ok(action.includes("task(() => isCurrent() && latest.current.online)"));
 });
 
 void test("receipt download encodes references and never places credentials in URLs", () => {

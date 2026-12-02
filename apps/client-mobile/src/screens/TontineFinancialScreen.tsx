@@ -52,7 +52,7 @@ export function TontineContributionScreen({
   const key = useRef<string | null>(null);
   const online = connectionState === "online";
   const action = useTontineAction(
-    `${session.apiBaseUrl}:${session.accessToken}:${session.payerWalletId}:${initial.publicReference}`,
+    `${session.apiBaseUrl}:${session.accessToken}:${session.payerWalletId}:${reference}:${initial.publicReference}`,
     online,
   );
   useEffect(() => {
@@ -199,12 +199,13 @@ export function TontineContributionScreen({
             disabled={!online || loading || error !== "" || action.busy}
             onPress={() => {
               void action.run(
-                async () => {
+                async (isCurrent) => {
                   const { downloadAndShareTontineContributionReceiptPdf } =
                     await import("../services/tontine-receipt-pdf");
                   return downloadAndShareTontineContributionReceiptPdf(
                     session,
                     record.publicReference,
+                    isCurrent,
                   );
                 },
                 () => undefined,
@@ -232,7 +233,7 @@ export function TontineReceiptScreen({
   const [revision, setRevision] = useState(0);
   const online = connectionState === "online";
   const action = useTontineAction(
-    `${session.accessToken}:${reference}:receipt:${String(roundNumber)}`,
+    `${session.apiBaseUrl}:${session.accessToken}:${session.payerWalletId}:${reference}:receipt:${String(roundNumber)}`,
     online,
   );
   useEffect(() => {
@@ -323,10 +324,15 @@ export function TontineReceiptScreen({
               disabled={!online || action.busy}
               onPress={() => {
                 void action.run(
-                  async () => {
+                  async (isCurrent) => {
                     const { downloadAndShareTontineReceiptPdf } =
                       await import("../services/tontine-receipt-pdf");
-                    return downloadAndShareTontineReceiptPdf(session, reference, roundNumber);
+                    return downloadAndShareTontineReceiptPdf(
+                      session,
+                      reference,
+                      roundNumber,
+                      isCurrent,
+                    );
                   },
                   () => undefined,
                   "PDF téléchargé. Vous pouvez l’enregistrer ou le partager depuis le menu de votre téléphone.",
