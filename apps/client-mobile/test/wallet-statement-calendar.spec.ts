@@ -50,8 +50,9 @@ void test("existing document screen wires native dates, server resolution, persi
     panel.indexOf("validateWalletStatementPeriod(requested)") <
       panel.indexOf("setPeriod(requested)"),
   );
-  assert.ok(
-    panel.includes("downloadAndShareWalletStatementPdf(session, confirmed.publicReference)"),
+  assert.match(
+    panel,
+    /downloadAndShareWalletStatementPdf\(\s*session,\s*confirmed\.publicReference,\s*\(\) => epoch\.current === current,/,
   );
   assert.ok(panel.includes("epoch.current !== current"));
   assert.match(panel, /date de fin\s+exclue/);

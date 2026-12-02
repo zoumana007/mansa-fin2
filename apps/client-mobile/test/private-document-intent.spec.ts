@@ -211,3 +211,29 @@ void test("native sharing metadata is bound to a projected request rather than t
   assert.ok(source.includes('request.format === "pdf" ? "com.adobe.pdf"'));
   assert.ok(source.includes('request.format === "pdf" ? "application/pdf"'));
 });
+
+void test("statement and invoice adapters forward the screen's revocable sharing guard", () => {
+  for (const [file, method] of [
+    ["wallet-statement-pdf", "downloadAndSharePrivatePdf"],
+    ["wallet-statement-csv", "downloadAndSharePrivateDocument"],
+    ["subscription-invoice-pdf", "downloadAndSharePrivatePdf"],
+  ] as const) {
+    const adapter = readFileSync(new URL(`../src/services/${file}.ts`, import.meta.url), "utf8");
+    assert.match(
+      adapter,
+      new RegExp(`return ${method}\\(\\s*session,[^}]+}\\s*,\\s*canShare,?\\s*\\)`),
+    );
+  }
+  const screen = readFileSync(
+    new URL("../src/screens/FinancialDocumentsScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    screen,
+    /downloadAndShareWalletStatementPdf\(session, selected\.publicReference, current\)/,
+  );
+  assert.match(
+    screen,
+    /downloadAndShareSubscriptionInvoicePdf\(\s*session,\s*selected\.subscriptionInvoice\.publicReference,\s*current,/,
+  );
+});

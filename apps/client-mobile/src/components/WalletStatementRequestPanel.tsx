@@ -163,9 +163,17 @@ export function WalletStatementRequestPanel({
           await onConfirmed(result);
         }
       } else if (action === "download" && confirmed !== null) {
-        await downloadAndShareWalletStatementPdf(session, confirmed.publicReference);
+        await downloadAndShareWalletStatementPdf(
+          session,
+          confirmed.publicReference,
+          () => epoch.current === current,
+        );
       } else if (action === "csv" && confirmed !== null) {
-        await downloadAndShareWalletStatementCsv(session, confirmed.publicReference);
+        await downloadAndShareWalletStatementCsv(
+          session,
+          confirmed.publicReference,
+          () => epoch.current === current,
+        );
       } else if (action === "new" && confirmed !== null) {
         await flow.acknowledge(confirmed.publicReference);
         if (epoch.current === current) {

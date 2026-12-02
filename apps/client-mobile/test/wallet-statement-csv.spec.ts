@@ -125,11 +125,14 @@ void test("CSV is wired in both the confirmed creation panel and existing docume
     "utf8",
   );
   const native = readFileSync(new URL("../src/services/private-pdf.ts", import.meta.url), "utf8");
-  assert.ok(
-    panel.includes("downloadAndShareWalletStatementCsv(session, confirmed.publicReference)"),
+  assert.match(
+    panel,
+    /downloadAndShareWalletStatementCsv\(\s*session,\s*confirmed\.publicReference,\s*\(\) => epoch\.current === current,/,
   );
   assert.ok(
-    screen.includes("downloadAndShareWalletStatementCsv(session, selected.publicReference)"),
+    screen.includes(
+      "downloadAndShareWalletStatementCsv(session, selected.publicReference, current)",
+    ),
   );
   assert.ok(native.includes("public.comma-separated-values-text"));
   assert.ok(native.includes('"text/csv"'));

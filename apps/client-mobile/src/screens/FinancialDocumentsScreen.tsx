@@ -193,12 +193,13 @@ function FinancialDocumentsContent({
     try {
       if (privateStatement) {
         if (format === "csv")
-          await downloadAndShareWalletStatementCsv(session, selected.publicReference);
-        else await downloadAndShareWalletStatementPdf(session, selected.publicReference);
+          await downloadAndShareWalletStatementCsv(session, selected.publicReference, current);
+        else await downloadAndShareWalletStatementPdf(session, selected.publicReference, current);
       } else if (selected.subscriptionInvoice !== null) {
         await downloadAndShareSubscriptionInvoicePdf(
           session,
           selected.subscriptionInvoice.publicReference,
+          current,
         );
       }
     } catch (caught) {
