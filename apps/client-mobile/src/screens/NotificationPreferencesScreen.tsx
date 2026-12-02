@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
@@ -11,27 +11,52 @@ import { notificationCategoryLabel } from "../api/notifications";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
 const labels = { EMAIL: "E-mail", PUSH: "Push", SMS: "SMS" } as const;
 
-export function NotificationPreferencesScreen({
-  connectionState,
-  onBack,
-  session,
-}: ClientRuntime & { onBack: () => void }) {
+type PreferencesProps = ClientRuntime & { onBack: () => void };
+
+export function NotificationPreferencesScreen(props: PreferencesProps) {
+  return (
+    <NotificationPreferencesContent
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function NotificationPreferencesContent({ connectionState, onBack, session }: PreferencesProps) {
   const [items, setItems] = useState<ClientNotificationPreference[] | null>(null);
   const [updating, setUpdating] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [requests] = useState(createDocumentRequestGate);
+  const active = useRef<symbol | null>(null);
   const load = useCallback(async () => {
-    if (session === null || connectionState !== "online") return;
+    if (session === null || connectionState !== "online" || active.current !== null) return;
+    const operation = Symbol();
+    active.current = operation;
+    const current = requests.begin("preferences");
+    setItems(null);
+    setUpdating(null);
     setError(null);
     try {
-      setItems(await getClientNotificationPreferences(session));
+      const loaded = await getClientNotificationPreferences(session);
+      if (current()) setItems(loaded);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Préférences indisponibles.");
+      if (current())
+        setError(caught instanceof Error ? caught.message : "Préférences indisponibles.");
+    } finally {
+      if (active.current === operation) active.current = null;
     }
-  }, [connectionState, session]);
-  useEffect(() => void load(), [load]);
+  }, [connectionState, requests, session]);
+  useEffect(() => {
+    void load();
+    return () => {
+      requests.invalidate();
+      active.current = null;
+    };
+  }, [load, requests]);
   const groups = useMemo(() => {
     const result = new Map<string, ClientNotificationPreference[]>();
     for (const item of items ?? [])
@@ -39,7 +64,17 @@ export function NotificationPreferencesScreen({
     return [...result.entries()];
   }, [items]);
   const toggle = async (item: ClientNotificationPreference) => {
-    if (session === null || item.mandatory) return;
+    if (
+      session === null ||
+      connectionState !== "online" ||
+      item.mandatory ||
+      active.current !== null ||
+      error !== null
+    )
+      return;
+    const operation = Symbol();
+    active.current = operation;
+    const current = requests.begin("preferences");
     const key = `${item.category}:${item.channel}`;
     setUpdating(key);
     setError(null);
@@ -49,18 +84,27 @@ export function NotificationPreferencesScreen({
         channel: item.channel,
         enabled: !item.enabled,
       });
+      if (!current()) return;
       setItems(
-        (current) =>
-          current?.map((candidate) =>
+        (items) =>
+          items?.map((candidate) =>
             candidate.category === saved.category && candidate.channel === saved.channel
               ? saved
               : candidate,
           ) ?? null,
       );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Préférence impossible à modifier.");
+    } catch {
+      if (current()) {
+        setItems(null);
+        setError(
+          "Impossible de confirmer la modification. Actualisez les préférences avant de réessayer.",
+        );
+      }
     } finally {
-      setUpdating(null);
+      if (active.current === operation) {
+        active.current = null;
+        if (current()) setUpdating(null);
+      }
     }
   };
   if (session === null || connectionState !== "online")
@@ -83,7 +127,14 @@ export function NotificationPreferencesScreen({
       >
         Retour
       </ActionButton>
-      {error === null ? null : <ContentState message={error} state="error" />}
+      {error === null ? null : (
+        <>
+          <ContentState message={error} state="error" />
+          <ActionButton onPress={() => void load()} variant="secondary">
+            Actualiser les préférences
+          </ActionButton>
+        </>
+      )}
       {groups.map(([category, preferences]) => (
         <GlassPanel accentColor={clientSpaceThemes.home.accent} key={category} style={styles.group}>
           <Text style={styles.category}>{notificationCategoryLabel(category)}</Text>
@@ -95,9 +146,9 @@ export function NotificationPreferencesScreen({
                 accessibilityRole="switch"
                 accessibilityState={{
                   checked: item.enabled,
-                  disabled: item.mandatory || updating === key,
+                  disabled: item.mandatory || updating !== null,
                 }}
-                disabled={item.mandatory || updating === key}
+                disabled={item.mandatory || updating !== null}
                 key={key}
                 onPress={() => void toggle(item)}
                 style={[
