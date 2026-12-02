@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { requestPrivateAccount } from "./private-account-request";
 
 export type ClientPrivacyRequestType =
   | "ACCESS"
@@ -29,67 +30,65 @@ export interface ClientPrivacyRequest {
 
 type Fetcher = typeof fetch;
 
-function createPrivacyIdempotencyKey(): string {
-  return `mobile-privacy-${globalThis.crypto.randomUUID()}`;
+const path = "/v1/privacy/requests/me";
+const privacyError =
+  "Impossible de confirmer la demande de confidentialité. Vérifiez son état avant de réessayer.";
+
+export async function listClientPrivacyRequests(session: ClientSession, fetcher: Fetcher = fetch) {
+  const items = await requestPrivateAccount<ClientPrivacyRequest[]>(
+    session,
+    path,
+    { method: "GET", error: privacyError },
+    fetcher,
+  );
+  if (!Array.isArray(items)) throw new Error(privacyError);
+  return items;
 }
 
-async function request<T>(
+export async function createClientPrivacyRequest(
   session: ClientSession,
-  path: string,
-  init: RequestInit,
-  fetcher: Fetcher,
-): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    ...init,
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      ...(init.body === undefined ? {} : { "content-type": "application/json" }),
-    },
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Les demandes de confidentialité sont momentanément indisponibles.";
-    throw new Error(message);
-  }
-  return payload as T;
-}
-
-export function listClientPrivacyRequests(session: ClientSession, fetcher: Fetcher = fetch) {
-  return request<ClientPrivacyRequest[]>(session, "/v1/privacy/requests/me", {}, fetcher);
-}
-
-export function createClientPrivacyRequest(
-  session: ClientSession,
-  input: { type: ClientPrivacyRequestType; description: string; idempotencyKey?: string },
+  input: { type: ClientPrivacyRequestType; description: string; idempotencyKey: string },
   fetcher: Fetcher = fetch,
 ) {
-  return request<ClientPrivacyRequest>(
+  const body = {
+    type: input.type,
+    description: input.description.trim(),
+    idempotencyKey: input.idempotencyKey,
+  };
+  const saved = await requestPrivateAccount<ClientPrivacyRequest | null>(
     session,
-    "/v1/privacy/requests/me",
+    path,
     {
       method: "POST",
-      body: JSON.stringify({
-        type: input.type,
-        description: input.description.trim(),
-        idempotencyKey: input.idempotencyKey ?? createPrivacyIdempotencyKey(),
-      }),
+      body,
+      error: privacyError,
     },
     fetcher,
   );
+  if (
+    !saved ||
+    typeof saved.id !== "string" ||
+    saved.type !== body.type ||
+    saved.description !== body.description
+  )
+    throw new Error(privacyError);
+  return saved;
 }
 
-export function cancelClientPrivacyRequest(
+export async function cancelClientPrivacyRequest(
   session: ClientSession,
   item: Pick<ClientPrivacyRequest, "id" | "version">,
   fetcher: Fetcher = fetch,
 ) {
-  return request<ClientPrivacyRequest>(
+  if (item.id === "" || item.id === "." || item.id === "..") throw new Error(privacyError);
+  const { id, version } = item;
+  const saved = await requestPrivateAccount<ClientPrivacyRequest | null>(
     session,
-    `/v1/privacy/requests/me/${encodeURIComponent(item.id)}/cancel`,
-    { method: "POST", body: JSON.stringify({ expectedVersion: item.version }) },
+    `${path}/${encodeURIComponent(id)}/cancel`,
+    { method: "POST", body: { expectedVersion: version }, error: privacyError },
     fetcher,
   );
+  if (saved?.id !== id || saved.status !== "CANCELLED" || saved.version !== version + 1)
+    throw new Error(privacyError);
+  return saved;
 }

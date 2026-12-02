@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
@@ -7,28 +7,49 @@ import { saveClientProfile } from "../api/profile";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
 const profileTheme = clientSpaceThemes.home;
 
-export function ProfileEditorScreen({
+type ProfileEditorProps = ClientRuntime & {
+  initialProfile: ClientProfile | null;
+  onBack: () => void;
+  onSaved: (profile: ClientProfile) => void;
+};
+
+export function ProfileEditorScreen(props: ProfileEditorProps) {
+  return (
+    <ProfileEditorContent
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function ProfileEditorContent({
   initialProfile,
   onBack,
   onSaved,
   connectionState,
   session,
-}: ClientRuntime & {
-  initialProfile: ClientProfile | null;
-  onBack: () => void;
-  onSaved: (profile: ClientProfile) => void;
-}) {
+}: ProfileEditorProps) {
   const [firstName, setFirstName] = useState(initialProfile?.firstName ?? "");
   const [lastName, setLastName] = useState(initialProfile?.lastName ?? "");
   const [username, setUsername] = useState(initialProfile?.username ?? "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requests] = useState(createDocumentRequestGate);
+  const active = useRef<symbol | null>(null);
+  useEffect(() => {
+    setSaving(false);
+    return () => {
+      requests.invalidate();
+      active.current = null;
+    };
+  }, [requests, session, connectionState]);
 
   const save = async () => {
-    if (session === null || connectionState !== "online" || saving) return;
+    if (session === null || connectionState !== "online" || active.current !== null) return;
     const normalizedUsername = username.trim().toLowerCase();
     if (!/^[a-z][a-z0-9_]{2,29}$/.test(normalizedUsername)) {
       setError("L’identifiant doit contenir 3 à 30 lettres minuscules, chiffres ou underscores.");
@@ -38,6 +59,9 @@ export function ProfileEditorScreen({
       setError("Le prénom et le nom sont obligatoires.");
       return;
     }
+    const operation = Symbol();
+    active.current = operation;
+    const current = requests.begin("profile");
     setSaving(true);
     setError(null);
     try {
@@ -46,12 +70,19 @@ export function ProfileEditorScreen({
         firstName,
         lastName,
       });
+      if (!current()) return;
       onSaved(profile);
       onBack();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Le profil ne peut pas être enregistré.");
+      if (current())
+        setError(
+          caught instanceof Error ? caught.message : "Le profil ne peut pas être enregistré.",
+        );
     } finally {
-      setSaving(false);
+      if (active.current === operation) {
+        active.current = null;
+        if (current()) setSaving(false);
+      }
     }
   };
 
@@ -68,6 +99,7 @@ export function ProfileEditorScreen({
       </GlassPanel>
       <TextInput
         accessibilityLabel="Prénom"
+        editable={!saving}
         autoComplete="given-name"
         onChangeText={setFirstName}
         placeholder="Prénom"
@@ -77,6 +109,7 @@ export function ProfileEditorScreen({
       />
       <TextInput
         accessibilityLabel="Nom"
+        editable={!saving}
         autoComplete="family-name"
         onChangeText={setLastName}
         placeholder="Nom"
@@ -86,6 +119,7 @@ export function ProfileEditorScreen({
       />
       <TextInput
         accessibilityLabel="Identifiant public Mansa"
+        editable={!saving}
         autoCapitalize="none"
         autoCorrect={false}
         maxLength={30}
@@ -107,8 +141,11 @@ export function ProfileEditorScreen({
       ) : null}
       {error === null ? null : <ContentState message={error} state="error" />}
       <ActionButton
-        accessibilityHint="Revient au profil sans enregistrer"
-        onPress={onBack}
+        accessibilityHint="Revient au profil"
+        onPress={() => {
+          requests.invalidate();
+          onBack();
+        }}
         variant="secondary"
       >
         Annuler

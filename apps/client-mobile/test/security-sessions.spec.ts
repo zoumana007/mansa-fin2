@@ -22,14 +22,15 @@ void test("security sessions use only authenticated self-service routes", async 
     assert.equal(init.redirect, "error");
     assert.equal(init.cache, "no-store");
     assert.ok(init.signal);
+    const url = new Request(input).url;
     calls.push({
       method: init.method ?? "GET",
-      url: new Request(input).url,
+      url,
     });
     const body =
       init.method !== "DELETE"
         ? "[]"
-        : String(input).endsWith("session%2Fid")
+        : url.endsWith("session%2Fid")
           ? '{"id":"session/id","current":false,"revoked":true}'
           : '{"current":true,"revoked":1}';
     return Promise.resolve(

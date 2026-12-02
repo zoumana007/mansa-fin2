@@ -45,6 +45,8 @@ void test("profile creation normalizes the public username and uses the self-ser
     assert.equal(url, "https://api.mansa.test/v1/profiles/me");
     assert.ok(init !== undefined);
     assert.equal(init.method, "PUT");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
     if (typeof init.body !== "string") assert.fail("Profile body must be JSON");
     body = JSON.parse(init.body) as unknown;
@@ -70,6 +72,33 @@ void test("profile creation normalizes the public username and uses the self-ser
   );
   assert.equal(profile.username, "zou_mansa");
   assert.deepEqual(body, { username: "zou_mansa", firstName: "Zou", lastName: "Camara" });
+});
+
+void test("profile writes do not trust a mismatched save or send to an insecure origin", async () => {
+  const session: ClientSession = {
+    accessToken: "access-token",
+    apiBaseUrl: "https://api.mansa.test",
+    payerWalletId: "wallet-id",
+  };
+  const input = { username: "mansa_user", firstName: "Awa", lastName: "Camara" };
+  let requests = 0;
+  const fetcher: typeof fetch = () => {
+    requests++;
+    return Promise.resolve(
+      Response.json({
+        ...input,
+        username: "different_user",
+        id: "profile",
+        mansaIdentifier: "mansa123",
+        version: 1,
+      }),
+    );
+  };
+  await assert.rejects(
+    saveClientProfile({ ...session, apiBaseUrl: "http://remote.test" }, input, fetcher),
+  );
+  assert.equal(requests, 0);
+  await assert.rejects(saveClientProfile(session, input, fetcher), /ne confirme pas/);
 });
 
 void test("phone contact resolution posts only the selected phone numbers to the authenticated endpoint", async () => {

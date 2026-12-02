@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { requestPrivateAccount } from "./private-account-request";
 
 export interface ClientProfile {
   id: string;
@@ -37,78 +38,25 @@ export interface MansaPhoneContact {
 
 type Fetcher = typeof fetch;
 
-async function get<T>(session: ClientSession, path: string, fetcher: Fetcher): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    headers: { authorization: `Bearer ${session.accessToken}` },
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Le profil Mansa est indisponible.";
-    throw new Error(message);
-  }
-  return payload as T;
-}
-
-async function put<T>(
-  session: ClientSession,
-  path: string,
-  body: Record<string, string>,
-  fetcher: Fetcher,
-): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method: "PUT",
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Le profil Mansa ne peut pas être enregistré.";
-    throw new Error(message);
-  }
-  return payload as T;
-}
-
-async function post<T>(
-  session: ClientSession,
-  path: string,
-  body: Record<string, unknown>,
-  fetcher: Fetcher,
-): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method: "POST",
-    headers: {
-      authorization: `Bearer ${session.accessToken}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify(body),
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "La recherche de contacts Mansa est indisponible.";
-    throw new Error(message);
-  }
-  return payload as T;
-}
+const profileError = "Le profil Mansa est indisponible. Réessayez.";
 
 export async function getClientProfileOverview(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ClientProfileOverview> {
   const [profileResult, kycResult] = await Promise.allSettled([
-    get<ClientProfile | null>(session, "/v1/profiles/me", fetcher),
-    get<ClientKycStatus | null>(session, "/v1/kyc/me", fetcher),
+    requestPrivateAccount<ClientProfile | null>(
+      session,
+      "/v1/profiles/me",
+      { method: "GET", error: profileError },
+      fetcher,
+    ),
+    requestPrivateAccount<ClientKycStatus | null>(
+      session,
+      "/v1/kyc/me",
+      { method: "GET", error: profileError },
+      fetcher,
+    ),
   ]);
   if (profileResult.status === "rejected") throw profileResult.reason;
   return {
@@ -122,16 +70,34 @@ export async function saveClientProfile(
   input: { username: string; firstName: string; lastName: string },
   fetcher: Fetcher = fetch,
 ): Promise<ClientProfile> {
-  return put<ClientProfile>(
+  const body = {
+    username: input.username.trim().toLowerCase(),
+    firstName: input.firstName.trim(),
+    lastName: input.lastName.trim(),
+  };
+  const saved = await requestPrivateAccount<ClientProfile | null>(
     session,
     "/v1/profiles/me",
     {
-      username: input.username.trim().toLowerCase(),
-      firstName: input.firstName.trim(),
-      lastName: input.lastName.trim(),
+      method: "PUT",
+      body,
+      error:
+        "Impossible de confirmer l’enregistrement du profil. Vérifiez votre profil avant de réessayer.",
     },
     fetcher,
   );
+  if (
+    !saved ||
+    typeof saved.id !== "string" ||
+    typeof saved.mansaIdentifier !== "string" ||
+    !Number.isSafeInteger(saved.version) ||
+    saved.version < 1 ||
+    saved.username !== body.username ||
+    saved.firstName !== body.firstName ||
+    saved.lastName !== body.lastName
+  )
+    throw new Error("Le profil retourné ne confirme pas votre modification.");
+  return saved;
 }
 
 export function resolveMansaPhoneContacts(
@@ -140,10 +106,14 @@ export function resolveMansaPhoneContacts(
   defaultCountryCode: string,
   fetcher: Fetcher = fetch,
 ): Promise<MansaPhoneContact[]> {
-  return post<MansaPhoneContact[]>(
+  return requestPrivateAccount<MansaPhoneContact[]>(
     session,
     "/v1/profiles/recipients/contacts",
-    { contacts, defaultCountryCode },
+    {
+      method: "POST",
+      body: { contacts, defaultCountryCode },
+      error: "La recherche de contacts Mansa est indisponible.",
+    },
     fetcher,
   );
 }

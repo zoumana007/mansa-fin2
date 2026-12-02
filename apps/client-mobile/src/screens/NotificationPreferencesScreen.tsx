@@ -130,7 +130,11 @@ function NotificationPreferencesContent({ connectionState, onBack, session }: Pr
       {error === null ? null : (
         <>
           <ContentState message={error} state="error" />
-          <ActionButton onPress={() => void load()} variant="secondary">
+          <ActionButton
+            accessibilityHint="Recharge les réglages enregistrés auprès de Mansa"
+            onPress={() => void load()}
+            variant="secondary"
+          >
             Actualiser les préférences
           </ActionButton>
         </>

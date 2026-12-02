@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { randomUUID } from "expo-crypto";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
@@ -13,6 +14,7 @@ import {
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
 const privacyTheme = clientSpaceThemes.home;
 const requestTypes: readonly { type: ClientPrivacyRequestType; label: string; hint: string }[] = [
@@ -66,67 +68,103 @@ function statusLabel(status: string): string {
   );
 }
 
-export function PrivacyRequestsScreen({
-  connectionState,
-  onBack,
-  session,
-}: ClientRuntime & { onBack: () => void }) {
-  const [items, setItems] = useState<ClientPrivacyRequest[]>([]);
+type PrivacyProps = ClientRuntime & { onBack: () => void };
+
+export function PrivacyRequestsScreen(props: PrivacyProps) {
+  return (
+    <PrivacyRequestsContent
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function PrivacyRequestsContent({ connectionState, onBack, session }: PrivacyProps) {
+  const [items, setItems] = useState<ClientPrivacyRequest[] | null>(null);
   const [type, setType] = useState<ClientPrivacyRequestType>("ACCESS");
   const [description, setDescription] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requests] = useState(createDocumentRequestGate);
+  const active = useRef<symbol | null>(null);
+  const pending = useRef<{
+    type: ClientPrivacyRequestType;
+    description: string;
+    idempotencyKey: string;
+  } | null>(null);
+  const [retrying, setRetrying] = useState(false);
+
+  const run = useCallback(
+    async (task: (current: () => boolean) => Promise<void>) => {
+      if (session === null || connectionState !== "online" || active.current !== null) return;
+      const operation = Symbol();
+      active.current = operation;
+      const current = requests.begin("privacy");
+      setLoading(true);
+      setError(null);
+      try {
+        await task(current);
+      } catch (caught) {
+        if (current())
+          setError(caught instanceof Error ? caught.message : "Les demandes sont indisponibles.");
+      } finally {
+        if (active.current === operation) {
+          active.current = null;
+          if (current()) setLoading(false);
+        }
+      }
+    },
+    [connectionState, requests, session],
+  );
 
   const load = useCallback(async () => {
-    if (session === null || connectionState !== "online") return;
-    setLoading(true);
-    setError(null);
-    try {
-      setItems(await listClientPrivacyRequests(session));
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Les demandes sont indisponibles.");
-    } finally {
-      setLoading(false);
-    }
-  }, [connectionState, session]);
+    if (session === null) return;
+    await run(async (current) => {
+      const loaded = await listClientPrivacyRequests(session);
+      if (current()) setItems(loaded);
+    });
+  }, [run, session]);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      requests.invalidate();
+      active.current = null;
+    };
+  }, [load, requests]);
 
   const submit = async () => {
-    if (session === null || connectionState !== "online" || loading) return;
+    if (session === null || connectionState !== "online" || active.current !== null) return;
     if (description.trim().length < 10) {
       setError("Expliquez votre demande en au moins 10 caractères.");
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const created = await createClientPrivacyRequest(session, { type, description });
-      setItems((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+    await run(async (current) => {
+      const intent = pending.current ?? {
+        type,
+        description: description.trim(),
+        idempotencyKey: `mobile-privacy-${randomUUID()}`,
+      };
+      pending.current = intent;
+      setRetrying(true);
+      const created = await createClientPrivacyRequest(session, intent);
+      if (!current()) return;
+      pending.current = null;
+      setRetrying(false);
+      setItems((items) => [created, ...(items ?? []).filter((item) => item.id !== created.id)]);
       setDescription("");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La demande ne peut pas être créée.");
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   const cancel = async (item: ClientPrivacyRequest) => {
-    if (session === null || loading) return;
-    setLoading(true);
-    setError(null);
-    try {
+    if (session === null || item.status !== "VERIFIED") return;
+    await run(async (current) => {
       const cancelled = await cancelClientPrivacyRequest(session, item);
-      setItems((current) =>
-        current.map((entry) => (entry.id === cancelled.id ? cancelled : entry)),
+      if (!current()) return;
+      setItems(
+        (items) => items?.map((entry) => (entry.id === cancelled.id ? cancelled : entry)) ?? null,
       );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "La demande ne peut pas être annulée.");
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   return (
@@ -144,7 +182,7 @@ export function PrivacyRequestsScreen({
           résultat n’est inventé par l’application.
         </Text>
       </GlassPanel>
-      {connectionState !== "online" ? (
+      {session === null || connectionState !== "online" ? (
         <ContentState
           state="empty"
           message="Une connexion est nécessaire pour vos demandes de confidentialité."
@@ -157,7 +195,8 @@ export function PrivacyRequestsScreen({
               <MotionPressable
                 accessibilityHint={item.hint}
                 accessibilityRole="radio"
-                accessibilityState={{ selected: type === item.type }}
+                accessibilityState={{ selected: type === item.type, disabled: loading || retrying }}
+                disabled={loading || retrying}
                 key={item.type}
                 onPress={() => {
                   setType(item.type);
@@ -172,6 +211,7 @@ export function PrivacyRequestsScreen({
           </View>
           <TextInput
             accessibilityLabel="Description de la demande de confidentialité"
+            editable={!loading && !retrying}
             maxLength={2000}
             multiline
             onChangeText={setDescription}
@@ -186,11 +226,24 @@ export function PrivacyRequestsScreen({
             disabled={loading}
             onPress={() => void submit()}
           >
-            {loading ? "Envoi…" : "Envoyer la demande"}
+            {retrying ? "Confirmer la même demande" : "Envoyer la demande"}
           </ActionButton>
           {error === null ? null : <ContentState state="error" message={error} />}
           <Text style={styles.sectionTitle}>Historique des demandes</Text>
-          {items.length === 0 && !loading ? (
+          <ActionButton
+            accessibilityHint="Recharge l’historique des demandes depuis Mansa"
+            disabled={loading}
+            onPress={() => void load()}
+            variant="secondary"
+          >
+            Actualiser l’historique
+          </ActionButton>
+          {items === null ? (
+            <ContentState
+              state={loading ? "loading" : "empty"}
+              message={loading ? "Chargement de l’historique…" : "Historique non vérifié."}
+            />
+          ) : items.length === 0 ? (
             <ContentState
               state="empty"
               message="Aucune demande de confidentialité n’a encore été créée."
