@@ -146,6 +146,28 @@ void test("leaving the receipt during download prevents native sharing and remov
   assert.equal(state.shared.length, 0);
 });
 
+void test("a closed document stops before the next storage, network or sharing action", async () => {
+  const phases = ["availability", "directory", "download", "size", "prefix", "tail"];
+  for (const format of ["pdf", "csv"] as const) {
+    const supportedPhases = format === "pdf" ? phases : phases.slice(0, -1);
+    for (const stopAt of ["before", ...supportedPhases]) {
+      let active = stopAt !== "before";
+      const observed: string[] = [];
+      const state = fixture(format, (phase) => {
+        observed.push(phase);
+        if (phase === stopAt) active = false;
+      });
+      await assert.rejects(
+        downloadPrivateDocument(state.session, state.input, state.device, () => active),
+        /plus sélectionné/,
+      );
+      assert.deepEqual(observed, supportedPhases.slice(0, supportedPhases.indexOf(stopAt) + 1));
+      assert.deepEqual(state.removed, state.created);
+      assert.equal(state.shared.length, 0);
+    }
+  }
+});
+
 void test("changing requested format after validation cannot disguise a PDF response as a CSV", async () => {
   const state = fixture("csv", () => {
     state.input.format = "pdf";

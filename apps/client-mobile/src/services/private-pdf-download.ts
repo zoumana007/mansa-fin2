@@ -74,6 +74,9 @@ export async function downloadPrivateDocument(
   });
   const authorization = `Bearer ${session.accessToken}`;
   const storageDirectory = device.documentDirectory;
+  const ensureSelected = () => {
+    if (!canShare()) throw new Error("Le document n’est plus sélectionné.");
+  };
   if (
     !["pdf", "csv"].includes(request.format) ||
     !/^[A-Za-z0-9_-]+\.(pdf|csv)$/.test(request.fileName) ||
@@ -92,16 +95,21 @@ export async function downloadPrivateDocument(
     throw new Error("Destination du téléchargement documentaire invalide.");
   if (storageDirectory === null)
     throw new Error("Le stockage sécurisé de cet appareil n’est pas disponible.");
+  ensureSelected();
   if (!(await device.isSharingAvailable()))
     throw new Error("Le partage de fichiers n’est pas disponible sur cet appareil.");
+  ensureSelected();
   const directory = `${storageDirectory}${request.format}-${String(Date.now())}-${Math.random().toString(36).slice(2)}/`;
   try {
     await device.makeDirectory(directory);
+    ensureSelected();
     const destination = `${directory}${request.fileName}`;
     const result = await device.download(request.url, destination, authorization);
+    ensureSelected();
     if (result.uri !== destination || result.status !== 200)
       throw new Error("Le document n’a pas pu être téléchargé.");
     const size = await device.fileSize(result.uri);
+    ensureSelected();
     if (!Number.isSafeInteger(size) || size <= 5 || size > PRIVATE_DOCUMENT_MAX_BYTES)
       throw new Error("La taille du document est invalide ou dépasse la limite de téléchargement.");
     const header = (name: string) =>
@@ -118,6 +126,7 @@ export async function downloadPrivateDocument(
         throw new Error("Le téléchargement documentaire est incomplet. Réessayez.");
     }
     const prefix = await device.readPrefix(result.uri);
+    ensureSelected();
     const valid =
       request.format === "pdf"
         ? isValidInvoicePdfDownload(result.status, result.headers, prefix)
@@ -130,7 +139,7 @@ export async function downloadPrivateDocument(
       if (!hasPdfTrailer(trailer, size))
         throw new Error("Le PDF téléchargé est incomplet. Réessayez.");
     }
-    if (!canShare()) throw new Error("Le document n’est plus sélectionné.");
+    ensureSelected();
     await device.share(result.uri, request.dialogTitle);
     return result.uri;
   } catch (error) {
