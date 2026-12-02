@@ -18,6 +18,9 @@ void test("notification preferences use authenticated server-side settings", asy
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.cache, "no-store");
+    assert.ok(init?.signal);
     const body = typeof init?.body === "string" ? init.body : undefined;
     calls.push({ method: init?.method ?? "GET", url, ...(body === undefined ? {} : { body }) });
     return Promise.resolve(

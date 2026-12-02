@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
@@ -15,16 +15,28 @@ import type { ClientNotification } from "../api/notifications";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
 type StatusFilter = "ALL" | "UNREAD" | "READ";
 const notificationTheme = clientSpaceThemes.home;
 
-export function NotificationsScreen({
+type NotificationsProps = ClientRuntime & { onBack: () => void; onOpenPreferences: () => void };
+
+export function NotificationsScreen(props: NotificationsProps) {
+  return (
+    <NotificationsContent
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function NotificationsContent({
   connectionState,
   onBack,
   onOpenPreferences,
   session,
-}: ClientRuntime & { onBack: () => void; onOpenPreferences: () => void }) {
+}: NotificationsProps) {
   const [notifications, setNotifications] = useState<ClientNotification[] | null>(null);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
@@ -33,42 +45,65 @@ export function NotificationsScreen({
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [requests] = useState(createDocumentRequestGate);
+  const active = useRef<symbol | null>(null);
+
+  const run = useCallback(
+    async (task: (current: () => boolean) => Promise<void>) => {
+      if (session === null || connectionState !== "online" || active.current !== null) return;
+      const operation = Symbol();
+      active.current = operation;
+      const current = requests.begin("notifications");
+      setLoading(true);
+      setError(null);
+      try {
+        await task(current);
+      } catch (caught) {
+        if (current())
+          setError(
+            caught instanceof Error ? caught.message : "Notifications impossibles à charger.",
+          );
+      } finally {
+        if (active.current === operation) {
+          active.current = null;
+          if (current()) setLoading(false);
+        }
+      }
+    },
+    [connectionState, requests, session],
+  );
 
   const load = useCallback(async () => {
-    if (session === null || connectionState !== "online") return;
-    setLoading(true);
-    setError(null);
-    try {
+    if (session === null) return;
+    await run(async (current) => {
       const page = await getClientNotificationPage(session);
+      if (!current()) return;
       setNotifications(page.items);
       setNextCursor(page.nextCursor);
-    } catch (caught) {
-      setNotifications(null);
-      setNextCursor(null);
-      setError(caught instanceof Error ? caught.message : "Notifications impossibles à charger.");
-    } finally {
-      setLoading(false);
-    }
-  }, [connectionState, session]);
+    });
+  }, [run, session]);
 
   const loadMore = async () => {
-    if (session === null || nextCursor === null || loading) return;
-    setLoading(true);
-    setError(null);
-    try {
+    if (session === null || nextCursor === null) return;
+    await run(async (current) => {
       const page = await getClientNotificationPage(session, { cursor: nextCursor });
-      setNotifications((current) => [...(current ?? []), ...page.items]);
+      if (!current()) return;
+      if (page.nextCursor === nextCursor)
+        throw new Error("La suite des notifications est indisponible.");
+      setNotifications((items) => [
+        ...new Map([...(items ?? []), ...page.items].map((item) => [item.id, item])).values(),
+      ]);
       setNextCursor(page.nextCursor);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Notifications impossibles à charger.");
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   useEffect(() => {
     void load();
-  }, [load]);
+    return () => {
+      requests.invalidate();
+      active.current = null;
+    };
+  }, [load, requests]);
 
   const unreadCount = notifications?.filter(({ status }) => status === "CREATED").length ?? 0;
   const categories = useMemo(
@@ -101,47 +136,46 @@ export function NotificationsScreen({
 
   const markRead = async (notification: ClientNotification) => {
     if (session === null || notification.status !== "CREATED") return;
-    setLoading(true);
-    setError(null);
-    try {
+    await run(async (current) => {
       const updated = await markClientNotificationRead(session, notification.id);
+      if (!current()) return;
+      if (updated.id !== notification.id)
+        throw new Error("La notification retournée est incorrecte.");
       setNotifications(
         (current) =>
           current?.map((candidate) => (candidate.id === updated.id ? updated : candidate)) ?? null,
       );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Lecture impossible à enregistrer.");
-    } finally {
-      setLoading(false);
-    }
+    });
   };
 
   const markAllRead = async () => {
     if (session === null || unreadCount === 0) return;
-    setLoading(true);
-    setError(null);
-    try {
+    await run(async (current) => {
       await markAllClientNotificationsRead(session);
-      await load();
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Lecture impossible à enregistrer.");
-      setLoading(false);
-    }
+      if (!current()) return;
+      const page = await getClientNotificationPage(session);
+      if (!current()) return;
+      setNotifications(page.items);
+      setNextCursor(page.nextCursor);
+    });
   };
   const archive = async (notification: ClientNotification) => {
     if (session === null) return;
-    setLoading(true);
-    setError(null);
-    try {
+    await run(async (current) => {
       await archiveClientNotification(session, notification.id);
+      if (!current()) return;
       setNotifications(
-        (current) => current?.filter((candidate) => candidate.id !== notification.id) ?? null,
+        (items) => items?.filter((candidate) => candidate.id !== notification.id) ?? null,
       );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Archivage impossible.");
-    } finally {
-      setLoading(false);
-    }
+      // The API rejects cursors whose notification has since been archived.
+      if (nextCursor === notification.id) {
+        setNextCursor(null);
+        const page = await getClientNotificationPage(session);
+        if (!current()) return;
+        setNotifications(page.items);
+        setNextCursor(page.nextCursor);
+      }
+    });
   };
 
   if (session === null)

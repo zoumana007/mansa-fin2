@@ -25,6 +25,9 @@ void test("notification center uses authenticated self-service endpoints", async
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
+    assert.equal(init?.redirect, "error");
+    assert.equal(init?.cache, "no-store");
+    assert.ok(init?.signal);
     calls.push({ method: init?.method ?? "GET", url });
     const body = url.includes("/me/page")
       ? '{"items":[],"nextCursor":null}'
@@ -67,6 +70,22 @@ void test("notification center uses authenticated self-service endpoints", async
   ]);
 });
 
+void test("notification requests reject insecure destinations and hide backend error details", async () => {
+  let calls = 0;
+  const fetcher: typeof fetch = () => {
+    calls++;
+    return Promise.resolve(new Response('{"message":"internal-only-detail"}', { status: 500 }));
+  };
+  await assert.rejects(
+    getClientNotifications({ ...session, apiBaseUrl: "http://remote.test" }, fetcher),
+  );
+  assert.equal(calls, 0);
+  await assert.rejects(getClientNotifications(session, fetcher), {
+    message: "Les notifications sont indisponibles. Réessayez.",
+  });
+  assert.equal(calls, 1);
+});
+
 void test("notification labels remain forward compatible", () => {
   assert.equal(notificationCategoryLabel("SECURITY"), "Sécurité");
   assert.equal(notificationCategoryLabel("FUTURE_CATEGORY"), "FUTURE_CATEGORY");
@@ -87,4 +106,7 @@ void test("notification centre keeps search local to already authorized notifica
     /notification\.title, notification\.body, notification\.type, notification\.publicReference/,
   );
   assert.doesNotMatch(source, /search=|query=/);
+  assert.ok(source.includes("active.current !== null"));
+  assert.ok(source.includes("requests.invalidate()"));
+  assert.match(source, /nextCursor === notification\.id[\s\S]*setNextCursor\(null\)/);
 });

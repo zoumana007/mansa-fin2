@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { requestNotification as request } from "./notification-request";
 
 export interface ClientNotification {
   id: string;
@@ -20,27 +21,6 @@ export interface ClientNotificationPage {
 }
 
 type Fetcher = typeof fetch;
-
-async function request<T>(
-  session: ClientSession,
-  path: string,
-  fetcher: Fetcher,
-  method = "GET",
-): Promise<T> {
-  const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
-    method,
-    headers: { authorization: `Bearer ${session.accessToken}` },
-  });
-  const payload: unknown = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof payload === "object" && payload !== null && "message" in payload
-        ? String(payload.message)
-        : "Le centre de notifications est indisponible.";
-    throw new Error(message);
-  }
-  return payload as T;
-}
 
 export function getClientNotifications(
   session: ClientSession,
