@@ -17,16 +17,17 @@ const session: ClientSession = {
 void test("security sessions use only authenticated self-service routes", async () => {
   const calls: { method: string; url: string }[] = [];
   const fetcher: typeof fetch = (input, init) => {
-    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
-    assert.equal(init?.redirect, "error");
-    assert.equal(init?.cache, "no-store");
-    assert.ok(init?.signal);
+    assert.ok(init);
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.ok(init.signal);
     calls.push({
-      method: init?.method ?? "GET",
+      method: init.method ?? "GET",
       url: new Request(input).url,
     });
     const body =
-      init?.method !== "DELETE"
+      init.method !== "DELETE"
         ? "[]"
         : String(input).endsWith("session%2Fid")
           ? '{"id":"session/id","current":false,"revoked":true}'

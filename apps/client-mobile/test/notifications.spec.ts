@@ -24,11 +24,12 @@ void test("notification center uses authenticated self-service endpoints", async
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
-    assert.equal(init?.redirect, "error");
-    assert.equal(init?.cache, "no-store");
-    assert.ok(init?.signal);
-    calls.push({ method: init?.method ?? "GET", url });
+    assert.ok(init);
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.ok(init.signal);
+    calls.push({ method: init.method ?? "GET", url });
     const body = url.includes("/me/page")
       ? '{"items":[],"nextCursor":null}'
       : url.endsWith("read-all")

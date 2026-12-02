@@ -27,13 +27,14 @@ void test("notification preferences use authenticated server-side settings", asy
   const fetcher = ((input: URL | RequestInfo, init?: RequestInit) => {
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    assert.equal(new Headers(init?.headers).get("authorization"), "Bearer access-token");
-    assert.equal(init?.redirect, "error");
-    assert.equal(init?.cache, "no-store");
-    assert.ok(init?.signal);
-    const body = typeof init?.body === "string" ? init.body : undefined;
-    calls.push({ method: init?.method ?? "GET", url, ...(body === undefined ? {} : { body }) });
-    return Promise.resolve(Response.json(init?.method === "PATCH" ? promotion : [promotion]));
+    assert.ok(init);
+    assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.ok(init.signal);
+    const body = typeof init.body === "string" ? init.body : undefined;
+    calls.push({ method: init.method ?? "GET", url, ...(body === undefined ? {} : { body }) });
+    return Promise.resolve(Response.json(init.method === "PATCH" ? promotion : [promotion]));
   }) as typeof fetch;
   await getClientNotificationPreferences(session, fetcher);
   await updateClientNotificationPreference(
