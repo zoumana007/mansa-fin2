@@ -1,10 +1,16 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassActionButton, GlassIdentityBubble, MotionPressable } from "@mansa/mobile-ui";
 import { ClientModal as Modal } from "./ClientModal";
 import { useClientSheetDrag } from "./useClientSheetDrag";
 import type { ClientRuntime } from "../api/client-session";
-import { getClientProfileOverview, type ClientProfile } from "../api/profile";
+import {
+  getClientProfileOverview,
+  resolveMansaPhoneContacts,
+  type ClientProfile,
+} from "../api/profile";
+import { getWalletContext } from "../api/wallet";
+import { quickTransferRecipient } from "../utils/quick-transfer-recipient";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { MansaIcon, type MansaIconName } from "./MansaIcon";
@@ -33,7 +39,27 @@ export function TransferQuickSheet({
 }) {
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
-  const { dragY, panHandlers } = useClientSheetDrag(onClose);
+  const [lookupError, setLookupError] = useState<string | null>(null);
+  const [unavailableMode, setUnavailableMode] = useState<string | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const lookup = useRef<symbol | null>(null);
+  const cancelLookup = () => {
+    lookup.current = null;
+    setLookingUp(false);
+    setLookupError(null);
+  };
+  const close = () => {
+    cancelLookup();
+    onClose();
+  };
+  const { dragY, panHandlers } = useClientSheetDrag(close);
+  useEffect(() => {
+    setLookingUp(false);
+    setLookupError(null);
+    return () => {
+      lookup.current = null;
+    };
+  }, [runtime.connectionState, runtime.session]);
   useEffect(() => {
     if (runtime.session === null || runtime.connectionState !== "online") return;
     let cancelled = false;
@@ -52,14 +78,59 @@ export function TransferQuickSheet({
     profile === null
       ? null
       : `${profile.firstName[0] ?? ""}${profile.lastName[0] ?? ""}`.toUpperCase();
-  const enteredRecipientHandle = query.trim().replace(/^@/, "").toLowerCase();
-  const canSendToEnteredHandle = /^[a-z0-9_.-]{3,30}$/.test(enteredRecipientHandle);
+  const recipient = quickTransferRecipient(query);
+  const enteredHandle = recipient?.kind === "handle" ? recipient.value : null;
+  const openRecipient = async () => {
+    if (lookup.current !== null) return;
+    if (recipient?.kind !== "phone") {
+      if (enteredHandle === null) onSelect("Envoyer");
+      else onSendToRecipient(enteredHandle);
+      return;
+    }
+    if (runtime.session === null || runtime.connectionState !== "online") {
+      setLookupError("Connectez-vous pour vérifier ce numéro sur Mansa.");
+      return;
+    }
+    const session = runtime.session;
+    const request = Symbol();
+    lookup.current = request;
+    setLookingUp(true);
+    setLookupError(null);
+    try {
+      const wallet = await getWalletContext(session);
+      if (lookup.current !== request) return;
+      const matches = await resolveMansaPhoneContacts(
+        session,
+        [recipient.value],
+        wallet.countryCode,
+      );
+      if (lookup.current !== request) return;
+      const match = matches[0];
+      if (
+        matches.length !== 1 ||
+        match?.verified !== true ||
+        !/^mansa_[a-f0-9]{20}$/.test(match.mansaIdentifier)
+      ) {
+        setLookupError("Aucun destinataire Mansa vérifié n’a pu être confirmé pour ce numéro.");
+        return;
+      }
+      onSendToRecipient(match.mansaIdentifier);
+    } catch {
+      if (lookup.current === request)
+        setLookupError("Impossible de vérifier le numéro. Réessayez.");
+    } finally {
+      if (lookup.current === request) {
+        lookup.current = null;
+        setLookingUp(false);
+      }
+    }
+  };
   return (
-    <Modal onRequestClose={onClose} transparent visible>
+    <Modal onRequestClose={close} transparent visible>
       <View style={styles.backdrop}>
         <Pressable
           accessibilityLabel="Fermer le nouveau paiement"
-          onPress={onClose}
+          onPress={close}
           style={styles.dismiss}
         />
         <Animated.View
@@ -74,7 +145,7 @@ export function TransferQuickSheet({
             style={styles.handle}
           />
           <View style={styles.sheetHeader}>
-            <GlassActionButton accessibilityLabel="Fermer" onPress={onClose}>
+            <GlassActionButton accessibilityLabel="Fermer" onPress={close}>
               <MansaIcon color={colors.text} name="close" />
             </GlassActionButton>
             <Text accessibilityRole="header" style={styles.title}>
@@ -94,7 +165,10 @@ export function TransferQuickSheet({
             <MansaIcon color={colors.textMuted} name="search" />
             <TextInput
               accessibilityLabel="Rechercher une action de paiement"
-              onChangeText={setQuery}
+              onChangeText={(value) => {
+                cancelLookup();
+                setQuery(value);
+              }}
               placeholder="Rechercher un contact, @identifiant ou numéro"
               placeholderTextColor={colors.textMuted}
               style={styles.input}
@@ -115,22 +189,19 @@ export function TransferQuickSheet({
             </View>
             <MotionPressable
               accessibilityHint={
-                canSendToEnteredHandle
+                enteredHandle !== null
                   ? "Prépare ce destinataire dans le transfert Mansa"
                   : "Ouvre la sélection d’un contact ou bénéficiaire"
               }
               accessibilityLabel={
-                canSendToEnteredHandle
-                  ? `Envoyer à ${enteredRecipientHandle}`
-                  : "Envoyer à un contact"
+                enteredHandle !== null
+                  ? `Envoyer à ${enteredHandle}`
+                  : recipient?.kind === "phone"
+                    ? "Vérifier le numéro sur Mansa"
+                    : "Envoyer à un contact"
               }
-              onPress={() => {
-                if (canSendToEnteredHandle) {
-                  onSendToRecipient(enteredRecipientHandle);
-                  return;
-                }
-                onSelect("Envoyer");
-              }}
+              disabled={lookingUp}
+              onPress={() => void openRecipient()}
               style={styles.primaryAction}
             >
               <View style={styles.primaryActionIcon}>
@@ -138,12 +209,16 @@ export function TransferQuickSheet({
               </View>
               <View style={styles.actionCopy}>
                 <Text style={styles.primaryActionTitle}>
-                  {canSendToEnteredHandle
-                    ? `Envoyer à @${enteredRecipientHandle}`
-                    : "Envoyer à un contact"}
+                  {lookingUp
+                    ? "Vérification…"
+                    : enteredHandle !== null
+                      ? `Envoyer à @${enteredHandle}`
+                      : recipient?.kind === "phone"
+                        ? "Vérifier le numéro"
+                        : "Envoyer à un contact"}
                 </Text>
                 <Text style={styles.primaryActionDetail}>
-                  {canSendToEnteredHandle
+                  {enteredHandle !== null
                     ? "Le montant et la confirmation restent à votre charge."
                     : "Mansa, numéro, identifiant ou bénéficiaire"}
                 </Text>
@@ -152,6 +227,11 @@ export function TransferQuickSheet({
                 ›
               </Text>
             </MotionPressable>
+            {lookupError === null ? null : (
+              <Text accessibilityRole="alert" style={styles.introBody}>
+                {lookupError}
+              </Text>
+            )}
             <View style={styles.shortcutRail}>
               {quickActions.map((action) => (
                 <MotionPressable
@@ -183,7 +263,10 @@ export function TransferQuickSheet({
                   accessibilityLabel={`Payer avec ${mode}`}
                   key={mode}
                   onPress={() => {
-                    onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer");
+                    if (mode === "Groupe" || mode === "Mansa") {
+                      cancelLookup();
+                      onSelect(mode === "Groupe" ? "Dépenses" : "Envoyer");
+                    } else setUnavailableMode(mode);
                   }}
                   style={styles.modePill}
                 >
@@ -191,6 +274,12 @@ export function TransferQuickSheet({
                 </MotionPressable>
               ))}
             </ScrollView>
+            {unavailableMode === null ? null : (
+              <Text accessibilityLiveRegion="polite" style={styles.introBody}>
+                {unavailableMode} : aucun parcours actif depuis ce raccourci. Aucun paiement n’a été
+                lancé.
+              </Text>
+            )}
             <View style={styles.profileCard}>
               {initials === null ? (
                 <View style={styles.profileFallback}>

@@ -3,6 +3,17 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { reconcileMansaTransfer } from "../src/api/transfers";
+import { quickTransferRecipient } from "../src/utils/quick-transfer-recipient";
+
+test("quick transfer never interprets typed phone digits as a Mansa handle", () => {
+  assert.deepEqual(quickTransferRecipient("+223 76 12 34 56"), {
+    kind: "phone",
+    value: "+22376123456",
+  });
+  assert.deepEqual(quickTransferRecipient("76123456"), { kind: "phone", value: "76123456" });
+  assert.deepEqual(quickTransferRecipient("@Awa_Mansa"), { kind: "handle", value: "awa_mansa" });
+  assert.equal(quickTransferRecipient("12345"), null);
+});
 
 test("an unknown transfer is checked without sending a new order", async () => {
   const intent = {
@@ -62,5 +73,8 @@ test("transfer space exposes connected accessible routes and Control unavailabil
   );
   assert.match(quickSheet, /MotionPressable/);
   assert.match(quickSheet, /keyboardShouldPersistTaps="handled"/);
+  assert.match(quickSheet, /resolveMansaPhoneContacts\(\s*session,\s*\[recipient\.value\]/);
+  assert.match(quickSheet, /onSendToRecipient\(match\.mansaIdentifier\)/);
+  assert.match(quickSheet, /else setUnavailableMode\(mode\)/);
   assert.doesNotMatch(quickSheet, /\? "M"/);
 });
