@@ -303,7 +303,7 @@ export function SessionScreen({
       <GlassPanel accentColor={profileTheme.accent} style={styles.accountPanel}>
         <ProfileRow
           icon="activity"
-          label="Animations et vibrations"
+          label="Animations, vibrations et sons"
           detail="Choisir l’intensité et le retour tactile"
           onPress={() => {
             setMotionSettingsOpen(true);

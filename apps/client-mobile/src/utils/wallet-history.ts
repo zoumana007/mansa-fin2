@@ -1,5 +1,6 @@
 import type { WalletHistoryEntry } from "../api/wallet";
 import { exactMinorAtoms } from "../api/wallet-exact";
+import type { ExactMinorAmount } from "../api/wallet-exact";
 
 export type WalletHistoryDirectionFilter = "ALL" | "CREDIT" | "DEBIT";
 export type WalletHistorySort = "NEWEST" | "OLDEST" | "AMOUNT_DESC" | "AMOUNT_ASC";
@@ -35,6 +36,25 @@ export function activityEntryAtOffset(
     }
   }
   return candidate;
+}
+
+interface HistoricalAmount {
+  amount: string | undefined;
+  currency: string;
+  exact: ExactMinorAmount | undefined;
+}
+
+export function activityBalanceChanged(previous: HistoricalAmount | null, next: HistoricalAmount) {
+  if (
+    previous?.amount === undefined ||
+    next.amount === undefined ||
+    previous.currency !== next.currency
+  )
+    return false;
+  if (!/^-?\d+$/.test(previous.amount) || !/^-?\d+$/.test(next.amount)) return false;
+  const atoms = (value: string, exact: ExactMinorAmount | undefined) =>
+    exact === undefined ? BigInt(value) * 10000n : exactMinorAtoms(exact);
+  return atoms(previous.amount, previous.exact) !== atoms(next.amount, next.exact);
 }
 
 function asTimestamp(value: string): number {

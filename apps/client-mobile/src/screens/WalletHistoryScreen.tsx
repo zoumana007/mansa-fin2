@@ -29,7 +29,12 @@ import { ContentState } from "../components/ContentState";
 import { MansaIcon } from "../components/MansaIcon";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
-import { activityEntryAtOffset, filterWalletHistory } from "../utils/wallet-history";
+import {
+  activityBalanceChanged,
+  activityEntryAtOffset,
+  filterWalletHistory,
+} from "../utils/wallet-history";
+import { useActivityTick } from "../hooks/useActivityTick";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
 import { buildWalletHistorySupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
@@ -109,7 +114,9 @@ function WalletHistoryContent({
 }: WalletHistoryProps) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
-  const vibration = useClientMotionSettings()?.preferences.vibration === true;
+  const motion = useClientMotionSettings();
+  const vibration = motion?.ready === true && motion.preferences.vibration;
+  const activitySound = motion?.ready === true && motion.preferences.activitySound;
   const [query, setQuery] = useState("");
   const [direction, setDirection] = useState<WalletHistoryDirectionFilter>("ALL");
   const [operationType, setOperationType] = useState("ALL");
@@ -132,6 +139,12 @@ function WalletHistoryContent({
   const [filtersOpen, setFiltersOpen] = useState(!activityMode);
   const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
+  const feedbackAllowed =
+    activityMode &&
+    connectionState === "online" &&
+    selectedEntry === null &&
+    selectedReceipt === null;
+  const playActivityTick = useActivityTick(feedbackAllowed && activitySound);
   const [receiptLoading, setReceiptLoading] = useState(false);
   const [receiptError, setReceiptError] = useState<string | null>(null);
   const receiptRequest = useRef<symbol | null>(null);
@@ -430,17 +443,52 @@ function WalletHistoryContent({
         viewportTop,
       );
       if (candidate !== visibleEntryId.current) {
+        const previous = filtered.find(({ id }) => id === visibleEntryId.current);
         visibleEntryId.current = candidate;
         setHistoricalEntryId(candidate);
+        if (!feedbackAllowed || (!vibration && !activitySound) || candidate === null) return;
         const now = Date.now();
-        if (vibration && candidate !== null && now - lastHistoricalFeedbackAt.current >= 90) {
-          // Retour tactile discret lors du passage à un solde comptable précédent.
-          Vibration.vibrate(4);
+        const next = filtered.find(({ id }) => id === candidate);
+        if (
+          next !== undefined &&
+          now - lastHistoricalFeedbackAt.current >= 120 &&
+          activityBalanceChanged(
+            previous === undefined
+              ? balance === null
+                ? null
+                : {
+                    amount: balance.accountingBalance,
+                    currency: balance.currencyCode,
+                    exact: balance.exactAccountingBalance,
+                  }
+              : {
+                  amount: previous.accountingBalanceAfter,
+                  currency: previous.currencyCode,
+                  exact: previous.exactAccountingBalanceAfter,
+                },
+            {
+              amount: next.accountingBalanceAfter,
+              currency: next.currencyCode,
+              exact: next.exactAccountingBalanceAfter,
+            },
+          )
+        ) {
           lastHistoricalFeedbackAt.current = now;
+          if (vibration) Vibration.vibrate(4);
+          if (activitySound) playActivityTick();
         }
       }
     },
-    [activityMode, activityMonths, filtered.length, vibration],
+    [
+      activityMode,
+      activityMonths,
+      activitySound,
+      balance,
+      feedbackAllowed,
+      filtered,
+      playActivityTick,
+      vibration,
+    ],
   );
   const goBackFromDetail = () => {
     if (splitOpen || annotationMode !== null) {

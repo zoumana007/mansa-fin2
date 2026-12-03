@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WalletHistoryEntry } from "../src/api/wallet";
-import { activityEntryAtOffset, filterWalletHistory } from "../src/utils/wallet-history";
+import {
+  activityBalanceChanged,
+  activityEntryAtOffset,
+  filterWalletHistory,
+} from "../src/utils/wallet-history";
 
 const entries: WalletHistoryEntry[] = [
   {
@@ -54,6 +58,22 @@ const entries: WalletHistoryEntry[] = [
     },
   },
 ];
+
+void test("activity feedback never fires for missing data, unchanged balances or a currency switch", () => {
+  const base = { amount: "20", currency: "XOF", exact: undefined };
+  assert.equal(activityBalanceChanged(null, base), false);
+  assert.equal(activityBalanceChanged(base, { ...base, amount: undefined }), false);
+  assert.equal(activityBalanceChanged(base, { ...base, currency: "EUR", amount: "5" }), false);
+  assert.equal(activityBalanceChanged(base, base), false);
+  assert.equal(activityBalanceChanged(base, { ...base, amount: "19" }), true);
+  assert.equal(
+    activityBalanceChanged(base, {
+      ...base,
+      exact: { version: 1, unit: "MINOR_UNIT", numerator: "200001", denominator: "10000" },
+    }),
+    true,
+  );
+});
 
 void test("activity uses whole-scroll coordinates across months and chooses the actual preceding row", () => {
   const groups = [

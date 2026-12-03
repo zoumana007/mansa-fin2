@@ -23,7 +23,7 @@ export function ClientMotionSettings({ onClose }: { onClose: () => void }) {
       <SafeAreaView style={styles.page}>
         <ScrollView contentContainerStyle={styles.content}>
           <Text accessibilityRole="header" style={styles.title}>
-            Animations et vibrations
+            Animations, vibrations et sons
           </Text>
           <Text style={styles.copy}>
             Ces préférences s’appliquent à Mansa Client sur cet appareil.
@@ -69,6 +69,20 @@ export function ClientMotionSettings({ onClose }: { onClose: () => void }) {
               disabled={!ready || saving}
               onValueChange={(vibration) => {
                 void save({ ...preferences, vibration });
+              }}
+            />
+          </View>
+          <View style={styles.feedback}>
+            <View style={styles.copyBlock}>
+              <Text style={styles.label}>Son de l’activité</Text>
+              <Text style={styles.copy}>Tic discret quand le solde historique change.</Text>
+            </View>
+            <Switch
+              accessibilityLabel="Activer le tic sonore de l’activité"
+              value={preferences.activitySound}
+              disabled={!ready || saving}
+              onValueChange={(activitySound) => {
+                void save({ ...preferences, activitySound });
               }}
             />
           </View>

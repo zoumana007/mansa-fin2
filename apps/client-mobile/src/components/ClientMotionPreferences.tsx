@@ -44,7 +44,7 @@ export function ClientMotionPreferencesProvider({ children }: { children: ReactN
       })
       .catch(() => {
         if (active) {
-          setPreferences({ level: "reduced", vibration: false });
+          setPreferences({ ...defaultMotionPreferences, level: "reduced" });
           setFailed(true);
         }
       })

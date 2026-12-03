@@ -16,9 +16,20 @@
       ],
       "react-native-libsodium",
       [
+        "expo-audio",
+        {
+          "microphonePermission": false,
+          "recordAudioAndroid": false,
+          "enableBackgroundPlayback": false,
+          "enableBackgroundRecording": false
+        }
+      ],
+      [
         "expo-camera",
         {
-          "cameraPermission": "Autoriser Mansa à utiliser la caméra pour scanner un QR de paiement."
+          "cameraPermission": "Autoriser Mansa à utiliser la caméra pour scanner un QR de paiement.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
         }
       ],
       [

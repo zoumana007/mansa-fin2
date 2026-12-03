@@ -32,12 +32,31 @@ void test("preferences are local, versioned, and corrupt records never opt in to
   );
   assert.deepEqual(
     parseClientMotionPreferences('{"version":1,"level":"reduced","vibration":true}'),
-    { level: "reduced", vibration: true },
+    { level: "reduced", vibration: true, activitySound: false },
   );
   const provider = source("components/ClientMotionPreferences.tsx");
   assert.match(provider, /MotionReductionProvider/);
   assert.doesNotMatch(provider, /fetch\(|accessToken/);
-  assert.match(source("screens/WalletHistoryScreen.tsx"), /if \(vibration && candidate !== null/);
+  assert.match(source("screens/WalletHistoryScreen.tsx"), /if \(vibration\) Vibration\.vibrate/);
+});
+
+void test("activity sound requires explicit local opt-in and uses foreground playback only", () => {
+  const record = { version: 1, level: "subtle", vibration: false };
+  assert.equal(parseClientMotionPreferences(JSON.stringify(record)).activitySound, false);
+  assert.equal(
+    parseClientMotionPreferences(JSON.stringify({ ...record, activitySound: "yes" })).activitySound,
+    false,
+  );
+  assert.equal(
+    parseClientMotionPreferences(JSON.stringify({ ...record, activitySound: true })).activitySound,
+    true,
+  );
+  const hook = source("hooks/useActivityTick.ts");
+  assert.ok(hook.includes("playsInSilentMode: false"));
+  assert.ok(hook.includes('interruptionMode: "mixWithOthers"'));
+  assert.ok(hook.includes('AppState.currentState === "active"'));
+  assert.ok(hook.includes("activePlayer.current === player"));
+  assert.ok(hook.includes("player?.remove()"));
 });
 
 void test("global navigation uses brief fades and details have bounded movement", () => {

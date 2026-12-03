@@ -10,11 +10,13 @@ export type ClientMotionLevel = (typeof clientMotionLevels)[number];
 export interface ClientMotionPreferences {
   level: ClientMotionLevel;
   vibration: boolean;
+  activitySound: boolean;
 }
 
 export const defaultMotionPreferences: ClientMotionPreferences = {
   level: "subtle",
   vibration: false,
+  activitySound: false,
 };
 
 export function parseClientMotionPreferences(raw: string | null): ClientMotionPreferences {
@@ -30,7 +32,11 @@ export function parseClientMotionPreferences(raw: string | null): ClientMotionPr
       "vibration" in value &&
       typeof value.vibration === "boolean"
     )
-      return { level: value.level, vibration: value.vibration };
+      return {
+        level: value.level,
+        vibration: value.vibration,
+        activitySound: "activitySound" in value && value.activitySound === true,
+      };
   } catch {
     /* A corrupt setting never enables extra motion or feedback. */
   }
