@@ -12,6 +12,7 @@ import {
   type ClientSavingsRule,
 } from "../api/savings";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { loadBalanceVisibility } from "../api/wallet-preferences";
 import { majorAmountToMinor } from "../api/transfers";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -47,6 +48,16 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   const [vaults, setVaults] = useState<ClientSavingsVault[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [balanceVisible, setBalanceVisible] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadBalanceVisibility().then((visible) => {
+      if (active) setBalanceVisible(visible);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [title, setTitle] = useState("");
   const [category, setCategory] = useState("");
   const [targetAmount, setTargetAmount] = useState("");
@@ -515,6 +526,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           key={detailsVault.id}
           session={session}
           vault={detailsVault}
+          balanceVisible={balanceVisible}
           canArchive={
             movementReady && pendingMovement === null && commandReady && pendingCommand === null
           }
@@ -652,7 +664,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
       {vaults?.map((vault) => {
         const access = savingsVaultAccess(vault);
         const targetPercent =
-          vault.targetAmount === null || BigInt(vault.targetAmount) === 0n
+          !balanceVisible || vault.targetAmount === null || BigInt(vault.targetAmount) === 0n
             ? null
             : Math.min(100, Number((BigInt(vault.balance) * 100n) / BigInt(vault.targetAmount)));
         return (
@@ -675,7 +687,9 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
               </View>
             </View>
             <Text style={styles.amount}>
-              {formatMinorAmount(vault.balance, vault.wallet.currencyCode)}
+              {balanceVisible
+                ? formatMinorAmount(vault.balance, vault.wallet.currencyCode)
+                : "Montant masqué"}
             </Text>
             {vault.targetDate === null ? null : (
               <Text style={styles.text}>
@@ -687,7 +701,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                 }).format(new Date(vault.targetDate))}
               </Text>
             )}
-            {vault.targetAmount === null ? null : (
+            {!balanceVisible || vault.targetAmount === null ? null : (
               <Text style={styles.text}>
                 Reste à épargner :{" "}
                 {formatMinorAmount(
@@ -699,7 +713,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
                 )}
               </Text>
             )}
-            {vault.targetAmount === null ? null : (
+            {!balanceVisible || vault.targetAmount === null ? null : (
               <>
                 <View style={styles.progressTrack}>
                   <View

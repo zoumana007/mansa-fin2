@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+
 import {
   createSavingsJourney,
   savingsFutureDate,
@@ -20,6 +21,25 @@ import {
   listClientSavingsVaultParticipants,
   listClientSavingsVaults,
 } from "../src/api/savings";
+
+void test("vault overview hides balances and progress, while explicit approvals still show the amount", () => {
+  const screen = readFileSync(
+    new URL("../src/screens/SavingsVaultsScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  const detail = readFileSync(
+    new URL("../src/components/SavingsVaultDetailsSheet.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(screen, /\[balanceVisible, setBalanceVisible\] = useState\(false\)/);
+  assert.match(screen, /balanceVisible=\{balanceVisible\}/);
+  assert.match(
+    screen,
+    /!balanceVisible \|\| vault\.targetAmount === null \? null : \([\s\S]*styles\.progressTrack/,
+  );
+  assert.match(detail, /balanceVisible\s*\? formatMinorAmount\(withdrawal\.amount/);
+  assert.match(detail, /formatMinorAmount\(review\.request\.amount, vault\.wallet\.currencyCode\)/);
+});
 
 const now = Date.parse("2026-10-25T12:00:00.000Z");
 const session = { apiBaseUrl: "https://api.test", accessToken: "private", payerWalletId: "wallet" };

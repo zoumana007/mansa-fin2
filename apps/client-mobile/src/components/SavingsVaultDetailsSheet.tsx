@@ -26,6 +26,7 @@ import { colors, spacing, typography } from "../theme/tokens";
 export function SavingsVaultDetailsSheet({
   session,
   vault,
+  balanceVisible,
   onClose,
   onChanged,
   canArchive = false,
@@ -33,6 +34,7 @@ export function SavingsVaultDetailsSheet({
 }: {
   session: ClientSession;
   vault: ClientSavingsVault;
+  balanceVisible: boolean;
   onClose: () => void;
   onChanged?: () => void;
   canArchive?: boolean;
@@ -172,7 +174,10 @@ export function SavingsVaultDetailsSheet({
               data.rules.map((rule) => (
                 <View key={rule.id}>
                   <Text style={styles.text}>
-                    {formatMinorAmount(rule.amount, vault.wallet.currencyCode)} ·{" "}
+                    {balanceVisible
+                      ? formatMinorAmount(rule.amount, vault.wallet.currencyCode)
+                      : "Montant masqué"}{" "}
+                    ·{" "}
                     {rule.frequency === "WEEKLY"
                       ? "Chaque semaine"
                       : rule.frequency === "MONTHLY"
@@ -275,7 +280,9 @@ export function SavingsVaultDetailsSheet({
               data.withdrawals.map((withdrawal) => (
                 <View key={withdrawal.id} style={styles.request}>
                   <Text style={styles.text}>
-                    {formatMinorAmount(withdrawal.amount, vault.wallet.currencyCode)}
+                    {balanceVisible
+                      ? formatMinorAmount(withdrawal.amount, vault.wallet.currencyCode)
+                      : "Montant masqué"}
                   </Text>
                   <Text selectable style={styles.text}>
                     Demandeur : {withdrawal.requesterUserId}
