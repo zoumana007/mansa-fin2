@@ -27,6 +27,9 @@ async function key(scope: Scope) {
 export async function loadRequestCreation(scope: Scope) {
   return journal.load(await key(scope));
 }
+export async function closeRequestCreation(scope: Scope, command: RequestCreation) {
+  await journal.close(await key(scope), command);
+}
 
 function verifyResult(result: ClientPaymentRequest, original: RequestCreation) {
   if (

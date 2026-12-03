@@ -24,10 +24,12 @@ import {
   type PaymentRequestIntent,
 } from "../api/payment-request-intent";
 import {
+  closeRequestAcceptance,
   loadRequestAcceptance,
   submitRequestAcceptance,
 } from "../services/payment-request-acceptance";
 import {
+  closeRequestCreation,
   loadRequestCreation,
   submitRequestCreation,
   verifyRequestCreation,
@@ -85,6 +87,7 @@ function PaymentRequestJourney({
   const accepting = useRef(false);
   const creating = useRef(false);
   const [creationToRetry, setCreationToRetry] = useState<RequestCreation | null>(null);
+  const [creationClosurePending, setCreationClosurePending] = useState(false);
   const [creationJournal, setCreationJournal] = useState<"loading" | "ready" | "error">("loading");
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
@@ -169,14 +172,22 @@ function PaymentRequestJourney({
     setLoading(true);
     setError(null);
     try {
-      const result = verifyOnly
+      if (creationClosurePending) {
+        await closeRequestCreation(session, command);
+        setCreationToRetry(null);
+        setCreationClosurePending(false);
+        return;
+      }
+      const settled = verifyOnly
         ? await verifyRequestCreation(session)
         : await submitRequestCreation(session, command);
-      if (result === null) {
+      if (settled === null) {
         setError("Demande pas encore retrouvée. Aucun renvoi n’a été effectué.");
         return;
       }
-      setCreationToRetry(null);
+      const { result, closed } = settled;
+      setCreationToRetry(closed ? null : command);
+      setCreationClosurePending(!closed);
       setCreated(result);
       setRecipientHandle("");
       setAmount("");
@@ -186,16 +197,19 @@ function PaymentRequestJourney({
       } catch {
         setError("Demande créée. La liste n’a pas pu être actualisée.");
       }
+      if (!closed) setError("Demande confirmée par Mansa. Il reste à clôturer son suivi local.");
     } catch (caught) {
       try {
         const original = await loadRequestCreation(session);
         setCreationToRetry(original);
         setError(
-          original !== null
-            ? "Création non confirmée. Réessayez la demande d’origine."
-            : caught instanceof Error
-              ? caught.message
-              : "Création de la demande impossible.",
+          creationClosurePending
+            ? "Demande confirmée. Impossible de clôturer son suivi local."
+            : original !== null
+              ? "Création non confirmée. Réessayez la demande d’origine."
+              : caught instanceof Error
+                ? caught.message
+                : "Création de la demande impossible.",
         );
       } catch {
         setCreationJournal("error");
@@ -266,9 +280,15 @@ function PaymentRequestJourney({
     accepting.current = true;
     setLoading(true);
     setError(null);
+    const closingOnly = confirmed === intent.reference;
     try {
-      const result = await submitRequestAcceptance(session, intent);
-      setPending(null);
+      if (closingOnly) {
+        await closeRequestAcceptance(session, intent);
+        setPending(null);
+        return;
+      }
+      const { result, closed } = await submitRequestAcceptance(session, intent);
+      setPending(closed ? null : intent);
       setConfirmed(result.publicReference);
       setItems((current) =>
         current.map((item) => (item.id === result.id ? { ...item, ...result } : item)),
@@ -279,9 +299,14 @@ function PaymentRequestJourney({
         ),
       );
       await reload().catch(() => undefined);
+      if (!closed) setError("Paiement confirmé par Mansa. Il reste à clôturer son suivi local.");
     } catch {
       setPending(intent);
-      setError("Paiement non confirmé. La reprise conserve le devis et la clé d’origine.");
+      setError(
+        closingOnly
+          ? "Paiement confirmé. Le suivi local n’a pas pu être clôturé ; aucun paiement n’a été renvoyé."
+          : "Paiement non confirmé. La reprise conserve le devis et la clé d’origine.",
+      );
     } finally {
       accepting.current = false;
       setLoading(false);
@@ -388,9 +413,13 @@ function PaymentRequestJourney({
         disabled={loading || creationJournal !== "ready"}
         onPress={() => void (creationToRetry === null ? submit() : sendCreation(creationToRetry))}
       >
-        {creationToRetry === null ? "Créer la demande" : "Réessayer la même demande"}
+        {creationToRetry === null
+          ? "Créer la demande"
+          : creationClosurePending
+            ? "Clôturer le suivi"
+            : "Réessayer la même demande"}
       </ActionButton>
-      {creationToRetry === null ? null : (
+      {creationToRetry === null || creationClosurePending ? null : (
         <ActionButton
           accessibilityHint="Consulte Mansa sans renvoyer la demande"
           disabled={loading || creationJournal !== "ready"}
@@ -436,7 +465,7 @@ function PaymentRequestJourney({
       {pending === null ? null : (
         <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
           <Text accessibilityRole="header" style={styles.heading}>
-            Paiement à reprendre
+            {confirmed === pending.reference ? "Suivi local à clôturer" : "Paiement à reprendre"}
           </Text>
           <Text style={styles.body}>
             Demande {pending.reference} ·{" "}
@@ -444,12 +473,16 @@ function PaymentRequestJourney({
           </Text>
           <ActionButton
             disabled={loading}
-            accessibilityHint="Relance uniquement le paiement déjà autorisé avec la même clé"
+            accessibilityHint={
+              confirmed === pending.reference
+                ? "Clôture le suivi local sans renvoyer le paiement"
+                : "Relance uniquement le paiement déjà autorisé avec la même clé"
+            }
             onPress={() => {
               void executeAcceptance(pending);
             }}
           >
-            Reprendre le paiement
+            {confirmed === pending.reference ? "Clôturer le suivi local" : "Reprendre le paiement"}
           </ActionButton>
         </GlassPanel>
       )}

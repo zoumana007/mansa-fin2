@@ -33,12 +33,12 @@ void test("read-only reconciliation retains unknown requests and clears only a k
   );
   assert.equal(await journal.reconcile("scope", () => Promise.resolve(null)), null);
   assert.deepEqual(await journal.load("scope"), command);
-  assert.equal(
+  assert.deepEqual(
     await journal.reconcile("scope", (original) => {
       assert.deepEqual(original, command);
       return Promise.resolve("existing-reference");
     }),
-    "existing-reference",
+    { result: "existing-reference", closed: true },
   );
   assert.equal(await journal.load("scope"), null);
 });
@@ -72,7 +72,7 @@ void test("persists the exact command before sending and recovers it after resta
     ),
     /d’origine/,
   );
-  assert.equal(
+  assert.deepEqual(
     await restarted.run(
       "scope-a",
       restored,
@@ -83,7 +83,7 @@ void test("persists the exact command before sending and recovers it after resta
       },
       () => false,
     ),
-    "existing-reference",
+    { result: "existing-reference", closed: true },
   );
   assert.equal(await restarted.load("scope-a"), null);
 });
@@ -106,7 +106,7 @@ void test("blocks concurrent sends and refuses a corrupted record without overwr
     ),
     /déjà/,
   );
-  assert.equal(await first, "reference");
+  assert.deepEqual(await first, { result: "reference", closed: true });
   await disk.write("scope", '{"version":1,"command":{}}');
   await assert.rejects(
     journal.run(
@@ -118,6 +118,38 @@ void test("blocks concurrent sends and refuses a corrupted record without overwr
     /restaurée/,
   );
   assert.equal(await disk.read("scope"), '{"version":1,"command":{}}');
+});
+
+void test("server confirmation survives failed cleanup; exact local closure does not send again", async () => {
+  const disk = storage();
+  let blocked = true;
+  const journal = createRequestCreationJournal({
+    ...disk,
+    remove: (key) => (blocked ? Promise.reject(new Error("storage locked")) : disk.remove(key)),
+  });
+  let sent = 0;
+  assert.deepEqual(
+    await journal.run(
+      "scope",
+      command,
+      () => {
+        sent++;
+        return Promise.resolve("confirmed-reference");
+      },
+      () => false,
+    ),
+    { result: "confirmed-reference", closed: false },
+  );
+  assert.deepEqual(await journal.load("scope"), command);
+  assert.deepEqual(await journal.reconcile("scope", () => Promise.resolve("confirmed-reference")), {
+    result: "confirmed-reference",
+    closed: false,
+  });
+  blocked = false;
+  await assert.rejects(journal.close("scope", { ...command, amount: "6000" }), /ne correspond pas/);
+  await journal.close("scope", command);
+  assert.equal(await journal.load("scope"), null);
+  assert.equal(sent, 1);
 });
 
 void test("does not send if persistence fails; removes only an initially rejected command", async () => {

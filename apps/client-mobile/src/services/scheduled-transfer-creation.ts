@@ -60,6 +60,9 @@ async function key(scope: Scope) {
 export async function loadScheduledCreation(scope: Scope) {
   return journal.load(await key(scope));
 }
+export async function closeScheduledCreation(scope: Scope, command: ScheduledCreation) {
+  await journal.close(await key(scope), command);
+}
 
 export async function submitScheduledCreation(session: ClientSession, command: ScheduledCreation) {
   if (command.senderWalletId !== session.payerWalletId)

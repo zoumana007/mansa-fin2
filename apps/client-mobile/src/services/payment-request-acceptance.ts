@@ -22,6 +22,24 @@ export async function loadRequestAcceptance(scope: Scope) {
   );
 }
 
+export async function closeRequestAcceptance(scope: Scope, intent: PaymentRequestIntent) {
+  const storageKey = await key(scope);
+  if (active.has(storageKey)) throw new Error("Une vérification de paiement est déjà en cours.");
+  active.add(storageKey);
+  try {
+    const saved = parsePaymentRequestIntent(
+      await SecureStore.getItemAsync(storageKey),
+      scope.payerWalletId,
+    );
+    if (saved === null) return;
+    if (JSON.stringify(saved) !== JSON.stringify(intent))
+      throw new Error("Le suivi local ne correspond pas au paiement confirmé.");
+    await SecureStore.deleteItemAsync(storageKey);
+  } finally {
+    active.delete(storageKey);
+  }
+}
+
 export async function submitRequestAcceptance(
   session: ClientSession,
   intent: PaymentRequestIntent,
@@ -58,8 +76,11 @@ export async function submitRequestAcceptance(
         confirmation.totalDebit !== intent.command.expectedTotalDebit)
     )
       throw new Error("La confirmation ne correspond pas au total autorisé.");
-    await SecureStore.deleteItemAsync(storageKey).catch(() => undefined);
-    return response;
+    const closed = await SecureStore.deleteItemAsync(storageKey).then(
+      () => true,
+      () => false,
+    );
+    return { result: response, closed };
   } finally {
     active.delete(storageKey);
   }

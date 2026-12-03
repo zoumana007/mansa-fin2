@@ -41,3 +41,21 @@ void test("an uncertain request creation retries the original command", async ()
   assert.match(source, /editable=\{!loading && creationToRetry === null\}/);
   assert.match(source, /Demande créée\. La liste n’a pas pu être actualisée/);
 });
+
+void test("confirmed requests and schedules offer a local-only cleanup without a second send", async () => {
+  const [payment, schedule] = await Promise.all([
+    readScreen("PaymentRequestScreen"),
+    readScreen("ScheduledTransfersScreen"),
+  ]);
+  assert.match(
+    payment,
+    /if \(creationClosurePending\) \{\s*await closeRequestCreation\(session, command\)/,
+  );
+  assert.match(payment, /if \(closingOnly\) \{\s*await closeRequestAcceptance\(session, intent\)/);
+  assert.match(payment, /setPending\(closed \? null : intent\)/);
+  assert.match(
+    schedule,
+    /if \(closurePending && command !== null\) \{\s*await closeScheduledCreation\(session, command\)/,
+  );
+  assert.match(schedule, /setPendingCreation\(closed \? null : command\)/);
+});

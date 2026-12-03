@@ -46,8 +46,28 @@ export function createCommandJournal<Command>(
 ) {
   const active = new Set<string>();
   const load = async (key: string) => decodeCommand(await storage.read(key));
+  const settle = async <T>(key: string, result: T) => {
+    const closed = await storage.remove(key).then(
+      () => true,
+      () => false,
+    );
+    return { result, closed };
+  };
   return {
     load,
+    async close(key: string, command: Command) {
+      if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
+      active.add(key);
+      try {
+        const previous = await load(key);
+        if (previous === null) return;
+        if (JSON.stringify(previous) !== JSON.stringify(command))
+          throw new Error("Le suivi local ne correspond pas à la demande confirmée.");
+        await storage.remove(key);
+      } finally {
+        active.delete(key);
+      }
+    },
     async reconcile<T>(key: string, lookup: (original: Command) => Promise<T | null>) {
       if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
       active.add(key);
@@ -55,8 +75,7 @@ export function createCommandJournal<Command>(
         const original = await load(key);
         if (original === null) return null;
         const result = await lookup(original);
-        if (result !== null) await storage.remove(key).catch(() => undefined);
-        return result;
+        return result === null ? null : await settle(key, result);
       } finally {
         active.delete(key);
       }
@@ -66,7 +85,7 @@ export function createCommandJournal<Command>(
       command: Command,
       send: (original: Command, resumed: boolean) => Promise<T>,
       definitiveRejection: (error: unknown) => boolean,
-    ): Promise<T> {
+    ): Promise<{ result: T; closed: boolean }> {
       if (active.has(key)) throw new Error("La demande est déjà en cours de vérification.");
       active.add(key);
       try {
@@ -83,8 +102,7 @@ export function createCommandJournal<Command>(
           if (previous === null && definitiveRejection(error)) await storage.remove(key);
           throw error;
         }
-        await storage.remove(key).catch(() => undefined);
-        return result;
+        return await settle(key, result);
       } finally {
         active.delete(key);
       }

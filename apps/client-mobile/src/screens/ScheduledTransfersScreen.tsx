@@ -11,6 +11,7 @@ import {
 import type { ScheduledTransfer } from "../api/transfers";
 import { buildScheduledTiming, scheduledFrequencyLabels } from "../api/scheduled-transfer-form";
 import {
+  closeScheduledCreation,
   loadScheduledCreation,
   submitScheduledCreation,
   type ScheduledCreation,
@@ -58,6 +59,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
   const [notice, setNotice] = useState<string | null>(null);
   const mutation = useRef(false);
   const [pendingCreation, setPendingCreation] = useState<ScheduledCreation | null>(null);
+  const [closurePending, setClosurePending] = useState(false);
   const [creationStorage, setCreationStorage] = useState<"loading" | "ready" | "error">("loading");
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
@@ -117,6 +119,13 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
     setNotice(null);
     try {
       let command = pendingCreation;
+      if (closurePending && command !== null) {
+        await closeScheduledCreation(session, command);
+        setPendingCreation(null);
+        setClosurePending(false);
+        setNotice("Suivi local clôturé. Aucun virement n’a été renvoyé.");
+        return;
+      }
       if (command === null) {
         if (currency === null || wallet === null)
           throw new Error("Le contexte du wallet n’est pas disponible.");
@@ -144,14 +153,19 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           ...timing,
         };
       }
-      const created = await submitScheduledCreation(session, command);
-      setPendingCreation(null);
+      const { result: created, closed } = await submitScheduledCreation(session, command);
+      setPendingCreation(closed ? null : command);
+      setClosurePending(!closed);
       setItems((previous) => [
         created,
         ...previous.filter((item) => item.publicReference !== created.publicReference),
       ]);
       setNotice(
-        pendingCreation === null ? "Virement programmé." : "Programmation d’origine retrouvée.",
+        !closed
+          ? "Programmation confirmée par Mansa. Il reste à clôturer son suivi local."
+          : pendingCreation === null
+            ? "Virement programmé."
+            : "Programmation d’origine retrouvée.",
       );
       setHandle("");
       setAmount("");
@@ -160,11 +174,13 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
         const saved = await loadScheduledCreation(session);
         setPendingCreation(saved);
         setError(
-          saved === null
-            ? caught instanceof Error
-              ? caught.message
-              : "Création impossible."
-            : "Programmation non confirmée. Reprenez la programmation d’origine.",
+          closurePending
+            ? "Programmation confirmée. Impossible de clôturer son suivi local."
+            : saved === null
+              ? caught instanceof Error
+                ? caught.message
+                : "Création impossible."
+              : "Programmation non confirmée. Reprenez la programmation d’origine.",
         );
       } catch {
         setCreationStorage("error");
@@ -429,7 +445,9 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           ? "Vérification…"
           : pendingCreation === null
             ? "Programmer"
-            : "Reprendre la programmation"}
+            : closurePending
+              ? "Clôturer le suivi local"
+              : "Reprendre la programmation"}
       </ActionButton>
     </ScrollView>
   );
