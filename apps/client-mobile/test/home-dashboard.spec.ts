@@ -18,3 +18,21 @@ test("home dashboard keeps authoritative balance controls and connected shortcut
   assert.match(source, /onOpenActivity\(entry\.id\)/);
   assert.doesNotMatch(source, /Math\.random|mock|fake/i);
 });
+
+test("home isolates account snapshots, ignores outdated loads and exposes retry without a balance", async () => {
+  const source = await readFile(new URL("../src/screens/HomeScreen.tsx", import.meta.url), "utf8");
+  assert.match(
+    source,
+    /key=\{JSON\.stringify\(\[session\.apiBaseUrl, session\.payerWalletId\]\)\}/,
+  );
+  assert.match(source, /activeLoad\.current !== null/);
+  assert.match(source, /await getWalletSnapshot\(session\);\s*if \(!current\(\)\) return;/);
+  assert.match(source, /requests\.invalidate\("wallet"\)/);
+  assert.match(source, /accessibilityLabel="Réessayer de charger le wallet"/);
+  const settings = await readFile(
+    new URL("../src/api/wallet-preferences.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(settings, /await pendingWrite/);
+  assert.match(settings, /pendingWrite\.then/);
+});

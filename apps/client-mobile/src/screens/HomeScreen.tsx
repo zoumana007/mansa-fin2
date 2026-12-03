@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import mansaPrimaryMark from "../../assets/mansa-primary-mark.png";
 import type { ClientRuntime } from "../api/client-session";
@@ -28,6 +28,7 @@ import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
 import { radius, spacing, typography } from "../theme/tokens";
+import { createDocumentRequestGate } from "../utils/document-request-gate";
 
 const visual = canonicalMansaClientVisualDirection;
 const foundation = visual.foundations;
@@ -117,7 +118,39 @@ function HomeJourneyTile({
   );
 }
 
-export function HomeScreen({
+type HomeProps = ClientRuntime & {
+  appearance: HomeAppearance;
+  onCustomize: () => void;
+  onOpenCards: () => void;
+  onOpenDocuments: () => void;
+  onOpenFinance: (view: "Budgets" | "Coffres" | "Crédit & Projets") => void;
+  onOpenMansaPlus: () => void;
+  onOpenHistory: () => void;
+  onOpenActivity: (entryId?: string) => void;
+  onOpenPayment: () => void;
+  onOpenRequest: () => void;
+  onOpenTransfer: () => void;
+  onOpenServices: () => void;
+  onOpenProfile: () => void;
+};
+
+export function HomeScreen(props: HomeProps) {
+  const { session, connectionState } = props;
+  if (session === null)
+    return <ContentState message="Connectez-vous pour consulter votre wallet." state="empty" />;
+  if (connectionState !== "online")
+    return (
+      <ContentState
+        message="Le solde n’est pas affiché hors ligne afin de ne pas présenter une valeur périmée."
+        state="empty"
+      />
+    );
+  return (
+    <HomeContent key={JSON.stringify([session.apiBaseUrl, session.payerWalletId])} {...props} />
+  );
+}
+
+function HomeContent({
   appearance,
   onCustomize,
   connectionState,
@@ -133,24 +166,13 @@ export function HomeScreen({
   onOpenTransfer,
   onOpenServices,
   session,
-}: ClientRuntime & {
-  appearance: HomeAppearance;
-  onCustomize: () => void;
-  onOpenCards: () => void;
-  onOpenDocuments: () => void;
-  onOpenFinance: (view: "Budgets" | "Coffres" | "Crédit & Projets") => void;
-  onOpenMansaPlus: () => void;
-  onOpenHistory: () => void;
-  onOpenActivity: (entryId?: string) => void;
-  onOpenPayment: () => void;
-  onOpenRequest: () => void;
-  onOpenTransfer: () => void;
-  onOpenServices: () => void;
-  onOpenProfile: () => void;
-}) {
+}: HomeProps) {
   const [snapshot, setSnapshot] = useState<WalletSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [visibilityError, setVisibilityError] = useState(false);
+  const [requests] = useState(createDocumentRequestGate);
+  const activeLoad = useRef<symbol | null>(null);
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [widgets, setWidgets] = useState(defaultHomeWidgets);
@@ -158,6 +180,15 @@ export function HomeScreen({
   const [editingWidgets, setEditingWidgets] = useState(false);
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      requests.invalidate();
+      activeLoad.current = null;
+    };
+  }, [requests]);
   useEffect(() => {
     if (apiBaseUrl === undefined || payerWalletId === undefined) return;
     let active = true;
@@ -180,6 +211,7 @@ export function HomeScreen({
   const applyWidgets = async (next: HomeWidget[]) => {
     if (layoutKey === null) throw new Error("Disposition indisponible.");
     await saveHomeWidgets(layoutKey, next);
+    if (!mounted.current) return;
     setWidgets(next);
     setEditingWidgets(false);
   };
@@ -201,32 +233,48 @@ export function HomeScreen({
   };
 
   useEffect(() => {
+    const current = requests.begin("visibility");
     void loadBalanceVisibility()
-      .then(setBalanceVisible)
+      .then((visible) => {
+        if (current()) setBalanceVisible(visible);
+      })
       .catch(() => {
-        setBalanceVisible(false);
+        if (current()) setBalanceVisible(false);
       });
-  }, []);
+  }, [requests]);
 
   const load = useCallback(async () => {
-    if (session === null || connectionState !== "online") return;
+    if (session === null || connectionState !== "online" || activeLoad.current !== null) return;
+    const operation = Symbol();
+    activeLoad.current = operation;
+    const current = requests.begin("wallet");
     setLoading(true);
     setError(null);
     try {
-      setSnapshot(await getWalletSnapshot(session));
+      const verified = await getWalletSnapshot(session);
+      if (!current()) return;
+      setSnapshot(verified);
       setUpdatedAt(new Date().toISOString());
     } catch (caught) {
-      setSnapshot(null);
-      setError(caught instanceof Error ? caught.message : "Wallet impossible à charger.");
+      if (current()) {
+        setSnapshot(null);
+        setUpdatedAt(null);
+        setError(caught instanceof Error ? caught.message : "Wallet impossible à charger.");
+      }
     } finally {
-      setLoading(false);
+      if (activeLoad.current === operation) {
+        activeLoad.current = null;
+        if (current()) setLoading(false);
+      }
     }
-  }, [connectionState, session]);
+  }, [connectionState, requests, session]);
 
   const setVisibility = (visible: boolean) => {
+    const current = requests.begin("visibility");
     setBalanceVisible(visible);
+    setVisibilityError(false);
     void saveBalanceVisibility(visible).catch(() => {
-      setError("La préférence d’affichage n’a pas pu être enregistrée.");
+      if (current()) setVisibilityError(true);
     });
   };
 
@@ -238,17 +286,11 @@ export function HomeScreen({
 
   useEffect(() => {
     void load();
-  }, [load]);
-
-  if (session === null)
-    return <ContentState message="Connectez-vous pour consulter votre wallet." state="empty" />;
-  if (connectionState !== "online")
-    return (
-      <ContentState
-        message="Le solde n’est pas affiché hors ligne afin de ne pas présenter une valeur périmée."
-        state="empty"
-      />
-    );
+    return () => {
+      requests.invalidate("wallet");
+      activeLoad.current = null;
+    };
+  }, [load, requests]);
   if (loading && snapshot === null)
     return <ContentState message="Chargement du wallet confirmé par Mansa…" state="loading" />;
 
@@ -371,7 +413,26 @@ export function HomeScreen({
         />
       </View>
 
-      {error === null ? null : <ContentState message={error} state="error" />}
+      {visibilityError ? (
+        <ContentState
+          message="La préférence d’affichage n’a pas pu être enregistrée."
+          state="error"
+        />
+      ) : null}
+      {error === null ? null : (
+        <>
+          <ContentState message={error} state="error" />
+          <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel="Réessayer de charger le wallet"
+            disabled={loading}
+            onPress={() => void load()}
+            style={styles.sectionLink}
+          >
+            <Text style={styles.sectionLinkText}>Réessayer</Text>
+          </MotionPressable>
+        </>
+      )}
 
       <View style={styles.sectionHeader}>
         <View>
