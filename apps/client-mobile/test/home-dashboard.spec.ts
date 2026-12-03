@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
+import { createBalanceVisibilityPreference } from "../src/utils/balance-visibility";
 
 test("home dashboard keeps authoritative balance controls and connected shortcuts", async () => {
   const source = await readFile(new URL("../src/screens/HomeScreen.tsx", import.meta.url), "utf8");
@@ -29,10 +30,39 @@ test("home isolates account snapshots, ignores outdated loads and exposes retry 
   assert.match(source, /await getWalletSnapshot\(session\);\s*if \(!current\(\)\) return;/);
   assert.match(source, /requests\.invalidate\("wallet"\)/);
   assert.match(source, /accessibilityLabel="Réessayer de charger le wallet"/);
-  const settings = await readFile(
-    new URL("../src/api/wallet-preferences.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(settings, /await pendingWrite/);
-  assert.match(settings, /pendingWrite\.then/);
+  assert.match(source, /accessibilityLabel=\{balanceVisible \? undefined : "Montant masqué"\}/);
+});
+
+test("a late or failed SecureStore operation cannot reveal a balance the user just hid", async () => {
+  const read = Promise.withResolvers<string | null>();
+  const preference = createBalanceVisibilityPreference({
+    read: () => read.promise,
+    write: () => Promise.reject(new Error("storage unavailable")),
+  });
+  const hydration = preference.load();
+  await assert.rejects(preference.save(false));
+  read.resolve("visible");
+  assert.equal(await hydration, false);
+  assert.equal(await preference.load(), false);
+});
+
+test("balance visibility writes are ordered and a failed write does not block the later choice", async () => {
+  const first = Promise.withResolvers<undefined>();
+  const writes: string[] = [];
+  const preference = createBalanceVisibilityPreference({
+    read: () => Promise.resolve("unexpected-value"),
+    write: (value) => {
+      writes.push(value);
+      return writes.length === 1 ? first.promise : Promise.resolve();
+    },
+  });
+  assert.equal(await preference.load(), false);
+  const hidden = preference.save(false);
+  const visible = preference.save(true);
+  assert.equal(await preference.load(), true);
+  assert.deepEqual(writes, ["hidden"]);
+  first.reject(new Error("storage unavailable"));
+  await assert.rejects(hidden);
+  await visible;
+  assert.deepEqual(writes, ["hidden", "visible"]);
 });

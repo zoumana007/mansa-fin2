@@ -493,8 +493,17 @@ function HomeContent({
                   })}
                 </Text>
               </View>
-              <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                {entry.direction === "CREDIT" ? "+" : "−"}
+              <Text
+                accessibilityLabel={balanceVisible ? undefined : "Montant masqué"}
+                style={
+                  !balanceVisible
+                    ? styles.activityDate
+                    : entry.direction === "CREDIT"
+                      ? styles.credit
+                      : styles.debit
+                }
+              >
+                {balanceVisible ? (entry.direction === "CREDIT" ? "+" : "−") : ""}
                 {amount(entry.amount, entry.currencyCode, entry.exactAmount)}
               </Text>
             </MotionPressable>

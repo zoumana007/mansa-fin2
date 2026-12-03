@@ -1,17 +1,11 @@
 import * as SecureStore from "expo-secure-store";
+import { createBalanceVisibilityPreference } from "../utils/balance-visibility";
 
 const balanceVisibilityKey = "mansa.client.wallet.balance-visible.v1";
-let pendingWrite = Promise.resolve();
+const visibility = createBalanceVisibilityPreference({
+  read: () => SecureStore.getItemAsync(balanceVisibilityKey),
+  write: (value) => SecureStore.setItemAsync(balanceVisibilityKey, value),
+});
 
-export async function loadBalanceVisibility(): Promise<boolean> {
-  await pendingWrite;
-  return (await SecureStore.getItemAsync(balanceVisibilityKey)) !== "hidden";
-}
-
-export function saveBalanceVisibility(visible: boolean): Promise<void> {
-  const write = pendingWrite.then(() =>
-    SecureStore.setItemAsync(balanceVisibilityKey, visible ? "visible" : "hidden"),
-  );
-  pendingWrite = write.catch(() => undefined);
-  return write;
-}
+export const loadBalanceVisibility = () => visibility.load();
+export const saveBalanceVisibility = (visible: boolean) => visibility.save(visible);
