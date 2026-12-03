@@ -10,6 +10,31 @@ export interface WalletHistoryFilters {
   periodDays: number | null;
   query: string;
   sort: WalletHistorySort;
+  categories?: Readonly<Record<string, { category: string }>>;
+}
+
+export function activityEntryAtOffset(
+  groups: readonly { key: string; entries: readonly { id: string }[] }[],
+  groupOffsets: ReadonlyMap<string, number>,
+  entryOffsets: ReadonlyMap<string, number>,
+  viewportTop: number,
+): string | null {
+  let candidate: string | null = null;
+  let closest = -Infinity;
+  for (const group of groups) {
+    const groupTop = groupOffsets.get(group.key);
+    if (groupTop === undefined) continue;
+    for (const entry of group.entries) {
+      const localTop = entryOffsets.get(entry.id);
+      if (localTop === undefined) continue;
+      const top = groupTop + localTop;
+      if (top <= viewportTop && top > closest) {
+        candidate = entry.id;
+        closest = top;
+      }
+    }
+  }
+  return candidate;
 }
 
 function asTimestamp(value: string): number {
@@ -25,12 +50,16 @@ function asMinorAmount(value: string): bigint {
   }
 }
 
+function searchKey(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr-FR").trim();
+}
+
 export function filterWalletHistory(
   entries: WalletHistoryEntry[],
   filters: WalletHistoryFilters,
   now = new Date(),
 ): WalletHistoryEntry[] {
-  const needle = filters.query.trim().toLocaleLowerCase();
+  const needle = searchKey(filters.query);
   const cutoff =
     filters.periodDays === null ? null : now.getTime() - filters.periodDays * 86_400_000;
 
@@ -41,18 +70,25 @@ export function filterWalletHistory(
         return false;
       if (cutoff !== null && asTimestamp(entry.transaction.effectiveAt) < cutoff) return false;
       if (needle.length === 0) return true;
-      return [
-        entry.label,
-        entry.reference ?? "",
-        entry.transaction.description,
-        entry.transaction.businessReference ?? "",
-        entry.transaction.personalNote?.body ?? "",
-        ...(entry.transaction.personalTags ?? []).map(({ tag }) => tag),
-        entry.amount,
-      ]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(needle);
+      return searchKey(
+        [
+          entry.label,
+          entry.reference ?? "",
+          entry.transaction.description,
+          entry.transaction.businessReference ?? "",
+          entry.transaction.type,
+          entry.transaction.effectiveAt.slice(0, 10),
+          filters.categories?.[entry.transaction.id]?.category ?? "",
+          entry.operation?.kind ?? "",
+          entry.operation?.reference ?? "",
+          entry.operation?.status ?? "",
+          entry.operation?.receiptReference ?? "",
+          entry.currencyCode,
+          entry.transaction.personalNote?.body ?? "",
+          ...(entry.transaction.personalTags ?? []).map(({ tag }) => tag),
+          entry.amount,
+        ].join(" "),
+      ).includes(needle);
     })
     .sort((left, right) => {
       if (filters.sort === "NEWEST")

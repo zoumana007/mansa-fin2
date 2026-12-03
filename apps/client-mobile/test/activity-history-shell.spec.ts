@@ -9,6 +9,9 @@ void test("activity keeps ledger-derived historical balances and accessible glas
   const source = await readFile(walletHistoryUrl, "utf8");
   assert.match(source, /Solde après l’opération visible/);
   assert.match(source, /Montant issu du Ledger, sans calcul effectué par l’application/);
+  assert.match(source, /stickyHeaderIndices=\{activityMode && balance !== null \? \[1\]/);
+  assert.match(source, /monthOffsets\.current\.set\(month\.key, event\.nativeEvent\.layout\.y\)/);
+  assert.match(source, /Le Ledger n’a pas fourni de solde pour cette opération/);
   assert.match(source, /MotionPressable/);
   assert.match(source, /clientSpaceThemes\.home/);
   assert.match(source, /ActivityReceiptScreen/);
@@ -16,6 +19,14 @@ void test("activity keeps ledger-derived historical balances and accessible glas
   assert.match(source, /historyRequests.invalidate\(\)/);
   assert.match(source, /Catégories indisponibles. Les transactions restent consultables./);
   assert.ok(source.indexOf("setEntries(snapshot.history)") < source.indexOf("await categoryRead"));
+});
+
+void test("eligible receipts are directly accessible and technical detail stays collapsed initially", async () => {
+  const source = await readFile(walletHistoryUrl, "utf8");
+  assert.match(source, /\{hasReceipt \? \([\s\S]*Reçu \/ Justificatif/);
+  assert.match(source, /\[technicalOpen, setTechnicalOpen\] = useState\(false\)/);
+  assert.match(source, /\{!technicalOpen \? null : \(/);
+  assert.match(source, /onRequestClose=\{goBackFromDetail\}/);
 });
 
 void test("payment history renders authenticated transaction details and receipts", async () => {

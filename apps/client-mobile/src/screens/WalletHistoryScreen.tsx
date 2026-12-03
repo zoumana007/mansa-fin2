@@ -29,7 +29,7 @@ import { ContentState } from "../components/ContentState";
 import { MansaIcon } from "../components/MansaIcon";
 import { expenseCategoryOptions } from "../constants/expense-categories";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
-import { filterWalletHistory } from "../utils/wallet-history";
+import { activityEntryAtOffset, filterWalletHistory } from "../utils/wallet-history";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
 import { buildWalletHistorySupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
@@ -121,7 +121,10 @@ function WalletHistoryContent({
   const [historyRequests] = useState(createDocumentRequestGate);
   const [categories, setCategories] = useState<Record<string, ClientTransactionCategory>>({});
   const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null);
-  const entryOffsets = useRef<Record<string, number>>({});
+  const categoryOperation = useRef<symbol | null>(null);
+  const entryOffsets = useRef(new Map<string, number>());
+  const monthOffsets = useRef(new Map<string, number>());
+  const balanceCardHeight = useRef(0);
   const visibleEntryId = useRef<string | null>(null);
   const lastHistoricalFeedbackAt = useRef(0);
   const [historicalEntryId, setHistoricalEntryId] = useState<string | null>(null);
@@ -145,6 +148,7 @@ function WalletHistoryContent({
     };
   }, [resetReceipt, connectionState, session]);
   const [detailActionsOpen, setDetailActionsOpen] = useState(false);
+  const [technicalOpen, setTechnicalOpen] = useState(false);
   const [notes, setNotes] = useState<Record<string, ClientTransactionNote>>({});
   const [tags, setTags] = useState<Record<string, ClientTransactionTag[]>>({});
   const [annotationMode, setAnnotationMode] = useState<"note" | "tags" | null>(null);
@@ -158,6 +162,8 @@ function WalletHistoryContent({
   useEffect(() => {
     setSplitOpen(false);
     setAnnotationMode(null);
+    setDetailActionsOpen(false);
+    setTechnicalOpen(false);
   }, [selectedEntry?.transaction.id]);
   const selectedSupportDraft = useMemo(
     () => (selectedEntry === null ? null : buildWalletHistorySupportDraft(selectedEntry)),
@@ -166,7 +172,6 @@ function WalletHistoryContent({
   const hasReceipt = Boolean(
     selectedEntry?.operation?.receiptId && selectedEntry.operation.receiptReference,
   );
-  const hasDetailActions = hasReceipt || selectedSupportDraft !== null;
   const canSplitExpense =
     selectedEntry?.direction === "DEBIT" && selectedEntry.transaction.postedAt !== null;
   const load = useCallback(async () => {
@@ -177,11 +182,13 @@ function WalletHistoryContent({
     setLoading(true);
     setError(null);
     setCategoryReadFailed(false);
-    const categoryRead = listClientTransactionCategories(session).catch(() => null);
+    const categoryRead =
+      categoryOperation.current === null
+        ? listClientTransactionCategories(session).catch(() => null)
+        : null;
     try {
       const snapshot = await getWalletSnapshot(session);
       if (!current()) return;
-      entryOffsets.current = {};
       visibleEntryId.current = null;
       setHistoricalEntryId(null);
       setBalance(snapshot.balance);
@@ -211,6 +218,7 @@ function WalletHistoryContent({
     } finally {
       if (current()) setLoading(false);
     }
+    if (categoryRead === null) return;
     const categoryList = await categoryRead;
     if (!current() || !categoriesCurrent()) return;
     if (categoryList === null) setCategoryReadFailed(true);
@@ -220,16 +228,25 @@ function WalletHistoryContent({
       );
   }, [connectionState, session, historyRequests]);
   const setCategory = async (transactionId: string, category: string) => {
-    if (session === null) return;
+    if (session === null || connectionState !== "online" || categoryOperation.current !== null)
+      return;
+    const operation = Symbol();
+    categoryOperation.current = operation;
+    const current = historyRequests.begin("category-write");
     historyRequests.invalidate("categories");
+    setError(null);
     setUpdatingCategoryId(transactionId);
     try {
       const updated = await setClientTransactionCategory(session, transactionId, category);
-      setCategories((current) => ({ ...current, [transactionId]: updated }));
+      if (current()) setCategories((categories) => ({ ...categories, [transactionId]: updated }));
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Catégorie impossible à enregistrer.");
+      if (current())
+        setError(caught instanceof Error ? caught.message : "Catégorie impossible à enregistrer.");
     } finally {
-      setUpdatingCategoryId(null);
+      if (categoryOperation.current === operation) {
+        categoryOperation.current = null;
+        if (current()) setUpdatingCategoryId(null);
+      }
     }
   };
   const openReceipt = async () => {
@@ -269,9 +286,11 @@ function WalletHistoryContent({
     }
   };
   useEffect(() => {
+    setUpdatingCategoryId(null);
     void load();
     return () => {
       historyRequests.invalidate();
+      categoryOperation.current = null;
     };
   }, [historyRequests, load]);
   const loadAnnotationSearch = useCallback(
@@ -363,16 +382,19 @@ function WalletHistoryContent({
   const filtered = useMemo(
     () =>
       filterWalletHistory(searchableEntries, {
+        categories,
         direction,
         operationType,
         periodDays,
         query,
         sort,
       }),
-    [direction, operationType, periodDays, query, searchableEntries, sort],
+    [categories, direction, operationType, periodDays, query, searchableEntries, sort],
   );
   const activityMonths = useMemo(() => {
-    const months = new Map<string, { label: string; entries: WalletHistoryEntry[] }>();
+    if (sort === "AMOUNT_ASC" || sort === "AMOUNT_DESC")
+      return [{ key: "amount", label: "Par montant", entries: filtered }];
+    const months = new Map<string, { key: string; label: string; entries: WalletHistoryEntry[] }>();
     for (const entry of filtered) {
       const date = new Date(entry.transaction.effectiveAt);
       const key = `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, "0")}`;
@@ -380,27 +402,33 @@ function WalletHistoryContent({
       if (existing !== undefined) existing.entries.push(entry);
       else
         months.set(key, {
+          key,
           label: date.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }),
           entries: [entry],
         });
     }
     return [...months.values()];
-  }, [filtered]);
+  }, [filtered, sort]);
   const historicalEntry = useMemo(
     () => filtered.find((entry) => entry.id === historicalEntryId) ?? null,
     [filtered, historicalEntryId],
   );
   const historicalBalance = historicalEntry?.accountingBalanceAfter ?? null;
   const historicalCurrency = historicalEntry?.currencyCode ?? balance?.currencyCode;
+  useEffect(() => {
+    visibleEntryId.current = null;
+    setHistoricalEntryId(null);
+  }, [direction, operationType, periodDays, query, sort]);
   const updateVisibleHistoricalBalance = useCallback(
     (offsetY: number) => {
       if (!activityMode || filtered.length === 0) return;
-      const viewportTop = offsetY + 12;
-      let candidate: string | null = null;
-      for (const entry of filtered) {
-        const entryOffset = entryOffsets.current[entry.id];
-        if (entryOffset !== undefined && entryOffset <= viewportTop) candidate = entry.id;
-      }
+      const viewportTop = offsetY + balanceCardHeight.current + 12;
+      const candidate = activityEntryAtOffset(
+        activityMonths,
+        monthOffsets.current,
+        entryOffsets.current,
+        viewportTop,
+      );
       if (candidate !== visibleEntryId.current) {
         visibleEntryId.current = candidate;
         setHistoricalEntryId(candidate);
@@ -412,8 +440,22 @@ function WalletHistoryContent({
         }
       }
     },
-    [activityMode, filtered, vibration],
+    [activityMode, activityMonths, filtered.length, vibration],
   );
+  const goBackFromDetail = () => {
+    if (splitOpen || annotationMode !== null) {
+      if (splitBackAction.current !== null) splitBackAction.current();
+      else {
+        setSplitOpen(false);
+        setAnnotationMode(null);
+      }
+      return;
+    }
+    setDetailActionsOpen(false);
+    setTechnicalOpen(false);
+    resetReceipt();
+    setSelectedEntry(null);
+  };
   const filterControls = (
     <>
       <Text style={styles.filterLabel}>Période</Text>
@@ -501,59 +543,76 @@ function WalletHistoryContent({
         updateVisibleHistoricalBalance(event.nativeEvent.contentOffset.y);
       }}
       scrollEventThrottle={16}
+      stickyHeaderIndices={activityMode && balance !== null ? [1] : []}
     >
-      {!showBack ? null : (
-        <ActionButton accessibilityHint="Retourne à l’accueil" onPress={onBack} variant="secondary">
-          Retour
-        </ActionButton>
-      )}
-      <View style={styles.titleRow}>
-        <Text accessibilityRole="header" style={styles.title}>
-          {activityMode ? "Activité" : "Historique du wallet"}
-        </Text>
-        {!activityMode ? null : (
-          <View style={styles.headerActions}>
-            <GlassActionButton
-              accessibilityLabel="Rechercher dans l’activité"
-              onPress={() => {
-                setSearchOpen((current) => !current);
-              }}
-              shape="circle"
-            >
-              <MansaIcon color={colors.text} name="search" />
-            </GlassActionButton>
-            <GlassActionButton
-              accessibilityLabel="Afficher les filtres d’activité"
-              onPress={() => {
-                setFiltersOpen((current) => !current);
-              }}
-              shape="circle"
-            >
-              <MansaIcon color={colors.text} name="filter" />
-            </GlassActionButton>
-          </View>
+      <View style={styles.activityHeader}>
+        {!showBack ? null : (
+          <ActionButton
+            accessibilityHint="Retourne à l’accueil"
+            onPress={onBack}
+            variant="secondary"
+          >
+            Retour
+          </ActionButton>
         )}
+        <View style={styles.titleRow}>
+          <Text accessibilityRole="header" style={styles.title}>
+            {activityMode ? "Activité" : "Historique du wallet"}
+          </Text>
+          {!activityMode ? null : (
+            <View style={styles.headerActions}>
+              <GlassActionButton
+                accessibilityLabel="Rechercher dans l’activité"
+                onPress={() => {
+                  setSearchOpen((current) => !current);
+                }}
+                shape="circle"
+              >
+                <MansaIcon color={colors.text} name="search" />
+              </GlassActionButton>
+              <GlassActionButton
+                accessibilityLabel="Afficher les filtres d’activité"
+                onPress={() => {
+                  setFiltersOpen((current) => !current);
+                }}
+                shape="circle"
+              >
+                <MansaIcon color={colors.text} name="filter" />
+              </GlassActionButton>
+            </View>
+          )}
+        </View>
       </View>
       {!activityMode || balance === null ? null : (
-        <View accessibilityLabel="Solde comptable historique" style={styles.balanceCard}>
+        <View
+          accessibilityLabel="Solde comptable historique"
+          onLayout={(event) => {
+            balanceCardHeight.current = event.nativeEvent.layout.height;
+          }}
+          style={styles.balanceCard}
+        >
           <Text style={styles.balanceLabel}>
-            {historicalBalance === null
+            {historicalEntry === null
               ? "Solde comptable actuel"
               : "Solde après l’opération visible"}
           </Text>
           <Text style={styles.balanceValue}>
-            {formatWalletAmount(
-              historicalBalance ?? balance.accountingBalance,
-              historicalCurrency ?? balance.currencyCode,
-              historicalBalance === null
-                ? balance.exactAccountingBalance
-                : historicalEntry?.exactAccountingBalanceAfter,
-            )}
+            {historicalEntry !== null && historicalBalance === null
+              ? "Non disponible"
+              : formatWalletAmount(
+                  historicalBalance ?? balance.accountingBalance,
+                  historicalCurrency ?? balance.currencyCode,
+                  historicalEntry === null
+                    ? balance.exactAccountingBalance
+                    : historicalEntry.exactAccountingBalanceAfter,
+                )}
           </Text>
           <Text style={styles.balanceHint}>
-            {historicalBalance === null
+            {historicalEntry === null
               ? "Faites défiler l’activité pour consulter les soldes historiques."
-              : "Montant issu du Ledger, sans calcul effectué par l’application."}
+              : historicalBalance === null
+                ? "Le Ledger n’a pas fourni de solde pour cette opération."
+                : "Montant issu du Ledger, sans calcul effectué par l’application."}
           </Text>
         </View>
       )}
@@ -637,13 +696,21 @@ function WalletHistoryContent({
         )
       ) : activityMode ? (
         activityMonths.map((month) => (
-          <View key={month.label} style={styles.monthSection}>
+          <View
+            collapsable={false}
+            key={month.key}
+            onLayout={(event) => {
+              monthOffsets.current.set(month.key, event.nativeEvent.layout.y);
+            }}
+            style={styles.monthSection}
+          >
             <Text style={styles.monthTitle}>{month.label}</Text>
             {month.entries.map((entry) => (
               <View
+                collapsable={false}
                 key={entry.id}
                 onLayout={(event) => {
-                  entryOffsets.current[entry.id] = event.nativeEvent.layout.y;
+                  entryOffsets.current.set(entry.id, event.nativeEvent.layout.y);
                 }}
               >
                 <GlassPanel accentColor={activityTheme.accent}>
@@ -681,6 +748,7 @@ function WalletHistoryContent({
                           Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
                         </Text>
                         <FilterRow
+                          disabled={updatingCategoryId !== null}
                           onSelect={(category) => {
                             void setCategory(entry.transaction.id, category);
                           }}
@@ -735,15 +803,7 @@ function WalletHistoryContent({
       )}
       <Modal
         animationType="slide"
-        onRequestClose={() => {
-          if (splitOpen || annotationMode !== null) {
-            splitBackAction.current?.();
-            return;
-          }
-          setDetailActionsOpen(false);
-          resetReceipt();
-          setSelectedEntry(null);
-        }}
+        onRequestClose={goBackFromDetail}
         transparent
         visible={selectedEntry !== null}
       >
@@ -759,15 +819,7 @@ function WalletHistoryContent({
                     ? "Revenir au détail de l’activité"
                     : "Fermer le détail de l’activité"
                 }
-                onPress={() => {
-                  if (splitOpen || annotationMode !== null) {
-                    splitBackAction.current?.();
-                    return;
-                  }
-                  setDetailActionsOpen(false);
-                  resetReceipt();
-                  setSelectedEntry(null);
-                }}
+                onPress={goBackFromDetail}
                 shape="circle"
               >
                 <MansaIcon
@@ -778,7 +830,7 @@ function WalletHistoryContent({
               <Text accessibilityRole="header" style={styles.heading}>
                 Détail
               </Text>
-              {hasDetailActions && !splitOpen && annotationMode === null ? (
+              {selectedEntry !== null && !splitOpen && annotationMode === null ? (
                 <GlassActionButton
                   accessibilityLabel="Afficher les actions de l’opération"
                   onPress={() => {
@@ -845,18 +897,16 @@ function WalletHistoryContent({
                   )}
                   {!detailActionsOpen ? null : (
                     <View style={styles.actionPopover}>
-                      {!hasReceipt ? null : (
-                        <ActionButton
-                          accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
-                          disabled={receiptLoading}
-                          onPress={() => {
-                            void openReceipt();
-                          }}
-                          variant="secondary"
-                        >
-                          {receiptLoading ? "Chargement du reçu…" : "Ouvrir le reçu"}
-                        </ActionButton>
-                      )}
+                      <ActionButton
+                        accessibilityHint="Affiche ou replie les références techniques de la transaction"
+                        onPress={() => {
+                          setTechnicalOpen((open) => !open);
+                          setDetailActionsOpen(false);
+                        }}
+                        variant="secondary"
+                      >
+                        {technicalOpen ? "Masquer les détails techniques" : "Détails techniques"}
+                      </ActionButton>
                       {onOpenSupport === undefined || selectedSupportDraft === null ? null : (
                         <ActionButton
                           accessibilityHint="Préremplit une demande de support sans l’envoyer"
@@ -915,6 +965,16 @@ function WalletHistoryContent({
                   <Text style={styles.body}>
                     Date : {new Date(selectedEntry.transaction.effectiveAt).toLocaleString("fr-FR")}
                   </Text>
+                  {hasReceipt ? (
+                    <ActionButton
+                      accessibilityHint="Charge le reçu Mansa authentifié de cette opération"
+                      disabled={receiptLoading}
+                      onPress={() => void openReceipt()}
+                      variant="secondary"
+                    >
+                      {receiptLoading ? "Chargement du reçu…" : "Reçu / Justificatif"}
+                    </ActionButton>
+                  ) : null}
                   <GlassPanel accentColor={activityTheme.accent}>
                     <Text style={styles.detailLabel}>Catégorie</Text>
                     <Text style={styles.body}>
@@ -978,12 +1038,19 @@ function WalletHistoryContent({
                           selectedEntry.currencyCode,
                         )}
                       </Text>
-                      <Text selectable style={styles.body}>
-                        Référence de l’opération : {selectedEntry.operation.reference}
+                    </GlassPanel>
+                  )}
+                  {!technicalOpen ? null : (
+                    <GlassPanel accentColor={activityTheme.accent}>
+                      <Text accessibilityRole="header" style={styles.detailLabel}>
+                        Détails techniques
                       </Text>
-                      {selectedEntry.operation.receiptReference === null ? null : (
+                      <Text selectable style={styles.body}>
+                        Transaction : {selectedEntry.transaction.id}
+                      </Text>
+                      {selectedEntry.operation == null ? null : (
                         <Text selectable style={styles.body}>
-                          Reçu : {selectedEntry.operation.receiptReference}
+                          Référence de l’opération : {selectedEntry.operation.reference}
                         </Text>
                       )}
                     </GlassPanel>
@@ -1025,10 +1092,12 @@ function activityDayLabel(value: string): string {
 }
 
 function FilterRow({
+  disabled = false,
   onSelect,
   options,
   selected,
 }: {
+  disabled?: boolean;
   onSelect: (value: string) => void;
   options: readonly { label: string; value: string }[];
   selected: string;
@@ -1043,7 +1112,8 @@ function FilterRow({
         <MotionPressable
           accessibilityLabel={option.label}
           accessibilityRole="radio"
-          accessibilityState={{ selected: selected === option.value }}
+          accessibilityState={{ disabled, selected: selected === option.value }}
+          disabled={disabled}
           key={option.value}
           onPress={() => {
             onSelect(option.value);
@@ -1062,6 +1132,7 @@ function FilterRow({
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
+  activityHeader: { gap: spacing.lg },
   titleRow: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   headerActions: { flexDirection: "row", gap: spacing.sm },
   input: {

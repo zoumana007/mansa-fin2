@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { WalletHistoryEntry } from "../src/api/wallet";
-import { filterWalletHistory } from "../src/utils/wallet-history";
+import { activityEntryAtOffset, filterWalletHistory } from "../src/utils/wallet-history";
 
 const entries: WalletHistoryEntry[] = [
   {
@@ -54,6 +54,64 @@ const entries: WalletHistoryEntry[] = [
     },
   },
 ];
+
+void test("activity uses whole-scroll coordinates across months and chooses the actual preceding row", () => {
+  const groups = [
+    { key: "sept", entries: [{ id: "s1" }, { id: "s2" }] },
+    { key: "aug", entries: [{ id: "a1" }, { id: "a2" }] },
+  ];
+  const months = new Map([
+    ["sept", 250],
+    ["aug", 650],
+  ]);
+  const rows = new Map([
+    ["s1", 30],
+    ["s2", 140],
+    ["a1", 30],
+    ["a2", 140],
+  ]);
+  for (const [offset, expected] of [
+    [0, null],
+    [279, null],
+    [280, "s1"],
+    [400, "s2"],
+    [670, "s2"],
+    [680, "a1"],
+    [790, "a2"],
+    [450, "s2"],
+  ] as const)
+    assert.equal(activityEntryAtOffset(groups, months, rows, offset), expected);
+  assert.equal(activityEntryAtOffset(groups, new Map([["sept", 250]]), rows, 790), "s2");
+});
+
+void test("activity search includes known category, date, rail and status without accent sensitivity", () => {
+  const debit = entries[1];
+  assert.ok(debit);
+  const sample: WalletHistoryEntry = {
+    ...debit,
+    operation: {
+      kind: "PAYMENT",
+      reference: "pay-1",
+      status: "REVERSED",
+      feeAmount: "0",
+      receiptReference: "rec-1",
+    },
+  };
+  for (const query of ["alimentation", "2026-08-20", "REVERSED", "rec-1", "payment", "marchánd"]) {
+    const result = filterWalletHistory([sample], {
+      categories: { "tx-debit": { category: "Alimentátion" } },
+      direction: "ALL",
+      operationType: "ALL",
+      periodDays: null,
+      sort: "NEWEST",
+      query,
+    });
+    assert.deepEqual(
+      result.map(({ id }) => id),
+      ["debit"],
+    );
+  }
+});
 
 void test("wallet history filters by direction, period, type and search", () => {
   const result = filterWalletHistory(
