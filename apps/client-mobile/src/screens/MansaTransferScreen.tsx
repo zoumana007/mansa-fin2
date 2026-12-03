@@ -246,9 +246,16 @@ function MansaTransferJourney({
         throw new Error("La référence de suivi ne correspond pas au transfert.");
       const outcome = describeTransferOutcome(transfer);
       if (outcome.acknowledged) {
-        await clearPendingMansaTransfer(session, pending, legacyPending).catch(() => undefined);
-        setPendingTransfer(null);
-        setLegacyPending(false);
+        try {
+          await clearPendingMansaTransfer(session, pending, legacyPending);
+          setPendingTransfer(null);
+          setLegacyPending(false);
+        } catch {
+          setPendingTransfer(pending);
+          setError(
+            "Le statut est confirmé par Mansa, mais la copie locale n’a pas pu être clôturée. Actualisez le statut sans renvoyer le transfert.",
+          );
+        }
       } else setPendingTransfer(pending);
       setCompleted(transfer);
     } catch (caught) {
@@ -373,7 +380,7 @@ function MansaTransferJourney({
           </>
         )}
         {error === null ? null : <ContentState message={error} state="error" />}
-        {outcome.acknowledged ? (
+        {outcome.acknowledged && pendingTransfer === null ? (
           <ActionButton accessibilityHint="Prépare un nouveau transfert" onPress={reset}>
             Nouveau transfert
           </ActionButton>

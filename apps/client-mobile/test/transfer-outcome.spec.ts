@@ -76,8 +76,21 @@ void test("the pending journal is kept for unresolved responses and known refere
     new URL("../src/screens/MansaTransferScreen.tsx", import.meta.url),
     "utf8",
   );
-  assert.match(screen, /if \(outcome.acknowledged\) \{\s*await clearPendingMansaTransfer/);
+  assert.match(screen, /if \(outcome.acknowledged\) \{\s*try \{\s*await clearPendingMansaTransfer/);
   assert.match(screen, /getClientTransfer\(session, transferId, fetcher\)/);
   assert.match(screen, /outcome.tone === "success" \? <ConfirmedTransferMark/);
   assert.match(screen, /useReducedMotion\(\)/);
+});
+
+void test("a confirmed transfer with a locked local record can only refresh by reading", () => {
+  const screen = readFileSync(
+    new URL("../src/screens/MansaTransferScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    screen,
+    /catch \{\s*setPendingTransfer\(pending\);\s*setError\(\s*"Le statut est confirmé/,
+  );
+  assert.match(screen, /outcome\.acknowledged && pendingTransfer === null/);
+  assert.match(screen, /submit\(pendingTransfer, true, completed\?\.id, true\)/);
 });

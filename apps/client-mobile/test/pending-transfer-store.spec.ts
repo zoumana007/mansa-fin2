@@ -13,15 +13,33 @@ const command = {
   expectedTotalDebit: "550",
 };
 
-function setup() {
+function setup(beforeDelete?: () => void) {
   const records = new Map<string, string>();
   const store = createPendingTransferStore({
     getItemAsync: (key) => Promise.resolve(records.get(key) ?? null),
     setItemAsync: (key, value) => Promise.resolve(void records.set(key, value)),
-    deleteItemAsync: (key) => Promise.resolve(void records.delete(key)),
+    deleteItemAsync: (key) =>
+      Promise.resolve().then(() => {
+        beforeDelete?.();
+        records.delete(key);
+      }),
   });
   return { records, store };
 }
+
+void test("failed local closure retains the original transfer and a later cleanup is safe", async () => {
+  let blocked = true;
+  const { store } = setup(() => {
+    if (blocked) throw new Error("storage locked");
+  });
+  await store.save("server-a", "wallet", command);
+  await assert.rejects(store.clear("server-a", command, false), /storage locked/);
+  assert.deepEqual(await store.load("server-a", "wallet"), { command, legacy: false });
+  await assert.rejects(store.save("server-a", "wallet", { ...command, idempotencyKey: "new" }));
+  blocked = false;
+  await store.clear("server-a", command, false);
+  assert.equal(await store.load("server-a", "wallet"), null);
+});
 
 void test("pending transfers are isolated and concurrent writes cannot replace a confirmation", async () => {
   const { store } = setup();
