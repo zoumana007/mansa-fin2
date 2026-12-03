@@ -33,6 +33,7 @@ import {
   activityBalanceChanged,
   activityEntryAtOffset,
   filterWalletHistory,
+  resolveActivityEntryIntent,
 } from "../utils/wallet-history";
 import { useActivityTick } from "../hooks/useActivityTick";
 import type { WalletHistoryDirectionFilter, WalletHistorySort } from "../utils/wallet-history";
@@ -138,6 +139,8 @@ function WalletHistoryContent({
   const [searchOpen, setSearchOpen] = useState(!activityMode);
   const [filtersOpen, setFiltersOpen] = useState(!activityMode);
   const [selectedEntry, setSelectedEntry] = useState<WalletHistoryEntry | null>(null);
+  const handledInitialEntry = useRef<string | null>(null);
+  const [unavailableInitialEntry, setUnavailableInitialEntry] = useState<string | null>(null);
   const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
   const feedbackAllowed =
     activityMode &&
@@ -365,15 +368,23 @@ function WalletHistoryContent({
     };
   }, [connectionState, loadAnnotationSearch, query]);
   useEffect(() => {
-    if (initialSelectedEntryId === null) {
-      resetReceipt();
-      setSelectedEntry(null);
-      return;
-    }
-    if (initialSelectedEntryId === undefined || entries === null) return;
+    handledInitialEntry.current = null;
+    setUnavailableInitialEntry(null);
     resetReceipt();
-    setSelectedEntry(entries.find((entry) => entry.id === initialSelectedEntryId) ?? null);
-  }, [entries, initialSelectedEntryId, resetReceipt]);
+    setSelectedEntry(null);
+  }, [initialSelectedEntryId, resetReceipt]);
+  useEffect(() => {
+    if (connectionState !== "online" || loading || error !== null) return;
+    const intent = resolveActivityEntryIntent(
+      initialSelectedEntryId,
+      handledInitialEntry.current,
+      entries,
+    );
+    if (intent === null) return;
+    handledInitialEntry.current = intent.entryId;
+    if (intent.entry === null) setUnavailableInitialEntry(intent.entryId);
+    else setSelectedEntry(intent.entry);
+  }, [connectionState, entries, error, initialSelectedEntryId, loading]);
   const operationTypes = useMemo(
     () => Array.from(new Set((entries ?? []).map((entry) => entry.transaction.type))).sort(),
     [entries],
@@ -711,6 +722,12 @@ function WalletHistoryContent({
         filterControls
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
+      {unavailableInitialEntry !== null && unavailableInitialEntry === initialSelectedEntryId ? (
+        <ContentState
+          message="Cette opération ne figure plus dans l’activité récente. Consultez vos relevés pour retrouver une opération plus ancienne."
+          state="empty"
+        />
+      ) : null}
       {categoryReadFailed ? (
         <Text accessibilityLiveRegion="polite" style={styles.body}>
           Catégories indisponibles. Les transactions restent consultables.
@@ -766,6 +783,8 @@ function WalletHistoryContent({
                     accessibilityLabel={`${entry.transaction.description || entry.label}, ${entry.direction === "CREDIT" ? "entrée" : "sortie"} ${formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}`}
                     accessibilityHint="Ouvre le détail de cette opération"
                     onPress={() => {
+                      handledInitialEntry.current = initialSelectedEntryId ?? null;
+                      setUnavailableInitialEntry(null);
                       setDetailActionsOpen(false);
                       resetReceipt();
                       setSelectedEntry(entry);

@@ -29,6 +29,13 @@ void test("eligible receipts are directly accessible and technical detail stays 
   assert.match(source, /onRequestClose=\{goBackFromDetail\}/);
 });
 
+void test("opening from Home consumes the selection once and explains an unavailable recent entry", async () => {
+  const source = await readFile(walletHistoryUrl, "utf8");
+  assert.match(source, /handledInitialEntry\.current = intent\.entryId/);
+  assert.match(source, /handledInitialEntry\.current = initialSelectedEntryId \?\? null/);
+  assert.match(source, /Cette opération ne figure plus dans l’activité récente/);
+});
+
 void test("payment history renders authenticated transaction details and receipts", async () => {
   const source = await readFile(paymentHistoryUrl, "utf8");
   assert.match(source, /getPaymentsOverview/);

@@ -5,6 +5,7 @@ import {
   activityBalanceChanged,
   activityEntryAtOffset,
   filterWalletHistory,
+  resolveActivityEntryIntent,
 } from "../src/utils/wallet-history";
 
 const entries: WalletHistoryEntry[] = [
@@ -58,6 +59,21 @@ const entries: WalletHistoryEntry[] = [
     },
   },
 ];
+
+void test("activity shortcut waits for verified history and resolves only its exact entry once", () => {
+  assert.equal(resolveActivityEntryIntent("credit", null, null), null);
+  assert.deepEqual(resolveActivityEntryIntent("credit", null, entries), {
+    entryId: "credit",
+    entry: entries[0],
+  });
+  assert.equal(resolveActivityEntryIntent("credit", "credit", [...entries].reverse()), null);
+  assert.deepEqual(resolveActivityEntryIntent("missing", null, entries), {
+    entryId: "missing",
+    entry: null,
+  });
+  assert.equal(resolveActivityEntryIntent(null, null, entries), null);
+  assert.equal(resolveActivityEntryIntent("debit", "credit", entries)?.entry?.id, "debit");
+});
 
 void test("activity feedback never fires for missing data, unchanged balances or a currency switch", () => {
   const base = { amount: "20", currency: "XOF", exact: undefined };

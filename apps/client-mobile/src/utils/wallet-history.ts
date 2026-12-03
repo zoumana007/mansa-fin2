@@ -14,6 +14,15 @@ export interface WalletHistoryFilters {
   categories?: Readonly<Record<string, { category: string }>>;
 }
 
+export function resolveActivityEntryIntent<T extends { id: string }>(
+  entryId: string | null | undefined,
+  handled: string | null,
+  freshEntries: readonly T[] | null,
+) {
+  if (entryId == null || entryId === handled || freshEntries === null) return null;
+  return { entryId, entry: freshEntries.find(({ id }) => id === entryId) ?? null };
+}
+
 export function activityEntryAtOffset(
   groups: readonly { key: string; entries: readonly { id: string }[] }[],
   groupOffsets: ReadonlyMap<string, number>,
