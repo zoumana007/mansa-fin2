@@ -14,6 +14,7 @@ import {
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
 import { formatMinorAmount } from "../api/wallet";
+import { loadBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
 import { MansaIcon } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
@@ -53,6 +54,18 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
     useState<Load<ClientHomeSpendingCountry[]>>(pending);
   const [requestedCurrency, setRequestedCurrency] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [balanceVisible, setBalanceVisible] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadBalanceVisibility().then((visible) => {
+      if (active) setBalanceVisible(visible);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const displayAmount = (amount: string, currency: string) =>
+    balanceVisible ? formatMinorAmount(amount, currency) : "Montant masqué";
 
   useEffect(() => {
     if (runtime.session === null || runtime.connectionState !== "online") return;
@@ -214,23 +227,25 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                       <View style={styles.periodRow}>
                         <View style={styles.periodMain}>
                           <Text style={styles.periodAmount}>
-                            {formatMinorAmount(comparison.currentAmount, comparison.currencyCode)}
+                            {displayAmount(comparison.currentAmount, comparison.currencyCode)}
                           </Text>
                           <Text style={styles.periodLabel}>débits comptabilisés</Text>
                         </View>
-                        <View
-                          style={[
-                            styles.delta,
-                            delta > 0n ? styles.deltaWarning : styles.deltaPositive,
-                          ]}
-                        >
-                          <Text style={styles.deltaText}>
-                            {delta === 0n
-                              ? "Stable"
-                              : `${delta > 0n ? "+" : "−"}${formatMinorAmount((delta < 0n ? -delta : delta).toString(), comparison.currencyCode)}`}
-                          </Text>
-                          <Text style={styles.deltaCaption}>vs les 30 jours précédents</Text>
-                        </View>
+                        {!balanceVisible ? null : (
+                          <View
+                            style={[
+                              styles.delta,
+                              delta > 0n ? styles.deltaWarning : styles.deltaPositive,
+                            ]}
+                          >
+                            <Text style={styles.deltaText}>
+                              {delta === 0n
+                                ? "Stable"
+                                : `${delta > 0n ? "+" : "−"}${formatMinorAmount((delta < 0n ? -delta : delta).toString(), comparison.currencyCode)}`}
+                            </Text>
+                            <Text style={styles.deltaCaption}>vs les 30 jours précédents</Text>
+                          </View>
+                        )}
                       </View>
                     );
                   })()
@@ -249,23 +264,26 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                             {item.category}
                           </Text>
                           <Text style={styles.chartValue}>
-                            {formatMinorAmount(item.amount, item.currencyCode)}
+                            {displayAmount(item.amount, item.currencyCode)}
                           </Text>
                         </View>
-                        <View
-                          accessible
-                          accessibilityLabel={`${item.category} : ${item.shareBasisPoints === 0 && item.amount !== "0" ? "moins de 0,01" : String(item.shareBasisPoints / 100)} pour cent des débits catégorisés ou non catégorisés de cette devise`}
-                          style={styles.track}
-                        >
+                        {!balanceVisible ? null : (
                           <View
-                            style={[
-                              styles.fill,
-                              {
-                                width: `${String(item.shareBasisPoints / 100)}%` as DimensionValue,
-                              },
-                            ]}
-                          />
-                        </View>
+                            accessible
+                            accessibilityLabel={`${item.category} : ${item.shareBasisPoints === 0 && item.amount !== "0" ? "moins de 0,01" : String(item.shareBasisPoints / 100)} pour cent des débits catégorisés ou non catégorisés de cette devise`}
+                            style={styles.track}
+                          >
+                            <View
+                              style={[
+                                styles.fill,
+                                {
+                                  width:
+                                    `${String(item.shareBasisPoints / 100)}%` as DimensionValue,
+                                },
+                              ]}
+                            />
+                          </View>
+                        )}
                       </View>
                     ))}
                   </View>
@@ -286,7 +304,7 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                           {item.merchantName}
                         </Text>
                         <Text style={styles.listAmount}>
-                          {formatMinorAmount(item.amount, item.currencyCode)}
+                          {displayAmount(item.amount, item.currencyCode)}
                         </Text>
                       </View>
                     ))}
@@ -317,14 +335,14 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                   <Insight
                     key={`subscription-${item.merchantId}-${item.currencyCode}`}
                     label="Abonnement détecté"
-                    value={`${item.merchantName} · ${formatMinorAmount(item.amount, item.currencyCode)}`}
+                    value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
                   />
                 ))}
                 {visibleUnusual.slice(0, 2).map((item) => (
                   <Insight
                     key={`unusual-${item.merchantId}-${item.currencyCode}-${item.chargedAt}`}
                     label="Variation à examiner"
-                    value={`${item.merchantName} · ${formatMinorAmount(item.amount, item.currencyCode)}`}
+                    value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
                   />
                 ))}
               </View>
@@ -332,7 +350,11 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
           </Section>
 
           <Section title="Dépenses dans le monde">
-            <SpendingWorldMap data={countryPayments} currency={currency} />
+            <SpendingWorldMap
+              data={countryPayments}
+              currency={currency}
+              balanceVisible={balanceVisible}
+            />
           </Section>
         </>
       )}
@@ -351,9 +373,11 @@ const countryName = (code: string) => mapNames?.of(code) ?? countryShapes.get(co
 const noCountries: readonly ClientHomeSpendingCountry[] = [];
 
 function SpendingWorldMap({
+  balanceVisible,
   data,
   currency,
 }: {
+  balanceVisible: boolean;
   data: Load<ClientHomeSpendingCountry[]>;
   currency: string | undefined;
 }) {
@@ -457,7 +481,9 @@ function SpendingWorldMap({
                 {entry.count} {entry.count === 1 ? "paiement QR" : "paiements QR"}
               </Text>
               <Text style={styles.mapTitle}>
-                {formatMinorAmount(entry.amount, entry.currencyCode)}
+                {balanceVisible
+                  ? formatMinorAmount(entry.amount, entry.currencyCode)
+                  : "Montant masqué"}
               </Text>
             </View>
           ))}

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   getClientHomeAnalysis,
   getClientHomeSpendingCountries,
@@ -36,6 +37,20 @@ const payload = {
     { merchantId: "a", merchantName: "A", currencyCode: "EUR", amount: "800" },
   ],
 };
+void test("home analysis respects the private amount setting on charts, insights and the map", () => {
+  const source = readFileSync(
+    new URL("../src/screens/HomeAnalysisScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /\[balanceVisible, setBalanceVisible\] = useState\(false\)/);
+  assert.match(source, /displayAmount\(comparison\.currentAmount, comparison\.currencyCode\)/);
+  assert.match(source, /!balanceVisible \? null : \([\s\S]*styles\.track/);
+  assert.match(source, /balanceVisible=\{balanceVisible\}/);
+  assert.match(
+    source,
+    /balanceVisible\s*\? formatMinorAmount\(entry\.amount, entry\.currencyCode\)\s*: "Montant masqué"/,
+  );
+});
 void test("world map uses a local basemap and only accepts exact, grouped country amounts", async () => {
   assert.ok(worldCountries.length > 170);
   assert.ok(worldCountries.some(({ code, path }) => code === "ML" && path.startsWith("M")));
