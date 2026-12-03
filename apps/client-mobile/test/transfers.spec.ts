@@ -106,6 +106,17 @@ void test("transfer preview and confirmation preserve the quoted context", async
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     if (typeof init?.body !== "string") assert.fail("Transfer request must contain JSON");
     calls.push({ body: JSON.parse(init.body) as Record<string, unknown>, url });
+    if (url.endsWith("/quote"))
+      return Promise.resolve(
+        Response.json({
+          senderWallet: { id: "wallet-id" },
+          recipient: { username: "recipient", mansaIdentifier: "mansa_recipient", verified: true },
+          canProceed: true,
+          amount: "5000",
+          feeAmount: "20",
+          totalDebit: "5020",
+        }),
+      );
     return Promise.resolve(
       new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
     );
@@ -115,6 +126,27 @@ void test("transfer preview and confirmation preserve the quoted context", async
     session,
     { senderWalletId: "wallet-id", recipientHandle: "recipient", amount: "5000" },
     fetcher,
+  );
+  await assert.rejects(
+    quoteMansaTransfer(
+      session,
+      {
+        senderWalletId: "wallet-id",
+        recipientHandle: "another",
+        amount: "5000",
+      },
+      () =>
+        Promise.resolve(
+          Response.json({
+            senderWallet: { id: "wallet-id" },
+            recipient: { username: "recipient" },
+            amount: "5000",
+            feeAmount: "20",
+            totalDebit: "5020",
+          }),
+        ),
+    ),
+    /ne correspond pas/,
   );
   await createMansaTransfer(
     session,

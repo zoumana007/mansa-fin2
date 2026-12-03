@@ -66,11 +66,13 @@ function MansaTransferJourney({
   const [pendingTransfer, setPendingTransfer] = useState<PendingMansaTransfer | null>(null);
   const [walletCurrency, setWalletCurrency] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [quoting, setQuoting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
   const [notFoundOnServer, setNotFoundOnServer] = useState(false);
   const [legacyPending, setLegacyPending] = useState(false);
   const submitting = useRef(false);
+  const activeQuote = useRef<symbol | null>(null);
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
 
@@ -97,6 +99,14 @@ function MansaTransferJourney({
   useEffect(() => {
     if (initialRecipientHandle !== null) setRecipientHandle(initialRecipientHandle);
   }, [initialRecipientHandle]);
+  useEffect(() => {
+    setQuote(null);
+    setIdempotencyKey("");
+    setQuoting(false);
+    return () => {
+      activeQuote.current = null;
+    };
+  }, [session, connectionState, initialRecipientHandle, reviewedTransfer?.id]);
 
   useEffect(() => {
     if (apiBaseUrl === undefined || payerWalletId === undefined) return;
@@ -135,25 +145,46 @@ function MansaTransferJourney({
     setError(null);
     onClearReviewedTransfer();
   };
+  const invalidateDraftQuote = () => {
+    activeQuote.current = null;
+    setQuoting(false);
+  };
 
-  const previewReviewed = async () => {
-    if (reviewedTransfer === null || !restored) return;
-    setLoading(true);
+  const requestQuote = async (
+    command: Parameters<typeof quoteMansaTransfer>[1],
+    reviewedMessage?: string,
+  ) => {
+    if (loading || activeQuote.current !== null || submitting.current) return;
+    const operation = Symbol();
+    activeQuote.current = operation;
+    setQuoting(true);
     setError(null);
     try {
-      const result = await quoteMansaTransfer(session, {
-        senderWalletId: reviewedTransfer.senderWalletId,
-        recipientHandle: reviewedTransfer.recipientHandle,
-        amount: reviewedTransfer.amount,
-      });
-      setMessage(reviewedTransfer.message ?? "");
+      const result = await quoteMansaTransfer(session, command);
+      if (activeQuote.current !== operation) return;
+      if (reviewedMessage !== undefined) setMessage(reviewedMessage);
       setQuote(result);
       setIdempotencyKey(createTransferIdempotencyKey());
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Nouveau devis impossible.");
+      if (activeQuote.current === operation)
+        setError(caught instanceof Error ? caught.message : "Prévisualisation impossible.");
     } finally {
-      setLoading(false);
+      if (activeQuote.current === operation) {
+        activeQuote.current = null;
+        setQuoting(false);
+      }
     }
+  };
+  const previewReviewed = async () => {
+    if (reviewedTransfer === null || !restored) return;
+    await requestQuote(
+      {
+        senderWalletId: reviewedTransfer.senderWalletId,
+        recipientHandle: reviewedTransfer.recipientHandle,
+        amount: reviewedTransfer.amount,
+      },
+      reviewedTransfer.message ?? "",
+    );
   };
 
   const preview = async () => {
@@ -172,21 +203,11 @@ function MansaTransferJourney({
       setError(`Saisissez un montant ${walletCurrency} valide et strictement positif.`);
       return;
     }
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await quoteMansaTransfer(session, {
-        senderWalletId: session.payerWalletId,
-        recipientHandle: normalizedHandle,
-        amount: amountMinor,
-      });
-      setQuote(result);
-      setIdempotencyKey(createTransferIdempotencyKey());
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Prévisualisation impossible.");
-    } finally {
-      setLoading(false);
-    }
+    await requestQuote({
+      senderWalletId: session.payerWalletId,
+      recipientHandle: normalizedHandle,
+      amount: amountMinor,
+    });
   };
 
   const submit = async (
@@ -437,7 +458,7 @@ function MansaTransferJourney({
         {error === null ? null : <ContentState message={error} state="error" />}
         <ActionButton
           accessibilityHint="Vérifie le nouveau devis du transfert approuvé"
-          disabled={!restored}
+          disabled={!restored || quoting}
           onPress={() => void previewReviewed()}
         >
           Obtenir le nouveau devis
@@ -554,9 +575,13 @@ function MansaTransferJourney({
       <Text style={styles.label}>Identifiant Mansa ou nom d’utilisateur</Text>
       <TextInput
         accessibilityLabel="Identifiant du destinataire"
+        editable={!quoting}
         autoCapitalize="none"
         autoCorrect={false}
-        onChangeText={setRecipientHandle}
+        onChangeText={(value) => {
+          invalidateDraftQuote();
+          setRecipientHandle(value);
+        }}
         placeholder="mansa_… ou utilisateur"
         placeholderTextColor={colors.textMuted}
         style={styles.input}
@@ -565,8 +590,12 @@ function MansaTransferJourney({
       <Text style={styles.label}>Montant en {walletCurrency ?? "devise du wallet"}</Text>
       <TextInput
         accessibilityLabel={`Montant du transfert en ${walletCurrency ?? "devise du wallet"}`}
+        editable={!quoting}
         keyboardType="decimal-pad"
-        onChangeText={setAmount}
+        onChangeText={(value) => {
+          invalidateDraftQuote();
+          setAmount(value);
+        }}
         placeholder="Ex. 5 000,00"
         placeholderTextColor={colors.textMuted}
         style={styles.input}
@@ -575,8 +604,12 @@ function MansaTransferJourney({
       <Text style={styles.label}>Motif facultatif</Text>
       <TextInput
         accessibilityLabel="Motif du transfert"
+        editable={!quoting}
         maxLength={280}
-        onChangeText={setMessage}
+        onChangeText={(value) => {
+          invalidateDraftQuote();
+          setMessage(value);
+        }}
         placeholder="Motif"
         placeholderTextColor={colors.textMuted}
         style={styles.input}
@@ -584,10 +617,10 @@ function MansaTransferJourney({
       />
       <ActionButton
         accessibilityHint="Vérifie le transfert sans débiter le wallet"
-        disabled={!restored}
+        disabled={!restored || quoting}
         onPress={() => void preview()}
       >
-        Prévisualiser
+        {quoting ? "Vérification…" : "Prévisualiser"}
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
     </ScrollView>

@@ -528,15 +528,42 @@ export function reconcileMansaTransfer(
   });
 }
 
-export function quoteMansaTransfer(
+export async function quoteMansaTransfer(
   session: ClientSession,
   input: { senderWalletId: string; recipientHandle: string; amount: string },
   fetcher: Fetcher = fetch,
 ): Promise<MansaTransferQuote> {
-  return request<MansaTransferQuote>(session, "/v1/transfers/mansa/quote", fetcher, {
-    method: "POST",
-    body: input,
-  });
+  const command = { ...input, recipientHandle: input.recipientHandle.trim().toLowerCase() };
+  const runtime = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
+  const quote = await withDocumentRequestDeadline((signal) =>
+    request<Partial<MansaTransferQuote> | null>(
+      runtime,
+      "/v1/transfers/mansa/quote",
+      (input, init) => fetcher(input, { ...init, signal, redirect: "error", cache: "no-store" }),
+      { method: "POST", body: command },
+    ),
+  );
+  const minor = /^(0|[1-9]\d{0,38})$/;
+  if (
+    quote?.senderWallet?.id !== command.senderWalletId ||
+    quote.amount !== command.amount ||
+    !minor.test(command.amount) ||
+    (quote.recipient?.username !== command.recipientHandle &&
+      quote.recipient?.mansaIdentifier !== command.recipientHandle) ||
+    typeof quote.recipient.mansaIdentifier !== "string" ||
+    quote.recipient.mansaIdentifier.length === 0 ||
+    typeof quote.recipient.verified !== "boolean" ||
+    typeof quote.canProceed !== "boolean" ||
+    typeof quote.feeAmount !== "string" ||
+    typeof quote.totalDebit !== "string" ||
+    !minor.test(quote.feeAmount) ||
+    !minor.test(quote.totalDebit) ||
+    BigInt(quote.totalDebit) !== BigInt(command.amount) + BigInt(quote.feeAmount)
+  )
+    throw new Error(
+      "Le devis ne correspond pas au destinataire, au wallet ou au montant demandés.",
+    );
+  return quote as MansaTransferQuote;
 }
 
 export function createMansaTransfer(
