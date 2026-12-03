@@ -19,7 +19,7 @@ import { MansaIcon } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
 import { radius, spacing, typography } from "../theme/tokens";
-import { listHomeAnalysisCurrencies, selectHomeAnalysisCurrency } from "../utils/home-analysis";
+import { resolveHomeAnalysisCurrencies, selectHomeAnalysisCurrency } from "../utils/home-analysis";
 import { worldCountries } from "../maps/world-countries";
 
 const visual = canonicalMansaClientVisualDirection;
@@ -77,28 +77,17 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
   }, [reload, runtime.connectionState, runtime.session]);
 
   const snapshot = analysis.state === "ready" ? analysis.value : null;
-  const periodCurrencies = useMemo(
-    () => (snapshot === null ? [] : listHomeAnalysisCurrencies(snapshot)),
-    [snapshot],
+  const { currencies, currency } = useMemo(
+    () =>
+      resolveHomeAnalysisCurrencies(
+        snapshot,
+        requestedCurrency,
+        subscriptions.state === "ready" ? subscriptions.value : [],
+        unusual.state === "ready" ? unusual.value : [],
+        countryPayments.state === "ready" ? countryPayments.value : [],
+      ),
+    [snapshot, requestedCurrency, subscriptions, unusual, countryPayments],
   );
-  const currencies = useMemo(() => {
-    if (snapshot === null) return [];
-    const choices = new Set(periodCurrencies);
-    if (subscriptions.state === "ready") {
-      for (const signal of subscriptions.value) choices.add(signal.currencyCode);
-    }
-    if (unusual.state === "ready") {
-      for (const signal of unusual.value) choices.add(signal.currencyCode);
-    }
-    if (countryPayments.state === "ready") {
-      for (const payment of countryPayments.value) choices.add(payment.currencyCode);
-    }
-    return [...choices].sort();
-  }, [snapshot, periodCurrencies, subscriptions, unusual, countryPayments]);
-  const currency =
-    requestedCurrency !== null && currencies.includes(requestedCurrency)
-      ? requestedCurrency
-      : (periodCurrencies[0] ?? currencies[0]);
   const insight = useMemo(
     () =>
       snapshot === null || currency === undefined
@@ -155,7 +144,8 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
             disabled={
               analysis.state === "pending" ||
               subscriptions.state === "pending" ||
-              unusual.state === "pending"
+              unusual.state === "pending" ||
+              countryPayments.state === "pending"
             }
             onPress={() => {
               setReload((n) => n + 1);
@@ -183,33 +173,33 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
               state="error"
             />
           ) : null}
+          {currencies.length < 2 ? null : (
+            <View accessibilityRole="radiogroup" style={styles.currencyList}>
+              {currencies.map((code) => (
+                <MotionPressable
+                  key={code}
+                  accessibilityLabel={`Analyser en ${code}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: code === currency }}
+                  onPress={() => {
+                    setRequestedCurrency(code);
+                  }}
+                  style={[styles.currency, code === currency ? styles.currencyActive : null]}
+                >
+                  <Text
+                    style={[
+                      styles.chartLabel,
+                      code === currency ? styles.currencyTextActive : null,
+                    ]}
+                  >
+                    {code}
+                  </Text>
+                </MotionPressable>
+              ))}
+            </View>
+          )}
           {snapshot === null ? null : (
             <>
-              {currencies.length < 2 ? null : (
-                <View accessibilityRole="radiogroup" style={styles.currencyList}>
-                  {currencies.map((code) => (
-                    <MotionPressable
-                      key={code}
-                      accessibilityLabel={`Analyser en ${code}`}
-                      accessibilityRole="radio"
-                      accessibilityState={{ selected: code === currency }}
-                      onPress={() => {
-                        setRequestedCurrency(code);
-                      }}
-                      style={[styles.currency, code === currency ? styles.currencyActive : null]}
-                    >
-                      <Text
-                        style={[
-                          styles.chartLabel,
-                          code === currency ? styles.currencyTextActive : null,
-                        ]}
-                      >
-                        {code}
-                      </Text>
-                    </MotionPressable>
-                  ))}
-                </View>
-              )}
               <Section title="30 derniers jours">
                 <Text style={styles.periodLabel}>
                   {rangeDate.format(new Date(snapshot.currentStart))} –{" "}
@@ -354,8 +344,10 @@ const mapNames =
   typeof Intl.DisplayNames === "function"
     ? new Intl.DisplayNames(["fr"], { type: "region", fallback: "none" })
     : null;
-const countryName = (code: string) =>
-  mapNames?.of(code) ?? worldCountries.find((country) => country.code === code)?.name ?? code;
+const countryShapes = new Map(
+  worldCountries.flatMap(({ code, name }) => (code === null ? [] : ([[code, name]] as const))),
+);
+const countryName = (code: string) => mapNames?.of(code) ?? countryShapes.get(code) ?? code;
 const noCountries: readonly ClientHomeSpendingCountry[] = [];
 
 function SpendingWorldMap({
@@ -453,6 +445,12 @@ function SpendingWorldMap({
               </MotionPressable>
             ))}
           </View>
+          {selectedCode === undefined || countryShapes.has(selectedCode) ? null : (
+            <Text style={styles.mapBody}>
+              Le pays est indiqué sur le reçu, mais le fond de carte ne possède pas de contour pour
+              le représenter.
+            </Text>
+          )}
           {selectedEntries.map((entry) => (
             <View key={entry.currencyCode} style={styles.mapDataRow}>
               <Text style={styles.mapBody}>

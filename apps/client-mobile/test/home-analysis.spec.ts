@@ -6,7 +6,11 @@ import {
   parseHomeAnalysis,
 } from "../src/api/transaction-categories";
 import { worldCountries } from "../src/maps/world-countries";
-import { listHomeAnalysisCurrencies, selectHomeAnalysisCurrency } from "../src/utils/home-analysis";
+import {
+  listHomeAnalysisCurrencies,
+  resolveHomeAnalysisCurrencies,
+  selectHomeAnalysisCurrency,
+} from "../src/utils/home-analysis";
 
 const payload = {
   previousStart: "2026-12-31T12:00:00.000Z",
@@ -109,4 +113,32 @@ void test("currency selection never compares units across currencies or converts
     [10000],
   );
   assert.equal(eur.comparison, undefined);
+});
+
+void test("map and insights retain independent currencies when the main analysis is unavailable", () => {
+  const map = [{ currencyCode: "XOF" }, { currencyCode: "EUR" }];
+  const observations = [{ currencyCode: "USD" }, { currencyCode: "EUR" }];
+  assert.deepEqual(resolveHomeAnalysisCurrencies(null, "USD", map, observations), {
+    currencies: ["EUR", "USD", "XOF"],
+    currency: "USD",
+  });
+  assert.deepEqual(resolveHomeAnalysisCurrencies(null, "USD", map), {
+    currencies: ["EUR", "XOF"],
+    currency: "EUR",
+  });
+  assert.equal(
+    resolveHomeAnalysisCurrencies(parseHomeAnalysis(payload), null, observations).currency,
+    "EUR",
+  );
+});
+
+void test("home analysis never sends credentials to a remote HTTP endpoint", async () => {
+  const session = {
+    apiBaseUrl: "http://remote.test",
+    payerWalletId: "wallet",
+    accessToken: "token",
+  };
+  const fetcher: typeof fetch = () => assert.fail("Untrusted origin must not receive a request");
+  await assert.rejects(getClientHomeAnalysis(session, fetcher), /Destination/);
+  await assert.rejects(getClientHomeSpendingCountries(session, fetcher), /Destination/);
 });

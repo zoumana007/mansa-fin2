@@ -1,5 +1,6 @@
 import type { ClientSession } from "./client-session";
 import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 import {
   annotationRecord,
   annotationSegment,
@@ -95,14 +96,16 @@ async function request<T>(
   body?: unknown,
   fetcher: typeof fetch = fetch,
 ): Promise<T> {
+  const url = `${walletStatementApiBaseUrl(session)}${path}`;
+  const authorization = `Bearer ${session.accessToken}`;
   return withDocumentRequestDeadline(async (signal) => {
-    const response = await fetcher(`${session.apiBaseUrl.replace(/\/$/, "")}${path}`, {
+    const response = await fetcher(url, {
       method,
       redirect: "error",
       cache: "no-store",
       signal,
       headers: {
-        authorization: `Bearer ${session.accessToken}`,
+        authorization,
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

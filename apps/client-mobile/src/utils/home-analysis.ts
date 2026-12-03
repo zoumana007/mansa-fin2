@@ -16,6 +16,22 @@ export function listHomeAnalysisCurrencies(analysis: ClientHomeAnalysis) {
   ].sort();
 }
 
+export function resolveHomeAnalysisCurrencies(
+  analysis: ClientHomeAnalysis | null,
+  requested: string | null,
+  ...sections: readonly (readonly { currencyCode: string }[])[]
+) {
+  const period = analysis === null ? [] : listHomeAnalysisCurrencies(analysis);
+  const choices = new Set(period);
+  for (const section of sections) for (const item of section) choices.add(item.currencyCode);
+  const currencies = [...choices].sort();
+  return {
+    currencies,
+    currency:
+      requested !== null && choices.has(requested) ? requested : (period[0] ?? currencies[0]),
+  };
+}
+
 export function selectHomeAnalysisCurrency(analysis: ClientHomeAnalysis, currency: string) {
   const categories = analysis.categories.filter(({ currencyCode }) => currencyCode === currency);
   const total = categories.reduce((sum, { amount }) => sum + BigInt(amount), 0n);
