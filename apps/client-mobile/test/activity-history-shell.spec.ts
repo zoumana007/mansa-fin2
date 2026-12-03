@@ -5,6 +5,15 @@ import { readFile } from "node:fs/promises";
 const walletHistoryUrl = new URL("../src/screens/WalletHistoryScreen.tsx", import.meta.url);
 const paymentHistoryUrl = new URL("../src/screens/PaymentHistoryScreen.tsx", import.meta.url);
 
+void test("activity masks amounts from the first render, including spoken labels and scroll feedback", async () => {
+  const source = await readFile(walletHistoryUrl, "utf8");
+  assert.match(source, /\[balanceVisible, setBalanceVisible\] = useState\(false\)/);
+  assert.match(source, /balanceVisible \? formatWalletAmount\(\.\.\.values\) : "Montant masqué"/);
+  assert.match(source, /accessibilityLabel=\{[^\n]*displayAmount\(entry\.amount/);
+  assert.match(source, /const feedbackAllowed =\s*activityMode &&\s*balanceVisible/);
+  assert.equal((source.match(/formatWalletAmount\(/g) ?? []).length, 1);
+});
+
 void test("activity keeps ledger-derived historical balances and accessible glass interactions", async () => {
   const source = await readFile(walletHistoryUrl, "utf8");
   assert.match(source, /Solde après l’opération visible/);

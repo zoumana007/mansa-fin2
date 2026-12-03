@@ -16,13 +16,13 @@ import { useClientMotionSettings } from "../components/ClientMotionPreferences";
 import type { ClientRuntime } from "../api/client-session";
 import { readOperationReceiptPreview } from "../services/operation-receipt-preview";
 import {
-  formatMinorAmount,
   formatWalletAmount,
   getWalletSnapshot,
   searchWalletAnnotations,
   type WalletBalance,
   type WalletHistoryEntry,
 } from "../api/wallet";
+import { loadBalanceVisibility } from "../api/wallet-preferences";
 import { ActionButton } from "../components/ActionButton";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ContentState } from "../components/ContentState";
@@ -115,6 +115,18 @@ function WalletHistoryContent({
 }: WalletHistoryProps) {
   const [entries, setEntries] = useState<WalletHistoryEntry[] | null>(null);
   const [balance, setBalance] = useState<WalletBalance | null>(null);
+  const [balanceVisible, setBalanceVisible] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void loadBalanceVisibility().then((visible) => {
+      if (active) setBalanceVisible(visible);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const displayAmount = (...values: Parameters<typeof formatWalletAmount>) =>
+    balanceVisible ? formatWalletAmount(...values) : "Montant masqué";
   const motion = useClientMotionSettings();
   const vibration = motion?.ready === true && motion.preferences.vibration;
   const activitySound = motion?.ready === true && motion.preferences.activitySound;
@@ -144,6 +156,7 @@ function WalletHistoryContent({
   const [selectedReceipt, setSelectedReceipt] = useState<ActivityReceipt | null>(null);
   const feedbackAllowed =
     activityMode &&
+    balanceVisible &&
     connectionState === "online" &&
     selectedEntry === null &&
     selectedReceipt === null;
@@ -658,7 +671,7 @@ function WalletHistoryContent({
           <Text style={styles.balanceValue}>
             {historicalEntry !== null && historicalBalance === null
               ? "Non disponible"
-              : formatWalletAmount(
+              : displayAmount(
                   historicalBalance ?? balance.accountingBalance,
                   historicalCurrency ?? balance.currencyCode,
                   historicalEntry === null
@@ -780,7 +793,7 @@ function WalletHistoryContent({
               >
                 <GlassPanel accentColor={activityTheme.accent}>
                   <MotionPressable
-                    accessibilityLabel={`${entry.transaction.description || entry.label}, ${entry.direction === "CREDIT" ? "entrée" : "sortie"} ${formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}`}
+                    accessibilityLabel={`${entry.transaction.description || entry.label}, ${balanceVisible ? `${entry.direction === "CREDIT" ? "entrée" : "sortie"} ` : ""}${displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}`}
                     accessibilityHint="Ouvre le détail de cette opération"
                     onPress={() => {
                       handledInitialEntry.current = initialSelectedEntryId ?? null;
@@ -795,8 +808,8 @@ function WalletHistoryContent({
                       {entry.transaction.description || entry.label}
                     </Text>
                     <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                      {entry.direction === "CREDIT" ? "+" : "−"}
-                      {formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
+                      {balanceVisible ? (entry.direction === "CREDIT" ? "+" : "−") : ""}
+                      {displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
                     </Text>
                     <Text style={styles.body}>
                       {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
@@ -838,8 +851,8 @@ function WalletHistoryContent({
           <View key={entry.id} style={styles.card}>
             <Text style={styles.heading}>{entry.transaction.description || entry.label}</Text>
             <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-              {entry.direction === "CREDIT" ? "+" : "−"}
-              {formatWalletAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
+              {balanceVisible ? (entry.direction === "CREDIT" ? "+" : "−") : ""}
+              {displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
             </Text>
             <Text style={styles.body}>
               {new Date(entry.transaction.effectiveAt).toLocaleString()}
@@ -1022,8 +1035,8 @@ function WalletHistoryContent({
                     {selectedEntry.transaction.description || selectedEntry.label}
                   </Text>
                   <Text style={selectedEntry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                    {selectedEntry.direction === "CREDIT" ? "+" : "−"}
-                    {formatWalletAmount(
+                    {balanceVisible ? (selectedEntry.direction === "CREDIT" ? "+" : "−") : ""}
+                    {displayAmount(
                       selectedEntry.amount,
                       selectedEntry.currencyCode,
                       selectedEntry.exactAmount,
@@ -1100,7 +1113,7 @@ function WalletHistoryContent({
                       </Text>
                       <Text style={styles.body}>
                         Frais :{" "}
-                        {formatMinorAmount(
+                        {displayAmount(
                           selectedEntry.operation.feeAmount,
                           selectedEntry.currencyCode,
                         )}
@@ -1127,7 +1140,7 @@ function WalletHistoryContent({
                     <Text style={styles.heading}>
                       {selectedEntry.accountingBalanceAfter === undefined
                         ? "Non disponible"
-                        : formatWalletAmount(
+                        : displayAmount(
                             selectedEntry.accountingBalanceAfter,
                             selectedEntry.currencyCode,
                             selectedEntry.exactAccountingBalanceAfter,
