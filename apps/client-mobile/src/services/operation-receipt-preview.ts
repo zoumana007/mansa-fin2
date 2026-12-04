@@ -20,37 +20,40 @@ export async function readOperationReceiptPreview(
   fetcher: typeof fetch = fetch,
 ): Promise<ActivityReceipt> {
   const identity = { ...expected };
+  const runtime = { ...session };
   if (
     !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(identity.id)
   )
     throw new Error("Identifiant de reçu invalide.");
-  const authorizedSession = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
-  return withDocumentRequestDeadline(async (signal) => {
-    const fetchPrivate: typeof fetch = (input, init) =>
-      fetcher(input, { ...init, signal, redirect: "error", cache: "no-store" });
-    const receipt: ActivityReceipt =
-      identity.kind === "PAYMENT"
-        ? {
-            kind: "PAYMENT",
-            value: await getPaymentReceipt(authorizedSession, identity.id, fetchPrivate),
-          }
-        : {
-            kind: "TRANSFER",
-            value: await getClientTransferReceipt(authorizedSession, identity.id, fetchPrivate),
-          };
-    const operation =
-      receipt.kind === "PAYMENT" ? receipt.value.paymentReference : receipt.value.transferReference;
-    const value = receipt.value;
-    if (
-      value.id !== identity.id ||
-      value.reference !== identity.reference ||
-      operation !== identity.operationReference ||
-      value.status !== "ISSUED" ||
-      (identity.amount !== undefined && value.amount !== identity.amount) ||
-      value.currencyCode !== identity.currencyCode
-    ) {
-      throw new Error("Le reçu ne correspond pas à cette opération.");
-    }
-    return receipt;
-  });
+  const receipt: ActivityReceipt =
+    identity.kind === "PAYMENT"
+      ? {
+          kind: "PAYMENT",
+          value: await withDocumentRequestDeadline((signal) =>
+            getPaymentReceipt(
+              { ...runtime, apiBaseUrl: walletStatementApiBaseUrl(runtime) },
+              identity.id,
+              (input, init) =>
+                fetcher(input, { ...init, signal, redirect: "error", cache: "no-store" }),
+            ),
+          ),
+        }
+      : {
+          kind: "TRANSFER",
+          value: await getClientTransferReceipt(runtime, identity.id, fetcher),
+        };
+  const operation =
+    receipt.kind === "PAYMENT" ? receipt.value.paymentReference : receipt.value.transferReference;
+  const value = receipt.value;
+  if (
+    value.id !== identity.id ||
+    value.reference !== identity.reference ||
+    operation !== identity.operationReference ||
+    value.status !== "ISSUED" ||
+    (identity.amount !== undefined && value.amount !== identity.amount) ||
+    value.currencyCode !== identity.currencyCode
+  ) {
+    throw new Error("Le reçu ne correspond pas à cette opération.");
+  }
+  return receipt;
 }

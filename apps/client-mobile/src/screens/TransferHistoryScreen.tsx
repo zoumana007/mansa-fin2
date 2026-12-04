@@ -11,17 +11,20 @@ import type { ClientTransfer, ClientTransferReceipt } from "../api/transfers";
 import { formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
-import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
+import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
-export function TransferHistoryScreen({
-  connectionState,
-  onReconfirmReviewedTransfer,
-  session,
-}: ClientRuntime & { onReconfirmReviewedTransfer: (transfer: ClientTransfer) => void }) {
+type Props = ClientRuntime & { onReconfirmReviewedTransfer: (transfer: ClientTransfer) => void };
+
+export function TransferHistoryScreen(props: Props) {
+  const { session } = props;
+  const scope = session === null ? null : [session.apiBaseUrl, session.payerWalletId];
+  return <TransferHistory key={JSON.stringify(scope)} {...props} />;
+}
+
+function TransferHistory({ connectionState, onReconfirmReviewedTransfer, session }: Props) {
   const [transfers, setTransfers] = useState<ClientTransfer[] | null>(null);
   const [receipts, setReceipts] = useState<ClientTransferReceipt[] | null>(null);
-  const [selectedReceipt, setSelectedReceipt] = useState<ClientTransferReceipt | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -91,54 +94,6 @@ export function TransferHistoryScreen({
         Actualiser
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
-      {selectedReceipt === null ? null : (
-        <View style={styles.receiptCard}>
-          <Text accessibilityRole="header" style={styles.heading}>
-            Reçu de transfert
-          </Text>
-          <Text selectable style={styles.body}>
-            Reçu : {selectedReceipt.reference}
-          </Text>
-          <Text selectable style={styles.body}>
-            Transfert : {selectedReceipt.transferReference}
-          </Text>
-          <Text style={styles.body}>
-            Montant : {formatMinorAmount(selectedReceipt.amount, selectedReceipt.currencyCode)}
-          </Text>
-          <Text style={styles.body}>
-            Frais : {formatMinorAmount(selectedReceipt.feeAmount, selectedReceipt.currencyCode)}
-          </Text>
-          <Text style={styles.body}>
-            Taxes : {formatMinorAmount(selectedReceipt.taxAmount, selectedReceipt.currencyCode)}
-          </Text>
-          <Text style={styles.body}>
-            Total débité :{" "}
-            {formatMinorAmount(selectedReceipt.totalAmount, selectedReceipt.currencyCode)}
-          </Text>
-          <Text style={styles.body}>
-            Émis le {new Date(selectedReceipt.issuedAt).toLocaleString()}
-          </Text>
-          <Text selectable style={styles.body}>
-            Vérification : {selectedReceipt.verificationPayload}
-          </Text>
-          {selectedReceipt.status === "ISSUED" ? (
-            <OperationReceiptPdfButton
-              key={selectedReceipt.id}
-              session={session}
-              kind="TRANSFER"
-              receiptId={selectedReceipt.id}
-            />
-          ) : null}
-          <ActionButton
-            accessibilityHint="Ferme le détail du reçu"
-            onPress={() => {
-              setSelectedReceipt(null);
-            }}
-          >
-            Fermer le reçu
-          </ActionButton>
-        </View>
-      )}
       {transfers === null && error !== null ? null : transfers === null ||
         transfers.length === 0 ? (
         <ContentState message="Aucun transfert envoyé depuis ce compte." state="empty" />
@@ -182,15 +137,19 @@ export function TransferHistoryScreen({
                   Annuler le transfert
                 </ActionButton>
               ) : null}
-              {receipt === undefined ? null : (
-                <ActionButton
-                  accessibilityHint="Affiche les détails officiels du reçu de transfert"
-                  onPress={() => {
-                    setSelectedReceipt(receipt);
+              {receipt?.status !== "ISSUED" ? null : (
+                <OperationReceiptPreviewButton
+                  key={receipt.id}
+                  session={session}
+                  identity={{
+                    kind: "TRANSFER",
+                    id: receipt.id,
+                    reference: receipt.reference,
+                    operationReference: transfer.publicReference,
+                    amount: transfer.amount,
+                    currencyCode: transfer.currencyCode,
                   }}
-                >
-                  Voir le reçu
-                </ActionButton>
+                />
               )}
             </View>
           );
@@ -207,14 +166,6 @@ const styles = StyleSheet.create({
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.md,
-    gap: spacing.sm,
-    padding: spacing.lg,
-  },
-  receiptCard: {
-    backgroundColor: colors.surface,
-    borderColor: colors.primary,
-    borderRadius: radius.md,
-    borderWidth: 1,
     gap: spacing.sm,
     padding: spacing.lg,
   },

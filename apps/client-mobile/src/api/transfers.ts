@@ -203,7 +203,7 @@ export function getClientTransferReceipt(
   receiptId: string,
   fetcher: Fetcher = fetch,
 ) {
-  return request<ClientTransferReceipt>(
+  return requestPrivateTransfer<ClientTransferReceipt>(
     session,
     `/v1/transfers/me/receipts/${encodeURIComponent(receiptId)}`,
     fetcher,
