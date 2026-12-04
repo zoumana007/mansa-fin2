@@ -1494,13 +1494,53 @@ export class TransferService {
     };
   }
 
+  private payableRequestWhere(publicReference: string, userId: string) {
+    return {
+      publicReference,
+      requesterUserId: { not: userId },
+      OR: [{ recipientUserId: userId }, { recipientUserId: null }],
+      status: "ACTIVE" as const,
+      expiresAt: { gt: new Date() },
+    };
+  }
+
+  async readSharedPaymentRequest(publicReference: string, userId: string) {
+    if (!/^cpr_[a-f0-9]{32}$/.test(publicReference))
+      throw new NotFoundException("Payment request is not available");
+    const item = await this.prisma.clientPaymentRequest.findFirst({
+      where: this.payableRequestWhere(publicReference, userId),
+      select: {
+        id: true,
+        publicReference: true,
+        recipientUserId: true,
+        recipientHandle: true,
+        amount: true,
+        currencyCode: true,
+        reason: true,
+        reference: true,
+        expiresAt: true,
+        status: true,
+        createdAt: true,
+        requester: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+      },
+    });
+    if (item === null) throw new NotFoundException("Payment request is not available");
+    const { recipientUserId, requester, ...request } = item;
+    return {
+      ...this.serializeClientPaymentRequest(request),
+      audience: "RECEIVED" as const,
+      requester: requester.profile,
+      canDecline: recipientUserId === userId,
+    };
+  }
+
   async quoteClientPaymentRequest(
     publicReference: string,
     input: QuoteClientPaymentRequestDto,
     userId: string,
   ) {
     const item = await this.prisma.clientPaymentRequest.findFirst({
-      where: { publicReference, recipientUserId: userId, status: "ACTIVE" },
+      where: this.payableRequestWhere(publicReference, userId),
     });
     if (item === null || item.expiresAt <= new Date())
       throw new NotFoundException("Payment request is not available");
@@ -2344,7 +2384,17 @@ export class TransferService {
 
   async listClientPaymentRequests(userId: string) {
     const items = await this.prisma.clientPaymentRequest.findMany({
-      where: { OR: [{ requesterUserId: userId }, { recipientUserId: userId }] },
+      where: {
+        OR: [
+          { requesterUserId: userId },
+          { recipientUserId: userId },
+          {
+            recipientUserId: null,
+            status: "ACCEPTED",
+            acceptedPayment: { is: { initiatedByUserId: userId } },
+          },
+        ],
+      },
       include: {
         acceptedPayment: { select: acceptedRequestPaymentSelect },
         requester: {

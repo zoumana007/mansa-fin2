@@ -89,6 +89,7 @@ export interface ClientPaymentRequest {
   status: string;
   createdAt: string;
   audience?: "SENT" | "RECEIVED";
+  canDecline?: boolean;
   requester?: { firstName: string; mansaIdentifier: string } | null;
   confirmation?: ClientPaymentRequestConfirmation | null;
   receipt?: {
@@ -616,6 +617,30 @@ export function getClientPaymentRequests(
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest[]> {
   return requestPrivateTransfer(session, "/v1/transfers/payment-requests/me", fetcher);
+}
+
+export async function readSharedPaymentRequest(
+  session: ClientSession,
+  reference: string,
+  fetcher: Fetcher = fetch,
+) {
+  if (!/^cpr_[a-f0-9]{32}$/.test(reference)) throw new Error("Lien de demande invalide.");
+  const result = await requestPrivateTransfer<ClientPaymentRequest | null>(
+    session,
+    `/v1/transfers/payment-requests/shared/${reference}`,
+    fetcher,
+  );
+  if (
+    result?.publicReference !== reference ||
+    result.audience !== "RECEIVED" ||
+    result.status !== "ACTIVE" ||
+    typeof result.canDecline !== "boolean" ||
+    !/^[A-Z]{3}$/.test(result.currencyCode) ||
+    (result.amount !== null && !/^[1-9]\d{0,38}$/.test(result.amount)) ||
+    !(Date.parse(result.expiresAt) > Date.now())
+  )
+    throw new Error("La demande partagée n’a pas été confirmée.");
+  return result;
 }
 
 export function createClientPaymentRequest(

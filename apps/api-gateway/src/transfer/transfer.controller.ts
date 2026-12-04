@@ -270,6 +270,15 @@ export class TransferController {
   listPaymentRequests(@Req() request: AuthenticatedRequest) {
     return this.transfers.listClientPaymentRequests(request.authentication.userId);
   }
+  @Get("payment-requests/shared/:publicReference")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  readSharedPaymentRequest(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.readSharedPaymentRequest(publicReference, request.authentication.userId);
+  }
   @Post("payment-requests/:publicReference/accept")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiOkResponse()

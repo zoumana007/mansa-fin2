@@ -9,6 +9,7 @@ import {
   declineClientPaymentRequest,
   getClientPaymentRequests,
   quoteClientPaymentRequest,
+  readSharedPaymentRequest,
   majorAmountToMinor,
 } from "../api/transfers";
 import type { ClientPaymentRequest } from "../api/transfers";
@@ -37,6 +38,7 @@ import {
 } from "../services/payment-request-creation";
 import type { RequestCreation } from "../services/request-creation-journal";
 import { parseRequestConfirmation } from "../api/payment-request-confirmation";
+import { parsePaymentRequestLink, paymentRequestLink } from "../api/payment-request-link";
 
 const requestTheme = clientSpaceThemes.transfers;
 const requestStatusLabels: Record<string, string> = {
@@ -75,6 +77,8 @@ function PaymentRequestJourney({
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
+  const [sharedLink, setSharedLink] = useState("");
+  const openingLink = useRef(false);
   const [wallet, setWallet] = useState<Awaited<ReturnType<typeof getWalletContext>> | null>(null);
   const [items, setItems] = useState<ClientPaymentRequest[]>([]);
   const [created, setCreated] = useState<ClientPaymentRequest | null>(null);
@@ -412,6 +416,39 @@ function PaymentRequestJourney({
     );
   };
 
+  const openSharedRequest = async () => {
+    if (openingLink.current || loading || refreshing) return;
+    const reference = parsePaymentRequestLink(sharedLink);
+    if (reference === null) {
+      setError("Collez un lien ou une référence de demande Mansa valide.");
+      return;
+    }
+    openingLink.current = true;
+    setError(null);
+    setLoading(true);
+    try {
+      const request = await readSharedPaymentRequest(session, reference);
+      setItems((current) => [
+        request,
+        ...current.filter((item) => item.publicReference !== reference),
+      ]);
+      setPaymentQuotes((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(([, quote]) => quote.publicReference !== reference),
+        ),
+      );
+      setSharedLink("");
+    } catch {
+      setError(
+        "Impossible d’ouvrir cette demande. Vérifiez le lien, le destinataire et la date d’expiration.",
+      );
+    } finally {
+      openingLink.current = false;
+      setLoading(false);
+    }
+  };
+  const createdLink = created === null ? null : paymentRequestLink(created.publicReference);
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <GlassPanel accentColor={requestTheme.accent}>
@@ -551,7 +588,7 @@ function PaymentRequestJourney({
           Demande retrouvée · {created.publicReference}. Elle n’est plus active.
         </Text>
       ) : null}
-      {created?.status !== "ACTIVE" ? null : (
+      {created?.status !== "ACTIVE" || createdLink === null ? null : (
         <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
           <Text style={styles.label}>DEMANDE CRÉÉE</Text>
           <Text style={styles.heading}>Partagez votre demande</Text>
@@ -567,12 +604,7 @@ function PaymentRequestJourney({
             Expire le {new Date(created.expiresAt).toLocaleDateString("fr-FR")}
           </Text>
           <View accessibilityLabel="QR de la demande de paiement" style={styles.qrFrame}>
-            <QRCode
-              backgroundColor="#F7F9FC"
-              color="#101828"
-              size={176}
-              value={`mansa://request/${created.publicReference}`}
-            />
+            <QRCode backgroundColor="#F7F9FC" color="#101828" size={176} value={createdLink} />
           </View>
           <Text style={styles.qrCaption}>
             Le QR et le lien portent uniquement la référence de cette demande Mansa.
@@ -581,7 +613,7 @@ function PaymentRequestJourney({
             accessibilityHint="Ouvre les options de partage du téléphone avec la référence Mansa"
             onPress={() => {
               void Share.share({
-                message: `Demande Mansa : ${created.publicReference}`,
+                message: createdLink,
                 title: "Demande Mansa",
               });
             }}
@@ -594,6 +626,25 @@ function PaymentRequestJourney({
       <Text accessibilityRole="header" style={styles.heading}>
         Demandes reçues et envoyées
       </Text>
+      <TextInput
+        accessibilityLabel="Lien ou référence de demande reçue"
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!loading && !refreshing}
+        onChangeText={setSharedLink}
+        placeholder="Coller un lien ou une référence"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={sharedLink}
+      />
+      <ActionButton
+        accessibilityHint="Consulte la demande partagée sans effectuer de paiement"
+        disabled={loading || refreshing || sharedLink.trim().length === 0}
+        onPress={() => void openSharedRequest()}
+        variant="secondary"
+      >
+        Ouvrir la demande
+      </ActionButton>
       <ActionButton
         accessibilityHint="Recharge vos demandes depuis Mansa et efface les anciens devis"
         disabled={loading || refreshing}
@@ -756,19 +807,21 @@ function PaymentRequestJourney({
                       </ActionButton>
                     </GlassPanel>
                   )}
-                  <ActionButton
-                    accessibilityHint="Refuse cette demande sans débiter votre wallet"
-                    disabled={
-                      loading ||
-                      refreshing ||
-                      listState !== "ready" ||
-                      pending?.reference === item.publicReference
-                    }
-                    onPress={() => void decline(item)}
-                    variant="secondary"
-                  >
-                    Refuser
-                  </ActionButton>
+                  {item.canDecline === false ? null : (
+                    <ActionButton
+                      accessibilityHint="Refuse cette demande sans débiter votre wallet"
+                      disabled={
+                        loading ||
+                        refreshing ||
+                        listState !== "ready" ||
+                        pending?.reference === item.publicReference
+                      }
+                      onPress={() => void decline(item)}
+                      variant="secondary"
+                    >
+                      Refuser
+                    </ActionButton>
+                  )}
                 </>
               )}
               {item.audience !== "SENT" || item.status !== "ACTIVE" ? null : (
