@@ -18,6 +18,7 @@ import {
   listExpenseShares,
   majorAmountToMinor,
   remindExpenseShareParticipant,
+  sendExpenseShareParticipantRequest,
   transitionExpenseShare,
   type ExpenseShare,
   type ExpenseGroup,
@@ -955,6 +956,42 @@ function ExpenseShareJourney({
                     }}
                   >
                     Partager le montant de {participant.participantRef}
+                  </ActionButton>
+                ) : null}
+                {typeof participant.userId === "string" &&
+                participant.status === "PENDING" &&
+                participant.paymentRequestPublicReference == null &&
+                item.status === "OPEN" ? (
+                  <ActionButton
+                    accessibilityHint="Envoie une demande de paiement, sans débiter le participant"
+                    variant="secondary"
+                    disabled={submitting || historyState !== "ready"}
+                    onPress={() =>
+                      void manageShare(async () => {
+                        const confirmed = await sendExpenseShareParticipantRequest(
+                          session,
+                          item.publicReference,
+                          participant.id,
+                        );
+                        listRequests.invalidate("list");
+                        setItems((current) =>
+                          current.map((share) =>
+                            share.publicReference === item.publicReference
+                              ? {
+                                  ...share,
+                                  participants: share.participants.map((member) =>
+                                    member.id === confirmed.id
+                                      ? { ...member, ...confirmed }
+                                      : member,
+                                  ),
+                                }
+                              : share,
+                          ),
+                        );
+                      }, `Demande enregistrée pour ${participant.participantRef}.`)
+                    }
+                  >
+                    Envoyer la demande à {participant.participantRef}
                   </ActionButton>
                 ) : null}
               </View>

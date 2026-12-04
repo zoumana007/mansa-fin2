@@ -3,6 +3,68 @@ import test from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransferService } from "../src/transfer/transfer.service.js";
 
+void test("sending targets only the owner's open pending Mansa part and replays its persisted link", async () => {
+  const part = {
+    id: "part",
+    participantRef: "ami",
+    userId: null as string | null,
+    amount: 500n,
+    paymentRequestPublicReference: null as string | null,
+  };
+  const createdAt = new Date();
+  const share = {
+    id: "share",
+    publicReference: "exp_test",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "test",
+    createdAt,
+    description: null,
+    participants: [part],
+  };
+  const service = new TransferService(
+    {
+      expenseShare: {
+        findFirst({ where, include }: { where: Record<string, unknown>; include: unknown }) {
+          assert.equal(where.publicReference, "exp_test");
+          assert.equal(where.status, "OPEN");
+          assert.deepEqual(include, { participants: { where: { id: "part", status: "PENDING" } } });
+          return Promise.resolve(where.creatorUserId === "owner" ? share : null);
+        },
+      },
+    } as never,
+    {} as never,
+  );
+  let sends = 0;
+  test.mock.method(
+    service,
+    "createClientPaymentRequest",
+    (...args: Parameters<TransferService["createClientPaymentRequest"]>) => {
+      sends++;
+      const [input, owner, recipient, link] = args;
+      assert.equal(input.idempotencyKey, "expense-share:share:ami");
+      assert.equal(input.amount, "500");
+      assert.equal(input.expiresAt, new Date(createdAt.getTime() + 30 * 86_400_000).toISOString());
+      assert.equal(owner, "owner");
+      assert.equal(recipient, "recipient");
+      assert.deepEqual(link, { shareId: "share", participantId: "part" });
+      if (sends > 1) part.paymentRequestPublicReference = "cpr_test";
+      return Promise.resolve({});
+    },
+  );
+  const send = (owner = "owner") =>
+    service.sendExpenseShareParticipantRequest("exp_test", "part", owner);
+  await assert.rejects(send("outsider"), /not found/u);
+  await assert.rejects(send(), /not eligible/u);
+  assert.equal(sends, 0);
+  part.userId = "recipient";
+  await assert.rejects(send(), /could not be verified/u);
+  const expected = { id: "part", paymentRequestPublicReference: "cpr_test", status: "PENDING" };
+  assert.deepEqual(await send(), expected);
+  assert.deepEqual(await send(), expected);
+  assert.equal(sends, 2);
+});
+
 void test("issuing a collection request locks the open share and links the part before committing", async () => {
   let open = false;
   let pending = true;

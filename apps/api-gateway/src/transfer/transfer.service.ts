@@ -1998,22 +1998,7 @@ export class TransferService {
     for (const participant of share.participants) {
       if (participant.userId === null || participant.userId === userId) continue;
       try {
-        await this.createClientPaymentRequest(
-          {
-            recipientHandle: participant.participantRef,
-            amount: participant.amount.toString(),
-            currencyCode: input.currencyCode,
-            countryCode: input.countryCode,
-            environment: input.environment,
-            idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
-            expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
-            reason: input.description?.trim() ?? "Partage de dépense",
-            reference: share.publicReference,
-          },
-          userId,
-          participant.userId,
-          { shareId: share.id, participantId: participant.id },
-        );
+        await this.issueExpenseCollection(share, participant, userId, participant.userId);
       } catch {
         // A share remains durable when a participant cannot receive a request.
       }
@@ -2022,6 +2007,56 @@ export class TransferService {
       where: { id: share.id },
       include: { participants: true },
     });
+  }
+  private issueExpenseCollection(
+    share: Pick<
+      Prisma.ExpenseShareGetPayload<object>,
+      | "id"
+      | "publicReference"
+      | "currencyCode"
+      | "countryCode"
+      | "environment"
+      | "createdAt"
+      | "description"
+    >,
+    participant: { id: string; participantRef: string; amount: bigint },
+    userId: string,
+    recipientId: string,
+  ) {
+    return this.createClientPaymentRequest(
+      {
+        recipientHandle: participant.participantRef,
+        amount: participant.amount.toString(),
+        currencyCode: share.currencyCode,
+        countryCode: share.countryCode,
+        environment: share.environment,
+        idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
+        expiresAt: new Date(share.createdAt.getTime() + 30 * 86_400_000).toISOString(),
+        reason: share.description ?? "Partage de dépense",
+        reference: share.publicReference,
+      },
+      userId,
+      recipientId,
+      { shareId: share.id, participantId: participant.id },
+    );
+  }
+  async sendExpenseShareParticipantRequest(ref: string, participantId: string, userId: string) {
+    const read = () =>
+      this.prisma.expenseShare.findFirst({
+        where: { publicReference: ref, creatorUserId: userId, status: "OPEN" },
+        include: { participants: { where: { id: participantId, status: "PENDING" } } },
+      });
+    const share = await read();
+    const participant = share?.participants[0];
+    if (!share || !participant) throw new NotFoundException("Expense share participant not found");
+    if (participant.userId === null || participant.userId === userId)
+      throw new ConflictException("Participant is not eligible for a payment request");
+    if (participant.paymentRequestPublicReference === null) {
+      await this.issueExpenseCollection(share, participant, userId, participant.userId);
+    }
+    const confirmed = (await read())?.participants[0]?.paymentRequestPublicReference;
+    if (!confirmed) throw new ConflictException("The linked payment request could not be verified");
+    return { id: participantId, paymentRequestPublicReference: confirmed, status: "PENDING" };
   }
   async createExpenseGroup(input: CreateExpenseGroupDto, userId: string) {
     const handles = input.memberHandles

@@ -561,6 +561,37 @@ export async function transitionExpenseShare(
     throw new Error("Le changement de statut du partage n’est pas confirmé.");
   return parseExpenseShare(result);
 }
+export async function sendExpenseShareParticipantRequest(
+  session: ClientSession,
+  ref: string,
+  participantId: string,
+  fetcher: Fetcher = fetch,
+) {
+  if (
+    !/^exp_[a-f0-9]{32}$/.test(ref) ||
+    !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(participantId)
+  )
+    throw new Error("Référence de participant invalide.");
+  const result = await requestPrivateTransfer(
+    session,
+    `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/send/${encodeURIComponent(participantId)}`,
+    fetcher,
+    { method: "POST", body: {} },
+  );
+  if (
+    typeof result !== "object" ||
+    result === null ||
+    !("id" in result) ||
+    result.id !== participantId ||
+    !("status" in result) ||
+    result.status !== "PENDING" ||
+    !("paymentRequestPublicReference" in result) ||
+    typeof result.paymentRequestPublicReference !== "string" ||
+    !/^cpr_[a-f0-9]{32}$/.test(result.paymentRequestPublicReference)
+  )
+    throw new Error("L’envoi de la demande n’est pas confirmé.");
+  return { id: participantId, paymentRequestPublicReference: result.paymentRequestPublicReference };
+}
 export async function remindExpenseShareParticipant(
   session: ClientSession,
   ref: string,

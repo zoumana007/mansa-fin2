@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   findExpenseShareForSource,
   remindExpenseShareParticipant,
+  sendExpenseShareParticipantRequest,
   transitionExpenseShare,
 } from "../src/api/transfers";
 
@@ -27,6 +28,31 @@ const reply =
   (value: unknown): typeof fetch =>
   () =>
     Promise.resolve(Response.json(value));
+
+void test("sending a missing collection request confirms the exact part and request reference", async () => {
+  const paymentRequestPublicReference = `cpr_${"b".repeat(32)}`;
+  const saved = { id, status: "PENDING", paymentRequestPublicReference };
+  assert.deepEqual(
+    await sendExpenseShareParticipantRequest(session, reference, id, (url, init) => {
+      assert.equal(
+        url,
+        `https://api.mansa.test/v1/transfers/expense-shares/${reference}/send/${id}`,
+      );
+      assert.equal(init?.method, "POST");
+      return Promise.resolve(Response.json(saved));
+    }),
+    { id, paymentRequestPublicReference },
+  );
+  for (const patch of [
+    { id: "other" },
+    { status: "PAID" },
+    { paymentRequestPublicReference: null },
+  ])
+    await assert.rejects(
+      sendExpenseShareParticipantRequest(session, reference, id, reply({ ...saved, ...patch })),
+      /confirmé/,
+    );
+});
 
 void test("terminal actions confirm the selected share and exact requested status", async () => {
   const closed = share;
