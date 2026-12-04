@@ -39,7 +39,24 @@ void test("an uncertain request creation retries the original command", async ()
   assert.match(source, /submitRequestCreation\(session, command\)/);
   assert.match(source, /sendCreation\(creationToRetry\)/);
   assert.match(source, /editable=\{!loading && creationToRetry === null\}/);
-  assert.match(source, /Demande créée\. La liste n’a pas pu être actualisée/);
+  assert.match(source, /setItems\(\(current\) => \[\s*result,/);
+});
+
+void test("request decisions preserve confirmed statuses without depending on a second fetch", async () => {
+  const source = await readScreen("PaymentRequestScreen");
+  assert.match(
+    source,
+    /const result = await declineClientPaymentRequest\([^;]+;\s*applyDecision\(result\)/,
+  );
+  assert.match(
+    source,
+    /const result = await cancelClientPaymentRequest\([^;]+;\s*applyDecision\(result\)/,
+  );
+  assert.match(
+    source,
+    /setCreated\(\(current\) =>\s*current\?\.publicReference === result\.publicReference \? result : current/,
+  );
+  assert.match(source, /Promise\.allSettled/);
 });
 
 void test("confirmed requests and schedules offer a local-only cleanup without a second send", async () => {

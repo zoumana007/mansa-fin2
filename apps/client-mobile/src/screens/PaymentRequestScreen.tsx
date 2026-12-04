@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Share, StyleSheet, Text, TextInput, View } from "react-native";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
+import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   cancelClientPaymentRequest,
   createClientPaymentRequestIdempotencyKey,
@@ -80,6 +81,10 @@ function PaymentRequestJourney({
   const [paymentAmounts, setPaymentAmounts] = useState<Record<string, string>>({});
   const [paymentQuotes, setPaymentQuotes] = useState<Record<string, ClientPaymentRequestQuote>>({});
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
+  const revision = useRef(0);
+  const decision = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<PaymentRequestIntent | null>(null);
   const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
@@ -127,31 +132,38 @@ function PaymentRequestJourney({
     };
   }, [apiBaseUrl, payerWalletId]);
 
-  const reload = async () => {
-    if (session === null) return;
-    const [context, requests] = await Promise.all([
-      getWalletContext(session),
+  const reload = useCallback(async () => {
+    if (session === null || connectionState !== "online") return;
+    const read = ++revision.current;
+    setRefreshing(true);
+    setPaymentQuotes({});
+    const [context, requests] = await Promise.allSettled([
+      withDocumentRequestDeadline((signal) =>
+        getWalletContext(session, (input, init) => fetch(input, { ...init, signal })),
+      ),
       getClientPaymentRequests(session),
     ]);
-    setWallet(context);
-    setItems(requests);
-  };
+    if (read !== revision.current) return;
+    setWallet(context.status === "fulfilled" ? context.value : null);
+    if (requests.status === "fulfilled" && Array.isArray(requests.value)) {
+      setItems(requests.value);
+      setCreated((previous) =>
+        previous === null
+          ? null
+          : (requests.value.find((item) => item.publicReference === previous.publicReference) ??
+            null),
+      );
+      setListState("ready");
+    } else setListState("error");
+    setRefreshing(false);
+  }, [session, connectionState]);
 
   useEffect(() => {
-    if (session === null || connectionState !== "online") return;
-    let active = true;
-    setLoading(true);
-    reload()
-      .catch((caught: unknown) => {
-        if (active) setError(caught instanceof Error ? caught.message : "Demandes indisponibles.");
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
+    void reload();
     return () => {
-      active = false;
+      revision.current++;
     };
-  }, [connectionState, session]);
+  }, [reload]);
 
   useEffect(() => {
     if (initialRecipientHandle !== undefined && initialRecipientHandle !== null) {
@@ -189,14 +201,13 @@ function PaymentRequestJourney({
       setCreationToRetry(closed ? null : command);
       setCreationClosurePending(!closed);
       setCreated(result);
+      setItems((current) => [
+        result,
+        ...current.filter((item) => item.publicReference !== result.publicReference),
+      ]);
       setRecipientHandle("");
       setAmount("");
       setReason("");
-      try {
-        await reload();
-      } catch {
-        setError("Demande créée. La liste n’a pas pu être actualisée.");
-      }
       if (!closed) setError("Demande confirmée par Mansa. Il reste à clôturer son suivi local.");
     } catch (caught) {
       try {
@@ -253,7 +264,14 @@ function PaymentRequestJourney({
   };
 
   const accept = async (item: ClientPaymentRequest) => {
-    if (wallet === null || pending !== null || journal !== "ready") return;
+    if (
+      wallet === null ||
+      pending !== null ||
+      journal !== "ready" ||
+      refreshing ||
+      listState !== "ready"
+    )
+      return;
     const enteredAmount = paymentAmounts[item.id] ?? "";
     const amountMinor =
       item.amount === null ? majorAmountToMinor(enteredAmount, wallet.currencyCode) : undefined;
@@ -298,7 +316,6 @@ function PaymentRequestJourney({
           Object.entries(current).filter(([, quote]) => quote.publicReference !== intent.reference),
         ),
       );
-      await reload().catch(() => undefined);
       if (!closed) setError("Paiement confirmé par Mansa. Il reste à clôturer son suivi local.");
     } catch {
       setPending(intent);
@@ -314,7 +331,15 @@ function PaymentRequestJourney({
   };
 
   const confirmAcceptance = async (item: ClientPaymentRequest) => {
-    if (wallet === null || pending !== null || journal !== "ready" || accepting.current) return;
+    if (
+      wallet === null ||
+      pending !== null ||
+      journal !== "ready" ||
+      accepting.current ||
+      refreshing ||
+      listState !== "ready"
+    )
+      return;
     const quote = paymentQuotes[item.id];
     if (quote === undefined) return;
     try {
@@ -332,29 +357,59 @@ function PaymentRequestJourney({
   };
 
   const decline = async (item: ClientPaymentRequest) => {
+    if (
+      decision.current ||
+      refreshing ||
+      listState !== "ready" ||
+      pending?.reference === item.publicReference
+    )
+      return;
+    decision.current = true;
     setLoading(true);
     setError(null);
     try {
-      await declineClientPaymentRequest(session, item.publicReference);
-      await reload();
+      const result = await declineClientPaymentRequest(session, item.publicReference);
+      applyDecision(result);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Refus de la demande impossible.");
     } finally {
+      decision.current = false;
       setLoading(false);
     }
   };
 
   const cancel = async (item: ClientPaymentRequest) => {
+    if (decision.current || refreshing || listState !== "ready") return;
+    decision.current = true;
     setLoading(true);
     setError(null);
     try {
-      await cancelClientPaymentRequest(session, item.publicReference);
-      await reload();
+      const result = await cancelClientPaymentRequest(session, item.publicReference);
+      applyDecision(result);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Annulation de la demande impossible.");
     } finally {
+      decision.current = false;
       setLoading(false);
     }
+  };
+
+  const applyDecision = (result: ClientPaymentRequest) => {
+    setItems((current) =>
+      current.map((item) =>
+        item.publicReference === result.publicReference ? { ...item, ...result } : item,
+      ),
+    );
+    setCreated((current) =>
+      current?.publicReference === result.publicReference ? result : current,
+    );
+    setPaymentQuotes((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(
+          ([, quote]) => quote.publicReference !== result.publicReference,
+        ),
+      ),
+    );
   };
 
   return (
@@ -410,7 +465,12 @@ function PaymentRequestJourney({
       </Text>
       <ActionButton
         accessibilityHint="Crée une demande qui nécessitera toujours l’accord du payeur"
-        disabled={loading || creationJournal !== "ready"}
+        disabled={
+          loading ||
+          refreshing ||
+          creationJournal !== "ready" ||
+          (creationToRetry === null && wallet === null)
+        }
         onPress={() => void (creationToRetry === null ? submit() : sendCreation(creationToRetry))}
       >
         {creationToRetry === null
@@ -422,7 +482,7 @@ function PaymentRequestJourney({
       {creationToRetry === null || creationClosurePending ? null : (
         <ActionButton
           accessibilityHint="Consulte Mansa sans renvoyer la demande"
-          disabled={loading || creationJournal !== "ready"}
+          disabled={loading || refreshing || creationJournal !== "ready"}
           onPress={() => void sendCreation(creationToRetry, true)}
           variant="secondary"
         >
@@ -472,7 +532,7 @@ function PaymentRequestJourney({
             {formatMinorAmount(pending.command.expectedTotalDebit, pending.currencyCode)}
           </Text>
           <ActionButton
-            disabled={loading}
+            disabled={loading || refreshing}
             accessibilityHint={
               confirmed === pending.reference
                 ? "Clôture le suivi local sans renvoyer le paiement"
@@ -534,7 +594,27 @@ function PaymentRequestJourney({
       <Text accessibilityRole="header" style={styles.heading}>
         Demandes reçues et envoyées
       </Text>
-      {items.length === 0 ? (
+      <ActionButton
+        accessibilityHint="Recharge vos demandes depuis Mansa et efface les anciens devis"
+        disabled={loading || refreshing}
+        onPress={() => void reload()}
+        variant="secondary"
+      >
+        {refreshing ? "Actualisation…" : "Actualiser les demandes"}
+      </ActionButton>
+      {listState === "error" ? (
+        <ContentState
+          state="error"
+          message="Impossible de vérifier les demandes. Actualisez pour réessayer."
+        />
+      ) : null}
+      {!refreshing && wallet === null ? (
+        <ContentState
+          state="error"
+          message="Le portefeuille n’a pas pu être vérifié. Actualisez pour créer ou payer une demande."
+        />
+      ) : null}
+      {items.length === 0 && listState !== "ready" ? null : items.length === 0 ? (
         <ContentState message="Aucune demande reçue ou envoyée." state="empty" />
       ) : (
         items.map((item) => {
@@ -631,7 +711,14 @@ function PaymentRequestJourney({
                   )}
                   <ActionButton
                     accessibilityHint="Confirme le paiement volontaire de cette demande"
-                    disabled={loading || pending !== null || journal !== "ready"}
+                    disabled={
+                      loading ||
+                      refreshing ||
+                      listState !== "ready" ||
+                      wallet === null ||
+                      pending !== null ||
+                      journal !== "ready"
+                    }
                     onPress={() => void accept(item)}
                   >
                     Voir le devis
@@ -655,7 +742,14 @@ function PaymentRequestJourney({
                       </Text>
                       <ActionButton
                         accessibilityHint="Confirme le montant total et autorise le paiement"
-                        disabled={loading || pending !== null || journal !== "ready"}
+                        disabled={
+                          loading ||
+                          refreshing ||
+                          listState !== "ready" ||
+                          wallet === null ||
+                          pending !== null ||
+                          journal !== "ready"
+                        }
                         onPress={() => void confirmAcceptance(item)}
                       >
                         Confirmer et payer
@@ -664,7 +758,12 @@ function PaymentRequestJourney({
                   )}
                   <ActionButton
                     accessibilityHint="Refuse cette demande sans débiter votre wallet"
-                    disabled={loading || pending?.reference === item.publicReference}
+                    disabled={
+                      loading ||
+                      refreshing ||
+                      listState !== "ready" ||
+                      pending?.reference === item.publicReference
+                    }
                     onPress={() => void decline(item)}
                     variant="secondary"
                   >
@@ -675,7 +774,7 @@ function PaymentRequestJourney({
               {item.audience !== "SENT" || item.status !== "ACTIVE" ? null : (
                 <ActionButton
                   accessibilityHint="Annule cette demande sans modifier le solde du wallet"
-                  disabled={loading}
+                  disabled={loading || refreshing || listState !== "ready"}
                   onPress={() => void cancel(item)}
                   variant="secondary"
                 >
