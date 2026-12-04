@@ -1,7 +1,6 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import type { ClientSession } from "../api/client-session";
-import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import { createScheduledTransfer } from "../api/transfers";
 import { createCommandJournal } from "./request-creation-journal";
 
@@ -72,18 +71,11 @@ export async function submitScheduledCreation(session: ClientSession, command: S
     await key(session),
     command,
     async (original) => {
-      const result = await withDocumentRequestDeadline((signal) =>
-        createScheduledTransfer(session, original, async (input, init) => {
-          const response = await fetch(input, {
-            ...init,
-            signal,
-            redirect: "error",
-            cache: "no-store",
-          });
-          status = response.status;
-          return response;
-        }),
-      );
+      const result = await createScheduledTransfer(session, original, async (input, init) => {
+        const response = await fetch(input, init);
+        status = response.status;
+        return response;
+      });
       if (
         !/^str_[a-f0-9]{32}$/.test(result.publicReference) ||
         result.recipientHandle !== original.recipientHandle ||

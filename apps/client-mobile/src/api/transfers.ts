@@ -234,7 +234,10 @@ export function createScheduledTransfer(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ScheduledTransfer> {
-  return request(session, "/v1/transfers/scheduled", fetcher, { method: "POST", body: input });
+  return requestPrivateTransfer(session, "/v1/transfers/scheduled", fetcher, {
+    method: "POST",
+    body: input,
+  });
 }
 export async function transitionScheduledTransfer(
   session: ClientSession,
@@ -538,14 +541,11 @@ export async function quoteMansaTransfer(
   fetcher: Fetcher = fetch,
 ): Promise<MansaTransferQuote> {
   const command = { ...input, recipientHandle: input.recipientHandle.trim().toLowerCase() };
-  const runtime = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
-  const quote = await withDocumentRequestDeadline((signal) =>
-    request<Partial<MansaTransferQuote> | null>(
-      runtime,
-      "/v1/transfers/mansa/quote",
-      (input, init) => fetcher(input, { ...init, signal, redirect: "error", cache: "no-store" }),
-      { method: "POST", body: command },
-    ),
+  const quote = await requestPrivateTransfer<Partial<MansaTransferQuote> | null>(
+    session,
+    "/v1/transfers/mansa/quote",
+    fetcher,
+    { method: "POST", body: command },
   );
   const minor = /^(0|[1-9]\d{0,38})$/;
   if (
@@ -630,7 +630,7 @@ export function createClientPaymentRequest(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
-  return request<ClientPaymentRequest>(session, "/v1/transfers/payment-requests", fetcher, {
+  return requestPrivateTransfer(session, "/v1/transfers/payment-requests", fetcher, {
     method: "POST",
     body: input,
   });
@@ -640,7 +640,7 @@ export function reconcileClientPaymentRequest(
   input: Parameters<typeof createClientPaymentRequest>[1],
   fetcher: Fetcher = fetch,
 ): Promise<{ request: ClientPaymentRequest | null }> {
-  return request(session, "/v1/transfers/payment-requests/reconcile", fetcher, {
+  return requestPrivateTransfer(session, "/v1/transfers/payment-requests/reconcile", fetcher, {
     method: "POST",
     body: input,
   });
@@ -713,7 +713,7 @@ export function acceptClientPaymentRequest(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
-  return request<ClientPaymentRequest>(
+  return requestPrivateTransfer(
     session,
     `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/accept`,
     fetcher,

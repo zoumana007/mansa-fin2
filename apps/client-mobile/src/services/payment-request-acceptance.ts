@@ -5,7 +5,6 @@ import {
   parsePaymentRequestIntent,
   type PaymentRequestIntent,
 } from "../api/payment-request-intent";
-import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import { acceptClientPaymentRequest } from "../api/transfers";
 import { parseRequestConfirmation } from "../api/payment-request-confirmation";
 
@@ -57,11 +56,7 @@ export async function submitRequestAcceptance(
     if (previous !== null && JSON.stringify(previous) !== JSON.stringify(intent))
       throw new Error("Un paiement de demande doit d’abord être vérifié.");
     if (previous === null) await SecureStore.setItemAsync(storageKey, serialized);
-    const response = await withDocumentRequestDeadline((signal) =>
-      acceptClientPaymentRequest(session, intent.reference, intent.command, (input, init) =>
-        fetch(input, { ...init, signal, redirect: "error", cache: "no-store" }),
-      ),
-    );
+    const response = await acceptClientPaymentRequest(session, intent.reference, intent.command);
     if (
       response.status !== "ACCEPTED" ||
       response.publicReference !== intent.reference ||

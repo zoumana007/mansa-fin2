@@ -1,7 +1,6 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import type { ClientSession } from "../api/client-session";
-import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   createClientPaymentRequest,
   reconcileClientPaymentRequest,
@@ -43,11 +42,7 @@ function verifyResult(result: ClientPaymentRequest, original: RequestCreation) {
 
 export async function verifyRequestCreation(session: ClientSession) {
   return journal.reconcile(await key(session), async (original) => {
-    const { request } = await withDocumentRequestDeadline((signal) =>
-      reconcileClientPaymentRequest(session, original, (input, init) =>
-        fetch(input, { ...init, signal, redirect: "error", cache: "no-store" }),
-      ),
-    );
+    const { request } = await reconcileClientPaymentRequest(session, original);
     return request === null ? null : verifyResult(request, original);
   });
 }
@@ -58,18 +53,11 @@ export async function submitRequestCreation(session: ClientSession, command: Req
     await key(session),
     command,
     async (original) => {
-      const result = await withDocumentRequestDeadline((signal) =>
-        createClientPaymentRequest(session, original, async (input, init) => {
-          const response = await fetch(input, {
-            ...init,
-            signal,
-            redirect: "error",
-            cache: "no-store",
-          });
-          status = response.status;
-          return response;
-        }),
-      );
+      const result = await createClientPaymentRequest(session, original, async (input, init) => {
+        const response = await fetch(input, init);
+        status = response.status;
+        return response;
+      });
       return verifyResult(result, original);
     },
     () => status !== undefined && [400, 401, 403, 404, 422].includes(status),

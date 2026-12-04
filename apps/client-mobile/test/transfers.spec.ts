@@ -7,6 +7,7 @@ import {
   cancelClientPaymentRequest,
   createMansaTransfer,
   createClientPaymentRequest,
+  createScheduledTransfer,
   createClientPaymentRequestIdempotencyKey,
   declineClientPaymentRequest,
   createTransferIdempotencyKey,
@@ -16,6 +17,7 @@ import {
   majorAmountToMinor,
   quoteMansaTransfer,
   reconfirmReviewedMansaTransfer,
+  reconcileClientPaymentRequest,
   transferEstimatedCompletionLabel,
   transferStatusLabel,
   transitionScheduledTransfer,
@@ -467,4 +469,40 @@ void test("private transfer lists reject insecure remote destinations before sen
     await assert.rejects(list(session, fetcher));
   }
   assert.equal(calls, 0);
+});
+
+void test("creation, recovery and acceptance use the same private transport", async () => {
+  const session = privateTransferSession;
+  const schedule = {
+    senderWalletId: session.payerWalletId,
+    recipientHandle: "ami",
+    amount: "5000",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "test",
+    idempotencyKey: "schedule-key",
+    frequency: "MONTHLY",
+    firstExecutionAt: "2027-01-01T10:00:00.000Z",
+  } as const;
+  const request = { ...schedule, expiresAt: schedule.firstExecutionAt };
+  const payment = {
+    payerWalletId: session.payerWalletId,
+    pricingRuleId: "rule",
+    idempotencyKey: "accept-key",
+  };
+  const operations = [
+    (s: ClientSession, fetcher: typeof fetch) => createScheduledTransfer(s, schedule, fetcher),
+    (s: ClientSession, fetcher: typeof fetch) => createClientPaymentRequest(s, request, fetcher),
+    (s: ClientSession, fetcher: typeof fetch) => reconcileClientPaymentRequest(s, request, fetcher),
+    (s: ClientSession, fetcher: typeof fetch) =>
+      acceptClientPaymentRequest(s, "request", payment, fetcher),
+  ];
+  for (const operation of operations) {
+    await operation(session, privateTransferReply({}));
+    await assert.rejects(
+      operation({ ...session, apiBaseUrl: "http://api.mansa.test" }, () =>
+        assert.fail("Un appel non sécurisé ne doit pas être envoyé"),
+      ),
+    );
+  }
 });
