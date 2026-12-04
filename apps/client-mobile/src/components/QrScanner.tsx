@@ -8,9 +8,11 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 export function QrScanner({
   onCancel,
   onScanned,
+  purpose = "merchant",
 }: {
   onCancel: () => void;
   onScanned: (payload: string) => void;
+  purpose?: "merchant" | "request";
 }) {
   const [permission, requestPermission] = useCameraPermissions();
   const [locked, setLocked] = useState(false);
@@ -25,8 +27,9 @@ export function QrScanner({
           Scanner un QR
         </Text>
         <Text style={styles.body}>
-          La caméra sert uniquement à lire le QR présenté. La signature et l’expiration seront
-          vérifiées par le serveur Mansa.
+          {purpose === "request"
+            ? "La caméra lit le lien de la demande. Aucun paiement n’est lancé par le scan."
+            : "La caméra sert uniquement à lire le QR présenté. La signature et l’expiration seront vérifiées par le serveur Mansa."}
         </Text>
         <ActionButton
           accessibilityHint="Demande l’autorisation d’utiliser la caméra"
@@ -46,7 +49,7 @@ export function QrScanner({
   return (
     <View style={styles.container}>
       <Text accessibilityRole="header" style={styles.title}>
-        Scanner le QR commerçant
+        {purpose === "request" ? "Scanner le QR d’une demande" : "Scanner le QR commerçant"}
       </Text>
       <View style={styles.cameraFrame}>
         <CameraView

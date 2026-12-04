@@ -18,6 +18,7 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { QrScanner } from "../components/QrScanner";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
@@ -38,7 +39,11 @@ import {
 } from "../services/payment-request-creation";
 import type { RequestCreation } from "../services/request-creation-journal";
 import { parseRequestConfirmation } from "../api/payment-request-confirmation";
-import { parsePaymentRequestLink, paymentRequestLink } from "../api/payment-request-link";
+import {
+  parsePaymentRequestLink,
+  paymentRequestLink,
+  type SharedRequestEntry,
+} from "../api/payment-request-link";
 
 const requestTheme = clientSpaceThemes.transfers;
 const requestStatusLabels: Record<string, string> = {
@@ -57,6 +62,8 @@ function defaultExpiry() {
 type Props = ClientRuntime & {
   initialRecipientHandle?: string | null;
   recipientRequestKey?: number;
+  sharedRequest?: SharedRequestEntry | null;
+  onConsumeSharedRequest?: (id: number) => void;
 };
 
 export function PaymentRequestScreen(props: Props) {
@@ -73,11 +80,14 @@ function PaymentRequestJourney({
   session,
   initialRecipientHandle,
   recipientRequestKey,
+  sharedRequest,
+  onConsumeSharedRequest,
 }: Props) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [sharedLink, setSharedLink] = useState("");
+  const [scanningRequest, setScanningRequest] = useState(false);
   const openingLink = useRef(false);
   const [wallet, setWallet] = useState<Awaited<ReturnType<typeof getWalletContext>> | null>(null);
   const [items, setItems] = useState<ClientPaymentRequest[]>([]);
@@ -174,6 +184,13 @@ function PaymentRequestJourney({
       setRecipientHandle(initialRecipientHandle.replace(/^@/, ""));
     }
   }, [initialRecipientHandle, recipientRequestKey]);
+
+  useEffect(() => {
+    if (sharedRequest == null || session === null || connectionState !== "online") return;
+    setSharedLink(sharedRequest.reference);
+    setScanningRequest(false);
+    onConsumeSharedRequest?.(sharedRequest.id);
+  }, [sharedRequest, onConsumeSharedRequest, connectionState, session]);
 
   if (session === null)
     return <ContentState message="Connectez-vous pour demander de l’argent." state="empty" />;
@@ -449,6 +466,26 @@ function PaymentRequestJourney({
   };
   const createdLink = created === null ? null : paymentRequestLink(created.publicReference);
 
+  if (scanningRequest)
+    return (
+      <QrScanner
+        purpose="request"
+        onCancel={() => {
+          setScanningRequest(false);
+        }}
+        onScanned={(value) => {
+          setScanningRequest(false);
+          const reference = parsePaymentRequestLink(value);
+          if (reference === null) {
+            setError("Ce QR ne contient pas une demande Mansa valide.");
+            return;
+          }
+          setError(null);
+          setSharedLink(reference);
+        }}
+      />
+    );
+
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <GlassPanel accentColor={requestTheme.accent}>
@@ -460,6 +497,35 @@ function PaymentRequestJourney({
           débiter son wallet automatiquement.
         </Text>
       </GlassPanel>
+      <ActionButton
+        accessibilityHint="Lit un QR de demande sans autoriser de paiement"
+        disabled={loading || refreshing}
+        onPress={() => {
+          setScanningRequest(true);
+        }}
+        variant="secondary"
+      >
+        Scanner une demande
+      </ActionButton>
+      <TextInput
+        accessibilityLabel="Lien ou référence de demande reçue"
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!loading && !refreshing}
+        onChangeText={setSharedLink}
+        placeholder="Coller un lien ou une référence"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={sharedLink}
+      />
+      <ActionButton
+        accessibilityHint="Consulte la demande partagée sans effectuer de paiement"
+        disabled={loading || refreshing || sharedLink.trim().length === 0}
+        onPress={() => void openSharedRequest()}
+        variant="secondary"
+      >
+        Ouvrir la demande
+      </ActionButton>
       <Text style={styles.label}>Identifiant Mansa (facultatif)</Text>
       <TextInput
         accessibilityLabel="Identifiant de la personne sollicitée"
@@ -626,25 +692,6 @@ function PaymentRequestJourney({
       <Text accessibilityRole="header" style={styles.heading}>
         Demandes reçues et envoyées
       </Text>
-      <TextInput
-        accessibilityLabel="Lien ou référence de demande reçue"
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!loading && !refreshing}
-        onChangeText={setSharedLink}
-        placeholder="Coller un lien ou une référence"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={sharedLink}
-      />
-      <ActionButton
-        accessibilityHint="Consulte la demande partagée sans effectuer de paiement"
-        disabled={loading || refreshing || sharedLink.trim().length === 0}
-        onPress={() => void openSharedRequest()}
-        variant="secondary"
-      >
-        Ouvrir la demande
-      </ActionButton>
       <ActionButton
         accessibilityHint="Recharge vos demandes depuis Mansa et efface les anciens devis"
         disabled={loading || refreshing}

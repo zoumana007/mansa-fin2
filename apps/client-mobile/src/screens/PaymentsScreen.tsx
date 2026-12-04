@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { SharedRequestEntry } from "../api/payment-request-link";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
@@ -63,6 +64,8 @@ export function PaymentsScreen({
   onClearExpenseShareSource,
   quickSheetRequestKey,
   viewRequestKey,
+  sharedRequest,
+  onConsumeSharedRequest,
   ...runtime
 }: ClientRuntime & {
   initialView?: PaymentView;
@@ -71,6 +74,8 @@ export function PaymentsScreen({
   onClearExpenseShareSource?: () => void;
   quickSheetRequestKey?: number;
   viewRequestKey?: number;
+  sharedRequest?: SharedRequestEntry | null;
+  onConsumeSharedRequest?: (id: number) => void;
 }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: readonly PaymentView[] = mode === "payment" ? paymentViews : transferViews;
@@ -216,6 +221,8 @@ export function PaymentsScreen({
             {...runtime}
             initialRecipientHandle={requestedRecipientHandle}
             recipientRequestKey={recipientRequestKey}
+            sharedRequest={sharedRequest ?? null}
+            {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
           />
         ) : view === "Bénéficiaires" ? (
           <BeneficiariesScreen

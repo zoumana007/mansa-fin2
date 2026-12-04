@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { SharedRequestEntry } from "../api/payment-request-link";
 import { StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { HomeScreen } from "../screens/HomeScreen";
@@ -118,9 +119,16 @@ function profileInitials(profile: ClientProfile | null): string | undefined {
   return initials.length > 0 ? initials.toLocaleUpperCase("fr-FR") : undefined;
 }
 
-export function MainNavigation(
-  runtime: ClientRuntime & { onLogout: () => Promise<void>; startPhoneVerification?: boolean },
-) {
+export function MainNavigation({
+  sharedRequest,
+  onConsumeSharedRequest,
+  ...runtime
+}: ClientRuntime & {
+  onLogout: () => Promise<void>;
+  startPhoneVerification?: boolean;
+  sharedRequest?: SharedRequestEntry | null;
+  onConsumeSharedRequest?: (id: number) => void;
+}) {
   const [active, setActive] = useState<ViewName>(
     runtime.startPhoneVerification ? "ContactVerification" : "Accueil",
   );
@@ -129,6 +137,19 @@ export function MainNavigation(
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
   const [transferViewRequestKey, setTransferViewRequestKey] = useState(0);
+  const routedSharedRequest = useRef<number | null>(null);
+  useEffect(() => {
+    if (
+      sharedRequest == null ||
+      active === "ContactVerification" ||
+      routedSharedRequest.current === sharedRequest.id
+    )
+      return;
+    routedSharedRequest.current = sharedRequest.id;
+    setTransferView("Demander");
+    setTransferViewRequestKey((current) => current + 1);
+    setActive("Virements");
+  }, [active, sharedRequest]);
   const [transferQuickSheetRequestKey, setTransferQuickSheetRequestKey] = useState(0);
   const [financeView, setFinanceView] = useState<FinanceView>("Aperçu");
   const [financeViewRequestKey, setFinanceViewRequestKey] = useState(0);
@@ -446,6 +467,8 @@ export function MainNavigation(
               expenseShareSource={expenseShareSource}
               initialView={transferView}
               mode="transfer"
+              sharedRequest={sharedRequest ?? null}
+              {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
               onClearExpenseShareSource={() => {
                 setExpenseShareSource(null);
               }}

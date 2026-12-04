@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { StatusBar } from "expo-status-bar";
 import * as LocalAuthentication from "expo-local-authentication";
 import { usePreventScreenCapture } from "expo-screen-capture";
-import { AppState, StyleSheet, Text, View } from "react-native";
+import { AppState, Linking, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { MainNavigation } from "../navigation/MainNavigation";
@@ -22,6 +22,10 @@ import { PasswordRecoveryScreen } from "../screens/PasswordRecoveryScreen";
 import { SplashScreen } from "../screens/SplashScreen";
 import { createSessionLifecycle } from "../services/session-lifecycle";
 import { checkLocalUnlock, shouldLockClient } from "../services/local-unlock";
+import {
+  parseIncomingPaymentRequestUrl,
+  type SharedRequestEntry,
+} from "../api/payment-request-link";
 
 export function ClientApp({
   // Expo injects public build-time variables as an untyped runtime map.
@@ -49,6 +53,35 @@ export function ClientApp({
   const lockVersion = useRef(0);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [signOutFailed, setSignOutFailed] = useState(false);
+  const [sharedRequest, setSharedRequest] = useState<SharedRequestEntry | null>(null);
+  const sharedRequestSequence = useRef(0);
+  const consumeSharedRequest = useCallback((id: number) => {
+    setSharedRequest((current) => (current?.id === id ? null : current));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    let receivedLiveLink = false;
+    const enqueue = (url: string) => {
+      if (!active) return;
+      const reference = parseIncomingPaymentRequestUrl(url);
+      if (reference === null) return;
+      receivedLiveLink = true;
+      setSharedRequest({ id: ++sharedRequestSequence.current, reference });
+    };
+    const subscription = Linking.addEventListener("url", ({ url }) => {
+      enqueue(url);
+    });
+    void Linking.getInitialURL()
+      .then((url) => {
+        if (url !== null && !receivedLiveLink) enqueue(url);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
   const [lifecycle] = useState(() =>
     createSessionLifecycle(
       {
@@ -129,6 +162,7 @@ export function ClientApp({
   const signOut = async () => {
     lockVersion.current += 1;
     setStartPhoneVerification(false);
+    setSharedRequest(null);
     setAuthView("login");
     setOnboardingComplete(true);
     setSessionError(null);
@@ -262,6 +296,8 @@ export function ClientApp({
       <MainNavigation
         connectionState={connectionState}
         onLogout={signOut}
+        sharedRequest={sharedRequest}
+        onConsumeSharedRequest={consumeSharedRequest}
         session={session}
         startPhoneVerification={startPhoneVerification}
       />
