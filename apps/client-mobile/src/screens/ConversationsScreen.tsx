@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Image, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { MotionPressable } from "@mansa/mobile-ui";
 
@@ -95,6 +95,7 @@ function ConversationJourney({
   const [transferError, setTransferError] = useState(false);
   const [expenseError, setExpenseError] = useState(false);
   const [expenseRevision, setExpenseRevision] = useState(0);
+  const [operationsRefreshing, setOperationsRefreshing] = useState(false);
   const [background, setBackground] = useState<{
     reference: string;
     value: ConversationBackground;
@@ -132,32 +133,10 @@ function ConversationJourney({
   const selectedReference = selected?.publicReference;
   const directThread = selected?.kind === "DIRECT";
   useEffect(() => {
-    if (
-      session === null ||
-      selectedReference === undefined ||
-      !directThread ||
-      connectionState !== "online"
-    )
-      return;
-    let active = true;
-    void getConversationTransfers(session, selectedReference)
-      .then((rows) => {
-        if (active) {
-          setTransfers(rows);
-          setTransferError(false);
-        }
-      })
-      .catch(() => {
-        if (active) setTransferError(true);
-      });
-    return () => {
-      active = false;
-    };
-  }, [session, selectedReference, directThread, connectionState, expenseRevision]);
-  useEffect(() => {
     if (session === null || selectedReference === undefined || connectionState !== "online") return;
     let active = true;
-    void getConversationExpenses(session, selectedReference)
+    setOperationsRefreshing(true);
+    const expensesRead = getConversationExpenses(session, selectedReference)
       .then((shares) => {
         if (active) {
           setExpenses(shares);
@@ -167,10 +146,29 @@ function ConversationJourney({
       .catch(() => {
         if (active) setExpenseError(true);
       });
+    const transfersRead = directThread
+      ? getConversationTransfers(session, selectedReference)
+          .then((rows) => {
+            if (active) {
+              setTransfers(rows);
+              setTransferError(false);
+            }
+          })
+          .catch(() => {
+            if (active) setTransferError(true);
+          })
+      : Promise.resolve();
+    void Promise.allSettled([expensesRead, transfersRead]).then(() => {
+      if (active) setOperationsRefreshing(false);
+    });
     return () => {
       active = false;
     };
-  }, [session, selectedReference, connectionState, expenseRevision]);
+  }, [session, selectedReference, directThread, connectionState, expenseRevision]);
+
+  const refreshOperations = () => {
+    if (!operationsRefreshing) setExpenseRevision((current) => current + 1);
+  };
 
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
@@ -518,6 +516,18 @@ function ConversationJourney({
         />
       )}
       <View style={styles.actions}>
+        <MotionPressable
+          accessibilityRole="button"
+          accessibilityLabel="Actualiser les opérations de la discussion"
+          accessibilityState={{ disabled: operationsRefreshing, busy: operationsRefreshing }}
+          disabled={operationsRefreshing}
+          onPress={refreshOperations}
+          style={styles.action}
+        >
+          <Text style={styles.actionText}>
+            {operationsRefreshing ? "Actualisation…" : "Actualiser"}
+          </Text>
+        </MotionPressable>
         {selected.kind === "GROUP" && selected.expenseGroup !== null ? (
           <MotionPressable
             accessibilityLabel="Diviser une dépense avec ce groupe"
@@ -554,7 +564,16 @@ function ConversationJourney({
           </>
         )}
       </View>
-      <ScrollView contentContainerStyle={styles.messages}>
+      <ScrollView
+        contentContainerStyle={styles.messages}
+        refreshControl={
+          <RefreshControl
+            refreshing={operationsRefreshing}
+            onRefresh={refreshOperations}
+            tintColor={colors.textMuted}
+          />
+        }
+      >
         {nextEnvelopeCursor === null ? null : (
           <MotionPressable
             accessibilityLabel="Charger les messages plus anciens"
@@ -570,14 +589,15 @@ function ConversationJourney({
           <ActionButton
             accessibilityHint="Recharge les partages sans toucher aux messages"
             variant="secondary"
-            onPress={() => {
-              setExpenseRevision((current) => current + 1);
-            }}
+            disabled={operationsRefreshing}
+            onPress={refreshOperations}
           >
             Réessayer les opérations
           </ActionButton>
         ) : null}
-        {timeline.length === 0 ? (
+        {timeline.length === 0 && operationsRefreshing ? (
+          <ContentState state="loading" message="Vérification des opérations du fil…" />
+        ) : timeline.length === 0 ? (
           <ContentState state="empty" message="Aucun message dans ce fil." />
         ) : (
           timeline.map((entry) =>

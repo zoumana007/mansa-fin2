@@ -141,3 +141,24 @@ void test("settlement return carries the exact conversation reference and reload
   assert.match(conversations, /void openConversation\(conversation\)/u);
   assert.match(conversations, /getConversationExpenses\(session, selectedReference\)/u);
 });
+
+void test("financial refresh neither resends a payment nor replaces the encrypted thread or draft", () => {
+  const source = readFileSync(
+    new URL("../src/screens/ConversationsScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(
+    source,
+    /<RefreshControl\s+refreshing=\{operationsRefreshing\}\s+onRefresh=\{refreshOperations\}/u,
+  );
+  const start = source.indexOf("const expensesRead =");
+  const end = source.indexOf("const apiBaseUrl =");
+  assert.ok(start > 0 && end > start);
+  const refresh = source.slice(start, end);
+  assert.match(refresh, /getConversationExpenses\(session, selectedReference\)/u);
+  assert.match(refresh, /directThread\s*\? getConversationTransfers/u);
+  assert.doesNotMatch(
+    refresh,
+    /setMessages|setDraft|sendEncryptedConversationMessage|submitRequestAcceptance/u,
+  );
+});
