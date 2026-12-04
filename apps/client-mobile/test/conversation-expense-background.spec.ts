@@ -142,6 +142,26 @@ void test("settlement return carries the exact conversation reference and reload
   assert.match(conversations, /getConversationExpenses\(session, selectedReference\)/u);
 });
 
+void test("a split opened from a group preserves both the group and the return thread", () => {
+  const screen = (name: string) =>
+    readFileSync(new URL(`../src/screens/${name}.tsx`, import.meta.url), "utf8");
+  assert.match(
+    screen("ConversationsScreen"),
+    /onSplitExpenseGroup\(\s*selected\.expenseGroup\.publicReference,\s*selected\.publicReference,?\s*\)/u,
+  );
+  assert.match(
+    screen("PaymentsScreen"),
+    /setConversationToReopen\(expenseGroupReturnConversation\)/u,
+  );
+  const composer = screen("ExpenseShareScreen");
+  assert.match(
+    composer,
+    /effectiveGroupReference = conversationGroupReference \?\? selectedGroupReference/u,
+  );
+  assert.match(composer, /expenseGroupReference: effectiveGroupReference/u);
+  assert.match(composer, /onPress=\{onReturnFromGroupExpense\}/u);
+});
+
 void test("financial refresh neither resends a payment nor replaces the encrypted thread or draft", () => {
   const source = readFileSync(
     new URL("../src/screens/ConversationsScreen.tsx", import.meta.url),

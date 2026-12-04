@@ -74,6 +74,7 @@ type Props = ClientRuntime & {
   sourceEntry: WalletHistoryEntry | null;
   initialGroupReference?: string | null;
   groupRequestKey?: number;
+  onReturnFromGroupExpense?: () => void;
 };
 
 export function ExpenseShareScreen(props: Props) {
@@ -97,6 +98,7 @@ function ExpenseShareJourney({
   sourceEntry,
   initialGroupReference,
   groupRequestKey,
+  onReturnFromGroupExpense,
 }: Props) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ExpenseShareFilter>("all");
@@ -145,6 +147,15 @@ function ExpenseShareJourney({
   const appliedGroupRequest = useRef<string | null>(null);
   const [listRequests] = useState(createDocumentRequestGate);
   const [splitMode, setSplitMode] = useState<"CUSTOM" | "EQUAL" | "PERCENTAGE">("CUSTOM");
+  const conversationGroupReference =
+    onReturnFromGroupExpense === undefined ? null : (initialGroupReference ?? null);
+  const conversationGroup =
+    conversationGroupReference === null
+      ? null
+      : (groups.find((group) => group.publicReference === conversationGroupReference) ?? null);
+  const conversationGroupUnavailable =
+    conversationGroupReference !== null && conversationGroup === null;
+  const effectiveGroupReference = conversationGroupReference ?? selectedGroupReference;
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
     const current = listRequests.begin("list");
@@ -262,6 +273,8 @@ function ExpenseShareJourney({
         setPendingShare(outcome.closed ? null : pendingShare);
         setShareClosedOnServer(!outcome.closed);
       } else {
+        if (conversationGroupUnavailable)
+          throw new Error("Le groupe de cette discussion n’a pas pu être vérifié.");
         const plan = buildPlan();
         const totalAmount =
           sourceEntry === null
@@ -281,9 +294,9 @@ function ExpenseShareJourney({
           countryCode: wallet.countryCode,
           environment: wallet.environment,
           ...(sourceEntry === null ? {} : { sourceTransactionId: sourceEntry.transaction.id }),
-          ...(selectedGroupReference === null
+          ...(effectiveGroupReference === null
             ? {}
-            : { expenseGroupReference: selectedGroupReference }),
+            : { expenseGroupReference: effectiveGroupReference }),
           participants: plan.participants,
         };
         if (sourceId === undefined) {
@@ -302,7 +315,7 @@ function ExpenseShareJourney({
       setNotice("Partage confirmé par Mansa.");
       setTotal("");
       setParticipants([]);
-      setSelectedGroupReference(null);
+      setSelectedGroupReference(conversationGroupReference);
       if (sourceEntry !== null) {
         setSourceState("existing");
         onSourceShared?.();
@@ -436,46 +449,67 @@ function ExpenseShareJourney({
       <Text accessibilityRole="header" style={styles.title}>
         Partager une dépense
       </Text>
-      <GlassPanel>
-        <View style={styles.sourceSummary}>
-          <Text style={styles.sourceLabel}>Groupes Mansa</Text>
-          <Text style={styles.body}>
-            Réutilisez un cercle de dépenses pour un voyage, une famille ou une colocation.
-          </Text>
-          <View style={styles.modeRow}>
-            {groups.map((group) => (
-              <ActionButton
-                key={group.publicReference}
-                accessibilityHint={`Utilise le groupe ${group.name}`}
-                disabled={submitting}
-                onPress={() => {
-                  selectGroup(group);
-                }}
-                variant="secondary"
-              >
-                {selectedGroupReference === group.publicReference ? `✓ ${group.name}` : group.name}
-              </ActionButton>
-            ))}
+      {onReturnFromGroupExpense === undefined ? null : (
+        <ActionButton
+          accessibilityHint="Revient au groupe d’origine et relit les dépenses confirmées"
+          disabled={submitting}
+          onPress={onReturnFromGroupExpense}
+          variant="secondary"
+        >
+          Retour au groupe
+        </ActionButton>
+      )}
+      {conversationGroupReference === null ? null : (
+        <GlassPanel>
+          <Text style={styles.sourceLabel}>Discussion de groupe</Text>
+          <Text style={styles.body}>{conversationGroup?.name ?? "Groupe à vérifier"}</Text>
+          <Text style={styles.body}>La dépense confirmée sera visible dans cette discussion.</Text>
+        </GlassPanel>
+      )}
+      {conversationGroupReference !== null ? null : (
+        <GlassPanel>
+          <View style={styles.sourceSummary}>
+            <Text style={styles.sourceLabel}>Groupes Mansa</Text>
+            <Text style={styles.body}>
+              Réutilisez un cercle de dépenses pour un voyage, une famille ou une colocation.
+            </Text>
+            <View style={styles.modeRow}>
+              {groups.map((group) => (
+                <ActionButton
+                  key={group.publicReference}
+                  accessibilityHint={`Utilise le groupe ${group.name}`}
+                  disabled={submitting}
+                  onPress={() => {
+                    selectGroup(group);
+                  }}
+                  variant="secondary"
+                >
+                  {selectedGroupReference === group.publicReference
+                    ? `✓ ${group.name}`
+                    : group.name}
+                </ActionButton>
+              ))}
+            </View>
+            <TextInput
+              accessibilityLabel="Nom du groupe de dépense"
+              editable={!submitting}
+              onChangeText={setGroupName}
+              placeholder="Nommer ce groupe"
+              placeholderTextColor={colors.textMuted}
+              style={styles.input}
+              value={groupName}
+            />
+            <ActionButton
+              accessibilityHint="Enregistre les participants actuels comme groupe Mansa"
+              disabled={submitting || historyState === "loading"}
+              onPress={() => void saveCurrentGroup()}
+              variant="secondary"
+            >
+              Enregistrer le groupe actuel
+            </ActionButton>
           </View>
-          <TextInput
-            accessibilityLabel="Nom du groupe de dépense"
-            editable={!submitting}
-            onChangeText={setGroupName}
-            placeholder="Nommer ce groupe"
-            placeholderTextColor={colors.textMuted}
-            style={styles.input}
-            value={groupName}
-          />
-          <ActionButton
-            accessibilityHint="Enregistre les participants actuels comme groupe Mansa"
-            disabled={submitting || historyState === "loading"}
-            onPress={() => void saveCurrentGroup()}
-            variant="secondary"
-          >
-            Enregistrer le groupe actuel
-          </ActionButton>
-        </View>
-      </GlassPanel>
+        </GlassPanel>
+      )}
       {sourceEntry === null ? null : (
         <GlassPanel>
           <View style={styles.sourceSummary}>
@@ -762,6 +796,7 @@ function ExpenseShareJourney({
         disabled={
           submitting ||
           historyState === "loading" ||
+          (pendingShare === null && conversationGroupUnavailable) ||
           (sourceId === undefined ? journalState !== "ready" : sourceState !== "available")
         }
         onPress={() => void submit()}

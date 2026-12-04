@@ -106,6 +106,16 @@ export function PaymentsScreen({
   const [recipientRequestKey, setRecipientRequestKey] = useState(0);
   const [expenseGroupReference, setExpenseGroupReference] = useState<string | null>(null);
   const [expenseGroupRequestKey, setExpenseGroupRequestKey] = useState(0);
+  const [expenseGroupReturnConversation, setExpenseGroupReturnConversation] = useState<
+    string | null
+  >(null);
+  const returnFromGroupExpense = () => {
+    if (expenseGroupReturnConversation === null) return;
+    setConversationToReopen(expenseGroupReturnConversation);
+    setExpenseGroupReturnConversation(null);
+    setExpenseGroupReference(null);
+    setView("Conversations");
+  };
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
   const [capabilitiesLoaded, setCapabilitiesLoaded] = useState(false);
   const [quickSheetOpen, setQuickSheetOpen] = useState(false);
@@ -193,6 +203,10 @@ export function PaymentsScreen({
             key={item}
             onPress={() => {
               if (item !== "Dépenses") onClearExpenseShareSource?.();
+              if (item !== "Dépenses" && expenseGroupReturnConversation !== null) {
+                setExpenseGroupReference(null);
+                setExpenseGroupReturnConversation(null);
+              }
               setView(item);
             }}
             style={[styles.option, view === item ? styles.selected : null]}
@@ -264,6 +278,9 @@ export function PaymentsScreen({
               : { onSourceShared: onClearExpenseShareSource })}
             initialGroupReference={expenseGroupReference}
             groupRequestKey={expenseGroupRequestKey}
+            {...(expenseGroupReturnConversation === null
+              ? {}
+              : { onReturnFromGroupExpense: returnFromGroupExpense })}
           />
         ) : view === "Conversations" ? (
           <ConversationsScreen
@@ -286,8 +303,10 @@ export function PaymentsScreen({
               setSelectedRecipientHandle(recipientHandle);
               setView("Envoyer");
             }}
-            onSplitExpenseGroup={(groupReference) => {
+            onSplitExpenseGroup={(groupReference, conversationReference) => {
+              onClearExpenseShareSource?.();
               setExpenseGroupReference(groupReference);
+              setExpenseGroupReturnConversation(conversationReference);
               setExpenseGroupRequestKey((current) => current + 1);
               setView("Dépenses");
             }}

@@ -58,7 +58,7 @@ function directRecipientHandle(conversation: PaymentConversation) {
 type Props = ClientRuntime & {
   onSendToRecipient: (recipientHandle: string) => void;
   onRequestFromRecipient: (recipientHandle: string) => void;
-  onSplitExpenseGroup: (groupReference: string) => void;
+  onSplitExpenseGroup: (groupReference: string, conversationReference: string) => void;
   onOpenExpenseRequest: (reference: string, conversationReference: string) => void;
   conversationToReopen?: string | null;
   onConsumeConversationToReopen?: () => void;
@@ -533,7 +533,10 @@ function ConversationJourney({
             accessibilityLabel="Diviser une dépense avec ce groupe"
             onPress={() => {
               if (selected.expenseGroup !== null)
-                onSplitExpenseGroup(selected.expenseGroup.publicReference);
+                onSplitExpenseGroup(
+                  selected.expenseGroup.publicReference,
+                  selected.publicReference,
+                );
             }}
             style={styles.action}
           >
