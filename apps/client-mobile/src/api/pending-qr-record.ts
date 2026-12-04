@@ -11,6 +11,17 @@ export interface PendingQrPayment {
   currencyCode: string;
 }
 
+export function matchesPendingQr(stored: PendingQrPayment, expected: PendingQrPayment): boolean {
+  return (
+    stored.command.payerWalletId === expected.command.payerWalletId &&
+    stored.command.idempotencyKey === expected.command.idempotencyKey &&
+    stored.command.qrPayload === expected.command.qrPayload &&
+    stored.command.description === expected.command.description &&
+    stored.amount === expected.amount &&
+    stored.currencyCode === expected.currencyCode
+  );
+}
+
 export function parsePendingQr(raw: string | null, wallet: string): PendingQrPayment | null {
   if (raw === null) return null;
   const value: unknown = JSON.parse(raw);

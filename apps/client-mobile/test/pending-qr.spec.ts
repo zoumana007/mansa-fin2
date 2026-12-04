@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { parsePendingQr } from "../src/api/pending-qr-record";
+import { matchesPendingQr, parsePendingQr } from "../src/api/pending-qr-record";
 import { parseCompletedQrPayment } from "../src/api/qr-payment";
 
 void test("QR restoration validates the wallet and preserves the original exact request", () => {
@@ -22,6 +22,44 @@ void test("QR restoration validates the wallet and preserves the original exact 
     parsePendingQr(JSON.stringify({ version: 1, ...intent, amount: 100 }), "wallet-a"),
   );
   assert.equal(parsePendingQr(null, "wallet-a"), null);
+  assert.equal(
+    matchesPendingQr(intent, {
+      currencyCode: intent.currencyCode,
+      amount: intent.amount,
+      command: intent.command,
+    }),
+    true,
+  );
+  assert.equal(
+    matchesPendingQr(intent, {
+      ...intent,
+      command: { ...intent.command, idempotencyKey: "client-qr-two" },
+    }),
+    false,
+  );
+  assert.equal(matchesPendingQr(intent, { ...intent, amount: "9007199254740992" }), false);
+});
+
+void test("a confirmed QR with failed cleanup keeps a local-only action and blocks a new payment", () => {
+  const screen = readFileSync(
+    new URL("../src/screens/QrPaymentScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  const service = readFileSync(
+    new URL("../src/services/pending-qr-payment.ts", import.meta.url),
+    "utf8",
+  );
+  const cleanup = service.slice(
+    service.indexOf("export async function closePendingQr"),
+    service.indexOf("export async function submitPendingQr"),
+  );
+  assert.match(cleanup, /matchesPendingQr\(previous, intent\)/u);
+  assert.match(cleanup, /SecureStore\.deleteItemAsync/u);
+  assert.doesNotMatch(cleanup, /payMerchantQr|verifyPendingMerchantQr/u);
+  assert.match(service, /state: "COMPLETED" as const, payment, closed/u);
+  assert.match(service, /return \{ \.\.\.checked, closed \}/u);
+  assert.match(screen, /await closePendingQr\(session, closure\)/u);
+  assert.match(screen, /disabled=\{closure !== null\}/u);
 });
 
 void test("only a trusted receipt UUID can enable the native PDF action", () => {

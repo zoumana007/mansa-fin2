@@ -18,7 +18,7 @@ import { QrScanner } from "../components/QrScanner";
 import { getClientProfileOverview, type ClientProfile } from "../api/profile";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import type { PendingQrPayment } from "../api/pending-qr-record";
-import { loadPendingQr, submitPendingQr } from "../services/pending-qr-payment";
+import { closePendingQr, loadPendingQr, submitPendingQr } from "../services/pending-qr-payment";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 
@@ -43,6 +43,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
   const [checkedUnknown, setCheckedUnknown] = useState(false);
   const [notExecuted, setNotExecuted] = useState(false);
   const [pending, setPending] = useState<PendingQrPayment | null>(null);
+  const [closure, setClosure] = useState<PendingQrPayment | null>(null);
   const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
   const inFlight = useRef(false);
   const [scanning, setScanning] = useState(false);
@@ -135,7 +136,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
   };
 
   const confirm = async (verifyOnly = false) => {
-    if (inFlight.current) return;
+    if (inFlight.current || closure !== null) return;
     if (
       !canUseQrPayment(connectionState, true) ||
       journal !== "ready" ||
@@ -172,6 +173,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
       if (result.state === "NOT_EXECUTED") {
         reset();
         setNotExecuted(true);
+        setClosure(result.closed ? null : intent);
       } else if (result.state === "UNKNOWN") {
         setPending(intent);
         setCheckedUnknown(true);
@@ -179,6 +181,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
         setCompleted(result.payment);
         setPending(null);
         setUncertain(false);
+        setClosure(result.closed ? null : intent);
       }
     } catch {
       setPending(intent);
@@ -189,6 +192,39 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
       setLoading(false);
     }
   };
+
+  const finishLocalTracking = async () => {
+    if (closure === null || inFlight.current) return;
+    inFlight.current = true;
+    setError(null);
+    setLoading(true);
+    try {
+      await closePendingQr(session, closure);
+      setClosure(null);
+    } catch {
+      setError("Impossible de clôturer le suivi local. Aucun paiement n’a été renvoyé.");
+    } finally {
+      inFlight.current = false;
+      setLoading(false);
+    }
+  };
+  const localTracking =
+    closure === null ? null : (
+      <>
+        <ContentState
+          state="error"
+          message={
+            error ?? "Résultat confirmé par Mansa. Il reste à clôturer le suivi sur ce téléphone."
+          }
+        />
+        <ActionButton
+          accessibilityHint="Efface uniquement le suivi local, sans appeler le serveur"
+          onPress={() => void finishLocalTracking()}
+        >
+          Clôturer le suivi local
+        </ActionButton>
+      </>
+    );
 
   if (loading) return <ContentState message="Validation sécurisée par Mansa…" state="loading" />;
   if (journal === "loading")
@@ -284,9 +320,24 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
             />
           </>
         )}
-        <ActionButton accessibilityHint="Prépare un nouveau paiement QR" onPress={reset}>
+        {localTracking}
+        <ActionButton
+          disabled={closure !== null}
+          accessibilityHint="Prépare un nouveau paiement QR"
+          onPress={reset}
+        >
           Nouveau paiement
         </ActionButton>
+      </ScrollView>
+    );
+
+  if (notExecuted && closure !== null)
+    return (
+      <ScrollView contentContainerStyle={styles.container}>
+        <Text accessibilityRole="header" style={styles.title}>
+          Aucun paiement exécuté
+        </Text>
+        {localTracking}
       </ScrollView>
     );
 
