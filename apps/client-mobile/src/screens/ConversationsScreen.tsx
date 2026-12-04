@@ -59,6 +59,7 @@ type Props = ClientRuntime & {
   onSendToRecipient: (recipientHandle: string) => void;
   onRequestFromRecipient: (recipientHandle: string) => void;
   onSplitExpenseGroup: (groupReference: string) => void;
+  onOpenExpenseRequest: (reference: string) => void;
 };
 type Operation =
   | { kind: "transfer"; value: ConversationTransfer }
@@ -79,6 +80,7 @@ function ConversationJourney({
   onSendToRecipient,
   onRequestFromRecipient,
   onSplitExpenseGroup,
+  onOpenExpenseRequest,
 }: Props) {
   const [items, setItems] = useState<PaymentConversation[]>([]);
   const [selected, setSelected] = useState<PaymentConversation | null>(null);
@@ -460,6 +462,7 @@ function ConversationJourney({
           onClose={() => {
             setOperation(null);
           }}
+          onOpenExpenseRequest={onOpenExpenseRequest}
         />
       )}
       <View style={styles.actions}>
@@ -631,10 +634,12 @@ function ConversationOperationDetails({
   operation,
   session,
   onClose,
+  onOpenExpenseRequest,
 }: {
   operation: Operation;
   session: ClientSession;
   onClose: () => void;
+  onOpenExpenseRequest: (reference: string) => void;
 }) {
   const [receipt, setReceipt] = useState<ActivityReceipt | null>(null);
   const [busy, setBusy] = useState(false);
@@ -678,6 +683,8 @@ function ConversationOperationDetails({
   const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" }).format(
     new Date(operation.value.createdAt),
   );
+  const payableReference =
+    operation.kind === "expense" ? operation.value.myPart?.requestReference : undefined;
   return (
     <ClientModal visible presentationStyle="fullScreen" onRequestClose={back}>
       <SafeAreaView style={styles.operationSurface}>
@@ -716,6 +723,16 @@ function ConversationOperationDetails({
               </View>
             )}
             <Text style={styles.copy}>{date}</Text>
+            {payableReference !== undefined ? (
+              <ActionButton
+                accessibilityHint="Ouvre votre demande de règlement sans débiter le portefeuille"
+                onPress={() => {
+                  onOpenExpenseRequest(payableReference);
+                }}
+              >
+                Ouvrir ma part
+              </ActionButton>
+            ) : null}
             {failed ? (
               <ContentState
                 state="error"

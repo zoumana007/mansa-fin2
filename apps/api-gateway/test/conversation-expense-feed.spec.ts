@@ -152,7 +152,9 @@ void test("only a conversation member can read dated group expense cards and the
             currencyCode: "XOF",
             status: "OPEN",
             createdAt: new Date("2030-01-01"),
-            participants: [{ amount: 5n, status: "PENDING" }],
+            participants: [
+              { amount: 5n, status: "PENDING", paymentRequestPublicReference: "cpr_mine" },
+            ],
           },
         ]);
       },
@@ -168,7 +170,7 @@ void test("only a conversation member can read dated group expense cards and the
       currencyCode: "XOF",
       status: "OPEN",
       createdAt: new Date("2030-01-01"),
-      myPart: { amount: "5", status: "PENDING" },
+      myPart: { amount: "5", status: "PENDING", requestReference: "cpr_mine" },
     },
   ]);
 });

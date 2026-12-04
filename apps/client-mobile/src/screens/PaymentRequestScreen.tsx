@@ -64,6 +64,8 @@ type Props = ClientRuntime & {
   recipientRequestKey?: number;
   sharedRequest?: SharedRequestEntry | null;
   onConsumeSharedRequest?: (id: number) => void;
+  expenseRequestReference?: string | null;
+  onConsumeExpenseRequest?: () => void;
 };
 
 export function PaymentRequestScreen(props: Props) {
@@ -82,6 +84,8 @@ function PaymentRequestJourney({
   recipientRequestKey,
   sharedRequest,
   onConsumeSharedRequest,
+  expenseRequestReference,
+  onConsumeExpenseRequest,
 }: Props) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
@@ -89,6 +93,9 @@ function PaymentRequestJourney({
   const [sharedLink, setSharedLink] = useState("");
   const [scanningRequest, setScanningRequest] = useState(false);
   const openingLink = useRef(false);
+  const consumedExpense = useRef<string | null>(null);
+  const listOffset = useRef(0);
+  const container = useRef<ScrollView>(null);
   const [wallet, setWallet] = useState<Awaited<ReturnType<typeof getWalletContext>> | null>(null);
   const [items, setItems] = useState<ClientPaymentRequest[]>([]);
   const [created, setCreated] = useState<ClientPaymentRequest | null>(null);
@@ -191,6 +198,73 @@ function PaymentRequestJourney({
     setScanningRequest(false);
     onConsumeSharedRequest?.(sharedRequest.id);
   }, [sharedRequest, onConsumeSharedRequest, connectionState, session]);
+
+  const openSharedRequest = useCallback(
+    async (value: string) => {
+      if (session === null || connectionState !== "online" || openingLink.current) return false;
+      const reference = parsePaymentRequestLink(value);
+      if (reference === null) {
+        setError("Collez un lien ou une référence de demande Mansa valide.");
+        return false;
+      }
+      openingLink.current = true;
+      setError(null);
+      setLoading(true);
+      try {
+        const request = await readSharedPaymentRequest(session, reference);
+        setItems((current) => [
+          request,
+          ...current.filter((item) => item.publicReference !== reference),
+        ]);
+        setPaymentQuotes((current) =>
+          Object.fromEntries(
+            Object.entries(current).filter(([, quote]) => quote.publicReference !== reference),
+          ),
+        );
+        setSharedLink("");
+        return true;
+      } catch {
+        setError(
+          "Impossible d’ouvrir cette demande. Vérifiez le lien, le destinataire et la date d’expiration.",
+        );
+        return false;
+      } finally {
+        openingLink.current = false;
+        setLoading(false);
+      }
+    },
+    [session, connectionState],
+  );
+
+  useEffect(() => {
+    if (expenseRequestReference == null) {
+      consumedExpense.current = null;
+      return;
+    }
+    if (
+      session === null ||
+      connectionState !== "online" ||
+      refreshing ||
+      listState === "loading" ||
+      openingLink.current ||
+      consumedExpense.current === expenseRequestReference
+    )
+      return;
+    consumedExpense.current = expenseRequestReference;
+    setSharedLink(expenseRequestReference);
+    onConsumeExpenseRequest?.();
+    void openSharedRequest(expenseRequestReference).then((opened) => {
+      if (opened) container.current?.scrollTo({ y: listOffset.current, animated: false });
+    });
+  }, [
+    expenseRequestReference,
+    onConsumeExpenseRequest,
+    session,
+    connectionState,
+    refreshing,
+    listState,
+    openSharedRequest,
+  ]);
 
   if (session === null)
     return <ContentState message="Connectez-vous pour demander de l’argent." state="empty" />;
@@ -433,37 +507,6 @@ function PaymentRequestJourney({
     );
   };
 
-  const openSharedRequest = async () => {
-    if (openingLink.current || loading || refreshing) return;
-    const reference = parsePaymentRequestLink(sharedLink);
-    if (reference === null) {
-      setError("Collez un lien ou une référence de demande Mansa valide.");
-      return;
-    }
-    openingLink.current = true;
-    setError(null);
-    setLoading(true);
-    try {
-      const request = await readSharedPaymentRequest(session, reference);
-      setItems((current) => [
-        request,
-        ...current.filter((item) => item.publicReference !== reference),
-      ]);
-      setPaymentQuotes((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([, quote]) => quote.publicReference !== reference),
-        ),
-      );
-      setSharedLink("");
-    } catch {
-      setError(
-        "Impossible d’ouvrir cette demande. Vérifiez le lien, le destinataire et la date d’expiration.",
-      );
-    } finally {
-      openingLink.current = false;
-      setLoading(false);
-    }
-  };
   const createdLink = created === null ? null : paymentRequestLink(created.publicReference);
 
   if (scanningRequest)
@@ -487,7 +530,11 @@ function PaymentRequestJourney({
     );
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      ref={container}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+    >
       <GlassPanel accentColor={requestTheme.accent}>
         <Text accessibilityRole="header" style={styles.title}>
           Demander de l’argent
@@ -521,7 +568,7 @@ function PaymentRequestJourney({
       <ActionButton
         accessibilityHint="Consulte la demande partagée sans effectuer de paiement"
         disabled={loading || refreshing || sharedLink.trim().length === 0}
-        onPress={() => void openSharedRequest()}
+        onPress={() => void openSharedRequest(sharedLink)}
         variant="secondary"
       >
         Ouvrir la demande
@@ -689,7 +736,13 @@ function PaymentRequestJourney({
           </ActionButton>
         </GlassPanel>
       )}
-      <Text accessibilityRole="header" style={styles.heading}>
+      <Text
+        accessibilityRole="header"
+        style={styles.heading}
+        onLayout={({ nativeEvent }) => {
+          listOffset.current = nativeEvent.layout.y;
+        }}
+      >
         Demandes reçues et envoyées
       </Text>
       <ActionButton

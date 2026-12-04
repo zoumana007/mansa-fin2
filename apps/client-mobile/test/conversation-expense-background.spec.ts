@@ -25,6 +25,20 @@ const expense = {
   myPart: { amount: "250", status: "PENDING" },
 };
 
+void test("only a pending own part in an open share can route to a payment request", async () => {
+  const requestReference = `cpr_${"c".repeat(32)}`;
+  const payable = { ...expense, myPart: { ...expense.myPart, requestReference } };
+  const read = (value: unknown) =>
+    getConversationExpenses(session, reference, () => Promise.resolve(Response.json([value])));
+  assert.equal((await read(payable))[0]?.myPart?.requestReference, requestReference);
+  for (const blocked of [
+    { ...payable, status: "CANCELLED" },
+    { ...payable, myPart: { ...payable.myPart, status: "PAID" } },
+    { ...payable, myPart: { ...payable.myPart, requestReference: "mansa://wrong" } },
+  ])
+    assert.equal((await read(blocked))[0]?.myPart?.requestReference, undefined);
+});
+
 void test("several virements from the same thread are returned and merged without creating messages", async () => {
   const first = {
     publicReference: `trf_${"c".repeat(32)}`,

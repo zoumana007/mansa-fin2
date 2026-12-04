@@ -44,7 +44,7 @@ export interface ConversationExpense {
   currencyCode: string;
   status: string;
   createdAt: string;
-  myPart: { amount: string; status: string } | null;
+  myPart: { amount: string; status: string; requestReference?: string } | null;
 }
 export interface ConversationTransfer {
   publicReference: string;
@@ -155,7 +155,18 @@ export async function getConversationExpenses(
         typeof item.myPart.status !== "string"
       )
         throw new Error("Part du fil invalide.");
-      myPart = { amount: item.myPart.amount, status: item.myPart.status };
+      const requestReference =
+        "requestReference" in item.myPart ? item.myPart.requestReference : null;
+      myPart = {
+        amount: item.myPart.amount,
+        status: item.myPart.status,
+        ...(item.status === "OPEN" &&
+        item.myPart.status === "PENDING" &&
+        typeof requestReference === "string" &&
+        /^cpr_[a-f0-9]{32}$/.test(requestReference)
+          ? { requestReference }
+          : {}),
+      };
     }
     return {
       publicReference: item.publicReference,

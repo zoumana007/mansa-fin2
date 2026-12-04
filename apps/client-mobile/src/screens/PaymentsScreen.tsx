@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
@@ -87,6 +87,10 @@ export function PaymentsScreen({
   const [reviewedTransfer, setReviewedTransfer] = useState<ClientTransfer | null>(null);
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
   const [requestedRecipientHandle, setRequestedRecipientHandle] = useState<string | null>(null);
+  const [expenseRequestReference, setExpenseRequestReference] = useState<string | null>(null);
+  const consumeExpenseRequest = useCallback(() => {
+    setExpenseRequestReference(null);
+  }, []);
   const [recipientRequestKey, setRecipientRequestKey] = useState(0);
   const [expenseGroupReference, setExpenseGroupReference] = useState<string | null>(null);
   const [expenseGroupRequestKey, setExpenseGroupRequestKey] = useState(0);
@@ -222,6 +226,8 @@ export function PaymentsScreen({
             initialRecipientHandle={requestedRecipientHandle}
             recipientRequestKey={recipientRequestKey}
             sharedRequest={sharedRequest ?? null}
+            expenseRequestReference={expenseRequestReference}
+            onConsumeExpenseRequest={consumeExpenseRequest}
             {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
           />
         ) : view === "Bénéficiaires" ? (
@@ -247,6 +253,11 @@ export function PaymentsScreen({
         ) : view === "Conversations" ? (
           <ConversationsScreen
             {...runtime}
+            onOpenExpenseRequest={(reference) => {
+              setRequestedRecipientHandle(null);
+              setExpenseRequestReference(reference);
+              setView("Demander");
+            }}
             onRequestFromRecipient={(recipientHandle) => {
               setRequestedRecipientHandle(recipientHandle);
               setRecipientRequestKey((current) => current + 1);

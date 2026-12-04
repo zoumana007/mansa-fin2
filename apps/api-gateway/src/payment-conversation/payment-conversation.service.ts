@@ -186,7 +186,10 @@ export class PaymentConversationService {
         currencyCode: true,
         status: true,
         createdAt: true,
-        participants: { where: { userId }, select: { amount: true, status: true } },
+        participants: {
+          where: { userId },
+          select: { amount: true, status: true, paymentRequestPublicReference: true },
+        },
       },
     });
     return shares.map(({ participants, ...share }) => ({
@@ -198,6 +201,11 @@ export class PaymentConversationService {
           : {
               amount: participants[0].amount.toString(),
               status: participants[0].status,
+              ...(share.status === "OPEN" &&
+              participants[0].status === "PENDING" &&
+              participants[0].paymentRequestPublicReference !== null
+                ? { requestReference: participants[0].paymentRequestPublicReference }
+                : {}),
             },
     }));
   }
