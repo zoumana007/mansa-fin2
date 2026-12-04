@@ -45,6 +45,7 @@ export interface ConversationExpense {
   status: string;
   createdAt: string;
   myPart: { amount: string; status: string; requestReference?: string } | null;
+  progress?: { total: number; paid: number; pending: number };
 }
 export interface ConversationTransfer {
   publicReference: string;
@@ -175,8 +176,32 @@ export async function getConversationExpenses(
       status: item.status,
       createdAt: item.createdAt,
       myPart,
+      ...validatedExpenseProgress(item.progress),
     };
   });
+}
+
+function validatedExpenseProgress(value: unknown): Pick<ConversationExpense, "progress"> {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("total" in value) ||
+    typeof value.total !== "number" ||
+    !Number.isSafeInteger(value.total) ||
+    value.total < 1 ||
+    !("paid" in value) ||
+    typeof value.paid !== "number" ||
+    !Number.isSafeInteger(value.paid) ||
+    value.paid < 0 ||
+    !("pending" in value) ||
+    typeof value.pending !== "number" ||
+    !Number.isSafeInteger(value.pending) ||
+    value.pending < 0 ||
+    value.paid > value.total ||
+    value.pending > value.total - value.paid
+  )
+    return {};
+  return { progress: { total: value.total, paid: value.paid, pending: value.pending } };
 }
 
 export interface ConversationRecipientDeviceKey {

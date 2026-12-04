@@ -808,6 +808,8 @@ function ConversationOperationDetails({
 }
 
 function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) {
+  const progress = expense.progress;
+  const pending = expense.status === "OPEN" ? (progress?.pending ?? 0) : 0;
   return (
     <View style={styles.expenseCard}>
       <Text style={styles.rowMeta}>
@@ -816,6 +818,28 @@ function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) 
       <Text accessibilityRole="header" style={styles.rowTitle}>
         {formatMinorAmount(expense.totalAmount, expense.currencyCode)}
       </Text>
+      {progress === undefined ? null : (
+        <View style={styles.expenseProgress}>
+          <Text style={styles.copy}>
+            {progress.paid} sur {progress.total}{" "}
+            {progress.total === 1 ? "part réglée" : "parts réglées"}
+            {pending === 0 ? "" : ` · ${String(pending)} en attente`}
+          </Text>
+          <View
+            accessibilityRole="progressbar"
+            accessibilityLabel="Parts réglées"
+            accessibilityValue={{ min: 0, max: progress.total, now: progress.paid }}
+            style={styles.expenseProgressTrack}
+          >
+            <View
+              style={[
+                styles.expenseProgressFill,
+                { width: `${String((progress.paid / progress.total) * 100)}%` as `${number}%` },
+              ]}
+            />
+          </View>
+        </View>
+      )}
       {expense.myPart === null ? null : (
         <Text style={styles.copy}>
           Votre part : {formatMinorAmount(expense.myPart.amount, expense.currencyCode)} ·{" "}
@@ -830,6 +854,18 @@ function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) 
 }
 
 const styles = StyleSheet.create({
+  expenseProgress: { gap: spacing.xs, paddingVertical: spacing.xs },
+  expenseProgressTrack: {
+    height: 4,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    overflow: "hidden",
+  },
+  expenseProgressFill: {
+    height: "100%",
+    backgroundColor: colors.primary,
+    borderRadius: radius.pill,
+  },
   operationSurface: { flex: 1, backgroundColor: colors.background },
   backgroundImage: { width: "100%", height: "100%" },
   backgroundShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8,10,14,0.70)" },

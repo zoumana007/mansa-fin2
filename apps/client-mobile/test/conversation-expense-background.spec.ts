@@ -40,6 +40,23 @@ void test("only a pending own part in an open share can route to a payment reque
     assert.equal((await read(blocked))[0]?.myPart?.requestReference, undefined);
 });
 
+void test("group cards show only coherent aggregate progress", async () => {
+  const load = (progress: unknown) =>
+    getConversationExpenses(session, reference, () =>
+      Promise.resolve(Response.json([{ ...expense, progress }])),
+    );
+  assert.deepEqual(
+    (await load({ total: 4, paid: 2, pending: 1, names: ["ignored"] }))[0]?.progress,
+    {
+      total: 4,
+      paid: 2,
+      pending: 1,
+    },
+  );
+  assert.equal((await load({ total: 4, paid: 4, pending: 1 }))[0]?.progress, undefined);
+  assert.equal((await load({ total: 0, paid: 0, pending: 0 }))[0]?.progress, undefined);
+});
+
 void test("several virements from the same thread are returned and merged without creating messages", async () => {
   const first = {
     publicReference: `trf_${"c".repeat(32)}`,

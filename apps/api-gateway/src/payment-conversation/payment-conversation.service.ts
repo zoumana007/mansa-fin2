@@ -181,6 +181,7 @@ export class PaymentConversationService {
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       take: 50,
       select: {
+        id: true,
         publicReference: true,
         totalAmount: true,
         currencyCode: true,
@@ -192,9 +193,25 @@ export class PaymentConversationService {
         },
       },
     });
-    return shares.map(({ participants, ...share }) => ({
+    const progress = new Map<string, { total: number; paid: number; pending: number }>();
+    if (conversation.kind === "GROUP" && shares.length > 0) {
+      const counts = await this.prisma.expenseShareParticipant.groupBy({
+        by: ["expenseShareId", "status"],
+        where: { expenseShareId: { in: shares.map((share) => share.id) } },
+        _count: { _all: true },
+      });
+      for (const count of counts) {
+        const summary = progress.get(count.expenseShareId) ?? { total: 0, paid: 0, pending: 0 };
+        summary.total += count._count._all;
+        if (count.status === "PAID") summary.paid += count._count._all;
+        if (count.status === "PENDING") summary.pending += count._count._all;
+        progress.set(count.expenseShareId, summary);
+      }
+    }
+    return shares.map(({ id, participants, ...share }) => ({
       ...share,
       totalAmount: share.totalAmount.toString(),
+      progress: progress.get(id) ?? null,
       myPart:
         participants[0] === undefined
           ? null

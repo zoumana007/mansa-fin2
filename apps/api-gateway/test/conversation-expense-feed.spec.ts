@@ -147,6 +147,7 @@ void test("only a conversation member can read dated group expense cards and the
         assert.match(JSON.stringify(args), /"participants":\{"where":\{"userId":"reader"\}/u);
         return Promise.resolve([
           {
+            id: "share-id",
             publicReference: "exp_test",
             totalAmount: 9007199254740993n,
             currencyCode: "XOF",
@@ -156,6 +157,20 @@ void test("only a conversation member can read dated group expense cards and the
               { amount: 5n, status: "PENDING", paymentRequestPublicReference: "cpr_mine" },
             ],
           },
+        ]);
+      },
+    },
+    expenseShareParticipant: {
+      groupBy(args: unknown) {
+        assert.deepEqual(args, {
+          by: ["expenseShareId", "status"],
+          where: { expenseShareId: { in: ["share-id"] } },
+          _count: { _all: true },
+        });
+        return Promise.resolve([
+          { expenseShareId: "share-id", status: "PAID", _count: { _all: 2 } },
+          { expenseShareId: "share-id", status: "PENDING", _count: { _all: 1 } },
+          { expenseShareId: "share-id", status: "EXPIRED", _count: { _all: 1 } },
         ]);
       },
     },
@@ -170,6 +185,7 @@ void test("only a conversation member can read dated group expense cards and the
       currencyCode: "XOF",
       status: "OPEN",
       createdAt: new Date("2030-01-01"),
+      progress: { total: 4, paid: 2, pending: 1 },
       myPart: { amount: "5", status: "PENDING", requestReference: "cpr_mine" },
     },
   ]);
