@@ -7,7 +7,9 @@ import {
   getPaymentConversationEnvelopes,
   getPaymentConversations,
   getConversationExpenses,
+  getConversationTransfers,
   type ConversationExpense,
+  type ConversationTransfer,
   type PaymentConversation,
 } from "../api/payment-conversations";
 import { ContentState } from "../components/ContentState";
@@ -15,6 +17,7 @@ import { MansaIcon } from "../components/MansaIcon";
 import { ActionButton } from "../components/ActionButton";
 import { ClientModal } from "../components/ClientModal";
 import { formatMinorAmount } from "../api/wallet";
+import { transferStatusLabel } from "../api/transfers";
 import {
   conversationBackgrounds,
   type ConversationBackgroundId,
@@ -74,6 +77,8 @@ function ConversationJourney({
   const [selected, setSelected] = useState<PaymentConversation | null>(null);
   const [messages, setMessages] = useState<ConversationText[]>([]);
   const [expenses, setExpenses] = useState<ConversationExpense[]>([]);
+  const [transfers, setTransfers] = useState<ConversationTransfer[]>([]);
+  const [transferError, setTransferError] = useState(false);
   const [expenseError, setExpenseError] = useState(false);
   const [expenseRevision, setExpenseRevision] = useState(0);
   const [background, setBackground] = useState<{
@@ -110,6 +115,30 @@ function ConversationJourney({
   }, [load]);
 
   const selectedReference = selected?.publicReference;
+  const directThread = selected?.kind === "DIRECT";
+  useEffect(() => {
+    if (
+      session === null ||
+      selectedReference === undefined ||
+      !directThread ||
+      connectionState !== "online"
+    )
+      return;
+    let active = true;
+    void getConversationTransfers(session, selectedReference)
+      .then((rows) => {
+        if (active) {
+          setTransfers(rows);
+          setTransferError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setTransferError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session, selectedReference, directThread, connectionState, expenseRevision]);
   useEffect(() => {
     if (session === null || selectedReference === undefined || connectionState !== "online") return;
     let active = true;
@@ -151,6 +180,8 @@ function ConversationJourney({
     const reference = conversation.publicReference;
     if (openThread.current !== reference) {
       setExpenses([]);
+      setTransfers([]);
+      setTransferError(false);
       setExpenseError(false);
       setDraft("");
       setNeedsKeyConfirmation(false);
@@ -307,7 +338,7 @@ function ConversationJourney({
     appearance?.kind === "preset"
       ? conversationBackgrounds.find((item) => item.id === appearance.id)?.color
       : undefined;
-  const timeline = conversationTimeline(messages, expenses);
+  const timeline = conversationTimeline(messages, expenses, transfers);
   return (
     <View
       style={[styles.detail, presetColor === undefined ? null : { backgroundColor: presetColor }]}
@@ -461,7 +492,7 @@ function ConversationJourney({
             <Text style={styles.olderText}>Messages plus anciens</Text>
           </MotionPressable>
         )}
-        {expenseError ? (
+        {expenseError || transferError ? (
           <ActionButton
             accessibilityHint="Recharge les partages sans toucher aux messages"
             variant="secondary"
@@ -469,7 +500,7 @@ function ConversationJourney({
               setExpenseRevision((current) => current + 1);
             }}
           >
-            Réessayer les partages
+            Réessayer les opérations
           </ActionButton>
         ) : null}
         {timeline.length === 0 ? (
@@ -479,6 +510,19 @@ function ConversationJourney({
             entry.kind === "message" ? (
               <View key={entry.id} style={styles.message}>
                 <Text style={styles.messageCopy}>{entry.message.text}</Text>
+              </View>
+            ) : entry.kind === "transfer" ? (
+              <View key={entry.id} style={styles.expenseCard}>
+                <Text style={styles.rowMeta}>
+                  {entry.transfer.direction === "SENT" ? "VIREMENT ENVOYÉ" : "VIREMENT REÇU"} ·{" "}
+                  {transferStatusLabel(entry.transfer.status)}
+                </Text>
+                <Text accessibilityRole="header" style={styles.rowTitle}>
+                  {formatMinorAmount(entry.transfer.amount, entry.transfer.currencyCode)}
+                </Text>
+                <Text selectable style={styles.rowMeta}>
+                  {entry.transfer.publicReference}
+                </Text>
               </View>
             ) : (
               <ConversationExpenseCard key={entry.id} expense={entry.expense} />

@@ -2,6 +2,45 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
+void test("transfer cards are scoped to the exact pair and do not expose pending inbound transfers", async () => {
+  const service = new PaymentConversationService({
+    paymentConversation: {
+      findFirst: () =>
+        Promise.resolve({
+          kind: "DIRECT",
+          environment: "test",
+          participants: [{ userId: "reader" }, { userId: "peer" }],
+        }),
+    },
+    transfer: {
+      findMany({ where }: { where: unknown }) {
+        assert.deepEqual(where, {
+          environment: "test",
+          OR: [
+            { initiatedByUserId: "reader", recipientUserId: "peer" },
+            {
+              initiatedByUserId: "peer",
+              recipientUserId: "reader",
+              status: { in: ["COMPLETED", "REVERSED"] },
+            },
+          ],
+        });
+        return Promise.resolve([
+          { publicReference: "trf_sent", amount: 100n, initiatedByUserId: "reader" },
+          { publicReference: "trf_received", amount: 200n, initiatedByUserId: "peer" },
+        ]);
+      },
+    },
+  } as never);
+  assert.deepEqual(
+    await service.listConversationTransfers({ userId: "reader" } as never, "conversation"),
+    [
+      { publicReference: "trf_sent", amount: "100", direction: "SENT" },
+      { publicReference: "trf_received", amount: "200", direction: "RECEIVED" },
+    ],
+  );
+});
+
 void test("only a conversation member can read dated group expense cards and their own part", async () => {
   let allowed = false;
   const service = new PaymentConversationService({

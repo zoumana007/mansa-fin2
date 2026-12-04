@@ -46,6 +46,58 @@ export interface ConversationExpense {
   createdAt: string;
   myPart: { amount: string; status: string } | null;
 }
+export interface ConversationTransfer {
+  publicReference: string;
+  amount: string;
+  currencyCode: string;
+  direction: "SENT" | "RECEIVED";
+  type: string;
+  status: string;
+  createdAt: string;
+}
+
+export async function getConversationTransfers(
+  session: ClientSession,
+  reference: string,
+  fetcher: typeof fetch = fetch,
+) {
+  if (!/^pcv_[a-f0-9]{32}$/.test(reference)) throw new Error("Discussion invalide.");
+  const raw = await requestPrivateAccount<unknown>(
+    session,
+    `/v1/payment-conversations/${reference}/transfers`,
+    { method: "GET", error: "Les virements du fil sont indisponibles." },
+    fetcher,
+  );
+  if (!Array.isArray(raw)) throw new Error("Historique des virements invalide.");
+  const items: unknown[] = raw;
+  return items.map((value): ConversationTransfer => {
+    if (typeof value !== "object" || value === null) throw new Error("Virement du fil invalide.");
+    const item = value as Record<string, unknown>;
+    if (
+      typeof item.publicReference !== "string" ||
+      !/^trf_[a-f0-9]{32}$/.test(item.publicReference) ||
+      typeof item.amount !== "string" ||
+      !/^[1-9]\d{0,38}$/.test(item.amount) ||
+      typeof item.currencyCode !== "string" ||
+      !/^[A-Z]{3}$/.test(item.currencyCode) ||
+      (item.direction !== "SENT" && item.direction !== "RECEIVED") ||
+      typeof item.type !== "string" ||
+      typeof item.status !== "string" ||
+      typeof item.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(item.createdAt))
+    )
+      throw new Error("Virement du fil invalide.");
+    return {
+      publicReference: item.publicReference,
+      amount: item.amount,
+      currencyCode: item.currencyCode,
+      direction: item.direction,
+      type: item.type,
+      status: item.status,
+      createdAt: item.createdAt,
+    };
+  });
+}
 
 export async function getConversationExpenses(
   session: ClientSession,

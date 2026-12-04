@@ -3,6 +3,7 @@ import test from "node:test";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 
 import { TransferService } from "../src/transfer/transfer.service.js";
+import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
 const input = {
   sourceTransactionId: "00000000-0000-4000-8000-000000000001",
@@ -12,6 +13,64 @@ const input = {
   environment: "test",
   participants: [{ participantRef: "guest", amount: "1200" }],
 };
+
+void test("single-recipient shares reuse the same thread; multi-recipient shares get one group", async () => {
+  const keys: string[] = [];
+  const shareGroups: (string | null)[] = [];
+  const groupThreads: string[] = [];
+  let groups = 0;
+  const database = {
+    userProfile: {
+      findFirst: ({ where }: { where: { OR: { username: string }[] } }) =>
+        Promise.resolve({ userId: `uid-${where.OR[0]?.username ?? "unknown"}` }),
+    },
+    expenseShare: {
+      create: ({ data }: { data: { expenseGroupId: string | null } }) => {
+        shareGroups.push(data.expenseGroupId);
+        return Promise.resolve({ id: "share", participants: [] });
+      },
+      findUniqueOrThrow: () => Promise.resolve({ id: "share", participants: [] }),
+    },
+    expenseGroup: { create: () => Promise.resolve({ id: `group-${String(++groups)}` }) },
+    paymentConversation: {
+      upsert: ({ where }: { where: { directKey?: string; expenseGroupId?: string } }) => {
+        if (where.directKey !== undefined) keys.push(where.directKey);
+        if (where.expenseGroupId !== undefined) groupThreads.push(where.expenseGroupId);
+        return Promise.resolve({ id: "conversation", publicReference: "pcv_thread" });
+      },
+    },
+  };
+  const prisma = {
+    expenseShare: database.expenseShare,
+    $transaction: (run: (client: typeof database) => Promise<unknown>) => run(database),
+  } as never;
+  const service = new TransferService(
+    prisma,
+    {} as never,
+    undefined,
+    new PaymentConversationService(prisma),
+  );
+  const command = {
+    totalAmount: "1200",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "test",
+    participants: [{ participantRef: "amina", amount: "300" }],
+  };
+  await service.createExpenseShare(command, "creator");
+  await service.createExpenseShare(command, "creator");
+  await service.createExpenseShare(
+    {
+      ...command,
+      participants: [...command.participants, { participantRef: "moussa", amount: "500" }],
+    },
+    "creator",
+  );
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
+  assert.deepEqual(groupThreads, ["group-1"]);
+  assert.deepEqual(shareGroups, [null, null, "group-1"]);
+});
 
 void test("an expense share is bound to an owned posted debit with the same amount and currency", async () => {
   const created: unknown[] = [];

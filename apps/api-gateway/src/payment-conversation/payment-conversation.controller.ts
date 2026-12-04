@@ -101,6 +101,15 @@ export class PaymentConversationController {
     );
   }
 
+  @Get(":publicReference/transfers")
+  @Header("Cache-Control", "no-store")
+  listConversationTransfers(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.conversations.listConversationTransfers(request.authentication, publicReference);
+  }
+
   @Get(":publicReference/device-keys")
   listConversationDeviceKeys(
     @Param("publicReference") publicReference: string,

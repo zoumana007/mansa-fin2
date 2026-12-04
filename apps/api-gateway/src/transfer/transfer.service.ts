@@ -1721,7 +1721,10 @@ export class TransferService {
       saved.environment !== input.environment ||
       saved.description !== (input.description?.trim() ?? null) ||
       saved.sourceTransactionId !== (input.sourceTransactionId ?? null) ||
-      (expenseGroup?.publicReference ?? null) !== (input.expenseGroupReference ?? null) ||
+      (input.expenseGroupReference === undefined
+        ? expenseGroup !== null &&
+          expenseGroup.publicReference !== `exg_${publicReference.slice(4)}`
+        : expenseGroup?.publicReference !== input.expenseGroupReference) ||
       saved.participants.length !== expected.size ||
       saved.participants.some(
         (part) => expected.get(part.participantRef) !== part.amount.toString(),
@@ -1824,12 +1827,55 @@ export class TransferService {
               userId: profile?.userId ?? null,
             });
           }
+          let expenseGroupId = expenseGroup?.id ?? null;
+          if (
+            expenseGroupId === null &&
+            this.conversations !== undefined &&
+            assignedUsers.size === participants.length
+          ) {
+            if (assignedUsers.size === 1) {
+              const [recipientId] = assignedUsers;
+              if (recipientId !== undefined)
+                await this.conversations.ensureDirectWithClient(database, {
+                  firstUserId: userId,
+                  secondUserId: recipientId,
+                  countryCode: input.countryCode,
+                  environment: input.environment,
+                });
+            } else if (assignedUsers.size > 1) {
+              const memberUserIds = [...assignedUsers];
+              const group = await database.expenseGroup.create({
+                data: {
+                  publicReference: `exg_${publicReference.slice(4)}`,
+                  ownerUserId: userId,
+                  name: "Dépense partagée",
+                  countryCode: input.countryCode,
+                  environment: input.environment,
+                  memberships: {
+                    create: [
+                      { userId, role: "OWNER" },
+                      ...memberUserIds.map((id) => ({ userId: id, role: "MEMBER" as const })),
+                    ],
+                  },
+                },
+                select: { id: true },
+              });
+              expenseGroupId = group.id;
+              await this.conversations.ensureExpenseGroupWithClient(database, {
+                expenseGroupId,
+                ownerUserId: userId,
+                memberUserIds,
+                countryCode: input.countryCode,
+                environment: input.environment,
+              });
+            }
+          }
           const createdShare = await database.expenseShare.create({
             data: {
               publicReference,
               creatorUserId: userId,
               sourceTransactionId: input.sourceTransactionId ?? null,
-              expenseGroupId: expenseGroup?.id ?? null,
+              expenseGroupId,
               totalAmount: total,
               currencyCode: input.currencyCode,
               countryCode: input.countryCode,

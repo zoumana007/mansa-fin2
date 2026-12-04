@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getConversationExpenses } from "../src/api/payment-conversations";
+import {
+  getConversationExpenses,
+  getConversationTransfers,
+} from "../src/api/payment-conversations";
 import {
   conversationBackgrounds,
   parseConversationBackground,
@@ -21,6 +24,33 @@ const expense = {
   createdAt: "2030-01-02T00:00:00Z",
   myPart: { amount: "250", status: "PENDING" },
 };
+
+void test("several virements from the same thread are returned and merged without creating messages", async () => {
+  const first = {
+    publicReference: `trf_${"c".repeat(32)}`,
+    createdAt: "2030-01-01T00:00:00Z",
+    direction: "SENT",
+    status: "COMPLETED",
+    type: "MANSA_TO_MANSA",
+    amount: "500",
+    currencyCode: "XOF",
+  };
+  const second = {
+    ...first,
+    publicReference: `trf_${"d".repeat(32)}`,
+    direction: "RECEIVED",
+    createdAt: "2030-01-03T00:00:00Z",
+  };
+  const rows = await getConversationTransfers(session, reference, (url, init) => {
+    assert.equal(url, `https://api.mansa.test/v1/payment-conversations/${reference}/transfers`);
+    assert.equal(init?.method, "GET");
+    return Promise.resolve(Response.json([second, first]));
+  });
+  assert.deepEqual(
+    conversationTimeline([], [expense], rows).map((entry) => entry.id),
+    [first.publicReference, expense.publicReference, second.publicReference],
+  );
+});
 
 void test("validated expense cards fit chronologically between encrypted messages", async () => {
   const expenses = await getConversationExpenses(session, reference, (url, init) => {

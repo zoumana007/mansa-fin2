@@ -202,6 +202,51 @@ export class PaymentConversationService {
     }));
   }
 
+  async listConversationTransfers(authentication: AuthenticationContext, publicReference: string) {
+    const userId = authentication.userId;
+    const conversation = await this.prisma.paymentConversation.findFirst({
+      where: { publicReference, participants: { some: { userId } } },
+      select: { kind: true, environment: true, participants: { select: { userId: true } } },
+    });
+    if (conversation === null) throw new UnauthorizedException("Conversation is unavailable");
+    const peer = conversation.participants.find((item) => item.userId !== userId);
+    if (
+      conversation.kind !== "DIRECT" ||
+      conversation.participants.length !== 2 ||
+      peer === undefined
+    )
+      return [];
+    const rows = await this.prisma.transfer.findMany({
+      where: {
+        environment: conversation.environment,
+        OR: [
+          { initiatedByUserId: userId, recipientUserId: peer.userId },
+          {
+            initiatedByUserId: peer.userId,
+            recipientUserId: userId,
+            status: { in: ["COMPLETED", "REVERSED"] },
+          },
+        ],
+      },
+      select: {
+        publicReference: true,
+        type: true,
+        status: true,
+        amount: true,
+        currencyCode: true,
+        createdAt: true,
+        initiatedByUserId: true,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+    });
+    return rows.map(({ initiatedByUserId, ...row }) => ({
+      ...row,
+      amount: row.amount.toString(),
+      direction: initiatedByUserId === userId ? ("SENT" as const) : ("RECEIVED" as const),
+    }));
+  }
+
   async listOwnDeviceEnvelopes(
     authentication: AuthenticationContext,
     conversationReference: string,

@@ -1,4 +1,4 @@
-import type { ConversationExpense } from "../api/payment-conversations";
+import type { ConversationExpense, ConversationTransfer } from "../api/payment-conversations";
 
 export interface ConversationText {
   id: string;
@@ -9,6 +9,7 @@ export interface ConversationText {
 export function conversationTimeline(
   messages: readonly ConversationText[],
   expenses: readonly ConversationExpense[],
+  transfers: readonly ConversationTransfer[] = [],
 ) {
   return [
     ...messages.map((message) => ({
@@ -22,6 +23,12 @@ export function conversationTimeline(
       id: expense.publicReference,
       createdAt: expense.createdAt,
       expense,
+    })),
+    ...transfers.map((transfer) => ({
+      kind: "transfer" as const,
+      id: transfer.publicReference,
+      createdAt: transfer.createdAt,
+      transfer,
     })),
   ].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 }
