@@ -7,6 +7,19 @@ export const scheduledFrequencyLabels: Record<ScheduledTransfer["frequency"], st
   CUSTOM_DAYS: "Personnalisée",
 };
 
+export function scheduledCalendarDays(start = new Date()): [Date, ...Date[]] {
+  const day = (offset: number) =>
+    new Date(start.getFullYear(), start.getMonth(), start.getDate() + offset, 12);
+  return [day(1), ...Array.from({ length: 13 }, (_, index) => day(index + 2))];
+}
+
+export function formatScheduledExecution(value: string) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(date)
+    : "Date à vérifier";
+}
+
 function localDateTime(date: string, time: string, seconds = "00") {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   const parsed = new Date(`${date}T${time}:${seconds}`);

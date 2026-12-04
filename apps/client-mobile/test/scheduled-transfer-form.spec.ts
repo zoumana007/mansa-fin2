@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildScheduledTiming } from "../src/api/scheduled-transfer-form";
+import {
+  buildScheduledTiming,
+  formatScheduledExecution,
+  scheduledCalendarDays,
+} from "../src/api/scheduled-transfer-form";
+
+void test("calendar traverses the end of the month using local dates without duplicates", () => {
+  const days = scheduledCalendarDays(new Date(2030, 9, 26, 23, 45));
+  assert.equal(days.length, 14);
+  assert.deepEqual(
+    days.slice(0, 7).map((day) => day.getDate()),
+    [27, 28, 29, 30, 31, 1, 2],
+  );
+  assert.ok(days.every((day) => day.getHours() === 12));
+});
+
+void test("invalid server dates render a fallback rather than crashing the calendar", () => {
+  assert.equal(formatScheduledExecution("invalid"), "Date à vérifier");
+  assert.notEqual(formatScheduledExecution("2030-10-27T09:00:00.000Z"), "Date à vérifier");
+});
 
 const input = {
   frequency: "CUSTOM_DAYS" as const,

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
+import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   createTransferIdempotencyKey,
   getScheduledTransfers,
@@ -9,7 +10,12 @@ import {
   transitionScheduledTransfer,
 } from "../api/transfers";
 import type { ScheduledTransfer } from "../api/transfers";
-import { buildScheduledTiming, scheduledFrequencyLabels } from "../api/scheduled-transfer-form";
+import {
+  buildScheduledTiming,
+  formatScheduledExecution,
+  scheduledCalendarDays,
+  scheduledFrequencyLabels,
+} from "../api/scheduled-transfer-form";
 import {
   closeScheduledCreation,
   loadScheduledCreation,
@@ -48,13 +54,15 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
   const [intervalDays, setIntervalDays] = useState("");
   const [endsAt, setEndsAt] = useState("");
   const [maxOccurrences, setMaxOccurrences] = useState("");
-  const [executionDate, setExecutionDate] = useState(() =>
-    dateKey(new Date(Date.now() + 24 * 60 * 60 * 1000)),
-  );
+  const calendarDays = useMemo(() => scheduledCalendarDays(), []);
+  const [executionDate, setExecutionDate] = useState(() => dateKey(calendarDays[0]));
   const [executionTime, setExecutionTime] = useState("09:00");
   const [currency, setCurrency] = useState<string | null>(null);
   const [wallet, setWallet] = useState<ClientWalletContext | null>(null);
   const [loading, setLoading] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [scheduleUnavailable, setScheduleUnavailable] = useState(false);
+  const readRevision = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const mutation = useRef(false);
@@ -81,38 +89,36 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
   }, [apiBaseUrl, payerWalletId]);
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
-    setLoading(true);
-    try {
-      const [transfers, wallet] = await Promise.all([
-        getScheduledTransfers(session),
-        getWalletContext(session),
-      ]);
-      setItems(transfers);
-      setCurrency(wallet.currencyCode);
-      setWallet(wallet);
-    } catch {
-      setError("Les virements planifiés sont indisponibles.");
-    } finally {
-      setLoading(false);
-    }
+    const revision = ++readRevision.current;
+    setRefreshing(true);
+    const [transfers, context] = await Promise.allSettled([
+      getScheduledTransfers(session),
+      withDocumentRequestDeadline((signal) =>
+        getWalletContext(session, (input, init) => fetch(input, { ...init, signal })),
+      ),
+    ]);
+    if (revision !== readRevision.current) return;
+    if (transfers.status === "fulfilled" && Array.isArray(transfers.value)) {
+      setItems(transfers.value);
+      setScheduleUnavailable(false);
+    } else setScheduleUnavailable(true);
+    const walletContext = context.status === "fulfilled" ? context.value : null;
+    setWallet(walletContext);
+    setCurrency(walletContext?.currencyCode ?? null);
+    setRefreshing(false);
   }, [connectionState, session]);
   useEffect(() => {
     void load();
+    return () => {
+      readRevision.current++;
+    };
   }, [load]);
-  const calendarDays = useMemo(
-    () =>
-      Array.from(
-        { length: 14 },
-        (_, offset) => new Date(Date.now() + (offset + 1) * 24 * 60 * 60 * 1000),
-      ),
-    [],
-  );
   if (session === null || connectionState !== "online")
     return (
       <ContentState state="empty" message="Connectez-vous pour gérer les virements planifiés." />
     );
   const submit = async () => {
-    if (mutation.current || creationStorage !== "ready") return;
+    if (mutation.current || refreshing || creationStorage !== "ready") return;
     mutation.current = true;
     setLoading(true);
     setError(null);
@@ -191,7 +197,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
     }
   };
   const transition = async (item: ScheduledTransfer, action: "pause" | "resume" | "cancel") => {
-    if (mutation.current) return;
+    if (mutation.current || refreshing || scheduleUnavailable) return;
     mutation.current = true;
     setLoading(true);
     setError(null);
@@ -218,6 +224,26 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
         </Text>
         <Text style={styles.body}>Chaque exécution est vérifiée par Mansa avant débit.</Text>
       </GlassPanel>
+      <ActionButton
+        accessibilityHint="Recharge les programmations et le contexte du portefeuille"
+        disabled={loading || refreshing}
+        onPress={() => void load()}
+        variant="secondary"
+      >
+        {refreshing ? "Actualisation…" : "Actualiser"}
+      </ActionButton>
+      {scheduleUnavailable ? (
+        <ContentState
+          state="error"
+          message="Impossible de vérifier les programmations. Actualisez pour réessayer."
+        />
+      ) : null}
+      {!refreshing && wallet === null && pendingCreation === null ? (
+        <ContentState
+          state="error"
+          message="Impossible de vérifier le portefeuille pour une nouvelle programmation."
+        />
+      ) : null}
       {items.map((item) => (
         <GlassPanel
           accentColor={scheduledTheme.accent}
@@ -233,15 +259,13 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           {item.status === "ACTIVE" || item.status === "PAUSED" ? (
             <Text style={styles.body}>
               {item.status === "ACTIVE" ? "Prochain passage" : "Date prévue avant reprise"} :{" "}
-              {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(
-                new Date(item.nextExecutionAt),
-              )}
+              {formatScheduledExecution(item.nextExecutionAt)}
             </Text>
           ) : null}
           {item.status === "ACTIVE" ? (
             <ActionButton
               accessibilityHint="Met en pause ce virement"
-              disabled={loading}
+              disabled={loading || refreshing || scheduleUnavailable}
               onPress={() => void transition(item, "pause")}
             >
               Pause
@@ -250,7 +274,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           {item.status === "PAUSED" ? (
             <ActionButton
               accessibilityHint="Reprend ce virement"
-              disabled={loading}
+              disabled={loading || refreshing || scheduleUnavailable}
               onPress={() => void transition(item, "resume")}
             >
               Reprendre
@@ -259,7 +283,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           {item.status !== "COMPLETED" && item.status !== "CANCELLED" ? (
             <ActionButton
               accessibilityHint="Annule ce virement"
-              disabled={loading}
+              disabled={loading || refreshing || scheduleUnavailable}
               onPress={() => {
                 Alert.alert(
                   "Annuler la programmation ?",
@@ -418,9 +442,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           </Text>
           <Text style={styles.body}>
             {scheduledFrequencyLabels[pendingCreation.frequency]} ·{" "}
-            {new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" }).format(
-              new Date(pendingCreation.firstExecutionAt),
-            )}
+            {formatScheduledExecution(pendingCreation.firstExecutionAt)}
           </Text>
         </GlassPanel>
       )}
@@ -438,7 +460,12 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
       )}
       <ActionButton
         accessibilityHint="Programme le virement aux date, heure et fréquence choisies"
-        disabled={loading || creationStorage !== "ready"}
+        disabled={
+          loading ||
+          refreshing ||
+          creationStorage !== "ready" ||
+          (pendingCreation === null && wallet === null)
+        }
         onPress={() => void submit()}
       >
         {loading
