@@ -213,7 +213,7 @@ export function getScheduledTransfers(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ScheduledTransfer[]> {
-  return request(session, "/v1/transfers/scheduled/me", fetcher);
+  return requestPrivateTransfer(session, "/v1/transfers/scheduled/me", fetcher);
 }
 export function createScheduledTransfer(
   session: ClientSession,
@@ -236,18 +236,22 @@ export function createScheduledTransfer(
 ): Promise<ScheduledTransfer> {
   return request(session, "/v1/transfers/scheduled", fetcher, { method: "POST", body: input });
 }
-export function transitionScheduledTransfer(
+export async function transitionScheduledTransfer(
   session: ClientSession,
   publicReference: string,
   action: "pause" | "resume" | "cancel",
   fetcher: Fetcher = fetch,
 ): Promise<ScheduledTransfer> {
-  return request(
+  const updated = await requestPrivateTransfer<ScheduledTransfer | null>(
     session,
     `/v1/transfers/scheduled/${encodeURIComponent(publicReference)}/${action}`,
     fetcher,
     { method: "POST", body: {} },
   );
+  const expected = { pause: "PAUSED", resume: "ACTIVE", cancel: "CANCELLED" }[action];
+  if (updated?.publicReference !== publicReference || updated.status !== expected)
+    throw new Error("Le statut de cette programmation n’a pas été confirmé.");
+  return updated;
 }
 
 export interface ExpenseShare {
@@ -327,12 +331,12 @@ function parseExpenseGroup(value: unknown): ExpenseGroup {
   };
 }
 
-function requestPrivateExpense(
+async function requestPrivateTransfer<T = unknown>(
   session: ClientSession,
   path: string,
   fetcher: Fetcher,
-  options?: { body: unknown; method: "POST" },
-): Promise<unknown> {
+  options?: { body: unknown; method: "POST" | "PATCH" },
+): Promise<T> {
   const runtime = { ...session, apiBaseUrl: walletStatementApiBaseUrl(session) };
   return withDocumentRequestDeadline((signal) =>
     request(
@@ -348,7 +352,7 @@ export async function listExpenseGroups(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseGroup[]> {
-  const values = await requestPrivateExpense(session, "/v1/transfers/expense-groups/me", fetcher);
+  const values = await requestPrivateTransfer(session, "/v1/transfers/expense-groups/me", fetcher);
   if (!Array.isArray(values)) throw new Error("La liste des groupes de dépenses est invalide.");
   return values.map(parseExpenseGroup);
 }
@@ -365,7 +369,7 @@ export async function createExpenseGroup(
 ): Promise<ExpenseGroup> {
   const runtime = { ...session };
   const submitted = { ...input, name: input.name.trim(), memberHandles: [...input.memberHandles] };
-  const created = await requestPrivateExpense(runtime, "/v1/transfers/expense-groups", fetcher, {
+  const created = await requestPrivateTransfer(runtime, "/v1/transfers/expense-groups", fetcher, {
     method: "POST",
     body: submitted,
   });
@@ -393,7 +397,7 @@ export async function listExpenseShares(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseShare[]> {
-  const values = await requestPrivateExpense(session, "/v1/transfers/expense-shares/me", fetcher);
+  const values = await requestPrivateTransfer(session, "/v1/transfers/expense-shares/me", fetcher);
   if (!Array.isArray(values)) throw new Error("La liste des partages de dépenses est invalide.");
   return values as ExpenseShare[];
 }
@@ -414,7 +418,7 @@ export async function createExpenseShare(
   const expected = new Map(
     submitted.participants.map((item) => [item.participantRef, item.amount]),
   );
-  const saved = await requestPrivateExpense(session, "/v1/transfers/expense-shares", fetcher, {
+  const saved = await requestPrivateTransfer(session, "/v1/transfers/expense-shares", fetcher, {
     method: "POST",
     body: submitted,
   });
@@ -459,7 +463,7 @@ export async function transitionExpenseShare(
 ) {
   const status = action === "close" ? "CLOSED" : "CANCELLED";
   if (!/^exp_[a-f0-9]{32}$/.test(ref)) throw new Error("Référence de partage invalide.");
-  const result = await requestPrivateExpense(
+  const result = await requestPrivateTransfer(
     session,
     `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/${action}`,
     fetcher,
@@ -487,7 +491,7 @@ export async function remindExpenseShareParticipant(
     !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(participantId)
   )
     throw new Error("Référence de participant invalide.");
-  const result = await requestPrivateExpense(
+  const result = await requestPrivateTransfer(
     session,
     `/v1/transfers/expense-shares/${encodeURIComponent(ref)}/remind/${encodeURIComponent(participantId)}`,
     fetcher,
@@ -608,7 +612,7 @@ export function getClientPaymentRequests(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest[]> {
-  return request<ClientPaymentRequest[]>(session, "/v1/transfers/payment-requests/me", fetcher);
+  return requestPrivateTransfer(session, "/v1/transfers/payment-requests/me", fetcher);
 }
 
 export function createClientPaymentRequest(
@@ -646,25 +650,42 @@ export function getClientBeneficiaries(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ClientBeneficiary[]> {
-  return request(session, "/v1/transfers/beneficiaries/me", fetcher);
+  return requestPrivateTransfer(session, "/v1/transfers/beneficiaries/me", fetcher);
 }
 export function createClientBeneficiary(
   session: ClientSession,
   input: { recipientHandle: string; nickname?: string },
   fetcher: Fetcher = fetch,
 ): Promise<ClientBeneficiary> {
-  return request(session, "/v1/transfers/beneficiaries", fetcher, { method: "POST", body: input });
+  return requestPrivateTransfer(session, "/v1/transfers/beneficiaries", fetcher, {
+    method: "POST",
+    body: input,
+  });
 }
-export function updateClientBeneficiary(
+export async function updateClientBeneficiary(
   session: ClientSession,
   id: string,
   input: { nickname?: string; isFavorite?: boolean; status?: "ACTIVE" | "HIDDEN" | "BLOCKED" },
   fetcher: Fetcher = fetch,
 ): Promise<ClientBeneficiary> {
-  return request(session, `/v1/transfers/beneficiaries/${encodeURIComponent(id)}`, fetcher, {
-    method: "PATCH",
-    body: input,
-  });
+  const command = { ...input };
+  const updated = await requestPrivateTransfer<ClientBeneficiary | null>(
+    session,
+    `/v1/transfers/beneficiaries/${encodeURIComponent(id)}`,
+    fetcher,
+    {
+      method: "PATCH",
+      body: command,
+    },
+  );
+  if (
+    updated?.id !== id ||
+    (command.status !== undefined && updated.status !== command.status) ||
+    (command.isFavorite !== undefined && updated.isFavorite !== command.isFavorite) ||
+    (command.nickname !== undefined && updated.nickname !== command.nickname.trim())
+  )
+    throw new Error("La modification de ce bénéficiaire n’a pas été confirmée.");
+  return updated;
 }
 export function reportClientBeneficiary(
   session: ClientSession,
@@ -672,7 +693,7 @@ export function reportClientBeneficiary(
   input: { reason: string; countryCode: string; environment: string; locale: string },
   fetcher: Fetcher = fetch,
 ): Promise<{ publicReference: string }> {
-  return request(
+  return requestPrivateTransfer(
     session,
     `/v1/transfers/beneficiaries/${encodeURIComponent(id)}/reports`,
     fetcher,
@@ -705,7 +726,7 @@ export function quoteClientPaymentRequest(
   input: { amount?: string },
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequestQuote> {
-  return request(
+  return requestPrivateTransfer(
     session,
     `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/quote`,
     fetcher,
@@ -716,30 +737,36 @@ export function quoteClientPaymentRequest(
   );
 }
 
-export function declineClientPaymentRequest(
+export async function declineClientPaymentRequest(
   session: ClientSession,
   publicReference: string,
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
-  return request<ClientPaymentRequest>(
+  const updated = await requestPrivateTransfer<ClientPaymentRequest | null>(
     session,
     `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/decline`,
     fetcher,
     { method: "POST", body: {} },
   );
+  if (updated?.publicReference !== publicReference || updated.status !== "DECLINED")
+    throw new Error("Le refus de cette demande n’a pas été confirmé.");
+  return updated;
 }
 
-export function cancelClientPaymentRequest(
+export async function cancelClientPaymentRequest(
   session: ClientSession,
   publicReference: string,
   fetcher: Fetcher = fetch,
 ): Promise<ClientPaymentRequest> {
-  return request<ClientPaymentRequest>(
+  const updated = await requestPrivateTransfer<ClientPaymentRequest | null>(
     session,
     `/v1/transfers/payment-requests/${encodeURIComponent(publicReference)}/cancel`,
     fetcher,
     { method: "POST", body: {} },
   );
+  if (updated?.publicReference !== publicReference || updated.status !== "CANCELLED")
+    throw new Error("L’annulation de cette demande n’a pas été confirmée.");
+  return updated;
 }
 
 export function createClientPaymentRequestIdempotencyKey(

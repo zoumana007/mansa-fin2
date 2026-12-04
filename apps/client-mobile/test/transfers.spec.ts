@@ -18,6 +18,11 @@ import {
   reconfirmReviewedMansaTransfer,
   transferEstimatedCompletionLabel,
   transferStatusLabel,
+  transitionScheduledTransfer,
+  updateClientBeneficiary,
+  getClientBeneficiaries,
+  getClientPaymentRequests,
+  getScheduledTransfers,
 } from "../src/api/transfers";
 
 void test("transfer history uses the authenticated self-service endpoint", async () => {
@@ -310,9 +315,12 @@ void test("payment request decisions use authenticated, reference-scoped routes"
     if (typeof init?.body !== "string") assert.fail("Decision request must contain JSON");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
     calls.push({ url, body: JSON.parse(init.body) as Record<string, unknown> });
-    return Promise.resolve(
-      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
-    );
+    const status = url.endsWith("/decline")
+      ? "DECLINED"
+      : url.endsWith("/cancel")
+        ? "CANCELLED"
+        : "ACCEPTED";
+    return Promise.resolve(Response.json({ publicReference: "cpr_reference", status }));
   }) as typeof fetch;
 
   await acceptClientPaymentRequest(
@@ -348,4 +356,115 @@ void test("payment request decisions use authenticated, reference-scoped routes"
       body: {},
     },
   ]);
+});
+
+const privateTransferSession: ClientSession = {
+  accessToken: "access-token",
+  apiBaseUrl: "https://api.mansa.test",
+  payerWalletId: "wallet-id",
+};
+
+function privateTransferReply(value: unknown): typeof fetch {
+  return (_input, init) => {
+    assert.ok(init);
+    assert.equal(init.redirect, "error");
+    assert.equal(init.cache, "no-store");
+    assert.ok(init.signal);
+    return Promise.resolve(Response.json(value));
+  };
+}
+
+void test("scheduled actions confirm both the requested reference and state", async () => {
+  for (const [action, status] of [
+    ["pause", "PAUSED"],
+    ["resume", "ACTIVE"],
+    ["cancel", "CANCELLED"],
+  ] as const) {
+    const confirmed = { publicReference: "schedule", status };
+    assert.deepEqual(
+      await transitionScheduledTransfer(
+        privateTransferSession,
+        "schedule",
+        action,
+        privateTransferReply(confirmed),
+      ),
+      confirmed,
+    );
+    for (const reply of [
+      { ...confirmed, publicReference: "other" },
+      { ...confirmed, status: "UNKNOWN" },
+    ]) {
+      await assert.rejects(
+        transitionScheduledTransfer(
+          privateTransferSession,
+          "schedule",
+          action,
+          privateTransferReply(reply),
+        ),
+        /pas été confirmé/,
+      );
+    }
+  }
+});
+
+void test("beneficiary changes require confirmation of the submitted fields", async () => {
+  const command = { nickname: "  Ami  ", status: "BLOCKED", isFavorite: false } as const;
+  const confirmed = { id: "beneficiary", nickname: "Ami", status: "BLOCKED", isFavorite: false };
+  assert.deepEqual(
+    await updateClientBeneficiary(
+      privateTransferSession,
+      "beneficiary",
+      command,
+      privateTransferReply(confirmed),
+    ),
+    confirmed,
+  );
+  for (const patch of [
+    { id: "other" },
+    { nickname: "Autre" },
+    { status: "ACTIVE" },
+    { isFavorite: true },
+  ]) {
+    await assert.rejects(
+      updateClientBeneficiary(
+        privateTransferSession,
+        "beneficiary",
+        command,
+        privateTransferReply({ ...confirmed, ...patch }),
+      ),
+      /pas été confirmée/,
+    );
+  }
+});
+
+void test("payment decisions reject incorrect confirmations", async () => {
+  await assert.rejects(
+    declineClientPaymentRequest(
+      privateTransferSession,
+      "request",
+      privateTransferReply({ publicReference: "request", status: "PENDING" }),
+    ),
+    /pas été confirmé/,
+  );
+  await assert.rejects(
+    cancelClientPaymentRequest(
+      privateTransferSession,
+      "request",
+      privateTransferReply({ publicReference: "other", status: "CANCELLED" }),
+    ),
+    /pas été confirmée/,
+  );
+});
+
+void test("private transfer lists reject insecure remote destinations before sending credentials", async () => {
+  const session = { ...privateTransferSession, apiBaseUrl: "http://api.mansa.test" };
+  let calls = 0;
+  const fetcher: typeof fetch = () => {
+    calls += 1;
+    return Promise.resolve(Response.json([]));
+  };
+  for (const list of [getClientBeneficiaries, getClientPaymentRequests, getScheduledTransfers]) {
+    await assert.rejects(list(session, fetcher));
+  }
+  assert.equal(calls, 0);
 });
