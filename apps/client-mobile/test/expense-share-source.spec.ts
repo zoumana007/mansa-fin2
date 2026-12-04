@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ClientSession } from "../src/api/client-session.js";
-import { createExpenseShare } from "../src/api/transfers.js";
+import { createExpenseShare, listExpenseShares } from "../src/api/transfers.js";
+import { summarizeExpenseShare } from "../src/api/expense-share-summary.js";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -17,7 +18,19 @@ const input = {
   environment: "test",
   participants: [{ participantRef: "amina", amount: "600" }],
 };
-const confirmation = { ...input, publicReference: `exp_${"a".repeat(32)}` };
+const participant = {
+  ...input.participants[0],
+  id: "participant",
+  status: "PENDING",
+  reminderCount: 0,
+  lastRemindedAt: null,
+};
+const confirmation = {
+  ...input,
+  publicReference: `exp_${"a".repeat(32)}`,
+  status: "OPEN",
+  participants: [participant],
+};
 
 void test("a transaction-linked expense share sends only the selected transaction identifier", async () => {
   let payload: unknown = null;
@@ -50,6 +63,38 @@ void test("a transaction-linked expense share sends only the selected transactio
     environment: "test",
     participants: [{ participantRef: "amina", amount: "600" }],
   });
+});
+
+void test("history rejects corrupt amounts and keeps exact paid, outstanding and unsent totals", async () => {
+  const share = {
+    ...confirmation,
+    totalAmount: "9007199254740999",
+    participants: [
+      { ...participant, amount: "9007199254740993", status: "PAID" },
+      {
+        ...participant,
+        id: "unpaid",
+        participantRef: "b",
+        amount: "2",
+        paymentRequestPublicReference: "request",
+      },
+      { ...participant, id: "unsent", participantRef: "c", amount: "1" },
+    ],
+  };
+  const load = (value: unknown) =>
+    listExpenseShares(session, () => Promise.resolve(Response.json([value])));
+  const [parsed] = await load(share);
+  assert.ok(parsed);
+  assert.deepEqual(summarizeExpenseShare(parsed), {
+    paid: 9007199254740993n,
+    awaitingPayment: 2n,
+    unsent: 1n,
+    inactive: 0n,
+    creatorAmount: 3n,
+  });
+  assert.equal(summarizeExpenseShare({ ...parsed, status: "CLOSED" }).inactive, 3n);
+  await assert.rejects(load({ ...share, totalAmount: "12" }));
+  await assert.rejects(load({ ...share, participants: [{ ...participant, amount: "1.5" }] }));
 });
 
 void test("a mismatched or incomplete share is never confirmed to the caller", async () => {

@@ -19,6 +19,8 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
+import { summarizeExpenseShare } from "../api/expense-share-summary";
+import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
 import {
@@ -49,19 +51,31 @@ const splitModes = [
   { id: "PERCENTAGE", label: "Pourcentages" },
 ] as const;
 
-export function ExpenseShareScreen({
+type Props = ClientRuntime & {
+  onSourceShared?: () => void;
+  sourceEntry: WalletHistoryEntry | null;
+  initialGroupReference?: string | null;
+  groupRequestKey?: number;
+};
+
+export function ExpenseShareScreen(props: Props) {
+  const { session } = props;
+  return (
+    <ExpenseShareJourney
+      key={JSON.stringify([session?.apiBaseUrl, session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function ExpenseShareJourney({
   session,
   connectionState,
   onSourceShared,
   sourceEntry,
   initialGroupReference,
   groupRequestKey,
-}: ClientRuntime & {
-  onSourceShared?: () => void;
-  sourceEntry: WalletHistoryEntry | null;
-  initialGroupReference?: string | null;
-  groupRequestKey?: number;
-}) {
+}: Props) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [groups, setGroups] = useState<ExpenseGroup[]>([]);
   const [selectedGroupReference, setSelectedGroupReference] = useState<string | null>(null);
@@ -88,7 +102,9 @@ export function ExpenseShareScreen({
     const [shares, expenseGroups, wallet] = await Promise.allSettled([
       listExpenseShares(session),
       listExpenseGroups(session),
-      getWalletContext(session),
+      withDocumentRequestDeadline((signal) =>
+        getWalletContext(session, (input, init) => fetch(input, { ...init, signal })),
+      ),
     ]);
     if (!current()) return;
     if (shares.status === "fulfilled") setItems(shares.value);
@@ -151,6 +167,7 @@ export function ExpenseShareScreen({
     busy.current = true;
     setSubmitting(true);
     setError(null);
+    setNotice(null);
     try {
       const plan = buildPlan();
       const totalAmount =
@@ -165,7 +182,7 @@ export function ExpenseShareScreen({
           "La devise du portefeuille a changé. Vérifiez les montants avant de confirmer.",
         );
       }
-      await createExpenseShare(session, {
+      const share = await createExpenseShare(session, {
         totalAmount,
         currencyCode: currency,
         countryCode: wallet.countryCode,
@@ -176,11 +193,16 @@ export function ExpenseShareScreen({
           : { expenseGroupReference: selectedGroupReference }),
         participants: plan.participants,
       });
+      listRequests.invalidate("list");
+      setItems((current) => [
+        share,
+        ...current.filter((item) => item.publicReference !== share.publicReference),
+      ]);
+      setNotice("Partage confirmé par Mansa.");
       setTotal("");
       setParticipants([]);
       setSelectedGroupReference(null);
       if (sourceEntry !== null) onSourceShared?.();
-      await load();
     } catch (error) {
       setError(error instanceof Error ? error.message : "Création impossible.");
     } finally {
@@ -545,131 +567,149 @@ export function ExpenseShareScreen({
       >
         {submitting ? "Création…" : "Créer le partage"}
       </ActionButton>
-      {items.map((item) => (
-        <GlassPanel key={item.publicReference}>
-          <Text style={styles.body}>
-            {formatMinorAmount(item.totalAmount, item.currencyCode)} ·{" "}
-            {shareStatus[item.status] ?? item.status} · {item.publicReference}
-          </Text>
-          {item.participants.map((participant) => (
-            <Text key={participant.id} style={styles.body}>
-              {participant.participantRef} ·{" "}
-              {formatMinorAmount(participant.amount, item.currencyCode)} ·{" "}
-              {participant.status === "PENDING" && participant.paymentRequestPublicReference == null
-                ? "Aucune demande envoyée"
-                : (participantStatus[participant.status] ?? participant.status)}
+      {items.map((item) => {
+        const summary = summarizeExpenseShare(item);
+        const lines = [
+          ["Déjà payé", summary.paid],
+          ["Demandes en attente", summary.awaitingPayment],
+          ["Parts sans demande", summary.unsent],
+          ["Parts sans demande active", summary.inactive],
+          ["Part à votre charge", summary.creatorAmount],
+        ] as const;
+        return (
+          <GlassPanel key={item.publicReference}>
+            <Text style={styles.body}>
+              {formatMinorAmount(item.totalAmount, item.currencyCode)} ·{" "}
+              {shareStatus[item.status] ?? item.status} · {item.publicReference}
             </Text>
-          ))}
-          {item.status === "OPEN"
-            ? item.participants
-                .filter(
-                  (participant) =>
-                    participant.status === "PENDING" &&
-                    participant.paymentRequestPublicReference != null,
-                )
-                .map((participant) => {
-                  const capped = participant.reminderCount >= 3;
-                  const cooling =
-                    participant.lastRemindedAt !== null &&
-                    Date.now() - Date.parse(participant.lastRemindedAt) < 86_400_000;
-                  if (capped || cooling)
+            {lines
+              .filter(([, amount]) => amount > 0n)
+              .map(([label, amount]) => (
+                <Text key={label} style={styles.body}>
+                  {label} : {formatMinorAmount(amount.toString(), item.currencyCode)}
+                </Text>
+              ))}
+            {item.participants.map((participant) => (
+              <Text key={participant.id} style={styles.body}>
+                {participant.participantRef} ·{" "}
+                {formatMinorAmount(participant.amount, item.currencyCode)} ·{" "}
+                {participant.status === "PENDING" &&
+                participant.paymentRequestPublicReference == null
+                  ? "Aucune demande envoyée"
+                  : (participantStatus[participant.status] ?? participant.status)}
+              </Text>
+            ))}
+            {item.status === "OPEN"
+              ? item.participants
+                  .filter(
+                    (participant) =>
+                      participant.status === "PENDING" &&
+                      participant.paymentRequestPublicReference != null,
+                  )
+                  .map((participant) => {
+                    const capped = participant.reminderCount >= 3;
+                    const cooling =
+                      participant.lastRemindedAt !== null &&
+                      Date.now() - Date.parse(participant.lastRemindedAt) < 86_400_000;
+                    if (capped || cooling)
+                      return (
+                        <Text key={`remind-${participant.id}`} style={styles.body}>
+                          {participant.participantRef} ·{" "}
+                          {capped
+                            ? "Limite de trois relances atteinte"
+                            : "Une seule relance est possible toutes les 24 h"}
+                        </Text>
+                      );
                     return (
-                      <Text key={`remind-${participant.id}`} style={styles.body}>
-                        {participant.participantRef} ·{" "}
-                        {capped
-                          ? "Limite de trois relances atteinte"
-                          : "Une seule relance est possible toutes les 24 h"}
-                      </Text>
+                      <ActionButton
+                        key={`remind-${participant.id}`}
+                        accessibilityHint="Envoie une relance bornée au participant"
+                        disabled={submitting}
+                        onPress={() =>
+                          void manageShare(async () => {
+                            const confirmed = await remindExpenseShareParticipant(
+                              session,
+                              item.publicReference,
+                              participant.id,
+                            );
+                            listRequests.invalidate("list");
+                            setItems((current) =>
+                              current.map((share) =>
+                                share.publicReference === item.publicReference
+                                  ? {
+                                      ...share,
+                                      participants: share.participants.map((member) =>
+                                        member.id === confirmed.id
+                                          ? { ...member, ...confirmed }
+                                          : member,
+                                      ),
+                                    }
+                                  : share,
+                              ),
+                            );
+                          }, `Relance enregistrée pour ${participant.participantRef}.`)
+                        }
+                        variant="secondary"
+                      >
+                        Relancer {participant.participantRef}
+                      </ActionButton>
                     );
-                  return (
-                    <ActionButton
-                      key={`remind-${participant.id}`}
-                      accessibilityHint="Envoie une relance bornée au participant"
-                      disabled={submitting}
-                      onPress={() =>
-                        void manageShare(async () => {
-                          const confirmed = await remindExpenseShareParticipant(
-                            session,
-                            item.publicReference,
-                            participant.id,
-                          );
-                          listRequests.invalidate("list");
-                          setItems((current) =>
-                            current.map((share) =>
-                              share.publicReference === item.publicReference
-                                ? {
-                                    ...share,
-                                    participants: share.participants.map((member) =>
-                                      member.id === confirmed.id
-                                        ? { ...member, ...confirmed }
-                                        : member,
-                                    ),
-                                  }
-                                : share,
-                            ),
-                          );
-                        }, `Relance enregistrée pour ${participant.participantRef}.`)
-                      }
-                      variant="secondary"
-                    >
-                      Relancer {participant.participantRef}
-                    </ActionButton>
-                  );
-                })
-            : null}
-          {item.status === "OPEN" ? (
-            <>
-              <ActionButton
-                accessibilityHint="Clôture le partage"
-                disabled={submitting}
-                onPress={() =>
-                  void manageShare(async () => {
-                    const confirmed = await transitionExpenseShare(
-                      session,
-                      item.publicReference,
-                      "close",
-                    );
-                    listRequests.invalidate("list");
-                    setItems((current) =>
-                      current.map((share) =>
-                        share.publicReference === confirmed.publicReference
-                          ? { ...share, status: confirmed.status }
-                          : share,
-                      ),
-                    );
-                  }, "Partage clôturé.")
-                }
-              >
-                Clôturer
-              </ActionButton>
-              <ActionButton
-                accessibilityHint="Annule le partage"
-                disabled={submitting}
-                onPress={() =>
-                  void manageShare(async () => {
-                    const confirmed = await transitionExpenseShare(
-                      session,
-                      item.publicReference,
-                      "cancel",
-                    );
-                    listRequests.invalidate("list");
-                    setItems((current) =>
-                      current.map((share) =>
-                        share.publicReference === confirmed.publicReference
-                          ? { ...share, status: confirmed.status }
-                          : share,
-                      ),
-                    );
-                  }, "Partage annulé.")
-                }
-                variant="secondary"
-              >
-                Annuler
-              </ActionButton>
-            </>
-          ) : null}
-        </GlassPanel>
-      ))}
+                  })
+              : null}
+            {item.status === "OPEN" ? (
+              <>
+                <ActionButton
+                  accessibilityHint="Clôture le partage"
+                  disabled={submitting}
+                  onPress={() =>
+                    void manageShare(async () => {
+                      const confirmed = await transitionExpenseShare(
+                        session,
+                        item.publicReference,
+                        "close",
+                      );
+                      listRequests.invalidate("list");
+                      setItems((current) =>
+                        current.map((share) =>
+                          share.publicReference === confirmed.publicReference
+                            ? { ...share, status: confirmed.status }
+                            : share,
+                        ),
+                      );
+                    }, "Partage clôturé.")
+                  }
+                >
+                  Clôturer
+                </ActionButton>
+                <ActionButton
+                  accessibilityHint="Annule le partage"
+                  disabled={submitting}
+                  onPress={() =>
+                    void manageShare(async () => {
+                      const confirmed = await transitionExpenseShare(
+                        session,
+                        item.publicReference,
+                        "cancel",
+                      );
+                      listRequests.invalidate("list");
+                      setItems((current) =>
+                        current.map((share) =>
+                          share.publicReference === confirmed.publicReference
+                            ? { ...share, status: confirmed.status }
+                            : share,
+                        ),
+                      );
+                    }, "Partage annulé.")
+                  }
+                  variant="secondary"
+                >
+                  Annuler
+                </ActionButton>
+              </>
+            ) : null}
+          </GlassPanel>
+        );
+      })}
     </ScrollView>
   );
 }

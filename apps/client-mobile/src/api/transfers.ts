@@ -285,6 +285,56 @@ export interface ExpenseGroup {
   environment: string;
   members: { role: "OWNER" | "MEMBER"; firstName: string; mansaIdentifier: string | null }[];
 }
+function parseExpenseShare(value: unknown): ExpenseShare {
+  const invalid = "Le partage de dépense est invalide.";
+  if (typeof value !== "object" || value === null) throw new Error(invalid);
+  const item = value as Record<string, unknown>;
+  const positiveMinor = (amount: unknown): amount is string =>
+    typeof amount === "string" && /^[1-9]\d{0,38}$/.test(amount);
+  if (
+    typeof item.publicReference !== "string" ||
+    !/^exp_[a-f0-9]{32}$/.test(item.publicReference) ||
+    !positiveMinor(item.totalAmount) ||
+    typeof item.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(item.currencyCode) ||
+    typeof item.status !== "string" ||
+    (item.sourceTransactionId !== null && typeof item.sourceTransactionId !== "string") ||
+    !Array.isArray(item.participants) ||
+    item.participants.length === 0
+  )
+    throw new Error(invalid);
+  const participants: unknown[] = item.participants;
+  const ids = new Set<string>();
+  const references = new Set<string>();
+  let assigned = 0n;
+  for (const value of participants) {
+    if (typeof value !== "object" || value === null) throw new Error(invalid);
+    const part = value as Record<string, unknown>;
+    if (
+      typeof part.id !== "string" ||
+      part.id.length === 0 ||
+      ids.has(part.id) ||
+      typeof part.participantRef !== "string" ||
+      part.participantRef.length === 0 ||
+      references.has(part.participantRef) ||
+      !positiveMinor(part.amount) ||
+      typeof part.status !== "string" ||
+      typeof part.reminderCount !== "number" ||
+      !Number.isInteger(part.reminderCount) ||
+      part.reminderCount < 0 ||
+      (part.lastRemindedAt !== null &&
+        (typeof part.lastRemindedAt !== "string" ||
+          !Number.isFinite(Date.parse(part.lastRemindedAt))))
+    )
+      throw new Error(invalid);
+    ids.add(part.id);
+    references.add(part.participantRef);
+    assigned += BigInt(part.amount);
+  }
+  if (assigned > BigInt(item.totalAmount)) throw new Error(invalid);
+  return value as ExpenseShare;
+}
+
 function parseExpenseGroup(value: unknown): ExpenseGroup {
   if (
     typeof value !== "object" ||
@@ -403,7 +453,7 @@ export async function listExpenseShares(
 ): Promise<ExpenseShare[]> {
   const values = await requestPrivateTransfer(session, "/v1/transfers/expense-shares/me", fetcher);
   if (!Array.isArray(values)) throw new Error("La liste des partages de dépenses est invalide.");
-  return values as ExpenseShare[];
+  return values.map(parseExpenseShare);
 }
 export async function createExpenseShare(
   session: ClientSession,
@@ -457,7 +507,11 @@ export async function createExpenseShare(
       throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
     expected.delete(participant.participantRef);
   }
-  return saved as ExpenseShare;
+  try {
+    return parseExpenseShare(saved);
+  } catch {
+    throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
+  }
 }
 export async function transitionExpenseShare(
   session: ClientSession,
