@@ -1329,7 +1329,11 @@ export class TransferService {
     return { ...item, amount: item.amount.toString() };
   }
 
-  async createClientPaymentRequest(input: CreateClientPaymentRequestDto, userId: string) {
+  async createClientPaymentRequest(
+    input: CreateClientPaymentRequestDto,
+    userId: string,
+    expectedRecipientId?: string,
+  ) {
     const expiresAt = new Date(input.expiresAt);
     const hash = clientPaymentRequestHash(input);
     const existing = await this.prisma.clientPaymentRequest.findUnique({
@@ -1341,8 +1345,11 @@ export class TransferService {
         },
       },
     });
-    if (existing !== null)
+    if (existing !== null) {
+      if (expectedRecipientId !== undefined && existing.recipientUserId !== expectedRecipientId)
+        throw new ConflictException("The saved payment request targets a different recipient");
       return this.resolveClientPaymentRequestIdempotency(existing, hash, userId);
+    }
     if (expiresAt <= new Date())
       throw new BadRequestException("Payment request must expire in the future");
 
@@ -1357,12 +1364,18 @@ export class TransferService {
             handle === undefined
               ? null
               : await database.userProfile.findFirst({
-                  where: { OR: [{ username: handle }, { mansaIdentifier: handle }] },
+                  where: {
+                    ...(expectedRecipientId === undefined ? {} : { userId: expectedRecipientId }),
+                    OR: [{ username: handle }, { mansaIdentifier: handle }],
+                  },
                   include: {
                     user: { select: { kycProfile: { select: { status: true, expiresAt: true } } } },
                   },
                 });
-          if (handle !== undefined && (recipient === null || recipient.userId === userId))
+          if (
+            (handle !== undefined && (recipient === null || recipient.userId === userId)) ||
+            (expectedRecipientId !== undefined && recipient?.userId !== expectedRecipientId)
+          )
             throw new NotFoundException("Recipient not found");
           if (
             recipient !== null &&
@@ -1444,6 +1457,8 @@ export class TransferService {
         },
       });
       if (concurrent === null) throw error;
+      if (expectedRecipientId !== undefined && concurrent.recipientUserId !== expectedRecipientId)
+        throw new ConflictException("The saved payment request targets a different recipient");
       return this.resolveClientPaymentRequestIdempotency(concurrent, hash, userId);
     }
   }
@@ -1766,7 +1781,12 @@ export class TransferService {
                     publicReference: input.expenseGroupReference,
                     memberships: { some: { userId } },
                   },
-                  select: { id: true, countryCode: true, environment: true },
+                  select: {
+                    id: true,
+                    countryCode: true,
+                    environment: true,
+                    memberships: { select: { userId: true } },
+                  },
                 });
           if (input.expenseGroupReference !== undefined && expenseGroup === null)
             throw new NotFoundException("Expense group not found");
@@ -1807,12 +1827,32 @@ export class TransferService {
             userId: string | null;
           }[];
           const assignedUsers = new Set<string>();
+          const eligibleMembers =
+            expenseGroup === null
+              ? null
+              : new Set(expenseGroup.memberships.map((member) => member.userId));
           for (const item of input.participants) {
             const participantRef = item.participantRef.trim().toLowerCase();
-            const profile = await database.userProfile.findFirst({
+            const profileLookup = {
               where: { OR: [{ username: participantRef }, { mansaIdentifier: participantRef }] },
-              select: { userId: true },
-            });
+              select: { userId: true } as const,
+            };
+            const profile =
+              eligibleMembers === null
+                ? await database.userProfile.findFirst(profileLookup)
+                : await database.userProfile
+                    .findMany({ ...profileLookup, take: 2 })
+                    .then((matches) => {
+                      if (
+                        matches.length !== 1 ||
+                        matches[0] === undefined ||
+                        !eligibleMembers.has(matches[0].userId)
+                      )
+                        throw new BadRequestException(
+                          "Each participant must match a unique member of this expense group",
+                        );
+                      return matches[0];
+                    });
             if (profile?.userId === userId) {
               throw new BadRequestException("The creator cannot be an expense-share participant");
             }
@@ -1919,6 +1959,7 @@ export class TransferService {
             reference: share.publicReference,
           },
           userId,
+          participant.userId,
         );
         await this.prisma.expenseShareParticipant.update({
           where: {

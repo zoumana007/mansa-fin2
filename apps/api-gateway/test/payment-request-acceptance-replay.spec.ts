@@ -51,6 +51,10 @@ void test("creation replay after expiry returns the same expired reference witho
   );
   const result = await service.createClientPaymentRequest(input, "requester");
   assert.equal(result.publicReference, item.publicReference);
+  await assert.rejects(
+    service.createClientPaymentRequest(input, "requester", "expected-member"),
+    /different recipient/u,
+  );
   assert.equal(result.status, "EXPIRED");
   const lookup = await service.reconcileClientPaymentRequest(input, "requester");
   assert.ok(lookup.request);

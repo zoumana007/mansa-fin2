@@ -14,6 +14,58 @@ const input = {
   participants: [{ participantRef: "guest", amount: "1200" }],
 };
 
+void test("a named group accepts only an unambiguous member before writing the share", async () => {
+  let matches: { userId: string }[] = [];
+  let writes = 0;
+  const database = {
+    expenseGroup: {
+      findFirst: () =>
+        Promise.resolve({
+          id: "group",
+          countryCode: "ML",
+          environment: "test",
+          memberships: [{ userId: "creator" }, { userId: "member" }],
+        }),
+    },
+    userProfile: { findMany: () => Promise.resolve(matches) },
+    expenseShare: {
+      create: ({ data }: { data: { expenseGroupId: string } }) => {
+        assert.equal(data.expenseGroupId, "group");
+        writes++;
+        return Promise.resolve({ id: "share", participants: [] });
+      },
+      findUniqueOrThrow: () => Promise.resolve({ id: "share", participants: [] }),
+    },
+  };
+  const service = new TransferService(
+    {
+      expenseShare: database.expenseShare,
+      $transaction: (run: (client: typeof database) => Promise<unknown>) => run(database),
+    } as never,
+    {} as never,
+  );
+  const command = {
+    totalAmount: "1200",
+    countryCode: "ML",
+    currencyCode: "XOF",
+    environment: "test",
+    expenseGroupReference: "exg_group",
+    participants: [{ participantRef: "alias", amount: "500" }],
+  };
+  for (const invalid of [
+    [],
+    [{ userId: "outsider" }],
+    [{ userId: "member" }, { userId: "outsider" }],
+  ]) {
+    matches = invalid;
+    await assert.rejects(service.createExpenseShare(command, "creator"), /unique member/u);
+  }
+  assert.equal(writes, 0);
+  matches = [{ userId: "member" }];
+  await service.createExpenseShare(command, "creator");
+  assert.equal(writes, 1);
+});
+
 void test("single-recipient shares reuse the same thread; multi-recipient shares get one group", async () => {
   const keys: string[] = [];
   const shareGroups: (string | null)[] = [];
