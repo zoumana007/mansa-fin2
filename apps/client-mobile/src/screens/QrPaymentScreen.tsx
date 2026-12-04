@@ -6,6 +6,7 @@ import { formatMinorAmount } from "../api/wallet";
 import {
   canUseQrPayment,
   createQrPaymentIdempotencyKey,
+  isMerchantQrCurrent,
   normalizeMerchantQrPayload,
   resolveMerchantQr,
 } from "../api/qr-payment";
@@ -108,6 +109,8 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
       return;
     }
     const normalized = normalizeMerchantQrPayload(candidate);
+    setResolved(null);
+    setIdempotencyKey("");
     if (normalized === null) {
       setError("Ce code n’est pas un QR de paiement commerçant Mansa valide.");
       return;
@@ -119,6 +122,8 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     setQrPayload(normalized);
     try {
       const result = await resolveMerchantQr(session.apiBaseUrl, session.accessToken, normalized);
+      if (!isMerchantQrCurrent(result.expiresAt))
+        throw new Error("Ce QR a expiré. Scannez un nouveau code.");
       setResolved(result);
       setIdempotencyKey(createQrPaymentIdempotencyKey());
     } catch (caught) {
@@ -137,6 +142,11 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
       (pending === null && (resolved === null || idempotencyKey.length === 0))
     ) {
       setError("La confirmation du paiement exige une connexion active.");
+      return;
+    }
+    if (pending === null && resolved !== null && !isMerchantQrCurrent(resolved.expiresAt)) {
+      reset();
+      setError("Ce QR a expiré. Scannez un nouveau code.");
       return;
     }
     const intent =

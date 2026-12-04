@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   canUseQrPayment,
   createQrPaymentIdempotencyKey,
+  isMerchantQrCurrent,
   MansaApiError,
   normalizeMerchantQrPayload,
   parseCompletedQrPayment,
@@ -91,6 +92,45 @@ void test("QR API sends the bearer token only to the configured Mansa endpoint",
   if (call === undefined) assert.fail("QR resolve request was not sent");
   assert.equal(call.input, "https://api.mansa.test/v1/merchants/qr/resolve");
   assert.equal(new Headers(call.init?.headers).get("authorization"), "Bearer access-token");
+  assert.equal(call.init?.redirect, "error");
+  assert.equal(call.init.cache, "no-store");
+});
+
+void test("QR resolution rejects malformed merchant details before presenting a payment", async () => {
+  const body = {
+    qrReference: "mqr_test",
+    merchant: { reference: "mrc_test", tradeName: "Commerce", categoryCode: "SHOP" },
+    amount: "9007199254740993",
+    currencyCode: "XOF",
+    transactionReference: "sale-test",
+    expiresAt: "2030-01-01T12:00:00.000Z",
+  };
+  const resolve = (payload: unknown) =>
+    resolveMerchantQr("https://api.mansa.test", "token", "mqr_payload", () =>
+      Promise.resolve(Response.json(payload)),
+    );
+  assert.deepEqual(await resolve(body), body);
+  for (const patch of [
+    { merchant: null },
+    { amount: "0" },
+    { currencyCode: "xof" },
+    { expiresAt: "invalid" },
+    { transactionReference: "" },
+  ]) {
+    await assert.rejects(resolve({ ...body, ...patch }), /pas été confirmés/u);
+  }
+  const expiry = Date.parse(body.expiresAt);
+  assert.equal(isMerchantQrCurrent(body.expiresAt, expiry - 1), true);
+  assert.equal(isMerchantQrCurrent(body.expiresAt, expiry), false);
+});
+
+void test("QR API refuses to send credentials to an insecure remote destination", async () => {
+  await assert.rejects(
+    resolveMerchantQr("http://api.mansa.test", "token", "mqr_payload", () =>
+      assert.fail("HTTP distant interdit"),
+    ),
+    /Destination/u,
+  );
 });
 
 void test("QR payment preserves the caller idempotency key and surfaces API conflicts", async () => {

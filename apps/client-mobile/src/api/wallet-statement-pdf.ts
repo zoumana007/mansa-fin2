@@ -8,7 +8,7 @@ export function walletStatementPdfUrl(session: ClientSession, reference: string)
   walletStatementPdfFileName(reference);
   return `${walletStatementApiBaseUrl(session)}/v1/financial-documents/me/wallet-statements/${reference}/pdf`;
 }
-export function walletStatementApiBaseUrl(session: ClientSession): string {
+export function walletStatementApiBaseUrl(session: Pick<ClientSession, "apiBaseUrl">): string {
   const base = new URL(session.apiBaseUrl);
   if (
     base.username ||

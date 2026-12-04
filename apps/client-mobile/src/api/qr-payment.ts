@@ -1,4 +1,5 @@
 import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 
 export interface ResolvedMerchantQr {
   qrReference: string;
@@ -49,14 +50,16 @@ async function post<T>(
   body: unknown,
   fetcher: Fetcher,
 ): Promise<T> {
+  const destination = walletStatementApiBaseUrl({ apiBaseUrl: baseUrl });
+  const payloadBody = JSON.stringify(body);
   return withDocumentRequestDeadline(async (signal) => {
-    const response = await fetcher(`${baseUrl.replace(/\/$/, "")}${path}`, {
+    const response = await fetcher(`${destination}${path}`, {
       method: "POST",
       redirect: "error",
       cache: "no-store",
       signal,
       headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
+      body: payloadBody,
     });
     const payload: unknown = await response.json();
     if (!response.ok) {
@@ -70,19 +73,42 @@ async function post<T>(
   });
 }
 
-export function resolveMerchantQr(
+export async function resolveMerchantQr(
   baseUrl: string,
   accessToken: string,
   qrPayload: string,
   fetcher: Fetcher = fetch,
 ) {
-  return post<ResolvedMerchantQr>(
+  const result = await post<Partial<ResolvedMerchantQr> | null>(
     baseUrl,
     "/v1/merchants/qr/resolve",
     accessToken,
     { qrPayload },
     fetcher,
   );
+  if (
+    typeof result?.qrReference !== "string" ||
+    !/^mqr_[a-zA-Z0-9_-]+$/.test(result.qrReference) ||
+    typeof result.merchant?.reference !== "string" ||
+    result.merchant.reference.length === 0 ||
+    typeof result.merchant.tradeName !== "string" ||
+    result.merchant.tradeName.trim().length === 0 ||
+    typeof result.merchant.categoryCode !== "string" ||
+    typeof result.amount !== "string" ||
+    !/^[1-9]\d{0,38}$/.test(result.amount) ||
+    typeof result.currencyCode !== "string" ||
+    !/^[A-Z]{3}$/.test(result.currencyCode) ||
+    typeof result.transactionReference !== "string" ||
+    result.transactionReference.trim().length === 0 ||
+    typeof result.expiresAt !== "string" ||
+    !Number.isFinite(Date.parse(result.expiresAt))
+  )
+    throw new Error("Les détails du QR n’ont pas été confirmés par Mansa.");
+  return result as ResolvedMerchantQr;
+}
+
+export function isMerchantQrCurrent(expiresAt: string, now = Date.now()): boolean {
+  return Date.parse(expiresAt) > now;
 }
 
 export async function payMerchantQr(
