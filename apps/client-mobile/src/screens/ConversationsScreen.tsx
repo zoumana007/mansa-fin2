@@ -514,7 +514,8 @@ function ConversationJourney({
             ) : entry.kind === "transfer" ? (
               <View key={entry.id} style={styles.expenseCard}>
                 <Text style={styles.rowMeta}>
-                  {entry.transfer.direction === "SENT" ? "VIREMENT ENVOYÉ" : "VIREMENT REÇU"} ·{" "}
+                  {entry.transfer.publicReference.startsWith("pay_") ? "PAIEMENT" : "VIREMENT"}{" "}
+                  {entry.transfer.direction === "SENT" ? "ENVOYÉ" : "REÇU"} ·{" "}
                   {transferStatusLabel(entry.transfer.status)}
                 </Text>
                 <Text accessibilityRole="header" style={styles.rowTitle}>

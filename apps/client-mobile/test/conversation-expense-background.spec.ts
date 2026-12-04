@@ -37,7 +37,8 @@ void test("several virements from the same thread are returned and merged withou
   };
   const second = {
     ...first,
-    publicReference: `trf_${"d".repeat(32)}`,
+    publicReference: `pay_${"d".repeat(32)}`,
+    type: "INTERNAL",
     direction: "RECEIVED",
     createdAt: "2030-01-03T00:00:00Z",
   };

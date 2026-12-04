@@ -75,7 +75,7 @@ export async function getConversationTransfers(
     const item = value as Record<string, unknown>;
     if (
       typeof item.publicReference !== "string" ||
-      !/^trf_[a-f0-9]{32}$/.test(item.publicReference) ||
+      !/^(?:trf|pay)_[a-f0-9]{32}$/.test(item.publicReference) ||
       typeof item.amount !== "string" ||
       !/^[1-9]\d{0,38}$/.test(item.amount) ||
       typeof item.currencyCode !== "string" ||

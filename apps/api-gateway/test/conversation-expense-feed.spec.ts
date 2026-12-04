@@ -3,6 +3,9 @@ import test from "node:test";
 import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
 void test("transfer cards are scoped to the exact pair and do not expose pending inbound transfers", async () => {
+  const first = new Date("2030-01-01");
+  const second = new Date("2030-01-02");
+  const third = new Date("2030-01-03");
   const service = new PaymentConversationService({
     paymentConversation: {
       findFirst: () =>
@@ -26,8 +29,49 @@ void test("transfer cards are scoped to the exact pair and do not expose pending
           ],
         });
         return Promise.resolve([
-          { publicReference: "trf_sent", amount: 100n, initiatedByUserId: "reader" },
-          { publicReference: "trf_received", amount: 200n, initiatedByUserId: "peer" },
+          {
+            publicReference: "trf_sent",
+            amount: 100n,
+            initiatedByUserId: "reader",
+            createdAt: first,
+          },
+          {
+            publicReference: "trf_received",
+            amount: 200n,
+            initiatedByUserId: "peer",
+            createdAt: third,
+          },
+        ]);
+      },
+    },
+    payment: {
+      findMany({ where }: { where: unknown }) {
+        assert.deepEqual(where, {
+          environment: "test",
+          type: "INTERNAL",
+          transfer: { is: null },
+          paymentRequest: { is: null },
+          OR: [
+            {
+              initiatedByUserId: "reader",
+              payerWallet: { ownerUserId: "reader" },
+              payeeWallet: { ownerUserId: "peer" },
+            },
+            {
+              initiatedByUserId: "peer",
+              payerWallet: { ownerUserId: "peer" },
+              payeeWallet: { ownerUserId: "reader" },
+              status: { in: ["COMPLETED", "REVERSED"] },
+            },
+          ],
+        });
+        return Promise.resolve([
+          {
+            publicReference: "pay_received",
+            amount: 150n,
+            initiatedByUserId: "peer",
+            createdAt: second,
+          },
         ]);
       },
     },
@@ -35,8 +79,9 @@ void test("transfer cards are scoped to the exact pair and do not expose pending
   assert.deepEqual(
     await service.listConversationTransfers({ userId: "reader" } as never, "conversation"),
     [
-      { publicReference: "trf_sent", amount: "100", direction: "SENT" },
-      { publicReference: "trf_received", amount: "200", direction: "RECEIVED" },
+      { publicReference: "trf_received", amount: "200", direction: "RECEIVED", createdAt: third },
+      { publicReference: "pay_received", amount: "150", direction: "RECEIVED", createdAt: second },
+      { publicReference: "trf_sent", amount: "100", direction: "SENT", createdAt: first },
     ],
   );
 });

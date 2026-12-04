@@ -216,35 +216,76 @@ export class PaymentConversationService {
       peer === undefined
     )
       return [];
-    const rows = await this.prisma.transfer.findMany({
-      where: {
-        environment: conversation.environment,
-        OR: [
-          { initiatedByUserId: userId, recipientUserId: peer.userId },
-          {
-            initiatedByUserId: peer.userId,
-            recipientUserId: userId,
-            status: { in: ["COMPLETED", "REVERSED"] },
-          },
-        ],
-      },
-      select: {
-        publicReference: true,
-        type: true,
-        status: true,
-        amount: true,
-        currencyCode: true,
-        createdAt: true,
-        initiatedByUserId: true,
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 50,
-    });
-    return rows.map(({ initiatedByUserId, ...row }) => ({
-      ...row,
-      amount: row.amount.toString(),
-      direction: initiatedByUserId === userId ? ("SENT" as const) : ("RECEIVED" as const),
-    }));
+    const [transfers, payments] = await Promise.all([
+      this.prisma.transfer.findMany({
+        where: {
+          environment: conversation.environment,
+          OR: [
+            { initiatedByUserId: userId, recipientUserId: peer.userId },
+            {
+              initiatedByUserId: peer.userId,
+              recipientUserId: userId,
+              status: { in: ["COMPLETED", "REVERSED"] },
+            },
+          ],
+        },
+        select: {
+          publicReference: true,
+          type: true,
+          status: true,
+          amount: true,
+          currencyCode: true,
+          createdAt: true,
+          initiatedByUserId: true,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
+      this.prisma.payment.findMany({
+        where: {
+          environment: conversation.environment,
+          type: "INTERNAL",
+          transfer: { is: null },
+          paymentRequest: { is: null },
+          OR: [
+            {
+              initiatedByUserId: userId,
+              payerWallet: { ownerUserId: userId },
+              payeeWallet: { ownerUserId: peer.userId },
+            },
+            {
+              initiatedByUserId: peer.userId,
+              payerWallet: { ownerUserId: peer.userId },
+              payeeWallet: { ownerUserId: userId },
+              status: { in: ["COMPLETED", "REVERSED"] },
+            },
+          ],
+        },
+        select: {
+          publicReference: true,
+          type: true,
+          status: true,
+          amount: true,
+          currencyCode: true,
+          createdAt: true,
+          initiatedByUserId: true,
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: 50,
+      }),
+    ]);
+    return [...transfers, ...payments]
+      .sort(
+        (left, right) =>
+          right.createdAt.getTime() - left.createdAt.getTime() ||
+          right.publicReference.localeCompare(left.publicReference),
+      )
+      .slice(0, 50)
+      .map(({ initiatedByUserId, ...row }) => ({
+        ...row,
+        amount: row.amount.toString(),
+        direction: initiatedByUserId === userId ? ("SENT" as const) : ("RECEIVED" as const),
+      }));
   }
 
   async listOwnDeviceEnvelopes(
