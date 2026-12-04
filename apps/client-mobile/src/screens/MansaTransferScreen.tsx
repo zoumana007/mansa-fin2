@@ -31,7 +31,6 @@ import {
   confirmedTransferReceipt,
   describeTransferOutcome,
 } from "../utils/transfer-outcome";
-import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 
 type Props = ClientRuntime & {
   initialRecipientHandle: string | null;
@@ -227,16 +226,15 @@ function MansaTransferJourney({
         await savePendingMansaTransfer(session, pending);
         stored = true;
       }
-      const transfer = await withDocumentRequestDeadline(async (signal) => {
-        const fetcher: typeof fetch = (input, init) =>
-          fetch(input, { ...init, signal, redirect: "error", cache: "no-store" });
-        const { reviewedTransferId, ...command } = pending;
-        if (transferId !== undefined) return getClientTransfer(session, transferId, fetcher);
-        if (readOnly) return (await reconcileMansaTransfer(session, pending, fetcher)).transfer;
-        return reviewedTransferId === undefined
-          ? createMansaTransfer(session, command, fetcher)
-          : reconfirmReviewedMansaTransfer(session, reviewedTransferId, command, fetcher);
-      });
+      const { reviewedTransferId, ...command } = pending;
+      const transfer =
+        transferId !== undefined
+          ? await getClientTransfer(session, transferId)
+          : readOnly
+            ? (await reconcileMansaTransfer(session, pending)).transfer
+            : reviewedTransferId === undefined
+              ? await createMansaTransfer(session, command)
+              : await reconfirmReviewedMansaTransfer(session, reviewedTransferId, command);
       if (transfer === null) {
         setNotFoundOnServer(true);
         return;

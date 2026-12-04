@@ -77,7 +77,10 @@ void test("the pending journal is kept for unresolved responses and known refere
     "utf8",
   );
   assert.match(screen, /if \(outcome.acknowledged\) \{\s*try \{\s*await clearPendingMansaTransfer/);
-  assert.match(screen, /getClientTransfer\(session, transferId, fetcher\)/);
+  assert.match(
+    screen,
+    /transferId !== undefined\s*\? await getClientTransfer\(session, transferId\)/,
+  );
   assert.match(screen, /outcome.tone === "success" \? <ConfirmedTransferMark/);
   assert.match(screen, /useReducedMotion\(\)/);
 });

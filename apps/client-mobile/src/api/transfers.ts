@@ -176,7 +176,7 @@ export function getClientTransfers(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer[]> {
-  return request<ClientTransfer[]>(session, "/v1/transfers/me", fetcher);
+  return requestPrivateTransfer(session, "/v1/transfers/me", fetcher);
 }
 
 export function getClientTransfer(
@@ -184,7 +184,7 @@ export function getClientTransfer(
   transferId: string,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
-  return request<ClientTransfer>(
+  return requestPrivateTransfer(
     session,
     `/v1/transfers/me/${encodeURIComponent(transferId)}`,
     fetcher,
@@ -195,7 +195,7 @@ export function getClientTransferReceipts(
   session: ClientSession,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransferReceipt[]> {
-  return request<ClientTransferReceipt[]>(session, "/v1/transfers/me/receipts", fetcher);
+  return requestPrivateTransfer(session, "/v1/transfers/me/receipts", fetcher);
 }
 
 export function getClientTransferReceipt(
@@ -529,7 +529,7 @@ export function reconcileMansaTransfer(
   intent: PendingMansaTransfer,
   fetcher: Fetcher = fetch,
 ): Promise<{ transfer: ClientTransfer | null }> {
-  return request(session, "/v1/transfers/mansa/reconcile", fetcher, {
+  return requestPrivateTransfer(session, "/v1/transfers/mansa/reconcile", fetcher, {
     method: "POST",
     body: intent,
   });
@@ -575,7 +575,7 @@ export function createMansaTransfer(
   input: Omit<PendingMansaTransfer, "reviewedTransferId">,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
-  return request<ClientTransfer>(session, "/v1/transfers/mansa", fetcher, {
+  return requestPrivateTransfer(session, "/v1/transfers/mansa", fetcher, {
     method: "POST",
     body: input,
   });
@@ -587,7 +587,7 @@ export function reconfirmReviewedMansaTransfer(
   input: Omit<PendingMansaTransfer, "reviewedTransferId">,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
-  return request<ClientTransfer>(
+  return requestPrivateTransfer(
     session,
     `/v1/transfers/mansa/${encodeURIComponent(reviewedTransferId)}/reconfirm`,
     fetcher,
@@ -595,17 +595,20 @@ export function reconfirmReviewedMansaTransfer(
   );
 }
 
-export function cancelClientTransfer(
+export async function cancelClientTransfer(
   session: ClientSession,
   transferId: string,
   fetcher: Fetcher = fetch,
 ): Promise<ClientTransfer> {
-  return request<ClientTransfer>(
+  const updated = await requestPrivateTransfer<ClientTransfer | null>(
     session,
     `/v1/transfers/${encodeURIComponent(transferId)}/cancel`,
     fetcher,
     { method: "POST", body: {} },
   );
+  if (updated?.id !== transferId || updated.status !== "CANCELLED")
+    throw new Error("L’annulation de ce virement n’a pas été confirmée.");
+  return updated;
 }
 
 export function getClientPaymentRequests(

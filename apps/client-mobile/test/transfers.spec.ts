@@ -17,6 +17,7 @@ import {
   majorAmountToMinor,
   quoteMansaTransfer,
   reconfirmReviewedMansaTransfer,
+  reconcileMansaTransfer,
   reconcileClientPaymentRequest,
   transferEstimatedCompletionLabel,
   transferStatusLabel,
@@ -241,7 +242,7 @@ void test("only the authenticated client can request transfer cancellation", asy
     assert.equal(init.method, "POST");
     assert.equal(new Headers(init.headers).get("authorization"), "Bearer access-token");
     return Promise.resolve(
-      new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
+      Response.json({ id: "00000000-0000-4000-8000-000000000001", status: "CANCELLED" }),
     );
   }) as typeof fetch;
 
@@ -249,6 +250,41 @@ void test("only the authenticated client can request transfer cancellation", asy
   assert.equal(
     requestUrl,
     "https://api.mansa.test/v1/transfers/00000000-0000-4000-8000-000000000001/cancel",
+  );
+});
+
+void test("transfer cancellation rejects a response for another transfer or status", async () => {
+  for (const reply of [
+    { id: "other", status: "CANCELLED" },
+    { id: "transfer", status: "UNDER_REVIEW" },
+  ]) {
+    await assert.rejects(
+      cancelClientTransfer(privateTransferSession, "transfer", privateTransferReply(reply)),
+      /pas été confirmée/u,
+    );
+  }
+});
+
+void test("Mansa transfer submission and recovery share a private transport", async () => {
+  const command = {
+    senderWalletId: privateTransferSession.payerWalletId,
+    recipientHandle: "ami",
+    amount: "5000",
+    currencyCode: "XOF",
+    countryCode: "ML",
+    environment: "test",
+    idempotencyKey: "transfer-key",
+  };
+  const fetcher = privateTransferReply({ transfer: null });
+  await createMansaTransfer(privateTransferSession, command, fetcher);
+  await reconcileMansaTransfer(privateTransferSession, command, fetcher);
+  await reconfirmReviewedMansaTransfer(privateTransferSession, "transfer", command, fetcher);
+  await assert.rejects(
+    createMansaTransfer(
+      { ...privateTransferSession, apiBaseUrl: "http://api.mansa.test" },
+      command,
+      () => assert.fail("HTTP distant interdit"),
+    ),
   );
 });
 
