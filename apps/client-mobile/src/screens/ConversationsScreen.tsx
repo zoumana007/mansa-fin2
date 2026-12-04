@@ -59,7 +59,9 @@ type Props = ClientRuntime & {
   onSendToRecipient: (recipientHandle: string) => void;
   onRequestFromRecipient: (recipientHandle: string) => void;
   onSplitExpenseGroup: (groupReference: string) => void;
-  onOpenExpenseRequest: (reference: string) => void;
+  onOpenExpenseRequest: (reference: string, conversationReference: string) => void;
+  conversationToReopen?: string | null;
+  onConsumeConversationToReopen?: () => void;
 };
 type Operation =
   | { kind: "transfer"; value: ConversationTransfer }
@@ -81,6 +83,8 @@ function ConversationJourney({
   onRequestFromRecipient,
   onSplitExpenseGroup,
   onOpenExpenseRequest,
+  conversationToReopen,
+  onConsumeConversationToReopen,
 }: Props) {
   const [items, setItems] = useState<PaymentConversation[]>([]);
   const [selected, setSelected] = useState<PaymentConversation | null>(null);
@@ -100,6 +104,7 @@ function ConversationJourney({
   const [backgroundError, setBackgroundError] = useState<string | null>(null);
   const backgroundMutation = useRef(false);
   const openThread = useRef<string | null>(null);
+  const resumedThread = useRef<string | null>(null);
   const [nextEnvelopeCursor, setNextEnvelopeCursor] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -185,49 +190,83 @@ function ConversationJourney({
     };
   }, [apiBaseUrl, payerWalletId, selectedReference]);
 
-  const openConversation = async (conversation: PaymentConversation) => {
-    if (session === null) return;
-    const reference = conversation.publicReference;
-    if (openThread.current !== reference) {
-      setExpenses([]);
-      setOperation(null);
-      setTransfers([]);
-      setTransferError(false);
-      setExpenseError(false);
-      setDraft("");
-      setNeedsKeyConfirmation(false);
-      setKeyFingerprints([]);
-      setBackgroundEditor(false);
-      setBackgroundError(null);
+  const openConversation = useCallback(
+    async (conversation: PaymentConversation) => {
+      if (session === null) return;
+      const reference = conversation.publicReference;
+      if (openThread.current !== reference) {
+        setExpenses([]);
+        setOperation(null);
+        setTransfers([]);
+        setTransferError(false);
+        setExpenseError(false);
+        setDraft("");
+        setNeedsKeyConfirmation(false);
+        setKeyFingerprints([]);
+        setBackgroundEditor(false);
+        setBackgroundError(null);
+      }
+      openThread.current = reference;
+      setSelected(conversation);
+      setMessages([]);
+      setNextEnvelopeCursor(null);
+      try {
+        const [page, { material }] = await Promise.all([
+          getPaymentConversationEnvelopes(session, conversation.publicReference),
+          ensureConversationCryptoReady(session),
+        ]);
+        if (openThread.current !== reference) return;
+        setMessages(
+          page.items.map((envelope) => ({
+            id: envelope.message.publicReference,
+            createdAt: envelope.message.createdAt,
+            text: decryptConversationEnvelope(
+              material,
+              envelope.message.senderDeviceKey.publicKey,
+              envelope,
+            ),
+          })),
+        );
+        setNextEnvelopeCursor(page.nextCursor);
+        setError(null);
+      } catch {
+        if (openThread.current === reference)
+          setError("Le fil chiffré ne peut pas être ouvert sur cet appareil.");
+      }
+    },
+    [session],
+  );
+
+  useEffect(() => {
+    if (
+      conversationToReopen == null ||
+      session === null ||
+      connectionState !== "online" ||
+      loading ||
+      resumedThread.current === conversationToReopen
+    )
+      return;
+    resumedThread.current = conversationToReopen;
+    const conversation = items.find((item) => item.publicReference === conversationToReopen);
+    if (conversation === undefined) {
+      if (error === null) {
+        setError("Cette discussion n’est plus disponible pour ce compte.");
+        onConsumeConversationToReopen?.();
+      } else resumedThread.current = null;
+      return;
     }
-    openThread.current = reference;
-    setSelected(conversation);
-    setMessages([]);
-    setNextEnvelopeCursor(null);
-    try {
-      const [page, { material }] = await Promise.all([
-        getPaymentConversationEnvelopes(session, conversation.publicReference),
-        ensureConversationCryptoReady(session),
-      ]);
-      if (openThread.current !== reference) return;
-      setMessages(
-        page.items.map((envelope) => ({
-          id: envelope.message.publicReference,
-          createdAt: envelope.message.createdAt,
-          text: decryptConversationEnvelope(
-            material,
-            envelope.message.senderDeviceKey.publicKey,
-            envelope,
-          ),
-        })),
-      );
-      setNextEnvelopeCursor(page.nextCursor);
-      setError(null);
-    } catch {
-      if (openThread.current === reference)
-        setError("Le fil chiffré ne peut pas être ouvert sur cet appareil.");
-    }
-  };
+    onConsumeConversationToReopen?.();
+    void openConversation(conversation);
+  }, [
+    conversationToReopen,
+    connectionState,
+    error,
+    items,
+    loading,
+    onConsumeConversationToReopen,
+    openConversation,
+    session,
+  ]);
 
   const loadOlderMessages = async () => {
     if (session === null || selected === null || nextEnvelopeCursor === null) return;
@@ -310,8 +349,19 @@ function ConversationJourney({
           <Text style={styles.title}>Conversations</Text>
           <Text style={styles.copy}>Paiements et groupes Mansa.</Text>
         </View>
-        {error === null ? null : <Text style={styles.error}>{error}</Text>}
-        {items.length === 0 ? (
+        {error === null ? null : (
+          <>
+            <Text style={styles.error}>{error}</Text>
+            <ActionButton
+              accessibilityHint="Revérifie les discussions de ce compte"
+              variant="secondary"
+              onPress={() => void load()}
+            >
+              Réessayer
+            </ActionButton>
+          </>
+        )}
+        {items.length === 0 && error !== null ? null : items.length === 0 ? (
           <ContentState
             state="empty"
             message="Vos prochains virements Mansa créeront ici un fil privé."
@@ -462,7 +512,9 @@ function ConversationJourney({
           onClose={() => {
             setOperation(null);
           }}
-          onOpenExpenseRequest={onOpenExpenseRequest}
+          onOpenExpenseRequest={(reference) => {
+            onOpenExpenseRequest(reference, selected.publicReference);
+          }}
         />
       )}
       <View style={styles.actions}>

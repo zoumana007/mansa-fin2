@@ -66,6 +66,7 @@ type Props = ClientRuntime & {
   onConsumeSharedRequest?: (id: number) => void;
   expenseRequestReference?: string | null;
   onConsumeExpenseRequest?: () => void;
+  onReturnToConversation?: () => void;
 };
 
 export function PaymentRequestScreen(props: Props) {
@@ -86,6 +87,7 @@ function PaymentRequestJourney({
   onConsumeSharedRequest,
   expenseRequestReference,
   onConsumeExpenseRequest,
+  onReturnToConversation,
 }: Props) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
@@ -745,6 +747,16 @@ function PaymentRequestJourney({
       >
         Demandes reçues et envoyées
       </Text>
+      {onReturnToConversation === undefined ? null : (
+        <ActionButton
+          accessibilityHint="Revient au fil d’origine et recharge les statuts depuis Mansa"
+          disabled={loading}
+          onPress={onReturnToConversation}
+          variant="secondary"
+        >
+          Retour à la discussion
+        </ActionButton>
+      )}
       <ActionButton
         accessibilityHint="Recharge vos demandes depuis Mansa et efface les anciens devis"
         disabled={loading || refreshing}

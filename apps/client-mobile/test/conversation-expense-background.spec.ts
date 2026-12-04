@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   getConversationExpenses,
@@ -108,4 +109,18 @@ void test("a conversation palette uses distinct approved presets and falls back 
   assert.equal(new Set(conversationBackgrounds.map((item) => item.id)).size, 12);
   assert.equal(parseConversationBackground("lagoon"), "lagoon");
   assert.equal(parseConversationBackground("file:///outside.jpg"), "default");
+});
+
+void test("settlement return carries the exact conversation reference and reloads its financial cards", () => {
+  const screen = (name: string) =>
+    readFileSync(new URL(`../src/screens/${name}.tsx`, import.meta.url), "utf8");
+  assert.match(screen("PaymentsScreen"), /setConversationToReopen\(expenseReturnConversation\)/u);
+  assert.match(screen("PaymentRequestScreen"), /onPress=\{onReturnToConversation\}/u);
+  const conversations = screen("ConversationsScreen");
+  assert.match(
+    conversations,
+    /items\.find\(\(item\) => item\.publicReference === conversationToReopen\)/u,
+  );
+  assert.match(conversations, /void openConversation\(conversation\)/u);
+  assert.match(conversations, /getConversationExpenses\(session, selectedReference\)/u);
 });

@@ -88,9 +88,21 @@ export function PaymentsScreen({
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
   const [requestedRecipientHandle, setRequestedRecipientHandle] = useState<string | null>(null);
   const [expenseRequestReference, setExpenseRequestReference] = useState<string | null>(null);
+  const [expenseReturnConversation, setExpenseReturnConversation] = useState<string | null>(null);
+  const [conversationToReopen, setConversationToReopen] = useState<string | null>(null);
   const consumeExpenseRequest = useCallback(() => {
     setExpenseRequestReference(null);
   }, []);
+  const consumeConversationToReopen = useCallback(() => {
+    setConversationToReopen(null);
+  }, []);
+  const returnToExpenseConversation = () => {
+    if (expenseReturnConversation === null) return;
+    setConversationToReopen(expenseReturnConversation);
+    setExpenseReturnConversation(null);
+    setExpenseRequestReference(null);
+    setView("Conversations");
+  };
   const [recipientRequestKey, setRecipientRequestKey] = useState(0);
   const [expenseGroupReference, setExpenseGroupReference] = useState<string | null>(null);
   const [expenseGroupRequestKey, setExpenseGroupRequestKey] = useState(0);
@@ -228,6 +240,9 @@ export function PaymentsScreen({
             sharedRequest={sharedRequest ?? null}
             expenseRequestReference={expenseRequestReference}
             onConsumeExpenseRequest={consumeExpenseRequest}
+            {...(expenseReturnConversation === null
+              ? {}
+              : { onReturnToConversation: returnToExpenseConversation })}
             {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
           />
         ) : view === "Bénéficiaires" ? (
@@ -253,12 +268,16 @@ export function PaymentsScreen({
         ) : view === "Conversations" ? (
           <ConversationsScreen
             {...runtime}
-            onOpenExpenseRequest={(reference) => {
+            conversationToReopen={conversationToReopen}
+            onConsumeConversationToReopen={consumeConversationToReopen}
+            onOpenExpenseRequest={(reference, conversationReference) => {
               setRequestedRecipientHandle(null);
               setExpenseRequestReference(reference);
+              setExpenseReturnConversation(conversationReference);
               setView("Demander");
             }}
             onRequestFromRecipient={(recipientHandle) => {
+              setExpenseReturnConversation(null);
               setRequestedRecipientHandle(recipientHandle);
               setRecipientRequestKey((current) => current + 1);
               setView("Demander");
