@@ -7,6 +7,7 @@ import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
   getPaymentConversationEnvelopes,
   getPaymentConversations,
+  getOwnPaymentConversation,
   getConversationExpenses,
   getConversationTransfers,
   type ConversationExpense,
@@ -246,21 +247,32 @@ function ConversationJourney({
       resumedThread.current === conversationToReopen
     )
       return;
-    resumedThread.current = conversationToReopen;
     const conversation = items.find((item) => item.publicReference === conversationToReopen);
-    if (conversation === undefined) {
-      if (error === null) {
-        setError("Cette discussion n’est plus disponible pour ce compte.");
-        onConsumeConversationToReopen?.();
-      } else resumedThread.current = null;
+    if (conversation !== undefined) {
+      resumedThread.current = conversationToReopen;
+      onConsumeConversationToReopen?.();
+      void openConversation(conversation);
       return;
     }
-    onConsumeConversationToReopen?.();
-    void openConversation(conversation);
+    let active = true;
+    void getOwnPaymentConversation(session, conversationToReopen)
+      .then((thread) => {
+        if (!active || openThread.current !== null) return;
+        resumedThread.current = conversationToReopen;
+        onConsumeConversationToReopen?.();
+        void openConversation(thread);
+      })
+      .catch(() => {
+        if (!active || openThread.current !== null) return;
+        resumedThread.current = conversationToReopen;
+        setError("Impossible de rouvrir cette discussion. Vous pouvez réessayer.");
+      });
+    return () => {
+      active = false;
+    };
   }, [
     conversationToReopen,
     connectionState,
-    error,
     items,
     loading,
     onConsumeConversationToReopen,
@@ -355,7 +367,10 @@ function ConversationJourney({
             <ActionButton
               accessibilityHint="Revérifie les discussions de ce compte"
               variant="secondary"
-              onPress={() => void load()}
+              onPress={() => {
+                resumedThread.current = null;
+                void load();
+              }}
             >
               Réessayer
             </ActionButton>
@@ -371,6 +386,7 @@ function ConversationJourney({
             <MotionPressable
               key={item.publicReference}
               onPress={() => {
+                onConsumeConversationToReopen?.();
                 void openConversation(item);
               }}
               style={styles.row}

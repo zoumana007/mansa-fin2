@@ -76,6 +76,15 @@ export class PaymentConversationController {
     return this.conversations.listOwnConversations(request.authentication);
   }
 
+  @Get("me/thread/:publicReference")
+  @Header("Cache-Control", "no-store")
+  findOwnConversation(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.conversations.findOwnConversation(request.authentication, publicReference);
+  }
+
   @Get(":publicReference/messages")
   listOwnDeviceEnvelopes(
     @Param("publicReference") publicReference: string,

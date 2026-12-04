@@ -109,25 +109,40 @@ export class PaymentConversationService {
     });
   }
 
+  private ownConversationSelection(userId: string) {
+    return {
+      publicReference: true,
+      kind: true,
+      createdAt: true,
+      updatedAt: true,
+      expenseGroup: { select: { publicReference: true, name: true } },
+      participants: {
+        where: { userId: { not: userId } },
+        select: {
+          role: true,
+          user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
+        },
+      },
+    } as const;
+  }
+
   async listOwnConversations(authentication: AuthenticationContext) {
     return this.prisma.paymentConversation.findMany({
       where: { participants: { some: { userId: authentication.userId } } },
       orderBy: { updatedAt: "desc" },
-      select: {
-        publicReference: true,
-        kind: true,
-        createdAt: true,
-        updatedAt: true,
-        expenseGroup: { select: { publicReference: true, name: true } },
-        participants: {
-          where: { userId: { not: authentication.userId } },
-          select: {
-            role: true,
-            user: { select: { profile: { select: { firstName: true, mansaIdentifier: true } } } },
-          },
-        },
-      },
+      select: this.ownConversationSelection(authentication.userId),
     });
+  }
+
+  async findOwnConversation(authentication: AuthenticationContext, publicReference: string) {
+    if (!/^pcv_[a-f0-9]{32}$/.test(publicReference))
+      throw new UnauthorizedException("Conversation is unavailable");
+    const conversation = await this.prisma.paymentConversation.findFirst({
+      where: { publicReference, participants: { some: { userId: authentication.userId } } },
+      select: this.ownConversationSelection(authentication.userId),
+    });
+    if (conversation === null) throw new UnauthorizedException("Conversation is unavailable");
+    return conversation;
   }
 
   async listConversationExpenseShares(

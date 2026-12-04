@@ -272,6 +272,29 @@ export function getPaymentConversations(
   return request(session, "/v1/payment-conversations", fetcher);
 }
 
+export async function getOwnPaymentConversation(
+  session: ClientSession,
+  reference: string,
+  fetcher: Fetcher = fetch,
+): Promise<PaymentConversation> {
+  if (!/^pcv_[a-f0-9]{32}$/.test(reference)) throw new Error("Discussion invalide.");
+  const found = await requestPrivateAccount<
+    (Omit<PaymentConversation, "kind"> & { kind: unknown }) | null
+  >(
+    session,
+    `/v1/payment-conversations/me/thread/${reference}`,
+    { method: "GET", error: "Cette discussion est indisponible." },
+    fetcher,
+  );
+  if (
+    found?.publicReference !== reference ||
+    (found.kind !== "DIRECT" && found.kind !== "GROUP") ||
+    !Array.isArray(found.participants)
+  )
+    throw new Error("La discussion ne correspond pas à cette référence.");
+  return { ...found, kind: found.kind };
+}
+
 export function getOwnConversationDeviceKeys(
   session: ClientSession,
   fetcher: Fetcher = fetch,

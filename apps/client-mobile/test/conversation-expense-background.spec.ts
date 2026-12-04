@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   getConversationExpenses,
   getConversationTransfers,
+  getOwnPaymentConversation,
 } from "../src/api/payment-conversations";
 import {
   conversationBackgrounds,
@@ -17,6 +18,23 @@ const session = {
   payerWalletId: "wallet",
 };
 const reference = `pcv_${"a".repeat(32)}`;
+void test("thread recovery reads the exact reference with private transport and refuses a substituted thread", async () => {
+  const thread = { publicReference: reference, kind: "GROUP", participants: [] };
+  assert.deepEqual(
+    await getOwnPaymentConversation(session, reference, (url, init) => {
+      assert.equal(url, `https://api.mansa.test/v1/payment-conversations/me/thread/${reference}`);
+      assert.equal(init?.cache, "no-store");
+      return Promise.resolve(Response.json(thread));
+    }),
+    thread,
+  );
+  await assert.rejects(
+    getOwnPaymentConversation(session, reference, () =>
+      Promise.resolve(Response.json({ ...thread, publicReference: `pcv_${"b".repeat(32)}` })),
+    ),
+    /référence/u,
+  );
+});
 const expense = {
   publicReference: `exp_${"b".repeat(32)}`,
   totalAmount: "9007199254740993",
@@ -156,6 +174,7 @@ void test("settlement return carries the exact conversation reference and reload
     /items\.find\(\(item\) => item\.publicReference === conversationToReopen\)/u,
   );
   assert.match(conversations, /void openConversation\(conversation\)/u);
+  assert.match(conversations, /getOwnPaymentConversation\(session, conversationToReopen\)/u);
   assert.match(conversations, /getConversationExpenses\(session, selectedReference\)/u);
 });
 

@@ -2,6 +2,42 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
+void test("opening a thread by reference requires current membership", async () => {
+  const publicReference = `pcv_${"1".repeat(32)}`;
+  const thread = { publicReference, kind: "GROUP", participants: [] };
+  let queries = 0;
+  const service = new PaymentConversationService({
+    paymentConversation: {
+      findFirst({
+        where,
+        select,
+      }: {
+        where: { publicReference: string; participants: { some: { userId: string } } };
+        select: { participants: { where: unknown } };
+      }) {
+        queries++;
+        const reader = where.participants.some.userId;
+        assert.equal(where.publicReference, publicReference);
+        assert.deepEqual(select.participants.where, { userId: { not: reader } });
+        return Promise.resolve(reader === "member" ? thread : null);
+      },
+    },
+  } as never);
+  await assert.rejects(
+    service.findOwnConversation({ userId: "member" } as never, "bad"),
+    /unavailable/u,
+  );
+  assert.equal(queries, 0);
+  await assert.rejects(
+    service.findOwnConversation({ userId: "outsider" } as never, publicReference),
+    /unavailable/u,
+  );
+  assert.deepEqual(
+    await service.findOwnConversation({ userId: "member" } as never, publicReference),
+    thread,
+  );
+});
+
 void test("transfer cards are scoped to the exact pair and do not expose pending inbound transfers", async () => {
   const first = new Date("2030-01-01");
   const second = new Date("2030-01-02");
