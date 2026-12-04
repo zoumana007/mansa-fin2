@@ -1694,6 +1694,43 @@ export class TransferService {
     }
     return updated;
   }
+  private expenseShareReference(userId: string, key: string) {
+    return `exp_${createHash("sha256")
+      .update(JSON.stringify(["expense-share", userId, key]))
+      .digest("hex")
+      .slice(0, 32)}`;
+  }
+
+  async reconcileExpenseShare(input: CreateExpenseShareDto, userId: string) {
+    if (input.clientRequestKey === undefined)
+      throw new BadRequestException("A recovery key is required");
+    const publicReference = this.expenseShareReference(userId, input.clientRequestKey);
+    const saved = await this.prisma.expenseShare.findFirst({
+      where: { publicReference, creatorUserId: userId },
+      include: { participants: true, expenseGroup: { select: { publicReference: true } } },
+    });
+    if (saved === null) return null;
+    const { expenseGroup, ...share } = saved;
+    const expected = new Map(
+      input.participants.map((part) => [part.participantRef.trim().toLowerCase(), part.amount]),
+    );
+    if (
+      saved.totalAmount.toString() !== input.totalAmount ||
+      saved.currencyCode !== input.currencyCode ||
+      saved.countryCode !== input.countryCode ||
+      saved.environment !== input.environment ||
+      saved.description !== (input.description?.trim() ?? null) ||
+      saved.sourceTransactionId !== (input.sourceTransactionId ?? null) ||
+      (expenseGroup?.publicReference ?? null) !== (input.expenseGroupReference ?? null) ||
+      saved.participants.length !== expected.size ||
+      saved.participants.some(
+        (part) => expected.get(part.participantRef) !== part.amount.toString(),
+      )
+    )
+      throw new ConflictException("The original expense share details do not match");
+    return share;
+  }
+
   async createExpenseShare(input: CreateExpenseShareDto, userId: string) {
     if (input.participants.length === 0)
       throw new BadRequestException("At least one participant is required");
@@ -1708,37 +1745,11 @@ export class TransferService {
     const publicReference =
       input.clientRequestKey === undefined
         ? `exp_${randomUUID().replaceAll("-", "")}`
-        : `exp_${createHash("sha256")
-            .update(JSON.stringify(["expense-share", userId, input.clientRequestKey]))
-            .digest("hex")
-            .slice(0, 32)}`;
-    const recover = async () => {
-      if (input.clientRequestKey === undefined) return null;
-      const saved = await this.prisma.expenseShare.findFirst({
-        where: { publicReference, creatorUserId: userId },
-        include: { participants: true, expenseGroup: { select: { publicReference: true } } },
-      });
-      if (saved === null) return null;
-      const { expenseGroup, ...share } = saved;
-      const expected = new Map(
-        input.participants.map((part, index) => [participantRefs[index], part.amount]),
-      );
-      if (
-        saved.totalAmount !== total ||
-        saved.currencyCode !== input.currencyCode ||
-        saved.countryCode !== input.countryCode ||
-        saved.environment !== input.environment ||
-        saved.description !== (input.description?.trim() ?? null) ||
-        saved.sourceTransactionId !== (input.sourceTransactionId ?? null) ||
-        (expenseGroup?.publicReference ?? null) !== (input.expenseGroupReference ?? null) ||
-        saved.participants.length !== expected.size ||
-        saved.participants.some(
-          (part) => expected.get(part.participantRef) !== part.amount.toString(),
-        )
-      )
-        throw new ConflictException("The original expense share details do not match");
-      return share;
-    };
+        : this.expenseShareReference(userId, input.clientRequestKey);
+    const recover = () =>
+      input.clientRequestKey === undefined
+        ? Promise.resolve(null)
+        : this.reconcileExpenseShare(input, userId);
     const prior = await recover();
     if (prior !== null) return prior;
     const share = await (async () => {

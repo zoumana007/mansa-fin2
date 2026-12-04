@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type { ClientSession } from "../src/api/client-session.js";
-import { createExpenseShare, listExpenseShares } from "../src/api/transfers.js";
+import {
+  createExpenseShare,
+  listExpenseShares,
+  reconcileExpenseShare,
+} from "../src/api/transfers.js";
 import { summarizeExpenseShare } from "../src/api/expense-share-summary.js";
 
 const session: ClientSession = {
@@ -31,6 +35,27 @@ const confirmation = {
   status: "OPEN",
   participants: [participant],
 };
+
+void test("standalone recovery uses only the verification endpoint and rejects changed shares", async () => {
+  const { sourceTransactionId: source, ...rest } = input;
+  assert.ok(source);
+  const command = { ...rest, clientRequestKey: `esh_${"1".repeat(32)}` };
+  const share = { ...confirmation, sourceTransactionId: null };
+  const fetcher =
+    (reply: unknown): typeof fetch =>
+    (url) => {
+      assert.equal(url, "https://api.mansa.test/v1/transfers/expense-shares/reconcile");
+      return Promise.resolve(Response.json(reply));
+    };
+  assert.equal(await reconcileExpenseShare(session, command, fetcher({ share: null })), null);
+  assert.equal(
+    (await reconcileExpenseShare(session, command, fetcher({ share })))?.publicReference,
+    share.publicReference,
+  );
+  await assert.rejects(
+    reconcileExpenseShare(session, command, fetcher({ share: { ...share, totalAmount: "2000" } })),
+  );
+});
 
 void test("a transaction-linked expense share sends only the selected transaction identifier", async () => {
   let payload: unknown = null;

@@ -195,6 +195,17 @@ export class TransferController {
   createExpenseShare(@Body() input: CreateExpenseShareDto, @Req() request: AuthenticatedRequest) {
     return this.transfers.createExpenseShare(input, request.authentication.userId);
   }
+  @Post("expense-shares/reconcile")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  async reconcileExpenseShare(
+    @Body() input: CreateExpenseShareDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return {
+      share: await this.transfers.reconcileExpenseShare(input, request.authentication.userId),
+    };
+  }
   @Post("expense-groups")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   createExpenseGroup(@Body() input: CreateExpenseGroupDto, @Req() request: AuthenticatedRequest) {

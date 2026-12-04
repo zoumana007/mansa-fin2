@@ -1,7 +1,7 @@
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import type { ClientSession } from "../api/client-session";
-import { createExpenseShare, TransferApiError } from "../api/transfers";
+import { createExpenseShare, reconcileExpenseShare, TransferApiError } from "../api/transfers";
 import { createCommandJournal } from "./request-creation-journal";
 
 type Scope = Pick<ClientSession, "apiBaseUrl" | "payerWalletId">;
@@ -26,6 +26,19 @@ function decode(raw: string | null): ExpenseShareCreation | null {
     command.participants.length === 0
   )
     throw new Error("Le partage enregistré ne peut pas être restauré.");
+  const participants: unknown[] = command.participants;
+  for (const part of participants) {
+    if (
+      typeof part !== "object" ||
+      part === null ||
+      !("participantRef" in part) ||
+      typeof part.participantRef !== "string" ||
+      !("amount" in part) ||
+      typeof part.amount !== "string" ||
+      !/^[1-9]\d{0,38}$/.test(part.amount)
+    )
+      throw new Error("Une part enregistrée ne peut pas être restaurée.");
+  }
   return command;
 }
 
@@ -69,4 +82,10 @@ export async function submitExpenseShareCreation(
 
 export async function closeExpenseShareCreation(scope: Scope, command: ExpenseShareCreation) {
   await journal.close(await key(scope), command);
+}
+
+export async function verifyExpenseShareCreation(session: ClientSession) {
+  return journal.reconcile(await key(session), (original) =>
+    reconcileExpenseShare(session, original),
+  );
 }

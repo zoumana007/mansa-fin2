@@ -488,49 +488,46 @@ export async function createExpenseShare(
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseShare> {
   const submitted = { ...input, participants: input.participants.map((item) => ({ ...item })) };
-  const expected = new Map(
-    submitted.participants.map((item) => [item.participantRef, item.amount]),
-  );
   const saved = await requestPrivateTransfer(session, "/v1/transfers/expense-shares", fetcher, {
     method: "POST",
     body: submitted,
   });
-  if (
-    typeof saved !== "object" ||
-    saved === null ||
-    !("publicReference" in saved) ||
-    !("sourceTransactionId" in saved) ||
-    !("currencyCode" in saved) ||
-    !("totalAmount" in saved) ||
-    !("participants" in saved) ||
-    typeof saved.publicReference !== "string" ||
-    !/^exp_[a-f0-9]{32}$/.test(saved.publicReference) ||
-    saved.sourceTransactionId !== (submitted.sourceTransactionId ?? null) ||
-    saved.currencyCode !== submitted.currencyCode ||
-    saved.totalAmount !== submitted.totalAmount ||
-    !Array.isArray(saved.participants) ||
-    saved.participants.length !== expected.size
-  )
-    throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
-  const participants: unknown[] = saved.participants;
-  for (const participant of participants) {
-    if (
-      typeof participant !== "object" ||
-      participant === null ||
-      !("amount" in participant) ||
-      !("participantRef" in participant) ||
-      typeof participant.participantRef !== "string" ||
-      typeof participant.amount !== "string" ||
-      expected.get(participant.participantRef) !== participant.amount
-    )
-      throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
-    expected.delete(participant.participantRef);
-  }
+  return confirmExpenseShare(saved, submitted);
+}
+
+function confirmExpenseShare(saved: unknown, submitted: Parameters<typeof createExpenseShare>[1]) {
+  const expected = new Map(
+    submitted.participants.map((item) => [item.participantRef.trim().toLowerCase(), item.amount]),
+  );
   try {
-    return parseExpenseShare(saved);
+    const share = parseExpenseShare(saved);
+    if (
+      share.sourceTransactionId !== (submitted.sourceTransactionId ?? null) ||
+      share.currencyCode !== submitted.currencyCode ||
+      share.totalAmount !== submitted.totalAmount ||
+      share.participants.length !== expected.size ||
+      share.participants.some((part) => expected.get(part.participantRef) !== part.amount)
+    )
+      throw new Error("Confirmation invalide.");
+    return share;
   } catch {
     throw new Error("Création non confirmée. Actualisez les partages avant de réessayer.");
   }
+}
+
+export async function reconcileExpenseShare(
+  session: ClientSession,
+  input: Parameters<typeof createExpenseShare>[1],
+  fetcher: Fetcher = fetch,
+) {
+  const submitted = { ...input, participants: input.participants.map((item) => ({ ...item })) };
+  const result = await requestPrivateTransfer<{ share: unknown } | null>(
+    session,
+    "/v1/transfers/expense-shares/reconcile",
+    fetcher,
+    { method: "POST", body: submitted },
+  );
+  return result?.share === null ? null : confirmExpenseShare(result?.share, submitted);
 }
 export async function transitionExpenseShare(
   session: ClientSession,

@@ -41,6 +41,10 @@ void test("standalone expense replay returns the original share; changed amounts
     {} as never,
   );
   assert.equal((await service.createExpenseShare(command, "creator")).publicReference, reference);
+  assert.equal(
+    (await service.reconcileExpenseShare(command, "creator"))?.publicReference,
+    reference,
+  );
   await assert.rejects(
     service.createExpenseShare({ ...command, totalAmount: "1200" }, "creator"),
     /original expense share/u,

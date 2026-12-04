@@ -27,6 +27,7 @@ import {
   loadExpenseShareCreation,
   newExpenseShareRequestKey,
   submitExpenseShareCreation,
+  verifyExpenseShareCreation,
   type ExpenseShareCreation,
 } from "../services/expense-share-creation";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
@@ -214,7 +215,7 @@ function ExpenseShareJourney({
     // Incomplete drafts are not payable; detailed validation is shown on submit.
   }
   const previewTotal = preview?.participants.reduce((sum, part) => sum + BigInt(part.amount), 0n);
-  const submit = async () => {
+  const submit = async (verifyOnly = false) => {
     if (busy.current || (sourceId !== undefined && sourceState !== "available")) return;
     if (sourceId === undefined && journalState !== "ready") return;
     busy.current = true;
@@ -231,7 +232,13 @@ function ExpenseShareJourney({
       }
       let share: ExpenseShare;
       if (sourceId === undefined && pendingShare !== null) {
-        const outcome = await submitExpenseShareCreation(session, pendingShare);
+        const outcome = verifyOnly
+          ? await verifyExpenseShareCreation(session)
+          : await submitExpenseShareCreation(session, pendingShare);
+        if (outcome === null) {
+          setNotice("Partage pas encore retrouvé. Aucun renvoi n’a été effectué.");
+          return;
+        }
         share = outcome.result;
         setPendingShare(outcome.closed ? null : pendingShare);
         setShareClosedOnServer(!outcome.closed);
@@ -633,14 +640,35 @@ function ExpenseShareJourney({
       ))}
       {error ? <ContentState state="error" message={error} /> : null}
       {sourceId === undefined && pendingShare !== null ? (
-        <ContentState
-          state="empty"
-          message={
-            shareClosedOnServer
-              ? "Partage confirmé. Clôturez son suivi sur ce téléphone sans le renvoyer."
-              : "Un partage attend confirmation. La reprise conserve les participants et les montants d’origine."
-          }
-        />
+        <GlassPanel>
+          <ContentState
+            state="empty"
+            message={
+              shareClosedOnServer
+                ? "Partage confirmé. Clôturez son suivi sur ce téléphone sans le renvoyer."
+                : "Un partage attend confirmation. La reprise conserve les participants et les montants d’origine."
+            }
+          />
+          <Text style={styles.body}>
+            Total d’origine :{" "}
+            {formatMinorAmount(pendingShare.totalAmount, pendingShare.currencyCode)}
+          </Text>
+          {pendingShare.participants.map((part) => (
+            <Text key={part.participantRef} style={styles.body}>
+              {part.participantRef} · {formatMinorAmount(part.amount, pendingShare.currencyCode)}
+            </Text>
+          ))}
+          {shareClosedOnServer ? null : (
+            <ActionButton
+              accessibilityHint="Consulte Mansa sans créer ni renvoyer le partage"
+              disabled={submitting || journalState !== "ready"}
+              onPress={() => void submit(true)}
+              variant="secondary"
+            >
+              Vérifier sans renvoyer
+            </ActionButton>
+          )}
+        </GlassPanel>
       ) : null}
       {sourceId === undefined && journalState === "error" ? (
         <ContentState
