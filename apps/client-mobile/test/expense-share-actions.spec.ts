@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { remindExpenseShareParticipant, transitionExpenseShare } from "../src/api/transfers";
+import {
+  findExpenseShareForSource,
+  remindExpenseShareParticipant,
+  transitionExpenseShare,
+} from "../src/api/transfers";
 
 const session = {
   apiBaseUrl: "https://api.mansa.test",
@@ -11,13 +15,21 @@ const reference = `exp_${"a".repeat(32)}`;
 const id = "11111111-1111-4111-8111-111111111111";
 const lastRemindedAt = "2026-11-29T00:00:00.000Z";
 const reminder = { id, status: "PENDING", reminderCount: 1, lastRemindedAt };
+const share = {
+  publicReference: reference,
+  sourceTransactionId: id,
+  currencyCode: "XOF",
+  totalAmount: "1000",
+  status: "CLOSED",
+  participants: [{ ...reminder, participantRef: "ami", amount: "500", status: "CANCELLED" }],
+};
 const reply =
   (value: unknown): typeof fetch =>
   () =>
     Promise.resolve(Response.json(value));
 
 void test("terminal actions confirm the selected share and exact requested status", async () => {
-  const closed = { publicReference: reference, status: "CLOSED" };
+  const closed = share;
   assert.deepEqual(
     await transitionExpenseShare(session, reference, "close", (url, init) => {
       assert.equal(url, `https://api.mansa.test/v1/transfers/expense-shares/${reference}/close`);
@@ -44,6 +56,25 @@ void test("terminal actions confirm the selected share and exact requested statu
       }),
     ),
     /confirmé/,
+  );
+});
+
+void test("existing linked shares are recovered with a read-only request and matched to the transaction", async () => {
+  assert.deepEqual(
+    await findExpenseShareForSource(session, id, (url, init) => {
+      assert.equal(url, `https://api.mansa.test/v1/transfers/expense-shares/me/source/${id}`);
+      assert.equal(init?.method, "GET");
+      return Promise.resolve(Response.json({ share }));
+    }),
+    share,
+  );
+  assert.equal(await findExpenseShareForSource(session, id, reply({ share: null })), null);
+  await assert.rejects(
+    findExpenseShareForSource(
+      session,
+      id,
+      reply({ share: { ...share, sourceTransactionId: "other" } }),
+    ),
   );
 });
 

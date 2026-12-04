@@ -4,6 +4,7 @@ import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
   createExpenseGroup,
+  findExpenseShareForSource,
   listExpenseGroups,
   listExpenseShares,
   majorAmountToMinor,
@@ -62,7 +63,11 @@ export function ExpenseShareScreen(props: Props) {
   const { session } = props;
   return (
     <ExpenseShareJourney
-      key={JSON.stringify([session?.apiBaseUrl, session?.payerWalletId])}
+      key={JSON.stringify([
+        session?.apiBaseUrl,
+        session?.payerWalletId,
+        props.sourceEntry?.transaction.id,
+      ])}
       {...props}
     />
   );
@@ -85,6 +90,10 @@ function ExpenseShareJourney({
   const [participantReference, setParticipantReference] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [listError, setListError] = useState<string | null>(null);
+  const [sourceState, setSourceState] = useState<"checking" | "available" | "existing" | "error">(
+    "checking",
+  );
+  const sourceId = sourceEntry?.transaction.id;
   const [notice, setNotice] = useState<string | null>(null);
   const [walletCurrency, setWalletCurrency] = useState("XOF");
   const currency = sourceEntry?.currencyCode ?? walletCurrency;
@@ -99,15 +108,30 @@ function ExpenseShareJourney({
     if (!session || connectionState !== "online") return;
     const current = listRequests.begin("list");
     setListError(null);
-    const [shares, expenseGroups, wallet] = await Promise.allSettled([
+    if (sourceId !== undefined) setSourceState("checking");
+    const [shares, expenseGroups, wallet, linked] = await Promise.allSettled([
       listExpenseShares(session),
       listExpenseGroups(session),
       withDocumentRequestDeadline((signal) =>
         getWalletContext(session, (input, init) => fetch(input, { ...init, signal })),
       ),
+      sourceId === undefined ? Promise.resolve(null) : findExpenseShareForSource(session, sourceId),
     ]);
     if (!current()) return;
-    if (shares.status === "fulfilled") setItems(shares.value);
+    if (linked.status === "rejected") setSourceState("error");
+    else {
+      const share = linked.value;
+      setSourceState(share === null ? "available" : "existing");
+      if (share !== null)
+        setItems((previous) => [
+          share,
+          ...(shares.status === "fulfilled" ? shares.value : previous).filter(
+            (item) => item.publicReference !== share.publicReference,
+          ),
+        ]);
+      else if (shares.status === "fulfilled") setItems(shares.value);
+    }
+    if (linked.status === "rejected" && shares.status === "fulfilled") setItems(shares.value);
     if (expenseGroups.status === "fulfilled") setGroups(expenseGroups.value);
     if (wallet.status === "fulfilled") setWalletCurrency(wallet.value.currencyCode);
     if (
@@ -116,7 +140,7 @@ function ExpenseShareJourney({
       wallet.status === "rejected"
     )
       setListError("Une partie des partages est indisponible. Réessayez d’actualiser.");
-  }, [connectionState, listRequests, session]);
+  }, [connectionState, listRequests, session, sourceId]);
   useEffect(() => {
     void load();
     return () => {
@@ -163,7 +187,7 @@ function ExpenseShareJourney({
   }
   const previewTotal = preview?.participants.reduce((sum, part) => sum + BigInt(part.amount), 0n);
   const submit = async () => {
-    if (busy.current) return;
+    if (busy.current || (sourceId !== undefined && sourceState !== "available")) return;
     busy.current = true;
     setSubmitting(true);
     setError(null);
@@ -202,9 +226,13 @@ function ExpenseShareJourney({
       setTotal("");
       setParticipants([]);
       setSelectedGroupReference(null);
-      if (sourceEntry !== null) onSourceShared?.();
+      if (sourceEntry !== null) {
+        setSourceState("existing");
+        onSourceShared?.();
+      }
     } catch (error) {
       setError(error instanceof Error ? error.message : "Création impossible.");
+      if (sourceId !== undefined) await load();
     } finally {
       busy.current = false;
       setSubmitting(false);
@@ -546,6 +574,20 @@ function ExpenseShareJourney({
         </GlassPanel>
       ))}
       {error ? <ContentState state="error" message={error} /> : null}
+      {sourceId === undefined || sourceState === "available" ? null : (
+        <ContentState
+          state={
+            sourceState === "error" ? "error" : sourceState === "checking" ? "loading" : "empty"
+          }
+          message={
+            sourceState === "existing"
+              ? "Un partage existe déjà pour cette transaction. Retrouvez ses participants dans le suivi ci-dessous."
+              : sourceState === "error"
+                ? "Le partage de cette transaction n’a pas pu être vérifié. Actualisez avant de créer."
+                : "Recherche du partage déjà lié à cette transaction…"
+          }
+        />
+      )}
       {listError === null ? null : <ContentState state="error" message={listError} />}
       <ActionButton
         accessibilityHint="Relit les groupes et les partages sans modifier votre saisie"
@@ -562,7 +604,7 @@ function ExpenseShareJourney({
       )}
       <ActionButton
         accessibilityHint="Crée le partage de dépense"
-        disabled={submitting}
+        disabled={submitting || (sourceId !== undefined && sourceState !== "available")}
         onPress={() => void submit()}
       >
         {submitting ? "Création…" : "Créer le partage"}
@@ -671,9 +713,7 @@ function ExpenseShareJourney({
                       listRequests.invalidate("list");
                       setItems((current) =>
                         current.map((share) =>
-                          share.publicReference === confirmed.publicReference
-                            ? { ...share, status: confirmed.status }
-                            : share,
+                          share.publicReference === confirmed.publicReference ? confirmed : share,
                         ),
                       );
                     }, "Partage clôturé.")
@@ -694,9 +734,7 @@ function ExpenseShareJourney({
                       listRequests.invalidate("list");
                       setItems((current) =>
                         current.map((share) =>
-                          share.publicReference === confirmed.publicReference
-                            ? { ...share, status: confirmed.status }
-                            : share,
+                          share.publicReference === confirmed.publicReference ? confirmed : share,
                         ),
                       );
                     }, "Partage annulé.")

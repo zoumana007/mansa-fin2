@@ -455,6 +455,24 @@ export async function listExpenseShares(
   if (!Array.isArray(values)) throw new Error("La liste des partages de dépenses est invalide.");
   return values.map(parseExpenseShare);
 }
+export async function findExpenseShareForSource(
+  session: ClientSession,
+  sourceId: string,
+  fetcher: Fetcher = fetch,
+) {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(sourceId))
+    throw new Error("Référence de transaction invalide.");
+  const result = await requestPrivateTransfer<{ share: unknown } | null>(
+    session,
+    `/v1/transfers/expense-shares/me/source/${sourceId}`,
+    fetcher,
+  );
+  if (result?.share === null) return null;
+  const share = parseExpenseShare(result?.share);
+  if (share.sourceTransactionId !== sourceId)
+    throw new Error("Le partage ne correspond pas à cette transaction.");
+  return share;
+}
 export async function createExpenseShare(
   session: ClientSession,
   input: {
@@ -536,7 +554,7 @@ export async function transitionExpenseShare(
     result.status !== status
   )
     throw new Error("Le changement de statut du partage n’est pas confirmé.");
-  return { publicReference: ref, status };
+  return parseExpenseShare(result);
 }
 export async function remindExpenseShareParticipant(
   session: ClientSession,

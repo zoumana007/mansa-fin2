@@ -1917,6 +1917,14 @@ export class TransferService {
     });
   }
 
+  async findExpenseShareForSource(transactionId: string, userId: string) {
+    const share = await this.prisma.expenseShare.findFirst({
+      where: { creatorUserId: userId, sourceTransactionId: transactionId },
+      include: { participants: true },
+    });
+    return { share };
+  }
+
   /**
    * A payment request remains the sole collection attempt. This only keeps
    * the non-financial expense-share projection in sync with expired requests.
