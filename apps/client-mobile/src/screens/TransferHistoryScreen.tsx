@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
-import {
-  cancelClientTransfer,
-  getClientTransferReceipts,
-  getClientTransfers,
-  transferStatusLabel,
-} from "../api/transfers";
+import { cancelClientTransfer, transferStatusLabel } from "../api/transfers";
 import type { ClientTransfer, ClientTransferReceipt } from "../api/transfers";
 import { formatMinorAmount } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
+import { readTransferHistory } from "../services/transfer-history";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 
 type Props = ClientRuntime & { onReconfirmReviewedTransfer: (transfer: ClientTransfer) => void };
@@ -27,39 +23,46 @@ function TransferHistory({ connectionState, onReconfirmReviewedTransfer, session
   const [receipts, setReceipts] = useState<ClientTransferReceipt[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [receiptError, setReceiptError] = useState(false);
+  const generation = useRef(0);
+  const cancelling = useRef(false);
 
   const cancel = async (transferId: string) => {
-    if (session === null) return;
+    if (session === null || connectionState !== "online" || cancelling.current) return;
+    cancelling.current = true;
+    const revision = ++generation.current;
     setLoading(true);
     setError(null);
     try {
-      await cancelClientTransfer(session, transferId);
-      await load();
+      const confirmed = await cancelClientTransfer(session, transferId);
+      if (revision !== generation.current) return;
+      setTransfers(
+        (previous) =>
+          previous?.map((row) =>
+            row.id === confirmed.id ? { ...row, status: confirmed.status } : row,
+          ) ?? null,
+      );
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Annulation impossible.");
+      if (revision === generation.current)
+        setError(caught instanceof Error ? caught.message : "Annulation impossible.");
     } finally {
-      setLoading(false);
+      cancelling.current = false;
+      if (revision === generation.current) setLoading(false);
     }
   };
 
   const load = useCallback(async () => {
     if (session === null || connectionState !== "online") return;
+    const revision = ++generation.current;
     setLoading(true);
     setError(null);
-    try {
-      const [nextTransfers, nextReceipts] = await Promise.all([
-        getClientTransfers(session),
-        getClientTransferReceipts(session),
-      ]);
-      setTransfers(nextTransfers);
-      setReceipts(nextReceipts);
-    } catch (caught) {
-      setTransfers(null);
-      setReceipts(null);
-      setError(caught instanceof Error ? caught.message : "Transferts impossibles à charger.");
-    } finally {
-      setLoading(false);
-    }
+    const next = await readTransferHistory(session);
+    if (revision !== generation.current) return;
+    if (next.transfers === null) setError("Impossible d’actualiser les virements.");
+    else setTransfers(next.transfers);
+    setReceipts(next.receipts);
+    setReceiptError(next.receipts === null);
+    setLoading(false);
   }, [connectionState, session]);
 
   const receiptsByTransferReference = useMemo(
@@ -69,6 +72,9 @@ function TransferHistory({ connectionState, onReconfirmReviewedTransfer, session
 
   useEffect(() => {
     void load();
+    return () => {
+      generation.current++;
+    };
   }, [load]);
 
   if (session === null)
@@ -94,6 +100,12 @@ function TransferHistory({ connectionState, onReconfirmReviewedTransfer, session
         Actualiser
       </ActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
+      {receiptError && transfers !== null && transfers.length > 0 ? (
+        <ContentState
+          message="Les reçus n’ont pas pu être chargés. Actualisez pour réessayer."
+          state="error"
+        />
+      ) : null}
       {transfers === null && error !== null ? null : transfers === null ||
         transfers.length === 0 ? (
         <ContentState message="Aucun transfert envoyé depuis ce compte." state="empty" />
@@ -120,6 +132,7 @@ function TransferHistory({ connectionState, onReconfirmReviewedTransfer, session
               {transfer.status === "PENDING_CONFIRMATION" ? (
                 <ActionButton
                   accessibilityHint="Affiche un nouveau devis avant de confirmer ce transfert approuvé"
+                  disabled={loading || error !== null}
                   onPress={() => {
                     onReconfirmReviewedTransfer(transfer);
                   }}
