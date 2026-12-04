@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
@@ -15,11 +15,19 @@ import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
-export function BeneficiariesScreen({
-  session,
-  connectionState,
-  onSendToRecipient,
-}: ClientRuntime & { onSendToRecipient: (recipientHandle: string) => void }) {
+type Props = ClientRuntime & { onSendToRecipient: (recipientHandle: string) => void };
+
+export function BeneficiariesScreen(props: Props) {
+  const { session } = props;
+  return (
+    <BeneficiaryList
+      key={JSON.stringify([session?.apiBaseUrl, session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function BeneficiaryList({ session, connectionState, onSendToRecipient }: Props) {
   const [items, setItems] = useState<ClientBeneficiary[]>([]);
   const [handle, setHandle] = useState("");
   const [nicknameById, setNicknameById] = useState<Record<string, string>>({});
@@ -27,17 +35,66 @@ export function BeneficiariesScreen({
   const [mansaContacts, setMansaContacts] = useState<MansaPhoneContact[]>([]);
   const [loadingContacts, setLoadingContacts] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [listState, setListState] = useState<"loading" | "ready" | "error">("loading");
+  const running = useRef(false);
+  const revision = useRef(0);
   const load = useCallback(async () => {
-    if (session !== null && connectionState === "online")
-      setItems(await getClientBeneficiaries(session));
+    if (session === null || connectionState !== "online") return;
+    const read = ++revision.current;
+    setListState("loading");
+    try {
+      const next = await getClientBeneficiaries(session);
+      if (!Array.isArray(next)) throw new Error("Liste invalide.");
+      if (read !== revision.current) return;
+      setItems(next);
+      setListState("ready");
+    } catch {
+      if (read === revision.current) setListState("error");
+    }
   }, [connectionState, session]);
   useEffect(() => {
-    void load().catch(() => {
-      setError("Bénéficiaires indisponibles.");
-    });
+    void load();
+    return () => {
+      revision.current++;
+    };
   }, [load]);
   if (session === null || connectionState !== "online")
     return <ContentState state="empty" message="Les bénéficiaires nécessitent une connexion." />;
+  const mutate = async (action: () => Promise<void>, failure: string) => {
+    if (running.current || listState !== "ready") return;
+    running.current = true;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await action();
+    } catch {
+      setError(failure);
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  const update = (id: string, command: Parameters<typeof updateClientBeneficiary>[2]) =>
+    mutate(async () => {
+      const confirmed = await updateClientBeneficiary(session, id, command);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === confirmed.id
+            ? {
+                ...item,
+                nickname: confirmed.nickname,
+                status: confirmed.status,
+                isFavorite: confirmed.isFavorite,
+              }
+            : item,
+        ),
+      );
+      setNotice("Modification confirmée par Mansa.");
+    }, "Modification non confirmée. Actualisez avant de réessayer.");
+  const disabled = busy || listState !== "ready";
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <GlassPanel>
@@ -49,6 +106,25 @@ export function BeneficiariesScreen({
           un tiers.
         </Text>
       </GlassPanel>
+      <ActionButton
+        accessibilityHint="Vérifie la liste de vos bénéficiaires avec Mansa"
+        disabled={busy || listState === "loading"}
+        onPress={() => void load()}
+        variant="secondary"
+      >
+        {listState === "loading" ? "Actualisation…" : "Actualiser"}
+      </ActionButton>
+      {listState === "error" ? (
+        <ContentState
+          state="error"
+          message="Impossible de vérifier les bénéficiaires. Actualisez pour réessayer."
+        />
+      ) : null}
+      {notice === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.body}>
+          {notice}
+        </Text>
+      )}
       <ActionButton
         accessibilityHint="Demande l’autorisation puis recherche les contacts déjà sur Mansa"
         disabled={loadingContacts}
@@ -101,12 +177,16 @@ export function BeneficiariesScreen({
       />
       <ActionButton
         accessibilityHint="Enregistre un bénéficiaire Mansa vérifié"
+        disabled={disabled || handle.trim().length === 0}
         onPress={() => {
-          void createClientBeneficiary(session, { recipientHandle: handle })
-            .then(load)
-            .catch(() => {
-              setError("Ajout impossible.");
+          void mutate(async () => {
+            await createClientBeneficiary(session, {
+              recipientHandle: handle.trim().replace(/^@/, "").toLowerCase(),
             });
+            setHandle("");
+            setNotice("Bénéficiaire enregistré par Mansa.");
+            await load();
+          }, "Ajout non confirmé.");
         }}
       >
         Ajouter
@@ -141,14 +221,11 @@ export function BeneficiariesScreen({
           />
           <ActionButton
             accessibilityHint="Enregistre le surnom de ce bénéficiaire"
+            disabled={disabled}
             onPress={() => {
               const nickname = (nicknameById[item.id] ?? item.nickname ?? "").trim();
               if (nickname.length === 0) return;
-              void updateClientBeneficiary(session, item.id, { nickname })
-                .then(load)
-                .catch(() => {
-                  setError("Modification impossible.");
-                });
+              void update(item.id, { nickname });
             }}
             variant="secondary"
           >
@@ -156,26 +233,20 @@ export function BeneficiariesScreen({
           </ActionButton>
           <ActionButton
             accessibilityHint="Ajoute ou retire ce bénéficiaire des favoris"
+            disabled={disabled}
             onPress={() => {
-              void updateClientBeneficiary(session, item.id, { isFavorite: !item.isFavorite })
-                .then(load)
-                .catch(() => {
-                  setError("Modification impossible.");
-                });
+              void update(item.id, { isFavorite: !item.isFavorite });
             }}
           >
             {item.isFavorite ? "Retirer des favoris" : "Favori"}
           </ActionButton>
           <ActionButton
             accessibilityHint="Masque ce bénéficiaire"
+            disabled={disabled || item.status === "BLOCKED"}
             onPress={() => {
-              void updateClientBeneficiary(session, item.id, {
+              void update(item.id, {
                 status: item.status === "HIDDEN" ? "ACTIVE" : "HIDDEN",
-              })
-                .then(load)
-                .catch(() => {
-                  setError("Modification impossible.");
-                });
+              });
             }}
             variant="secondary"
           >
@@ -183,12 +254,9 @@ export function BeneficiariesScreen({
           </ActionButton>
           <ActionButton
             accessibilityHint="Bloque ce bénéficiaire"
+            disabled={disabled || item.status === "BLOCKED"}
             onPress={() => {
-              void updateClientBeneficiary(session, item.id, { status: "BLOCKED" })
-                .then(load)
-                .catch(() => {
-                  setError("Modification impossible.");
-                });
+              void update(item.id, { status: "BLOCKED" });
             }}
             variant="secondary"
           >
@@ -206,25 +274,24 @@ export function BeneficiariesScreen({
           />
           <ActionButton
             accessibilityHint="Signale ce bénéficiaire à Mansa Risk"
+            disabled={disabled}
             onPress={() => {
               const reason = (reportReasonById[item.id] ?? "").trim();
               if (reason.length < 5) {
                 setError("Décrivez le motif du signalement.");
                 return;
               }
-              void getWalletContext(session)
-                .then((wallet) =>
-                  reportClientBeneficiary(session, item.id, {
-                    reason,
-                    countryCode: wallet.countryCode,
-                    environment: wallet.environment,
-                    locale: "fr-FR",
-                  }),
-                )
-                .then(load)
-                .catch(() => {
-                  setError("Signalement impossible.");
+              void mutate(async () => {
+                const wallet = await getWalletContext(session);
+                const report = await reportClientBeneficiary(session, item.id, {
+                  reason,
+                  countryCode: wallet.countryCode,
+                  environment: wallet.environment,
+                  locale: "fr-FR",
                 });
+                setReportReasonById((current) => ({ ...current, [item.id]: "" }));
+                setNotice(`Signalement confirmé · ${report.publicReference}`);
+              }, "Signalement non confirmé.");
             }}
             variant="secondary"
           >

@@ -18,6 +18,7 @@ import {
   quoteMansaTransfer,
   reconfirmReviewedMansaTransfer,
   reconcileMansaTransfer,
+  reportClientBeneficiary,
   reconcileClientPaymentRequest,
   transferEstimatedCompletionLabel,
   transferStatusLabel,
@@ -401,6 +402,35 @@ const privateTransferSession: ClientSession = {
   apiBaseUrl: "https://api.mansa.test",
   payerWalletId: "wallet-id",
 };
+
+void test("a beneficiary report needs a valid reference linked to the requested beneficiary", async () => {
+  const command = {
+    reason: "Signalement test",
+    countryCode: "ML",
+    environment: "test",
+    locale: "fr-FR",
+  };
+  const publicReference = `cbr_${"a".repeat(32)}`;
+  const id = "beneficiary";
+  assert.deepEqual(
+    await reportClientBeneficiary(
+      privateTransferSession,
+      id,
+      command,
+      privateTransferReply({ beneficiaryId: id, publicReference }),
+    ),
+    { publicReference },
+  );
+  for (const payload of [
+    { beneficiaryId: "other", publicReference },
+    { beneficiaryId: id, publicReference: "invalid" },
+  ]) {
+    await assert.rejects(
+      reportClientBeneficiary(privateTransferSession, id, command, privateTransferReply(payload)),
+      /pas été confirmé/u,
+    );
+  }
+});
 
 function privateTransferReply(value: unknown): typeof fetch {
   return (_input, init) => {

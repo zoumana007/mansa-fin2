@@ -690,18 +690,22 @@ export async function updateClientBeneficiary(
     throw new Error("La modification de ce bénéficiaire n’a pas été confirmée.");
   return updated;
 }
-export function reportClientBeneficiary(
+export async function reportClientBeneficiary(
   session: ClientSession,
   id: string,
   input: { reason: string; countryCode: string; environment: string; locale: string },
   fetcher: Fetcher = fetch,
 ): Promise<{ publicReference: string }> {
-  return requestPrivateTransfer(
-    session,
-    `/v1/transfers/beneficiaries/${encodeURIComponent(id)}/reports`,
-    fetcher,
-    { method: "POST", body: input },
-  );
+  const result = await requestPrivateTransfer<{
+    publicReference: string;
+    beneficiaryId: string;
+  } | null>(session, `/v1/transfers/beneficiaries/${encodeURIComponent(id)}/reports`, fetcher, {
+    method: "POST",
+    body: input,
+  });
+  if (result?.beneficiaryId !== id || !/^cbr_[a-f0-9]{32}$/.test(result.publicReference))
+    throw new Error("Le signalement de ce bénéficiaire n’a pas été confirmé.");
+  return { publicReference: result.publicReference };
 }
 
 export function acceptClientPaymentRequest(
