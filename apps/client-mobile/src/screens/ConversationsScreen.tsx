@@ -1,15 +1,31 @@
-import { useCallback, useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
   getPaymentConversationEnvelopes,
   getPaymentConversations,
+  getConversationExpenses,
+  type ConversationExpense,
   type PaymentConversation,
 } from "../api/payment-conversations";
 import { ContentState } from "../components/ContentState";
 import { MansaIcon } from "../components/MansaIcon";
+import { ActionButton } from "../components/ActionButton";
+import { ClientModal } from "../components/ClientModal";
+import { formatMinorAmount } from "../api/wallet";
+import {
+  conversationBackgrounds,
+  type ConversationBackgroundId,
+} from "../theme/conversation-background";
+import {
+  importConversationPhoto,
+  loadConversationBackground,
+  saveConversationPreset,
+  type ConversationBackground,
+} from "../services/conversation-background-device";
+import { conversationTimeline, type ConversationText } from "../utils/conversation-timeline";
 import {
   confirmConversationKeys,
   ConversationKeyConfirmationRequired,
@@ -32,20 +48,43 @@ function directRecipientHandle(conversation: PaymentConversation) {
   return conversation.participants[0]?.user.profile?.mansaIdentifier?.replace(/^@/, "") ?? null;
 }
 
-export function ConversationsScreen({
+type Props = ClientRuntime & {
+  onSendToRecipient: (recipientHandle: string) => void;
+  onRequestFromRecipient: (recipientHandle: string) => void;
+  onSplitExpenseGroup: (groupReference: string) => void;
+};
+
+export function ConversationsScreen(props: Props) {
+  return (
+    <ConversationJourney
+      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
+      {...props}
+    />
+  );
+}
+
+function ConversationJourney({
   session,
   connectionState,
   onSendToRecipient,
   onRequestFromRecipient,
   onSplitExpenseGroup,
-}: ClientRuntime & {
-  onSendToRecipient: (recipientHandle: string) => void;
-  onRequestFromRecipient: (recipientHandle: string) => void;
-  onSplitExpenseGroup: (groupReference: string) => void;
-}) {
+}: Props) {
   const [items, setItems] = useState<PaymentConversation[]>([]);
   const [selected, setSelected] = useState<PaymentConversation | null>(null);
-  const [messages, setMessages] = useState<string[]>([]);
+  const [messages, setMessages] = useState<ConversationText[]>([]);
+  const [expenses, setExpenses] = useState<ConversationExpense[]>([]);
+  const [expenseError, setExpenseError] = useState(false);
+  const [expenseRevision, setExpenseRevision] = useState(0);
+  const [background, setBackground] = useState<{
+    reference: string;
+    value: ConversationBackground;
+  } | null>(null);
+  const [backgroundEditor, setBackgroundEditor] = useState(false);
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
+  const [backgroundError, setBackgroundError] = useState<string | null>(null);
+  const backgroundMutation = useRef(false);
+  const openThread = useRef<string | null>(null);
   const [nextEnvelopeCursor, setNextEnvelopeCursor] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -70,28 +109,81 @@ export function ConversationsScreen({
     void load();
   }, [load]);
 
+  const selectedReference = selected?.publicReference;
+  useEffect(() => {
+    if (session === null || selectedReference === undefined || connectionState !== "online") return;
+    let active = true;
+    void getConversationExpenses(session, selectedReference)
+      .then((shares) => {
+        if (active) {
+          setExpenses(shares);
+          setExpenseError(false);
+        }
+      })
+      .catch(() => {
+        if (active) setExpenseError(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [session, selectedReference, connectionState, expenseRevision]);
+
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined || selectedReference === undefined)
+      return;
+    let active = true;
+    void loadConversationBackground({ apiBaseUrl, payerWalletId }, selectedReference)
+      .then((value) => {
+        if (active) setBackground({ reference: selectedReference, value });
+      })
+      .catch(() => {
+        if (active) setBackgroundError("Impossible de charger ce fond.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId, selectedReference]);
+
   const openConversation = async (conversation: PaymentConversation) => {
     if (session === null) return;
+    const reference = conversation.publicReference;
+    if (openThread.current !== reference) {
+      setExpenses([]);
+      setExpenseError(false);
+      setDraft("");
+      setNeedsKeyConfirmation(false);
+      setKeyFingerprints([]);
+      setBackgroundEditor(false);
+      setBackgroundError(null);
+    }
+    openThread.current = reference;
     setSelected(conversation);
     setMessages([]);
+    setNextEnvelopeCursor(null);
     try {
       const [page, { material }] = await Promise.all([
         getPaymentConversationEnvelopes(session, conversation.publicReference),
         ensureConversationCryptoReady(session),
       ]);
+      if (openThread.current !== reference) return;
       setMessages(
-        page.items.map((envelope) =>
-          decryptConversationEnvelope(
+        page.items.map((envelope) => ({
+          id: envelope.message.publicReference,
+          createdAt: envelope.message.createdAt,
+          text: decryptConversationEnvelope(
             material,
             envelope.message.senderDeviceKey.publicKey,
             envelope,
           ),
-        ),
+        })),
       );
       setNextEnvelopeCursor(page.nextCursor);
       setError(null);
     } catch {
-      setError("Le fil chiffré ne peut pas être ouvert sur cet appareil.");
+      if (openThread.current === reference)
+        setError("Le fil chiffré ne peut pas être ouvert sur cet appareil.");
     }
   };
 
@@ -102,13 +194,48 @@ export function ConversationsScreen({
         getPaymentConversationEnvelopes(session, selected.publicReference, nextEnvelopeCursor),
         ensureConversationCryptoReady(session),
       ]);
-      const older = page.items.map((envelope) =>
-        decryptConversationEnvelope(material, envelope.message.senderDeviceKey.publicKey, envelope),
-      );
-      setMessages((current) => [...older, ...current]);
+      if (openThread.current !== selected.publicReference) return;
+      const older = page.items.map((envelope) => ({
+        id: envelope.message.publicReference,
+        createdAt: envelope.message.createdAt,
+        text: decryptConversationEnvelope(
+          material,
+          envelope.message.senderDeviceKey.publicKey,
+          envelope,
+        ),
+      }));
+      setMessages((current) => [
+        ...older.filter((entry) => !current.some((item) => item.id === entry.id)),
+        ...current,
+      ]);
       setNextEnvelopeCursor(page.nextCursor);
     } catch {
       setError("Les messages plus anciens ne peuvent pas être chargés sur cet appareil.");
+    }
+  };
+
+  const chooseBackground = async (option: ConversationBackgroundId | "import") => {
+    if (session === null || selectedReference === undefined || backgroundMutation.current) return;
+    backgroundMutation.current = true;
+    setBackgroundBusy(true);
+    setBackgroundError(null);
+    try {
+      const value =
+        option === "import"
+          ? await importConversationPhoto(session, selectedReference)
+          : await saveConversationPreset(session, selectedReference, option);
+      if (value !== null && openThread.current === selectedReference) {
+        setBackground({ reference: selectedReference, value });
+        setBackgroundEditor(false);
+      }
+    } catch (caught) {
+      if (openThread.current === selectedReference)
+        setBackgroundError(
+          caught instanceof Error ? caught.message : "Le fond n’a pas pu être enregistré.",
+        );
+    } finally {
+      backgroundMutation.current = false;
+      setBackgroundBusy(false);
     }
   };
 
@@ -116,11 +243,13 @@ export function ConversationsScreen({
     if (session === null || selected === null || draft.trim().length === 0) return;
     try {
       await sendEncryptedConversationMessage(session, selected.publicReference, draft.trim());
+      if (openThread.current !== selected.publicReference) return;
       setDraft("");
       setNeedsKeyConfirmation(false);
       setKeyFingerprints([]);
       await openConversation(selected);
     } catch (caught) {
+      if (openThread.current !== selected.publicReference) return;
       if (caught instanceof ConversationKeyConfirmationRequired) {
         setNeedsKeyConfirmation(true);
         setKeyFingerprints(caught.keys);
@@ -173,23 +302,116 @@ export function ConversationsScreen({
         )}
       </ScrollView>
     );
+  const appearance = background?.reference === selected.publicReference ? background.value : null;
+  const presetColor =
+    appearance?.kind === "preset"
+      ? conversationBackgrounds.find((item) => item.id === appearance.id)?.color
+      : undefined;
+  const timeline = conversationTimeline(messages, expenses);
   return (
-    <View style={styles.detail}>
+    <View
+      style={[styles.detail, presetColor === undefined ? null : { backgroundColor: presetColor }]}
+    >
+      {appearance?.kind === "photo" ? (
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Image
+            accessible={false}
+            resizeMode="cover"
+            source={{ uri: appearance.uri }}
+            style={styles.backgroundImage}
+          />
+          <View style={styles.backgroundShade} />
+        </View>
+      ) : null}
       <View style={styles.detailHeader}>
         <MotionPressable
           accessibilityLabel="Retour aux conversations"
           onPress={() => {
+            openThread.current = null;
             setSelected(null);
           }}
           style={styles.iconButton}
         >
           <MansaIcon name="chevronLeft" />
         </MotionPressable>
-        <View>
+        <View style={styles.rowCopy}>
           <Text style={styles.rowTitle}>{conversationTitle(selected)}</Text>
           <Text style={styles.rowMeta}>Chiffré de bout en bout</Text>
         </View>
+        <MotionPressable
+          accessibilityRole="button"
+          accessibilityLabel="Changer le fond de la discussion"
+          style={styles.iconButton}
+          onPress={() => {
+            setBackgroundEditor(true);
+          }}
+        >
+          <MansaIcon color={colors.text} name="sparkle" />
+        </MotionPressable>
       </View>
+      <ClientModal
+        visible={backgroundEditor}
+        onRequestClose={() => {
+          if (!backgroundBusy) setBackgroundEditor(false);
+        }}
+      >
+        <ScrollView contentContainerStyle={styles.backgroundOptions}>
+          <Text accessibilityRole="header" style={styles.title}>
+            Fond de la discussion
+          </Text>
+          <Text style={styles.copy}>
+            Visible uniquement sur cet appareil. La photo n’est pas envoyée aux autres participants.
+          </Text>
+          <View style={styles.actions}>
+            {conversationBackgrounds.map((preset) => (
+              <MotionPressable
+                key={preset.id}
+                accessibilityRole="button"
+                accessibilityLabel={preset.label}
+                accessibilityState={{
+                  selected: appearance?.kind === "preset" && appearance.id === preset.id,
+                  disabled: backgroundBusy,
+                }}
+                disabled={backgroundBusy}
+                onPress={() => {
+                  void chooseBackground(preset.id);
+                }}
+                style={[styles.swatch, { backgroundColor: preset.color }]}
+              >
+                <Text style={styles.actionText}>{preset.label}</Text>
+              </MotionPressable>
+            ))}
+          </View>
+          {backgroundError === null ? null : (
+            <ContentState state="error" message={backgroundError} />
+          )}
+          <ActionButton
+            accessibilityHint="Choisit une photo JPEG ou PNG à conserver sur le téléphone"
+            disabled={backgroundBusy}
+            onPress={() => void chooseBackground("import")}
+          >
+            Importer une photo
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Restaure le fond Mansa"
+            disabled={backgroundBusy}
+            variant="secondary"
+            onPress={() => void chooseBackground("default")}
+          >
+            Fond par défaut
+          </ActionButton>
+          <ActionButton
+            accessibilityHint="Ferme les réglages du fond"
+            disabled={backgroundBusy}
+            variant="secondary"
+            onPress={() => {
+              setBackgroundEditor(false);
+            }}
+          >
+            Fermer
+          </ActionButton>
+        </ScrollView>
+      </ClientModal>
       <View style={styles.actions}>
         {selected.kind === "GROUP" && selected.expenseGroup !== null ? (
           <MotionPressable
@@ -239,14 +461,29 @@ export function ConversationsScreen({
             <Text style={styles.olderText}>Messages plus anciens</Text>
           </MotionPressable>
         )}
-        {messages.length === 0 ? (
+        {expenseError ? (
+          <ActionButton
+            accessibilityHint="Recharge les partages sans toucher aux messages"
+            variant="secondary"
+            onPress={() => {
+              setExpenseRevision((current) => current + 1);
+            }}
+          >
+            Réessayer les partages
+          </ActionButton>
+        ) : null}
+        {timeline.length === 0 ? (
           <ContentState state="empty" message="Aucun message dans ce fil." />
         ) : (
-          messages.map((message, index) => (
-            <View key={`${message}-${String(index)}`} style={styles.message}>
-              <Text style={styles.messageCopy}>{message}</Text>
-            </View>
-          ))
+          timeline.map((entry) =>
+            entry.kind === "message" ? (
+              <View key={entry.id} style={styles.message}>
+                <Text style={styles.messageCopy}>{entry.message.text}</Text>
+              </View>
+            ) : (
+              <ConversationExpenseCard key={entry.id} expense={entry.expense} />
+            ),
+          )
         )}
       </ScrollView>
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
@@ -301,7 +538,63 @@ export function ConversationsScreen({
   );
 }
 
+const expenseStatus: Record<string, string> = {
+  OPEN: "Ouvert",
+  CLOSED: "Clôturé",
+  CANCELLED: "Annulé",
+  PAID: "Payée",
+  PENDING: "En attente",
+  DECLINED: "Refusée",
+  EXPIRED: "Expirée",
+};
+
+function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) {
+  return (
+    <View style={styles.expenseCard}>
+      <Text style={styles.rowMeta}>
+        DÉPENSE PARTAGÉE · {expenseStatus[expense.status] ?? expense.status}
+      </Text>
+      <Text accessibilityRole="header" style={styles.rowTitle}>
+        {formatMinorAmount(expense.totalAmount, expense.currencyCode)}
+      </Text>
+      {expense.myPart === null ? null : (
+        <Text style={styles.copy}>
+          Votre part : {formatMinorAmount(expense.myPart.amount, expense.currencyCode)} ·{" "}
+          {expenseStatus[expense.myPart.status] ?? expense.myPart.status}
+        </Text>
+      )}
+      <Text selectable style={styles.rowMeta}>
+        {expense.publicReference}
+      </Text>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  backgroundImage: { width: "100%", height: "100%" },
+  backgroundShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8,10,14,0.70)" },
+  backgroundOptions: {
+    backgroundColor: colors.background,
+    flexGrow: 1,
+    gap: spacing.md,
+    padding: spacing.lg,
+    paddingTop: spacing.xl,
+  },
+  swatch: {
+    borderRadius: radius.md,
+    padding: spacing.md,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.14)",
+  },
+  expenseCard: {
+    alignSelf: "stretch",
+    backgroundColor: "#191C23",
+    gap: spacing.xs,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.12)",
+  },
   list: { gap: spacing.sm, padding: spacing.md },
   heading: { gap: 4, paddingBottom: spacing.sm },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },

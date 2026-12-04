@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query, Req } from "@nestjs/common";
+import { Body, Controller, Get, Header, Param, Post, Put, Query, Req } from "@nestjs/common";
 import {
   ArrayMinSize,
   IsArray,
@@ -86,6 +86,18 @@ export class PaymentConversationController {
       request.authentication,
       publicReference,
       query.before,
+    );
+  }
+
+  @Get(":publicReference/expense-shares")
+  @Header("Cache-Control", "no-store")
+  listConversationExpenseShares(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.conversations.listConversationExpenseShares(
+      request.authentication,
+      publicReference,
     );
   }
 

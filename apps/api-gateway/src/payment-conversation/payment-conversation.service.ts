@@ -130,6 +130,78 @@ export class PaymentConversationService {
     });
   }
 
+  async listConversationExpenseShares(
+    authentication: AuthenticationContext,
+    publicReference: string,
+  ) {
+    const userId = authentication.userId;
+    const conversation = await this.prisma.paymentConversation.findFirst({
+      where: { publicReference, participants: { some: { userId } } },
+      select: {
+        kind: true,
+        expenseGroupId: true,
+        countryCode: true,
+        environment: true,
+        participants: { select: { userId: true } },
+      },
+    });
+    if (conversation === null) throw new UnauthorizedException("Conversation is unavailable");
+    const peer = conversation.participants.find((item) => item.userId !== userId);
+    const soleRecipient = (recipient: string) => ({
+      some: { userId: recipient },
+      none: { OR: [{ userId: null }, { userId: { not: recipient } }] },
+    });
+    const context =
+      conversation.kind === "GROUP" && conversation.expenseGroupId !== null
+        ? { expenseGroupId: conversation.expenseGroupId }
+        : conversation.kind === "DIRECT" &&
+            conversation.participants.length === 2 &&
+            peer !== undefined
+          ? {
+              expenseGroupId: null,
+              OR: [
+                {
+                  creatorUserId: userId,
+                  participants: soleRecipient(peer.userId),
+                },
+                {
+                  creatorUserId: peer.userId,
+                  participants: soleRecipient(userId),
+                },
+              ],
+            }
+          : null;
+    if (context === null) return [];
+    const shares = await this.prisma.expenseShare.findMany({
+      where: {
+        ...context,
+        countryCode: conversation.countryCode,
+        environment: conversation.environment,
+      },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: 50,
+      select: {
+        publicReference: true,
+        totalAmount: true,
+        currencyCode: true,
+        status: true,
+        createdAt: true,
+        participants: { where: { userId }, select: { amount: true, status: true } },
+      },
+    });
+    return shares.map(({ participants, ...share }) => ({
+      ...share,
+      totalAmount: share.totalAmount.toString(),
+      myPart:
+        participants[0] === undefined
+          ? null
+          : {
+              amount: participants[0].amount.toString(),
+              status: participants[0].status,
+            },
+    }));
+  }
+
   async listOwnDeviceEnvelopes(
     authentication: AuthenticationContext,
     conversationReference: string,

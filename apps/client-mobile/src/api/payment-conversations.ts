@@ -1,4 +1,5 @@
 import type { ClientSession } from "./client-session";
+import { requestPrivateAccount } from "./private-account-request";
 
 export interface PaymentConversation {
   publicReference: string;
@@ -35,6 +36,69 @@ export interface PaymentConversationEnvelope {
 export interface PaymentConversationEnvelopePage {
   items: PaymentConversationEnvelope[];
   nextCursor: string | null;
+}
+
+export interface ConversationExpense {
+  publicReference: string;
+  totalAmount: string;
+  currencyCode: string;
+  status: string;
+  createdAt: string;
+  myPart: { amount: string; status: string } | null;
+}
+
+export async function getConversationExpenses(
+  session: ClientSession,
+  reference: string,
+  fetcher: typeof fetch = fetch,
+) {
+  if (!/^pcv_[a-f0-9]{32}$/.test(reference)) throw new Error("Discussion invalide.");
+  const raw = await requestPrivateAccount<unknown>(
+    session,
+    `/v1/payment-conversations/${reference}/expense-shares`,
+    { method: "GET", error: "Les partages du fil sont indisponibles." },
+    fetcher,
+  );
+  if (!Array.isArray(raw)) throw new Error("Historique des partages invalide.");
+  const items: unknown[] = raw;
+  return items.map((value): ConversationExpense => {
+    if (typeof value !== "object" || value === null) throw new Error("Partage du fil invalide.");
+    const item = value as Record<string, unknown>;
+    if (
+      typeof item.publicReference !== "string" ||
+      !/^exp_[a-f0-9]{32}$/.test(item.publicReference) ||
+      typeof item.totalAmount !== "string" ||
+      !/^[1-9]\d{0,38}$/.test(item.totalAmount) ||
+      typeof item.currencyCode !== "string" ||
+      !/^[A-Z]{3}$/.test(item.currencyCode) ||
+      typeof item.status !== "string" ||
+      typeof item.createdAt !== "string" ||
+      !Number.isFinite(Date.parse(item.createdAt))
+    )
+      throw new Error("Partage du fil invalide.");
+    let myPart: ConversationExpense["myPart"] = null;
+    if (item.myPart !== null) {
+      if (
+        typeof item.myPart !== "object" ||
+        !("amount" in item.myPart) ||
+        typeof item.myPart.amount !== "string" ||
+        !/^[1-9]\d{0,38}$/.test(item.myPart.amount) ||
+        BigInt(item.myPart.amount) > BigInt(item.totalAmount) ||
+        !("status" in item.myPart) ||
+        typeof item.myPart.status !== "string"
+      )
+        throw new Error("Part du fil invalide.");
+      myPart = { amount: item.myPart.amount, status: item.myPart.status };
+    }
+    return {
+      publicReference: item.publicReference,
+      totalAmount: item.totalAmount,
+      currencyCode: item.currencyCode,
+      status: item.status,
+      createdAt: item.createdAt,
+      myPart,
+    };
+  });
 }
 
 export interface ConversationRecipientDeviceKey {
