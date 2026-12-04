@@ -1727,7 +1727,7 @@ export class TransferService {
     if (saved === null) return null;
     const { expenseGroup, ...share } = saved;
     const expected = new Map(
-      input.participants.map((part) => [part.participantRef.trim().toLowerCase(), part.amount]),
+      input.participants.map((part) => [part.participantRef.trim().toLowerCase(), part]),
     );
     if (
       saved.totalAmount.toString() !== input.totalAmount ||
@@ -1741,9 +1741,13 @@ export class TransferService {
           expenseGroup.publicReference !== `exg_${publicReference.slice(4)}`
         : expenseGroup?.publicReference !== input.expenseGroupReference) ||
       saved.participants.length !== expected.size ||
-      saved.participants.some(
-        (part) => expected.get(part.participantRef) !== part.amount.toString(),
-      )
+      saved.participants.some((part) => {
+        const original = expected.get(part.participantRef);
+        return (
+          original?.amount !== part.amount.toString() ||
+          (original.externalGuest === true && part.userId !== null)
+        );
+      })
     )
       throw new ConflictException("The original expense share details do not match");
     return share;
@@ -1827,12 +1831,20 @@ export class TransferService {
             userId: string | null;
           }[];
           const assignedUsers = new Set<string>();
+          let guests = 0;
           const eligibleMembers =
             expenseGroup === null
               ? null
               : new Set(expenseGroup.memberships.map((member) => member.userId));
           for (const item of input.participants) {
             const participantRef = item.participantRef.trim().toLowerCase();
+            if (item.externalGuest === true) {
+              if (!/^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .’'_-]{0,59}$/u.test(participantRef))
+                throw new BadRequestException("An external guest needs a valid display name");
+              guests++;
+              participants.push({ participantRef, amount: BigInt(item.amount), userId: null });
+              continue;
+            }
             const profileLookup = {
               where: { OR: [{ username: participantRef }, { mansaIdentifier: participantRef }] },
               select: { userId: true } as const,
@@ -1871,9 +1883,9 @@ export class TransferService {
           if (
             expenseGroupId === null &&
             this.conversations !== undefined &&
-            assignedUsers.size === participants.length
+            assignedUsers.size + guests === participants.length
           ) {
-            if (assignedUsers.size === 1) {
+            if (participants.length === 1 && assignedUsers.size === 1) {
               const [recipientId] = assignedUsers;
               if (recipientId !== undefined)
                 await this.conversations.ensureDirectWithClient(database, {
@@ -1882,7 +1894,7 @@ export class TransferService {
                   countryCode: input.countryCode,
                   environment: input.environment,
                 });
-            } else if (assignedUsers.size > 1) {
+            } else if (participants.length > 1 && assignedUsers.size > 0) {
               const memberUserIds = [...assignedUsers];
               const group = await database.expenseGroup.create({
                 data: {

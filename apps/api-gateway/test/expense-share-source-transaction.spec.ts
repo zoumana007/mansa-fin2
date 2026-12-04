@@ -66,6 +66,56 @@ void test("a named group accepts only an unambiguous member before writing the s
   assert.equal(writes, 1);
 });
 
+void test("an explicit guest can have a share in a private group without getting a payment request", async () => {
+  let requests = 0;
+  const guest = { participantRef: "ami invité", amount: 500n, userId: null };
+  const database = {
+    expenseGroup: {
+      findFirst: () =>
+        Promise.resolve({
+          id: "group",
+          countryCode: "ML",
+          environment: "test",
+          memberships: [{ userId: "creator" }],
+        }),
+    },
+    expenseShare: {
+      create({ data }: { data: { expenseGroupId: string; participants: { create: unknown[] } } }) {
+        assert.equal(data.expenseGroupId, "group");
+        assert.deepEqual(data.participants.create, [guest]);
+        return Promise.resolve({ id: "share", participants: [guest] });
+      },
+      findUniqueOrThrow: () => Promise.resolve({ id: "share", participants: [guest] }),
+    },
+  };
+  const service = new TransferService(
+    {
+      clientPaymentRequest: {
+        findUnique: () => {
+          requests++;
+          return Promise.resolve(null);
+        },
+      },
+      expenseShare: database.expenseShare,
+      $transaction: (run: (client: typeof database) => Promise<unknown>) => run(database),
+    } as never,
+    {} as never,
+  );
+  const result = await service.createExpenseShare(
+    {
+      totalAmount: "1200",
+      countryCode: "ML",
+      currencyCode: "XOF",
+      environment: "test",
+      expenseGroupReference: "exg_group",
+      participants: [{ participantRef: "Ami invité", amount: "500", externalGuest: true }],
+    },
+    "creator",
+  );
+  assert.deepEqual(result.participants, [guest]);
+  assert.equal(requests, 0);
+});
+
 void test("single-recipient shares reuse the same thread; multi-recipient shares get one group", async () => {
   const keys: string[] = [];
   const shareGroups: (string | null)[] = [];

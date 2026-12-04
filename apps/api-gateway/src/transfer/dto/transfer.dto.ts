@@ -10,6 +10,7 @@ import {
   Max,
   Min,
   IsArray,
+  IsBoolean,
   ValidateNested,
 } from "class-validator";
 import { Type } from "class-transformer";
@@ -149,6 +150,7 @@ export class UpdateBeneficiaryReportDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 1000) resolutionNote?: string;
 }
 export class ExpenseShareParticipantDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() externalGuest?: boolean;
   @ApiProperty() @IsString() @Length(1, 100) participantRef!: string;
   @ApiProperty() @Matches(/^[1-9]\d*$/) amount!: string;
 }

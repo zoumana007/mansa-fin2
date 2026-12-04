@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  Share,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
@@ -39,12 +48,14 @@ import type { MansaPhoneContact } from "../api/profile";
 import {
   buildExpenseSharePlan,
   expenseShareSourceAmount,
+  isExpenseGuestName,
   normalizeExpenseParticipant,
 } from "../api/expense-share-plan";
 
 interface DraftParticipant {
   reference: string;
   amount: string;
+  externalGuest?: boolean;
 }
 const shareStatus: Record<string, string> = {
   OPEN: "Ouvert",
@@ -408,6 +419,7 @@ function ExpenseShareJourney({
     if (busy.current || historyState === "loading") return;
     const name = groupName.trim();
     const handles = participants
+      .filter((participant) => participant.externalGuest !== true)
       .map((participant) => normalizeExpenseParticipant(participant.reference))
       .filter(Boolean);
     if (name === "" || handles.length === 0) {
@@ -443,6 +455,39 @@ function ExpenseShareJourney({
       busy.current = false;
       setSubmitting(false);
     }
+  };
+  const addParticipant = (externalGuest: boolean) => {
+    const reference = normalizeExpenseParticipant(participantReference);
+    if (
+      externalGuest
+        ? !isExpenseGuestName(reference)
+        : reference.length === 0 || reference.length > 100
+    ) {
+      setError(
+        externalGuest
+          ? "Indiquez un prénom ou un surnom pour l’invité."
+          : "Saisissez un identifiant de participant valide.",
+      );
+      return;
+    }
+    if (
+      participants.some(
+        (participant) => normalizeExpenseParticipant(participant.reference) === reference,
+      )
+    ) {
+      setError("Ce participant est déjà ajouté.");
+      return;
+    }
+    setParticipants((current) => [
+      ...current,
+      {
+        reference,
+        amount: "",
+        ...(externalGuest ? { externalGuest: true } : {}),
+      },
+    ]);
+    setParticipantReference("");
+    setError(null);
   };
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
@@ -565,38 +610,33 @@ function ExpenseShareJourney({
       </View>
       <View style={styles.participantComposer}>
         <TextInput
-          accessibilityLabel="Identifiant du participant"
+          accessibilityLabel="Identifiant Mansa ou surnom de l’invité"
           editable={!submitting}
           onChangeText={setParticipantReference}
-          placeholder="Identifiant Mansa"
+          placeholder="Identifiant Mansa ou surnom"
           placeholderTextColor={colors.textMuted}
           style={styles.input}
           value={participantReference}
         />
         <ActionButton
-          accessibilityHint="Ajoute ce participant au partage"
+          accessibilityHint="Ajoute ce contact Mansa au partage"
           disabled={submitting}
           onPress={() => {
-            const reference = normalizeExpenseParticipant(participantReference);
-            if (reference.length === 0 || reference.length > 100) {
-              setError("Saisissez un identifiant de participant valide.");
-              return;
-            }
-            if (
-              participants.some(
-                (participant) => normalizeExpenseParticipant(participant.reference) === reference,
-              )
-            ) {
-              setError("Ce participant est déjà ajouté.");
-              return;
-            }
-            setParticipants((current) => [...current, { reference, amount: "" }]);
-            setParticipantReference("");
-            setError(null);
+            addParticipant(false);
           }}
           variant="secondary"
         >
-          Ajouter
+          Ajouter un contact Mansa
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Calcule une part pour un invité, sans compte ni demande de paiement Mansa"
+          disabled={submitting}
+          onPress={() => {
+            addParticipant(true);
+          }}
+          variant="secondary"
+        >
+          Ajouter un invité externe
         </ActionButton>
       </View>
       {participants.map((participant) => {
@@ -606,7 +646,10 @@ function ExpenseShareJourney({
         return (
           <View key={participant.reference} style={styles.participantItem}>
             <View style={styles.participantRow}>
-              <Text style={styles.sourceTitle}>{participant.reference}</Text>
+              <Text style={styles.sourceTitle}>
+                {participant.reference}
+                {participant.externalGuest === true ? " · invité" : ""}
+              </Text>
               {splitMode === "EQUAL" ? (
                 <Text style={styles.body}>
                   {calculated === undefined
@@ -870,14 +913,36 @@ function ExpenseShareJourney({
                 </Text>
               ))}
             {item.participants.map((participant) => (
-              <Text key={participant.id} style={styles.body}>
-                {participant.participantRef} ·{" "}
-                {formatMinorAmount(participant.amount, item.currencyCode)} ·{" "}
-                {participant.status === "PENDING" &&
-                participant.paymentRequestPublicReference == null
-                  ? "Aucune demande envoyée"
-                  : (participantStatus[participant.status] ?? participant.status)}
-              </Text>
+              <View key={participant.id}>
+                <Text style={styles.body}>
+                  {participant.participantRef} ·{" "}
+                  {formatMinorAmount(participant.amount, item.currencyCode)} ·{" "}
+                  {participant.userId === null && participant.status === "PENDING"
+                    ? "Invité externe · aucun paiement Mansa demandé"
+                    : participant.status === "PENDING" &&
+                        participant.paymentRequestPublicReference == null
+                      ? "Aucune demande envoyée"
+                      : (participantStatus[participant.status] ?? participant.status)}
+                </Text>
+                {participant.userId === null &&
+                participant.status === "PENDING" &&
+                item.status === "OPEN" ? (
+                  <ActionButton
+                    accessibilityHint="Partage uniquement le montant de cet invité, sans lien de paiement"
+                    variant="secondary"
+                    disabled={submitting}
+                    onPress={() => {
+                      void Share.share({
+                        message: `Ta part de la dépense : ${formatMinorAmount(participant.amount, item.currencyCode)}. Ce message est informatif : aucun paiement n’a été lancé par Mansa.`,
+                      }).catch(() => {
+                        setError("Impossible de partager le montant.");
+                      });
+                    }}
+                  >
+                    Partager le montant de {participant.participantRef}
+                  </ActionButton>
+                ) : null}
+              </View>
             ))}
             {item.status === "OPEN"
               ? item.participants

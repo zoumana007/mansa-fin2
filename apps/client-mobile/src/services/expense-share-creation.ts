@@ -3,6 +3,7 @@ import * as SecureStore from "expo-secure-store";
 import type { ClientSession } from "../api/client-session";
 import { createExpenseShare, reconcileExpenseShare, TransferApiError } from "../api/transfers";
 import { createCommandJournal } from "./request-creation-journal";
+import { isExpenseGuestName } from "../api/expense-share-plan";
 
 type Scope = Pick<ClientSession, "apiBaseUrl" | "payerWalletId">;
 export type ExpenseShareCreation = Parameters<typeof createExpenseShare>[1] & {
@@ -35,7 +36,10 @@ function decode(raw: string | null): ExpenseShareCreation | null {
       typeof part.participantRef !== "string" ||
       !("amount" in part) ||
       typeof part.amount !== "string" ||
-      !/^[1-9]\d{0,38}$/.test(part.amount)
+      !/^[1-9]\d{0,38}$/.test(part.amount) ||
+      ("externalGuest" in part &&
+        (typeof part.externalGuest !== "boolean" ||
+          (part.externalGuest && !isExpenseGuestName(part.participantRef))))
     )
       throw new Error("Une part enregistrée ne peut pas être restaurée.");
   }

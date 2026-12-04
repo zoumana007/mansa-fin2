@@ -483,7 +483,7 @@ export async function createExpenseShare(
     environment: string;
     sourceTransactionId?: string;
     expenseGroupReference?: string;
-    participants: { participantRef: string; amount: string }[];
+    participants: { participantRef: string; amount: string; externalGuest?: boolean }[];
   },
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseShare> {
@@ -497,7 +497,7 @@ export async function createExpenseShare(
 
 function confirmExpenseShare(saved: unknown, submitted: Parameters<typeof createExpenseShare>[1]) {
   const expected = new Map(
-    submitted.participants.map((item) => [item.participantRef.trim().toLowerCase(), item.amount]),
+    submitted.participants.map((item) => [item.participantRef.trim().toLowerCase(), item]),
   );
   try {
     const share = parseExpenseShare(saved);
@@ -506,7 +506,14 @@ function confirmExpenseShare(saved: unknown, submitted: Parameters<typeof create
       share.currencyCode !== submitted.currencyCode ||
       share.totalAmount !== submitted.totalAmount ||
       share.participants.length !== expected.size ||
-      share.participants.some((part) => expected.get(part.participantRef) !== part.amount)
+      share.participants.some((part) => {
+        const original = expected.get(part.participantRef);
+        return (
+          original?.amount !== part.amount ||
+          (original.externalGuest === true &&
+            (part.userId !== null || part.paymentRequestPublicReference != null))
+        );
+      })
     )
       throw new Error("Confirmation invalide.");
     return share;

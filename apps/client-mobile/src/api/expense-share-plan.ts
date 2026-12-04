@@ -6,6 +6,9 @@ import { assertExactProjection } from "./wallet-exact";
 export function normalizeExpenseParticipant(reference: string) {
   return reference.trim().replace(/^@/, "").toLowerCase();
 }
+export function isExpenseGuestName(reference: string) {
+  return /^[\p{L}\p{M}\p{N}][\p{L}\p{M}\p{N} .’'_-]{0,59}$/u.test(reference);
+}
 
 export function expenseShareSourceAmount(entry: WalletHistoryEntry): string {
   if (entry.direction !== "DEBIT" || entry.transaction.postedAt === null)
@@ -25,7 +28,7 @@ export function buildExpenseSharePlan(
   totalMinor: string,
   currency: string,
   mode: "CUSTOM" | "EQUAL" | "PERCENTAGE",
-  draft: readonly { reference: string; amount: string }[],
+  draft: readonly { reference: string; amount: string; externalGuest?: boolean }[],
 ) {
   if (!/^[1-9]\d*$/.test(totalMinor)) throw new Error("Indiquez un total positif valide.");
   if (draft.length === 0) throw new Error("Ajoutez au moins un participant.");
@@ -43,8 +46,10 @@ export function buildExpenseSharePlan(
         ).allocations
       : [];
   let points = 0n;
-  const allocations = draft.map(({ reference, amount: entered }, index) => {
+  const allocations = draft.map(({ reference, amount: entered, externalGuest }, index) => {
     const participantRef = normalizeExpenseParticipant(reference);
+    if (externalGuest === true && !isExpenseGuestName(participantRef))
+      throw new Error("Indiquez un prénom ou un surnom pour l’invité.");
     const input = entered.trim();
     let amount: bigint;
     if (mode === "EQUAL") {
@@ -63,14 +68,15 @@ export function buildExpenseSharePlan(
       amount = BigInt(minor);
     }
     if (amount <= 0n) throw new Error("Chaque part doit atteindre au moins une unité minimale.");
-    return { participantRef, amount };
+    return { participantRef, amount, externalGuest };
   });
   const remainder = total - allocations.reduce((sum, part) => sum + part.amount, 0n);
   if (remainder < 0n) throw new Error("Les parts saisies dépassent le montant de la dépense.");
   return {
-    participants: allocations.map(({ participantRef, amount }) => ({
+    participants: allocations.map(({ participantRef, amount, externalGuest }) => ({
       participantRef,
       amount: amount.toString(),
+      ...(externalGuest === true ? { externalGuest: true } : {}),
     })),
     remainder: remainder.toString(),
   };

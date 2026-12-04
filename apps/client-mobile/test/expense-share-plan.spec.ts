@@ -1,6 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildExpenseSharePlan, expenseShareSourceAmount } from "../src/api/expense-share-plan";
+
+void test("guest shares are explicit, preserve exact amounts and reject contact details as the guest name", () => {
+  assert.deepEqual(
+    buildExpenseSharePlan("1200", "XOF", "CUSTOM", [
+      { reference: "Ami invité", amount: "350", externalGuest: true },
+      { reference: "awa", amount: "500" },
+    ]),
+    {
+      participants: [
+        { participantRef: "ami invité", amount: "350", externalGuest: true },
+        { participantRef: "awa", amount: "500" },
+      ],
+      remainder: "350",
+    },
+  );
+  assert.throws(
+    () =>
+      buildExpenseSharePlan("1200", "XOF", "CUSTOM", [
+        { reference: "ami@example.test", amount: "350", externalGuest: true },
+      ]),
+    /surnom/u,
+  );
+});
 import type { WalletHistoryEntry } from "../src/api/wallet";
 
 const people = [
