@@ -13,6 +13,7 @@ export class ExpenseShareProcessor {
   async expireDueRequests() {
     try {
       await this.transfers.expireDueExpenseShareRequests();
+      await this.transfers.expireUnsentExpenseShareParts();
     } catch (error) {
       this.logger.error("Unable to expire due expense-share requests", error);
     }

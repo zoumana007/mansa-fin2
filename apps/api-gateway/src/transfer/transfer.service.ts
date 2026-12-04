@@ -137,6 +137,7 @@ function serializationError(error: unknown): boolean {
 }
 
 const transferReceiptLinkSelect = { id: true, publicReference: true, status: true } as const;
+const expenseCollectionWindowMs = 30 * 86_400_000;
 interface TransferReceiptLink {
   id: string;
   publicReference: string;
@@ -2031,7 +2032,7 @@ export class TransferService {
         countryCode: share.countryCode,
         environment: share.environment,
         idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
-        expiresAt: new Date(share.createdAt.getTime() + 30 * 86_400_000).toISOString(),
+        expiresAt: new Date(share.createdAt.getTime() + expenseCollectionWindowMs).toISOString(),
         reason: share.description ?? "Partage de dépense",
         reference: share.publicReference,
       },
@@ -2147,12 +2148,30 @@ export class TransferService {
   }
   async listExpenseShares(userId: string) {
     await this.expireDueExpenseShareRequests();
+    await this.expireUnsentExpenseShareParts(new Date(), userId);
     return this.prisma.expenseShare.findMany({
       where: { creatorUserId: userId },
       include: { participants: true },
       orderBy: { createdAt: "desc" },
       take: 100,
     });
+  }
+
+  async expireUnsentExpenseShareParts(now = new Date(), creatorUserId?: string) {
+    const updated = await this.prisma.expenseShareParticipant.updateMany({
+      where: {
+        status: "PENDING",
+        userId: { not: null },
+        paymentRequestPublicReference: null,
+        expenseShare: {
+          status: "OPEN",
+          createdAt: { lte: new Date(now.getTime() - expenseCollectionWindowMs) },
+          ...(creatorUserId === undefined ? {} : { creatorUserId }),
+        },
+      },
+      data: { status: "EXPIRED" },
+    });
+    return updated.count;
   }
 
   async findExpenseShareForSource(transactionId: string, userId: string) {
