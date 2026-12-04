@@ -22,6 +22,13 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { summarizeExpenseShare } from "../api/expense-share-summary";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
+import {
+  closeExpenseShareCreation,
+  loadExpenseShareCreation,
+  newExpenseShareRequestKey,
+  submitExpenseShareCreation,
+  type ExpenseShareCreation,
+} from "../services/expense-share-creation";
 import { findMansaPhoneContacts } from "../utils/mansa-phone-contacts";
 import type { MansaPhoneContact } from "../api/profile";
 import {
@@ -94,6 +101,27 @@ function ExpenseShareJourney({
     "checking",
   );
   const sourceId = sourceEntry?.transaction.id;
+  const [pendingShare, setPendingShare] = useState<ExpenseShareCreation | null>(null);
+  const [shareClosedOnServer, setShareClosedOnServer] = useState(false);
+  const [journalState, setJournalState] = useState<"loading" | "ready" | "error">("loading");
+  const apiBaseUrl = session?.apiBaseUrl;
+  const payerWalletId = session?.payerWalletId;
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    void loadExpenseShareCreation({ apiBaseUrl, payerWalletId })
+      .then((pending) => {
+        if (!active) return;
+        setPendingShare(pending);
+        setJournalState("ready");
+      })
+      .catch(() => {
+        if (active) setJournalState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [apiBaseUrl, payerWalletId]);
   const [notice, setNotice] = useState<string | null>(null);
   const [walletCurrency, setWalletCurrency] = useState("XOF");
   const currency = sourceEntry?.currencyCode ?? walletCurrency;
@@ -188,35 +216,58 @@ function ExpenseShareJourney({
   const previewTotal = preview?.participants.reduce((sum, part) => sum + BigInt(part.amount), 0n);
   const submit = async () => {
     if (busy.current || (sourceId !== undefined && sourceState !== "available")) return;
+    if (sourceId === undefined && journalState !== "ready") return;
     busy.current = true;
     setSubmitting(true);
     setError(null);
     setNotice(null);
     try {
-      const plan = buildPlan();
-      const totalAmount =
-        sourceEntry === null
-          ? majorAmountToMinor(total, currency)
-          : expenseShareSourceAmount(sourceEntry);
-      if (totalAmount === null) throw new Error("Indiquez un total positif valide.");
-      const wallet = await getWalletContext(session);
-      if (sourceEntry === null && currency !== wallet.currencyCode) {
-        setWalletCurrency(wallet.currencyCode);
-        throw new Error(
-          "La devise du portefeuille a changé. Vérifiez les montants avant de confirmer.",
-        );
+      if (sourceId === undefined && pendingShare !== null && shareClosedOnServer) {
+        await closeExpenseShareCreation(session, pendingShare);
+        setPendingShare(null);
+        setShareClosedOnServer(false);
+        setNotice("Suivi local clôturé. Aucun partage n’a été renvoyé.");
+        return;
       }
-      const share = await createExpenseShare(session, {
-        totalAmount,
-        currencyCode: currency,
-        countryCode: wallet.countryCode,
-        environment: wallet.environment,
-        ...(sourceEntry === null ? {} : { sourceTransactionId: sourceEntry.transaction.id }),
-        ...(selectedGroupReference === null
-          ? {}
-          : { expenseGroupReference: selectedGroupReference }),
-        participants: plan.participants,
-      });
+      let share: ExpenseShare;
+      if (sourceId === undefined && pendingShare !== null) {
+        const outcome = await submitExpenseShareCreation(session, pendingShare);
+        share = outcome.result;
+        setPendingShare(outcome.closed ? null : pendingShare);
+        setShareClosedOnServer(!outcome.closed);
+      } else {
+        const plan = buildPlan();
+        const totalAmount =
+          sourceEntry === null
+            ? majorAmountToMinor(total, currency)
+            : expenseShareSourceAmount(sourceEntry);
+        if (totalAmount === null) throw new Error("Indiquez un total positif valide.");
+        const wallet = await getWalletContext(session);
+        if (sourceEntry === null && currency !== wallet.currencyCode) {
+          setWalletCurrency(wallet.currencyCode);
+          throw new Error(
+            "La devise du portefeuille a changé. Vérifiez les montants avant de confirmer.",
+          );
+        }
+        const command = {
+          totalAmount,
+          currencyCode: currency,
+          countryCode: wallet.countryCode,
+          environment: wallet.environment,
+          ...(sourceEntry === null ? {} : { sourceTransactionId: sourceEntry.transaction.id }),
+          ...(selectedGroupReference === null
+            ? {}
+            : { expenseGroupReference: selectedGroupReference }),
+          participants: plan.participants,
+        };
+        if (sourceId === undefined) {
+          const original = { ...command, clientRequestKey: newExpenseShareRequestKey() };
+          const outcome = await submitExpenseShareCreation(session, original);
+          share = outcome.result;
+          setPendingShare(outcome.closed ? null : original);
+          setShareClosedOnServer(!outcome.closed);
+        } else share = await createExpenseShare(session, command);
+      }
       listRequests.invalidate("list");
       setItems((current) => [
         share,
@@ -233,6 +284,13 @@ function ExpenseShareJourney({
     } catch (error) {
       setError(error instanceof Error ? error.message : "Création impossible.");
       if (sourceId !== undefined) await load();
+      else {
+        try {
+          setPendingShare(await loadExpenseShareCreation(session));
+        } catch {
+          setJournalState("error");
+        }
+      }
     } finally {
       busy.current = false;
       setSubmitting(false);
@@ -574,6 +632,22 @@ function ExpenseShareJourney({
         </GlassPanel>
       ))}
       {error ? <ContentState state="error" message={error} /> : null}
+      {sourceId === undefined && pendingShare !== null ? (
+        <ContentState
+          state="empty"
+          message={
+            shareClosedOnServer
+              ? "Partage confirmé. Clôturez son suivi sur ce téléphone sans le renvoyer."
+              : "Un partage attend confirmation. La reprise conserve les participants et les montants d’origine."
+          }
+        />
+      ) : null}
+      {sourceId === undefined && journalState === "error" ? (
+        <ContentState
+          state="error"
+          message="Le suivi sécurisé est indisponible. Rouvrez l’écran avant de créer un partage."
+        />
+      ) : null}
       {sourceId === undefined || sourceState === "available" ? null : (
         <ContentState
           state={
@@ -604,10 +678,19 @@ function ExpenseShareJourney({
       )}
       <ActionButton
         accessibilityHint="Crée le partage de dépense"
-        disabled={submitting || (sourceId !== undefined && sourceState !== "available")}
+        disabled={
+          submitting ||
+          (sourceId === undefined ? journalState !== "ready" : sourceState !== "available")
+        }
         onPress={() => void submit()}
       >
-        {submitting ? "Création…" : "Créer le partage"}
+        {submitting
+          ? "Vérification…"
+          : sourceId !== undefined || pendingShare === null
+            ? "Créer le partage"
+            : shareClosedOnServer
+              ? "Clôturer le suivi local"
+              : "Reprendre le partage d’origine"}
       </ActionButton>
       {items.map((item) => {
         const summary = summarizeExpenseShare(item);

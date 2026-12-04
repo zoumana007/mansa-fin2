@@ -477,6 +477,7 @@ export async function createExpenseShare(
   session: ClientSession,
   input: {
     totalAmount: string;
+    clientRequestKey?: string;
     currencyCode: string;
     countryCode: string;
     environment: string;

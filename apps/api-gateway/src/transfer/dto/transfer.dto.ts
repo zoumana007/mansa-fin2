@@ -153,6 +153,7 @@ export class ExpenseShareParticipantDto {
   @ApiProperty() @Matches(/^[1-9]\d*$/) amount!: string;
 }
 export class CreateExpenseShareDto {
+  @ApiPropertyOptional() @IsOptional() @Matches(/^esh_[a-f0-9]{32}$/) clientRequestKey?: string;
   @ApiPropertyOptional() @IsOptional() @IsUUID() sourceTransactionId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(4, 50) expenseGroupReference?: string;
   @ApiProperty() @Matches(/^[1-9]\d*$/) totalAmount!: string;

@@ -1705,6 +1705,42 @@ export class TransferService {
     const total = BigInt(input.totalAmount);
     const allocated = input.participants.reduce((sum, item) => sum + BigInt(item.amount), 0n);
     if (allocated > total) throw new BadRequestException("Allocations exceed total amount");
+    const publicReference =
+      input.clientRequestKey === undefined
+        ? `exp_${randomUUID().replaceAll("-", "")}`
+        : `exp_${createHash("sha256")
+            .update(JSON.stringify(["expense-share", userId, input.clientRequestKey]))
+            .digest("hex")
+            .slice(0, 32)}`;
+    const recover = async () => {
+      if (input.clientRequestKey === undefined) return null;
+      const saved = await this.prisma.expenseShare.findFirst({
+        where: { publicReference, creatorUserId: userId },
+        include: { participants: true, expenseGroup: { select: { publicReference: true } } },
+      });
+      if (saved === null) return null;
+      const { expenseGroup, ...share } = saved;
+      const expected = new Map(
+        input.participants.map((part, index) => [participantRefs[index], part.amount]),
+      );
+      if (
+        saved.totalAmount !== total ||
+        saved.currencyCode !== input.currencyCode ||
+        saved.countryCode !== input.countryCode ||
+        saved.environment !== input.environment ||
+        saved.description !== (input.description?.trim() ?? null) ||
+        saved.sourceTransactionId !== (input.sourceTransactionId ?? null) ||
+        (expenseGroup?.publicReference ?? null) !== (input.expenseGroupReference ?? null) ||
+        saved.participants.length !== expected.size ||
+        saved.participants.some(
+          (part) => expected.get(part.participantRef) !== part.amount.toString(),
+        )
+      )
+        throw new ConflictException("The original expense share details do not match");
+      return share;
+    };
+    const prior = await recover();
+    if (prior !== null) return prior;
     const share = await (async () => {
       try {
         return await this.prisma.$transaction(async (database) => {
@@ -1779,7 +1815,7 @@ export class TransferService {
           }
           const createdShare = await database.expenseShare.create({
             data: {
-              publicReference: `exp_${randomUUID().replaceAll("-", "")}`,
+              publicReference,
               creatorUserId: userId,
               sourceTransactionId: input.sourceTransactionId ?? null,
               expenseGroupId: expenseGroup?.id ?? null,
@@ -1795,11 +1831,21 @@ export class TransferService {
           return createdShare;
         });
       } catch (error) {
+        if (input.clientRequestKey !== undefined && uniqueError(error)) {
+          const previous = await recover();
+          if (previous !== null) return null;
+        }
         if (input.sourceTransactionId !== undefined && uniqueError(error))
           throw new ConflictException("An expense share already exists for this transaction");
         throw error;
       }
     })();
+    if (share === null) {
+      const recovered = await recover();
+      if (recovered === null)
+        throw new ConflictException("The expense share could not be verified");
+      return recovered;
+    }
     for (const participant of share.participants) {
       if (participant.userId === null || participant.userId === userId) continue;
       try {
