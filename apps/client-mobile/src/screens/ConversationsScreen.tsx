@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import { MotionPressable } from "@mansa/mobile-ui";
 
-import type { ClientRuntime } from "../api/client-session";
+import type { ClientRuntime, ClientSession } from "../api/client-session";
 import {
   getPaymentConversationEnvelopes,
   getPaymentConversations,
@@ -16,6 +17,9 @@ import { ContentState } from "../components/ContentState";
 import { MansaIcon } from "../components/MansaIcon";
 import { ActionButton } from "../components/ActionButton";
 import { ClientModal } from "../components/ClientModal";
+import { ActivityReceiptScreen } from "./ActivityReceiptScreen";
+import { readOperationReceiptPreview } from "../services/operation-receipt-preview";
+import type { ActivityReceipt } from "../utils/activity-receipt";
 import { formatMinorAmount } from "../api/wallet";
 import { transferStatusLabel } from "../api/transfers";
 import {
@@ -56,6 +60,9 @@ type Props = ClientRuntime & {
   onRequestFromRecipient: (recipientHandle: string) => void;
   onSplitExpenseGroup: (groupReference: string) => void;
 };
+type Operation =
+  | { kind: "transfer"; value: ConversationTransfer }
+  | { kind: "expense"; value: ConversationExpense };
 
 export function ConversationsScreen(props: Props) {
   return (
@@ -78,6 +85,7 @@ function ConversationJourney({
   const [messages, setMessages] = useState<ConversationText[]>([]);
   const [expenses, setExpenses] = useState<ConversationExpense[]>([]);
   const [transfers, setTransfers] = useState<ConversationTransfer[]>([]);
+  const [operation, setOperation] = useState<Operation | null>(null);
   const [transferError, setTransferError] = useState(false);
   const [expenseError, setExpenseError] = useState(false);
   const [expenseRevision, setExpenseRevision] = useState(0);
@@ -180,6 +188,7 @@ function ConversationJourney({
     const reference = conversation.publicReference;
     if (openThread.current !== reference) {
       setExpenses([]);
+      setOperation(null);
       setTransfers([]);
       setTransferError(false);
       setExpenseError(false);
@@ -443,6 +452,16 @@ function ConversationJourney({
           </ActionButton>
         </ScrollView>
       </ClientModal>
+      {operation === null ? null : (
+        <ConversationOperationDetails
+          key={operation.value.publicReference}
+          operation={operation}
+          session={session}
+          onClose={() => {
+            setOperation(null);
+          }}
+        />
+      )}
       <View style={styles.actions}>
         {selected.kind === "GROUP" && selected.expenseGroup !== null ? (
           <MotionPressable
@@ -512,7 +531,15 @@ function ConversationJourney({
                 <Text style={styles.messageCopy}>{entry.message.text}</Text>
               </View>
             ) : entry.kind === "transfer" ? (
-              <View key={entry.id} style={styles.expenseCard}>
+              <MotionPressable
+                key={entry.id}
+                accessibilityRole="button"
+                accessibilityLabel="Voir le détail de l’opération"
+                onPress={() => {
+                  setOperation({ kind: "transfer", value: entry.transfer });
+                }}
+                style={styles.expenseCard}
+              >
                 <Text style={styles.rowMeta}>
                   {entry.transfer.publicReference.startsWith("pay_") ? "PAIEMENT" : "VIREMENT"}{" "}
                   {entry.transfer.direction === "SENT" ? "ENVOYÉ" : "REÇU"} ·{" "}
@@ -521,12 +548,19 @@ function ConversationJourney({
                 <Text accessibilityRole="header" style={styles.rowTitle}>
                   {formatMinorAmount(entry.transfer.amount, entry.transfer.currencyCode)}
                 </Text>
-                <Text selectable style={styles.rowMeta}>
-                  {entry.transfer.publicReference}
-                </Text>
-              </View>
+                <Text style={styles.rowMeta}>{entry.transfer.publicReference}</Text>
+              </MotionPressable>
             ) : (
-              <ConversationExpenseCard key={entry.id} expense={entry.expense} />
+              <MotionPressable
+                key={entry.id}
+                accessibilityRole="button"
+                accessibilityLabel="Voir le détail de la dépense partagée"
+                onPress={() => {
+                  setOperation({ kind: "expense", value: entry.expense });
+                }}
+              >
+                <ConversationExpenseCard expense={entry.expense} />
+              </MotionPressable>
             ),
           )
         )}
@@ -593,6 +627,117 @@ const expenseStatus: Record<string, string> = {
   EXPIRED: "Expirée",
 };
 
+function ConversationOperationDetails({
+  operation,
+  session,
+  onClose,
+}: {
+  operation: Operation;
+  session: ClientSession;
+  onClose: () => void;
+}) {
+  const [receipt, setReceipt] = useState<ActivityReceipt | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const showReceipt = async () => {
+    if (pending.current || operation.kind !== "transfer" || operation.value.receipt === undefined)
+      return;
+    pending.current = true;
+    setBusy(true);
+    setFailed(false);
+    try {
+      const { publicReference, amount, currencyCode, receipt: link } = operation.value;
+      const result = await readOperationReceiptPreview(session, {
+        kind: "TRANSFER",
+        id: link.id,
+        reference: link.reference,
+        operationReference: publicReference,
+        amount,
+        currencyCode,
+      });
+      if (mounted.current) setReceipt(result);
+    } catch {
+      if (mounted.current) setFailed(true);
+    } finally {
+      pending.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const back = () => {
+    if (receipt === null) onClose();
+    else setReceipt(null);
+  };
+  const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" }).format(
+    new Date(operation.value.createdAt),
+  );
+  return (
+    <ClientModal visible presentationStyle="fullScreen" onRequestClose={back}>
+      <SafeAreaView style={styles.operationSurface}>
+        {receipt !== null ? (
+          <ActivityReceiptScreen onBack={back} receipt={receipt} session={session} />
+        ) : (
+          <ScrollView contentContainerStyle={styles.backgroundOptions}>
+            <ActionButton
+              accessibilityHint="Retourne à la discussion"
+              variant="secondary"
+              onPress={back}
+            >
+              Retour
+            </ActionButton>
+            <Text accessibilityRole="header" style={styles.title}>
+              {operation.kind === "expense"
+                ? "Dépense partagée"
+                : operation.value.publicReference.startsWith("pay_")
+                  ? "Paiement"
+                  : "Virement"}
+            </Text>
+            {operation.kind === "expense" ? (
+              <ConversationExpenseCard expense={operation.value} />
+            ) : (
+              <View style={styles.expenseCard}>
+                <Text style={styles.rowMeta}>
+                  {operation.value.direction === "SENT" ? "Envoyé" : "Reçu"} ·{" "}
+                  {transferStatusLabel(operation.value.status)}
+                </Text>
+                <Text style={styles.title}>
+                  {formatMinorAmount(operation.value.amount, operation.value.currencyCode)}
+                </Text>
+                <Text selectable style={styles.copy}>
+                  Référence : {operation.value.publicReference}
+                </Text>
+              </View>
+            )}
+            <Text style={styles.copy}>{date}</Text>
+            {failed ? (
+              <ContentState
+                state="error"
+                message="Impossible de vérifier le reçu. Réessayez sans relancer l’opération."
+              />
+            ) : null}
+            {operation.kind !== "transfer" || operation.value.receipt === undefined ? null : (
+              <ActionButton
+                accessibilityHint="Ouvre le reçu officiel et les options PDF"
+                disabled={busy}
+                onPress={() => void showReceipt()}
+              >
+                {busy ? "Vérification du reçu…" : "Voir le reçu"}
+              </ActionButton>
+            )}
+          </ScrollView>
+        )}
+      </SafeAreaView>
+    </ClientModal>
+  );
+}
+
 function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) {
   return (
     <View style={styles.expenseCard}>
@@ -616,6 +761,7 @@ function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) 
 }
 
 const styles = StyleSheet.create({
+  operationSurface: { flex: 1, backgroundColor: colors.background },
   backgroundImage: { width: "100%", height: "100%" },
   backgroundShade: { ...StyleSheet.absoluteFill, backgroundColor: "rgba(8,10,14,0.70)" },
   backgroundOptions: {

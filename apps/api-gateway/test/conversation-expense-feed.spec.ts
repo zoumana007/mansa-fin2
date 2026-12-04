@@ -34,12 +34,26 @@ void test("transfer cards are scoped to the exact pair and do not expose pending
             amount: 100n,
             initiatedByUserId: "reader",
             createdAt: first,
+            receipt: {
+              id: "receipt-a",
+              publicReference: "trr_a",
+              status: "ISSUED",
+              senderUserId: "reader",
+              recipientUserId: "peer",
+            },
           },
           {
             publicReference: "trf_received",
             amount: 200n,
             initiatedByUserId: "peer",
             createdAt: third,
+            receipt: {
+              id: "receipt-b",
+              publicReference: "trr_b",
+              status: "ISSUED",
+              senderUserId: "other-a",
+              recipientUserId: "other-b",
+            },
           },
         ]);
       },
@@ -79,9 +93,27 @@ void test("transfer cards are scoped to the exact pair and do not expose pending
   assert.deepEqual(
     await service.listConversationTransfers({ userId: "reader" } as never, "conversation"),
     [
-      { publicReference: "trf_received", amount: "200", direction: "RECEIVED", createdAt: third },
-      { publicReference: "pay_received", amount: "150", direction: "RECEIVED", createdAt: second },
-      { publicReference: "trf_sent", amount: "100", direction: "SENT", createdAt: first },
+      {
+        publicReference: "trf_received",
+        amount: "200",
+        direction: "RECEIVED",
+        createdAt: third,
+        receipt: null,
+      },
+      {
+        publicReference: "pay_received",
+        amount: "150",
+        direction: "RECEIVED",
+        createdAt: second,
+        receipt: null,
+      },
+      {
+        publicReference: "trf_sent",
+        amount: "100",
+        direction: "SENT",
+        createdAt: first,
+        receipt: { id: "receipt-a", reference: "trr_a" },
+      },
     ],
   );
 });

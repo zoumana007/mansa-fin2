@@ -237,6 +237,15 @@ export class PaymentConversationService {
           currencyCode: true,
           createdAt: true,
           initiatedByUserId: true,
+          receipt: {
+            select: {
+              id: true,
+              publicReference: true,
+              status: true,
+              senderUserId: true,
+              recipientUserId: true,
+            },
+          },
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50,
@@ -274,17 +283,22 @@ export class PaymentConversationService {
         take: 50,
       }),
     ]);
-    return [...transfers, ...payments]
+    return [...transfers, ...payments.map((payment) => ({ ...payment, receipt: null }))]
       .sort(
         (left, right) =>
           right.createdAt.getTime() - left.createdAt.getTime() ||
           right.publicReference.localeCompare(left.publicReference),
       )
       .slice(0, 50)
-      .map(({ initiatedByUserId, ...row }) => ({
+      .map(({ initiatedByUserId, receipt, ...row }) => ({
         ...row,
         amount: row.amount.toString(),
         direction: initiatedByUserId === userId ? ("SENT" as const) : ("RECEIVED" as const),
+        receipt:
+          receipt?.status === "ISSUED" &&
+          (receipt.senderUserId === userId || receipt.recipientUserId === userId)
+            ? { id: receipt.id, reference: receipt.publicReference }
+            : null,
       }));
   }
 

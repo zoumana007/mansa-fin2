@@ -34,6 +34,7 @@ void test("several virements from the same thread are returned and merged withou
     type: "MANSA_TO_MANSA",
     amount: "500",
     currencyCode: "XOF",
+    receipt: { id: "11111111-1111-4111-8111-111111111111", reference: `trr_${"1".repeat(32)}` },
   };
   const second = {
     ...first,
@@ -50,6 +51,14 @@ void test("several virements from the same thread are returned and merged withou
   assert.deepEqual(
     conversationTimeline([], [expense], rows).map((entry) => entry.id),
     [first.publicReference, expense.publicReference, second.publicReference],
+  );
+  assert.deepEqual(
+    rows.find((row) => row.publicReference === first.publicReference)?.receipt,
+    first.receipt,
+  );
+  assert.equal(
+    rows.find((row) => row.publicReference === second.publicReference)?.receipt,
+    undefined,
   );
 });
 

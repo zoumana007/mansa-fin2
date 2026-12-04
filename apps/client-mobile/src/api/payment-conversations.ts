@@ -54,6 +54,7 @@ export interface ConversationTransfer {
   type: string;
   status: string;
   createdAt: string;
+  receipt?: { id: string; reference: string };
 }
 
 export async function getConversationTransfers(
@@ -87,6 +88,19 @@ export async function getConversationTransfers(
       !Number.isFinite(Date.parse(item.createdAt))
     )
       throw new Error("Virement du fil invalide.");
+    const receipt = item.receipt;
+    const receiptLink =
+      item.publicReference.startsWith("trf_") &&
+      typeof receipt === "object" &&
+      receipt !== null &&
+      "id" in receipt &&
+      typeof receipt.id === "string" &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(receipt.id) &&
+      "reference" in receipt &&
+      typeof receipt.reference === "string" &&
+      /^trr_[a-f0-9]{32}$/.test(receipt.reference)
+        ? { id: receipt.id, reference: receipt.reference }
+        : undefined;
     return {
       publicReference: item.publicReference,
       amount: item.amount,
@@ -95,6 +109,7 @@ export async function getConversationTransfers(
       type: item.type,
       status: item.status,
       createdAt: item.createdAt,
+      ...(receiptLink === undefined ? {} : { receipt: receiptLink }),
     };
   });
 }
