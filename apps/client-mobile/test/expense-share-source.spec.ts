@@ -7,7 +7,11 @@ import {
   listExpenseShares,
   reconcileExpenseShare,
 } from "../src/api/transfers.js";
-import { filterExpenseShares, summarizeExpenseShare } from "../src/api/expense-share-summary.js";
+import {
+  expenseCollectionStatus,
+  filterExpenseShares,
+  summarizeExpenseShare,
+} from "../src/api/expense-share-summary.js";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -141,12 +145,44 @@ void test("history rejects corrupt amounts and keeps exact paid, outstanding and
     paid: 9007199254740993n,
     awaitingPayment: 2n,
     unsent: 1n,
+    guestOutstanding: 0n,
     inactive: 0n,
     creatorAmount: 3n,
   });
   assert.equal(summarizeExpenseShare({ ...parsed, status: "CLOSED" }).inactive, 3n);
   await assert.rejects(load({ ...share, totalAmount: "12" }));
   await assert.rejects(load({ ...share, participants: [{ ...participant, amount: "1.5" }] }));
+});
+
+void test("collection status distinguishes guest amounts, partial settlement and closing without payment", async () => {
+  const guest = { ...participant, id: "guest", participantRef: "ami", userId: null, amount: "300" };
+  const raw = {
+    ...confirmation,
+    participants: [
+      guest,
+      { ...participant, userId: "member", paymentRequestPublicReference: "request" },
+    ],
+  };
+  const [share] = await listExpenseShares(session, () => Promise.resolve(Response.json([raw])));
+  assert.ok(share);
+  assert.equal(expenseCollectionStatus(share), "REQUESTED");
+  assert.equal(summarizeExpenseShare(share).guestOutstanding, 300n);
+  const paid = share.participants.map((part) =>
+    part.userId === null ? part : { ...part, status: "PAID" },
+  );
+  assert.equal(expenseCollectionStatus({ ...share, participants: paid }), "PARTIALLY_PAID");
+  assert.equal(expenseCollectionStatus({ ...share, status: "CLOSED" }), "CLOSED_UNPAID");
+  assert.equal(
+    expenseCollectionStatus({ ...share, status: "CANCELLED", participants: paid }),
+    "CANCELLED",
+  );
+  assert.equal(
+    expenseCollectionStatus({
+      ...share,
+      participants: share.participants.map((part) => ({ ...part, status: "EXPIRED" })),
+    }),
+    "EXPIRED",
+  );
 });
 
 void test("a mismatched or incomplete share is never confirmed to the caller", async () => {

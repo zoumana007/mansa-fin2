@@ -31,6 +31,7 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import {
   filterExpenseShares,
+  expenseCollectionStatus,
   summarizeExpenseShare,
   type ExpenseShareFilter,
 } from "../api/expense-share-summary";
@@ -61,6 +62,16 @@ const shareStatus: Record<string, string> = {
   OPEN: "Ouvert",
   CLOSED: "Clôturé",
   CANCELLED: "Annulé",
+};
+const collectionLabels: Record<ReturnType<typeof expenseCollectionStatus>, string> = {
+  PAID: "Réglée dans Mansa",
+  PARTIALLY_PAID: "Partiellement réglée dans Mansa",
+  REQUESTED: "Demandes envoyées",
+  NOT_COLLECTED: "Aucun règlement confirmé",
+  CLOSED_UNPAID: "Clôturée sans règlement confirmé",
+  EXPIRED: "Demandes expirées",
+  CANCELLED: "Collecte annulée",
+  UNKNOWN: "État du règlement à vérifier",
 };
 const participantStatus: Record<string, string> = {
   PENDING: "En attente",
@@ -896,6 +907,7 @@ function ExpenseShareJourney({
           ["Déjà payé", summary.paid],
           ["Demandes en attente", summary.awaitingPayment],
           ["Parts sans demande", summary.unsent],
+          ["Parts d’invités sans encaissement Mansa", summary.guestOutstanding],
           ["Parts sans demande active", summary.inactive],
           ["Part d’origine à votre charge", summary.creatorAmount],
         ] as const;
@@ -904,6 +916,9 @@ function ExpenseShareJourney({
             <Text style={styles.body}>
               {formatMinorAmount(item.totalAmount, item.currencyCode)} ·{" "}
               {shareStatus[item.status] ?? item.status} · {item.publicReference}
+            </Text>
+            <Text style={styles.sourceTitle}>
+              {collectionLabels[expenseCollectionStatus(item)]}
             </Text>
             {lines
               .filter(([, amount]) => amount > 0n)
