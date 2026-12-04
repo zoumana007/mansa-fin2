@@ -7,7 +7,7 @@ import {
   listExpenseShares,
   reconcileExpenseShare,
 } from "../src/api/transfers.js";
-import { summarizeExpenseShare } from "../src/api/expense-share-summary.js";
+import { filterExpenseShares, summarizeExpenseShare } from "../src/api/expense-share-summary.js";
 
 const session: ClientSession = {
   accessToken: "access-token",
@@ -35,6 +35,33 @@ const confirmation = {
   status: "OPEN",
   participants: [participant],
 };
+
+void test("history filters normalize handles and keep the source-linked share visible", async () => {
+  const finished = {
+    ...confirmation,
+    publicReference: `exp_${"b".repeat(32)}`,
+    sourceTransactionId: null,
+    status: "CANCELLED",
+    participants: [{ ...participant, participantRef: "moussa" }],
+  };
+  const shares = await listExpenseShares(session, () =>
+    Promise.resolve(Response.json([confirmation, finished])),
+  );
+  assert.deepEqual(
+    filterExpenseShares(shares, "open", " @AMINA ").map((item) => item.publicReference),
+    [confirmation.publicReference],
+  );
+  assert.deepEqual(
+    filterExpenseShares(shares, "finished", "").map((item) => item.publicReference),
+    [finished.publicReference],
+  );
+  assert.deepEqual(
+    filterExpenseShares(shares, "finished", "aucun", input.sourceTransactionId).map(
+      (item) => item.publicReference,
+    ),
+    [confirmation.publicReference],
+  );
+});
 
 void test("standalone recovery uses only the verification endpoint and rejects changed shares", async () => {
   const { sourceTransactionId: source, ...rest } = input;

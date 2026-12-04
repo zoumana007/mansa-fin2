@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   createExpenseShare,
@@ -20,7 +20,11 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
-import { summarizeExpenseShare } from "../api/expense-share-summary";
+import {
+  filterExpenseShares,
+  summarizeExpenseShare,
+  type ExpenseShareFilter,
+} from "../api/expense-share-summary";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   closeExpenseShareCreation,
@@ -54,6 +58,11 @@ const participantStatus: Record<string, string> = {
   DECLINED: "Refusé",
   EXPIRED: "Expiré",
 };
+const historyFilters = [
+  ["all", "Tous"],
+  ["open", "Ouverts"],
+  ["finished", "Terminés"],
+] as const;
 const splitModes = [
   { id: "CUSTOM", label: "Montants" },
   { id: "EQUAL", label: "Parts égales" },
@@ -90,6 +99,9 @@ function ExpenseShareJourney({
   groupRequestKey,
 }: Props) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
+  const [historyFilter, setHistoryFilter] = useState<ExpenseShareFilter>("all");
+  const [historySearch, setHistorySearch] = useState("");
+  const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("loading");
   const [groups, setGroups] = useState<ExpenseGroup[]>([]);
   const [selectedGroupReference, setSelectedGroupReference] = useState<string | null>(null);
   const [groupName, setGroupName] = useState("");
@@ -136,6 +148,7 @@ function ExpenseShareJourney({
   const load = useCallback(async () => {
     if (!session || connectionState !== "online") return;
     const current = listRequests.begin("list");
+    setHistoryState("loading");
     setListError(null);
     if (sourceId !== undefined) setSourceState("checking");
     const [shares, expenseGroups, wallet, linked] = await Promise.allSettled([
@@ -147,6 +160,7 @@ function ExpenseShareJourney({
       sourceId === undefined ? Promise.resolve(null) : findExpenseShareForSource(session, sourceId),
     ]);
     if (!current()) return;
+    setHistoryState(shares.status === "fulfilled" ? "ready" : "error");
     if (linked.status === "rejected") setSourceState("error");
     else {
       const share = linked.value;
@@ -216,7 +230,12 @@ function ExpenseShareJourney({
   }
   const previewTotal = preview?.participants.reduce((sum, part) => sum + BigInt(part.amount), 0n);
   const submit = async (verifyOnly = false) => {
-    if (busy.current || (sourceId !== undefined && sourceState !== "available")) return;
+    if (
+      busy.current ||
+      historyState === "loading" ||
+      (sourceId !== undefined && sourceState !== "available")
+    )
+      return;
     if (sourceId === undefined && journalState !== "ready") return;
     busy.current = true;
     setSubmitting(true);
@@ -310,7 +329,7 @@ function ExpenseShareJourney({
     setError(null);
   };
   const manageShare = async (operation: () => Promise<unknown>, confirmation?: string) => {
-    if (busy.current) return;
+    if (busy.current || historyState !== "ready") return;
     busy.current = true;
     setSubmitting(true);
     setError(null);
@@ -327,6 +346,39 @@ function ExpenseShareJourney({
       setSubmitting(false);
     }
   };
+  const finishShare = (share: ExpenseShare, action: "close" | "cancel") => {
+    const closing = action === "close";
+    Alert.alert(
+      closing ? "Clôturer ce partage ?" : "Annuler ce partage ?",
+      "Les demandes encore actives seront annulées. Les montants déjà payés ne sont pas remboursés.",
+      [
+        { text: "Revenir", style: "cancel" },
+        {
+          text: closing ? "Clôturer" : "Annuler le partage",
+          style: "destructive",
+          onPress: () => {
+            void manageShare(
+              async () => {
+                const confirmed = await transitionExpenseShare(
+                  session,
+                  share.publicReference,
+                  action,
+                );
+                listRequests.invalidate("list");
+                setItems((current) =>
+                  current.map((item) =>
+                    item.publicReference === confirmed.publicReference ? confirmed : item,
+                  ),
+                );
+              },
+              closing ? "Partage clôturé." : "Partage annulé.",
+            );
+          },
+        },
+      ],
+    );
+  };
+  const visibleShares = filterExpenseShares(items, historyFilter, historySearch, sourceId);
   const selectGroup = (group: ExpenseGroup) => {
     const members = group.members
       .flatMap((member) => (member.mansaIdentifier === null ? [] : [member.mansaIdentifier]))
@@ -340,7 +392,7 @@ function ExpenseShareJourney({
     );
   };
   const saveCurrentGroup = async () => {
-    if (busy.current) return;
+    if (busy.current || historyState === "loading") return;
     const name = groupName.trim();
     const handles = participants
       .map((participant) => normalizeExpenseParticipant(participant.reference))
@@ -415,7 +467,7 @@ function ExpenseShareJourney({
           />
           <ActionButton
             accessibilityHint="Enregistre les participants actuels comme groupe Mansa"
-            disabled={submitting}
+            disabled={submitting || historyState === "loading"}
             onPress={() => void saveCurrentGroup()}
             variant="secondary"
           >
@@ -661,7 +713,7 @@ function ExpenseShareJourney({
           {shareClosedOnServer ? null : (
             <ActionButton
               accessibilityHint="Consulte Mansa sans créer ni renvoyer le partage"
-              disabled={submitting || journalState !== "ready"}
+              disabled={submitting || historyState === "loading" || journalState !== "ready"}
               onPress={() => void submit(true)}
               variant="secondary"
             >
@@ -693,7 +745,7 @@ function ExpenseShareJourney({
       {listError === null ? null : <ContentState state="error" message={listError} />}
       <ActionButton
         accessibilityHint="Relit les groupes et les partages sans modifier votre saisie"
-        disabled={submitting}
+        disabled={submitting || historyState === "loading"}
         onPress={() => void load()}
         variant="secondary"
       >
@@ -708,6 +760,7 @@ function ExpenseShareJourney({
         accessibilityHint="Crée le partage de dépense"
         disabled={
           submitting ||
+          historyState === "loading" ||
           (sourceId === undefined ? journalState !== "ready" : sourceState !== "available")
         }
         onPress={() => void submit()}
@@ -720,14 +773,52 @@ function ExpenseShareJourney({
               ? "Clôturer le suivi local"
               : "Reprendre le partage d’origine"}
       </ActionButton>
-      {items.map((item) => {
+      <Text accessibilityRole="header" style={styles.sourceTitle}>
+        Suivi des partages
+      </Text>
+      <TextInput
+        accessibilityLabel="Rechercher un partage par référence ou participant"
+        autoCapitalize="none"
+        autoCorrect={false}
+        onChangeText={setHistorySearch}
+        placeholder="Référence ou participant"
+        placeholderTextColor={colors.textMuted}
+        style={styles.input}
+        value={historySearch}
+      />
+      <View accessibilityRole="tablist" style={styles.modeRow}>
+        {historyFilters.map(([value, label]) => (
+          <Pressable
+            key={value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: historyFilter === value }}
+            onPress={() => {
+              setHistoryFilter(value);
+            }}
+            style={[styles.modeOption, historyFilter === value ? styles.modeSelected : null]}
+          >
+            <Text style={styles.body}>{historyFilter === value ? `✓ ${label}` : label}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {visibleShares.length > 0 || historyState !== "ready" ? null : (
+        <ContentState
+          state="empty"
+          message={
+            items.length === 0
+              ? "Aucun partage enregistré."
+              : "Aucun partage ne correspond à ces filtres."
+          }
+        />
+      )}
+      {visibleShares.map((item) => {
         const summary = summarizeExpenseShare(item);
         const lines = [
           ["Déjà payé", summary.paid],
           ["Demandes en attente", summary.awaitingPayment],
           ["Parts sans demande", summary.unsent],
           ["Parts sans demande active", summary.inactive],
-          ["Part à votre charge", summary.creatorAmount],
+          ["Part d’origine à votre charge", summary.creatorAmount],
         ] as const;
         return (
           <GlassPanel key={item.publicReference}>
@@ -777,7 +868,7 @@ function ExpenseShareJourney({
                       <ActionButton
                         key={`remind-${participant.id}`}
                         accessibilityHint="Envoie une relance bornée au participant"
-                        disabled={submitting}
+                        disabled={submitting || historyState !== "ready"}
                         onPress={() =>
                           void manageShare(async () => {
                             const confirmed = await remindExpenseShareParticipant(
@@ -813,43 +904,19 @@ function ExpenseShareJourney({
               <>
                 <ActionButton
                   accessibilityHint="Clôture le partage"
-                  disabled={submitting}
-                  onPress={() =>
-                    void manageShare(async () => {
-                      const confirmed = await transitionExpenseShare(
-                        session,
-                        item.publicReference,
-                        "close",
-                      );
-                      listRequests.invalidate("list");
-                      setItems((current) =>
-                        current.map((share) =>
-                          share.publicReference === confirmed.publicReference ? confirmed : share,
-                        ),
-                      );
-                    }, "Partage clôturé.")
-                  }
+                  disabled={submitting || historyState !== "ready"}
+                  onPress={() => {
+                    finishShare(item, "close");
+                  }}
                 >
                   Clôturer
                 </ActionButton>
                 <ActionButton
                   accessibilityHint="Annule le partage"
-                  disabled={submitting}
-                  onPress={() =>
-                    void manageShare(async () => {
-                      const confirmed = await transitionExpenseShare(
-                        session,
-                        item.publicReference,
-                        "cancel",
-                      );
-                      listRequests.invalidate("list");
-                      setItems((current) =>
-                        current.map((share) =>
-                          share.publicReference === confirmed.publicReference ? confirmed : share,
-                        ),
-                      );
-                    }, "Partage annulé.")
-                  }
+                  disabled={submitting || historyState !== "ready"}
+                  onPress={() => {
+                    finishShare(item, "cancel");
+                  }}
                   variant="secondary"
                 >
                   Annuler
