@@ -2182,6 +2182,17 @@ export class TransferService {
     return { share };
   }
 
+  async findOwnedExpenseShare(publicReference: string, userId: string) {
+    if (!/^exp_[a-f0-9]{32}$/.test(publicReference))
+      throw new NotFoundException("Expense share not found");
+    const share = await this.prisma.expenseShare.findFirst({
+      where: { publicReference, creatorUserId: userId },
+      include: { participants: true },
+    });
+    if (share === null) throw new NotFoundException("Expense share not found");
+    return share;
+  }
+
   /**
    * A payment request remains the sole collection attempt. This only keeps
    * the non-financial expense-share projection in sync with expired requests.

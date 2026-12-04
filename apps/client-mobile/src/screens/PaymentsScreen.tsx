@@ -105,6 +105,7 @@ export function PaymentsScreen({
   };
   const [recipientRequestKey, setRecipientRequestKey] = useState(0);
   const [expenseGroupReference, setExpenseGroupReference] = useState<string | null>(null);
+  const [trackedExpenseReference, setTrackedExpenseReference] = useState<string | null>(null);
   const [expenseGroupRequestKey, setExpenseGroupRequestKey] = useState(0);
   const [expenseGroupReturnConversation, setExpenseGroupReturnConversation] = useState<
     string | null
@@ -114,6 +115,7 @@ export function PaymentsScreen({
     setConversationToReopen(expenseGroupReturnConversation);
     setExpenseGroupReturnConversation(null);
     setExpenseGroupReference(null);
+    setTrackedExpenseReference(null);
     setView("Conversations");
   };
   const [decisions, setDecisions] = useState<Record<string, ClientCapabilityDecision>>({});
@@ -137,6 +139,9 @@ export function PaymentsScreen({
 
   useEffect(() => {
     setView(initialView);
+    setTrackedExpenseReference(null);
+    setExpenseGroupReturnConversation(null);
+    setExpenseGroupReference(null);
   }, [initialView, viewRequestKey]);
 
   useEffect(() => {
@@ -203,9 +208,13 @@ export function PaymentsScreen({
             key={item}
             onPress={() => {
               if (item !== "Dépenses") onClearExpenseShareSource?.();
-              if (item !== "Dépenses" && expenseGroupReturnConversation !== null) {
+              if (
+                expenseGroupReturnConversation !== null &&
+                (item !== "Dépenses" || trackedExpenseReference !== null)
+              ) {
                 setExpenseGroupReference(null);
                 setExpenseGroupReturnConversation(null);
+                setTrackedExpenseReference(null);
               }
               setView(item);
             }}
@@ -277,6 +286,7 @@ export function PaymentsScreen({
               ? {}
               : { onSourceShared: onClearExpenseShareSource })}
             initialGroupReference={expenseGroupReference}
+            trackedExpenseReference={trackedExpenseReference}
             groupRequestKey={expenseGroupRequestKey}
             {...(expenseGroupReturnConversation === null
               ? {}
@@ -287,6 +297,13 @@ export function PaymentsScreen({
             {...runtime}
             conversationToReopen={conversationToReopen}
             onConsumeConversationToReopen={consumeConversationToReopen}
+            onManageExpense={(reference, conversationReference) => {
+              onClearExpenseShareSource?.();
+              setExpenseGroupReference(null);
+              setTrackedExpenseReference(reference);
+              setExpenseGroupReturnConversation(conversationReference);
+              setView("Dépenses");
+            }}
             onOpenExpenseRequest={(reference, conversationReference) => {
               setRequestedRecipientHandle(null);
               setExpenseRequestReference(reference);
@@ -305,6 +322,7 @@ export function PaymentsScreen({
             }}
             onSplitExpenseGroup={(groupReference, conversationReference) => {
               onClearExpenseShareSource?.();
+              setTrackedExpenseReference(null);
               setExpenseGroupReference(groupReference);
               setExpenseGroupReturnConversation(conversationReference);
               setExpenseGroupRequestKey((current) => current + 1);
@@ -331,6 +349,9 @@ export function PaymentsScreen({
           }}
           onSelect={(nextView) => {
             setQuickSheetOpen(false);
+            setTrackedExpenseReference(null);
+            setExpenseGroupReturnConversation(null);
+            setExpenseGroupReference(null);
             setView(nextView);
           }}
           onSendToRecipient={(recipientHandle) => {

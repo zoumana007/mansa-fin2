@@ -148,6 +148,7 @@ void test("only a conversation member can read dated group expense cards and the
         return Promise.resolve([
           {
             id: "share-id",
+            creatorUserId: "owner",
             publicReference: "exp_test",
             totalAmount: 9007199254740993n,
             currencyCode: "XOF",
@@ -194,6 +195,7 @@ void test("only a conversation member can read dated group expense cards and the
   assert.deepEqual(await service.listConversationExpenseShares(auth, "conversation"), [
     {
       publicReference: "exp_test",
+      canManage: false,
       totalAmount: "9007199254740993",
       currencyCode: "XOF",
       status: "OPEN",

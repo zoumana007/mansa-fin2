@@ -65,6 +65,15 @@ void test("group cards show only coherent aggregate progress", async () => {
   assert.deepEqual((await load({ ...progress, ...breakdown, expired: 2 }))[0]?.progress, progress);
 });
 
+void test("the management action requires an explicit server-provided ownership flag", async () => {
+  for (const canManage of [true, false, "true", 1]) {
+    const [card] = await getConversationExpenses(session, reference, () =>
+      Promise.resolve(Response.json([{ ...expense, canManage }])),
+    );
+    assert.equal(card?.canManage, canManage === true ? true : undefined);
+  }
+});
+
 void test("several virements from the same thread are returned and merged without creating messages", async () => {
   const first = {
     publicReference: `trf_${"c".repeat(32)}`,
@@ -168,6 +177,23 @@ void test("a split opened from a group preserves both the group and the return t
   );
   assert.match(composer, /expenseGroupReference: effectiveGroupReference/u);
   assert.match(composer, /onPress=\{onReturnFromGroupExpense\}/u);
+});
+
+void test("opening owner tracking binds the selected share and the origin thread", () => {
+  const screen = (name: string) =>
+    readFileSync(new URL(`../src/screens/${name}.tsx`, import.meta.url), "utf8");
+  assert.match(
+    screen("ConversationsScreen"),
+    /onManageExpense\(reference, selected\.publicReference\)/u,
+  );
+  assert.match(
+    screen("PaymentsScreen"),
+    /setTrackedExpenseReference\(reference\);\s+setExpenseGroupReturnConversation\(conversationReference\)/u,
+  );
+  assert.match(
+    screen("ExpenseShareScreen"),
+    /getOwnedExpenseShare\(session, trackedExpenseReference\)/u,
+  );
 });
 
 void test("financial refresh neither resends a payment nor replaces the encrypted thread or draft", () => {

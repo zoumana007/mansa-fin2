@@ -455,6 +455,22 @@ export async function listExpenseShares(
   if (!Array.isArray(values)) throw new Error("La liste des partages de dépenses est invalide.");
   return values.map(parseExpenseShare);
 }
+export async function getOwnedExpenseShare(
+  session: ClientSession,
+  reference: string,
+  fetcher: Fetcher = fetch,
+) {
+  if (!/^exp_[a-f0-9]{32}$/.test(reference)) throw new Error("Référence de partage invalide.");
+  const result = await requestPrivateTransfer(
+    session,
+    `/v1/transfers/expense-shares/me/reference/${reference}`,
+    fetcher,
+  );
+  const share = parseExpenseShare(result);
+  if (share.publicReference !== reference)
+    throw new Error("Le partage ne correspond pas à cette référence.");
+  return share;
+}
 export async function findExpenseShareForSource(
   session: ClientSession,
   sourceId: string,

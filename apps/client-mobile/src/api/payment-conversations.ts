@@ -52,6 +52,7 @@ export interface ConversationExpense {
   status: string;
   createdAt: string;
   myPart: { amount: string; status: string; requestReference?: string } | null;
+  canManage?: true;
   progress?: { total: number; paid: number; pending: number; breakdown?: ExpenseProgressBreakdown };
 }
 export interface ConversationTransfer {
@@ -183,6 +184,7 @@ export async function getConversationExpenses(
       status: item.status,
       createdAt: item.createdAt,
       myPart,
+      ...(item.canManage === true ? { canManage: true as const } : {}),
       ...validatedExpenseProgress(item.progress),
     };
   });

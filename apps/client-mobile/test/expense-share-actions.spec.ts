@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   findExpenseShareForSource,
+  getOwnedExpenseShare,
   remindExpenseShareParticipant,
   sendExpenseShareParticipantRequest,
   transitionExpenseShare,
@@ -101,6 +102,29 @@ void test("existing linked shares are recovered with a read-only request and mat
       id,
       reply({ share: { ...share, sourceTransactionId: "other" } }),
     ),
+  );
+});
+
+void test("exact tracking loads and verifies only the share selected from the discussion", async () => {
+  assert.deepEqual(
+    await getOwnedExpenseShare(session, reference, (url, init) => {
+      assert.equal(
+        url,
+        `https://api.mansa.test/v1/transfers/expense-shares/me/reference/${reference}`,
+      );
+      assert.equal(init?.method, "GET");
+      assert.equal(init.cache, "no-store");
+      return Promise.resolve(Response.json(share));
+    }),
+    share,
+  );
+  await assert.rejects(
+    getOwnedExpenseShare(
+      session,
+      reference,
+      reply({ ...share, publicReference: `exp_${"b".repeat(32)}` }),
+    ),
+    /référence/u,
   );
 });
 

@@ -3,6 +3,28 @@ import test from "node:test";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 
 import { TransferService } from "../src/transfer/transfer.service.js";
+
+void test("exact-share tracking requires ownership and a valid reference", async () => {
+  const publicReference = `exp_${"1".repeat(32)}`;
+  const tracked = { publicReference, participants: [] };
+  let queries = 0;
+  const service = new TransferService(
+    {
+      expenseShare: {
+        findFirst(input: { where: { publicReference: string; creatorUserId: string } }) {
+          queries++;
+          assert.equal(input.where.publicReference, publicReference);
+          return Promise.resolve(input.where.creatorUserId === "owner" ? tracked : null);
+        },
+      },
+    } as never,
+    {} as never,
+  );
+  await assert.rejects(service.findOwnedExpenseShare("invalid", "owner"), /not found/u);
+  assert.equal(queries, 0);
+  await assert.rejects(service.findOwnedExpenseShare(publicReference, "member"), /not found/u);
+  assert.deepEqual(await service.findOwnedExpenseShare(publicReference, "owner"), tracked);
+});
 import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
 const input = {

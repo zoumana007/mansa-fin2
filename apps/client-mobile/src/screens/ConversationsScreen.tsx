@@ -60,6 +60,7 @@ type Props = ClientRuntime & {
   onRequestFromRecipient: (recipientHandle: string) => void;
   onSplitExpenseGroup: (groupReference: string, conversationReference: string) => void;
   onOpenExpenseRequest: (reference: string, conversationReference: string) => void;
+  onManageExpense: (reference: string, conversationReference: string) => void;
   conversationToReopen?: string | null;
   onConsumeConversationToReopen?: () => void;
 };
@@ -83,6 +84,7 @@ function ConversationJourney({
   onRequestFromRecipient,
   onSplitExpenseGroup,
   onOpenExpenseRequest,
+  onManageExpense,
   conversationToReopen,
   onConsumeConversationToReopen,
 }: Props) {
@@ -513,6 +515,9 @@ function ConversationJourney({
           onOpenExpenseRequest={(reference) => {
             onOpenExpenseRequest(reference, selected.publicReference);
           }}
+          onManageExpense={(reference) => {
+            onManageExpense(reference, selected.publicReference);
+          }}
         />
       )}
       <View style={styles.actions}>
@@ -710,11 +715,13 @@ function ConversationOperationDetails({
   session,
   onClose,
   onOpenExpenseRequest,
+  onManageExpense,
 }: {
   operation: Operation;
   session: ClientSession;
   onClose: () => void;
   onOpenExpenseRequest: (reference: string) => void;
+  onManageExpense: (reference: string) => void;
 }) {
   const [receipt, setReceipt] = useState<ActivityReceipt | null>(null);
   const [busy, setBusy] = useState(false);
@@ -798,6 +805,16 @@ function ConversationOperationDetails({
               </View>
             )}
             <Text style={styles.copy}>{date}</Text>
+            {operation.kind === "expense" && operation.value.canManage === true ? (
+              <ActionButton
+                accessibilityHint="Ouvre le suivi de ce partage sans modifier les paiements"
+                onPress={() => {
+                  onManageExpense(operation.value.publicReference);
+                }}
+              >
+                Suivre ce partage
+              </ActionButton>
+            ) : null}
             {payableReference !== undefined ? (
               <ActionButton
                 accessibilityHint="Ouvre votre demande de règlement sans débiter le portefeuille"

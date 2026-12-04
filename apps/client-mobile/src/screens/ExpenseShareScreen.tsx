@@ -14,6 +14,7 @@ import {
   createExpenseShare,
   createExpenseGroup,
   findExpenseShareForSource,
+  getOwnedExpenseShare,
   listExpenseGroups,
   listExpenseShares,
   majorAmountToMinor,
@@ -98,6 +99,7 @@ type Props = ClientRuntime & {
   initialGroupReference?: string | null;
   groupRequestKey?: number;
   onReturnFromGroupExpense?: () => void;
+  trackedExpenseReference?: string | null;
 };
 
 export function ExpenseShareScreen(props: Props) {
@@ -108,6 +110,7 @@ export function ExpenseShareScreen(props: Props) {
         session?.apiBaseUrl,
         session?.payerWalletId,
         props.sourceEntry?.transaction.id,
+        props.trackedExpenseReference,
       ])}
       {...props}
     />
@@ -122,6 +125,7 @@ function ExpenseShareJourney({
   initialGroupReference,
   groupRequestKey,
   onReturnFromGroupExpense,
+  trackedExpenseReference = null,
 }: Props) {
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ExpenseShareFilter>("all");
@@ -145,7 +149,8 @@ function ExpenseShareJourney({
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
   useEffect(() => {
-    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    if (apiBaseUrl === undefined || payerWalletId === undefined || trackedExpenseReference !== null)
+      return;
     let active = true;
     void loadExpenseShareCreation({ apiBaseUrl, payerWalletId })
       .then((pending) => {
@@ -159,7 +164,7 @@ function ExpenseShareJourney({
     return () => {
       active = false;
     };
-  }, [apiBaseUrl, payerWalletId]);
+  }, [apiBaseUrl, payerWalletId, trackedExpenseReference]);
   const [notice, setNotice] = useState<string | null>(null);
   const [walletCurrency, setWalletCurrency] = useState("XOF");
   const currency = sourceEntry?.currencyCode ?? walletCurrency;
@@ -184,6 +189,20 @@ function ExpenseShareJourney({
     const current = listRequests.begin("list");
     setHistoryState("loading");
     setListError(null);
+    if (trackedExpenseReference !== null) {
+      try {
+        const share = await getOwnedExpenseShare(session, trackedExpenseReference);
+        if (!current()) return;
+        setItems([share]);
+        setHistoryState("ready");
+      } catch {
+        if (!current()) return;
+        setItems([]);
+        setHistoryState("error");
+        setListError("Ce partage n’a pas pu être vérifié. Réessayez d’actualiser.");
+      }
+      return;
+    }
     if (sourceId !== undefined) setSourceState("checking");
     const [shares, expenseGroups, wallet, linked] = await Promise.allSettled([
       listExpenseShares(session),
@@ -217,7 +236,7 @@ function ExpenseShareJourney({
       wallet.status === "rejected"
     )
       setListError("Une partie des partages est indisponible. Réessayez d’actualiser.");
-  }, [connectionState, listRequests, session, sourceId]);
+  }, [connectionState, listRequests, session, sourceId, trackedExpenseReference]);
   useEffect(() => {
     void load();
     return () => {
@@ -246,7 +265,20 @@ function ExpenseShareJourney({
     );
   }, [groups, initialGroupReference, groupRequestKey]);
   if (!session || connectionState !== "online")
-    return <ContentState state="empty" message="Connectez-vous pour partager une dépense." />;
+    return (
+      <View style={styles.container}>
+        {onReturnFromGroupExpense === undefined ? null : (
+          <ActionButton
+            accessibilityHint="Retourne à la discussion d’origine"
+            variant="secondary"
+            onPress={onReturnFromGroupExpense}
+          >
+            Retour à la discussion
+          </ActionButton>
+        )}
+        <ContentState state="empty" message="Connectez-vous pour consulter vos partages." />
+      </View>
+    );
   const buildPlan = () =>
     buildExpenseSharePlan(
       sourceEntry === null
@@ -414,7 +446,10 @@ function ExpenseShareJourney({
       ],
     );
   };
-  const visibleShares = filterExpenseShares(items, historyFilter, historySearch, sourceId);
+  const visibleShares =
+    trackedExpenseReference === null
+      ? filterExpenseShares(items, historyFilter, historySearch, sourceId)
+      : items.filter((item) => item.publicReference === trackedExpenseReference);
   const selectGroup = (group: ExpenseGroup) => {
     const members = group.members
       .flatMap((member) => (member.mansaIdentifier === null ? [] : [member.mansaIdentifier]))
@@ -501,21 +536,8 @@ function ExpenseShareJourney({
     setParticipantReference("");
     setError(null);
   };
-  return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <Text accessibilityRole="header" style={styles.title}>
-        Partager une dépense
-      </Text>
-      {onReturnFromGroupExpense === undefined ? null : (
-        <ActionButton
-          accessibilityHint="Revient au groupe d’origine et relit les dépenses confirmées"
-          disabled={submitting}
-          onPress={onReturnFromGroupExpense}
-          variant="secondary"
-        >
-          Retour au groupe
-        </ActionButton>
-      )}
+  const renderCreationForm = () => (
+    <>
       {conversationGroupReference === null ? null : (
         <GlassPanel>
           <Text style={styles.sourceLabel}>Discussion de groupe</Text>
@@ -780,7 +802,6 @@ function ExpenseShareJourney({
           </View>
         </GlassPanel>
       ))}
-      {error ? <ContentState state="error" message={error} /> : null}
       {sourceId === undefined && pendingShare !== null ? (
         <GlassPanel>
           <ContentState
@@ -832,6 +853,25 @@ function ExpenseShareJourney({
           }
         />
       )}
+    </>
+  );
+  return (
+    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <Text accessibilityRole="header" style={styles.title}>
+        {trackedExpenseReference === null ? "Partager une dépense" : "Suivre ce partage"}
+      </Text>
+      {onReturnFromGroupExpense === undefined ? null : (
+        <ActionButton
+          accessibilityHint="Retourne à la discussion d’origine"
+          disabled={submitting}
+          onPress={onReturnFromGroupExpense}
+          variant="secondary"
+        >
+          {trackedExpenseReference === null ? "Retour au groupe" : "Retour à la discussion"}
+        </ActionButton>
+      )}
+      {trackedExpenseReference === null ? renderCreationForm() : null}
+      {error ? <ContentState state="error" message={error} /> : null}
       {listError === null ? null : <ContentState state="error" message={listError} />}
       <ActionButton
         accessibilityHint="Relit les groupes et les partages sans modifier votre saisie"
@@ -839,59 +879,67 @@ function ExpenseShareJourney({
         onPress={() => void load()}
         variant="secondary"
       >
-        Actualiser les groupes et partages
+        {trackedExpenseReference === null
+          ? "Actualiser les groupes et partages"
+          : "Actualiser ce partage"}
       </ActionButton>
       {notice === null ? null : (
         <Text accessibilityLiveRegion="polite" style={styles.body}>
           {notice}
         </Text>
       )}
-      <ActionButton
-        accessibilityHint="Crée le partage de dépense"
-        disabled={
-          submitting ||
-          historyState === "loading" ||
-          (pendingShare === null && conversationGroupUnavailable) ||
-          (sourceId === undefined ? journalState !== "ready" : sourceState !== "available")
-        }
-        onPress={() => void submit()}
-      >
-        {submitting
-          ? "Vérification…"
-          : sourceId !== undefined || pendingShare === null
-            ? "Créer le partage"
-            : shareClosedOnServer
-              ? "Clôturer le suivi local"
-              : "Reprendre le partage d’origine"}
-      </ActionButton>
+      {trackedExpenseReference !== null ? null : (
+        <ActionButton
+          accessibilityHint="Crée le partage de dépense"
+          disabled={
+            submitting ||
+            historyState === "loading" ||
+            (pendingShare === null && conversationGroupUnavailable) ||
+            (sourceId === undefined ? journalState !== "ready" : sourceState !== "available")
+          }
+          onPress={() => void submit()}
+        >
+          {submitting
+            ? "Vérification…"
+            : sourceId !== undefined || pendingShare === null
+              ? "Créer le partage"
+              : shareClosedOnServer
+                ? "Clôturer le suivi local"
+                : "Reprendre le partage d’origine"}
+        </ActionButton>
+      )}
       <Text accessibilityRole="header" style={styles.sourceTitle}>
         Suivi des partages
       </Text>
-      <TextInput
-        accessibilityLabel="Rechercher un partage par référence ou participant"
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChangeText={setHistorySearch}
-        placeholder="Référence ou participant"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={historySearch}
-      />
-      <View accessibilityRole="tablist" style={styles.modeRow}>
-        {historyFilters.map(([value, label]) => (
-          <Pressable
-            key={value}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: historyFilter === value }}
-            onPress={() => {
-              setHistoryFilter(value);
-            }}
-            style={[styles.modeOption, historyFilter === value ? styles.modeSelected : null]}
-          >
-            <Text style={styles.body}>{historyFilter === value ? `✓ ${label}` : label}</Text>
-          </Pressable>
-        ))}
-      </View>
+      {trackedExpenseReference !== null ? null : (
+        <>
+          <TextInput
+            accessibilityLabel="Rechercher un partage par référence ou participant"
+            autoCapitalize="none"
+            autoCorrect={false}
+            onChangeText={setHistorySearch}
+            placeholder="Référence ou participant"
+            placeholderTextColor={colors.textMuted}
+            style={styles.input}
+            value={historySearch}
+          />
+          <View accessibilityRole="tablist" style={styles.modeRow}>
+            {historyFilters.map(([value, label]) => (
+              <Pressable
+                key={value}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: historyFilter === value }}
+                onPress={() => {
+                  setHistoryFilter(value);
+                }}
+                style={[styles.modeOption, historyFilter === value ? styles.modeSelected : null]}
+              >
+                <Text style={styles.body}>{historyFilter === value ? `✓ ${label}` : label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </>
+      )}
       {visibleShares.length > 0 || historyState !== "ready" ? null : (
         <ContentState
           state="empty"

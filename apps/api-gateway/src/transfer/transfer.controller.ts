@@ -230,6 +230,15 @@ export class TransferController {
   ) {
     return this.transfers.findExpenseShareForSource(transactionId, request.authentication.userId);
   }
+  @Get("expense-shares/me/reference/:publicReference")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  findOwnedExpenseShare(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.findOwnedExpenseShare(publicReference, request.authentication.userId);
+  }
   @Post("expense-shares/:publicReference/cancel")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   cancelExpenseShare(@Param("publicReference") ref: string, @Req() request: AuthenticatedRequest) {

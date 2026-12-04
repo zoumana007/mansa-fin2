@@ -184,6 +184,7 @@ export class PaymentConversationService {
         id: true,
         publicReference: true,
         totalAmount: true,
+        creatorUserId: true,
         currencyCode: true,
         status: true,
         createdAt: true,
@@ -260,8 +261,9 @@ export class PaymentConversationService {
       for (const summary of progress.values())
         summary.awaitingPayment = summary.pending - summary.unsent - summary.guests;
     }
-    return shares.map(({ id, participants, ...share }) => ({
+    return shares.map(({ id, participants, creatorUserId, ...share }) => ({
       ...share,
+      canManage: creatorUserId === userId,
       totalAmount: share.totalAmount.toString(),
       progress: progress.get(id) ?? null,
       myPart:
