@@ -193,20 +193,72 @@ export class PaymentConversationService {
         },
       },
     });
-    const progress = new Map<string, { total: number; paid: number; pending: number }>();
+    const progress = new Map<
+      string,
+      {
+        total: number;
+        paid: number;
+        pending: number;
+        awaitingPayment: number;
+        unsent: number;
+        guests: number;
+        expired: number;
+      }
+    >();
     if (conversation.kind === "GROUP" && shares.length > 0) {
-      const counts = await this.prisma.expenseShareParticipant.groupBy({
-        by: ["expenseShareId", "status"],
-        where: { expenseShareId: { in: shares.map((share) => share.id) } },
-        _count: { _all: true },
-      });
+      const scope = { expenseShareId: { in: shares.map((share) => share.id) } };
+      const [counts, unsent, guests] = await this.prisma.$transaction(
+        [
+          this.prisma.expenseShareParticipant.groupBy({
+            by: ["expenseShareId", "status"],
+            where: scope,
+            _count: { _all: true },
+          }),
+          this.prisma.expenseShareParticipant.groupBy({
+            by: ["expenseShareId"],
+            where: {
+              ...scope,
+              status: "PENDING",
+              userId: { not: null },
+              paymentRequestPublicReference: null,
+            },
+            _count: { _all: true },
+          }),
+          this.prisma.expenseShareParticipant.groupBy({
+            by: ["expenseShareId"],
+            where: { ...scope, status: "PENDING", userId: null },
+            _count: { _all: true },
+          }),
+        ],
+        { isolationLevel: "RepeatableRead" },
+      );
       for (const count of counts) {
-        const summary = progress.get(count.expenseShareId) ?? { total: 0, paid: 0, pending: 0 };
+        const summary = progress.get(count.expenseShareId) ?? {
+          total: 0,
+          paid: 0,
+          pending: 0,
+          awaitingPayment: 0,
+          unsent: 0,
+          guests: 0,
+          expired: 0,
+        };
         summary.total += count._count._all;
         if (count.status === "PAID") summary.paid += count._count._all;
         if (count.status === "PENDING") summary.pending += count._count._all;
+        if (count.status === "EXPIRED") summary.expired += count._count._all;
         progress.set(count.expenseShareId, summary);
       }
+      for (const [field, entries] of [
+        ["unsent", unsent],
+        ["guests", guests],
+      ] as const) {
+        for (const entry of entries) {
+          const summary = progress.get(entry.expenseShareId);
+          if (summary !== undefined) summary[field] = entry._count._all;
+        }
+      }
+      for (const summary of progress.values())
+        summary.awaitingPayment = summary.pending - summary.unsent - summary.guests;
     }
     return shares.map(({ id, participants, ...share }) => ({
       ...share,

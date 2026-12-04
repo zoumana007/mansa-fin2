@@ -161,7 +161,16 @@ void test("only a conversation member can read dated group expense cards and the
       },
     },
     expenseShareParticipant: {
-      groupBy(args: unknown) {
+      groupBy(args: { by: string[]; where: Record<string, unknown> }) {
+        if (args.by.length === 1) {
+          assert.deepEqual(args.where.expenseShareId, { in: ["share-id"] });
+          assert.equal(args.where.status, "PENDING");
+          if (args.where.userId !== null) {
+            assert.deepEqual(args.where.userId, { not: null });
+            assert.equal(args.where.paymentRequestPublicReference, null);
+          }
+          return Promise.resolve([{ expenseShareId: "share-id", _count: { _all: 1 } }]);
+        }
         assert.deepEqual(args, {
           by: ["expenseShareId", "status"],
           where: { expenseShareId: { in: ["share-id"] } },
@@ -169,10 +178,14 @@ void test("only a conversation member can read dated group expense cards and the
         });
         return Promise.resolve([
           { expenseShareId: "share-id", status: "PAID", _count: { _all: 2 } },
-          { expenseShareId: "share-id", status: "PENDING", _count: { _all: 1 } },
+          { expenseShareId: "share-id", status: "PENDING", _count: { _all: 3 } },
           { expenseShareId: "share-id", status: "EXPIRED", _count: { _all: 1 } },
         ]);
       },
+    },
+    $transaction(queries: Promise<unknown>[], options: unknown) {
+      assert.deepEqual(options, { isolationLevel: "RepeatableRead" });
+      return Promise.all(queries);
     },
   } as never);
   const auth = { userId: "reader" } as never;
@@ -185,7 +198,15 @@ void test("only a conversation member can read dated group expense cards and the
       currencyCode: "XOF",
       status: "OPEN",
       createdAt: new Date("2030-01-01"),
-      progress: { total: 4, paid: 2, pending: 1 },
+      progress: {
+        total: 6,
+        paid: 2,
+        pending: 3,
+        awaitingPayment: 1,
+        unsent: 1,
+        guests: 1,
+        expired: 1,
+      },
       myPart: { amount: "5", status: "PENDING", requestReference: "cpr_mine" },
     },
   ]);

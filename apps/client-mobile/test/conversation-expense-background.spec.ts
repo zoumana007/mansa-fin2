@@ -55,6 +55,14 @@ void test("group cards show only coherent aggregate progress", async () => {
   );
   assert.equal((await load({ total: 4, paid: 4, pending: 1 }))[0]?.progress, undefined);
   assert.equal((await load({ total: 0, paid: 0, pending: 0 }))[0]?.progress, undefined);
+  const breakdown = { awaitingPayment: 1, unsent: 1, guests: 1, expired: 1 };
+  const progress = { total: 6, paid: 2, pending: 3 };
+  assert.deepEqual((await load({ ...progress, ...breakdown }))[0]?.progress, {
+    ...progress,
+    breakdown,
+  });
+  assert.deepEqual((await load({ ...progress, ...breakdown, guests: 2 }))[0]?.progress, progress);
+  assert.deepEqual((await load({ ...progress, ...breakdown, expired: 2 }))[0]?.progress, progress);
 });
 
 void test("several virements from the same thread are returned and merged without creating messages", async () => {

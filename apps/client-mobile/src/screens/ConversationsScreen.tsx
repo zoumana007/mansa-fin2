@@ -833,6 +833,19 @@ function ConversationOperationDetails({
 function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) {
   const progress = expense.progress;
   const pending = expense.status === "OPEN" ? (progress?.pending ?? 0) : 0;
+  const breakdown = progress?.breakdown;
+  const labels = [
+    [
+      expense.status === "OPEN" ? (breakdown?.awaitingPayment ?? 0) : 0,
+      "En attente de paiement Mansa",
+    ],
+    [expense.status === "OPEN" ? (breakdown?.unsent ?? 0) : 0, "Sans demande envoyée"],
+    [
+      expense.status === "OPEN" ? (breakdown?.guests ?? 0) : 0,
+      "Invités externes (hors encaissement Mansa)",
+    ],
+    [breakdown?.expired ?? 0, "Parts expirées"],
+  ] as const;
   return (
     <View style={styles.expenseCard}>
       <Text style={styles.rowMeta}>
@@ -846,8 +859,15 @@ function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) 
           <Text style={styles.copy}>
             {progress.paid} sur {progress.total}{" "}
             {progress.total === 1 ? "part réglée" : "parts réglées"}
-            {pending === 0 ? "" : ` · ${String(pending)} en attente`}
+            {pending === 0 || breakdown !== undefined ? "" : ` · ${String(pending)} en attente`}
           </Text>
+          {labels.map(([count, label]) =>
+            count === 0 ? null : (
+              <Text key={label} style={styles.copy}>
+                {label} : {count}
+              </Text>
+            ),
+          )}
           <View
             accessibilityRole="progressbar"
             accessibilityLabel="Parts réglées"
@@ -866,7 +886,11 @@ function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) 
       {expense.myPart === null ? null : (
         <Text style={styles.copy}>
           Votre part : {formatMinorAmount(expense.myPart.amount, expense.currencyCode)} ·{" "}
-          {expenseStatus[expense.myPart.status] ?? expense.myPart.status}
+          {expense.status === "OPEN" &&
+          expense.myPart.status === "PENDING" &&
+          expense.myPart.requestReference === undefined
+            ? "Aucune demande disponible"
+            : (expenseStatus[expense.myPart.status] ?? expense.myPart.status)}
         </Text>
       )}
       <Text selectable style={styles.rowMeta}>

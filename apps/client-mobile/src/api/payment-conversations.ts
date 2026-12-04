@@ -38,6 +38,13 @@ export interface PaymentConversationEnvelopePage {
   nextCursor: string | null;
 }
 
+interface ExpenseProgressBreakdown {
+  awaitingPayment: number;
+  unsent: number;
+  guests: number;
+  expired: number;
+}
+
 export interface ConversationExpense {
   publicReference: string;
   totalAmount: string;
@@ -45,7 +52,7 @@ export interface ConversationExpense {
   status: string;
   createdAt: string;
   myPart: { amount: string; status: string; requestReference?: string } | null;
-  progress?: { total: number; paid: number; pending: number };
+  progress?: { total: number; paid: number; pending: number; breakdown?: ExpenseProgressBreakdown };
 }
 export interface ConversationTransfer {
   publicReference: string;
@@ -201,7 +208,23 @@ function validatedExpenseProgress(value: unknown): Pick<ConversationExpense, "pr
     value.pending > value.total - value.paid
   )
     return {};
-  return { progress: { total: value.total, paid: value.paid, pending: value.pending } };
+  const { total, paid, pending } = value;
+  const row = value as Record<string, unknown>;
+  const { awaitingPayment, unsent, guests, expired } = row;
+  const isCount = (count: unknown): count is number =>
+    typeof count === "number" && Number.isSafeInteger(count) && count >= 0;
+  const breakdown =
+    isCount(awaitingPayment) &&
+    isCount(unsent) &&
+    isCount(guests) &&
+    isCount(expired) &&
+    awaitingPayment <= pending &&
+    unsent <= pending - awaitingPayment &&
+    guests === pending - awaitingPayment - unsent &&
+    expired <= total - paid - pending
+      ? { awaitingPayment, unsent, guests, expired }
+      : undefined;
+  return { progress: { total, paid, pending, ...(breakdown === undefined ? {} : { breakdown }) } };
 }
 
 export interface ConversationRecipientDeviceKey {
