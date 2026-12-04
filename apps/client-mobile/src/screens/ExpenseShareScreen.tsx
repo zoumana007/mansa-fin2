@@ -423,6 +423,7 @@ function ExpenseShareJourney({
       setSelectedGroupReference(group.publicReference);
       setGroupName("");
       setError(null);
+      setNotice(`Groupe « ${group.name} » enregistré et sélectionné.`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Création du groupe impossible.");
     } finally {

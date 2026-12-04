@@ -30,15 +30,7 @@ void test("expense groups use authenticated, bounded client routes", async () =>
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     requests.push(init === undefined ? { url } : { url, init });
-    return Promise.resolve(
-      Response.json(
-        init?.method === "POST"
-          ? { publicReference: group.publicReference, memberships: [] }
-          : requests.length === 1
-            ? []
-            : [group],
-      ),
-    );
+    return Promise.resolve(Response.json(init?.method === "POST" ? group : []));
   }) as typeof fetch;
 
   assert.deepEqual(await listExpenseGroups(session, fetcher), []);
@@ -48,24 +40,19 @@ void test("expense groups use authenticated, bounded client routes", async () =>
   assert.equal(requests[1]?.url, "https://api.mansa.test/v1/transfers/expense-groups");
   assert.ok(requests[1].init);
   assert.equal(requests[1].init.method, "POST");
-  assert.equal(requests[2]?.url, "https://api.mansa.test/v1/transfers/expense-groups/me");
+  assert.equal(requests.length, 2);
   assert.equal(requests[1].init.redirect, "error");
 });
 
-void test("a group is not usable until its public members are confirmed by a fresh read", async () => {
+void test("a group is not usable unless creation confirms its public members", async () => {
   for (const response of [
-    [],
-    [{ ...group, countryCode: "FR" }],
-    [{ ...group, members: undefined }],
+    { ...group, members: [] },
+    { ...group, countryCode: "FR" },
+    { ...group, members: undefined },
+    { ...group, members: [{ ...group.members[0], role: "OWNER" }] },
   ]) {
     await assert.rejects(
-      createExpenseGroup(session, input, (_url, init) =>
-        Promise.resolve(
-          Response.json(
-            init?.method === "POST" ? { publicReference: group.publicReference } : response,
-          ),
-        ),
-      ),
+      createExpenseGroup(session, input, () => Promise.resolve(Response.json(response))),
     );
   }
 });

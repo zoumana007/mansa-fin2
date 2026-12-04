@@ -421,31 +421,31 @@ export async function createExpenseGroup(
   },
   fetcher: Fetcher = fetch,
 ): Promise<ExpenseGroup> {
-  const runtime = { ...session };
-  const submitted = { ...input, name: input.name.trim(), memberHandles: [...input.memberHandles] };
-  const created = await requestPrivateTransfer(runtime, "/v1/transfers/expense-groups", fetcher, {
+  const submitted = {
+    ...input,
+    name: input.name.trim(),
+    memberHandles: input.memberHandles.map((handle) => handle.trim().toLowerCase()).filter(Boolean),
+  };
+  const created = await requestPrivateTransfer(session, "/v1/transfers/expense-groups", fetcher, {
     method: "POST",
     body: submitted,
   });
   const unconfirmed = "Groupe non confirmé. Actualisez vos groupes avant de réessayer.";
-  if (
-    typeof created !== "object" ||
-    created === null ||
-    !("publicReference" in created) ||
-    typeof created.publicReference !== "string" ||
-    !/^exg_[a-f0-9]{32}$/.test(created.publicReference)
-  )
+  try {
+    const saved = parseExpenseGroup(created);
+    if (
+      saved.name !== submitted.name ||
+      saved.countryCode !== submitted.countryCode ||
+      saved.environment !== submitted.environment ||
+      saved.members.length !== submitted.memberHandles.length ||
+      saved.members.some((member) => member.role !== "MEMBER" || !member.mansaIdentifier) ||
+      new Set(saved.members.map((member) => member.mansaIdentifier)).size !== saved.members.length
+    )
+      throw new Error(unconfirmed);
+    return saved;
+  } catch {
     throw new Error(unconfirmed);
-  const reference = created.publicReference;
-  const groups = await listExpenseGroups(runtime, fetcher);
-  const saved = groups.find((group) => group.publicReference === reference);
-  if (
-    saved?.name !== submitted.name ||
-    saved.countryCode !== submitted.countryCode ||
-    saved.environment !== submitted.environment
-  )
-    throw new Error(unconfirmed);
-  return saved;
+  }
 }
 export async function listExpenseShares(
   session: ClientSession,

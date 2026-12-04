@@ -35,3 +35,42 @@ void test("an expense group rejects duplicate member handles before resolving pr
     (error: unknown) => error instanceof BadRequestException,
   );
 });
+
+void test("creation returns public members and refuses two aliases for the same account", async () => {
+  const member = {
+    userId: "member",
+    username: "amina",
+    mansaIdentifier: "mansa_amina",
+    firstName: "Amina",
+  };
+  let writes = 0;
+  const service = new TransferService(
+    {
+      userProfile: { findMany: () => Promise.resolve([member]) },
+      $transaction: (run: (database: unknown) => Promise<unknown>) =>
+        run({
+          expenseGroup: {
+            create: () => {
+              writes++;
+              return Promise.resolve({ id: "group", publicReference: "exg_group" });
+            },
+          },
+        }),
+    } as never,
+    {} as never,
+  );
+  const input = {
+    name: "Voyage",
+    countryCode: "ML",
+    environment: "test",
+    memberHandles: ["AMINA"],
+  };
+  assert.deepEqual((await service.createExpenseGroup(input, "owner")).members, [
+    { role: "MEMBER", firstName: "Amina", mansaIdentifier: "mansa_amina" },
+  ]);
+  await assert.rejects(
+    service.createExpenseGroup({ ...input, memberHandles: ["amina", "mansa_amina"] }, "owner"),
+    /unique/u,
+  );
+  assert.equal(writes, 1);
+});

@@ -1905,11 +1905,19 @@ export class TransferService {
             where: {
               OR: handles.flatMap((handle) => [{ username: handle }, { mansaIdentifier: handle }]),
             },
-            select: { userId: true },
+            select: { userId: true, username: true, mansaIdentifier: true, firstName: true },
           });
-    if (profiles.length !== handles.length)
-      throw new NotFoundException("Every expense-group member must be on Mansa");
-    if (profiles.some((profile) => profile.userId === userId))
+    const members = handles.map((handle) => {
+      const matches = profiles.filter(
+        (profile) => profile.username === handle || profile.mansaIdentifier === handle,
+      );
+      if (matches.length !== 1 || matches[0] === undefined)
+        throw new NotFoundException("Every expense-group member must match a unique Mansa account");
+      return matches[0];
+    });
+    if (new Set(members.map((member) => member.userId)).size !== members.length)
+      throw new BadRequestException("Each expense-group member must be unique");
+    if (members.some((profile) => profile.userId === userId))
       throw new BadRequestException("The group owner is added automatically");
     return this.prisma.$transaction(async (database) => {
       const group = await database.expenseGroup.create({
@@ -1923,7 +1931,7 @@ export class TransferService {
           memberships: {
             create: [
               { userId, role: "OWNER" },
-              ...profiles.map((profile) => ({ userId: profile.userId, role: "MEMBER" as const })),
+              ...members.map((profile) => ({ userId: profile.userId, role: "MEMBER" as const })),
             ],
           },
         },
@@ -1933,11 +1941,18 @@ export class TransferService {
         await this.conversations.ensureExpenseGroupWithClient(database, {
           expenseGroupId: group.id,
           ownerUserId: userId,
-          memberUserIds: profiles.map((profile) => profile.userId),
+          memberUserIds: members.map((profile) => profile.userId),
           countryCode: input.countryCode,
           environment: input.environment,
         });
-      return group;
+      return {
+        ...group,
+        members: members.map((profile) => ({
+          role: "MEMBER" as const,
+          firstName: profile.firstName,
+          mansaIdentifier: profile.mansaIdentifier,
+        })),
+      };
     });
   }
   async listExpenseGroups(userId: string) {
