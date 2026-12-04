@@ -2,6 +2,44 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
+void test("exact expense recovery preserves the conversation context before the recent-history limit", async () => {
+  const expenseReference = `exp_${"c".repeat(32)}`;
+  const service = new PaymentConversationService({
+    paymentConversation: {
+      findFirst: (args: unknown) => {
+        assert.match(JSON.stringify(args), /"participants":\{"some":\{"userId":"reader"\}\}/u);
+        return Promise.resolve({
+          kind: "GROUP",
+          expenseGroupId: "group",
+          countryCode: "ML",
+          environment: "test",
+          participants: [],
+        });
+      },
+    },
+    expenseShare: {
+      findMany({ where, take }: { where: unknown; take: number }) {
+        assert.deepEqual(where, {
+          expenseGroupId: "group",
+          countryCode: "ML",
+          environment: "test",
+          publicReference: expenseReference,
+        });
+        assert.equal(take, 1);
+        return Promise.resolve([]);
+      },
+    },
+  } as never);
+  assert.deepEqual(
+    await service.listConversationExpenseShares(
+      { userId: "reader" } as never,
+      "thread",
+      expenseReference,
+    ),
+    [],
+  );
+});
+
 void test("opening a thread by reference requires current membership", async () => {
   const publicReference = `pcv_${"1".repeat(32)}`;
   const thread = { publicReference, kind: "GROUP", participants: [] };

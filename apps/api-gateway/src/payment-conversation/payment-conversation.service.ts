@@ -148,7 +148,13 @@ export class PaymentConversationService {
   async listConversationExpenseShares(
     authentication: AuthenticationContext,
     publicReference: string,
+    expenseReference?: unknown,
   ) {
+    if (
+      expenseReference !== undefined &&
+      (typeof expenseReference !== "string" || !/^exp_[a-f0-9]{32}$/.test(expenseReference))
+    )
+      return [];
     const userId = authentication.userId;
     const conversation = await this.prisma.paymentConversation.findFirst({
       where: { publicReference, participants: { some: { userId } } },
@@ -192,9 +198,10 @@ export class PaymentConversationService {
         ...context,
         countryCode: conversation.countryCode,
         environment: conversation.environment,
+        ...(expenseReference === undefined ? {} : { publicReference: expenseReference }),
       },
       orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 50,
+      take: expenseReference === undefined ? 50 : 1,
       select: {
         id: true,
         publicReference: true,

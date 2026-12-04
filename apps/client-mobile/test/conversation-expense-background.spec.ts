@@ -44,6 +44,34 @@ const expense = {
   myPart: { amount: "250", status: "PENDING" },
 };
 
+void test("returning to one expense refuses a newer card and accepts only its exact reference", async () => {
+  const target = expense.publicReference;
+  const cards = await getConversationExpenses(
+    session,
+    reference,
+    (url, init) => {
+      assert.equal(
+        url,
+        `https://api.mansa.test/v1/payment-conversations/${reference}/expense-shares?expenseReference=${target}`,
+      );
+      assert.equal(init?.cache, "no-store");
+      return Promise.resolve(Response.json([expense]));
+    },
+    target,
+  );
+  assert.deepEqual(cards, [expense]);
+  await assert.rejects(
+    getConversationExpenses(
+      session,
+      reference,
+      () =>
+        Promise.resolve(Response.json([{ ...expense, publicReference: `exp_${"d".repeat(32)}` }])),
+      target,
+    ),
+    /référence/u,
+  );
+});
+
 void test("only a pending own part in an open share can route to a payment request", async () => {
   const requestReference = `cpr_${"c".repeat(32)}`;
   const payable = { ...expense, myPart: { ...expense.myPart, requestReference } };

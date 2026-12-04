@@ -127,15 +127,31 @@ export async function getConversationExpenses(
   session: ClientSession,
   reference: string,
   fetcher: typeof fetch = fetch,
+  expenseReference?: string,
 ) {
   if (!/^pcv_[a-f0-9]{32}$/.test(reference)) throw new Error("Discussion invalide.");
+  if (expenseReference !== undefined && !/^exp_[a-f0-9]{32}$/.test(expenseReference))
+    throw new Error("Référence de partage invalide.");
+  const query = expenseReference === undefined ? "" : `?expenseReference=${expenseReference}`;
   const raw = await requestPrivateAccount<unknown>(
     session,
-    `/v1/payment-conversations/${reference}/expense-shares`,
+    `/v1/payment-conversations/${reference}/expense-shares${query}`,
     { method: "GET", error: "Les partages du fil sont indisponibles." },
     fetcher,
   );
   if (!Array.isArray(raw)) throw new Error("Historique des partages invalide.");
+  if (
+    expenseReference !== undefined &&
+    (raw.length > 1 ||
+      raw.some(
+        (row: unknown) =>
+          typeof row !== "object" ||
+          row === null ||
+          !("publicReference" in row) ||
+          row.publicReference !== expenseReference,
+      ))
+  )
+    throw new Error("Le partage ne correspond pas à cette référence.");
   const items: unknown[] = raw;
   return items.map((value): ConversationExpense => {
     if (typeof value !== "object" || value === null) throw new Error("Partage du fil invalide.");

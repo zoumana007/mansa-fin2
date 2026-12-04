@@ -90,14 +90,22 @@ export function PaymentsScreen({
   const [expenseRequestReference, setExpenseRequestReference] = useState<string | null>(null);
   const [expenseReturnConversation, setExpenseReturnConversation] = useState<string | null>(null);
   const [conversationToReopen, setConversationToReopen] = useState<string | null>(null);
+  const [expenseToReopen, setExpenseToReopen] = useState<{
+    conversationReference: string;
+    expenseReference: string;
+  } | null>(null);
   const consumeExpenseRequest = useCallback(() => {
     setExpenseRequestReference(null);
   }, []);
   const consumeConversationToReopen = useCallback(() => {
     setConversationToReopen(null);
   }, []);
+  const consumeExpenseToReopen = useCallback(() => {
+    setExpenseToReopen(null);
+  }, []);
   const returnToExpenseConversation = () => {
     if (expenseReturnConversation === null) return;
+    setExpenseToReopen(null);
     setConversationToReopen(expenseReturnConversation);
     setExpenseReturnConversation(null);
     setExpenseRequestReference(null);
@@ -113,6 +121,14 @@ export function PaymentsScreen({
   const returnFromGroupExpense = () => {
     if (expenseGroupReturnConversation === null) return;
     setConversationToReopen(expenseGroupReturnConversation);
+    setExpenseToReopen(
+      trackedExpenseReference === null
+        ? null
+        : {
+            conversationReference: expenseGroupReturnConversation,
+            expenseReference: trackedExpenseReference,
+          },
+    );
     setExpenseGroupReturnConversation(null);
     setExpenseGroupReference(null);
     setTrackedExpenseReference(null);
@@ -296,6 +312,8 @@ export function PaymentsScreen({
           <ConversationsScreen
             {...runtime}
             conversationToReopen={conversationToReopen}
+            expenseToReopen={expenseToReopen}
+            onConsumeExpenseToReopen={consumeExpenseToReopen}
             onConsumeConversationToReopen={consumeConversationToReopen}
             onManageExpense={(reference, conversationReference) => {
               onClearExpenseShareSource?.();

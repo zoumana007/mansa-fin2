@@ -64,6 +64,8 @@ type Props = ClientRuntime & {
   onManageExpense: (reference: string, conversationReference: string) => void;
   conversationToReopen?: string | null;
   onConsumeConversationToReopen?: () => void;
+  expenseToReopen?: { conversationReference: string; expenseReference: string } | null;
+  onConsumeExpenseToReopen?: () => void;
 };
 type Operation =
   | { kind: "transfer"; value: ConversationTransfer }
@@ -88,6 +90,8 @@ function ConversationJourney({
   onManageExpense,
   conversationToReopen,
   onConsumeConversationToReopen,
+  expenseToReopen,
+  onConsumeExpenseToReopen,
 }: Props) {
   const [items, setItems] = useState<PaymentConversation[]>([]);
   const [selected, setSelected] = useState<PaymentConversation | null>(null);
@@ -97,6 +101,7 @@ function ConversationJourney({
   const [operation, setOperation] = useState<Operation | null>(null);
   const [transferError, setTransferError] = useState(false);
   const [expenseError, setExpenseError] = useState(false);
+  const [expenseReturnError, setExpenseReturnError] = useState<string | null>(null);
   const [expenseRevision, setExpenseRevision] = useState(0);
   const [operationsRefreshing, setOperationsRefreshing] = useState(false);
   const [background, setBackground] = useState<{
@@ -169,6 +174,46 @@ function ConversationJourney({
     };
   }, [session, selectedReference, directThread, connectionState, expenseRevision]);
 
+  const expenseReturnReference =
+    selectedReference !== undefined && expenseToReopen?.conversationReference === selectedReference
+      ? expenseToReopen.expenseReference
+      : undefined;
+  useEffect(() => {
+    if (
+      session === null ||
+      selectedReference === undefined ||
+      connectionState !== "online" ||
+      expenseReturnReference === undefined
+    )
+      return;
+    let active = true;
+    setExpenseReturnError(null);
+    void getConversationExpenses(session, selectedReference, fetch, expenseReturnReference)
+      .then(([expense]) => {
+        if (!active || openThread.current !== selectedReference) return;
+        if (expense === undefined)
+          setExpenseReturnError("Cette dépense n’est plus disponible dans ce fil.");
+        else setOperation((current) => current ?? { kind: "expense", value: expense });
+        onConsumeExpenseToReopen?.();
+      })
+      .catch(() => {
+        if (active && openThread.current === selectedReference)
+          setExpenseReturnError(
+            "Impossible de rouvrir cette dépense. Actualisez les opérations pour réessayer.",
+          );
+      });
+    return () => {
+      active = false;
+    };
+  }, [
+    session,
+    selectedReference,
+    connectionState,
+    expenseReturnReference,
+    expenseRevision,
+    onConsumeExpenseToReopen,
+  ]);
+
   const refreshOperations = () => {
     if (!operationsRefreshing) setExpenseRevision((current) => current + 1);
   };
@@ -201,6 +246,7 @@ function ConversationJourney({
         setTransfers([]);
         setTransferError(false);
         setExpenseError(false);
+        setExpenseReturnError(null);
         setDraft("");
         setNeedsKeyConfirmation(false);
         setKeyFingerprints([]);
@@ -387,6 +433,7 @@ function ConversationJourney({
               key={item.publicReference}
               onPress={() => {
                 onConsumeConversationToReopen?.();
+                onConsumeExpenseToReopen?.();
                 void openConversation(item);
               }}
               style={styles.row}
@@ -436,6 +483,7 @@ function ConversationJourney({
           accessibilityLabel="Retour aux conversations"
           onPress={() => {
             openThread.current = null;
+            onConsumeExpenseToReopen?.();
             setSelected(null);
           }}
           style={styles.iconButton}
@@ -665,6 +713,11 @@ function ConversationJourney({
         )}
       </ScrollView>
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
+      {expenseReturnError === null ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.error}>
+          {expenseReturnError}
+        </Text>
+      )}
       {!needsKeyConfirmation ? null : (
         <View style={styles.keyConfirmation}>
           <Text style={styles.keyTitle}>Vérifiez les clés</Text>

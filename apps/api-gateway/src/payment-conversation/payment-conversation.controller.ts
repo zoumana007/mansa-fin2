@@ -102,11 +102,13 @@ export class PaymentConversationController {
   @Header("Cache-Control", "no-store")
   listConversationExpenseShares(
     @Param("publicReference") publicReference: string,
+    @Query("expenseReference") expenseReference: string | undefined,
     @Req() request: AuthenticatedRequest,
   ) {
     return this.conversations.listConversationExpenseShares(
       request.authentication,
       publicReference,
+      expenseReference,
     );
   }
 
