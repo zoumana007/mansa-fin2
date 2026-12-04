@@ -1333,6 +1333,7 @@ export class TransferService {
     input: CreateClientPaymentRequestDto,
     userId: string,
     expectedRecipientId?: string,
+    expenseCollection?: { shareId: string; participantId: string },
   ) {
     const expiresAt = new Date(input.expiresAt);
     const hash = clientPaymentRequestHash(input);
@@ -1382,6 +1383,28 @@ export class TransferService {
             !isKycEligible(recipient.user.kycProfile?.status, recipient.user.kycProfile?.expiresAt)
           )
             throw new BadRequestException("Recipient KYC approval is required");
+          if (expenseCollection !== undefined) {
+            if (
+              input.amount === undefined ||
+              input.reference === undefined ||
+              expectedRecipientId === undefined
+            )
+              throw new BadRequestException("Expense collection context is incomplete");
+            // Write the same row as close/cancel so issuance and finalization cannot cross.
+            const open = await database.expenseShare.updateMany({
+              where: {
+                id: expenseCollection.shareId,
+                publicReference: input.reference,
+                creatorUserId: userId,
+                environment: input.environment,
+                countryCode: input.countryCode,
+                currencyCode: input.currencyCode,
+                status: "OPEN",
+              },
+              data: { status: "OPEN" },
+            });
+            if (open.count !== 1) throw new ConflictException("The expense share is already final");
+          }
           const item = await database.clientPaymentRequest.create({
             data: {
               publicReference: `cpr_${randomUUID().replaceAll("-", "")}`,
@@ -1400,6 +1423,23 @@ export class TransferService {
               requestHash: hash,
             },
           });
+          if (expenseCollection !== undefined) {
+            if (item.recipientUserId === null || item.amount === null)
+              throw new ConflictException("The collection request is incomplete");
+            const linked = await database.expenseShareParticipant.updateMany({
+              where: {
+                id: expenseCollection.participantId,
+                expenseShareId: expenseCollection.shareId,
+                userId: item.recipientUserId,
+                amount: item.amount,
+                status: "PENDING",
+                paymentRequestPublicReference: null,
+              },
+              data: { paymentRequestPublicReference: item.publicReference },
+            });
+            if (linked.count !== 1)
+              throw new ConflictException("The participant is no longer available for collection");
+          }
           await database.clientPaymentRequestAudit.create({
             data: {
               clientPaymentRequestId: item.id,
@@ -1958,7 +1998,7 @@ export class TransferService {
     for (const participant of share.participants) {
       if (participant.userId === null || participant.userId === userId) continue;
       try {
-        const request = await this.createClientPaymentRequest(
+        await this.createClientPaymentRequest(
           {
             recipientHandle: participant.participantRef,
             amount: participant.amount.toString(),
@@ -1972,16 +2012,8 @@ export class TransferService {
           },
           userId,
           participant.userId,
+          { shareId: share.id, participantId: participant.id },
         );
-        await this.prisma.expenseShareParticipant.update({
-          where: {
-            expenseShareId_participantRef: {
-              expenseShareId: share.id,
-              participantRef: participant.participantRef,
-            },
-          },
-          data: { paymentRequestPublicReference: request.publicReference },
-        });
       } catch {
         // A share remains durable when a participant cannot receive a request.
       }

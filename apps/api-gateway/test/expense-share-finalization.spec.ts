@@ -3,6 +3,96 @@ import test from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransferService } from "../src/transfer/transfer.service.js";
 
+void test("issuing a collection request locks the open share and links the part before committing", async () => {
+  let open = false;
+  let pending = true;
+  const steps: string[] = [];
+  const database = {
+    kycProfile: { findUnique: () => Promise.resolve({ status: "APPROVED", expiresAt: null }) },
+    userProfile: {
+      findFirst: () =>
+        Promise.resolve({
+          userId: "member",
+          user: { kycProfile: { status: "APPROVED", expiresAt: null } },
+        }),
+    },
+    expenseShare: {
+      updateMany({ where }: { where: Record<string, unknown> }) {
+        assert.equal(where.id, "share");
+        assert.equal(where.creatorUserId, "creator");
+        assert.equal(where.status, "OPEN");
+        steps.push("lock");
+        return Promise.resolve({ count: open ? 1 : 0 });
+      },
+    },
+    clientPaymentRequest: {
+      create: () => {
+        steps.push("create");
+        return Promise.resolve({
+          id: "request",
+          publicReference: "cpr_test",
+          recipientUserId: "member",
+          amount: 500n,
+          status: "ACTIVE",
+        });
+      },
+    },
+    expenseShareParticipant: {
+      updateMany({ where }: { where: Record<string, unknown> }) {
+        assert.equal(where.id, "part");
+        assert.equal(where.userId, "member");
+        assert.equal(where.amount, 500n);
+        assert.equal(where.paymentRequestPublicReference, null);
+        steps.push("link");
+        return Promise.resolve({ count: pending ? 1 : 0 });
+      },
+    },
+    clientPaymentRequestAudit: {
+      create: () => {
+        steps.push("audit");
+        return Promise.resolve({});
+      },
+    },
+  };
+  const service = new TransferService(
+    {
+      clientPaymentRequest: { findUnique: () => Promise.resolve(null) },
+      $transaction: async (run: (client: typeof database) => Promise<unknown>) => {
+        const result = await run(database);
+        steps.push("commit");
+        return result;
+      },
+    } as never,
+    {} as never,
+  );
+  const send = () =>
+    service.createClientPaymentRequest(
+      {
+        recipientHandle: "member",
+        amount: "500",
+        currencyCode: "XOF",
+        countryCode: "ML",
+        environment: "test",
+        idempotencyKey: "expense-share:share:member",
+        reference: "exp_test",
+        expiresAt: "2099-01-01T00:00:00.000Z",
+      },
+      "creator",
+      "member",
+      { shareId: "share", participantId: "part" },
+    );
+
+  await assert.rejects(send(), /already final/u);
+  assert.deepEqual(steps.splice(0), ["lock"]);
+  open = true;
+  pending = false;
+  await assert.rejects(send(), /no longer available/u);
+  assert.deepEqual(steps.splice(0), ["lock", "create", "link"]);
+  pending = true;
+  await send();
+  assert.deepEqual(steps, ["lock", "create", "link", "audit", "commit"]);
+});
+
 void test("closing an expense share revokes only its active collection requests and pending parts", async () => {
   const writes: unknown[] = [];
   let open = true;
