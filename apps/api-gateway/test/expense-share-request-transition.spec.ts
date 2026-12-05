@@ -1,0 +1,122 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { TransferService } from "../src/transfer/transfer.service.js";
+
+function fixture() {
+  const committed: string[] = [];
+  let expiresAt = new Date(Date.now() + 60_000);
+  let concurrentSettlement = false;
+  let failPart = false;
+  let expectedOwner: "requesterUserId" | "recipientUserId" = "recipientUserId";
+  const service = new TransferService(
+    {
+      async $transaction(run: (database: unknown) => Promise<unknown>) {
+        const writes: string[] = [];
+        const value = await run({
+          clientPaymentRequest: {
+            findFirst({ where }: { where: unknown }) {
+              assert.deepEqual(where, { publicReference: "cpr_test", [expectedOwner]: "actor" });
+              return Promise.resolve({ id: "request", status: "ACTIVE", expiresAt });
+            },
+            updateManyAndReturn({
+              where,
+              data,
+            }: {
+              where: Record<string, unknown>;
+              data: { status: string };
+            }) {
+              assert.equal(where.id, "request");
+              assert.equal(where.status, "ACTIVE");
+              assert.equal(where[expectedOwner], "actor");
+              assert.ok(
+                data.status === "EXPIRED"
+                  ? "lte" in (where.expiresAt as object)
+                  : "gt" in (where.expiresAt as object),
+              );
+              if (concurrentSettlement) return Promise.resolve([]);
+              writes.push(`request:${data.status}`);
+              return Promise.resolve([{ status: data.status, amount: 500n, expiresAt }]);
+            },
+          },
+          clientPaymentRequestAudit: {
+            create({ data }: { data: { action: string } }) {
+              writes.push(data.action);
+              return Promise.resolve({});
+            },
+          },
+          expenseShareParticipant: {
+            updateMany({ where, data }: { where: unknown; data: { status: string } }) {
+              assert.deepEqual(where, {
+                paymentRequestPublicReference: "cpr_test",
+                status: "PENDING",
+              });
+              if (failPart) return Promise.reject(new Error("Projection write failed"));
+              writes.push(`part:${data.status}`);
+              return Promise.resolve({ count: 1 });
+            },
+          },
+        });
+        committed.push(...writes);
+        return value;
+      },
+    } as never,
+    {} as never,
+  );
+  return {
+    committed,
+    expire() {
+      expiresAt = new Date(0);
+    },
+    settleConcurrently() {
+      concurrentSettlement = true;
+    },
+    failProjection() {
+      failPart = true;
+    },
+    decline: () => service.declineClientPaymentRequest("cpr_test", "actor"),
+    cancel() {
+      expectedOwner = "requesterUserId";
+      return service.cancelClientPaymentRequest("cpr_test", "actor");
+    },
+  };
+}
+
+void test("refusal and cancellation keep the request, audit and pending part in the same commit", async () => {
+  const refusal = fixture();
+  assert.equal((await refusal.decline()).status, "DECLINED");
+  assert.deepEqual(refusal.committed, [
+    "request:DECLINED",
+    "client.payment_request.decline",
+    "part:DECLINED",
+  ]);
+  const cancellation = fixture();
+  assert.equal((await cancellation.cancel()).status, "CANCELLED");
+  assert.deepEqual(cancellation.committed, [
+    "request:CANCELLED",
+    "client.payment_request.cancel",
+    "part:CANCELLED",
+  ]);
+});
+
+void test("expiration persists before returning a conflict and cannot be relabelled as cancelled", async () => {
+  const current = fixture();
+  current.expire();
+  await assert.rejects(current.cancel(), /has expired/u);
+  assert.deepEqual(current.committed, [
+    "request:EXPIRED",
+    "client.payment_request.expire",
+    "part:EXPIRED",
+  ]);
+});
+
+void test("failure to acquire the active state or write the part leaves no terminal side effects", async () => {
+  const race = fixture();
+  race.settleConcurrently();
+  await assert.rejects(race.cancel(), /no longer active/u);
+  assert.deepEqual(race.committed, []);
+  const failure = fixture();
+  failure.failProjection();
+  await assert.rejects(failure.decline(), /Projection write failed/u);
+  assert.deepEqual(failure.committed, []);
+});

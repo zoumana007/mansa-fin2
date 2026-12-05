@@ -2633,29 +2633,8 @@ export class TransferService {
     return this.transitionClientPaymentRequest(publicReference, userId, "DECLINED");
   }
 
-  async cancelClientPaymentRequest(publicReference: string, userId: string) {
-    const item = await this.prisma.clientPaymentRequest.findFirst({
-      where: { publicReference, requesterUserId: userId },
-    });
-    if (item === null) throw new NotFoundException("Payment request not found");
-    if (item.status !== "ACTIVE")
-      throw new ConflictException("Payment request is no longer active");
-    const updated = await this.prisma.clientPaymentRequest.update({
-      where: { id: item.id },
-      data: { status: "CANCELLED", cancelledAt: new Date() },
-    });
-    await this.prisma.clientPaymentRequestAudit.create({
-      data: {
-        clientPaymentRequestId: item.id,
-        actorUserId: userId,
-        action: "client.payment_request.cancel",
-      },
-    });
-    await this.prisma.expenseShareParticipant.updateMany({
-      where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
-      data: { status: "CANCELLED" },
-    });
-    return this.serializeClientPaymentRequest(updated);
+  cancelClientPaymentRequest(publicReference: string, userId: string) {
+    return this.transitionClientPaymentRequest(publicReference, userId, "CANCELLED");
   }
 
   async listClientPaymentRequests(userId: string) {
@@ -2693,47 +2672,53 @@ export class TransferService {
   private async transitionClientPaymentRequest(
     publicReference: string,
     userId: string,
-    status: "DECLINED",
+    status: "DECLINED" | "CANCELLED",
   ) {
-    const item = await this.prisma.clientPaymentRequest.findFirst({
-      where: { publicReference, recipientUserId: userId },
-    });
-    if (item === null) throw new NotFoundException("Payment request not found");
-    if (item.status !== "ACTIVE")
-      throw new ConflictException("Payment request is no longer active");
-    if (item.expiresAt <= new Date()) {
-      await this.prisma.clientPaymentRequest.update({
-        where: { id: item.id },
-        data: { status: "EXPIRED" },
+    const updated = await this.prisma.$transaction(async (database) => {
+      const owner =
+        status === "DECLINED" ? { recipientUserId: userId } : { requesterUserId: userId };
+      const item = await database.clientPaymentRequest.findFirst({
+        where: { publicReference, ...owner },
+        select: { id: true, status: true, expiresAt: true },
       });
-      await this.prisma.clientPaymentRequestAudit.create({
+      if (item === null) throw new NotFoundException("Payment request not found");
+      if (item.status !== "ACTIVE")
+        throw new ConflictException("Payment request is no longer active");
+      const now = new Date();
+      const expired = item.expiresAt <= now;
+      const transition = expired ? "EXPIRED" : status;
+      const [saved] = await database.clientPaymentRequest.updateManyAndReturn({
+        where: {
+          id: item.id,
+          ...owner,
+          status: "ACTIVE",
+          expiresAt: expired ? { lte: now } : { gt: now },
+        },
+        data: {
+          status: transition,
+          ...(transition === "CANCELLED" ? { cancelledAt: now } : {}),
+          ...(transition === "DECLINED" ? { declinedAt: now } : {}),
+        },
+      });
+      if (saved === undefined) throw new ConflictException("Payment request is no longer active");
+      await database.clientPaymentRequestAudit.create({
         data: {
           clientPaymentRequestId: item.id,
           actorUserId: userId,
-          action: "client.payment_request.expire",
+          action: expired
+            ? "client.payment_request.expire"
+            : status === "DECLINED"
+              ? "client.payment_request.decline"
+              : "client.payment_request.cancel",
         },
       });
-      await this.prisma.expenseShareParticipant.updateMany({
-        where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
-        data: { status: "EXPIRED" },
+      await database.expenseShareParticipant.updateMany({
+        where: { paymentRequestPublicReference: publicReference, status: "PENDING" },
+        data: { status: transition },
       });
-      throw new ConflictException("Payment request has expired");
-    }
-    const updated = await this.prisma.clientPaymentRequest.update({
-      where: { id: item.id },
-      data: { status, declinedAt: new Date() },
+      return saved;
     });
-    await this.prisma.clientPaymentRequestAudit.create({
-      data: {
-        clientPaymentRequestId: item.id,
-        actorUserId: userId,
-        action: "client.payment_request.decline",
-      },
-    });
-    await this.prisma.expenseShareParticipant.updateMany({
-      where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
-      data: { status: "DECLINED" },
-    });
+    if (updated.status === "EXPIRED") throw new ConflictException("Payment request has expired");
     return this.serializeClientPaymentRequest(updated);
   }
 
