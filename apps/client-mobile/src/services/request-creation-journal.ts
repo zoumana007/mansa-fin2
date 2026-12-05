@@ -17,8 +17,8 @@ function decode(raw: string | null): RequestCreation | null {
     !command ||
     typeof command.idempotencyKey !== "string" ||
     command.idempotencyKey.length < 8 ||
-    typeof command.expiresAt !== "string" ||
-    !Number.isFinite(Date.parse(command.expiresAt)) ||
+    (command.expiresAt !== undefined &&
+      (typeof command.expiresAt !== "string" || !Number.isFinite(Date.parse(command.expiresAt)))) ||
     typeof command.currencyCode !== "string" ||
     !/^[A-Z]{3}$/.test(command.currencyCode) ||
     typeof command.countryCode !== "string" ||

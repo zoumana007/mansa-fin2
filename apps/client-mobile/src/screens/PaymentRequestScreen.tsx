@@ -57,11 +57,6 @@ const requestStatusLabels: Record<string, string> = {
   EXPIRED: "Expirée",
 };
 
-function defaultExpiry(days: number) {
-  const expiry = new Date(Date.now() + days * 86_400_000);
-  return expiry.toISOString();
-}
-
 type Props = ClientRuntime & {
   initialRecipientHandle?: string | null;
   recipientRequestKey?: number;
@@ -363,7 +358,6 @@ function PaymentRequestJourney({
       countryCode: wallet.countryCode,
       environment: wallet.environment,
       idempotencyKey: createClientPaymentRequestIdempotencyKey(),
-      expiresAt: defaultExpiry(expiryPolicy?.requestDays ?? 7),
       ...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
     });
   };

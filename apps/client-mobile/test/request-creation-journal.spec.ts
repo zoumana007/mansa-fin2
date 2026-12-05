@@ -21,6 +21,28 @@ function storage() {
   };
 }
 
+void test("new commands replay unchanged without any device-derived expiry", async () => {
+  const { expiresAt: legacyExpiry, ...serverDated } = command;
+  assert.ok(Number.isFinite(Date.parse(legacyExpiry)));
+  const journal = createRequestCreationJournal(storage());
+  await assert.rejects(
+    journal.run(
+      "scope",
+      serverDated,
+      () => Promise.reject(new Error("lost")),
+      () => false,
+    ),
+  );
+  assert.deepEqual(await journal.load("scope"), serverDated);
+  assert.deepEqual(
+    await journal.reconcile("scope", (original) => {
+      assert.equal("expiresAt" in original, false);
+      return Promise.resolve("accepted");
+    }),
+    { result: "accepted", closed: true },
+  );
+});
+
 void test("read-only reconciliation retains unknown requests and clears only a known result", async () => {
   const journal = createRequestCreationJournal(storage());
   await assert.rejects(

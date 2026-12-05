@@ -33,6 +33,7 @@ export async function closeRequestCreation(scope: Scope, command: RequestCreatio
 function verifyResult(result: ClientPaymentRequest, original: RequestCreation) {
   if (
     !/^cpr_[a-f0-9]{32}$/.test(result.publicReference) ||
+    !Number.isFinite(Date.parse(result.expiresAt)) ||
     result.currencyCode !== original.currencyCode ||
     result.amount !== (original.amount ?? null)
   )

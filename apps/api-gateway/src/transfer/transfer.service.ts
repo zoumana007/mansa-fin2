@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { RequestExpiryPolicyService } from "./request-expiry-policy.service.js";
 import { PrismaService } from "../database/prisma.service.js";
@@ -1353,7 +1354,6 @@ export class TransferService {
     expectedRecipientId?: string,
     expenseCollection?: { shareId: string; participantId: string },
   ) {
-    const submittedExpiresAt = new Date(input.expiresAt);
     const hash = clientPaymentRequestHash(input);
     const existing = await this.prisma.clientPaymentRequest.findUnique({
       where: {
@@ -1369,18 +1369,26 @@ export class TransferService {
         throw new ConflictException("The saved payment request targets a different recipient");
       return this.resolveClientPaymentRequestIdempotency(existing, hash, userId);
     }
-    if (submittedExpiresAt <= new Date())
-      throw new BadRequestException("Payment request must expire in the future");
+    const policyService = this.expiryPolicy;
+    if (expenseCollection === undefined && policyService === undefined)
+      throw new ServiceUnavailableException("Request expiry policy unavailable");
 
     try {
       const created = await this.prisma.$transaction(
         async (database) => {
-          const policy =
-            expenseCollection === undefined ? await this.expiryPolicy?.read(database) : undefined;
-          const expiresAt =
-            policy === undefined
-              ? submittedExpiresAt
-              : new Date(Date.now() + policy.requestDays * 86_400_000);
+          let expiresAt: Date;
+          if (expenseCollection === undefined) {
+            const policy = await policyService?.read(database);
+            if (policy === undefined)
+              throw new ServiceUnavailableException("Request expiry policy unavailable");
+            expiresAt = new Date(Date.now() + policy.requestDays * 86_400_000);
+          } else {
+            if (input.expiresAt === undefined)
+              throw new BadRequestException("Expense collection expiry is required");
+            expiresAt = new Date(input.expiresAt);
+            if (!Number.isFinite(expiresAt.getTime()) || expiresAt <= new Date())
+              throw new BadRequestException("Payment request must expire in the future");
+          }
           const requesterKyc = await database.kycProfile.findUnique({ where: { userId } });
           if (!isKycEligible(requesterKyc?.status, requesterKyc?.expiresAt))
             throw new ForbiddenException("Requester KYC approval is required");

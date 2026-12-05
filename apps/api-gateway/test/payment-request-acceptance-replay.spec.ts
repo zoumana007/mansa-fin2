@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { BadRequestException, ConflictException } from "@nestjs/common";
+import { ConflictException, ServiceUnavailableException } from "@nestjs/common";
 import { TransferService } from "../src/transfer/transfer.service.js";
 
 void test("only the addressed payer can persist expiration during confirmation, with no ledger debit", async () => {
@@ -153,7 +153,7 @@ void test("creation replay after expiry returns the same expired reference witho
   );
   await assert.rejects(
     service.createClientPaymentRequest({ ...input, idempotencyKey: "new-key" }, "requester"),
-    BadRequestException,
+    ServiceUnavailableException,
   );
 });
 

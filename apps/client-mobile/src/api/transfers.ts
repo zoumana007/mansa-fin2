@@ -780,7 +780,7 @@ export function createClientPaymentRequest(
     countryCode: string;
     environment: string;
     idempotencyKey: string;
-    expiresAt: string;
+    expiresAt?: string;
     reason?: string;
     reference?: string;
   },

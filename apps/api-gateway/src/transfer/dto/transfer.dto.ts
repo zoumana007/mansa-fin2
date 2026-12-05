@@ -103,7 +103,13 @@ export class CreateClientPaymentRequestDto {
   @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @ApiProperty() @IsString() @Length(2, 30) environment!: string;
   @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
-  @ApiProperty() @IsDateString() expiresAt!: string;
+  @ApiPropertyOptional({
+    description:
+      "Compatibilité des demandes déjà enregistrées ; le serveur fixe la nouvelle échéance.",
+  })
+  @IsOptional()
+  @IsDateString()
+  expiresAt?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) reason?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 100) reference?: string;
   @ApiPropertyOptional({ default: 1, maximum: 1 })

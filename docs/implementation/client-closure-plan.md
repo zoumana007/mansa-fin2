@@ -107,6 +107,10 @@ Les formulaires de création lisent ces durées avant envoi. Si cette lecture
 est indisponible, ils n’annoncent pas de durée non vérifiée. Le suivi des
 nouvelles parts montre la date fixée lors de la création, pas le réglage
 administratif courant.
+Le mobile n’envoie plus de date calculée pour une nouvelle demande d’argent.
+Le serveur exige le réglage Control pour toute nouvelle création. Une ancienne
+commande conservée localement peut encore contenir une date dans son empreinte
+de reprise ; elle ne remplace jamais le réglage serveur d’une création nouvelle.
 
 Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
 Reste notamment la recette sur appareil des transitions, de la réception des

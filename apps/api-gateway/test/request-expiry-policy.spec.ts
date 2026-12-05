@@ -64,7 +64,6 @@ void test("ordinary requests get a server deadline once; replay preserves it aft
     currencyCode: "XOF",
     countryCode: "ML",
     environment: "test",
-    expiresAt: "2099-01-01T00:00:00.000Z",
     idempotencyKey: "expiry-test-key",
   };
   const original = await service.createClientPaymentRequest(input, "owner");
