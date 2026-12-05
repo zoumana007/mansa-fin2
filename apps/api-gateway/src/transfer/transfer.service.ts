@@ -2221,6 +2221,7 @@ export class TransferService {
               amount: true,
               status: true,
               expiresAt: true,
+              acceptedPayment: { select: { status: true, ledgerTransactionId: true } },
             },
           });
     const byReference = new Map(requests.map((request) => [request.publicReference, request]));
@@ -2266,6 +2267,11 @@ export class TransferService {
         status,
         updatedAt: part.updatedAt,
         expiresAt,
+        ...(status === "PAID" &&
+        request?.acceptedPayment?.status === "COMPLETED" &&
+        request.acceptedPayment.ledgerTransactionId !== null
+          ? { ledgerTransactionId: request.acceptedPayment.ledgerTransactionId }
+          : {}),
         ...(incoming && status === "PENDING" && request?.status === "ACTIVE"
           ? { requestReference: request.publicReference }
           : {}),

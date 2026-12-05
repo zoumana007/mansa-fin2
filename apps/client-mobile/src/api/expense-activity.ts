@@ -24,6 +24,7 @@ export interface ExpenseActivityRow {
   updatedAt: string;
   expiresAt: string | null;
   requestReference?: string;
+  ledgerTransactionId?: string;
 }
 
 export function expenseActivityStatusLabel(status: ExpenseActivityStatus) {
@@ -71,6 +72,7 @@ export async function listExpenseActivity(
       updatedAt,
       expiresAt,
       requestReference,
+      ledgerTransactionId,
     } = row as Record<string, unknown>;
     if (
       typeof id !== "string" ||
@@ -100,6 +102,11 @@ export async function listExpenseActivity(
       status: status as ExpenseActivityStatus,
       updatedAt,
       expiresAt,
+      ...(status === "PAID" &&
+      typeof ledgerTransactionId === "string" &&
+      /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(ledgerTransactionId)
+        ? { ledgerTransactionId }
+        : {}),
       ...(perspective === "RECEIVED" &&
       status === "PENDING" &&
       expiresAt !== null &&

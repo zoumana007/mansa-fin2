@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { AnalyticalSplitEditor } from "../components/AnalyticalSplitEditor";
 import { TransactionAnnotationsEditor } from "../components/TransactionAnnotationsEditor";
+import { ExpenseActivityCard, useExpenseActivity } from "../components/ExpenseActivityPanel";
+import { mergeRecentExpenseActivity } from "../utils/recent-expense-activity";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -88,6 +90,7 @@ type WalletHistoryProps = ClientRuntime & {
   showBack?: boolean;
   activityMode?: boolean;
   activitySupplement?: (amountsVisible: boolean) => ReactNode;
+  onOpenActivityExpense?: (reference: string) => void;
   initialSelectedEntryId?: string | null;
   onOpenSupport?: (draft: TransactionSupportDraft) => void;
   onSplitExpense?: (entry: WalletHistoryEntry) => void;
@@ -112,6 +115,7 @@ function WalletHistoryContent({
   showBack = true,
   activityMode = false,
   activitySupplement,
+  onOpenActivityExpense,
   initialSelectedEntryId,
   onOpenSupport,
   onSplitExpense,
@@ -449,6 +453,45 @@ function WalletHistoryContent({
     }
     return [...months.values()];
   }, [filtered, sort]);
+  const recentExpenses = useExpenseActivity(
+    { session, connectionState },
+    null,
+    activityMode && activitySupplement === undefined && onOpenActivityExpense !== undefined,
+  );
+  const mergedActivity = useMemo(
+    () =>
+      mergeRecentExpenseActivity(
+        filtered,
+        activityMode &&
+          activitySupplement === undefined &&
+          direction === "ALL" &&
+          operationType === "ALL" &&
+          sort !== "AMOUNT_ASC" &&
+          sort !== "AMOUNT_DESC"
+          ? recentExpenses.rows
+          : [],
+        { oldest: sort === "OLDEST", query, periodDays, amountsVisible: balanceVisible },
+      ),
+    [
+      filtered,
+      activityMode,
+      activitySupplement,
+      direction,
+      operationType,
+      sort,
+      recentExpenses.rows,
+      query,
+      periodDays,
+      balanceVisible,
+    ],
+  );
+  const recentMonths =
+    sort === "AMOUNT_ASC" || sort === "AMOUNT_DESC"
+      ? activityMonths.map(({ entries: ledger, ...month }) => ({
+          ...month,
+          rows: ledger.map((value) => ({ kind: "ledger" as const, value })),
+        }))
+      : mergedActivity.months;
   const historicalEntry = useMemo(
     () => filtered.find((entry) => entry.id === historicalEntryId) ?? null,
     [filtered, historicalEntryId],
@@ -765,11 +808,20 @@ function WalletHistoryContent({
       {query.trim().length < 2 || !annotationSearchLoading ? null : (
         <Text style={styles.body}>Recherche dans tout l’historique…</Text>
       )}
-      {entries === null ? (
+      {activityMode && activitySupplement === undefined && recentExpenses.state === "error" ? (
+        <ActionButton
+          accessibilityHint="Recharge les dépenses partagées"
+          variant="secondary"
+          onPress={() => void recentExpenses.load()}
+        >
+          Réessayer les partages
+        </ActionButton>
+      ) : null}
+      {entries === null && (!activityMode || recentMonths.length === 0) ? (
         loading ? (
           <ContentState message="Chargement de l’historique…" state="loading" />
         ) : null
-      ) : filtered.length === 0 ? (
+      ) : filtered.length === 0 && (!activityMode || recentMonths.length === 0) ? (
         annotationSearchLoading || annotationSearchError !== null ? null : (
           <ContentState
             message="Aucune transaction ne correspond à cette recherche."
@@ -777,7 +829,7 @@ function WalletHistoryContent({
           />
         )
       ) : activityMode ? (
-        activityMonths.map((month) => (
+        recentMonths.map((month) => (
           <View
             collapsable={false}
             key={month.key}
@@ -787,67 +839,83 @@ function WalletHistoryContent({
             style={styles.monthSection}
           >
             <Text style={styles.monthTitle}>{month.label}</Text>
-            {month.entries.map((entry) => (
-              <View
-                collapsable={false}
-                key={entry.id}
-                onLayout={(event) => {
-                  entryOffsets.current.set(entry.id, event.nativeEvent.layout.y);
-                }}
-              >
-                <GlassPanel accentColor={activityTheme.accent}>
-                  <MotionPressable
-                    accessibilityLabel={`${entry.transaction.description || entry.label}, ${balanceVisible ? `${entry.direction === "CREDIT" ? "entrée" : "sortie"} ` : ""}${displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}`}
-                    accessibilityHint="Ouvre le détail de cette opération"
-                    onPress={() => {
-                      handledInitialEntry.current = initialSelectedEntryId ?? null;
-                      setUnavailableInitialEntry(null);
-                      setDetailActionsOpen(false);
-                      resetReceipt();
-                      setSelectedEntry(entry);
-                    }}
-                    style={styles.activityCard}
-                  >
-                    <Text style={styles.heading}>
-                      {entry.transaction.description || entry.label}
-                    </Text>
-                    <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
-                      {balanceVisible ? (entry.direction === "CREDIT" ? "+" : "−") : ""}
-                      {displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
-                    </Text>
-                    <Text style={styles.body}>
-                      {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
-                      {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </Text>
-                    <Text selectable style={styles.body}>
-                      Référence :{" "}
-                      {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
-                    </Text>
-                    {entry.direction !== "DEBIT" ? null : (
-                      <>
-                        <Text style={styles.body}>
-                          Catégorie : {categories[entry.transaction.id]?.category ?? "Non définie"}
-                        </Text>
-                        <FilterRow
-                          disabled={updatingCategoryId !== null}
-                          onSelect={(category) => {
-                            void setCategory(entry.transaction.id, category);
-                          }}
-                          options={expenseCategoryOptions}
-                          selected={categories[entry.transaction.id]?.category ?? ""}
-                        />
-                        {updatingCategoryId === entry.transaction.id ? (
-                          <Text style={styles.body}>Enregistrement…</Text>
-                        ) : null}
-                      </>
-                    )}
-                  </MotionPressable>
-                </GlassPanel>
-              </View>
-            ))}
+            {month.rows.map((row) => {
+              if (row.kind === "expense")
+                return onOpenActivityExpense === undefined ? null : (
+                  <ExpenseActivityCard
+                    key={`expense:${row.value.id}`}
+                    row={row.value}
+                    amountsVisible={balanceVisible}
+                    onOpenRequest={onOpenActivityExpense}
+                  />
+                );
+              const entry = row.value;
+              return (
+                <View
+                  collapsable={false}
+                  key={entry.id}
+                  onLayout={(event) => {
+                    entryOffsets.current.set(entry.id, event.nativeEvent.layout.y);
+                  }}
+                >
+                  <GlassPanel accentColor={activityTheme.accent}>
+                    <MotionPressable
+                      accessibilityLabel={`${entry.transaction.description || entry.label}, ${balanceVisible ? `${entry.direction === "CREDIT" ? "entrée" : "sortie"} ` : ""}${displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}`}
+                      accessibilityHint="Ouvre le détail de cette opération"
+                      onPress={() => {
+                        handledInitialEntry.current = initialSelectedEntryId ?? null;
+                        setUnavailableInitialEntry(null);
+                        setDetailActionsOpen(false);
+                        resetReceipt();
+                        setSelectedEntry(entry);
+                      }}
+                      style={styles.activityCard}
+                    >
+                      <Text style={styles.heading}>
+                        {entry.transaction.description || entry.label}
+                      </Text>
+                      {mergedActivity.byLedger.has(entry.transaction.id) ? (
+                        <Text style={styles.body}>Dépense partagée · Part réglée</Text>
+                      ) : null}
+                      <Text style={entry.direction === "CREDIT" ? styles.credit : styles.debit}>
+                        {balanceVisible ? (entry.direction === "CREDIT" ? "+" : "−") : ""}
+                        {displayAmount(entry.amount, entry.currencyCode, entry.exactAmount)}
+                      </Text>
+                      <Text style={styles.body}>
+                        {activityDayLabel(entry.transaction.effectiveAt)} ·{" "}
+                        {new Date(entry.transaction.effectiveAt).toLocaleTimeString("fr-FR", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </Text>
+                      <Text selectable style={styles.body}>
+                        Référence :{" "}
+                        {entry.reference ?? entry.transaction.businessReference ?? "Non disponible"}
+                      </Text>
+                      {entry.direction !== "DEBIT" ? null : (
+                        <>
+                          <Text style={styles.body}>
+                            Catégorie :{" "}
+                            {categories[entry.transaction.id]?.category ?? "Non définie"}
+                          </Text>
+                          <FilterRow
+                            disabled={updatingCategoryId !== null}
+                            onSelect={(category) => {
+                              void setCategory(entry.transaction.id, category);
+                            }}
+                            options={expenseCategoryOptions}
+                            selected={categories[entry.transaction.id]?.category ?? ""}
+                          />
+                          {updatingCategoryId === entry.transaction.id ? (
+                            <Text style={styles.body}>Enregistrement…</Text>
+                          ) : null}
+                        </>
+                      )}
+                    </MotionPressable>
+                  </GlassPanel>
+                </View>
+              );
+            })}
           </View>
         ))
       ) : (

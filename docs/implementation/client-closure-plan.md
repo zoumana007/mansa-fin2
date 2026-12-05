@@ -88,6 +88,15 @@ L’échéance est celle de la demande existante ; la fenêtre de création Mans
 de 30 jours. L’Activité conserve le masquage des montants et n’ajoute aucune
 écriture au Ledger. Les invités restent hors paiement Mansa.
 
+En vue générale, les parts sont intercalées dans la chronologie d’Activité.
+Quand le mouvement Ledger du règlement est visible, la ligne existante porte
+le statut de partage sans dupliquer le montant. Le détail ouvert depuis une
+notification reste ciblé. Le refus combine un signe rouge et le libellé lisible.
+La copie du lien d’une demande utilise le retour commun « Copié », avec
+animation réduite selon les préférences et retour tactile si activé.
+Les durées restent inchangées ; leur édition auditée depuis Control n’est pas
+encore raccordée.
+
 Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
 Reste notamment la recette sur appareil des transitions, de la réception des
 notifications hors application et des parcours avec connecteur.

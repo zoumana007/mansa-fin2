@@ -18,6 +18,7 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { ClipboardFeedback, useClipboardFeedback } from "../components/ClipboardFeedback";
 import { QrScanner } from "../components/QrScanner";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
@@ -91,6 +92,7 @@ function PaymentRequestJourney({
   onReturnToConversation,
   returnLabel = "Retour à la discussion",
 }: Props) {
+  const clipboard = useClipboardFeedback();
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -553,7 +555,7 @@ function PaymentRequestJourney({
       />
     );
 
-  return (
+  const requestContent = (
     <ScrollView
       ref={container}
       contentContainerStyle={styles.container}
@@ -750,6 +752,13 @@ function PaymentRequestJourney({
           <Text style={styles.qrCaption}>
             Le QR et le lien portent uniquement la référence de cette demande Mansa.
           </Text>
+          <ActionButton
+            accessibilityHint="Copie uniquement le lien de la demande Mansa"
+            onPress={() => void clipboard.copy(createdLink)}
+            variant="secondary"
+          >
+            Copier le lien
+          </ActionButton>
           <ActionButton
             accessibilityHint="Ouvre les options de partage du téléphone avec la référence Mansa"
             onPress={() => {
@@ -978,9 +987,18 @@ function PaymentRequestJourney({
       )}
     </ScrollView>
   );
+  return (
+    <View style={styles.requestSurface}>
+      {requestContent}
+      {clipboard.notice === null ? null : (
+        <ClipboardFeedback key={clipboard.notice.version} status={clipboard.notice.status} />
+      )}
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
+  requestSurface: { flex: 1 },
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
