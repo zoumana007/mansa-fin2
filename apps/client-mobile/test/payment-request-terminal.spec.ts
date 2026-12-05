@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { readTerminalPaymentRequest } from "../src/api/transfers";
+import { readTerminalPaymentRequest, reconcileRequestAcceptance } from "../src/api/transfers";
 
 const session = {
   apiBaseUrl: "https://api.mansa.test",
@@ -40,17 +40,52 @@ void test("terminal proof is private read-only and matches the exact request", a
     );
 });
 
-void test("the resume flow reads the terminal proof before it can replay a payment", () => {
+void test("the resume flow reads the acceptance and terminal proof before it can replay a payment", () => {
   const source = readFileSync(
     new URL("../src/services/payment-request-acceptance.ts", import.meta.url),
     "utf8",
   );
   assert.match(
     source,
-    /if \(previous !== null\) \{\s+const terminal = await recoverTerminal\(\);\s+if \(terminal !== null\) return terminal;/u,
+    /if \(previous !== null\) \{\s+const known = await recover\(\);\s+if \(known !== null\) return known;/u,
   );
   assert.match(
     source,
-    /if \(result === null\) return null;\s+const closed = await SecureStore\.deleteItemAsync/u,
+    /if \(result === null\) return null;\s+return \{ outcome: "terminal" as const, result, closed: await clearJournal\(\) \}/u,
   );
+});
+
+void test("acceptance reconciliation keeps the original command in the body and rejects other results", async () => {
+  const command = {
+    payerWalletId: "wallet",
+    idempotencyKey: "original-key",
+    pricingRuleId: "original-price",
+    amount: "500",
+    expectedTotalDebit: "510",
+  };
+  const accepted = { publicReference: reference, status: "ACCEPTED" };
+  assert.deepEqual(
+    await reconcileRequestAcceptance(session, reference, command, (url, init) => {
+      assert.equal(
+        url,
+        `https://api.mansa.test/v1/transfers/payment-requests/${reference}/accept/reconcile`,
+      );
+      assert.equal(init?.cache, "no-store");
+      assert.equal(typeof init.body, "string");
+      assert.deepEqual(JSON.parse(init.body), command);
+      return Promise.resolve(Response.json({ accepted }));
+    }),
+    accepted,
+  );
+  for (const value of [
+    null,
+    { ...accepted, status: "ACTIVE" },
+    { ...accepted, publicReference: `cpr_${"b".repeat(32)}` },
+  ])
+    assert.equal(
+      await reconcileRequestAcceptance(session, reference, command, () =>
+        Promise.resolve(Response.json({ accepted: value })),
+      ),
+      null,
+    );
 });

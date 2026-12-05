@@ -883,6 +883,30 @@ export async function readTerminalPaymentRequest(
   return { publicReference: reference, status: result.status };
 }
 
+export async function reconcileRequestAcceptance(
+  session: ClientSession,
+  reference: string,
+  input: {
+    payerWalletId: string;
+    idempotencyKey: string;
+    pricingRuleId: string;
+    amount: string;
+    expectedTotalDebit: string;
+  },
+  fetcher: Fetcher = fetch,
+) {
+  if (!/^cpr_[a-f0-9]{32}$/.test(reference)) throw new Error("Référence de demande invalide.");
+  const result = await requestPrivateTransfer<{ accepted: ClientPaymentRequest | null }>(
+    session,
+    `/v1/transfers/payment-requests/${reference}/accept/reconcile`,
+    fetcher,
+    { method: "POST", body: input },
+  );
+  return result.accepted?.publicReference === reference && result.accepted.status === "ACCEPTED"
+    ? result.accepted
+    : null;
+}
+
 export function acceptClientPaymentRequest(
   session: ClientSession,
   publicReference: string,

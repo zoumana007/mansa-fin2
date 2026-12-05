@@ -5,7 +5,12 @@ import {
   parsePaymentRequestIntent,
   type PaymentRequestIntent,
 } from "../api/payment-request-intent";
-import { acceptClientPaymentRequest, readTerminalPaymentRequest } from "../api/transfers";
+import {
+  acceptClientPaymentRequest,
+  readTerminalPaymentRequest,
+  reconcileRequestAcceptance,
+  type ClientPaymentRequest,
+} from "../api/transfers";
 import { parseRequestConfirmation } from "../api/payment-request-confirmation";
 
 type Scope = Pick<ClientSession, "apiBaseUrl" | "payerWalletId">;
@@ -55,47 +60,53 @@ export async function submitRequestAcceptance(
     parsePaymentRequestIntent(serialized, session.payerWalletId);
     if (previous !== null && JSON.stringify(previous) !== JSON.stringify(intent))
       throw new Error("Un paiement de demande doit d’abord être vérifié.");
-    const recoverTerminal = async () => {
-      const result = await readTerminalPaymentRequest(session, intent.reference).catch(() => null);
-      if (result === null) return null;
-      const closed = await SecureStore.deleteItemAsync(storageKey).then(
+    const clearJournal = () =>
+      SecureStore.deleteItemAsync(storageKey).then(
         () => true,
         () => false,
       );
-      return { outcome: "terminal" as const, result, closed };
+    const finishAccepted = async (result: ClientPaymentRequest, recovered: boolean) => {
+      if (
+        result.status !== "ACCEPTED" ||
+        result.publicReference !== intent.reference ||
+        result.currencyCode !== intent.currencyCode ||
+        (result.amount !== null && result.amount !== intent.command.amount)
+      )
+        throw new Error("Le résultat du paiement ne correspond pas à la demande.");
+      const confirmation = parseRequestConfirmation(result.confirmation, intent.currencyCode);
+      if (
+        (recovered || result.confirmation != null) &&
+        (confirmation?.amount !== intent.command.amount ||
+          confirmation.totalDebit !== intent.command.expectedTotalDebit)
+      )
+        throw new Error("La confirmation ne correspond pas au total autorisé.");
+      return { outcome: "accepted" as const, result, closed: await clearJournal() };
+    };
+    const recover = async () => {
+      const accepted = await reconcileRequestAcceptance(
+        session,
+        intent.reference,
+        intent.command,
+      ).catch(() => null);
+      if (accepted !== null) return finishAccepted(accepted, true);
+      const result = await readTerminalPaymentRequest(session, intent.reference).catch(() => null);
+      if (result === null) return null;
+      return { outcome: "terminal" as const, result, closed: await clearJournal() };
     };
     if (previous !== null) {
-      const terminal = await recoverTerminal();
-      if (terminal !== null) return terminal;
+      const known = await recover();
+      if (known !== null) return known;
     }
     if (previous === null) await SecureStore.setItemAsync(storageKey, serialized);
     let response: Awaited<ReturnType<typeof acceptClientPaymentRequest>>;
     try {
       response = await acceptClientPaymentRequest(session, intent.reference, intent.command);
     } catch (error) {
-      const terminal = await recoverTerminal();
-      if (terminal !== null) return terminal;
+      const known = await recover();
+      if (known !== null) return known;
       throw error;
     }
-    if (
-      response.status !== "ACCEPTED" ||
-      response.publicReference !== intent.reference ||
-      response.currencyCode !== intent.currencyCode ||
-      (response.amount !== null && response.amount !== intent.command.amount)
-    )
-      throw new Error("Le résultat du paiement ne correspond pas à la demande.");
-    const confirmation = parseRequestConfirmation(response.confirmation, intent.currencyCode);
-    if (
-      response.confirmation != null &&
-      (confirmation?.amount !== intent.command.amount ||
-        confirmation.totalDebit !== intent.command.expectedTotalDebit)
-    )
-      throw new Error("La confirmation ne correspond pas au total autorisé.");
-    const closed = await SecureStore.deleteItemAsync(storageKey).then(
-      () => true,
-      () => false,
-    );
-    return { outcome: "accepted" as const, result: response, closed };
+    return await finishAccepted(response, false);
   } finally {
     active.delete(storageKey);
   }

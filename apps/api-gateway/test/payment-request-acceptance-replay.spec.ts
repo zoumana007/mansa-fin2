@@ -168,7 +168,7 @@ void test("accepted requests replay the original payer and audited quote without
   };
   const item = {
     id: "request-id",
-    publicReference: "cpr_x",
+    publicReference: `cpr_${"b".repeat(32)}`,
     amount: null,
     status: "ACCEPTED",
     expiresAt: new Date("2020-01-01"),
@@ -203,6 +203,26 @@ void test("accepted requests replay the original payer and audited quote without
     },
   };
   const prisma = {
+    ...db,
+    clientPaymentRequest: {
+      ...db.clientPaymentRequest,
+      findFirst({
+        where,
+      }: {
+        where: {
+          publicReference: string;
+          status: string;
+          acceptedPayment: { is: { initiatedByUserId: string; payerWalletId: string } };
+        };
+      }) {
+        assert.equal(where.publicReference, item.publicReference);
+        assert.equal(where.status, "ACCEPTED");
+        const { initiatedByUserId, payerWalletId } = where.acceptedPayment.is;
+        return Promise.resolve(
+          initiatedByUserId === "payer-a" && payerWalletId === "wallet-a" ? item : null,
+        );
+      },
+    },
     $transaction: <T>(callback: (transaction: typeof db) => Promise<T>) => callback(db),
   };
   const service = new TransferService(prisma as never, {} as never);
@@ -245,4 +265,27 @@ void test("accepted requests replay the original payer and audited quote without
     ConflictException,
   );
   assert.equal(reads, 2);
+  assert.deepEqual(
+    await service.reconcileRequestAcceptance(item.publicReference, input, "payer-a"),
+    accepted,
+  );
+  assert.equal(
+    await service.reconcileRequestAcceptance(item.publicReference, input, "payer-b"),
+    null,
+  );
+  for (const change of [
+    { payerWalletId: "wallet-b" },
+    { idempotencyKey: "different-key" },
+    { amount: "999" },
+    { pricingRuleId: "other-price" },
+    { expectedTotalDebit: "1011" },
+  ])
+    assert.equal(
+      await service.reconcileRequestAcceptance(
+        item.publicReference,
+        { ...input, ...change },
+        "payer-a",
+      ),
+      null,
+    );
 });

@@ -2385,6 +2385,81 @@ export class TransferService {
     }
   }
 
+  private async confirmedRequestAcceptance(
+    database: Prisma.TransactionClient,
+    item: Prisma.ClientPaymentRequestGetPayload<{
+      include: { acceptedPayment: { select: typeof acceptedRequestPaymentSelect } };
+    }>,
+    input: AcceptClientPaymentRequestDto,
+    userId: string,
+  ) {
+    const payment = item.acceptedPayment;
+    if (
+      item.status !== "ACCEPTED" ||
+      payment?.status !== "COMPLETED" ||
+      payment.initiatedByUserId !== userId ||
+      payment.payerWalletId !== input.payerWalletId ||
+      payment.idempotencyKey !== `client-payment-request:${item.id}:${input.idempotencyKey}` ||
+      (input.amount ?? item.amount?.toString()) !== payment.amount.toString()
+    )
+      return null;
+    const audit = await database.clientPaymentRequestAudit.findFirst({
+      where: {
+        clientPaymentRequestId: item.id,
+        actorUserId: userId,
+        action: "client.payment_request.accept",
+      },
+      select: { details: true },
+    });
+    const evidence = audit?.details;
+    if (
+      typeof evidence !== "object" ||
+      evidence === null ||
+      Array.isArray(evidence) ||
+      evidence.pricingRuleId !== input.pricingRuleId ||
+      (input.expectedTotalDebit !== undefined && evidence.totalDebit !== input.expectedTotalDebit)
+    )
+      return null;
+    return {
+      ...this.serializeClientPaymentRequest({
+        id: item.id,
+        publicReference: item.publicReference,
+        recipientHandle: item.recipientHandle,
+        amount: item.amount,
+        currencyCode: item.currencyCode,
+        reason: item.reason,
+        reference: item.reference,
+        status: item.status,
+        expiresAt: item.expiresAt,
+        createdAt: item.createdAt,
+        acceptedAt: item.acceptedAt,
+        acceptedPaymentId: item.acceptedPaymentId,
+      }),
+      confirmation: paymentRequestConfirmation(payment, userId),
+      receipt: paymentRequestReceipt(payment.transfer),
+    };
+  }
+
+  async reconcileRequestAcceptance(
+    publicReference: string,
+    input: AcceptClientPaymentRequestDto,
+    userId: string,
+  ) {
+    if (!/^cpr_[a-f0-9]{32}$/.test(publicReference) || input.expectedTotalDebit === undefined)
+      return null;
+    const item = await this.prisma.clientPaymentRequest.findFirst({
+      where: {
+        publicReference,
+        status: "ACCEPTED",
+        acceptedPayment: { is: { initiatedByUserId: userId, payerWalletId: input.payerWalletId } },
+      },
+      include: { acceptedPayment: { select: acceptedRequestPaymentSelect } },
+    });
+    if (item === null) return null;
+    const confirmed = await this.confirmedRequestAcceptance(this.prisma, item, input, userId);
+    return confirmed?.confirmation?.totalDebit === input.expectedTotalDebit ? confirmed : null;
+  }
+
   async acceptClientPaymentRequest(
     publicReference: string,
     input: AcceptClientPaymentRequestDto,
@@ -2417,52 +2492,8 @@ export class TransferService {
         });
         if (item === null) throw new NotFoundException("Payment request not found");
         if (item.status === "ACCEPTED") {
-          const payment = item.acceptedPayment;
-          if (
-            payment?.status === "COMPLETED" &&
-            payment.initiatedByUserId === userId &&
-            payment.payerWalletId === input.payerWalletId &&
-            payment.idempotencyKey ===
-              `client-payment-request:${item.id}:${input.idempotencyKey}` &&
-            (input.amount ?? item.amount?.toString()) === payment.amount.toString()
-          ) {
-            const audit = await database.clientPaymentRequestAudit.findFirst({
-              where: {
-                clientPaymentRequestId: item.id,
-                actorUserId: userId,
-                action: "client.payment_request.accept",
-              },
-              select: { details: true },
-            });
-            const evidence = audit?.details;
-            if (
-              typeof evidence === "object" &&
-              evidence !== null &&
-              !Array.isArray(evidence) &&
-              evidence.pricingRuleId === input.pricingRuleId &&
-              (input.expectedTotalDebit === undefined ||
-                evidence.totalDebit === input.expectedTotalDebit)
-            ) {
-              return {
-                ...this.serializeClientPaymentRequest({
-                  id: item.id,
-                  publicReference: item.publicReference,
-                  recipientHandle: item.recipientHandle,
-                  amount: item.amount,
-                  currencyCode: item.currencyCode,
-                  reason: item.reason,
-                  reference: item.reference,
-                  status: item.status,
-                  expiresAt: item.expiresAt,
-                  createdAt: item.createdAt,
-                  acceptedAt: item.acceptedAt,
-                  acceptedPaymentId: item.acceptedPaymentId,
-                }),
-                confirmation: paymentRequestConfirmation(payment, userId),
-                receipt: paymentRequestReceipt(payment.transfer),
-              };
-            }
-          }
+          const confirmed = await this.confirmedRequestAcceptance(database, item, input, userId);
+          if (confirmed !== null) return confirmed;
           throw new ConflictException("Payment request is no longer active");
         }
         if (item.status !== "ACTIVE")

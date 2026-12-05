@@ -335,6 +335,22 @@ export class TransferController {
       ),
     };
   }
+  @Post("payment-requests/:publicReference/accept/reconcile")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  async reconcileRequestAcceptance(
+    @Param("publicReference") publicReference: string,
+    @Body() input: AcceptClientPaymentRequestDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return {
+      accepted: await this.transfers.reconcileRequestAcceptance(
+        publicReference,
+        input,
+        request.authentication.userId,
+      ),
+    };
+  }
   @Post("payment-requests/:publicReference/accept")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiOkResponse()
