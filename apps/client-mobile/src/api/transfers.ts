@@ -640,7 +640,6 @@ export async function remindExpenseShareParticipant(
     typeof result.reminderCount !== "number" ||
     !Number.isInteger(result.reminderCount) ||
     result.reminderCount < 1 ||
-    result.reminderCount > 3 ||
     !("lastRemindedAt" in result) ||
     typeof result.lastRemindedAt !== "string" ||
     !Number.isFinite(Date.parse(result.lastRemindedAt))

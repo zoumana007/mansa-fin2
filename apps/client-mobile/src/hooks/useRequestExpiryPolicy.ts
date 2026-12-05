@@ -6,6 +6,7 @@ import { getRequestExpiryPolicy } from "../api/request-expiry-policy";
 export function useRequestExpiryPolicy(
   { session, connectionState }: ClientRuntime,
   enabled = true,
+  refreshKey = 0,
 ) {
   const [policy, setPolicy] = useState<Awaited<ReturnType<typeof getRequestExpiryPolicy>> | null>(
     null,
@@ -32,6 +33,6 @@ export function useRequestExpiryPolicy(
       active = false;
       listener.remove();
     };
-  }, [session, connectionState, enabled]);
+  }, [session, connectionState, enabled, refreshKey]);
   return policy;
 }

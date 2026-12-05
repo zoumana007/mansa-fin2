@@ -39,11 +39,13 @@ import {
 } from "./dto/transfer.dto.js";
 import { TRANSFER_PERMISSIONS } from "./permissions.js";
 import { TransferService } from "./transfer.service.js";
-import { IsInt, IsString, Length, Max, Min } from "class-validator";
+import { IsInt, IsOptional, IsString, Length, Max, Min } from "class-validator";
 
 class UpdateRequestExpiryPolicyDto {
   @IsInt() @Min(1) @Max(90) requestDays!: number;
   @IsInt() @Min(1) @Max(90) shareDays!: number;
+  @IsOptional() @IsInt() @Min(0) @Max(10) reminderLimit?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(720) reminderCooldownHours?: number;
   @IsInt() @Min(1) version!: number;
   @IsString() @Length(5, 500) reason!: string;
 }
@@ -73,8 +75,9 @@ export class TransferController {
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
   @Header("Cache-Control", "no-store")
   async readClientRequestExpiryPolicy() {
-    const { requestDays, shareDays } = await this.transfers.readRequestExpiryPolicy();
-    return { requestDays, shareDays };
+    const { requestDays, shareDays, reminderLimit, reminderCooldownHours } =
+      await this.transfers.readRequestExpiryPolicy();
+    return { requestDays, shareDays, reminderLimit, reminderCooldownHours };
   }
   @Post("pricing/internal-transfer/ledger-binding")
   @RequirePermissions(TRANSFER_PERMISSIONS.pricingManage)

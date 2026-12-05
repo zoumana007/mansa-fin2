@@ -5009,11 +5009,13 @@ model ClientBeneficiaryReport {
 }
 
 model ClientRequestExpiryPolicy {
-  id          String   @id @db.VarChar(20)
-  requestDays Int      @map("request_days")
-  shareDays   Int      @map("share_days")
-  version     Int      @default(1)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                    String   @id @db.VarChar(20)
+  requestDays           Int      @map("request_days")
+  shareDays             Int      @map("share_days")
+  reminderLimit         Int      @default(3) @map("reminder_limit")
+  reminderCooldownHours Int      @default(24) @map("reminder_cooldown_hours")
+  version               Int      @default(1)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   @@map("client_request_expiry_policies")
 }

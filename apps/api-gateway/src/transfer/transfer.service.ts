@@ -2462,13 +2462,15 @@ export class TransferService {
     userId: string,
   ) {
     const notifications = this.notifications;
+    const policyService = this.expiryPolicy;
     if (notifications === undefined)
       throw new ConflictException("Reminder delivery is unavailable");
+    if (policyService === undefined)
+      throw new ServiceUnavailableException("Reminder policy unavailable");
     try {
       return await this.prisma.$transaction(
         async (database) => {
           const now = new Date();
-          const cutoff = new Date(now.getTime() - 86_400_000);
           const share = await database.expenseShare.findFirst({
             where: { publicReference, creatorUserId: userId, status: "OPEN" },
             include: { participants: { where: { id: participantId } } },
@@ -2494,13 +2496,17 @@ export class TransferService {
           });
           if (paymentRequest === null)
             throw new ConflictException("The linked payment request is no longer active");
+          const policy = await policyService.read(database);
+          if (policy.reminderLimit === 0)
+            throw new ConflictException("Expense reminders are disabled");
+          const cutoff = new Date(now.getTime() - policy.reminderCooldownHours * 3_600_000);
           const optedOut = await database.notificationPreference.count({
             where: { recipientUserId: participant.userId, category: "REMINDER", enabled: false },
           });
           if (optedOut >= notificationChannels.length)
             throw new ConflictException("Reminder is unavailable for this participant");
           if (
-            participant.reminderCount >= 3 ||
+            participant.reminderCount >= policy.reminderLimit ||
             (participant.lastRemindedAt !== null && participant.lastRemindedAt > cutoff)
           )
             throw new ConflictException("Reminder limit or cooldown reached");

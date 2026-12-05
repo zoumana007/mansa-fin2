@@ -137,7 +137,7 @@ void test("reminder confirmation binds the participant and checks the actual cou
   for (const patch of [
     { id: "other" },
     { status: "PAID" },
-    { reminderCount: 4 },
+    { reminderCount: 0 },
     { lastRemindedAt: null },
   ])
     await assert.rejects(

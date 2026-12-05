@@ -111,6 +111,10 @@ Le mobile n’envoie plus de date calculée pour une nouvelle demande d’argent
 Le serveur exige le réglage Control pour toute nouvelle création. Une ancienne
 commande conservée localement peut encore contenir une date dans son empreinte
 de reprise ; elle ne remplace jamais le réglage serveur d’une création nouvelle.
+Le même écran Control pilote le plafond et l’intervalle des rappels de partage.
+Les valeurs initiales de migration conservent 3 rappels et 24 h. Un plafond
+de zéro suspend les rappels. Le serveur lit la règle courante à chaque rappel ;
+les préférences du destinataire et l’échéance enregistrée restent prioritaires.
 
 Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
 Reste notamment la recette sur appareil des transitions, de la réception des

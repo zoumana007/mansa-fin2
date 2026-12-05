@@ -16,12 +16,20 @@ export class RequestExpiryPolicyService {
       where: { id: "default" },
     });
     if (policy === null) throw new ServiceUnavailableException("Request expiry policy unavailable");
-    const { requestDays, shareDays, version, updatedAt } = policy;
-    return { requestDays, shareDays, version, updatedAt };
+    const { requestDays, shareDays, reminderLimit, reminderCooldownHours, version, updatedAt } =
+      policy;
+    return { requestDays, shareDays, reminderLimit, reminderCooldownHours, version, updatedAt };
   }
 
   update(
-    input: { requestDays: number; shareDays: number; version: number; reason: string },
+    input: {
+      requestDays: number;
+      shareDays: number;
+      reminderLimit?: number;
+      reminderCooldownHours?: number;
+      version: number;
+      reason: string;
+    },
     actorUserId: string,
   ) {
     const reason = input.reason.trim();
@@ -29,6 +37,14 @@ export class RequestExpiryPolicyService {
       [input.requestDays, input.shareDays].some(
         (days) => !Number.isInteger(days) || days < 1 || days > 90,
       ) ||
+      (input.reminderLimit !== undefined &&
+        (!Number.isInteger(input.reminderLimit) ||
+          input.reminderLimit < 0 ||
+          input.reminderLimit > 10)) ||
+      (input.reminderCooldownHours !== undefined &&
+        (!Number.isInteger(input.reminderCooldownHours) ||
+          input.reminderCooldownHours < 1 ||
+          input.reminderCooldownHours > 720)) ||
       reason.length < 5 ||
       reason.length > 500
     )
@@ -42,6 +58,8 @@ export class RequestExpiryPolicyService {
         data: {
           requestDays: input.requestDays,
           shareDays: input.shareDays,
+          reminderLimit: input.reminderLimit ?? previous.reminderLimit,
+          reminderCooldownHours: input.reminderCooldownHours ?? previous.reminderCooldownHours,
           version: { increment: 1 },
         },
       });
@@ -57,11 +75,15 @@ export class RequestExpiryPolicyService {
           previousValue: {
             requestDays: previous.requestDays,
             shareDays: previous.shareDays,
+            reminderLimit: previous.reminderLimit,
+            reminderCooldownHours: previous.reminderCooldownHours,
             version: previous.version,
           },
           newValue: {
             requestDays: updated.requestDays,
             shareDays: updated.shareDays,
+            reminderLimit: updated.reminderLimit,
+            reminderCooldownHours: updated.reminderCooldownHours,
             version: updated.version,
           },
         },

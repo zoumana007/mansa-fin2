@@ -16,6 +16,7 @@ void test("expense reminders reserve one slot transactionally and honor opt-outs
   let disabled = 3;
   let notifications = 0;
   let available = true;
+  let reminderLimit = 4;
   const db = {
     expenseShare: {
       findFirst: () => Promise.resolve({ id: "share", participants: [participant] }),
@@ -57,12 +58,17 @@ void test("expense reminders reserve one slot transactionally and honor opt-outs
         notification: { idempotencyKey: string; expiresAt: string },
       ) => {
         assert.equal(database, db);
-        assert.equal(notification.idempotencyKey, "expense-share-reminder:part:1");
+        assert.equal(
+          notification.idempotencyKey,
+          `expense-share-reminder:part:${String(participant.reminderCount)}`,
+        );
         assert.equal(notification.expiresAt, "2035-01-01T00:00:00.000Z");
         notifications++;
         return Promise.resolve();
       },
     } as never,
+    undefined,
+    { read: () => Promise.resolve({ reminderLimit, reminderCooldownHours: 2 }) } as never,
   );
   await assert.rejects(
     service.remindExpenseShareParticipant("ref", "part", "owner"),
@@ -81,16 +87,27 @@ void test("expense reminders reserve one slot transactionally and honor opt-outs
     ConflictException,
   );
   participant.lastRemindedAt = null;
-  participant.reminderCount = 3;
+  participant.reminderCount = 4;
   await assert.rejects(
     service.remindExpenseShareParticipant("ref", "part", "owner"),
     ConflictException,
   );
+  participant.reminderCount = 3;
+  participant.lastRemindedAt = new Date(Date.now() - 3 * 3_600_000);
+  assert.equal(
+    (await service.remindExpenseShareParticipant("ref", "part", "owner")).reminderCount,
+    4,
+  );
+  participant.reminderCount = 1;
+  participant.lastRemindedAt = null;
+  reminderLimit = 0;
+  await assert.rejects(service.remindExpenseShareParticipant("ref", "part", "owner"), /disabled/u);
+  reminderLimit = 4;
   participant.reminderCount = 1;
   available = false;
   await assert.rejects(
     service.remindExpenseShareParticipant("ref", "part", "owner"),
     ConflictException,
   );
-  assert.equal(notifications, 1);
+  assert.equal(notifications, 2);
 });

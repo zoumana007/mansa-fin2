@@ -129,10 +129,9 @@ function ExpenseShareJourney({
   onReturnFromGroupExpense,
   trackedExpenseReference = null,
 }: Props) {
-  const expiryPolicy = useRequestExpiryPolicy(
-    { session, connectionState },
-    trackedExpenseReference === null,
-  );
+  const [policyRevision, setPolicyRevision] = useState(0);
+  const expiryPolicy = useRequestExpiryPolicy({ session, connectionState }, true, policyRevision);
+  const reminderPolicy = expiryPolicy?.reminderPolicy;
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ExpenseShareFilter>("all");
   const [historySearch, setHistorySearch] = useState("");
@@ -882,7 +881,10 @@ function ExpenseShareJourney({
       <ActionButton
         accessibilityHint="Relit les groupes et les partages sans modifier votre saisie"
         disabled={submitting || historyState === "loading"}
-        onPress={() => void load()}
+        onPress={() => {
+          setPolicyRevision((current) => current + 1);
+          void load();
+        }}
         variant="secondary"
       >
         {trackedExpenseReference === null
@@ -1075,17 +1077,25 @@ function ExpenseShareJourney({
                       participant.paymentRequestPublicReference != null,
                   )
                   .map((participant) => {
-                    const capped = participant.reminderCount >= 3;
-                    const cooling =
-                      participant.lastRemindedAt !== null &&
-                      Date.now() - Date.parse(participant.lastRemindedAt) < 86_400_000;
-                    if (capped || cooling)
+                    const nextReminderAt =
+                      reminderPolicy !== undefined && participant.lastRemindedAt !== null
+                        ? Date.parse(participant.lastRemindedAt) +
+                          reminderPolicy.cooldownHours * 3_600_000
+                        : null;
+                    const blocked =
+                      reminderPolicy === undefined
+                        ? "Règles de rappel non confirmées. Actualisez le partage."
+                        : reminderPolicy.limit === 0
+                          ? "Rappels désactivés"
+                          : participant.reminderCount >= reminderPolicy.limit
+                            ? "Plafond de rappels atteint"
+                            : nextReminderAt !== null && nextReminderAt > Date.now()
+                              ? `Prochain rappel à partir du ${new Date(nextReminderAt).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })}`
+                              : null;
+                    if (blocked !== null)
                       return (
                         <Text key={`remind-${participant.id}`} style={styles.body}>
-                          {participant.participantRef} ·{" "}
-                          {capped
-                            ? "Limite de trois relances atteinte"
-                            : "Une seule relance est possible toutes les 24 h"}
+                          {participant.participantRef} · {blocked}
                         </Text>
                       );
                     return (

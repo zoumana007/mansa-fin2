@@ -23,7 +23,25 @@ export async function getRequestExpiryPolicy(
     !isDuration(raw.shareDays)
   )
     throw new Error("Durées non confirmées par Mansa.");
-  return { requestDays: raw.requestDays, shareDays: raw.shareDays };
+  const reminderLimit = "reminderLimit" in raw ? raw.reminderLimit : undefined;
+  const reminderCooldownHours =
+    "reminderCooldownHours" in raw ? raw.reminderCooldownHours : undefined;
+  const reminderPolicy =
+    typeof reminderLimit === "number" &&
+    Number.isInteger(reminderLimit) &&
+    reminderLimit >= 0 &&
+    reminderLimit <= 10 &&
+    typeof reminderCooldownHours === "number" &&
+    Number.isInteger(reminderCooldownHours) &&
+    reminderCooldownHours >= 1 &&
+    reminderCooldownHours <= 720
+      ? { limit: reminderLimit, cooldownHours: reminderCooldownHours }
+      : undefined;
+  return {
+    requestDays: raw.requestDays,
+    shareDays: raw.shareDays,
+    ...(reminderPolicy === undefined ? {} : { reminderPolicy }),
+  };
 }
 
 export function formatRequestDuration(days: number) {

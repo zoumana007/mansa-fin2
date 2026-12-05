@@ -37,3 +37,20 @@ void test("unavailable or invalid policy cannot be presented as a verified expir
       /non confirmées/u,
     );
 });
+
+void test("reminders use the published policy, including disabled, without assuming default values", async () => {
+  const read = (reminderLimit: number, reminderCooldownHours: number) =>
+    getRequestExpiryPolicy(session, () =>
+      Promise.resolve(
+        Response.json({
+          requestDays: 7,
+          shareDays: 30,
+          reminderLimit,
+          reminderCooldownHours,
+        }),
+      ),
+    );
+  assert.deepEqual((await read(0, 48)).reminderPolicy, { limit: 0, cooldownHours: 48 });
+  assert.deepEqual((await read(4, 2)).reminderPolicy, { limit: 4, cooldownHours: 2 });
+  assert.equal((await read(11, 48)).reminderPolicy, undefined);
+});
