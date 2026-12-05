@@ -71,6 +71,9 @@ export function PaymentsScreen({
   viewRequestKey,
   sharedRequest,
   onConsumeSharedRequest,
+  activityExpenseRequest,
+  onConsumeActivityExpenseRequest,
+  onReturnToExpenseActivity,
   ...runtime
 }: ClientRuntime & {
   initialView?: PaymentView;
@@ -81,6 +84,9 @@ export function PaymentsScreen({
   viewRequestKey?: number;
   sharedRequest?: SharedRequestEntry | null;
   onConsumeSharedRequest?: (id: number) => void;
+  activityExpenseRequest?: string | null;
+  onConsumeActivityExpenseRequest?: () => void;
+  onReturnToExpenseActivity?: () => void;
 }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: readonly PaymentView[] = mode === "payment" ? paymentViews : transferViews;
@@ -98,7 +104,8 @@ export function PaymentsScreen({
   const [expenseToReopen, setExpenseToReopen] = useState<ExpenseThread | null>(null);
   const consumeExpenseRequest = useCallback(() => {
     setExpenseRequestReference(null);
-  }, []);
+    if (activityExpenseRequest != null) onConsumeActivityExpenseRequest?.();
+  }, [activityExpenseRequest, onConsumeActivityExpenseRequest]);
   const consumeConversationToReopen = useCallback(() => {
     setConversationToReopen(null);
   }, []);
@@ -285,11 +292,16 @@ export function PaymentsScreen({
             initialRecipientHandle={requestedRecipientHandle}
             recipientRequestKey={recipientRequestKey}
             sharedRequest={sharedRequest ?? null}
-            expenseRequestReference={expenseRequestReference}
+            expenseRequestReference={expenseRequestReference ?? activityExpenseRequest ?? null}
             onConsumeExpenseRequest={consumeExpenseRequest}
-            {...(expenseReturnThread === null
-              ? {}
-              : { onReturnToConversation: returnToExpenseConversation })}
+            {...(expenseReturnThread !== null
+              ? { onReturnToConversation: returnToExpenseConversation }
+              : onReturnToExpenseActivity === undefined
+                ? {}
+                : {
+                    onReturnToConversation: onReturnToExpenseActivity,
+                    returnLabel: "Retour à l’activité",
+                  })}
             {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
           />
         ) : view === "Bénéficiaires" ? (

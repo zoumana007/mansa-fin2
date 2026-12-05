@@ -12,6 +12,7 @@ import {
   notificationStatusLabel,
 } from "../api/notifications";
 import type { ClientNotification } from "../api/notifications";
+import { expenseNotificationReference } from "../api/expense-activity";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
@@ -20,7 +21,11 @@ import { createDocumentRequestGate } from "../utils/document-request-gate";
 type StatusFilter = "ALL" | "UNREAD" | "READ";
 const notificationTheme = clientSpaceThemes.home;
 
-type NotificationsProps = ClientRuntime & { onBack: () => void; onOpenPreferences: () => void };
+type NotificationsProps = ClientRuntime & {
+  onBack: () => void;
+  onOpenPreferences: () => void;
+  onOpenExpenseActivity: (reference: string) => void;
+};
 
 export function NotificationsScreen(props: NotificationsProps) {
   return (
@@ -35,6 +40,7 @@ function NotificationsContent({
   connectionState,
   onBack,
   onOpenPreferences,
+  onOpenExpenseActivity,
   session,
 }: NotificationsProps) {
   const [notifications, setNotifications] = useState<ClientNotification[] | null>(null);
@@ -289,50 +295,65 @@ function NotificationsContent({
       {filtered.length === 0 ? (
         <ContentState message="Aucune notification pour ces filtres." state="empty" />
       ) : (
-        filtered.map((notification) => (
-          <GlassPanel
-            accentColor={
-              notification.status === "CREATED" ? notificationTheme.accent : colors.border
-            }
-            key={notification.id}
-            style={[styles.card, notification.status === "CREATED" && styles.unreadCard]}
-          >
-            <View style={styles.cardContent}>
-              <View style={styles.cardHeader}>
-                <Text style={styles.category}>
-                  {notificationCategoryLabel(notification.category)}
+        filtered.map((notification) => {
+          const expenseReference = expenseNotificationReference(notification);
+          return (
+            <GlassPanel
+              accentColor={
+                notification.status === "CREATED" ? notificationTheme.accent : colors.border
+              }
+              key={notification.id}
+              style={[styles.card, notification.status === "CREATED" && styles.unreadCard]}
+            >
+              <View style={styles.cardContent}>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.category}>
+                    {notificationCategoryLabel(notification.category)}
+                  </Text>
+                  <Text style={styles.priority}>
+                    Priorité {notificationPriorityLabel(notification.priority).toLowerCase()}
+                  </Text>
+                </View>
+                <Text style={styles.heading}>{notification.title}</Text>
+                <Text style={styles.body}>{notification.body}</Text>
+                <Text style={styles.date}>{new Date(notification.createdAt).toLocaleString()}</Text>
+                <Text style={styles.date}>
+                  Statut : {notificationStatusLabel(notification.status)}
                 </Text>
-                <Text style={styles.priority}>
-                  Priorité {notificationPriorityLabel(notification.priority).toLowerCase()}
-                </Text>
-              </View>
-              <Text style={styles.heading}>{notification.title}</Text>
-              <Text style={styles.body}>{notification.body}</Text>
-              <Text style={styles.date}>{new Date(notification.createdAt).toLocaleString()}</Text>
-              <Text style={styles.date}>
-                Statut : {notificationStatusLabel(notification.status)}
-              </Text>
-              {notification.status === "CREATED" ? (
+                {expenseReference === null ? null : (
+                  <ActionButton
+                    accessibilityHint="Ouvre le suivi de cette dépense sans lancer de paiement"
+                    variant="secondary"
+                    onPress={() => {
+                      void markRead(notification);
+                      onOpenExpenseActivity(expenseReference);
+                    }}
+                  >
+                    Voir dans Activité
+                  </ActionButton>
+                )}
+                {notification.status === "CREATED" ? (
+                  <ActionButton
+                    accessibilityHint={`Marque la notification ${notification.title} comme lue`}
+                    disabled={loading}
+                    onPress={() => void markRead(notification)}
+                    variant="secondary"
+                  >
+                    Marquer comme lue
+                  </ActionButton>
+                ) : null}
                 <ActionButton
-                  accessibilityHint={`Marque la notification ${notification.title} comme lue`}
+                  accessibilityHint={`Archive la notification ${notification.title}`}
                   disabled={loading}
-                  onPress={() => void markRead(notification)}
+                  onPress={() => void archive(notification)}
                   variant="secondary"
                 >
-                  Marquer comme lue
+                  Archiver
                 </ActionButton>
-              ) : null}
-              <ActionButton
-                accessibilityHint={`Archive la notification ${notification.title}`}
-                disabled={loading}
-                onPress={() => void archive(notification)}
-                variant="secondary"
-              >
-                Archiver
-              </ActionButton>
-            </View>
-          </GlassPanel>
-        ))
+              </View>
+            </GlassPanel>
+          );
+        })
       )}
       <ActionButton
         accessibilityHint="Recharge les notifications depuis Mansa"

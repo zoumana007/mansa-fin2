@@ -67,6 +67,7 @@ type Props = ClientRuntime & {
   expenseRequestReference?: string | null;
   onConsumeExpenseRequest?: () => void;
   onReturnToConversation?: () => void;
+  returnLabel?: string;
 };
 
 export function PaymentRequestScreen(props: Props) {
@@ -88,6 +89,7 @@ function PaymentRequestJourney({
   expenseRequestReference,
   onConsumeExpenseRequest,
   onReturnToConversation,
+  returnLabel = "Retour à la discussion",
 }: Props) {
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
@@ -778,7 +780,7 @@ function PaymentRequestJourney({
           onPress={onReturnToConversation}
           variant="secondary"
         >
-          Retour à la discussion
+          {returnLabel}
         </ActionButton>
       )}
       <ActionButton

@@ -77,6 +77,21 @@ sans être renommés « terminés » ou oubliés pour accélérer.
 
 ## 4. Bloc exécuté avec ce registre
 
+### Partages dans Notifications et Activité
+
+Source : document 42-6, §10 et §13. Une notification de partage ou de rappel ouvre
+le suivi ciblé dans Activité. La demande reçue, le règlement, le refus et
+l’annulation notifient le destinataire concerné, sans paiement à l’ouverture.
+L’API rend visibles les parts de l’organisateur ou la propre part du participant :
+en attente, réglée, refusée, annulée, expirée, non envoyée ou invitée externe.
+L’échéance est celle de la demande existante ; la fenêtre de création Mansa reste
+de 30 jours. L’Activité conserve le masquage des montants et n’ajoute aucune
+écriture au Ledger. Les invités restent hors paiement Mansa.
+
+Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
+Reste notamment la recette sur appareil des transitions, de la réception des
+notifications hors application et des parcours avec connecteur.
+
 ### Qualification de clôture — 25 novembre 2026
 
 La référence distante de `main` reste celle du registre. Deux tests et la

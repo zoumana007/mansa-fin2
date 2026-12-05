@@ -133,6 +133,10 @@ export function MainNavigation({
     runtime.startPhoneVerification ? "ContactVerification" : "Accueil",
   );
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
+  const [activityExpenseFocus, setActivityExpenseFocus] = useState<string | null>(null);
+  const [activityExpenseFlow, setActivityExpenseFlow] = useState<{ request: string | null } | null>(
+    null,
+  );
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
@@ -207,9 +211,17 @@ export function MainNavigation({
   }, [runtime.connectionState, runtime.session]);
 
   const openTransferView = (view: PaymentView) => {
+    setActivityExpenseFlow(null);
     setTransferView(view);
     setTransferViewRequestKey((current) => current + 1);
     setActive("Virements");
+  };
+
+  const openActivity = (entryId: string | null = null, expenseReference: string | null = null) => {
+    setActivityEntryId(entryId);
+    setActivityExpenseFocus(expenseReference);
+    setActivityExpenseFlow(null);
+    setActive("Activity");
   };
 
   const openFinanceView = (view: FinanceView) => {
@@ -253,8 +265,7 @@ export function MainNavigation({
       return;
     }
     if (destination === "Activity") {
-      setActivityEntryId(null);
-      setActive("Activity");
+      openActivity();
       return;
     }
     if (destination === "Marchés") {
@@ -274,8 +285,7 @@ export function MainNavigation({
 
   const handleJiniNavigate = (destination: JiniDestination) => {
     if (destination === "Activity") {
-      setActivityEntryId(null);
-      setActive("Activity");
+      openActivity();
       return;
     }
     if (destination === "Support") {
@@ -295,8 +305,7 @@ export function MainNavigation({
 
   const handleMansaPlusNavigate = (destination: MansaPlusDestination) => {
     if (destination === "ACTIVITY") {
-      setActivityEntryId(null);
-      setActive("Activity");
+      openActivity();
       return;
     }
     if (destination === "CASH_NETWORK") {
@@ -316,8 +325,7 @@ export function MainNavigation({
 
   const handleServicesNavigate = (destination: ServicesDestination) => {
     if (destination === "ACTIVITY") {
-      setActivityEntryId(null);
-      setActive("Activity");
+      openActivity();
       return;
     }
     if (destination === "CASH_NETWORK") {
@@ -442,8 +450,7 @@ export function MainNavigation({
                 setActive("Mansa+");
               }}
               onOpenActivity={(entryId) => {
-                setActivityEntryId(entryId ?? null);
-                setActive("Activity");
+                openActivity(entryId ?? null);
               }}
               onOpenPayment={() => {
                 openTransferView("Payer");
@@ -466,6 +473,17 @@ export function MainNavigation({
               {...runtime}
               expenseShareSource={expenseShareSource}
               initialView={transferView}
+              activityExpenseRequest={activityExpenseFlow?.request ?? null}
+              {...(activityExpenseFlow === null
+                ? {}
+                : {
+                    onConsumeActivityExpenseRequest: () => {
+                      setActivityExpenseFlow({ request: null });
+                    },
+                    onReturnToExpenseActivity: () => {
+                      openActivity(null, activityExpenseFocus);
+                    },
+                  })}
               mode="transfer"
               sharedRequest={sharedRequest ?? null}
               {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
@@ -485,14 +503,20 @@ export function MainNavigation({
             <ActivityScreen
               {...runtime}
               initialEntryId={activityEntryId}
+              expenseFocusReference={activityExpenseFocus}
               onBack={() => {
                 setActivityEntryId(null);
+                setActivityExpenseFocus(null);
                 setActive("Accueil");
               }}
               onOpenSupport={(draft) => {
                 setSupportDraft(draft);
                 setSupportReturnTo("Activity");
                 setActive("Support");
+              }}
+              onOpenExpenseRequest={(reference) => {
+                openTransferView("Demander");
+                setActivityExpenseFlow({ request: reference });
               }}
               onSplitExpense={(entry) => {
                 setExpenseShareSource(entry);
@@ -533,8 +557,7 @@ export function MainNavigation({
                 setActive(cashReturnTo);
               }}
               onOpenActivity={() => {
-                setActivityEntryId(null);
-                setActive("Activity");
+                openActivity();
               }}
               onOpenSupport={() => {
                 openSupport();
@@ -674,6 +697,9 @@ export function MainNavigation({
           ) : active === "Notifications" ? (
             <NotificationsScreen
               {...runtime}
+              onOpenExpenseActivity={(reference) => {
+                openActivity(null, reference);
+              }}
               onBack={() => {
                 setActive("Accueil");
               }}

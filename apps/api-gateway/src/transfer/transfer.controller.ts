@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Req,
   StreamableFile,
 } from "@nestjs/common";
@@ -220,6 +221,15 @@ export class TransferController {
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
   listExpenseShares(@Req() request: AuthenticatedRequest) {
     return this.transfers.listExpenseShares(request.authentication.userId);
+  }
+  @Get("expense-shares/me/activity")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  listExpenseShareActivity(
+    @Query("reference") reference: string | undefined,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.listExpenseShareActivity(request.authentication.userId, reference);
   }
   @Get("expense-shares/me/source/:transactionId")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)

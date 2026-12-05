@@ -4,6 +4,7 @@ import { requestNotification as request } from "./notification-request";
 export interface ClientNotification {
   id: string;
   publicReference: string;
+  businessReference?: string | null;
   type: string;
   category: string;
   priority: string;

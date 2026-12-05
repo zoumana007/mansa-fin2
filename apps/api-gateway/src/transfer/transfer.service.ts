@@ -1457,18 +1457,30 @@ export class TransferService {
               database,
               {
                 recipientUserId: recipient.userId,
-                type: "client.payment_request.received",
+                type:
+                  expenseCollection === undefined
+                    ? "client.payment_request.received"
+                    : "client.expense_share.received",
                 category: "TRANSACTION",
                 priority: "HIGH",
                 sensitivity: "PRIVATE",
-                title: "Demande d’argent reçue",
-                body: `Une demande de ${item.amount?.toString() ?? "montant libre"} ${item.currencyCode} vous attend.`,
+                title:
+                  expenseCollection === undefined
+                    ? "Demande d’argent reçue"
+                    : "Nouvelle dépense partagée",
+                body:
+                  expenseCollection === undefined
+                    ? `Une demande de ${item.amount?.toString() ?? "montant libre"} ${item.currencyCode} vous attend.`
+                    : "Une part vous a été attribuée. Consultez le montant et l’échéance dans Activité.",
                 locale: "fr-FR",
                 countryCode: item.countryCode,
                 environment: item.environment,
                 idempotencyKey: `client-payment-request-notification:${item.id}`,
                 source: "transfer-service",
-                businessReference: item.publicReference,
+                businessReference:
+                  expenseCollection === undefined
+                    ? item.publicReference
+                    : (input.reference ?? item.publicReference),
                 correlationId: item.id,
                 metadata: {
                   kind: "CLIENT_PAYMENT_REQUEST",
@@ -2157,6 +2169,110 @@ export class TransferService {
     });
   }
 
+  async listExpenseShareActivity(userId: string, reference?: unknown) {
+    if (
+      reference !== undefined &&
+      (typeof reference !== "string" || !/^exp_[a-f0-9]{32}$/.test(reference))
+    )
+      return [];
+    const now = new Date();
+    const parts = await this.prisma.expenseShareParticipant.findMany({
+      where: {
+        OR: [
+          { expenseShare: { creatorUserId: userId } },
+          { userId, paymentRequestPublicReference: { not: null } },
+        ],
+        ...(reference === undefined ? {} : { expenseShare: { publicReference: reference } }),
+      },
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      take: 100,
+      select: {
+        id: true,
+        userId: true,
+        status: true,
+        amount: true,
+        updatedAt: true,
+        paymentRequestPublicReference: true,
+        expenseShare: {
+          select: {
+            publicReference: true,
+            creatorUserId: true,
+            currencyCode: true,
+            createdAt: true,
+            status: true,
+          },
+        },
+      },
+    });
+    const references = parts.flatMap(({ paymentRequestPublicReference }) =>
+      paymentRequestPublicReference === null ? [] : [paymentRequestPublicReference],
+    );
+    const requests =
+      references.length === 0
+        ? []
+        : await this.prisma.clientPaymentRequest.findMany({
+            where: { publicReference: { in: references } },
+            select: {
+              publicReference: true,
+              reference: true,
+              requesterUserId: true,
+              recipientUserId: true,
+              currencyCode: true,
+              amount: true,
+              status: true,
+              expiresAt: true,
+            },
+          });
+    const byReference = new Map(requests.map((request) => [request.publicReference, request]));
+    return parts.map((part) => {
+      const { expenseShare: share } = part;
+      const found =
+        part.paymentRequestPublicReference === null
+          ? undefined
+          : byReference.get(part.paymentRequestPublicReference);
+      const request =
+        found?.reference === share.publicReference &&
+        found.requesterUserId === share.creatorUserId &&
+        found.recipientUserId === part.userId &&
+        found.amount === part.amount &&
+        found.currencyCode === share.currencyCode
+          ? found
+          : undefined;
+      const incoming = share.creatorUserId !== userId;
+      const expiresAt =
+        part.userId === null
+          ? null
+          : (request?.expiresAt ?? new Date(share.createdAt.getTime() + expenseCollectionWindowMs));
+      let status: string = part.status;
+      if (part.status === "PENDING") {
+        if (share.status === "CANCELLED" || share.status === "CLOSED") status = "CANCELLED";
+        else if (part.userId === null) status = "GUEST";
+        else if (request?.status === "ACCEPTED") status = "PAID";
+        else if (
+          request?.status === "DECLINED" ||
+          request?.status === "CANCELLED" ||
+          request?.status === "EXPIRED"
+        )
+          status = request.status;
+        else if (expiresAt !== null && expiresAt <= now) status = "EXPIRED";
+        else if (request?.status !== "ACTIVE") status = "UNSENT";
+      }
+      return {
+        id: part.id,
+        shareReference: share.publicReference,
+        perspective: incoming ? "RECEIVED" : "SENT",
+        amount: part.amount.toString(),
+        currencyCode: share.currencyCode,
+        status,
+        updatedAt: part.updatedAt,
+        expiresAt,
+        ...(incoming && status === "PENDING" && request?.status === "ACTIVE"
+          ? { requestReference: request.publicReference }
+          : {}),
+      };
+    });
+  }
+
   async expireUnsentExpenseShareParts(now = new Date(), creatorUserId?: string) {
     const updated = await this.prisma.expenseShareParticipant.updateMany({
       where: {
@@ -2633,10 +2749,12 @@ export class TransferService {
             },
           },
         });
-        await database.expenseShareParticipant.updateMany({
+        const paidPart = await database.expenseShareParticipant.updateMany({
           where: { paymentRequestPublicReference: item.publicReference, userId },
           data: { status: "PAID" },
         });
+        if (paidPart.count > 0)
+          await this.notifyExpenseShareOutcome(database, item, "PAID", userId);
         const linkedParticipant = await database.expenseShareParticipant.findFirst({
           where: { paymentRequestPublicReference: item.publicReference, userId },
           select: { expenseShareId: true },
@@ -2760,14 +2878,57 @@ export class TransferService {
               : "client.payment_request.cancel",
         },
       });
-      await database.expenseShareParticipant.updateMany({
+      const updatedPart = await database.expenseShareParticipant.updateMany({
         where: { paymentRequestPublicReference: publicReference, status: "PENDING" },
         data: { status: transition },
       });
+      if (updatedPart.count > 0 && transition !== "EXPIRED")
+        await this.notifyExpenseShareOutcome(database, saved, transition, userId);
       return saved;
     });
     if (updated.status === "EXPIRED") throw new ConflictException("Payment request has expired");
     return this.serializeClientPaymentRequest(updated);
+  }
+
+  private async notifyExpenseShareOutcome(
+    database: Prisma.TransactionClient,
+    item: Pick<
+      Prisma.ClientPaymentRequestGetPayload<object>,
+      "id" | "reference" | "requesterUserId" | "recipientUserId" | "countryCode" | "environment"
+    >,
+    status: "PAID" | "DECLINED" | "CANCELLED",
+    actorUserId: string,
+  ) {
+    const shareReference = item.reference;
+    const recipientUserId = status === "CANCELLED" ? item.recipientUserId : item.requesterUserId;
+    if (
+      this.notifications === undefined ||
+      recipientUserId === null ||
+      shareReference === null ||
+      !/^exp_[a-f0-9]{32}$/.test(shareReference)
+    )
+      return;
+    const outcome = status === "PAID" ? "réglée" : status === "DECLINED" ? "refusée" : "annulée";
+    await this.notifications.createWithClient(
+      database,
+      {
+        recipientUserId,
+        type: `client.expense_share.${status.toLowerCase()}`,
+        category: "TRANSACTION",
+        priority: "NORMAL",
+        sensitivity: "PRIVATE",
+        title: `Part de dépense ${outcome}`,
+        body: "Retrouvez la mise à jour dans Activité.",
+        locale: "fr-FR",
+        countryCode: item.countryCode,
+        environment: item.environment,
+        idempotencyKey: `expense-share-outcome:${item.id}:${status}`,
+        source: "transfer-service",
+        businessReference: shareReference,
+        correlationId: item.id,
+      },
+      actorUserId,
+    );
   }
 
   private resolveClientPaymentRequestIdempotency<

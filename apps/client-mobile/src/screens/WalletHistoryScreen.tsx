@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { AnalyticalSplitEditor } from "../components/AnalyticalSplitEditor";
 import { TransactionAnnotationsEditor } from "../components/TransactionAnnotationsEditor";
 import {
@@ -86,6 +87,7 @@ type WalletHistoryProps = ClientRuntime & {
   onBack: () => void;
   showBack?: boolean;
   activityMode?: boolean;
+  activitySupplement?: (amountsVisible: boolean) => ReactNode;
   initialSelectedEntryId?: string | null;
   onOpenSupport?: (draft: TransactionSupportDraft) => void;
   onSplitExpense?: (entry: WalletHistoryEntry) => void;
@@ -109,6 +111,7 @@ function WalletHistoryContent({
   session,
   showBack = true,
   activityMode = false,
+  activitySupplement,
   initialSelectedEntryId,
   onOpenSupport,
   onSplitExpense,
@@ -688,6 +691,7 @@ function WalletHistoryContent({
           </Text>
         </View>
       )}
+      {activityMode ? activitySupplement?.(balanceVisible) : null}
       {!searchOpen ? null : (
         <TextInput
           accessibilityLabel="Rechercher une transaction"

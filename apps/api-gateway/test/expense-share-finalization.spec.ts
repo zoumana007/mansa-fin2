@@ -96,6 +96,7 @@ void test("issuing a collection request locks the open share and links the part 
           recipientUserId: "member",
           amount: 500n,
           status: "ACTIVE",
+          expiresAt: new Date("2099-01-01T00:00:00.000Z"),
         });
       },
     },
@@ -126,6 +127,18 @@ void test("issuing a collection request locks the open share and links the part 
       },
     } as never,
     {} as never,
+    {
+      createWithClient(client: unknown, notification: Record<string, unknown>, actor: unknown) {
+        assert.equal(client, database);
+        assert.equal(actor, "creator");
+        assert.equal(notification.recipientUserId, "member");
+        assert.equal(notification.type, "client.expense_share.received");
+        assert.equal(notification.businessReference, "exp_test");
+        assert.equal(notification.expiresAt, "2099-01-01T00:00:00.000Z");
+        steps.push("notification");
+        return Promise.resolve({});
+      },
+    } as never,
   );
   const send = () =>
     service.createClientPaymentRequest(
@@ -152,7 +165,7 @@ void test("issuing a collection request locks the open share and links the part 
   assert.deepEqual(steps.splice(0), ["lock", "create", "link"]);
   pending = true;
   await send();
-  assert.deepEqual(steps, ["lock", "create", "link", "audit", "commit"]);
+  assert.deepEqual(steps, ["lock", "create", "link", "audit", "notification", "commit"]);
 });
 
 void test("closing an expense share revokes only its active collection requests and pending parts", async () => {
