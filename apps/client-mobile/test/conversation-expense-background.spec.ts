@@ -105,6 +105,28 @@ void test("the return read displays the settled part even if a stale request ref
   assert.deepEqual(returned.myPart, { amount: expense.myPart.amount, status: "PAID" });
 });
 
+void test("a receipt in the expense detail can belong only to a paid part and a transfer", async () => {
+  const receipt = {
+    id: "11111111-1111-4111-8111-111111111111",
+    reference: `trr_${"c".repeat(32)}`,
+    operationReference: `trf_${"d".repeat(32)}`,
+  };
+  const read = async (status: string, link: unknown) =>
+    (
+      await getConversationExpenses(session, reference, () =>
+        Promise.resolve(
+          Response.json([{ ...expense, myPart: { ...expense.myPart, status, receipt: link } }]),
+        ),
+      )
+    )[0]?.myPart?.receipt;
+  assert.deepEqual(await read("PAID", receipt), receipt);
+  assert.equal(await read("PENDING", receipt), undefined);
+  assert.equal(
+    await read("PAID", { ...receipt, operationReference: expense.publicReference }),
+    undefined,
+  );
+});
+
 void test("group cards show only coherent aggregate progress", async () => {
   const load = (progress: unknown) =>
     getConversationExpenses(session, reference, () =>

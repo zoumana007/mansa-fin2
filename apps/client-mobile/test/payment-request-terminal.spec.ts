@@ -71,8 +71,9 @@ void test("acceptance reconciliation keeps the original command in the body and 
         `https://api.mansa.test/v1/transfers/payment-requests/${reference}/accept/reconcile`,
       );
       assert.equal(init?.cache, "no-store");
-      assert.equal(typeof init.body, "string");
-      assert.deepEqual(JSON.parse(init.body), command);
+      const body = init.body;
+      if (typeof body !== "string") assert.fail("Expected a JSON request body");
+      assert.deepEqual(JSON.parse(body), command);
       return Promise.resolve(Response.json({ accepted }));
     }),
     accepted,

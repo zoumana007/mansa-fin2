@@ -9,6 +9,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import type { AuthenticationContext } from "../security/authenticated-request.js";
+import {
+  acceptedRequestPaymentSelect,
+  paymentRequestReceipt,
+} from "../transfer/payment-request-confirmation.js";
 
 const x25519PublicKeyLength = 32;
 const conversationEnvelopePageSize = 50;
@@ -283,24 +287,69 @@ export class PaymentConversationService {
       for (const summary of progress.values())
         summary.awaitingPayment = summary.pending - summary.unsent - summary.guests;
     }
-    return shares.map(({ id, participants, creatorUserId, ...share }) => ({
-      ...share,
-      canManage: creatorUserId === userId,
-      totalAmount: share.totalAmount.toString(),
-      progress: progress.get(id) ?? null,
-      myPart:
-        participants[0] === undefined
-          ? null
-          : {
-              amount: participants[0].amount.toString(),
-              status: participants[0].status,
-              ...(share.status === "OPEN" &&
-              participants[0].status === "PENDING" &&
-              participants[0].paymentRequestPublicReference !== null
-                ? { requestReference: participants[0].paymentRequestPublicReference }
-                : {}),
+    const paidReferences = shares.flatMap(({ participants: [part] }) =>
+      part?.status === "PAID" && part.paymentRequestPublicReference !== null
+        ? [part.paymentRequestPublicReference]
+        : [],
+    );
+    const paidRequests =
+      paidReferences.length === 0
+        ? []
+        : await this.prisma.clientPaymentRequest.findMany({
+            where: {
+              publicReference: { in: paidReferences },
+              status: "ACCEPTED",
+              recipientUserId: userId,
+              acceptedPayment: { is: { initiatedByUserId: userId, status: "COMPLETED" } },
             },
-    }));
+            select: {
+              publicReference: true,
+              requesterUserId: true,
+              reference: true,
+              acceptedPayment: { select: acceptedRequestPaymentSelect },
+            },
+          });
+    const paidByReference = new Map(paidRequests.map((item) => [item.publicReference, item]));
+    return shares.map(({ id, participants: [part], creatorUserId, ...share }) => {
+      const request =
+        part?.status === "PAID" && part.paymentRequestPublicReference !== null
+          ? paidByReference.get(part.paymentRequestPublicReference)
+          : undefined;
+      const receipt =
+        request?.reference === share.publicReference &&
+        request.requesterUserId === creatorUserId &&
+        request.acceptedPayment?.ledgerTransactionId != null
+          ? paymentRequestReceipt(request.acceptedPayment.transfer)
+          : null;
+      return {
+        ...share,
+        canManage: creatorUserId === userId,
+        totalAmount: share.totalAmount.toString(),
+        progress: progress.get(id) ?? null,
+        myPart:
+          part === undefined
+            ? null
+            : {
+                amount: part.amount.toString(),
+                status: part.status,
+                ...(share.status === "OPEN" &&
+                part.status === "PENDING" &&
+                part.paymentRequestPublicReference !== null
+                  ? { requestReference: part.paymentRequestPublicReference }
+                  : {}),
+                ...(receipt?.amount === part.amount.toString() &&
+                receipt.currencyCode === share.currencyCode
+                  ? {
+                      receipt: {
+                        id: receipt.id,
+                        reference: receipt.reference,
+                        operationReference: receipt.operationReference,
+                      },
+                    }
+                  : {}),
+              },
+      };
+    });
   }
 
   async listConversationTransfers(authentication: AuthenticationContext, publicReference: string) {

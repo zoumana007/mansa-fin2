@@ -51,7 +51,12 @@ export interface ConversationExpense {
   currencyCode: string;
   status: string;
   createdAt: string;
-  myPart: { amount: string; status: string; requestReference?: string } | null;
+  myPart: {
+    amount: string;
+    status: string;
+    requestReference?: string;
+    receipt?: { id: string; reference: string; operationReference: string };
+  } | null;
   canManage?: true;
   progress?: { total: number; paid: number; pending: number; breakdown?: ExpenseProgressBreakdown };
 }
@@ -182,9 +187,32 @@ export async function getConversationExpenses(
         throw new Error("Part du fil invalide.");
       const requestReference =
         "requestReference" in item.myPart ? item.myPart.requestReference : null;
+      const receipt = "receipt" in item.myPart ? item.myPart.receipt : null;
+      const paidReceipt =
+        item.myPart.status === "PAID" &&
+        typeof receipt === "object" &&
+        receipt !== null &&
+        "id" in receipt &&
+        typeof receipt.id === "string" &&
+        /^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+          receipt.id,
+        ) &&
+        "reference" in receipt &&
+        typeof receipt.reference === "string" &&
+        /^trr_[a-f0-9]{32}$/.test(receipt.reference) &&
+        "operationReference" in receipt &&
+        typeof receipt.operationReference === "string" &&
+        /^trf_[a-f0-9]{32}$/.test(receipt.operationReference)
+          ? {
+              id: receipt.id,
+              reference: receipt.reference,
+              operationReference: receipt.operationReference,
+            }
+          : undefined;
       myPart = {
         amount: item.myPart.amount,
         status: item.myPart.status,
+        ...(paidReceipt === undefined ? {} : { receipt: paidReceipt }),
         ...(item.status === "OPEN" &&
         item.myPart.status === "PENDING" &&
         typeof requestReference === "string" &&

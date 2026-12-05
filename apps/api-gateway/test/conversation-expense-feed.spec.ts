@@ -2,6 +2,74 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PaymentConversationService } from "../src/payment-conversation/payment-conversation.service.js";
 
+void test("expense receipts are projected only for the reader's paid part and exact source share", async () => {
+  const receipt = { id: "receipt", publicReference: "trr_receipt", status: "ISSUED" };
+  const share = {
+    id: "share",
+    creatorUserId: "owner",
+    publicReference: "exp_share",
+    totalAmount: 1000n,
+    currencyCode: "XOF",
+    status: "CLOSED",
+    createdAt: new Date(),
+    participants: [{ status: "PAID", amount: 500n, paymentRequestPublicReference: "cpr_paid" }],
+  };
+  let linkedShare = share.publicReference;
+  const service = new PaymentConversationService({
+    paymentConversation: {
+      findFirst: () =>
+        Promise.resolve({
+          kind: "DIRECT",
+          expenseGroupId: null,
+          countryCode: "ML",
+          environment: "test",
+          participants: [{ userId: "reader" }, { userId: "owner" }],
+        }),
+    },
+    expenseShare: {
+      findMany({ select }: { select: { participants: { where: unknown } } }) {
+        assert.deepEqual(select.participants.where, { userId: "reader" });
+        return Promise.resolve([share]);
+      },
+    },
+    clientPaymentRequest: {
+      findMany({ where }: { where: unknown }) {
+        assert.deepEqual(where, {
+          publicReference: { in: ["cpr_paid"] },
+          status: "ACCEPTED",
+          recipientUserId: "reader",
+          acceptedPayment: { is: { initiatedByUserId: "reader", status: "COMPLETED" } },
+        });
+        return Promise.resolve([
+          {
+            publicReference: "cpr_paid",
+            requesterUserId: "owner",
+            reference: linkedShare,
+            acceptedPayment: {
+              ledgerTransactionId: "ledger",
+              transfer: {
+                status: "COMPLETED",
+                publicReference: "trf_receipt",
+                amount: 500n,
+                currencyCode: "XOF",
+                receipt,
+              },
+            },
+          },
+        ]);
+      },
+    },
+  } as never);
+  const read = () => service.listConversationExpenseShares({ userId: "reader" } as never, "thread");
+  assert.deepEqual((await read())[0]?.myPart, {
+    amount: "500",
+    status: "PAID",
+    receipt: { id: "receipt", reference: "trr_receipt", operationReference: "trf_receipt" },
+  });
+  linkedShare = "exp_different";
+  assert.deepEqual((await read())[0]?.myPart, { amount: "500", status: "PAID" });
+});
+
 void test("exact expense recovery preserves the conversation context before the recent-history limit", async () => {
   const expenseReference = `exp_${"c".repeat(32)}`;
   const service = new PaymentConversationService({

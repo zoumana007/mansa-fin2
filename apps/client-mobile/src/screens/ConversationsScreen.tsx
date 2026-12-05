@@ -807,21 +807,29 @@ function ConversationOperationDetails({
       mounted.current = false;
     };
   }, []);
+  const transferLink = operation.kind === "transfer" ? operation.value.receipt : undefined;
+  const ownPart = operation.kind === "expense" ? operation.value.myPart : null;
+  const partLink = ownPart?.receipt;
+  const receiptIdentity =
+    operation.kind === "transfer" && transferLink !== undefined
+      ? {
+          ...transferLink,
+          operationReference: operation.value.publicReference,
+          amount: operation.value.amount,
+        }
+      : partLink !== undefined && ownPart !== null
+        ? { ...partLink, amount: ownPart.amount }
+        : null;
   const showReceipt = async () => {
-    if (pending.current || operation.kind !== "transfer" || operation.value.receipt === undefined)
-      return;
+    if (pending.current || receiptIdentity === null) return;
     pending.current = true;
     setBusy(true);
     setFailed(false);
     try {
-      const { publicReference, amount, currencyCode, receipt: link } = operation.value;
       const result = await readOperationReceiptPreview(session, {
         kind: "TRANSFER",
-        id: link.id,
-        reference: link.reference,
-        operationReference: publicReference,
-        amount,
-        currencyCode,
+        ...receiptIdentity,
+        currencyCode: operation.value.currencyCode,
       });
       if (mounted.current) setReceipt(result);
     } catch {
@@ -904,7 +912,7 @@ function ConversationOperationDetails({
                 message="Impossible de vérifier le reçu. Réessayez sans relancer l’opération."
               />
             ) : null}
-            {operation.kind !== "transfer" || operation.value.receipt === undefined ? null : (
+            {receiptIdentity === null ? null : (
               <ActionButton
                 accessibilityHint="Ouvre le reçu officiel et les options PDF"
                 disabled={busy}
