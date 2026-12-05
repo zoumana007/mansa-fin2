@@ -103,6 +103,10 @@ existantes ; les nouvelles conservent leur échéance jusqu’à leur règlement
 expiration, y compris si une demande doit être envoyée à nouveau. L’ouverture
 du réglage en recette ou en production exige la migration puis l’attribution
 explicite de la permission au rôle autorisé.
+Les formulaires de création lisent ces durées avant envoi. Si cette lecture
+est indisponible, ils n’annoncent pas de durée non vérifiée. Le suivi des
+nouvelles parts montre la date fixée lors de la création, pas le réglage
+administratif courant.
 
 Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
 Reste notamment la recette sur appareil des transitions, de la réception des

@@ -266,6 +266,7 @@ export interface ExpenseShare {
   currencyCode: string;
   description: string | null;
   status: string;
+  collectionExpiresAt?: string | null;
   participants: {
     id: string;
     participantRef: string;
@@ -298,6 +299,9 @@ function parseExpenseShare(value: unknown): ExpenseShare {
     typeof item.currencyCode !== "string" ||
     !/^[A-Z]{3}$/.test(item.currencyCode) ||
     typeof item.status !== "string" ||
+    (item.collectionExpiresAt != null &&
+      (typeof item.collectionExpiresAt !== "string" ||
+        !Number.isFinite(Date.parse(item.collectionExpiresAt)))) ||
     (item.sourceTransactionId !== null && typeof item.sourceTransactionId !== "string") ||
     !Array.isArray(item.participants) ||
     item.participants.length === 0

@@ -69,6 +69,13 @@ export class TransferController {
   ) {
     return this.transfers.updateRequestExpiryPolicy(input, request.authentication.userId);
   }
+  @Get("request-expiry-policy/me")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  async readClientRequestExpiryPolicy() {
+    const { requestDays, shareDays } = await this.transfers.readRequestExpiryPolicy();
+    return { requestDays, shareDays };
+  }
   @Post("pricing/internal-transfer/ledger-binding")
   @RequirePermissions(TRANSFER_PERMISSIONS.pricingManage)
   bindInternalTransferPricingLedger(

@@ -19,6 +19,8 @@ import { GlassPanel } from "@mansa/mobile-ui";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { ClipboardFeedback, useClipboardFeedback } from "../components/ClipboardFeedback";
+import { useRequestExpiryPolicy } from "../hooks/useRequestExpiryPolicy";
+import { formatRequestDuration } from "../api/request-expiry-policy";
 import { QrScanner } from "../components/QrScanner";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
@@ -55,8 +57,8 @@ const requestStatusLabels: Record<string, string> = {
   EXPIRED: "Expirée",
 };
 
-function defaultExpiry() {
-  const expiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+function defaultExpiry(days: number) {
+  const expiry = new Date(Date.now() + days * 86_400_000);
   return expiry.toISOString();
 }
 
@@ -93,6 +95,7 @@ function PaymentRequestJourney({
   returnLabel = "Retour à la discussion",
 }: Props) {
   const clipboard = useClipboardFeedback();
+  const expiryPolicy = useRequestExpiryPolicy({ session, connectionState });
   const [recipientHandle, setRecipientHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
@@ -360,7 +363,7 @@ function PaymentRequestJourney({
       countryCode: wallet.countryCode,
       environment: wallet.environment,
       idempotencyKey: createClientPaymentRequestIdempotencyKey(),
-      expiresAt: defaultExpiry(),
+      expiresAt: defaultExpiry(expiryPolicy?.requestDays ?? 7),
       ...(reason.trim().length === 0 ? {} : { reason: reason.trim() }),
     });
   };
@@ -635,10 +638,13 @@ function PaymentRequestJourney({
         style={styles.input}
         value={reason}
       />
-      <Text style={styles.note}>
-        Expiration : 7 jours. Le partage par QR et lien utilisera la référence créée par Mansa; il
-        sera présenté dans le parcours dédié.
-      </Text>
+      {creationToRetry === null ? (
+        <Text style={styles.note}>
+          {expiryPolicy === null
+            ? "Mansa indiquera la date d’expiration après la création."
+            : `Durée actuelle : ${formatRequestDuration(expiryPolicy.requestDays)}. La date d’expiration sera confirmée à la création.`}
+        </Text>
+      ) : null}
       <ActionButton
         accessibilityHint="Crée une demande qui nécessitera toujours l’accord du payeur"
         disabled={

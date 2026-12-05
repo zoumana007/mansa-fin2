@@ -10,6 +10,8 @@ import {
   View,
 } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
+import { formatRequestDuration } from "../api/request-expiry-policy";
+import { useRequestExpiryPolicy } from "../hooks/useRequestExpiryPolicy";
 import {
   createExpenseShare,
   createExpenseGroup,
@@ -127,6 +129,10 @@ function ExpenseShareJourney({
   onReturnFromGroupExpense,
   trackedExpenseReference = null,
 }: Props) {
+  const expiryPolicy = useRequestExpiryPolicy(
+    { session, connectionState },
+    trackedExpenseReference === null,
+  );
   const [items, setItems] = useState<ExpenseShare[]>([]);
   const [historyFilter, setHistoryFilter] = useState<ExpenseShareFilter>("all");
   const [historySearch, setHistorySearch] = useState("");
@@ -888,6 +894,13 @@ function ExpenseShareJourney({
           {notice}
         </Text>
       )}
+      {trackedExpenseReference !== null || pendingShare !== null ? null : (
+        <Text style={styles.body}>
+          {expiryPolicy === null
+            ? "Mansa indiquera l’échéance des demandes après la création."
+            : `Durée actuelle des demandes Mansa : ${formatRequestDuration(expiryPolicy.shareDays)}. Les invités externes ne reçoivent pas de demande Mansa.`}
+        </Text>
+      )}
       {trackedExpenseReference !== null ? null : (
         <ActionButton
           accessibilityHint="Crée le partage de dépense"
@@ -969,6 +982,16 @@ function ExpenseShareJourney({
             <Text style={styles.sourceTitle}>
               {collectionLabels[expenseCollectionStatus(item)]}
             </Text>
+            {item.collectionExpiresAt != null &&
+            item.participants.some((participant) => typeof participant.userId === "string") ? (
+              <Text style={styles.body}>
+                Échéance Mansa :{" "}
+                {new Date(item.collectionExpiresAt).toLocaleString("fr-FR", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                })}
+              </Text>
+            ) : null}
             {lines
               .filter(([, amount]) => amount > 0n)
               .map(([label, amount]) => (

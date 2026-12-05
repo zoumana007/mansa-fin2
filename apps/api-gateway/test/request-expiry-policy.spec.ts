@@ -2,6 +2,31 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { RequestExpiryPolicyService } from "../src/transfer/request-expiry-policy.service.js";
 import { TransferService } from "../src/transfer/transfer.service.js";
+import { TransferController } from "../src/transfer/transfer.controller.js";
+import {
+  PERMISSION_SCOPE_KEY,
+  REQUIRED_PERMISSIONS_KEY,
+} from "../src/security/access.decorators.js";
+
+void test("the client expiry endpoint exposes only durations and requires authenticated self-read", async () => {
+  const service = {
+    readRequestExpiryPolicy: () =>
+      Promise.resolve({ requestDays: 10, shareDays: 30, version: 3, updatedAt: new Date() }),
+  };
+  const controller = new TransferController(service as never);
+  const endpoint: unknown = Reflect.get(
+    TransferController.prototype,
+    "readClientRequestExpiryPolicy",
+  );
+  assert.equal(typeof endpoint, "function");
+  if (typeof endpoint !== "function") assert.fail("Expected controller handler");
+  assert.deepEqual(Reflect.getMetadata(REQUIRED_PERMISSIONS_KEY, endpoint), ["transfer.self.read"]);
+  assert.equal(Reflect.getMetadata(PERMISSION_SCOPE_KEY, endpoint), "SELF");
+  assert.deepEqual(await controller.readClientRequestExpiryPolicy(), {
+    requestDays: 10,
+    shareDays: 30,
+  });
+});
 
 void test("ordinary requests get a server deadline once; replay preserves it after a policy update", async () => {
   let requestDays = 10;
