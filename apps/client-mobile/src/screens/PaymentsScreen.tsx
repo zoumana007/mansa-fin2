@@ -57,6 +57,11 @@ const paymentViewIcons: Record<PaymentView, MansaIconName> = {
   Transferts: "transfer",
 };
 
+interface ExpenseThread {
+  conversationReference: string;
+  expenseReference: string;
+}
+
 export function PaymentsScreen({
   initialView: requestedInitialView,
   mode,
@@ -88,12 +93,9 @@ export function PaymentsScreen({
   const [selectedRecipientHandle, setSelectedRecipientHandle] = useState<string | null>(null);
   const [requestedRecipientHandle, setRequestedRecipientHandle] = useState<string | null>(null);
   const [expenseRequestReference, setExpenseRequestReference] = useState<string | null>(null);
-  const [expenseReturnConversation, setExpenseReturnConversation] = useState<string | null>(null);
+  const [expenseReturnThread, setExpenseReturnThread] = useState<ExpenseThread | null>(null);
   const [conversationToReopen, setConversationToReopen] = useState<string | null>(null);
-  const [expenseToReopen, setExpenseToReopen] = useState<{
-    conversationReference: string;
-    expenseReference: string;
-  } | null>(null);
+  const [expenseToReopen, setExpenseToReopen] = useState<ExpenseThread | null>(null);
   const consumeExpenseRequest = useCallback(() => {
     setExpenseRequestReference(null);
   }, []);
@@ -104,10 +106,10 @@ export function PaymentsScreen({
     setExpenseToReopen(null);
   }, []);
   const returnToExpenseConversation = () => {
-    if (expenseReturnConversation === null) return;
-    setExpenseToReopen(null);
-    setConversationToReopen(expenseReturnConversation);
-    setExpenseReturnConversation(null);
+    if (expenseReturnThread === null) return;
+    setExpenseToReopen(expenseReturnThread);
+    setConversationToReopen(expenseReturnThread.conversationReference);
+    setExpenseReturnThread(null);
     setExpenseRequestReference(null);
     setView("Conversations");
   };
@@ -155,6 +157,8 @@ export function PaymentsScreen({
 
   useEffect(() => {
     setView(initialView);
+    setExpenseReturnThread(null);
+    setExpenseRequestReference(null);
     setTrackedExpenseReference(null);
     setExpenseGroupReturnConversation(null);
     setExpenseGroupReference(null);
@@ -224,6 +228,10 @@ export function PaymentsScreen({
             key={item}
             onPress={() => {
               if (item !== "Dépenses") onClearExpenseShareSource?.();
+              if (item !== "Demander") {
+                setExpenseReturnThread(null);
+                setExpenseRequestReference(null);
+              }
               if (
                 expenseGroupReturnConversation !== null &&
                 (item !== "Dépenses" || trackedExpenseReference !== null)
@@ -279,7 +287,7 @@ export function PaymentsScreen({
             sharedRequest={sharedRequest ?? null}
             expenseRequestReference={expenseRequestReference}
             onConsumeExpenseRequest={consumeExpenseRequest}
-            {...(expenseReturnConversation === null
+            {...(expenseReturnThread === null
               ? {}
               : { onReturnToConversation: returnToExpenseConversation })}
             {...(onConsumeSharedRequest === undefined ? {} : { onConsumeSharedRequest })}
@@ -322,14 +330,14 @@ export function PaymentsScreen({
               setExpenseGroupReturnConversation(conversationReference);
               setView("Dépenses");
             }}
-            onOpenExpenseRequest={(reference, conversationReference) => {
+            onOpenExpenseRequest={(reference, conversationReference, expenseReference) => {
               setRequestedRecipientHandle(null);
               setExpenseRequestReference(reference);
-              setExpenseReturnConversation(conversationReference);
+              setExpenseReturnThread({ conversationReference, expenseReference });
               setView("Demander");
             }}
             onRequestFromRecipient={(recipientHandle) => {
-              setExpenseReturnConversation(null);
+              setExpenseReturnThread(null);
               setRequestedRecipientHandle(recipientHandle);
               setRecipientRequestKey((current) => current + 1);
               setView("Demander");
@@ -367,6 +375,8 @@ export function PaymentsScreen({
           }}
           onSelect={(nextView) => {
             setQuickSheetOpen(false);
+            setExpenseReturnThread(null);
+            setExpenseRequestReference(null);
             setTrackedExpenseReference(null);
             setExpenseGroupReturnConversation(null);
             setExpenseGroupReference(null);

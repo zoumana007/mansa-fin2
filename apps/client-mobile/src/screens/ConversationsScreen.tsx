@@ -60,7 +60,11 @@ type Props = ClientRuntime & {
   onSendToRecipient: (recipientHandle: string) => void;
   onRequestFromRecipient: (recipientHandle: string) => void;
   onSplitExpenseGroup: (groupReference: string, conversationReference: string) => void;
-  onOpenExpenseRequest: (reference: string, conversationReference: string) => void;
+  onOpenExpenseRequest: (
+    reference: string,
+    conversationReference: string,
+    expenseReference: string,
+  ) => void;
   onManageExpense: (reference: string, conversationReference: string) => void;
   conversationToReopen?: string | null;
   onConsumeConversationToReopen?: () => void;
@@ -576,8 +580,8 @@ function ConversationJourney({
           onClose={() => {
             setOperation(null);
           }}
-          onOpenExpenseRequest={(reference) => {
-            onOpenExpenseRequest(reference, selected.publicReference);
+          onOpenExpenseRequest={(reference, expenseReference) => {
+            onOpenExpenseRequest(reference, selected.publicReference, expenseReference);
           }}
           onManageExpense={(reference) => {
             onManageExpense(reference, selected.publicReference);
@@ -789,7 +793,7 @@ function ConversationOperationDetails({
   operation: Operation;
   session: ClientSession;
   onClose: () => void;
-  onOpenExpenseRequest: (reference: string) => void;
+  onOpenExpenseRequest: (reference: string, expenseReference: string) => void;
   onManageExpense: (reference: string) => void;
 }) {
   const [receipt, setReceipt] = useState<ActivityReceipt | null>(null);
@@ -888,7 +892,7 @@ function ConversationOperationDetails({
               <ActionButton
                 accessibilityHint="Ouvre votre demande de règlement sans débiter le portefeuille"
                 onPress={() => {
-                  onOpenExpenseRequest(payableReference);
+                  onOpenExpenseRequest(payableReference, operation.value.publicReference);
                 }}
               >
                 Ouvrir ma part

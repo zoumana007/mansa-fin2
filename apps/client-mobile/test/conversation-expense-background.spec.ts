@@ -86,6 +86,25 @@ void test("only a pending own part in an open share can route to a payment reque
     assert.equal((await read(blocked))[0]?.myPart?.requestReference, undefined);
 });
 
+void test("the return read displays the settled part even if a stale request reference is present", async () => {
+  const requestReference = `cpr_${"c".repeat(32)}`;
+  const [returned] = await getConversationExpenses(
+    session,
+    reference,
+    (_url, init) => {
+      assert.equal(init?.method, "GET");
+      return Promise.resolve(
+        Response.json([
+          { ...expense, myPart: { ...expense.myPart, status: "PAID", requestReference } },
+        ]),
+      );
+    },
+    expense.publicReference,
+  );
+  assert.equal(returned?.publicReference, expense.publicReference);
+  assert.deepEqual(returned.myPart, { amount: expense.myPart.amount, status: "PAID" });
+});
+
 void test("group cards show only coherent aggregate progress", async () => {
   const load = (progress: unknown) =>
     getConversationExpenses(session, reference, () =>
@@ -194,9 +213,19 @@ void test("a conversation palette uses distinct approved presets and falls back 
 void test("settlement return carries the exact conversation reference and reloads its financial cards", () => {
   const screen = (name: string) =>
     readFileSync(new URL(`../src/screens/${name}.tsx`, import.meta.url), "utf8");
-  assert.match(screen("PaymentsScreen"), /setConversationToReopen\(expenseReturnConversation\)/u);
+  const payments = screen("PaymentsScreen");
+  assert.match(
+    payments,
+    /setExpenseReturnThread\(\{ conversationReference, expenseReference \}\)/u,
+  );
+  assert.match(payments, /setExpenseToReopen\(expenseReturnThread\)/u);
+  assert.match(payments, /setConversationToReopen\(expenseReturnThread\.conversationReference\)/u);
   assert.match(screen("PaymentRequestScreen"), /onPress=\{onReturnToConversation\}/u);
   const conversations = screen("ConversationsScreen");
+  assert.match(
+    conversations,
+    /onOpenExpenseRequest\(payableReference, operation\.value\.publicReference\)/u,
+  );
   assert.match(
     conversations,
     /items\.find\(\(item\) => item\.publicReference === conversationToReopen\)/u,
