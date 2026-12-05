@@ -112,6 +112,7 @@ function PaymentRequestJourney({
   const [pending, setPending] = useState<PaymentRequestIntent | null>(null);
   const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
   const [confirmed, setConfirmed] = useState<string | null>(null);
+  const [terminalReference, setTerminalReference] = useState<string | null>(null);
   const accepting = useRef(false);
   const creating = useRef(false);
   const [creationToRetry, setCreationToRetry] = useState<RequestCreation | null>(null);
@@ -395,31 +396,50 @@ function PaymentRequestJourney({
     accepting.current = true;
     setLoading(true);
     setError(null);
-    const closingOnly = confirmed === intent.reference;
+    const terminalOnly = terminalReference === intent.reference;
+    const closingOnly = confirmed === intent.reference || terminalOnly;
     try {
       if (closingOnly) {
         await closeRequestAcceptance(session, intent);
         setPending(null);
         return;
       }
-      const { result, closed } = await submitRequestAcceptance(session, intent);
+      const { outcome, result, closed } = await submitRequestAcceptance(session, intent);
       setPending(closed ? null : intent);
-      setConfirmed(result.publicReference);
-      setItems((current) =>
-        current.map((item) => (item.id === result.id ? { ...item, ...result } : item)),
-      );
       setPaymentQuotes((current) =>
         Object.fromEntries(
           Object.entries(current).filter(([, quote]) => quote.publicReference !== intent.reference),
         ),
       );
+      if (outcome === "terminal") {
+        setTerminalReference(result.publicReference);
+        setItems((current) =>
+          current.map((item) =>
+            item.publicReference === result.publicReference
+              ? { ...item, status: result.status }
+              : item,
+          ),
+        );
+        setError(
+          result.status === "EXPIRED"
+            ? "Cette demande a expiré. Aucun paiement n’a été effectué."
+            : "Cette demande a été clôturée sans paiement.",
+        );
+        return;
+      }
+      setConfirmed(result.publicReference);
+      setItems((current) =>
+        current.map((item) => (item.id === result.id ? { ...item, ...result } : item)),
+      );
       if (!closed) setError("Paiement confirmé par Mansa. Il reste à clôturer son suivi local.");
     } catch {
       setPending(intent);
       setError(
-        closingOnly
-          ? "Paiement confirmé. Le suivi local n’a pas pu être clôturé ; aucun paiement n’a été renvoyé."
-          : "Paiement non confirmé. La reprise conserve le devis et la clé d’origine.",
+        terminalOnly
+          ? "La demande est clôturée sans paiement. Le suivi local n’a pas pu être effacé."
+          : closingOnly
+            ? "Paiement confirmé. Le suivi local n’a pas pu être clôturé ; aucun paiement n’a été renvoyé."
+            : "Paiement non confirmé. La reprise conserve le devis et la clé d’origine.",
       );
     } finally {
       accepting.current = false;
@@ -677,7 +697,9 @@ function PaymentRequestJourney({
       {pending === null ? null : (
         <GlassPanel accentColor={requestTheme.accent} style={styles.card}>
           <Text accessibilityRole="header" style={styles.heading}>
-            {confirmed === pending.reference ? "Suivi local à clôturer" : "Paiement à reprendre"}
+            {confirmed === pending.reference || terminalReference === pending.reference
+              ? "Suivi local à clôturer"
+              : "Paiement à reprendre"}
           </Text>
           <Text style={styles.body}>
             Demande {pending.reference} ·{" "}
@@ -686,7 +708,7 @@ function PaymentRequestJourney({
           <ActionButton
             disabled={loading || refreshing}
             accessibilityHint={
-              confirmed === pending.reference
+              confirmed === pending.reference || terminalReference === pending.reference
                 ? "Clôture le suivi local sans renvoyer le paiement"
                 : "Relance uniquement le paiement déjà autorisé avec la même clé"
             }
@@ -694,7 +716,9 @@ function PaymentRequestJourney({
               void executeAcceptance(pending);
             }}
           >
-            {confirmed === pending.reference ? "Clôturer le suivi local" : "Reprendre le paiement"}
+            {confirmed === pending.reference || terminalReference === pending.reference
+              ? "Clôturer le suivi local"
+              : "Reprendre le paiement"}
           </ActionButton>
         </GlassPanel>
       )}

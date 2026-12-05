@@ -321,6 +321,20 @@ export class TransferController {
   ) {
     return this.transfers.readSharedPaymentRequest(publicReference, request.authentication.userId);
   }
+  @Get("payment-requests/:publicReference/terminal")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  async readTerminalPaymentRequest(
+    @Param("publicReference") publicReference: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return {
+      terminal: await this.transfers.readTerminalPaymentRequest(
+        publicReference,
+        request.authentication.userId,
+      ),
+    };
+  }
   @Post("payment-requests/:publicReference/accept")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   @ApiOkResponse()

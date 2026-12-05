@@ -3,6 +3,31 @@ import test from "node:test";
 
 import { TransferService } from "../src/transfer/transfer.service.js";
 
+void test("only a persisted unpaid terminal state of the intended recipient can close a retry", async () => {
+  const publicReference = `cpr_${"a".repeat(32)}`;
+  const terminal = { publicReference, status: "EXPIRED" };
+  let queries = 0;
+  const service = new TransferService(
+    {
+      clientPaymentRequest: {
+        findFirst({ where, select }: { where: Record<string, unknown>; select: unknown }) {
+          queries++;
+          assert.equal(where.publicReference, publicReference);
+          assert.equal(where.acceptedPaymentId, null);
+          assert.deepEqual(where.status, { in: ["EXPIRED", "CANCELLED", "DECLINED"] });
+          assert.deepEqual(select, { publicReference: true, status: true });
+          return Promise.resolve(where.recipientUserId === "payer" ? terminal : null);
+        },
+      },
+    } as never,
+    {} as never,
+  );
+  assert.equal(await service.readTerminalPaymentRequest("invalid", "payer"), null);
+  assert.equal(queries, 0);
+  assert.equal(await service.readTerminalPaymentRequest(publicReference, "outsider"), null);
+  assert.deepEqual(await service.readTerminalPaymentRequest(publicReference, "payer"), terminal);
+});
+
 function fixture() {
   const committed: string[] = [];
   let expiresAt = new Date(Date.now() + 60_000);

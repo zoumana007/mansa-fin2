@@ -5,7 +5,7 @@ import {
   parsePaymentRequestIntent,
   type PaymentRequestIntent,
 } from "../api/payment-request-intent";
-import { acceptClientPaymentRequest } from "../api/transfers";
+import { acceptClientPaymentRequest, readTerminalPaymentRequest } from "../api/transfers";
 import { parseRequestConfirmation } from "../api/payment-request-confirmation";
 
 type Scope = Pick<ClientSession, "apiBaseUrl" | "payerWalletId">;
@@ -55,8 +55,28 @@ export async function submitRequestAcceptance(
     parsePaymentRequestIntent(serialized, session.payerWalletId);
     if (previous !== null && JSON.stringify(previous) !== JSON.stringify(intent))
       throw new Error("Un paiement de demande doit d’abord être vérifié.");
+    const recoverTerminal = async () => {
+      const result = await readTerminalPaymentRequest(session, intent.reference).catch(() => null);
+      if (result === null) return null;
+      const closed = await SecureStore.deleteItemAsync(storageKey).then(
+        () => true,
+        () => false,
+      );
+      return { outcome: "terminal" as const, result, closed };
+    };
+    if (previous !== null) {
+      const terminal = await recoverTerminal();
+      if (terminal !== null) return terminal;
+    }
     if (previous === null) await SecureStore.setItemAsync(storageKey, serialized);
-    const response = await acceptClientPaymentRequest(session, intent.reference, intent.command);
+    let response: Awaited<ReturnType<typeof acceptClientPaymentRequest>>;
+    try {
+      response = await acceptClientPaymentRequest(session, intent.reference, intent.command);
+    } catch (error) {
+      const terminal = await recoverTerminal();
+      if (terminal !== null) return terminal;
+      throw error;
+    }
     if (
       response.status !== "ACCEPTED" ||
       response.publicReference !== intent.reference ||
@@ -75,7 +95,7 @@ export async function submitRequestAcceptance(
       () => true,
       () => false,
     );
-    return { result: response, closed };
+    return { outcome: "accepted" as const, result: response, closed };
   } finally {
     active.delete(storageKey);
   }

@@ -2641,6 +2641,19 @@ export class TransferService {
     return this.transitionClientPaymentRequest(publicReference, userId, "CANCELLED");
   }
 
+  async readTerminalPaymentRequest(publicReference: string, userId: string) {
+    if (!/^cpr_[a-f0-9]{32}$/.test(publicReference)) return null;
+    return this.prisma.clientPaymentRequest.findFirst({
+      where: {
+        publicReference,
+        recipientUserId: userId,
+        acceptedPaymentId: null,
+        status: { in: ["EXPIRED", "CANCELLED", "DECLINED"] },
+      },
+      select: { publicReference: true, status: true },
+    });
+  }
+
   async listClientPaymentRequests(userId: string) {
     const items = await this.prisma.clientPaymentRequest.findMany({
       where: {

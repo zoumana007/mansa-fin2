@@ -857,6 +857,32 @@ export async function reportClientBeneficiary(
   return { publicReference: result.publicReference };
 }
 
+export async function readTerminalPaymentRequest(
+  session: ClientSession,
+  reference: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ publicReference: string; status: "EXPIRED" | "CANCELLED" | "DECLINED" } | null> {
+  if (!/^cpr_[a-f0-9]{32}$/.test(reference)) throw new Error("Référence de demande invalide.");
+  const envelope = await requestPrivateTransfer(
+    session,
+    `/v1/transfers/payment-requests/${reference}/terminal`,
+    fetcher,
+  );
+  if (typeof envelope !== "object" || envelope === null || !("terminal" in envelope))
+    throw new Error("La clôture de la demande n’a pas été confirmée.");
+  const result = envelope.terminal;
+  if (result === null) return null;
+  if (
+    typeof result !== "object" ||
+    !("publicReference" in result) ||
+    result.publicReference !== reference ||
+    !("status" in result) ||
+    (result.status !== "EXPIRED" && result.status !== "CANCELLED" && result.status !== "DECLINED")
+  )
+    throw new Error("La clôture de la demande n’a pas été confirmée.");
+  return { publicReference: reference, status: result.status };
+}
+
 export function acceptClientPaymentRequest(
   session: ClientSession,
   publicReference: string,
