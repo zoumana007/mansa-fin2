@@ -139,7 +139,8 @@ function serializationError(error: unknown): boolean {
 }
 
 const transferReceiptLinkSelect = { id: true, publicReference: true, status: true } as const;
-const expenseCollectionWindowMs = 30 * 86_400_000;
+// Pre-policy shares did not persist a deadline. Keep their original window only.
+const legacyExpenseCollectionWindowMs = 30 * 86_400_000;
 interface TransferReceiptLink {
   id: string;
   publicReference: string;
@@ -1963,6 +1964,10 @@ export class TransferService {
               userId: profile?.userId ?? null,
             });
           }
+          const policy = await this.expiryPolicy?.read(database);
+          if (policy === undefined)
+            throw new ServiceUnavailableException("Expense share expiry policy unavailable");
+          const collectionExpiresAt = new Date(Date.now() + policy.shareDays * 86_400_000);
           let expenseGroupId = expenseGroup?.id ?? null;
           if (
             expenseGroupId === null &&
@@ -2006,7 +2011,6 @@ export class TransferService {
               });
             }
           }
-          const policy = await this.expiryPolicy?.read(database);
           const createdShare = await database.expenseShare.create({
             data: {
               publicReference,
@@ -2018,9 +2022,7 @@ export class TransferService {
               countryCode: input.countryCode,
               environment: input.environment,
               description: input.description?.trim() ?? null,
-              ...(policy === undefined
-                ? {}
-                : { collectionExpiresAt: new Date(Date.now() + policy.shareDays * 86_400_000) }),
+              collectionExpiresAt,
               participants: { create: participants },
             },
             include: { participants: true },
@@ -2090,7 +2092,8 @@ export class TransferService {
   }
   private expenseCollectionDeadline(share: { createdAt: Date; collectionExpiresAt?: Date | null }) {
     return (
-      share.collectionExpiresAt ?? new Date(share.createdAt.getTime() + expenseCollectionWindowMs)
+      share.collectionExpiresAt ??
+      new Date(share.createdAt.getTime() + legacyExpenseCollectionWindowMs)
     );
   }
   async sendExpenseShareParticipantRequest(ref: string, participantId: string, userId: string) {
@@ -2330,7 +2333,7 @@ export class TransferService {
             { collectionExpiresAt: { lte: now } },
             {
               collectionExpiresAt: null,
-              createdAt: { lte: new Date(now.getTime() - expenseCollectionWindowMs) },
+              createdAt: { lte: new Date(now.getTime() - legacyExpenseCollectionWindowMs) },
             },
           ],
           ...(creatorUserId === undefined ? {} : { creatorUserId }),

@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BadRequestException, ConflictException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 
 import { TransferService } from "../src/transfer/transfer.service.js";
 
@@ -35,6 +39,7 @@ const input = {
   environment: "test",
   participants: [{ participantRef: "guest", amount: "1200" }],
 };
+const configuredExpiry = { read: () => Promise.resolve({ shareDays: 12 }) } as never;
 
 void test("a named group accepts only an unambiguous member before writing the share", async () => {
   let matches: { userId: string }[] = [];
@@ -65,6 +70,9 @@ void test("a named group accepts only an unambiguous member before writing the s
       $transaction: (run: (client: typeof database) => Promise<unknown>) => run(database),
     } as never,
     {} as never,
+    undefined,
+    undefined,
+    configuredExpiry,
   );
   const command = {
     totalAmount: "1200",
@@ -122,6 +130,9 @@ void test("an explicit guest can have a share in a private group without getting
       $transaction: (run: (client: typeof database) => Promise<unknown>) => run(database),
     } as never,
     {} as never,
+    undefined,
+    undefined,
+    configuredExpiry,
   );
   const result = await service.createExpenseShare(
     {
@@ -173,6 +184,7 @@ void test("single-recipient shares reuse the same thread; multi-recipient shares
     {} as never,
     undefined,
     new PaymentConversationService(prisma),
+    configuredExpiry,
   );
   const command = {
     totalAmount: "1200",
@@ -212,16 +224,23 @@ void test("an expense share is bound to an owned posted debit with the same amou
     },
     userProfile: { findFirst: () => Promise.resolve(null) },
   };
-  const service = new TransferService(
-    {
-      $transaction: (operation: (client: typeof database) => Promise<unknown>) =>
-        operation(database),
-      expenseShare: database.expenseShare,
-    } as never,
-    {} as never,
+  const prisma = {
+    $transaction: (operation: (client: typeof database) => Promise<unknown>) => operation(database),
+    expenseShare: database.expenseShare,
+  } as never;
+  const unavailable = new TransferService(prisma, {} as never);
+  await assert.rejects(
+    unavailable.createExpenseShare(input, "user-id"),
+    ServiceUnavailableException,
   );
+  assert.equal(created.length, 0);
+  const service = new TransferService(prisma, {} as never, undefined, undefined, configuredExpiry);
 
+  const before = Date.now();
   await service.createExpenseShare(input, "user-id");
+  const saved = created.at(0) as { collectionExpiresAt: Date };
+  assert.ok(saved.collectionExpiresAt.getTime() >= before + 12 * 86_400_000);
+  assert.ok(saved.collectionExpiresAt.getTime() <= Date.now() + 12 * 86_400_000);
 
   assert.deepEqual(
     created.map((data) => {
