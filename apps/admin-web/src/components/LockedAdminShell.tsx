@@ -17,6 +17,7 @@ import { RbacWorkspace } from "./RbacWorkspace";
 import { SupportWorkspace } from "./SupportWorkspace";
 import { BeneficiaryReportsWorkspace } from "./BeneficiaryReportsWorkspace";
 import { InternalTransferPricingWorkspace } from "./InternalTransferPricingWorkspace";
+import { RequestExpiryWorkspace } from "./RequestExpiryWorkspace";
 import { TransferTraceWorkspace } from "./TransferTraceWorkspace";
 import { CapabilityConfigurationWorkspace } from "./CapabilityConfigurationWorkspace";
 import { MansaPlusWorkspace } from "./MansaPlusWorkspace";
@@ -330,6 +331,11 @@ export function LockedAdminShell() {
       ) : null}
       {isAuthorized && session.access.permissions.has("transfer.pricing.manage") ? (
         <InternalTransferPricingWorkspace session={session} />
+      ) : null}
+      {isAuthorized &&
+      session.access.mfaVerified &&
+      session.access.permissions.has("transfer.request-expiry.manage") ? (
+        <RequestExpiryWorkspace session={session} />
       ) : null}
       {isAuthorized &&
       session.access.permissions.has("transfer.read") &&

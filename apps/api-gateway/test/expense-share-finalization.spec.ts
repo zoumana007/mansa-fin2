@@ -12,6 +12,7 @@ void test("sending targets only the owner's open pending Mansa part and replays 
     paymentRequestPublicReference: null as string | null,
   };
   const createdAt = new Date();
+  const collectionExpiresAt = new Date(createdAt.getTime() + 10 * 86_400_000);
   const share = {
     id: "share",
     publicReference: "exp_test",
@@ -19,6 +20,7 @@ void test("sending targets only the owner's open pending Mansa part and replays 
     countryCode: "ML",
     environment: "test",
     createdAt,
+    collectionExpiresAt,
     description: null,
     participants: [part],
   };
@@ -44,7 +46,7 @@ void test("sending targets only the owner's open pending Mansa part and replays 
       const [input, owner, recipient, link] = args;
       assert.equal(input.idempotencyKey, "expense-share:share:ami");
       assert.equal(input.amount, "500");
-      assert.equal(input.expiresAt, new Date(createdAt.getTime() + 30 * 86_400_000).toISOString());
+      assert.equal(input.expiresAt, collectionExpiresAt.toISOString());
       assert.equal(owner, "owner");
       assert.equal(recipient, "recipient");
       assert.deepEqual(link, { shareId: "share", participantId: "part" });

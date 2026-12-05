@@ -6,6 +6,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { RequestExpiryPolicyService } from "./request-expiry-policy.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 import type { Prisma } from "../generated/prisma/client.js";
 import { NotificationService } from "../notification/notification.service.js";
@@ -151,7 +152,23 @@ export class TransferService {
     private readonly payments: PaymentService,
     private readonly notifications?: NotificationService,
     private readonly conversations?: PaymentConversationService,
+    private readonly expiryPolicy?: RequestExpiryPolicyService,
   ) {}
+
+  readRequestExpiryPolicy() {
+    if (this.expiryPolicy === undefined)
+      throw new ConflictException("Request expiry policy unavailable");
+    return this.expiryPolicy.read();
+  }
+
+  updateRequestExpiryPolicy(
+    input: Parameters<RequestExpiryPolicyService["update"]>[0],
+    actorUserId: string,
+  ) {
+    if (this.expiryPolicy === undefined)
+      throw new ConflictException("Request expiry policy unavailable");
+    return this.expiryPolicy.update(input, actorUserId);
+  }
 
   async bindInternalTransferPricingLedger(
     input: BindMansaTransferPricingLedgerDto,
@@ -1336,7 +1353,7 @@ export class TransferService {
     expectedRecipientId?: string,
     expenseCollection?: { shareId: string; participantId: string },
   ) {
-    const expiresAt = new Date(input.expiresAt);
+    const submittedExpiresAt = new Date(input.expiresAt);
     const hash = clientPaymentRequestHash(input);
     const existing = await this.prisma.clientPaymentRequest.findUnique({
       where: {
@@ -1352,12 +1369,18 @@ export class TransferService {
         throw new ConflictException("The saved payment request targets a different recipient");
       return this.resolveClientPaymentRequestIdempotency(existing, hash, userId);
     }
-    if (expiresAt <= new Date())
+    if (submittedExpiresAt <= new Date())
       throw new BadRequestException("Payment request must expire in the future");
 
     try {
       const created = await this.prisma.$transaction(
         async (database) => {
+          const policy =
+            expenseCollection === undefined ? await this.expiryPolicy?.read(database) : undefined;
+          const expiresAt =
+            policy === undefined
+              ? submittedExpiresAt
+              : new Date(Date.now() + policy.requestDays * 86_400_000);
           const requesterKyc = await database.kycProfile.findUnique({ where: { userId } });
           if (!isKycEligible(requesterKyc?.status, requesterKyc?.expiresAt))
             throw new ForbiddenException("Requester KYC approval is required");
@@ -1975,6 +1998,7 @@ export class TransferService {
               });
             }
           }
+          const policy = await this.expiryPolicy?.read(database);
           const createdShare = await database.expenseShare.create({
             data: {
               publicReference,
@@ -1986,6 +2010,9 @@ export class TransferService {
               countryCode: input.countryCode,
               environment: input.environment,
               description: input.description?.trim() ?? null,
+              ...(policy === undefined
+                ? {}
+                : { collectionExpiresAt: new Date(Date.now() + policy.shareDays * 86_400_000) }),
               participants: { create: participants },
             },
             include: { participants: true },
@@ -2031,7 +2058,7 @@ export class TransferService {
       | "environment"
       | "createdAt"
       | "description"
-    >,
+    > & { collectionExpiresAt?: Date | null },
     participant: { id: string; participantRef: string; amount: bigint },
     userId: string,
     recipientId: string,
@@ -2044,13 +2071,18 @@ export class TransferService {
         countryCode: share.countryCode,
         environment: share.environment,
         idempotencyKey: `expense-share:${share.id}:${participant.participantRef}`,
-        expiresAt: new Date(share.createdAt.getTime() + expenseCollectionWindowMs).toISOString(),
+        expiresAt: this.expenseCollectionDeadline(share).toISOString(),
         reason: share.description ?? "Partage de dépense",
         reference: share.publicReference,
       },
       userId,
       recipientId,
       { shareId: share.id, participantId: participant.id },
+    );
+  }
+  private expenseCollectionDeadline(share: { createdAt: Date; collectionExpiresAt?: Date | null }) {
+    return (
+      share.collectionExpiresAt ?? new Date(share.createdAt.getTime() + expenseCollectionWindowMs)
     );
   }
   async sendExpenseShareParticipantRequest(ref: string, participantId: string, userId: string) {
@@ -2199,6 +2231,7 @@ export class TransferService {
             creatorUserId: true,
             currencyCode: true,
             createdAt: true,
+            collectionExpiresAt: true,
             status: true,
           },
         },
@@ -2241,9 +2274,7 @@ export class TransferService {
           : undefined;
       const incoming = share.creatorUserId !== userId;
       const expiresAt =
-        part.userId === null
-          ? null
-          : (request?.expiresAt ?? new Date(share.createdAt.getTime() + expenseCollectionWindowMs));
+        part.userId === null ? null : (request?.expiresAt ?? this.expenseCollectionDeadline(share));
       let status: string = part.status;
       if (part.status === "PENDING") {
         if (share.status === "CANCELLED" || share.status === "CLOSED") status = "CANCELLED";
@@ -2287,7 +2318,13 @@ export class TransferService {
         paymentRequestPublicReference: null,
         expenseShare: {
           status: "OPEN",
-          createdAt: { lte: new Date(now.getTime() - expenseCollectionWindowMs) },
+          OR: [
+            { collectionExpiresAt: { lte: now } },
+            {
+              collectionExpiresAt: null,
+              createdAt: { lte: new Date(now.getTime() - expenseCollectionWindowMs) },
+            },
+          ],
           ...(creatorUserId === undefined ? {} : { creatorUserId }),
         },
       },

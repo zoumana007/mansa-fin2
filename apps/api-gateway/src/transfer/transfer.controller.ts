@@ -39,11 +39,36 @@ import {
 } from "./dto/transfer.dto.js";
 import { TRANSFER_PERMISSIONS } from "./permissions.js";
 import { TransferService } from "./transfer.service.js";
+import { IsInt, IsString, Length, Max, Min } from "class-validator";
+
+class UpdateRequestExpiryPolicyDto {
+  @IsInt() @Min(1) @Max(90) requestDays!: number;
+  @IsInt() @Min(1) @Max(90) shareDays!: number;
+  @IsInt() @Min(1) version!: number;
+  @IsString() @Length(5, 500) reason!: string;
+}
 
 @ApiTags("transfers")
 @Controller("v1/transfers")
 export class TransferController {
   constructor(private readonly transfers: TransferService) {}
+  @Get("admin/request-expiry-policy")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.requestExpiryManage)
+  @Header("Cache-Control", "no-store")
+  readRequestExpiryPolicy() {
+    return this.transfers.readRequestExpiryPolicy();
+  }
+  @Patch("admin/request-expiry-policy")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.requestExpiryManage)
+  @Header("Cache-Control", "no-store")
+  updateRequestExpiryPolicy(
+    @Body() input: UpdateRequestExpiryPolicyDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.updateRequestExpiryPolicy(input, request.authentication.userId);
+  }
   @Post("pricing/internal-transfer/ledger-binding")
   @RequirePermissions(TRANSFER_PERMISSIONS.pricingManage)
   bindInternalTransferPricingLedger(

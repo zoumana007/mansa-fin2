@@ -19,7 +19,10 @@ void test("unsent Mansa parts expire after the collection window without expirin
   );
   const scope = {
     status: "OPEN",
-    createdAt: { lte: new Date("2026-08-27T17:00:00.000Z") },
+    OR: [
+      { collectionExpiresAt: { lte: now } },
+      { collectionExpiresAt: null, createdAt: { lte: new Date("2026-08-27T17:00:00.000Z") } },
+    ],
   };
   const expected = (expenseShare: typeof scope & { creatorUserId?: string }) => ({
     where: {

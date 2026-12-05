@@ -5008,6 +5008,16 @@ model ClientBeneficiaryReport {
   @@map("client_beneficiary_reports")
 }
 
+model ClientRequestExpiryPolicy {
+  id          String   @id @db.VarChar(20)
+  requestDays Int      @map("request_days")
+  shareDays   Int      @map("share_days")
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("client_request_expiry_policies")
+}
+
 model ExpenseShare {
   id                  String                    @id @default(uuid()) @db.Uuid
   publicReference     String                    @unique @map("public_reference") @db.VarChar(50)
@@ -5020,6 +5030,7 @@ model ExpenseShare {
   environment         String                    @db.VarChar(30)
   description         String?                   @db.VarChar(280)
   status              ExpenseShareStatus        @default(OPEN)
+  collectionExpiresAt DateTime?                 @map("collection_expires_at") @db.Timestamptz(6)
   createdAt           DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
   creator             User                      @relation("ExpenseShareCreator", fields: [creatorUserId], references: [id], onDelete: Restrict)

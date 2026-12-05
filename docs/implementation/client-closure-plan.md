@@ -94,8 +94,15 @@ le statut de partage sans dupliquer le montant. Le détail ouvert depuis une
 notification reste ciblé. Le refus combine un signe rouge et le libellé lisible.
 La copie du lien d’une demande utilise le retour commun « Copié », avec
 animation réduite selon les préférences et retour tactile si activé.
-Les durées restent inchangées ; leur édition auditée depuis Control n’est pas
-encore raccordée.
+Control permet de régler séparément la durée des nouvelles demandes (7 jours
+par défaut) et des nouvelles parts (30 jours par défaut), dans la plage 1–90.
+L’édition globale nécessite la permission dédiée `transfer.request-expiry.manage`,
+le MFA et un motif. Le serveur journalise les valeurs avant/après et refuse de
+remplacer un réglage modifié entre-temps. La migration ne réécrit pas les parts
+existantes ; les nouvelles conservent leur échéance jusqu’à leur règlement ou
+expiration, y compris si une demande doit être envoyée à nouveau. L’ouverture
+du réglage en recette ou en production exige la migration puis l’attribution
+explicite de la permission au rôle autorisé.
 
 Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
 Reste notamment la recette sur appareil des transitions, de la réception des

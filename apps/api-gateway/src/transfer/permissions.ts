@@ -7,4 +7,5 @@ export const TRANSFER_PERMISSIONS = {
   reportRead: "transfer.beneficiary-report.read",
   reportManage: "transfer.beneficiary-report.manage",
   pricingManage: "transfer.pricing.manage",
+  requestExpiryManage: "transfer.request-expiry.manage",
 } as const;
