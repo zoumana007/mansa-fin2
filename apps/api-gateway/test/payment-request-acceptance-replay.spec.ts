@@ -4,6 +4,77 @@ import test from "node:test";
 import { BadRequestException, ConflictException } from "@nestjs/common";
 import { TransferService } from "../src/transfer/transfer.service.js";
 
+void test("only the addressed payer can persist expiration during confirmation, with no ledger debit", async () => {
+  const steps: string[] = [];
+  const item = {
+    id: "request",
+    publicReference: "cpr_expired",
+    requesterUserId: "owner",
+    recipientUserId: "payer",
+    status: "ACTIVE",
+    expiresAt: new Date(0),
+    idempotencyKey: "expense-share:share:contact",
+    reference: "exp_expired",
+  };
+  const database = {
+    expenseShare: {
+      findFirst: () => Promise.resolve({ id: "share" }),
+    },
+    clientPaymentRequest: {
+      findUnique: () => Promise.resolve(item),
+      update(input: unknown) {
+        assert.deepEqual(input, { where: { id: item.id }, data: { status: "EXPIRED" } });
+        steps.push("request");
+        return Promise.resolve({});
+      },
+    },
+    clientPaymentRequestAudit: {
+      create(input: unknown) {
+        assert.deepEqual(input, {
+          data: {
+            clientPaymentRequestId: item.id,
+            actorUserId: "payer",
+            action: "client.payment_request.expire",
+          },
+        });
+        steps.push("audit");
+        return Promise.resolve({});
+      },
+    },
+    expenseShareParticipant: {
+      updateMany(input: unknown) {
+        assert.deepEqual(input, {
+          where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
+          data: { status: "EXPIRED" },
+        });
+        steps.push("part");
+        return Promise.resolve({ count: 1 });
+      },
+    },
+  };
+  const service = new TransferService(
+    {
+      async $transaction(run: (client: typeof database) => Promise<unknown>, options: unknown) {
+        assert.deepEqual(options, { isolationLevel: "Serializable" });
+        const result = await run(database);
+        steps.push("commit");
+        return result;
+      },
+    } as never,
+    {
+      createInternalWithClient() {
+        assert.fail("An expired request must never reach the ledger");
+      },
+    } as never,
+  );
+  const accept = (userId: string) =>
+    service.acceptClientPaymentRequest(item.publicReference, {} as never, userId);
+  await assert.rejects(accept("outsider"), /not addressed to you/u);
+  assert.deepEqual(steps, []);
+  await assert.rejects(accept("payer"), /has expired/u);
+  assert.deepEqual(steps, ["request", "audit", "part", "commit"]);
+});
+
 void test("creation replay after expiry returns the same expired reference without creating another request", async () => {
   const input = {
     amount: "1000",

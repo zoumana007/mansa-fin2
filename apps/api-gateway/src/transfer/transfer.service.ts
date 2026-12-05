@@ -2390,7 +2390,7 @@ export class TransferService {
     input: AcceptClientPaymentRequestDto,
     userId: string,
   ) {
-    return this.prisma.$transaction(
+    const result = await this.prisma.$transaction(
       async (database) => {
         const item = await database.clientPaymentRequest.findUnique({
           where: { publicReference },
@@ -2468,6 +2468,11 @@ export class TransferService {
         if (item.status !== "ACTIVE")
           throw new ConflictException("Payment request is no longer active");
         if (
+          item.requesterUserId === userId ||
+          (item.recipientUserId !== null && item.recipientUserId !== userId)
+        )
+          throw new ForbiddenException("This payment request is not addressed to you");
+        if (
           item.reference?.startsWith("exp_") &&
           item.idempotencyKey.startsWith("expense-share:")
         ) {
@@ -2482,7 +2487,7 @@ export class TransferService {
           if (share === null || !item.idempotencyKey.startsWith(`expense-share:${share.id}:`))
             throw new ConflictException("Expense share is no longer open");
         }
-        if (item.expiresAt <= new Date()) {
+        const expire = async () => {
           await database.clientPaymentRequest.update({
             where: { id: item.id },
             data: { status: "EXPIRED" },
@@ -2498,13 +2503,9 @@ export class TransferService {
             where: { paymentRequestPublicReference: item.publicReference, status: "PENDING" },
             data: { status: "EXPIRED" },
           });
-          throw new ConflictException("Payment request has expired");
-        }
-        if (
-          item.requesterUserId === userId ||
-          (item.recipientUserId !== null && item.recipientUserId !== userId)
-        )
-          throw new ForbiddenException("This payment request is not addressed to you");
+          return null;
+        };
+        if (item.expiresAt <= new Date()) return expire();
         const payerKyc = await database.kycProfile.findUnique({ where: { userId } });
         if (!isKycEligible(payerKyc?.status, payerKyc?.expiresAt))
           throw new ForbiddenException("Payer KYC approval is required");
@@ -2542,6 +2543,7 @@ export class TransferService {
         const requesterHandle = item.requester.profile?.mansaIdentifier;
         if (requesterHandle === undefined)
           throw new ConflictException("Requester profile is unavailable");
+        if (item.expiresAt <= new Date()) return expire();
         const payment = await this.payments.createInternalWithClient(
           database,
           {
@@ -2627,6 +2629,8 @@ export class TransferService {
       },
       { isolationLevel: "Serializable" },
     );
+    if (result === null) throw new ConflictException("Payment request has expired");
+    return result;
   }
 
   async declineClientPaymentRequest(publicReference: string, userId: string) {
