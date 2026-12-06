@@ -119,6 +119,13 @@ Les valeurs initiales de migration conservent 3 rappels et 24 h. Un plafond
 de zéro suspend les rappels. Le serveur lit la règle courante à chaque rappel ;
 les préférences du destinataire et l’échéance enregistrée restent prioritaires.
 
+Preuve PostgreSQL : `RUN_REQUEST_POLICY_POSTGRES_TEST=1 node --test tests/request-policy-postgres.test.mjs`
+rejoue les migrations dans une instance
+jetable. Le test vérifie les dates d’origine et les nouvelles dates après une
+mise à jour, les lignes d’audit, l’accès à Activité et les notifications réelles
+en base, notamment un seul rappel en cas d’envoi concurrent. Il ne valide ni le
+débit Ledger, ni la livraison du push système, ni l’affichage sur appareil.
+
 Ce raccordement couvre C2/C3/C7 sans clore ces blocs ni la livraison native.
 Reste notamment la recette sur appareil des transitions, de la réception des
 notifications hors application et des parcours avec connecteur.
