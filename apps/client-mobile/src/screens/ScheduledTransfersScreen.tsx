@@ -320,7 +320,11 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           ) : null}
           {historyItems.map((run) => (
             <View key={run.id} style={styles.card}>
-              <Text style={styles.heading}>{runLabels[run.status]}</Text>
+              <Text style={styles.heading}>
+                {run.retryPending
+                  ? "Reprise prévue · résultat non confirmé"
+                  : runLabels[run.status]}
+              </Text>
               <Text style={styles.body}>Prévu : {formatScheduledExecution(run.scheduledAt)}</Text>
               {run.completedAt === null ? null : (
                 <Text style={styles.body}>

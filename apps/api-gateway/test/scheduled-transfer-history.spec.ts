@@ -37,7 +37,13 @@ void test("scheduled runs are private, cursor-scoped and never confuse an unknow
           return Promise.resolve([
             { ...base, id: "paid", status: "COMPLETED", transfer },
             { ...base, id: "processing", status: "PROCESSING" },
-            { ...base, id: "unknown", status: "FAILED" },
+            {
+              ...base,
+              id: "unknown",
+              status: "FAILED",
+              failureCode: "EXECUTION_UNCONFIRMED",
+              scheduledTransfer: { status: "ACTIVE", nextExecutionAt: scheduledAt },
+            },
             {
               ...base,
               id: "failed",
@@ -82,4 +88,6 @@ void test("scheduled runs are private, cursor-scoped and never confuse an unknow
   );
   assert.equal(page.items.at(-1)?.transferReference, null);
   assert.equal(page.items[1]?.completedAt, null);
+  assert.equal(page.items[2]?.retryPending, true);
+  assert.equal(page.items[3]?.retryPending, false);
 });

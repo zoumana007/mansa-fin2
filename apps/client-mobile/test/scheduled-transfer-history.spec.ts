@@ -51,6 +51,9 @@ void test("history requires the exact schedule and a real linked reference for a
       return Promise.resolve(Response.json({ scheduleReference, items, nextCursor: null }));
     });
   assert.deepEqual(await read([row]), { items: [row], nextCursor: null });
+  const pending = { ...row, status: "UNCONFIRMED", retryPending: true };
+  assert.deepEqual(await read([pending]), { items: [pending], nextCursor: null });
+  await assert.rejects(read([{ ...pending, status: "UNDER_REVIEW" }]), /confirmé/u);
   await assert.rejects(read([row], `str_${"b".repeat(32)}`), /confirmé/u);
   await assert.rejects(read([{ ...row, status: "COMPLETED" }]), /confirmé/u);
 });

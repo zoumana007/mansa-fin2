@@ -4836,6 +4836,16 @@ model P2pLimitCounter {
   @@map("p2p_limit_counters")
 }
 
+model ScheduledTransferRetryPolicy {
+  id           String   @id @db.VarChar(20)
+  delayMinutes Int      @map("delay_minutes")
+  maxRetries   Int      @map("max_retries")
+  version      Int      @default(1)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("scheduled_transfer_retry_policies")
+}
+
 model ScheduledTransfer {
   id                   String                     @id @default(uuid()) @db.Uuid
   publicReference      String                     @unique @map("public_reference") @db.VarChar(50)

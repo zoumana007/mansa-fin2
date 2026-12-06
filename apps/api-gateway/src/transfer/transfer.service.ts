@@ -158,6 +158,61 @@ export class TransferService {
     private readonly expiryPolicy?: RequestExpiryPolicyService,
   ) {}
 
+  async readScheduledRetryPolicy(database: Prisma.TransactionClient = this.prisma) {
+    const policy = await database.scheduledTransferRetryPolicy.findUnique({
+      where: { id: "default" },
+      select: { delayMinutes: true, maxRetries: true, version: true, updatedAt: true },
+    });
+    if (policy === null)
+      throw new ServiceUnavailableException("Scheduled retry policy unavailable");
+    return policy;
+  }
+
+  async updateScheduledRetryPolicy(
+    input: { delayMinutes: number; maxRetries: number; version: number; reason: string },
+    actorUserId: string,
+  ) {
+    const { delayMinutes, maxRetries, version } = input;
+    const reason = input.reason.trim();
+    if (
+      !Number.isInteger(delayMinutes) ||
+      delayMinutes < 1 ||
+      delayMinutes > 1440 ||
+      !Number.isInteger(maxRetries) ||
+      maxRetries < 0 ||
+      maxRetries > 20 ||
+      reason.length < 5 ||
+      reason.length > 500
+    )
+      throw new BadRequestException("Invalid scheduled retry policy");
+    return this.prisma.$transaction(async (database) => {
+      const previous = await this.readScheduledRetryPolicy(database);
+      if (previous.version !== version) throw new ConflictException("The retry policy changed");
+      const [updated] = await database.scheduledTransferRetryPolicy.updateManyAndReturn({
+        where: { id: "default", version },
+        data: { delayMinutes, maxRetries, version: { increment: 1 } },
+        select: { delayMinutes: true, maxRetries: true, version: true, updatedAt: true },
+      });
+      if (updated === undefined) throw new ConflictException("The retry policy changed");
+      await database.accessAudit.create({
+        data: {
+          actorUserId,
+          action: "transfer.scheduled-retry.update",
+          targetType: "scheduled_transfer_retry_policy",
+          targetId: "default",
+          reason,
+          previousValue: {
+            delayMinutes: previous.delayMinutes,
+            maxRetries: previous.maxRetries,
+            version,
+          },
+          newValue: { delayMinutes, maxRetries, version: updated.version },
+        },
+      });
+      return updated;
+    });
+  }
+
   readRequestExpiryPolicy() {
     if (this.expiryPolicy === undefined)
       throw new ConflictException("Request expiry policy unavailable");
@@ -1091,7 +1146,9 @@ export class TransferService {
         id: true,
         scheduledAt: true,
         status: true,
+        failureCode: true,
         completedAt: true,
+        scheduledTransfer: { select: { status: true, nextExecutionAt: true } },
         transfer: {
           select: {
             publicReference: true,
@@ -1117,7 +1174,10 @@ export class TransferService {
                     transfer?.status === "REJECTED" ||
                     transfer?.status === "CANCELLED"
                   ? "FAILED"
-                  : "UNCONFIRMED";
+                  : run.failureCode === "EXECUTION_UNCONFIRMED" &&
+                      run.scheduledTransfer.status === "PAUSED"
+                    ? "UNDER_REVIEW"
+                    : "UNCONFIRMED";
       return {
         id: run.id,
         scheduledAt: run.scheduledAt,
@@ -1126,6 +1186,11 @@ export class TransferService {
             ? (run.completedAt ?? transfer?.completedAt ?? null)
             : null,
         status,
+        retryPending:
+          status === "UNCONFIRMED" &&
+          run.failureCode === "EXECUTION_UNCONFIRMED" &&
+          run.scheduledTransfer.status === "ACTIVE" &&
+          run.scheduledTransfer.nextExecutionAt.getTime() === run.scheduledAt.getTime(),
         transferReference: transfer?.publicReference ?? null,
       };
     });
@@ -1159,13 +1224,20 @@ export class TransferService {
 
   async runDueScheduledTransfers() {
     const now = new Date();
-    const retryBefore = new Date(now.getTime() - 5 * 60_000);
+    const policy = await this.readScheduledRetryPolicy();
+    const retryBefore = new Date(now.getTime() - policy.delayMinutes * 60_000);
+    const leaseBefore = new Date(now.getTime() - Math.max(5, policy.delayMinutes) * 60_000);
     const due = await this.prisma.scheduledTransfer.findMany({
       where: {
         status: "ACTIVE",
         nextExecutionAt: { lte: now },
         runs: {
-          none: { status: { in: ["PROCESSING", "FAILED"] }, updatedAt: { gt: retryBefore } },
+          none: {
+            OR: [
+              { status: "PROCESSING", updatedAt: { gt: leaseBefore } },
+              { status: "FAILED", updatedAt: { gt: retryBefore } },
+            ],
+          },
         },
       },
       take: 50,
@@ -1184,10 +1256,16 @@ export class TransferService {
       const now = new Date();
       // Serialize claims and client transitions on the schedule row.
       const locked = await database.scheduledTransfer.updateMany({
-        where: { id, status: "ACTIVE", nextExecutionAt: occurrenceAt },
+        where: {
+          id,
+          status: "ACTIVE",
+          nextExecutionAt: occurrenceAt,
+          failureAttempts: schedule.failureAttempts,
+        },
         data: { updatedAt: now },
       });
       if (locked.count !== 1) return null;
+      const policy = await this.readScheduledRetryPolicy(database);
       const current = await database.scheduledTransferRun.findUnique({
         where: {
           scheduledTransferId_scheduledAt: { scheduledTransferId: id, scheduledAt: occurrenceAt },
@@ -1202,7 +1280,7 @@ export class TransferService {
         });
         if (legacy !== null) {
           await database.scheduledTransfer.update({ where: { id }, data: { status: "PAUSED" } });
-          return { run: legacy, legacy: true };
+          return { run: legacy, review: true as const };
         }
       }
       if (current === null) {
@@ -1210,31 +1288,51 @@ export class TransferService {
           run: await database.scheduledTransferRun.create({
             data: { scheduledTransferId: id, scheduledAt: occurrenceAt },
           }),
-          legacy: false,
+          review: false as const,
+          retriesRemaining: policy.maxRetries,
         };
       }
       if (
         current.status === "COMPLETED" ||
-        current.updatedAt.getTime() > now.getTime() - 5 * 60_000
+        current.updatedAt.getTime() >
+          now.getTime() -
+            (current.status === "PROCESSING"
+              ? Math.max(5, policy.delayMinutes)
+              : policy.delayMinutes) *
+              60_000
       )
         return null;
+      if (current.transferId !== null || schedule.failureAttempts >= policy.maxRetries) {
+        await database.scheduledTransfer.update({ where: { id }, data: { status: "PAUSED" } });
+        if (current.transferId === null)
+          await database.scheduledTransferRun.update({
+            where: { id: current.id },
+            data: { status: "FAILED", failureCode: "EXECUTION_UNCONFIRMED" },
+          });
+        return { run: current, review: true as const };
+      }
+      await database.scheduledTransfer.update({
+        where: { id },
+        data: { failureAttempts: { increment: 1 } },
+      });
       return {
         run: await database.scheduledTransferRun.update({
           where: { id: current.id },
           data: { status: "PROCESSING", updatedAt: now },
         }),
-        legacy: false,
+        review: false as const,
+        retriesRemaining: policy.maxRetries - schedule.failureAttempts - 1,
       };
     });
     if (claim === null) return;
     const { run } = claim;
-    if (claim.legacy) {
+    if (claim.review) {
       await this.notifyScheduledTransfer(
         schedule,
         run.id,
         "failed",
         undefined,
-        "La programmation a été mise en pause pour vérifier une tentative antérieure.",
+        "La programmation a été mise en pause. Le résultat doit être vérifié avant toute reprise.",
       );
       return;
     }
@@ -1348,12 +1446,11 @@ export class TransferService {
           data: { status: "FAILED", failureCode: "EXECUTION_UNCONFIRMED", failureMessage: null },
         });
         if (changed.count !== 1) return false;
-        await database.scheduledTransfer.update({
-          where: { id },
-          data: {
-            failureAttempts: { increment: 1 },
-          },
-        });
+        if (claim.retriesRemaining === 0)
+          await database.scheduledTransfer.updateMany({
+            where: { id, status: "ACTIVE", nextExecutionAt: occurrenceAt },
+            data: { status: "PAUSED" },
+          });
         return true;
       });
       if (recorded)
@@ -1362,7 +1459,9 @@ export class TransferService {
           run.id,
           "failed",
           undefined,
-          "Mansa vérifiera à nouveau la même occurrence après le délai de reprise.",
+          claim.retriesRemaining === 0
+            ? "La programmation a été mise en pause. Le résultat doit être vérifié."
+            : "Mansa vérifiera à nouveau la même occurrence après le délai de reprise.",
         );
     }
   }

@@ -50,10 +50,34 @@ class UpdateRequestExpiryPolicyDto {
   @IsString() @Length(5, 500) reason!: string;
 }
 
+class UpdateScheduledRetryPolicyDto {
+  @IsInt() @Min(1) @Max(1440) delayMinutes!: number;
+  @IsInt() @Min(0) @Max(20) maxRetries!: number;
+  @IsInt() @Min(1) version!: number;
+  @IsString() @Length(5, 500) reason!: string;
+}
+
 @ApiTags("transfers")
 @Controller("v1/transfers")
 export class TransferController {
   constructor(private readonly transfers: TransferService) {}
+  @Get("admin/scheduled-retry-policy")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.scheduledRetryManage)
+  @Header("Cache-Control", "no-store")
+  readScheduledRetryPolicy() {
+    return this.transfers.readScheduledRetryPolicy();
+  }
+  @Patch("admin/scheduled-retry-policy")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.scheduledRetryManage)
+  @Header("Cache-Control", "no-store")
+  updateScheduledRetryPolicy(
+    @Body() input: UpdateScheduledRetryPolicyDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.updateScheduledRetryPolicy(input, request.authentication.userId);
+  }
   @Get("admin/request-expiry-policy")
   @RequireMfa()
   @RequirePermissions(TRANSFER_PERMISSIONS.requestExpiryManage)
