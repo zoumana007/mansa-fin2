@@ -8,6 +8,7 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import { ApiCreatedResponse, ApiOkResponse, ApiTags } from "@nestjs/swagger";
@@ -37,8 +38,8 @@ export class SupportController {
   @RequireMfa()
   @RequirePermissions(SUPPORT_PERMISSIONS.operatorRead)
   @ApiOkResponse()
-  listOperations() {
-    return this.support.listOperations();
+  listOperations(@Query("reference") reference?: unknown) {
+    return this.support.listOperations(reference);
   }
   @Get("operations/:ticketId")
   @Header("Cache-Control", "private, no-store")
@@ -73,6 +74,15 @@ export class SupportController {
     return id === undefined
       ? this.support.createSelf(input, request.authentication.userId)
       : this.support.createSelfIdempotent(input, request.authentication.userId, id);
+  }
+  @Post("me/scheduled-runs/:runId")
+  @Header("Cache-Control", "private, no-store")
+  @RequireSelfPermissions(SUPPORT_PERMISSIONS.selfCreate)
+  openScheduledRun(
+    @Param("runId", new ParseUUIDPipe()) runId: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.support.openScheduledRun(runId, request.authentication.userId);
   }
   @Get("me")
   @Header("Cache-Control", "private, no-store")

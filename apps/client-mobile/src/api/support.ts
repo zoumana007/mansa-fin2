@@ -25,10 +25,19 @@ export interface SupportMessage {
 
 export interface SupportTicketDetail extends SupportTicket {
   messages: SupportMessage[];
+  scheduledContext?: ScheduledSupportContext | null;
+}
+
+export interface ScheduledSupportContext {
+  scheduleReference: string;
+  scheduledAt: string;
+  paused: boolean;
+  result: "CONFIRMED" | "REVERSED" | "FAILED" | "UNKNOWN";
 }
 
 type Fetcher = typeof fetch;
 const priorities: readonly string[] = ["LOW", "NORMAL", "HIGH", "URGENT", "CRITICAL"];
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 function object(value: unknown): Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value))
@@ -150,9 +159,53 @@ export function getSupportTicket(
     fetcher,
     (value) => {
       const ticket = parseTicket(value);
-      const { messages } = object(value);
+      const { messages, scheduledContext } = object(value);
       if (ticket.id !== ticketId || !Array.isArray(messages)) throw new SupportRequestError(0);
-      return { ...ticket, messages: messages.map(parseMessage) };
+      return {
+        ...ticket,
+        messages: messages.map(parseMessage),
+        ...(scheduledContext === undefined
+          ? {}
+          : {
+              scheduledContext:
+                scheduledContext === null ? null : parseScheduledContext(scheduledContext),
+            }),
+      };
+    },
+  );
+}
+
+function parseScheduledContext(value: unknown): ScheduledSupportContext {
+  const record = object(value);
+  const scheduleReference = field(record, "scheduleReference");
+  const { paused, result } = record;
+  if (
+    !/^str_[a-f0-9]{32}$/u.test(scheduleReference) ||
+    typeof paused !== "boolean" ||
+    (result !== "CONFIRMED" && result !== "REVERSED" && result !== "FAILED" && result !== "UNKNOWN")
+  )
+    throw new SupportRequestError(0);
+  return { scheduleReference, paused, result, scheduledAt: timestamp(record, "scheduledAt") };
+}
+
+export async function openScheduledSupportTicket(
+  session: ClientSession,
+  runId: string,
+  fetcher: Fetcher = fetch,
+) {
+  if (!uuid.test(runId)) throw new SupportRequestError(0);
+  return request(
+    session,
+    `/v1/support/tickets/me/scheduled-runs/${encodeURIComponent(runId)}`,
+    { method: "POST" },
+    fetcher,
+    (value) => {
+      const record = object(value);
+      const id = field(record, "id");
+      const publicReference = field(record, "publicReference");
+      if (!uuid.test(id) || !/^sup_[a-f0-9]{32}$/u.test(publicReference))
+        throw new SupportRequestError(0);
+      return { id, publicReference };
     },
   );
 }

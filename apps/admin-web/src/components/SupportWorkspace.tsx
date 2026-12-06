@@ -17,6 +17,12 @@ interface SupportWorkspaceProps {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "Le support ne peut pas être chargé.";
 }
+const occurrenceResults = {
+  CONFIRMED: "Débit confirmé",
+  FAILED: "Échec confirmé",
+  REVERSED: "Virement extourné",
+  UNKNOWN: "Résultat financier à vérifier",
+} as const;
 
 export function SupportWorkspace({ session }: SupportWorkspaceProps) {
   const [tickets, setTickets] = useState<OperatorTicket[]>([]);
@@ -25,6 +31,8 @@ export function SupportWorkspace({ session }: SupportWorkspaceProps) {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reference, setReference] = useState("");
+  const [activeReference, setActiveReference] = useState<string | undefined>();
   const mayReply = canReplySupport(session.access);
 
   useEffect(() => {
@@ -56,6 +64,24 @@ export function SupportWorkspace({ session }: SupportWorkspaceProps) {
     }
   }
 
+  async function search(event: SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (loading || sending) return;
+    const query = reference.trim().toLowerCase() || undefined;
+    setLoading(true);
+    setError(null);
+    try {
+      setTickets(await listOperatorTickets(session, undefined, query));
+      setActiveReference(query);
+      setConversation(null);
+      setReply("");
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function submitReply(event: SyntheticEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!conversation || !mayReply) return;
@@ -69,7 +95,7 @@ export function SupportWorkspace({ session }: SupportWorkspaceProps) {
       setReply("");
       const [updatedConversation, updatedTickets] = await Promise.all([
         getOperatorTicket(session, conversation.id),
-        listOperatorTickets(session),
+        listOperatorTickets(session, undefined, activeReference),
       ]);
       setConversation(updatedConversation);
       setTickets(updatedTickets);
@@ -95,6 +121,23 @@ export function SupportWorkspace({ session }: SupportWorkspaceProps) {
           {error}
         </p>
       ) : null}
+      <form className="reply-form" onSubmit={(event) => void search(event)}>
+        <label htmlFor="support-reference">Référence du dossier ou du virement planifié</label>
+        <input
+          id="support-reference"
+          value={reference}
+          maxLength={36}
+          autoComplete="off"
+          onChange={(event) => {
+            setReference(event.target.value);
+          }}
+        />
+        <button type="submit" disabled={loading || sending}>
+          {reference.trim().length === 0
+            ? "Afficher tous les dossiers récents"
+            : "Rechercher le dossier"}
+        </button>
+      </form>
 
       <div className="support-layout">
         <div className="ticket-list" aria-label="Tickets de support">
@@ -106,6 +149,7 @@ export function SupportWorkspace({ session }: SupportWorkspaceProps) {
               type="button"
               key={ticket.id}
               aria-pressed={conversation?.id === ticket.id}
+              disabled={loading || sending}
               onClick={() => {
                 void selectTicket(ticket);
               }}
@@ -129,6 +173,22 @@ export function SupportWorkspace({ session }: SupportWorkspaceProps) {
                 </div>
                 <span>{conversation.productCode}</span>
               </header>
+              {conversation.scheduledContext == null ? null : (
+                <section aria-label="Échéance liée au dossier">
+                  <p>
+                    {conversation.scheduledContext.scheduleReference} ·{" "}
+                    {new Date(conversation.scheduledContext.scheduledAt).toLocaleString("fr-FR", {
+                      timeZone: "UTC",
+                    })}{" "}
+                    UTC
+                  </p>
+                  <p>{occurrenceResults[conversation.scheduledContext.result]}</p>
+                  {conversation.scheduledContext.paused ? <p>Programmation en pause.</p> : null}
+                  {conversation.scheduledContext.transferReference === null ? null : (
+                    <p>{conversation.scheduledContext.transferReference}</p>
+                  )}
+                </section>
+              )}
               <ol className="message-list">
                 {conversation.messages.map((message) => (
                   <li key={message.id}>

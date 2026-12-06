@@ -24,6 +24,13 @@ export interface OperatorMessage {
 
 export interface OperatorConversation extends OperatorTicket {
   messages: OperatorMessage[];
+  scheduledContext?: {
+    scheduleReference: string;
+    scheduledAt: string;
+    paused: boolean;
+    transferReference: string | null;
+    result: "CONFIRMED" | "REVERSED" | "FAILED" | "UNKNOWN";
+  } | null;
 }
 
 export function canReadSupport(access: AdminAccessContext): boolean {
@@ -45,6 +52,7 @@ async function request<T>(
     {
       ...init,
       cache: "no-store",
+      redirect: "error",
       headers: {
         authorization: `Bearer ${session.accessToken}`,
         ...(init.body === undefined ? {} : { "content-type": "application/json" }),
@@ -59,9 +67,20 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
-export async function listOperatorTickets(session: SupportSession, fetcher: typeof fetch = fetch) {
+export async function listOperatorTickets(
+  session: SupportSession,
+  fetcher: typeof fetch = fetch,
+  reference?: string,
+) {
   if (!canReadSupport(session.access)) throw new Error("Consultation support non autorisée.");
-  return request<OperatorTicket[]>(session, "", {}, fetcher);
+  if (reference !== undefined && !/^(?:sup|str)_[a-f0-9]{32}$/u.test(reference))
+    throw new Error("Saisissez une référence de dossier ou de programmation valide.");
+  return request<OperatorTicket[]>(
+    session,
+    reference === undefined ? "" : `?reference=${encodeURIComponent(reference)}`,
+    {},
+    fetcher,
+  );
 }
 
 export async function getOperatorTicket(

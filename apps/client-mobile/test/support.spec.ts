@@ -5,8 +5,52 @@ import {
   createSupportTicket,
   getSupportTicket,
   listSupportTickets,
+  openScheduledSupportTicket,
   replyToSupportTicket,
 } from "../src/api/support";
+
+void test("scheduled support uses the occurrence only; live context is read from the same dossier", async () => {
+  const runId = "11111111-1111-4111-8111-111111111111";
+  const id = "22222222-2222-4222-8222-222222222222";
+  const publicReference = `sup_${"a".repeat(32)}`;
+  const opened = await openScheduledSupportTicket(session, runId, (url, init) => {
+    assert.equal(url, `https://api.mansa.test/v1/support/tickets/me/scheduled-runs/${runId}`);
+    assert.equal(init?.method, "POST");
+    assert.equal(init.body, undefined);
+    return Promise.resolve(Response.json({ id, publicReference }));
+  });
+  assert.deepEqual(opened, { id, publicReference });
+  const scheduledContext = {
+    scheduleReference: `str_${"b".repeat(32)}`,
+    scheduledAt: ticket.createdAt,
+    result: "UNKNOWN",
+    paused: true,
+  };
+  const detail = await getSupportTicket(session, id, () =>
+    Promise.resolve(
+      Response.json({
+        ...ticket,
+        id,
+        publicReference,
+        scheduledContext,
+        messages: [],
+      }),
+    ),
+  );
+  assert.deepEqual(detail.scheduledContext, scheduledContext);
+  await assert.rejects(
+    getSupportTicket(session, id, () =>
+      Promise.resolve(
+        Response.json({
+          ...ticket,
+          id,
+          scheduledContext: { ...scheduledContext, result: "CUSTOM" },
+          messages: [],
+        }),
+      ),
+    ),
+  );
+});
 
 const session: ClientSession = {
   accessToken: "access-token",

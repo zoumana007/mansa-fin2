@@ -1,16 +1,82 @@
 import { createHash, randomUUID } from "node:crypto";
-import { ConflictException, Injectable, NotFoundException } from "@nestjs/common";
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { PrismaService } from "../database/prisma.service.js";
 import type { AddSupportMessageDto, CreateSupportTicketDto } from "./dto/support.dto.js";
 import { normalizeSupportText } from "./support-text.js";
+import type { Prisma } from "../generated/prisma/client.js";
+
+const scheduledRunSelect = {
+  id: true,
+  scheduledAt: true,
+  status: true,
+  scheduledTransfer: { select: { publicReference: true, ownerUserId: true, status: true } },
+  transfer: { select: { initiatedByUserId: true, publicReference: true, status: true } },
+} satisfies Prisma.ScheduledTransferRunSelect;
+
+function projectScheduledSupport<
+  T extends {
+    requesterUserId: string;
+    scheduledRun: Prisma.ScheduledTransferRunGetPayload<{
+      select: typeof scheduledRunSelect;
+    }> | null;
+  },
+>({ scheduledRun, ...ticket }: T) {
+  if (scheduledRun?.scheduledTransfer.ownerUserId !== ticket.requesterUserId)
+    return { ...ticket, scheduledContext: null };
+  const schedule = scheduledRun.scheduledTransfer;
+  const transfer =
+    scheduledRun.transfer?.initiatedByUserId === schedule.ownerUserId
+      ? scheduledRun.transfer
+      : null;
+  const result =
+    transfer?.status === "REVERSED"
+      ? "REVERSED"
+      : transfer?.status === "COMPLETED" && scheduledRun.status === "COMPLETED"
+        ? "CONFIRMED"
+        : transfer?.status === "FAILED" ||
+            transfer?.status === "REJECTED" ||
+            transfer?.status === "CANCELLED"
+          ? "FAILED"
+          : "UNKNOWN";
+  return {
+    ...ticket,
+    scheduledContext: {
+      scheduleReference: schedule.publicReference,
+      scheduledAt: scheduledRun.scheduledAt,
+      paused: schedule.status === "PAUSED",
+      transferReference: transfer?.publicReference ?? null,
+      result,
+    },
+  };
+}
 
 @Injectable()
 export class SupportService {
   constructor(private readonly prisma: PrismaService) {}
 
   // HTTP access is restricted to explicitly granted GLOBAL operator permissions.
-  listOperations() {
+  listOperations(reference?: unknown) {
+    if (
+      reference !== undefined &&
+      (typeof reference !== "string" || !/^(?:sup|str)_[a-f0-9]{32}$/u.test(reference))
+    )
+      throw new BadRequestException("Invalid support reference");
     return this.prisma.supportTicket.findMany({
+      ...(reference === undefined
+        ? {}
+        : {
+            where: {
+              OR: [
+                { publicReference: reference },
+                { scheduledRun: { scheduledTransfer: { publicReference: reference } } },
+              ],
+            },
+          }),
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
       take: 100,
     });
@@ -19,10 +85,70 @@ export class SupportService {
   async getOperation(ticketId: string) {
     const ticket = await this.prisma.supportTicket.findUnique({
       where: { id: ticketId },
-      include: { messages: { where: { visibility: "CUSTOMER" }, orderBy: { createdAt: "asc" } } },
+      include: {
+        messages: { where: { visibility: "CUSTOMER" }, orderBy: { createdAt: "asc" } },
+        scheduledRun: { select: scheduledRunSelect },
+      },
     });
     if (ticket === null) throw new NotFoundException("Support ticket not found");
-    return ticket;
+    return projectScheduledSupport(ticket);
+  }
+
+  async openScheduledRun(runId: string, userId: string) {
+    const where = { scheduledRunId: runId, requesterUserId: userId };
+    const select = { id: true, publicReference: true };
+    try {
+      return await this.prisma.$transaction(async (database) => {
+        const run = await database.scheduledTransferRun.findFirst({
+          where: { id: runId, scheduledTransfer: { ownerUserId: userId } },
+          select: {
+            status: true,
+            scheduledAt: true,
+            scheduledTransfer: {
+              select: { publicReference: true, countryCode: true, environment: true },
+            },
+          },
+        });
+        if (run === null) throw new NotFoundException("Scheduled occurrence not found");
+        const existing = await database.supportTicket.findFirst({ where, select });
+        if (existing !== null) return existing;
+        if (run.status !== "FAILED")
+          throw new ConflictException("This occurrence does not require support");
+        const schedule = run.scheduledTransfer;
+        const description = `Virement planifié ${schedule.publicReference} · échéance du ${run.scheduledAt.toISOString()}.`;
+        const ticket = await database.supportTicket.create({
+          data: {
+            scheduledRunId: runId,
+            requesterUserId: userId,
+            publicReference: `sup_${randomUUID().replaceAll("-", "")}`,
+            productCode: "mansa.client",
+            categoryCode: "virement-planifie",
+            subject: "Suivi d’un virement planifié",
+            description,
+            countryCode: schedule.countryCode,
+            environment: schedule.environment,
+          },
+          select,
+        });
+        await database.supportMessage.create({
+          data: { ticketId: ticket.id, authorUserId: userId, body: description },
+        });
+        await database.supportAudit.create({
+          data: {
+            ticketId: ticket.id,
+            actorUserId: userId,
+            action: "support.scheduled-run.open",
+            details: { scheduledRunId: runId, scheduleReference: schedule.publicReference },
+          },
+        });
+        return ticket;
+      });
+    } catch (error) {
+      if (!this.isUniqueConstraintError(error)) throw error;
+      const existing = await this.prisma.supportTicket.findFirst({ where, select });
+      if (existing === null) throw error;
+      return existing;
+    }
   }
 
   async replyOperation(ticketId: string, input: AddSupportMessageDto, actorUserId: string) {
@@ -148,10 +274,13 @@ export class SupportService {
   async getSelf(ticketId: string, userId: string) {
     const ticket = await this.prisma.supportTicket.findFirst({
       where: { id: ticketId, requesterUserId: userId },
-      include: { messages: { where: { visibility: "CUSTOMER" }, orderBy: { createdAt: "asc" } } },
+      include: {
+        messages: { where: { visibility: "CUSTOMER" }, orderBy: { createdAt: "asc" } },
+        scheduledRun: { select: scheduledRunSelect },
+      },
     });
     if (ticket === null) throw new NotFoundException("Support ticket not found");
-    return ticket;
+    return projectScheduledSupport(ticket);
   }
 
   async addSelfMessage(

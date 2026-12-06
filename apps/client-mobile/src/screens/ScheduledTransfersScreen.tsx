@@ -3,6 +3,7 @@ import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from "react-nati
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
+import { openScheduledSupportTicket, SupportRequestError } from "../api/support";
 import {
   createTransferIdempotencyKey,
   getScheduledTransfers,
@@ -28,6 +29,7 @@ import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import type { ClientWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
+import { SupportScreen } from "./SupportScreen";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
 const scheduledTheme = clientSpaceThemes.transfers;
@@ -65,6 +67,11 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState(false);
   const historyRevision = useRef(0);
+  const supportPending = useRef(false);
+  const [detailRunId, setDetailRunId] = useState<string | null>(null);
+  const [supportTicketId, setSupportTicketId] = useState<string | null>(null);
+  const [supportBusy, setSupportBusy] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
   const [handle, setHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [frequency, setFrequency] = useState<ScheduledTransfer["frequency"]>("ONCE");
@@ -240,6 +247,8 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
     setHistoryBusy(true);
     setHistoryError(false);
     if (cursor === undefined) {
+      setDetailRunId(null);
+      setSupportError(null);
       setHistoryItems([]);
       setHistoryCursor(null);
     }
@@ -264,6 +273,44 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
     content.current?.scrollTo({ y: 0, animated: false });
     void readHistory(reference);
   };
+  const openSupport = async (run: ScheduledTransferRun) => {
+    if (supportPending.current) return;
+    if (run.supportTicketId) {
+      setSupportTicketId(run.supportTicketId);
+      return;
+    }
+    supportPending.current = true;
+    const revision = historyRevision.current;
+    setSupportBusy(true);
+    setSupportError(null);
+    try {
+      const ticket = await openScheduledSupportTicket(session, run.id);
+      if (revision === historyRevision.current) setSupportTicketId(ticket.id);
+    } catch (caught) {
+      if (revision === historyRevision.current)
+        setSupportError(
+          caught instanceof SupportRequestError && caught.status === 409
+            ? "L’état de cette échéance a changé. Actualisez l’historique avant de réessayer."
+            : "Impossible d’ouvrir le dossier. Réessayez : la même échéance garde le même dossier.",
+        );
+    } finally {
+      supportPending.current = false;
+      setSupportBusy(false);
+    }
+  };
+  if (supportTicketId !== null)
+    return (
+      <SupportScreen
+        session={session}
+        connectionState={connectionState}
+        initialTicketId={supportTicketId}
+        backLabel="Retour aux virements planifiés"
+        onBack={() => {
+          setSupportTicketId(null);
+          if (historyReference !== null) void readHistory(historyReference);
+        }}
+      />
+    );
   return (
     <ScrollView ref={content} contentContainerStyle={styles.container}>
       <GlassPanel accentColor={scheduledTheme.accent} style={styles.intro}>
@@ -318,6 +365,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
               message="Aucune exécution enregistrée pour cette programmation."
             />
           ) : null}
+          {supportError === null ? null : <ContentState state="error" message={supportError} />}
           {historyItems.map((run) => (
             <View key={run.id} style={styles.card}>
               <Text style={styles.heading}>
@@ -336,6 +384,46 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
                   {run.transferReference}
                 </Text>
               )}
+              {run.supportTicketId ||
+              run.status === "FAILED" ||
+              run.status === "UNDER_REVIEW" ||
+              run.status === "UNCONFIRMED" ? (
+                <>
+                  <ActionButton
+                    accessibilityHint="Affiche l’état de l’échéance et l’accès à l’assistance"
+                    variant="secondary"
+                    disabled={supportBusy}
+                    onPress={() => {
+                      setSupportError(null);
+                      setDetailRunId(detailRunId === run.id ? null : run.id);
+                    }}
+                  >
+                    {detailRunId === run.id ? "Masquer le suivi" : "Détail et assistance"}
+                  </ActionButton>
+                  {detailRunId !== run.id ? null : (
+                    <>
+                      <Text style={styles.body}>
+                        {run.status === "COMPLETED"
+                          ? "Le débit de cette échéance est confirmé."
+                          : run.status === "REVERSED"
+                            ? "Le virement de cette échéance a été extourné."
+                            : run.status === "FAILED"
+                              ? "Le serveur a confirmé l’échec du virement."
+                              : "Le résultat financier n’est pas confirmé. Le support peut vérifier cette échéance sans déclencher de paiement."}
+                      </Text>
+                      <ActionButton
+                        accessibilityHint="Ouvre le dossier de cette échéance sans relancer le virement"
+                        disabled={supportBusy}
+                        onPress={() => void openSupport(run)}
+                      >
+                        {run.supportTicketId
+                          ? "Suivre le dossier"
+                          : "Ouvrir un dossier d’assistance"}
+                      </ActionButton>
+                    </>
+                  )}
+                </>
+              ) : null}
             </View>
           ))}
           {historyCursor === null ? null : (

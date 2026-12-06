@@ -4892,6 +4892,7 @@ model ScheduledTransferRun {
   updatedAt           DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
   scheduledTransfer   ScheduledTransfer          @relation(fields: [scheduledTransferId], references: [id], onDelete: Restrict)
   transfer            Transfer?                  @relation(fields: [transferId], references: [id], onDelete: Restrict)
+  supportTicket       SupportTicket?
 
   @@unique([scheduledTransferId, scheduledAt])
   @@index([status, updatedAt])
@@ -6290,10 +6291,12 @@ model SupportTicket {
   countryCode     String              @map("country_code") @db.Char(2)
   environment     String              @db.VarChar(30)
   correlationId   String?             @map("correlation_id") @db.VarChar(100)
+  scheduledRunId  String?             @unique @map("scheduled_run_id") @db.Uuid
   version         Int                 @default(1)
   createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
   requester       User                @relation("SupportTicketRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)
+  scheduledRun    ScheduledTransferRun? @relation(fields: [scheduledRunId], references: [id], onDelete: Restrict)
   messages        SupportMessage[]
   auditEntries    SupportAudit[]
 

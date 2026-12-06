@@ -134,6 +134,7 @@ export interface ScheduledTransferRun {
   completedAt: string | null;
   status: "PROCESSING" | "COMPLETED" | "FAILED" | "UNDER_REVIEW" | "UNCONFIRMED" | "REVERSED";
   retryPending?: boolean;
+  supportTicketId?: string | null;
   transferReference: string | null;
 }
 
@@ -252,8 +253,15 @@ export async function getScheduledTransferRuns(
   const entries: unknown[] = raw.items;
   const items = entries.map((entry): ScheduledTransferRun => {
     if (typeof entry !== "object" || entry === null) throw new Error(invalid);
-    const { id, scheduledAt, completedAt, status, transferReference, retryPending } =
-      entry as Record<string, unknown>;
+    const {
+      id,
+      scheduledAt,
+      completedAt,
+      status,
+      transferReference,
+      retryPending,
+      supportTicketId,
+    } = entry as Record<string, unknown>;
     if (
       typeof id !== "string" ||
       !uuid.test(id) ||
@@ -269,6 +277,9 @@ export async function getScheduledTransferRuns(
         status !== "REVERSED") ||
       (retryPending !== undefined &&
         (typeof retryPending !== "boolean" || (retryPending && status !== "UNCONFIRMED"))) ||
+      (supportTicketId !== undefined &&
+        supportTicketId !== null &&
+        (typeof supportTicketId !== "string" || !uuid.test(supportTicketId))) ||
       (transferReference !== null &&
         (typeof transferReference !== "string" || !/^trf_[a-f0-9]{32}$/.test(transferReference))) ||
       ((status === "COMPLETED" || status === "REVERSED") && transferReference === null)
@@ -281,6 +292,7 @@ export async function getScheduledTransferRuns(
       status,
       transferReference,
       ...(retryPending === undefined ? {} : { retryPending }),
+      ...(supportTicketId === undefined ? {} : { supportTicketId }),
     };
   });
   const nextCursor = raw.nextCursor;

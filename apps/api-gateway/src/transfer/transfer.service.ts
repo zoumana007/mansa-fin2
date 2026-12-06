@@ -1155,6 +1155,7 @@ export class TransferService {
         failureCode: true,
         completedAt: true,
         scheduledTransfer: { select: { status: true, nextExecutionAt: true } },
+        supportTicket: { select: { id: true, requesterUserId: true } },
         transfer: {
           select: {
             publicReference: true,
@@ -1192,6 +1193,8 @@ export class TransferService {
             ? (run.completedAt ?? transfer?.completedAt ?? null)
             : null,
         status,
+        supportTicketId:
+          run.supportTicket?.requesterUserId === userId ? run.supportTicket.id : null,
         retryPending:
           status === "UNCONFIRMED" &&
           run.failureCode === "EXECUTION_UNCONFIRMED" &&

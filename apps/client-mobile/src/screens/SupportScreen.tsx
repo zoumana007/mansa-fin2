@@ -35,10 +35,17 @@ const supportDate = new Intl.DateTimeFormat("fr", {
   year: "numeric",
 });
 const messageDate = new Intl.DateTimeFormat("fr", { dateStyle: "medium", timeStyle: "short" });
+const scheduledResultLabels = {
+  CONFIRMED: "Débit confirmé",
+  FAILED: "Échec confirmé",
+  REVERSED: "Virement extourné",
+  UNKNOWN: "Résultat financier à vérifier",
+} as const;
 
 type SupportProps = ClientRuntime & {
   onBack: () => void;
   initialDraft?: TransactionSupportDraft;
+  initialTicketId?: string;
   backLabel?: string;
 };
 
@@ -49,6 +56,7 @@ export function SupportScreen(props: SupportProps) {
         props.session?.apiBaseUrl,
         props.session?.payerWalletId,
         props.initialDraft?.correlationId,
+        props.initialTicketId,
       ])}
       {...props}
     />
@@ -60,6 +68,7 @@ function SupportJourney({
   onBack,
   session,
   initialDraft,
+  initialTicketId,
   backLabel = "Retour au profil",
 }: SupportProps) {
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
@@ -92,14 +101,15 @@ function SupportJourney({
   const loadTickets = useCallback(async () => {
     if (session === null || connectionState !== "online" || !begin()) return;
     try {
-      setTickets(await listSupportTickets(session));
+      if (initialTicketId === undefined) setTickets(await listSupportTickets(session));
+      else setSelected(await getSupportTicket(session, initialTicketId));
       setHasLoaded(true);
     } catch {
       setError("Les demandes sont momentanément indisponibles. Vous pouvez actualiser la liste.");
     } finally {
       finish();
     }
-  }, [begin, connectionState, finish, session]);
+  }, [begin, connectionState, finish, initialTicketId, session]);
 
   useEffect(() => {
     void loadTickets();
@@ -238,6 +248,15 @@ function SupportJourney({
           message="Une connexion est requise pour contacter le support."
           state="empty"
         />
+      ) : selected === null && initialTicketId !== undefined ? (
+        <ActionButton
+          accessibilityHint="Récupère le dossier et ses derniers messages"
+          variant="secondary"
+          disabled={loading}
+          onPress={() => void loadTickets()}
+        >
+          {loading ? "Chargement du dossier…" : "Recharger le dossier"}
+        </ActionButton>
       ) : selected === null ? (
         <>
           <Text style={styles.heading}>Nouvelle demande</Text>
@@ -326,6 +345,22 @@ function SupportJourney({
           </Text>
           <Text style={styles.heading}>{selected.subject}</Text>
           <Text style={styles.body}>{supportStatus(selected.status)}</Text>
+          {selected.scheduledContext == null ? null : (
+            <GlassPanel accentColor={supportTheme.accent} style={styles.card}>
+              <Text selectable style={styles.reference}>
+                {selected.scheduledContext.scheduleReference}
+              </Text>
+              <Text style={styles.body}>
+                Échéance du {messageDate.format(new Date(selected.scheduledContext.scheduledAt))}
+              </Text>
+              <Text style={styles.body}>
+                {scheduledResultLabels[selected.scheduledContext.result]}
+              </Text>
+              {selected.scheduledContext.paused ? (
+                <Text style={styles.body}>Programmation en pause</Text>
+              ) : null}
+            </GlassPanel>
+          )}
           <ActionButton
             accessibilityHint="Récupère les derniers messages de cette demande"
             disabled={loading || uncertain !== null}
@@ -365,16 +400,18 @@ function SupportJourney({
               </ActionButton>
             </>
           )}
-          <ActionButton
-            accessibilityHint="Revient à la liste des demandes"
-            disabled={loading || uncertain !== null}
-            onPress={() => {
-              setSelected(null);
-            }}
-            variant="secondary"
-          >
-            Retour aux demandes
-          </ActionButton>
+          {initialTicketId === undefined ? (
+            <ActionButton
+              accessibilityHint="Revient à la liste des demandes"
+              disabled={loading || uncertain !== null}
+              onPress={() => {
+                setSelected(null);
+              }}
+              variant="secondary"
+            >
+              Retour aux demandes
+            </ActionButton>
+          ) : null}
         </>
       )}
       {error === null ? null : <ContentState message={error} state="error" />}
