@@ -40,6 +40,7 @@ import type {
 import { isKycEligible } from "./transfer-policy.js";
 import { decideP2pLimit, type P2pLimitDecision } from "./p2p-limit-policy.js";
 import { assertConfirmedTransferTotal } from "./transfer-confirmed-total.js";
+import { nextScheduledOccurrence } from "./scheduled-recurrence.js";
 import {
   acceptedRequestPaymentSelect,
   issueRequestTransferReceipt,
@@ -1239,6 +1240,16 @@ export class TransferService {
     }
     const lease = { id: run.id, status: "PROCESSING" as const, updatedAt: run.updatedAt };
     try {
+      // The first persisted run retains the original day even after February.
+      // Never change a date that may already have been used as a debit key.
+      const firstRun =
+        schedule.frequency === "MONTHLY"
+          ? await this.prisma.scheduledTransferRun.findFirst({
+              where: { scheduledTransferId: id, scheduledAt: { lt: occurrenceAt } },
+              orderBy: { scheduledAt: "asc" },
+              select: { scheduledAt: true },
+            })
+          : null;
       const transfer = await this.createMansa(
         {
           senderWalletId: schedule.senderWalletId,
@@ -1285,7 +1296,11 @@ export class TransferService {
           );
         return;
       }
-      const nextExecutionAt = this.nextOccurrence(schedule, occurrenceAt);
+      const nextExecutionAt = nextScheduledOccurrence(
+        schedule,
+        occurrenceAt,
+        firstRun?.scheduledAt ?? occurrenceAt,
+      );
       const recorded = await this.prisma.$transaction(async (database) => {
         const locked = await database.scheduledTransfer.updateMany({
           where: { id, nextExecutionAt: occurrenceAt },
@@ -1396,30 +1411,6 @@ export class TransferService {
     } catch {
       // Une notification ne doit jamais modifier le résultat financier déjà comptabilisé.
     }
-  }
-
-  private nextOccurrence(
-    schedule: {
-      frequency: "ONCE" | "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
-      intervalDays: number | null;
-      endsAt: Date | null;
-      maxOccurrences: number | null;
-      completedOccurrences: number;
-    },
-    current: Date,
-  ) {
-    if (
-      schedule.frequency === "ONCE" ||
-      (schedule.maxOccurrences !== null &&
-        schedule.completedOccurrences + 1 >= schedule.maxOccurrences)
-    )
-      return null;
-    const next = new Date(current);
-    if (schedule.frequency === "WEEKLY") next.setUTCDate(next.getUTCDate() + 7);
-    else if (schedule.frequency === "CUSTOM_DAYS")
-      next.setUTCDate(next.getUTCDate() + (schedule.intervalDays ?? 1));
-    else next.setUTCMonth(next.getUTCMonth() + 1);
-    return schedule.endsAt !== null && next > schedule.endsAt ? null : next;
   }
 
   private serializeScheduled<T extends { amount: bigint }>(item: T) {
