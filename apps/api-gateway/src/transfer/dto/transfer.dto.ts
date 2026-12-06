@@ -44,7 +44,11 @@ export class CreateMansaTransferDto {
   @ApiProperty({ pattern: "^[A-Z]{3}$" }) @Matches(/^[A-Z]{3}$/) currencyCode!: string;
   @ApiProperty({ pattern: "^[A-Z]{2}$" }) @Matches(/^[A-Z]{2}$/) countryCode!: string;
   @ApiProperty() @IsString() @Length(2, 30) environment!: string;
-  @ApiProperty() @IsString() @Length(8, 150) idempotencyKey!: string;
+  @ApiProperty()
+  @IsString()
+  @Length(8, 150)
+  @Matches(/^(?!scheduled:)/u)
+  idempotencyKey!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @Length(1, 280) message?: string;
   @ApiPropertyOptional({ description: "Total débité confirmé par le client, en unité minimale" })
   @IsOptional()

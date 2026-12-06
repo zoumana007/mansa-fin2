@@ -9,4 +9,5 @@ export const TRANSFER_PERMISSIONS = {
   pricingManage: "transfer.pricing.manage",
   requestExpiryManage: "transfer.request-expiry.manage",
   scheduledRetryManage: "transfer.scheduled-retry.manage",
+  scheduledReconciliationManage: "transfer.scheduled-reconciliation.manage",
 } as const;

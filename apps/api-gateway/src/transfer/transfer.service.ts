@@ -131,6 +131,12 @@ function scheduledTransferHash(input: CreateScheduledTransferDto): string {
     .digest("hex");
 }
 
+const scheduledRunIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+function scheduledDebitKey(scheduleId: string, occurrence: Date): string {
+  return `scheduled:${scheduleId}:${occurrence.toISOString()}`;
+}
+
 function uniqueError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "P2002";
 }
@@ -1222,6 +1228,186 @@ export class TransferService {
     return this.serializeScheduled(updated);
   }
 
+  async listScheduledReconciliation(cursor?: unknown) {
+    if (cursor !== undefined && (typeof cursor !== "string" || !scheduledRunIdPattern.test(cursor)))
+      throw new BadRequestException("Invalid reconciliation cursor");
+    const pageSize = 30;
+    const rows = await this.prisma.scheduledTransferRun.findMany({
+      where: {
+        status: "FAILED",
+        scheduledTransfer: { status: "PAUSED" },
+        ...(cursor === undefined ? {} : { id: { lt: cursor } }),
+      },
+      orderBy: { id: "desc" },
+      take: pageSize + 1,
+      select: {
+        id: true,
+        scheduledAt: true,
+        scheduledTransfer: {
+          select: {
+            publicReference: true,
+            amount: true,
+            currencyCode: true,
+            environment: true,
+            nextExecutionAt: true,
+            failureAttempts: true,
+          },
+        },
+      },
+    });
+    const items = rows
+      .slice(0, pageSize)
+      .map(({ id, scheduledAt, scheduledTransfer: schedule }) => ({
+        id,
+        scheduledAt,
+        scheduleReference: schedule.publicReference,
+        amount: schedule.amount.toString(),
+        currencyCode: schedule.currencyCode,
+        environment: schedule.environment,
+        recordedRetries: schedule.failureAttempts,
+        current: schedule.nextExecutionAt.getTime() === scheduledAt.getTime(),
+      }));
+    return { items, nextCursor: rows.length > pageSize ? (items.at(-1)?.id ?? null) : null };
+  }
+
+  async reconcileScheduledRun(runId: string, operatorReason: string, actorUserId: string) {
+    const reason = operatorReason.trim();
+    if (!scheduledRunIdPattern.test(runId) || reason.length < 5 || reason.length > 500)
+      throw new BadRequestException("Invalid scheduled reconciliation");
+    const result = await this.prisma.$transaction(async (database) => {
+      const run = await database.scheduledTransferRun.findUnique({
+        where: { id: runId },
+        include: { scheduledTransfer: true },
+      });
+      if (run === null) throw new NotFoundException("Scheduled occurrence not found");
+      const schedule = run.scheduledTransfer;
+      if (
+        run.status !== "FAILED" ||
+        schedule.status !== "PAUSED" ||
+        schedule.nextExecutionAt.getTime() !== run.scheduledAt.getTime()
+      )
+        throw new ConflictException("This occurrence is not the current paused occurrence");
+
+      // Take the same schedule-row lock as the worker before reading any evidence.
+      const locked = await database.scheduledTransfer.updateMany({
+        where: { id: schedule.id, status: "PAUSED", nextExecutionAt: run.scheduledAt },
+        data: { updatedAt: new Date() },
+      });
+      if (locked.count !== 1) throw new ConflictException("Scheduled occurrence changed");
+      const key = scheduledDebitKey(schedule.id, run.scheduledAt);
+      const transfer = await database.transfer.findUnique({
+        where: {
+          environment_initiatedByUserId_idempotencyKey: {
+            environment: schedule.environment,
+            initiatedByUserId: schedule.ownerUserId,
+            idempotencyKey: key,
+          },
+        },
+        include: { payment: { include: { ledgerTransaction: true } } },
+      });
+      const payment = transfer?.payment;
+      const ledger = payment?.ledgerTransaction;
+      const confirmed =
+        transfer !== null &&
+        (run.transferId === null || run.transferId === transfer.id) &&
+        transfer.status === "COMPLETED" &&
+        transfer.completedAt !== null &&
+        transfer.completedAt >= run.createdAt &&
+        transfer.requestHash ===
+          requestHash({
+            senderWalletId: schedule.senderWalletId,
+            recipientHandle: schedule.recipientHandle,
+            amount: schedule.amount.toString(),
+            countryCode: schedule.countryCode,
+            currencyCode: schedule.currencyCode,
+            environment: schedule.environment,
+            idempotencyKey: key,
+            message: schedule.message ?? undefined,
+          }) &&
+        payment?.status === "COMPLETED" &&
+        payment.completedAt !== null &&
+        payment.idempotencyKey === `transfer:${key}` &&
+        payment.amount === schedule.amount &&
+        payment.payerWalletId === schedule.senderWalletId &&
+        payment.initiatedByUserId === schedule.ownerUserId &&
+        payment.currencyCode === schedule.currencyCode &&
+        payment.countryCode === schedule.countryCode &&
+        payment.environment === schedule.environment &&
+        ledger?.status === "POSTED" &&
+        ledger.postedAt !== null &&
+        ledger.type === "INTERNAL_PAYMENT" &&
+        ledger.businessReference === payment.publicReference &&
+        ledger.correlationId === payment.id &&
+        ledger.idempotencyKey === `payment:transfer:${key}` &&
+        ledger.currencyCode === schedule.currencyCode &&
+        ledger.countryCode === schedule.countryCode &&
+        ledger.environment === schedule.environment;
+
+      if (confirmed) {
+        const prior =
+          schedule.frequency === "MONTHLY"
+            ? await database.scheduledTransferRun.findFirst({
+                where: { scheduledTransferId: schedule.id, scheduledAt: { lt: run.scheduledAt } },
+                orderBy: { scheduledAt: "asc" },
+                select: { scheduledAt: true },
+              })
+            : null;
+        const next = nextScheduledOccurrence(
+          schedule,
+          run.scheduledAt,
+          prior?.scheduledAt ?? run.scheduledAt,
+        );
+        const changed = await database.scheduledTransferRun.updateMany({
+          where: { id: run.id, status: "FAILED", updatedAt: run.updatedAt },
+          data: {
+            status: "COMPLETED",
+            completedAt: transfer.completedAt,
+            transferId: transfer.id,
+            failureCode: null,
+            failureMessage: null,
+          },
+        });
+        if (changed.count !== 1) throw new ConflictException("Scheduled occurrence changed");
+        await database.scheduledTransfer.update({
+          where: { id: schedule.id },
+          data: {
+            completedOccurrences: { increment: 1 },
+            failureAttempts: 0,
+            ...(next === null ? { status: "COMPLETED" } : { nextExecutionAt: next }),
+          },
+        });
+      }
+      const status = confirmed ? "CONFIRMED" : "UNRESOLVED";
+      await database.accessAudit.create({
+        data: {
+          actorUserId,
+          reason,
+          action: "transfer.scheduled-reconciliation.check",
+          targetType: "scheduled_transfer_run",
+          targetId: run.id,
+          previousValue: { status: run.status, scheduleStatus: schedule.status },
+          newValue: { status, transferReference: confirmed ? transfer.publicReference : null },
+        },
+      });
+      return {
+        schedule,
+        outcome: {
+          status,
+          transferReference: confirmed ? transfer.publicReference : null,
+          postedAt: confirmed ? ledger.postedAt : null,
+        },
+      };
+    });
+    if (result.outcome.transferReference !== null)
+      await this.notifyScheduledTransfer(
+        result.schedule,
+        runId,
+        "completed",
+        result.outcome.transferReference,
+      );
+    return result.outcome;
+  }
+
   async runDueScheduledTransfers() {
     const now = new Date();
     const policy = await this.readScheduledRetryPolicy();
@@ -1357,7 +1543,7 @@ export class TransferService {
           countryCode: schedule.countryCode,
           environment: schedule.environment,
           ...(schedule.message === null ? {} : { message: schedule.message }),
-          idempotencyKey: `scheduled:${schedule.id}:${occurrenceAt.toISOString()}`,
+          idempotencyKey: scheduledDebitKey(schedule.id, occurrenceAt),
         },
         schedule.ownerUserId,
       );

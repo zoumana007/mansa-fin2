@@ -57,10 +57,32 @@ class UpdateScheduledRetryPolicyDto {
   @IsString() @Length(5, 500) reason!: string;
 }
 
+class ReconcileScheduledRunDto {
+  @IsString() @Length(5, 500) reason!: string;
+}
+
 @ApiTags("transfers")
 @Controller("v1/transfers")
 export class TransferController {
   constructor(private readonly transfers: TransferService) {}
+  @Get("admin/scheduled-reconciliation")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.scheduledReconciliationManage)
+  @Header("Cache-Control", "no-store")
+  listScheduledReconciliation(@Query("cursor") cursor?: unknown) {
+    return this.transfers.listScheduledReconciliation(cursor);
+  }
+  @Post("admin/scheduled-reconciliation/:runId")
+  @RequireMfa()
+  @RequirePermissions(TRANSFER_PERMISSIONS.scheduledReconciliationManage)
+  @Header("Cache-Control", "no-store")
+  reconcileScheduledRun(
+    @Param("runId") runId: string,
+    @Body() input: ReconcileScheduledRunDto,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.reconcileScheduledRun(runId, input.reason, request.authentication.userId);
+  }
   @Get("admin/scheduled-retry-policy")
   @RequireMfa()
   @RequirePermissions(TRANSFER_PERMISSIONS.scheduledRetryManage)

@@ -19,6 +19,7 @@ import { BeneficiaryReportsWorkspace } from "./BeneficiaryReportsWorkspace";
 import { InternalTransferPricingWorkspace } from "./InternalTransferPricingWorkspace";
 import { RequestExpiryWorkspace } from "./RequestExpiryWorkspace";
 import { ScheduledRetryWorkspace } from "./ScheduledRetryWorkspace";
+import { ScheduledReconciliationWorkspace } from "./ScheduledReconciliationWorkspace";
 import { TransferTraceWorkspace } from "./TransferTraceWorkspace";
 import { CapabilityConfigurationWorkspace } from "./CapabilityConfigurationWorkspace";
 import { MansaPlusWorkspace } from "./MansaPlusWorkspace";
@@ -342,6 +343,11 @@ export function LockedAdminShell() {
       session.access.mfaVerified &&
       session.access.permissions.has("transfer.scheduled-retry.manage") ? (
         <ScheduledRetryWorkspace session={session} />
+      ) : null}
+      {isAuthorized &&
+      session.access.mfaVerified &&
+      session.access.permissions.has("transfer.scheduled-reconciliation.manage") ? (
+        <ScheduledReconciliationWorkspace session={session} />
       ) : null}
       {isAuthorized &&
       session.access.permissions.has("transfer.read") &&
