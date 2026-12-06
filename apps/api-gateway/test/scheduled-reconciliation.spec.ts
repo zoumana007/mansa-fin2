@@ -11,7 +11,10 @@ const scheduledAt = new Date("2025-01-31T09:00:00Z");
 const completedAt = new Date("2025-01-31T09:01:00Z");
 const key = `scheduled:schedule:${scheduledAt.toISOString()}`;
 
-function fixture(variant: "valid" | "missing" | "reversed" | "mismatch" | "changed") {
+function fixture(
+  variant: "valid" | "missing" | "reversed" | "mismatch" | "changed",
+  historical = false,
+) {
   const schedule = {
     id: "schedule",
     ownerUserId: "owner",
@@ -28,7 +31,7 @@ function fixture(variant: "valid" | "missing" | "reversed" | "mismatch" | "chang
     intervalDays: null,
     maxOccurrences: null,
     endsAt: null,
-    nextExecutionAt: scheduledAt,
+    nextExecutionAt: historical ? new Date("2025-03-03T09:00:00Z") : scheduledAt,
   };
   const requestHash = createHash("sha256")
     .update(JSON.stringify(["wallet", "ami", "500", "XOF", "ML", "sandbox", undefined, undefined]))
@@ -71,7 +74,7 @@ function fixture(variant: "valid" | "missing" | "reversed" | "mismatch" | "chang
       findUnique: () =>
         Promise.resolve({
           id: occurrenceId,
-          status: "FAILED",
+          status: finalization === undefined ? "FAILED" : "COMPLETED",
           transferId: null,
           scheduledAt,
           createdAt: scheduledAt,
@@ -178,6 +181,27 @@ void test("a stale reconciliation cannot update the occurrence", async () => {
   await assert.rejects(test.run(), ConflictException);
   assert.equal(test.finalized(), undefined);
   assert.equal(test.audit.length, 0);
+});
+
+void test("a historical proof fixes the run without touching the current schedule or its counters", async () => {
+  const test = fixture("valid", true);
+  const before = { ...test.schedule };
+  assert.equal((await test.run()).status, "CONFIRMED");
+  assert.deepEqual(test.schedule, before);
+  assert.ok(test.finalized());
+  await assert.rejects(test.run(), ConflictException);
+  assert.equal(test.audit.length, 1);
+});
+
+void test("historical runs without proof stay unresolved and future runs are not eligible", async () => {
+  const historical = fixture("missing", true);
+  assert.equal((await historical.run()).status, "UNRESOLVED");
+  assert.equal(historical.finalized(), undefined);
+  const future = fixture("valid");
+  future.schedule.nextExecutionAt = new Date("2025-01-30T09:00:00Z");
+  await assert.rejects(future.run(), ConflictException);
+  assert.equal(future.finalized(), undefined);
+  assert.equal(future.audit.length, 0);
 });
 
 void test("the public transfer DTO does not allow caller-chosen scheduled debit keys", () => {

@@ -1284,16 +1284,17 @@ export class TransferService {
       });
       if (run === null) throw new NotFoundException("Scheduled occurrence not found");
       const schedule = run.scheduledTransfer;
+      const historical = run.scheduledAt < schedule.nextExecutionAt;
       if (
         run.status !== "FAILED" ||
         schedule.status !== "PAUSED" ||
-        schedule.nextExecutionAt.getTime() !== run.scheduledAt.getTime()
+        run.scheduledAt > schedule.nextExecutionAt
       )
-        throw new ConflictException("This occurrence is not the current paused occurrence");
+        throw new ConflictException("This occurrence is not eligible for paused reconciliation");
 
       // Take the same schedule-row lock as the worker before reading any evidence.
       const locked = await database.scheduledTransfer.updateMany({
-        where: { id: schedule.id, status: "PAUSED", nextExecutionAt: run.scheduledAt },
+        where: { id: schedule.id, status: "PAUSED", nextExecutionAt: schedule.nextExecutionAt },
         data: { updatedAt: new Date() },
       });
       if (locked.count !== 1) throw new ConflictException("Scheduled occurrence changed");
@@ -1348,18 +1349,13 @@ export class TransferService {
 
       if (confirmed) {
         const prior =
-          schedule.frequency === "MONTHLY"
+          !historical && schedule.frequency === "MONTHLY"
             ? await database.scheduledTransferRun.findFirst({
                 where: { scheduledTransferId: schedule.id, scheduledAt: { lt: run.scheduledAt } },
                 orderBy: { scheduledAt: "asc" },
                 select: { scheduledAt: true },
               })
             : null;
-        const next = nextScheduledOccurrence(
-          schedule,
-          run.scheduledAt,
-          prior?.scheduledAt ?? run.scheduledAt,
-        );
         const changed = await database.scheduledTransferRun.updateMany({
           where: { id: run.id, status: "FAILED", updatedAt: run.updatedAt },
           data: {
@@ -1371,14 +1367,23 @@ export class TransferService {
           },
         });
         if (changed.count !== 1) throw new ConflictException("Scheduled occurrence changed");
-        await database.scheduledTransfer.update({
-          where: { id: schedule.id },
-          data: {
-            completedOccurrences: { increment: 1 },
-            failureAttempts: 0,
-            ...(next === null ? { status: "COMPLETED" } : { nextExecutionAt: next }),
-          },
-        });
+        // Legacy workers advanced the schedule before the outcome was known.
+        // A historical repair must not reinterpret its counters or scheduling state.
+        if (!historical) {
+          const next = nextScheduledOccurrence(
+            schedule,
+            run.scheduledAt,
+            prior?.scheduledAt ?? run.scheduledAt,
+          );
+          await database.scheduledTransfer.update({
+            where: { id: schedule.id },
+            data: {
+              completedOccurrences: { increment: 1 },
+              failureAttempts: 0,
+              ...(next === null ? { status: "COMPLETED" } : { nextExecutionAt: next }),
+            },
+          });
+        }
       }
       const status = confirmed ? "CONFIRMED" : "UNRESOLVED";
       await database.accessAudit.create({
@@ -1388,12 +1393,13 @@ export class TransferService {
           action: "transfer.scheduled-reconciliation.check",
           targetType: "scheduled_transfer_run",
           targetId: run.id,
-          previousValue: { status: run.status, scheduleStatus: schedule.status },
+          previousValue: { status: run.status, scheduleStatus: schedule.status, historical },
           newValue: { status, transferReference: confirmed ? transfer.publicReference : null },
         },
       });
       return {
         schedule,
+        historical,
         outcome: {
           status,
           transferReference: confirmed ? transfer.publicReference : null,
@@ -1401,7 +1407,7 @@ export class TransferService {
         },
       };
     });
-    if (result.outcome.transferReference !== null)
+    if (!result.historical && result.outcome.transferReference !== null)
       await this.notifyScheduledTransfer(
         result.schedule,
         runId,

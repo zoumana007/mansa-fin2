@@ -161,22 +161,20 @@ export function ScheduledReconciliationWorkspace({ session }: { session: Control
                 {item.amount} unités minimales {item.currencyCode} ·{" "}
                 {item.current
                   ? `${String(item.recordedRetries)} reprises enregistrées`
-                  : "Occurrence antérieure, traitement séparé"}
+                  : "Occurrence antérieure · vérification sans modifier le calendrier"}
               </p>
-              {item.current ? (
-                <button
-                  type="button"
-                  aria-pressed={selected === item.id}
-                  disabled={busy}
-                  onClick={() => {
-                    setSelected(item.id);
-                    setReason("");
-                    setMessage("");
-                  }}
-                >
-                  Sélectionner
-                </button>
-              ) : null}
+              <button
+                type="button"
+                aria-pressed={selected === item.id}
+                disabled={busy}
+                onClick={() => {
+                  setSelected(item.id);
+                  setReason("");
+                  setMessage("");
+                }}
+              >
+                Sélectionner
+              </button>
             </li>
           ))}
         </ul>
