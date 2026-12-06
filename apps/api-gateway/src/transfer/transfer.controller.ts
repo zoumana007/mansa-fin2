@@ -145,6 +145,16 @@ export class TransferController {
   listScheduled(@Req() request: AuthenticatedRequest) {
     return this.transfers.listScheduled(request.authentication.userId);
   }
+  @Get("scheduled/:publicReference/runs")
+  @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
+  @Header("Cache-Control", "no-store")
+  listScheduledRuns(
+    @Param("publicReference") publicReference: string,
+    @Query("cursor") cursor: unknown,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.transfers.listScheduledRuns(publicReference, request.authentication.userId, cursor);
+  }
   @Post("scheduled/:publicReference/pause")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfCreate)
   pauseScheduled(

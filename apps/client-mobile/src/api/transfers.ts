@@ -128,6 +128,13 @@ export interface ScheduledTransfer {
   status: string;
   completedOccurrences: number;
 }
+export interface ScheduledTransferRun {
+  id: string;
+  scheduledAt: string;
+  completedAt: string | null;
+  status: "PROCESSING" | "COMPLETED" | "FAILED" | "UNDER_REVIEW" | "UNCONFIRMED" | "REVERSED";
+  transferReference: string | null;
+}
 
 type Fetcher = typeof fetch;
 
@@ -215,6 +222,67 @@ export function getScheduledTransfers(
   fetcher: Fetcher = fetch,
 ): Promise<ScheduledTransfer[]> {
   return requestPrivateTransfer(session, "/v1/transfers/scheduled/me", fetcher);
+}
+export async function getScheduledTransferRuns(
+  session: ClientSession,
+  reference: string,
+  cursor?: string,
+  fetcher: Fetcher = fetch,
+): Promise<{ items: ScheduledTransferRun[]; nextCursor: string | null }> {
+  const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  if (!/^str_[a-f0-9]{32}$/.test(reference) || (cursor !== undefined && !uuid.test(cursor)))
+    throw new Error("Référence de programmation invalide.");
+  const raw = await requestPrivateTransfer(
+    session,
+    `/v1/transfers/scheduled/${reference}/runs${cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`}`,
+    fetcher,
+  );
+  const invalid = "L’historique de cette programmation n’a pas été confirmé.";
+  if (
+    typeof raw !== "object" ||
+    raw === null ||
+    !("scheduleReference" in raw) ||
+    raw.scheduleReference !== reference ||
+    !("items" in raw) ||
+    !Array.isArray(raw.items) ||
+    !("nextCursor" in raw)
+  )
+    throw new Error(invalid);
+  const entries: unknown[] = raw.items;
+  const items = entries.map((entry): ScheduledTransferRun => {
+    if (typeof entry !== "object" || entry === null) throw new Error(invalid);
+    const { id, scheduledAt, completedAt, status, transferReference } = entry as Record<
+      string,
+      unknown
+    >;
+    if (
+      typeof id !== "string" ||
+      !uuid.test(id) ||
+      typeof scheduledAt !== "string" ||
+      !Number.isFinite(Date.parse(scheduledAt)) ||
+      (completedAt !== null &&
+        (typeof completedAt !== "string" || !Number.isFinite(Date.parse(completedAt)))) ||
+      (status !== "PROCESSING" &&
+        status !== "COMPLETED" &&
+        status !== "FAILED" &&
+        status !== "UNDER_REVIEW" &&
+        status !== "UNCONFIRMED" &&
+        status !== "REVERSED") ||
+      (transferReference !== null &&
+        (typeof transferReference !== "string" || !/^trf_[a-f0-9]{32}$/.test(transferReference))) ||
+      ((status === "COMPLETED" || status === "REVERSED") && transferReference === null)
+    )
+      throw new Error(invalid);
+    return { id, scheduledAt, completedAt, status, transferReference };
+  });
+  const nextCursor = raw.nextCursor;
+  if (
+    new Set(items.map((item) => item.id)).size !== items.length ||
+    items.some((item) => item.id === cursor) ||
+    (nextCursor !== null && (typeof nextCursor !== "string" || nextCursor !== items.at(-1)?.id))
+  )
+    throw new Error(invalid);
+  return { items, nextCursor };
 }
 export function createScheduledTransfer(
   session: ClientSession,

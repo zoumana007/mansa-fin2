@@ -6,15 +6,17 @@ import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import {
   createTransferIdempotencyKey,
   getScheduledTransfers,
+  getScheduledTransferRuns,
   majorAmountToMinor,
   transitionScheduledTransfer,
 } from "../api/transfers";
-import type { ScheduledTransfer } from "../api/transfers";
+import type { ScheduledTransfer, ScheduledTransferRun } from "../api/transfers";
 import {
   buildScheduledTiming,
   formatScheduledExecution,
   scheduledCalendarDays,
   scheduledFrequencyLabels,
+  scheduledUpcomingEntries,
 } from "../api/scheduled-transfer-form";
 import {
   closeScheduledCreation,
@@ -36,6 +38,14 @@ const statusLabels: Record<string, string> = {
   COMPLETED: "Terminé",
   FAILED: "En échec",
 };
+const runLabels: Record<ScheduledTransferRun["status"], string> = {
+  PROCESSING: "En cours",
+  COMPLETED: "Exécuté",
+  FAILED: "Échec confirmé",
+  UNDER_REVIEW: "À vérifier",
+  UNCONFIRMED: "Résultat non confirmé",
+  REVERSED: "Virement extourné",
+};
 
 export function ScheduledTransfersScreen(props: ClientRuntime) {
   return (
@@ -47,7 +57,14 @@ export function ScheduledTransfersScreen(props: ClientRuntime) {
 }
 
 function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
+  const content = useRef<ScrollView>(null);
   const [items, setItems] = useState<ScheduledTransfer[]>([]);
+  const [historyReference, setHistoryReference] = useState<string | null>(null);
+  const [historyItems, setHistoryItems] = useState<ScheduledTransferRun[]>([]);
+  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState(false);
+  const historyRevision = useRef(0);
   const [handle, setHandle] = useState("");
   const [amount, setAmount] = useState("");
   const [frequency, setFrequency] = useState<ScheduledTransfer["frequency"]>("ONCE");
@@ -111,6 +128,7 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
     void load();
     return () => {
       readRevision.current++;
+      historyRevision.current++;
     };
   }, [load]);
   if (session === null || connectionState !== "online")
@@ -216,14 +234,137 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
       setLoading(false);
     }
   };
+  const readHistory = async (reference: string, cursor?: string) => {
+    const revision = ++historyRevision.current;
+    setHistoryReference(reference);
+    setHistoryBusy(true);
+    setHistoryError(false);
+    if (cursor === undefined) {
+      setHistoryItems([]);
+      setHistoryCursor(null);
+    }
+    try {
+      const page = await getScheduledTransferRuns(session, reference, cursor);
+      if (historyRevision.current !== revision) return;
+      setHistoryCursor(page.nextCursor);
+      setHistoryItems((previous) =>
+        cursor === undefined
+          ? page.items
+          : [...new Map([...previous, ...page.items].map((run) => [run.id, run])).values()],
+      );
+    } catch {
+      if (historyRevision.current === revision) setHistoryError(true);
+    } finally {
+      if (historyRevision.current === revision) setHistoryBusy(false);
+    }
+  };
+  const upcoming = scheduledUpcomingEntries(items);
+  const selectedHistory = items.find((item) => item.publicReference === historyReference);
+  const openHistory = (reference: string) => {
+    content.current?.scrollTo({ y: 0, animated: false });
+    void readHistory(reference);
+  };
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView ref={content} contentContainerStyle={styles.container}>
       <GlassPanel accentColor={scheduledTheme.accent} style={styles.intro}>
         <Text accessibilityRole="header" style={styles.title}>
           Virements planifiés
         </Text>
         <Text style={styles.body}>Chaque exécution est vérifiée par Mansa avant débit.</Text>
       </GlassPanel>
+      {scheduleUnavailable || refreshing ? null : (
+        <GlassPanel accentColor={scheduledTheme.accent} style={styles.calendarPanel}>
+          <Text accessibilityRole="header" style={styles.calendarTitle}>
+            Prochaines échéances
+          </Text>
+          <Text style={styles.body}>
+            Dates prévues par Mansa. Elles ne constituent pas des débits.
+          </Text>
+          {upcoming.length === 0 ? (
+            <Text style={styles.body}>Aucune programmation active.</Text>
+          ) : (
+            upcoming.map(({ item, overdue }) => (
+              <ActionButton
+                key={item.publicReference}
+                variant="secondary"
+                accessibilityHint="Ouvre les exécutions enregistrées pour cette programmation"
+                onPress={() => {
+                  openHistory(item.publicReference);
+                }}
+              >
+                {formatScheduledExecution(item.nextExecutionAt)} · @{item.recipientHandle}
+                {overdue ? " · Échéance à vérifier" : ""}
+              </ActionButton>
+            ))
+          )}
+        </GlassPanel>
+      )}
+      {historyReference === null ? null : (
+        <GlassPanel style={styles.calendarPanel} accentColor={scheduledTheme.accent}>
+          <Text accessibilityRole="header" style={styles.calendarTitle}>
+            Historique des exécutions
+            {selectedHistory === undefined ? "" : ` · @${selectedHistory.recipientHandle}`}
+          </Text>
+          {historyBusy ? <ContentState state="loading" message="Lecture des exécutions…" /> : null}
+          {historyError ? (
+            <ContentState
+              state="error"
+              message="Impossible de confirmer l’historique de cette programmation."
+            />
+          ) : null}
+          {!historyBusy && !historyError && historyItems.length === 0 ? (
+            <ContentState
+              state="empty"
+              message="Aucune exécution enregistrée pour cette programmation."
+            />
+          ) : null}
+          {historyItems.map((run) => (
+            <View key={run.id} style={styles.card}>
+              <Text style={styles.heading}>{runLabels[run.status]}</Text>
+              <Text style={styles.body}>Prévu : {formatScheduledExecution(run.scheduledAt)}</Text>
+              {run.completedAt === null ? null : (
+                <Text style={styles.body}>
+                  Exécuté le {formatScheduledExecution(run.completedAt)}
+                </Text>
+              )}
+              {run.transferReference === null ? null : (
+                <Text selectable style={styles.body}>
+                  {run.transferReference}
+                </Text>
+              )}
+            </View>
+          ))}
+          {historyCursor === null ? null : (
+            <ActionButton
+              variant="secondary"
+              disabled={historyBusy}
+              accessibilityHint="Charge les exécutions précédentes de cette programmation"
+              onPress={() => void readHistory(historyReference, historyCursor)}
+            >
+              Exécutions plus anciennes
+            </ActionButton>
+          )}
+          <ActionButton
+            variant="secondary"
+            disabled={historyBusy}
+            accessibilityHint="Relit les exécutions depuis Mansa"
+            onPress={() => void readHistory(historyReference)}
+          >
+            Actualiser l’historique
+          </ActionButton>
+          <ActionButton
+            variant="secondary"
+            accessibilityHint="Ferme les exécutions sans modifier la programmation"
+            onPress={() => {
+              historyRevision.current++;
+              setHistoryReference(null);
+              setHistoryItems([]);
+            }}
+          >
+            Fermer l’historique
+          </ActionButton>
+        </GlassPanel>
+      )}
       <ActionButton
         accessibilityHint="Recharge les programmations et le contexte du portefeuille"
         disabled={loading || refreshing}
@@ -256,6 +397,15 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
           <Text style={styles.body}>
             {scheduledFrequencyLabels[item.frequency]} · {statusLabels[item.status] ?? item.status}
           </Text>
+          <ActionButton
+            accessibilityHint="Consulte les exécutions sans déclencher de virement"
+            onPress={() => {
+              openHistory(item.publicReference);
+            }}
+            variant="secondary"
+          >
+            Voir les exécutions
+          </ActionButton>
           {item.status === "ACTIVE" || item.status === "PAUSED" ? (
             <Text style={styles.body}>
               {item.status === "ACTIVE" ? "Prochain passage" : "Date prévue avant reprise"} :{" "}

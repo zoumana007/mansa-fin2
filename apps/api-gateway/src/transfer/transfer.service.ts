@@ -1058,6 +1058,83 @@ export class TransferService {
       .then((items) => items.map((item) => this.serializeScheduled(item)));
   }
 
+  async listScheduledRuns(publicReference: string, userId: string, cursor?: unknown) {
+    if (!/^str_[a-f0-9]{32}$/.test(publicReference))
+      throw new NotFoundException("Scheduled transfer not found");
+    if (
+      cursor !== undefined &&
+      (typeof cursor !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(cursor))
+    )
+      throw new BadRequestException("Invalid scheduled transfer history cursor");
+    const schedule = await this.prisma.scheduledTransfer.findFirst({
+      where: { publicReference, ownerUserId: userId },
+      select: { id: true },
+    });
+    if (schedule === null) throw new NotFoundException("Scheduled transfer not found");
+    const scope = { scheduledTransferId: schedule.id, scheduledTransfer: { ownerUserId: userId } };
+    if (
+      cursor !== undefined &&
+      (await this.prisma.scheduledTransferRun.findFirst({
+        where: { ...scope, id: cursor },
+        select: { id: true },
+      })) === null
+    )
+      throw new NotFoundException("Scheduled transfer history cursor not found");
+    const pageSize = 30;
+    const rows = await this.prisma.scheduledTransferRun.findMany({
+      where: scope,
+      orderBy: [{ scheduledAt: "desc" }, { id: "desc" }],
+      ...(cursor === undefined ? {} : { cursor: { id: cursor }, skip: 1 }),
+      take: pageSize + 1,
+      select: {
+        id: true,
+        scheduledAt: true,
+        status: true,
+        completedAt: true,
+        transfer: {
+          select: {
+            publicReference: true,
+            status: true,
+            initiatedByUserId: true,
+            completedAt: true,
+          },
+        },
+      },
+    });
+    const items = rows.slice(0, pageSize).map((run) => {
+      const transfer = run.transfer?.initiatedByUserId === userId ? run.transfer : null;
+      const status =
+        transfer?.status === "REVERSED"
+          ? "REVERSED"
+          : run.status === "COMPLETED" && transfer?.status === "COMPLETED"
+            ? "COMPLETED"
+            : transfer?.status === "UNDER_REVIEW" || transfer?.status === "PENDING_CONFIRMATION"
+              ? "UNDER_REVIEW"
+              : run.status === "PROCESSING"
+                ? "PROCESSING"
+                : transfer?.status === "FAILED" ||
+                    transfer?.status === "REJECTED" ||
+                    transfer?.status === "CANCELLED"
+                  ? "FAILED"
+                  : "UNCONFIRMED";
+      return {
+        id: run.id,
+        scheduledAt: run.scheduledAt,
+        completedAt:
+          status === "COMPLETED" || status === "REVERSED"
+            ? (run.completedAt ?? transfer?.completedAt ?? null)
+            : null,
+        status,
+        transferReference: transfer?.publicReference ?? null,
+      };
+    });
+    return {
+      scheduleReference: publicReference,
+      items,
+      nextCursor: rows.length > pageSize ? (items.at(-1)?.id ?? null) : null,
+    };
+  }
+
   async transitionScheduled(
     publicReference: string,
     userId: string,

@@ -20,6 +20,21 @@ export function formatScheduledExecution(value: string) {
     : "Date à vérifier";
 }
 
+export function scheduledUpcomingEntries(items: readonly ScheduledTransfer[], now = Date.now()) {
+  return items
+    .flatMap((item) => {
+      const time = Date.parse(item.nextExecutionAt);
+      return item.status === "ACTIVE" && Number.isFinite(time)
+        ? [{ item, time, overdue: time <= now }]
+        : [];
+    })
+    .sort(
+      (left, right) =>
+        left.time - right.time ||
+        left.item.publicReference.localeCompare(right.item.publicReference),
+    );
+}
+
 function localDateTime(date: string, time: string, seconds = "00") {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return null;
   const parsed = new Date(`${date}T${time}:${seconds}`);
