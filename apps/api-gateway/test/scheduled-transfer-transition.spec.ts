@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
 import { BadRequestException, ConflictException } from "@nestjs/common";
+import { validateSync } from "class-validator";
+import { CreateScheduledTransferDto } from "../src/transfer/dto/transfer.dto.js";
 import { TransferService } from "../src/transfer/transfer.service.js";
 
 void test("an existing scheduled transfer replays after its date while a new past command is rejected", async () => {
@@ -74,17 +76,23 @@ void test("an existing scheduled transfer replays after its date while a new pas
 });
 
 void test("schedule transition compares the previous status and cannot overwrite a concurrent change", async () => {
-  const row = { id: "id", status: "ACTIVE", amount: 500n };
+  const date = new Date("2026-03-01T10:00:00Z");
+  const row = { id: "id", status: "ACTIVE", amount: 500n, nextExecutionAt: date };
   let update: unknown;
+  const database = {
+    scheduledTransfer: {
+      updateManyAndReturn: (query: unknown) => {
+        update = query;
+        return Promise.resolve([]);
+      },
+    },
+  };
   const service = new TransferService(
     {
       scheduledTransfer: {
         findFirst: () => Promise.resolve(row),
-        updateManyAndReturn: (query: unknown) => {
-          update = query;
-          return Promise.resolve([]);
-        },
       },
+      $transaction: <T>(callback: (db: typeof database) => Promise<T>) => callback(database),
     } as never,
     {} as never,
   );
@@ -93,7 +101,7 @@ void test("schedule transition compares the previous status and cannot overwrite
     ConflictException,
   );
   assert.deepEqual(update, {
-    where: { id: "id", ownerUserId: "owner", status: "ACTIVE" },
+    where: { id: "id", ownerUserId: "owner", status: "ACTIVE", nextExecutionAt: date },
     data: { status: "PAUSED" },
   });
   row.status = "CANCELLED";
@@ -103,4 +111,11 @@ void test("schedule transition compares the previous status and cannot overwrite
     service.transitionScheduled("reference", "owner", "ACTIVE"),
     ConflictException,
   );
+});
+
+void test("scheduled creation rejects a frequency the worker cannot execute", () => {
+  const invalid = Object.assign(new CreateScheduledTransferDto(), { frequency: "YEARLY" });
+  assert.ok(validateSync(invalid).some(({ property }) => property === "frequency"));
+  const weekly = Object.assign(new CreateScheduledTransferDto(), { frequency: "WEEKLY" });
+  assert.ok(!validateSync(weekly).some(({ property }) => property === "frequency"));
 });

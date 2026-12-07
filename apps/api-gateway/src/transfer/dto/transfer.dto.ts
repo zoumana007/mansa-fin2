@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
 import {
   IsDateString,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -65,7 +66,7 @@ export class ReconcileMansaTransferDto extends CreateMansaTransferDto {
 
 export class CreateScheduledTransferDto extends CreateMansaTransferDto {
   @ApiProperty({ enum: ["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"] })
-  @IsString()
+  @IsIn(["ONCE", "WEEKLY", "MONTHLY", "CUSTOM_DAYS"])
   frequency!: "ONCE" | "WEEKLY" | "MONTHLY" | "CUSTOM_DAYS";
   @ApiProperty({ description: "Date et heure UTC de la première exécution" })
   @IsDateString()

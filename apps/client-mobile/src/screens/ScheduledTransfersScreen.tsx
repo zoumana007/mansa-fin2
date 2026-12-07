@@ -517,7 +517,20 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
             <ActionButton
               accessibilityHint="Reprend ce virement"
               disabled={loading || refreshing || scheduleUnavailable}
-              onPress={() => void transition(item, "resume")}
+              onPress={() => {
+                if (Date.parse(item.nextExecutionAt) > Date.now()) {
+                  void transition(item, "resume");
+                  return;
+                }
+                Alert.alert(
+                  "Reprendre la programmation ?",
+                  "La date prévue est passée. Une échéance encore due peut être traitée dès la reprise.",
+                  [
+                    { text: "Garder en pause", style: "cancel" },
+                    { text: "Reprendre", onPress: () => void transition(item, "resume") },
+                  ],
+                );
+              }}
             >
               Reprendre
             </ActionButton>

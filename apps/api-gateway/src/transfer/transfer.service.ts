@@ -1085,25 +1085,40 @@ export class TransferService {
     if (!quote.canProceed)
       throw new BadRequestException("Insufficient available balance for scheduled transfer");
     try {
-      const item = await this.prisma.scheduledTransfer.create({
-        data: {
-          publicReference: `str_${randomUUID().replaceAll("-", "")}`,
-          ownerUserId: userId,
-          senderWalletId: input.senderWalletId,
-          recipientHandle: input.recipientHandle.toLowerCase(),
-          amount: BigInt(input.amount),
-          currencyCode: input.currencyCode,
-          countryCode: input.countryCode,
-          environment: input.environment,
-          message: input.message ?? null,
-          frequency: input.frequency,
-          intervalDays: input.intervalDays ?? null,
-          nextExecutionAt: firstExecutionAt,
-          endsAt,
-          maxOccurrences: input.maxOccurrences ?? null,
-          idempotencyKey: input.idempotencyKey,
-          requestHash,
-        },
+      const item = await this.prisma.$transaction(async (database) => {
+        const created = await database.scheduledTransfer.create({
+          data: {
+            publicReference: `str_${randomUUID().replaceAll("-", "")}`,
+            ownerUserId: userId,
+            senderWalletId: input.senderWalletId,
+            recipientHandle: input.recipientHandle.toLowerCase(),
+            amount: BigInt(input.amount),
+            currencyCode: input.currencyCode,
+            countryCode: input.countryCode,
+            environment: input.environment,
+            message: input.message ?? null,
+            frequency: input.frequency,
+            intervalDays: input.intervalDays ?? null,
+            nextExecutionAt: firstExecutionAt,
+            endsAt,
+            maxOccurrences: input.maxOccurrences ?? null,
+            idempotencyKey: input.idempotencyKey,
+            requestHash,
+          },
+        });
+        await database.accessAudit.create({
+          data: {
+            actorUserId: userId,
+            action: "transfer.scheduled.create",
+            targetType: "scheduled_transfer",
+            targetId: created.id,
+            newValue: {
+              status: created.status,
+              nextExecutionAt: created.nextExecutionAt.toISOString(),
+            },
+          },
+        });
+        return created;
       });
       return this.serializeScheduled(item);
     } catch (error) {
@@ -1222,12 +1237,36 @@ export class TransferService {
     if (item.status === status) return this.serializeScheduled(item);
     if (item.status === "COMPLETED" || item.status === "CANCELLED")
       throw new ConflictException("Scheduled transfer is final");
-    const [updated] = await this.prisma.scheduledTransfer.updateManyAndReturn({
-      where: { id: item.id, ownerUserId: userId, status: item.status },
-      data: { status },
+    const updated = await this.prisma.$transaction(async (database) => {
+      const [changed] = await database.scheduledTransfer.updateManyAndReturn({
+        where: {
+          id: item.id,
+          ownerUserId: userId,
+          status: item.status,
+          nextExecutionAt: item.nextExecutionAt,
+        },
+        data: { status },
+      });
+      if (changed === undefined)
+        throw new ConflictException("Scheduled transfer changed; refresh before retrying");
+      await database.accessAudit.create({
+        data: {
+          actorUserId: userId,
+          action: "transfer.scheduled.status-change",
+          targetType: "scheduled_transfer",
+          targetId: item.id,
+          previousValue: {
+            status: item.status,
+            nextExecutionAt: item.nextExecutionAt.toISOString(),
+          },
+          newValue: {
+            status: changed.status,
+            nextExecutionAt: changed.nextExecutionAt.toISOString(),
+          },
+        },
+      });
+      return changed;
     });
-    if (updated === undefined)
-      throw new ConflictException("Scheduled transfer changed; refresh before retrying");
     return this.serializeScheduled(updated);
   }
 

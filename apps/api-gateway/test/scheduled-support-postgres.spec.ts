@@ -56,21 +56,32 @@ void test(
         },
       });
       const date = new Date("2026-03-01T10:00:00Z");
-      const schedule = await prisma.scheduledTransfer.create({
-        data: {
-          ...scope,
-          publicReference: `str_${unique}`,
-          ownerUserId: owner.id,
-          senderWalletId: wallet.id,
-          recipientHandle: "ami",
-          amount: 500n,
-          frequency: "MONTHLY",
-          nextExecutionAt: new Date("2026-04-01T10:00:00Z"),
-          status: "PAUSED",
-          idempotencyKey: unique,
-          requestHash: "0".repeat(64),
-        },
-      });
+      // Quote eligibility has its own integration suite. No debit or financial write is stubbed here.
+      Object.assign(transfers, { quoteMansa: () => Promise.resolve({ canProceed: true }) });
+      const command = {
+        ...scope,
+        senderWalletId: wallet.id,
+        recipientHandle: "ami",
+        amount: "500",
+        frequency: "MONTHLY" as const,
+        firstExecutionAt: "2099-04-01T10:00:00.000Z",
+        idempotencyKey: unique,
+      };
+      const schedule = await transfers.createScheduled(command, owner.id);
+      assert.equal((await transfers.createScheduled(command, owner.id)).id, schedule.id);
+      await assert.rejects(
+        transfers.transitionScheduled(schedule.publicReference, operator.id, "PAUSED"),
+        /not found/u,
+      );
+      assert.equal(
+        (await transfers.transitionScheduled(schedule.publicReference, owner.id, "PAUSED")).status,
+        "PAUSED",
+      );
+      assert.equal(
+        (await transfers.transitionScheduled(schedule.publicReference, owner.id, "ACTIVE")).status,
+        "ACTIVE",
+      );
+      await transfers.transitionScheduled(schedule.publicReference, owner.id, "PAUSED");
       const run = await prisma.scheduledTransferRun.create({
         data: {
           scheduledTransferId: schedule.id,
@@ -112,6 +123,31 @@ void test(
       const history = await transfers.listScheduledRuns(schedule.publicReference, owner.id);
       assert.equal(history.items[0]?.supportTicketId, first.id);
       assert.equal(await prisma.supportAudit.count({ where: { ticketId: first.id } }), 2);
+      const cancelled = await transfers.transitionScheduled(
+        schedule.publicReference,
+        owner.id,
+        "CANCELLED",
+      );
+      assert.equal(cancelled.status, "CANCELLED");
+      assert.equal(
+        (await transfers.transitionScheduled(schedule.publicReference, owner.id, "CANCELLED")).id,
+        cancelled.id,
+      );
+      await assert.rejects(
+        transfers.transitionScheduled(schedule.publicReference, owner.id, "ACTIVE"),
+        /final/u,
+      );
+      assert.equal(
+        await prisma.accessAudit.count({
+          where: { targetType: "scheduled_transfer", targetId: schedule.id },
+        }),
+        5,
+      );
+      assert.equal(
+        (await transfers.listScheduledRuns(schedule.publicReference, owner.id)).items[0]
+          ?.supportTicketId,
+        first.id,
+      );
       assert.deepEqual(await snapshot(), before);
     } finally {
       await prisma.$disconnect();
