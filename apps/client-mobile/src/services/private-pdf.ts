@@ -1,7 +1,10 @@
 import * as FileSystem from "expo-file-system/legacy";
+import { File } from "expo-file-system";
+import { fetch as expoFetch } from "expo/fetch";
 import * as Sharing from "expo-sharing";
 import type { ClientSession } from "../api/client-session";
 import { downloadPrivateDocument } from "./private-pdf-download";
+import { streamPrivateDocument } from "./private-document-transport";
 
 export function downloadAndSharePrivatePdf(
   session: ClientSession,
@@ -33,7 +36,24 @@ export function downloadAndSharePrivateDocument(
       makeDirectory: (directory) =>
         FileSystem.makeDirectoryAsync(directory, { intermediates: true }),
       download: (url, destination, authorization) =>
-        FileSystem.downloadAsync(url, destination, { headers: { authorization } }),
+        streamPrivateDocument(
+          { url, uri: destination, authorization, format: request.format },
+          expoFetch,
+          (uri) => {
+            const file = new File(uri);
+            file.create();
+            const handle = file.open();
+            return {
+              write: (bytes) => {
+                handle.writeBytes(bytes);
+              },
+              close: () => {
+                handle.close();
+              },
+            };
+          },
+          canShare,
+        ),
       readPrefix: (uri) =>
         FileSystem.readAsStringAsync(uri, {
           encoding: FileSystem.EncodingType.Base64,
