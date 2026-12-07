@@ -26,6 +26,39 @@ const source = {
   environment: "DEVELOPMENT",
 };
 
+test("savings vault rejects oversized target and seed amounts before reserving a wallet", async () => {
+  let walletReads = 0;
+  const service = new SavingsService(
+    {
+      clientSavingsVault: { findUnique: () => Promise.resolve(null) },
+      wallet: {
+        findFirst: () => {
+          walletReads++;
+          return Promise.resolve(source);
+        },
+      },
+    } as never,
+    {} as never,
+    {} as never,
+  );
+  const command = {
+    sourceWalletId: "wallet",
+    title: "Voyage",
+    category: "Voyage",
+    idempotencyKey: "creation-key",
+  };
+  await assert.rejects(
+    service.create("owner", { ...command, targetAmount: "9223372036854775808" }),
+    /Invalid savings amount/u,
+  );
+  await assert.rejects(
+    service.create("owner", { ...command, initialContribution: "99999999999999999999" }),
+    /Invalid savings amount/u,
+  );
+  await assert.rejects(service.create("owner", { ...command, title: " " }), /title and category/u);
+  assert.equal(walletReads, 0);
+});
+
 test("savings vault funding posts a balanced transfer from the source wallet", async () => {
   let posted: Record<string, unknown> | undefined;
   const database = {

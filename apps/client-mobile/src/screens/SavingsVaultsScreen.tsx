@@ -6,14 +6,15 @@ import type { DimensionValue } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   addClientSavingsVaultParticipant,
+  getClientSavingsFundingWallet,
   listClientSavingsVaults,
   updateClientSavingsVaultStatus,
   type ClientSavingsVault,
   type ClientSavingsRule,
 } from "../api/savings";
-import { formatMinorAmount, getWalletContext } from "../api/wallet";
+import { formatMinorAmount } from "../api/wallet";
 import { loadBalanceVisibility } from "../api/wallet-preferences";
-import { majorAmountToMinor } from "../api/transfers";
+import { assertSavingsWalletScope, financeMinorAmount } from "../api/finance-inputs";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
@@ -194,14 +195,14 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     }
     await runAction(async (current) => {
       const date = savingsFutureDate(targetDate);
-      const wallet = await getWalletContext(session);
+      const wallet = await getClientSavingsFundingWallet(session);
       if (!current()) return;
       const targetMinor =
-        targetAmount.trim() === "" ? null : majorAmountToMinor(targetAmount, wallet.currencyCode);
+        targetAmount.trim() === "" ? null : financeMinorAmount(targetAmount, wallet.currencyCode);
       const initialMinor =
         initialContribution.trim() === ""
           ? null
-          : majorAmountToMinor(initialContribution, wallet.currencyCode);
+          : financeMinorAmount(initialContribution, wallet.currencyCode);
       if (
         (targetAmount.trim() !== "" && targetMinor === null) ||
         (initialContribution.trim() !== "" && initialMinor === null)
@@ -235,14 +236,15 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     const access = savingsVaultAccess(vault);
     if (direction === "fund" ? !access.canFund : !access.canWithdraw) return;
     const amount = movementAmounts[vault.id] ?? "";
-    const minor = majorAmountToMinor(amount, vault.wallet.currencyCode);
+    const minor = financeMinorAmount(amount, vault.wallet.currencyCode);
     if (minor === null) {
       setError("Renseignez un montant positif.");
       return;
     }
     await runAction(async (current) => {
-      const wallet = await getWalletContext(session);
+      const wallet = await getClientSavingsFundingWallet(session);
       if (!current()) return;
+      assertSavingsWalletScope(wallet, vault.wallet);
       const body = { walletId: wallet.id, amount: minor };
       if (direction === "withdraw" && vault.withdrawalPolicy === "OWNER_APPROVAL") {
         await submitCommand(
@@ -355,7 +357,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     if (session === null || !savingsVaultAccess(vault).owner) return;
     const amount = ruleAmounts[vault.id] ?? "";
     const firstExecutionAt = ruleDates[vault.id] ?? "";
-    const minor = majorAmountToMinor(amount, vault.wallet.currencyCode);
+    const minor = financeMinorAmount(amount, vault.wallet.currencyCode);
     if (minor === null || Number.isNaN(new Date(firstExecutionAt).getTime())) {
       setError("Indiquez un montant positif et une première date valide.");
       return;
@@ -366,8 +368,9 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
         firstExecutionAt,
         ruleIntervals[vault.id] ?? "",
       );
-      const wallet = await getWalletContext(session);
+      const wallet = await getClientSavingsFundingWallet(session);
       if (!current()) return;
+      assertSavingsWalletScope(wallet, vault.wallet);
       const body = {
         sourceWalletId: wallet.id,
         amount: minor,
@@ -456,6 +459,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           {error === null ? null : <Text style={styles.error}>{error}</Text>}
           <TextInput
             accessibilityLabel="Nom du coffre"
+            maxLength={150}
             editable={!submitting}
             onChangeText={setTitle}
             placeholder="Ex. Urgence"
@@ -465,6 +469,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           />
           <TextInput
             accessibilityLabel="Catégorie du coffre"
+            maxLength={80}
             editable={!submitting}
             onChangeText={setCategory}
             placeholder="Ex. urgence, voyage, études"

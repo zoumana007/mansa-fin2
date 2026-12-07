@@ -62,6 +62,13 @@ function optionalText(value: string | undefined): string | null {
   return normalized === undefined || normalized === "" ? null : normalized;
 }
 
+function savingsMinor(value: string) {
+  if (!/^[1-9]\d{0,18}$/u.test(value)) throw new BadRequestException("Invalid savings amount");
+  const amount = BigInt(value);
+  if (amount > 9223372036854775807n) throw new BadRequestException("Invalid savings amount");
+  return amount;
+}
+
 function vaultRequestHash(input: CreateSavingsVaultDto) {
   return createHash("sha256")
     .update(
@@ -180,6 +187,11 @@ export class SavingsService {
       },
     });
     if (existing !== null) return this.replay(existing, hash);
+    if (input.title.trim() === "" || input.category.trim() === "")
+      throw new BadRequestException("Vault title and category are required");
+    const targetAmount = input.targetAmount === undefined ? null : savingsMinor(input.targetAmount);
+    const initialContribution =
+      input.initialContribution === undefined ? null : savingsMinor(input.initialContribution);
     const source = await this.sourceWallet(userId, input.sourceWalletId);
     await this.guard(source.countryCode, true, false, source.environment);
     const targetDate = input.targetDate === undefined ? undefined : new Date(input.targetDate);
@@ -236,7 +248,7 @@ export class SavingsService {
               title: input.title.trim(),
               category: input.category.trim(),
               imageUrl: optionalText(input.imageUrl),
-              targetAmount: input.targetAmount === undefined ? null : BigInt(input.targetAmount),
+              targetAmount,
               targetDate: targetDate ?? null,
               idempotencyKey: input.idempotencyKey,
               requestHash: hash,
@@ -261,13 +273,13 @@ export class SavingsService {
               newValue: { vaultId: vault.id },
             },
           });
-          if (input.initialContribution !== undefined) {
+          if (initialContribution !== null) {
             await this.move(
               database,
               userId,
               vault,
               fundingWallet,
-              BigInt(input.initialContribution),
+              initialContribution,
               `savings:create:${vault.id}:${input.idempotencyKey}`,
               "SAVINGS_VAULT_INITIAL_CONTRIBUTION",
               "Alimentation initiale du coffre",
@@ -320,8 +332,7 @@ export class SavingsService {
     input: SavingsVaultMovementDto,
     withdraw: boolean,
   ) {
-    if (!/^[1-9]\d{0,18}$/.test(input.amount) || BigInt(input.amount) > 9223372036854775807n)
-      throw new BadRequestException("Invalid savings movement amount");
+    const amount = savingsMinor(input.amount);
     const other = await this.sourceWallet(userId, input.walletId, true);
     if (
       other.currencyCode !== vault.wallet.currencyCode ||
@@ -349,7 +360,7 @@ export class SavingsService {
         savingsMovementPosting(
           vault,
           other,
-          BigInt(input.amount),
+          amount,
           key,
           type,
           description,
@@ -381,7 +392,7 @@ export class SavingsService {
         userId,
         vault,
         other,
-        BigInt(input.amount),
+        amount,
         key,
         type,
         description,
@@ -394,6 +405,7 @@ export class SavingsService {
   }
 
   async requestWithdrawal(userId: string, vaultId: string, input: SavingsVaultMovementDto) {
+    const amount = savingsMinor(input.amount);
     const vault = await this.vaultForContribution(userId, vaultId);
     if (vault.withdrawalPolicy !== "OWNER_APPROVAL")
       throw new ConflictException("This savings vault does not require a withdrawal request");
@@ -422,7 +434,7 @@ export class SavingsService {
           vaultId,
           requesterUserId: userId,
           destinationWalletId: destination.id,
-          amount: BigInt(input.amount),
+          amount,
           idempotencyKey: input.idempotencyKey,
           requestHash,
         },
@@ -895,6 +907,7 @@ export class SavingsService {
         throw new ConflictException("Idempotency key was already used with another request");
       return existing;
     }
+    const amount = savingsMinor(input.amount);
     await this.guard(vault.wallet.countryCode, true, false, vault.wallet.environment);
     if (vault.status !== "ACTIVE") throw new ConflictException("Savings vault is not active");
     const source = await this.sourceWallet(userId, input.sourceWalletId);
@@ -921,7 +934,7 @@ export class SavingsService {
         data: {
           vaultId,
           sourceWalletId: source.id,
-          amount: BigInt(input.amount),
+          amount,
           frequency: input.frequency,
           intervalDays,
           nextExecutionAt: firstExecutionAt,

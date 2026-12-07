@@ -16,7 +16,7 @@ import {
   type ClientBudgetComparison,
 } from "../api/budgets";
 import { formatMinorAmount, formatWalletAmount } from "../api/wallet";
-import { majorAmountToMinor } from "../api/transfers";
+import { financeMinorAmount } from "../api/finance-inputs";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { BudgetPeriodPicker } from "../components/BudgetPeriodPicker";
@@ -189,7 +189,7 @@ function BudgetsContent({ session, connectionState }: ClientRuntime) {
     await mutate(async (current) => {
       const wallet = await getClientBudgetWallet(session);
       if (!current()) return;
-      const limitAmount = majorAmountToMinor(limit, wallet.currencyCode);
+      const limitAmount = financeMinorAmount(limit, wallet.currencyCode);
       if (limitAmount === null) {
         setError("Saisissez une limite valide dans la devise de votre wallet.");
         return;

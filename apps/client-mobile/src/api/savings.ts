@@ -1,6 +1,7 @@
 import type { ClientSession } from "./client-session";
 import { walletStatementApiBaseUrl } from "./wallet-statement-pdf";
 import { withDocumentRequestDeadline } from "./document-request-deadline";
+import { parseFinanceFundingWallet } from "./finance-inputs";
 import {
   confirmedSavingsMovement,
   confirmedSavingsEntity,
@@ -182,6 +183,24 @@ export async function listClientSavingsVaults(
 ) {
   return parseSavingsVaults(
     await request(session, "/v1/savings", "GET", undefined, fetcher, timeoutMs),
+  );
+}
+
+export async function getClientSavingsFundingWallet(
+  session: ClientSession,
+  fetcher?: Fetcher,
+  timeoutMs?: number,
+) {
+  return parseFinanceFundingWallet(
+    await request(
+      session,
+      `/v1/wallets/me/${encodeURIComponent(session.payerWalletId)}`,
+      "GET",
+      undefined,
+      fetcher,
+      timeoutMs,
+    ),
+    session.payerWalletId,
   );
 }
 

@@ -6,7 +6,7 @@ import {
   setBudgetSettings,
   type BudgetSettings as Settings,
 } from "../api/budgets";
-import { majorAmountToMinor } from "../api/transfers";
+import { financeMinorAmount } from "../api/finance-inputs";
 import { analyticalAmountForInput } from "../utils/analytical-editor";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
 import { colors, spacing } from "../theme/tokens";
@@ -78,7 +78,7 @@ export function BudgetSettings({
   const disabled = loading || saving || uncertain || confirmed?.editable !== true;
   const save = async () => {
     if (disabled || busy.current || period === null) return;
-    const limitAmount = majorAmountToMinor(limit, confirmed.currencyCode);
+    const limitAmount = financeMinorAmount(limit, confirmed.currencyCode);
     const sourceChanged =
       source !== null &&
       (source.scope !== confirmed.scope || source.scopeValue !== confirmed.scopeValue);
