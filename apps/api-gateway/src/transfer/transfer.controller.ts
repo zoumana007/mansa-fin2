@@ -410,8 +410,11 @@ export class TransferController {
   @Get("payment-requests/me")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)
   @ApiOkResponse()
-  listPaymentRequests(@Req() request: AuthenticatedRequest) {
-    return this.transfers.listClientPaymentRequests(request.authentication.userId);
+  listPaymentRequests(
+    @Req() request: AuthenticatedRequest,
+    @Query("reference") reference?: unknown,
+  ) {
+    return this.transfers.listClientPaymentRequests(request.authentication.userId, reference);
   }
   @Get("payment-requests/shared/:publicReference")
   @RequireSelfPermissions(TRANSFER_PERMISSIONS.selfRead)

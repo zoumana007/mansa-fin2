@@ -169,6 +169,54 @@ try {
     }),
     1,
   );
+  const direct = await service.createClientPaymentRequest(
+    {
+      ...ordinaryInput,
+      recipientHandle: "expiry-payer",
+      idempotencyKey: "expiry-qualification-notification",
+    },
+    owner.id,
+  );
+  await service.declineClientPaymentRequest(direct.publicReference, recipient.id);
+  const notice = await prisma.notification.findFirstOrThrow({
+    where: {
+      recipientUserId: owner.id,
+      type: "client.payment_request.declined",
+      businessReference: direct.publicReference,
+    },
+  });
+  assert.equal(notice.sensitivity, "PRIVATE");
+  assert.equal(
+    (await service.listClientPaymentRequests(owner.id, direct.publicReference))[0]?.status,
+    "DECLINED",
+  );
+  assert.deepEqual(
+    await service.listClientPaymentRequests(outsider.id, direct.publicReference),
+    [],
+  );
+  const uneven = await service.createExpenseShare(
+    {
+      ...input,
+      clientRequestKey: `esh_${"d".repeat(32)}`,
+      participants: [
+        { participantRef: "expiry-payer", amount: "650" },
+        { participantRef: "invité test", amount: "350", externalGuest: true },
+      ],
+    },
+    owner.id,
+  );
+  const guest = uneven.participants.find((part) => part.userId === null);
+  assert.ok(guest);
+  assert.equal(guest.amount, 350n);
+  assert.equal(guest.paymentRequestPublicReference, null);
+  assert.equal(
+    (await service.listExpenseShareActivity(owner.id, uneven.publicReference)).length,
+    2,
+  );
+  assert.equal(
+    (await service.listExpenseShareActivity(recipient.id, uneven.publicReference)).length,
+    1,
+  );
 } finally {
   await prisma.$disconnect();
 }

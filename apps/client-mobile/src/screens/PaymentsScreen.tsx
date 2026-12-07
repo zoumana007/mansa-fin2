@@ -74,6 +74,8 @@ export function PaymentsScreen({
   activityExpenseRequest,
   onConsumeActivityExpenseRequest,
   onReturnToExpenseActivity,
+  notificationRequestReference,
+  onClearNotificationRequest,
   ...runtime
 }: ClientRuntime & {
   initialView?: PaymentView;
@@ -87,6 +89,8 @@ export function PaymentsScreen({
   activityExpenseRequest?: string | null;
   onConsumeActivityExpenseRequest?: () => void;
   onReturnToExpenseActivity?: () => void;
+  notificationRequestReference?: string | null;
+  onClearNotificationRequest?: () => void;
 }) {
   const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
   const views: readonly PaymentView[] = mode === "payment" ? paymentViews : transferViews;
@@ -292,6 +296,8 @@ export function PaymentsScreen({
             initialRecipientHandle={requestedRecipientHandle}
             recipientRequestKey={recipientRequestKey}
             sharedRequest={sharedRequest ?? null}
+            notificationRequestReference={notificationRequestReference ?? null}
+            {...(onClearNotificationRequest === undefined ? {} : { onClearNotificationRequest })}
             expenseRequestReference={expenseRequestReference ?? activityExpenseRequest ?? null}
             onConsumeExpenseRequest={consumeExpenseRequest}
             {...(expenseReturnThread !== null

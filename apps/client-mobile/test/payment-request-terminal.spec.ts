@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { readTerminalPaymentRequest, reconcileRequestAcceptance } from "../src/api/transfers";
+import {
+  getPrivateClientPaymentRequest,
+  readTerminalPaymentRequest,
+  reconcileRequestAcceptance,
+} from "../src/api/transfers";
+import { paymentRequestNotificationReference } from "../src/api/notifications";
 
 const session = {
   apiBaseUrl: "https://api.mansa.test",
@@ -9,6 +14,48 @@ const session = {
   payerWalletId: "wallet",
 };
 const reference = `cpr_${"a".repeat(32)}`;
+
+void test("request notifications open only the private exact request and never submit a payment", async () => {
+  assert.equal(
+    paymentRequestNotificationReference({
+      type: "client.payment_request.declined",
+      businessReference: reference,
+    }),
+    reference,
+  );
+  assert.equal(
+    paymentRequestNotificationReference({
+      type: "client.expense_share.received",
+      businessReference: reference,
+    }),
+    null,
+  );
+  assert.equal(
+    paymentRequestNotificationReference({
+      type: "client.payment_request.received",
+      businessReference: "https://example.test",
+    }),
+    null,
+  );
+  const row = { publicReference: reference, status: "EXPIRED" };
+  assert.deepEqual(
+    await getPrivateClientPaymentRequest(session, reference, (url, init) => {
+      assert.equal(
+        url,
+        `https://api.mansa.test/v1/transfers/payment-requests/me?reference=${reference}`,
+      );
+      assert.equal(init?.cache, "no-store");
+      assert.equal(init.body, undefined);
+      return Promise.resolve(Response.json([row]));
+    }),
+    [row],
+  );
+  await assert.rejects(
+    getPrivateClientPaymentRequest(session, reference, () =>
+      Promise.resolve(Response.json([{ ...row, publicReference: `cpr_${"b".repeat(32)}` }])),
+    ),
+  );
+});
 const respond =
   (terminal: unknown): typeof fetch =>
   () =>

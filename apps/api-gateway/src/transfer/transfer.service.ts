@@ -3216,6 +3216,7 @@ export class TransferService {
         });
         if (paidPart.count > 0)
           await this.notifyExpenseShareOutcome(database, item, "PAID", userId);
+        else await this.notifyOrdinaryRequestOutcome(database, item, "ACCEPTED", userId);
         const linkedParticipant = await database.expenseShareParticipant.findFirst({
           where: { paymentRequestPublicReference: item.publicReference, userId },
           select: { expenseShareId: true },
@@ -3264,9 +3265,15 @@ export class TransferService {
     });
   }
 
-  async listClientPaymentRequests(userId: string) {
+  async listClientPaymentRequests(userId: string, reference?: unknown) {
+    if (
+      reference !== undefined &&
+      (typeof reference !== "string" || !/^cpr_[a-f0-9]{32}$/u.test(reference))
+    )
+      throw new BadRequestException("Invalid payment request reference");
     const items = await this.prisma.clientPaymentRequest.findMany({
       where: {
+        ...(reference === undefined ? {} : { publicReference: reference }),
         OR: [
           { requesterUserId: userId },
           { recipientUserId: userId },
@@ -3284,7 +3291,7 @@ export class TransferService {
         },
       },
       orderBy: { createdAt: "desc" },
-      take: 100,
+      take: reference === undefined ? 100 : 1,
     });
     return items.map(({ acceptedPayment, ...item }) => ({
       ...this.serializeClientPaymentRequest(item),
@@ -3345,10 +3352,54 @@ export class TransferService {
       });
       if (updatedPart.count > 0 && transition !== "EXPIRED")
         await this.notifyExpenseShareOutcome(database, saved, transition, userId);
+      else if (updatedPart.count === 0 && transition !== "EXPIRED")
+        await this.notifyOrdinaryRequestOutcome(database, saved, transition, userId);
       return saved;
     });
     if (updated.status === "EXPIRED") throw new ConflictException("Payment request has expired");
     return this.serializeClientPaymentRequest(updated);
+  }
+
+  private async notifyOrdinaryRequestOutcome(
+    database: Prisma.TransactionClient,
+    item: Pick<
+      Prisma.ClientPaymentRequestGetPayload<object>,
+      | "id"
+      | "publicReference"
+      | "reference"
+      | "requesterUserId"
+      | "recipientUserId"
+      | "countryCode"
+      | "environment"
+    >,
+    status: "ACCEPTED" | "DECLINED" | "CANCELLED",
+    actorUserId: string,
+  ) {
+    if (this.notifications === undefined || /^exp_[a-f0-9]{32}$/u.test(item.reference ?? ""))
+      return;
+    const recipientUserId = status === "CANCELLED" ? item.recipientUserId : item.requesterUserId;
+    if (recipientUserId === null || recipientUserId === actorUserId) return;
+    const label = status === "ACCEPTED" ? "réglée" : status === "DECLINED" ? "refusée" : "annulée";
+    await this.notifications.createWithClient(
+      database,
+      {
+        recipientUserId,
+        type: `client.payment_request.${status.toLowerCase()}`,
+        category: "TRANSACTION",
+        priority: "NORMAL",
+        sensitivity: "PRIVATE",
+        title: `Demande d’argent ${label}`,
+        body: "Consultez le statut de la demande dans Mansa.",
+        locale: "fr-FR",
+        countryCode: item.countryCode,
+        environment: item.environment,
+        idempotencyKey: `client-payment-request-outcome:${item.id}:${status}`,
+        source: "transfer-service",
+        businessReference: item.publicReference,
+        correlationId: item.id,
+      },
+      actorUserId,
+    );
   }
 
   private async notifyExpenseShareOutcome(

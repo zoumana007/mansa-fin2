@@ -140,6 +140,9 @@ export function MainNavigation({
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
+  const [notificationRequestReference, setNotificationRequestReference] = useState<string | null>(
+    null,
+  );
   const [transferViewRequestKey, setTransferViewRequestKey] = useState(0);
   const routedSharedRequest = useRef<number | null>(null);
   useEffect(() => {
@@ -150,6 +153,7 @@ export function MainNavigation({
     )
       return;
     routedSharedRequest.current = sharedRequest.id;
+    setNotificationRequestReference(null);
     setTransferView("Demander");
     setTransferViewRequestKey((current) => current + 1);
     setActive("Virements");
@@ -211,6 +215,7 @@ export function MainNavigation({
   }, [runtime.connectionState, runtime.session]);
 
   const openTransferView = (view: PaymentView) => {
+    setNotificationRequestReference(null);
     setActivityExpenseFlow(null);
     setTransferView(view);
     setTransferViewRequestKey((current) => current + 1);
@@ -473,6 +478,10 @@ export function MainNavigation({
               {...runtime}
               expenseShareSource={expenseShareSource}
               initialView={transferView}
+              notificationRequestReference={notificationRequestReference}
+              onClearNotificationRequest={() => {
+                setNotificationRequestReference(null);
+              }}
               activityExpenseRequest={activityExpenseFlow?.request ?? null}
               {...(activityExpenseFlow === null
                 ? {}
@@ -697,6 +706,10 @@ export function MainNavigation({
           ) : active === "Notifications" ? (
             <NotificationsScreen
               {...runtime}
+              onOpenPaymentRequest={(reference) => {
+                openTransferView("Demander");
+                setNotificationRequestReference(reference);
+              }}
               onOpenExpenseActivity={(reference) => {
                 openActivity(null, reference);
               }}

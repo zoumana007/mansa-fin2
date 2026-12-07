@@ -8,6 +8,7 @@ import {
   createClientPaymentRequestIdempotencyKey,
   declineClientPaymentRequest,
   getClientPaymentRequests,
+  getPrivateClientPaymentRequest,
   quoteClientPaymentRequest,
   readSharedPaymentRequest,
   majorAmountToMinor,
@@ -63,6 +64,8 @@ type Props = ClientRuntime & {
   sharedRequest?: SharedRequestEntry | null;
   onConsumeSharedRequest?: (id: number) => void;
   expenseRequestReference?: string | null;
+  notificationRequestReference?: string | null;
+  onClearNotificationRequest?: () => void;
   onConsumeExpenseRequest?: () => void;
   onReturnToConversation?: () => void;
   returnLabel?: string;
@@ -85,6 +88,8 @@ function PaymentRequestJourney({
   sharedRequest,
   onConsumeSharedRequest,
   expenseRequestReference,
+  notificationRequestReference = null,
+  onClearNotificationRequest,
   onConsumeExpenseRequest,
   onReturnToConversation,
   returnLabel = "Retour à la discussion",
@@ -98,6 +103,7 @@ function PaymentRequestJourney({
   const [scanningRequest, setScanningRequest] = useState(false);
   const openingLink = useRef(false);
   const consumedExpense = useRef<string | null>(null);
+  const scrolledNotification = useRef<string | null>(null);
   const listOffset = useRef(0);
   const container = useRef<ScrollView>(null);
   const [wallet, setWallet] = useState<Awaited<ReturnType<typeof getWalletContext>> | null>(null);
@@ -167,7 +173,9 @@ function PaymentRequestJourney({
       withDocumentRequestDeadline((signal) =>
         getWalletContext(session, (input, init) => fetch(input, { ...init, signal })),
       ),
-      getClientPaymentRequests(session),
+      notificationRequestReference === null
+        ? getClientPaymentRequests(session)
+        : getPrivateClientPaymentRequest(session, notificationRequestReference),
     ]);
     if (read !== revision.current) return;
     setWallet(context.status === "fulfilled" ? context.value : null);
@@ -182,7 +190,7 @@ function PaymentRequestJourney({
       setListState("ready");
     } else setListState("error");
     setRefreshing(false);
-  }, [session, connectionState]);
+  }, [session, connectionState, notificationRequestReference]);
 
   useEffect(() => {
     void reload();
@@ -190,6 +198,26 @@ function PaymentRequestJourney({
       revision.current++;
     };
   }, [reload]);
+
+  useEffect(() => {
+    if (notificationRequestReference === null) {
+      scrolledNotification.current = null;
+      return;
+    }
+    if (
+      refreshing ||
+      listState === "loading" ||
+      scrolledNotification.current === notificationRequestReference
+    )
+      return;
+    const frame = requestAnimationFrame(() => {
+      scrolledNotification.current = notificationRequestReference;
+      container.current?.scrollTo({ y: listOffset.current, animated: false });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [notificationRequestReference, refreshing, listState]);
 
   useEffect(() => {
     if (initialRecipientHandle !== undefined && initialRecipientHandle !== null) {
@@ -780,8 +808,19 @@ function PaymentRequestJourney({
           listOffset.current = nativeEvent.layout.y;
         }}
       >
-        Demandes reçues et envoyées
+        {notificationRequestReference === null
+          ? "Demandes reçues et envoyées"
+          : "Demande liée à la notification"}
       </Text>
+      {notificationRequestReference === null || onClearNotificationRequest === undefined ? null : (
+        <ActionButton
+          variant="secondary"
+          accessibilityHint="Affiche à nouveau toutes les demandes"
+          onPress={onClearNotificationRequest}
+        >
+          Toutes les demandes
+        </ActionButton>
+      )}
       {onReturnToConversation === undefined ? null : (
         <ActionButton
           accessibilityHint="Revient au fil d’origine et recharge les statuts depuis Mansa"

@@ -1,6 +1,19 @@
 import type { ClientSession } from "./client-session";
 import { requestNotification as request } from "./notification-request";
 
+export function paymentRequestNotificationReference(
+  notification: Pick<ClientNotification, "type" | "businessReference">,
+) {
+  const reference = notification.businessReference;
+  return /^client\.payment_request\.(?:received|accepted|declined|cancelled)$/u.test(
+    notification.type,
+  ) &&
+    typeof reference === "string" &&
+    /^cpr_[a-f0-9]{32}$/u.test(reference)
+    ? reference
+    : null;
+}
+
 export interface ClientNotification {
   id: string;
   publicReference: string;

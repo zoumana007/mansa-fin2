@@ -834,6 +834,33 @@ export function getClientPaymentRequests(
   return requestPrivateTransfer(session, "/v1/transfers/payment-requests/me", fetcher);
 }
 
+export async function getPrivateClientPaymentRequest(
+  session: ClientSession,
+  reference: string,
+  fetcher: Fetcher = fetch,
+) {
+  if (!/^cpr_[a-f0-9]{32}$/u.test(reference)) throw new Error("Référence de demande invalide.");
+  const rows = await requestPrivateTransfer(
+    session,
+    `/v1/transfers/payment-requests/me?reference=${encodeURIComponent(reference)}`,
+    fetcher,
+  );
+  if (!Array.isArray(rows) || rows.length > 1)
+    throw new Error("La demande n’a pas pu être confirmée.");
+  const entries: unknown[] = rows;
+  if (
+    entries.some(
+      (row) =>
+        typeof row !== "object" ||
+        row === null ||
+        !("publicReference" in row) ||
+        row.publicReference !== reference,
+    )
+  )
+    throw new Error("La demande n’a pas pu être confirmée.");
+  return entries as ClientPaymentRequest[];
+}
+
 export async function readSharedPaymentRequest(
   session: ClientSession,
   reference: string,

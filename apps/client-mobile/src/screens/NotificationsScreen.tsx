@@ -10,6 +10,7 @@ import {
   notificationCategoryLabel,
   notificationPriorityLabel,
   notificationStatusLabel,
+  paymentRequestNotificationReference,
 } from "../api/notifications";
 import type { ClientNotification } from "../api/notifications";
 import { expenseNotificationReference } from "../api/expense-activity";
@@ -25,6 +26,7 @@ type NotificationsProps = ClientRuntime & {
   onBack: () => void;
   onOpenPreferences: () => void;
   onOpenExpenseActivity: (reference: string) => void;
+  onOpenPaymentRequest: (reference: string) => void;
 };
 
 export function NotificationsScreen(props: NotificationsProps) {
@@ -41,6 +43,7 @@ function NotificationsContent({
   onBack,
   onOpenPreferences,
   onOpenExpenseActivity,
+  onOpenPaymentRequest,
   session,
 }: NotificationsProps) {
   const [notifications, setNotifications] = useState<ClientNotification[] | null>(null);
@@ -297,6 +300,7 @@ function NotificationsContent({
       ) : (
         filtered.map((notification) => {
           const expenseReference = expenseNotificationReference(notification);
+          const requestReference = paymentRequestNotificationReference(notification);
           return (
             <GlassPanel
               accentColor={
@@ -330,6 +334,18 @@ function NotificationsContent({
                     }}
                   >
                     Voir dans Activité
+                  </ActionButton>
+                )}
+                {requestReference === null ? null : (
+                  <ActionButton
+                    variant="secondary"
+                    accessibilityHint="Consulte uniquement cette demande, sans déclencher de paiement"
+                    onPress={() => {
+                      void markRead(notification);
+                      onOpenPaymentRequest(requestReference);
+                    }}
+                  >
+                    Voir la demande
                   </ActionButton>
                 )}
                 {notification.status === "CREATED" ? (
