@@ -42,6 +42,8 @@ import { sumSpendingByCurrency } from "../api/finance-overview";
 import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import type { ClientSession } from "../api/client-session";
 import { ActionButton } from "../components/ActionButton";
+import { FinanceWorldMap } from "../components/FinanceWorldMap";
+import { comparisonWidths, financeComparison } from "../utils/finance-comparison";
 
 function formatBasisPoints(value: string) {
   try {
@@ -102,6 +104,9 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
   const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
+  const [comparisonState, setComparisonState] = useState<"loading" | "ready" | "unavailable">(
+    "loading",
+  );
   const [merchantSummary, setMerchantSummary] = useState<ClientMerchantSpendingTotal[]>([]);
   const [subscriptionCandidates, setSubscriptionCandidates] = useState<
     ClientSubscriptionCandidate[]
@@ -202,7 +207,20 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
         });
     }
     if (showAnalysis) {
-      panel(getClientSpendingPeriodComparison, setPeriodComparison);
+      setComparisonState("loading");
+      setPeriodComparison([]);
+      void readFinance(session, getClientSpendingPeriodComparison)
+        .then(financeComparison)
+        .then((rows) => {
+          if (cancelled) return;
+          setPeriodComparison(rows);
+          setComparisonState("ready");
+        })
+        .catch(() => {
+          if (cancelled) return;
+          setComparisonState("unavailable");
+          setAnalysisIncomplete(true);
+        });
       panel(getClientMerchantSpendingSummary, setMerchantSummary);
       panel(getClientSubscriptionCandidates, setSubscriptionCandidates);
       panel(getClientSubscriptionOverview, setSubscriptionOverview);
@@ -313,6 +331,7 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
             onRetry={retryFinance}
             merchantSummary={merchantSummary}
             periodComparison={periodComparison}
+            comparisonState={comparisonState}
             spendingSummary={spendingSummary}
             subscriptionCandidates={subscriptionCandidates}
             subscriptionOverview={subscriptionOverview}
@@ -585,6 +604,7 @@ function FinanceMarketsScreen() {
           recommandations personnalisées non autorisées.
         </Text>
       </GlassPanel>
+      <FinanceWorldMap />
       <View accessibilityRole="tablist" style={styles.marketTabs}>
         {markets.map((market) => {
           const selected = market.label === selectedMarket;
@@ -629,6 +649,7 @@ function FinanceAnalysisScreen({
   onRetry,
   merchantSummary,
   periodComparison,
+  comparisonState,
   spendingSummary,
   subscriptionCandidates,
   subscriptionOverview,
@@ -645,6 +666,7 @@ function FinanceAnalysisScreen({
   onRetry: () => void;
   merchantSummary: ClientMerchantSpendingTotal[];
   periodComparison: ClientSpendingPeriodComparison[];
+  comparisonState: "loading" | "ready" | "unavailable";
   spendingSummary: ClientSpendingCategoryTotal[];
   subscriptionCandidates: ClientSubscriptionCandidate[];
   subscriptionOverview: ClientSubscriptionOverview[];
@@ -656,6 +678,7 @@ function FinanceAnalysisScreen({
   ) => void;
   unusualSpending: ClientUnusualMerchantSpending[];
 }) {
+  const [currency, setCurrency] = useState<string | null>(null);
   if (capabilityUnavailable) {
     return (
       <View accessibilityLiveRegion="polite" style={styles.analysisState}>
@@ -684,6 +707,9 @@ function FinanceAnalysisScreen({
   }
   const displayAmount = (amount: string, currencyCode: string) =>
     balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
+  const selectedCurrency = periodComparison.some((item) => item.currencyCode === currency)
+    ? currency
+    : null;
   return (
     <ScrollView contentContainerStyle={styles.analysisContent}>
       <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
@@ -727,28 +753,62 @@ function FinanceAnalysisScreen({
           ))
         )}
       </GlassPanel>
-      {periodComparison.length === 0 ? null : (
+      {comparisonState !== "ready" || periodComparison.length === 0 ? (
         <GlassPanel style={styles.summary}>
           <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
-          {periodComparison.map((item) => (
-            <View key={item.currencyCode}>
-              <Text style={styles.summaryText}>
-                30 derniers jours : {displayAmount(item.currentAmount, item.currencyCode)} · période
-                précédente : {displayAmount(item.previousAmount, item.currencyCode)} · écart :{" "}
-                {balanceVisible ? (item.differenceAmount.startsWith("-") ? "−" : "+") : ""}
-                {displayAmount(
-                  item.differenceAmount.startsWith("-")
-                    ? item.differenceAmount.slice(1)
-                    : item.differenceAmount,
-                  item.currencyCode,
-                )}
-              </Text>
-              <Text style={styles.summaryText}>
-                Moyenne par jour : {displayAmount(item.averageDailyAmount, item.currencyCode)}{" "}
-                (arrondie à l’unité mineure)
-              </Text>
+          <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
+            {comparisonState === "loading"
+              ? "Chargement de la comparaison…"
+              : comparisonState === "unavailable"
+                ? "Comparaison indisponible."
+                : "Aucune donnée à comparer sur ces périodes."}
+          </Text>
+        </GlassPanel>
+      ) : (
+        <GlassPanel style={styles.summary}>
+          <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
+          {periodComparison.length < 2 ? null : (
+            <View accessibilityRole="tablist" style={styles.marketTabs}>
+              {[null, ...periodComparison.map(({ currencyCode }) => currencyCode)].map((code) => (
+                <MotionPressable
+                  key={code ?? "all"}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: code === selectedCurrency }}
+                  style={[styles.marketTab, code === selectedCurrency && styles.marketTabSelected]}
+                  onPress={() => {
+                    setCurrency(code);
+                  }}
+                >
+                  <Text style={styles.marketTabText}>{code ?? "Toutes les devises"}</Text>
+                </MotionPressable>
+              ))}
             </View>
-          ))}
+          )}
+          {periodComparison
+            .filter(
+              ({ currencyCode }) => selectedCurrency === null || currencyCode === selectedCurrency,
+            )
+            .map((item) => (
+              <View key={item.currencyCode}>
+                {balanceVisible ? <FinancePeriodBars item={item} /> : null}
+                <Text style={styles.summaryText}>
+                  30 derniers jours : {displayAmount(item.currentAmount, item.currencyCode)} ·
+                  période précédente : {displayAmount(item.previousAmount, item.currencyCode)} ·
+                  écart :{" "}
+                  {balanceVisible ? (item.differenceAmount.startsWith("-") ? "−" : "+") : ""}
+                  {displayAmount(
+                    item.differenceAmount.startsWith("-")
+                      ? item.differenceAmount.slice(1)
+                      : item.differenceAmount,
+                    item.currencyCode,
+                  )}
+                </Text>
+                <Text style={styles.summaryText}>
+                  Moyenne par jour : {displayAmount(item.averageDailyAmount, item.currencyCode)}{" "}
+                  (arrondie à l’unité mineure)
+                </Text>
+              </View>
+            ))}
         </GlassPanel>
       )}
       {merchantSummary.length === 0 ? null : (
@@ -842,6 +902,24 @@ function FinanceAnalysisScreen({
   );
 }
 
+function FinancePeriodBars({ item }: { item: ClientSpendingPeriodComparison }) {
+  const [current, previous] = comparisonWidths(item.currentAmount, item.previousAmount);
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={styles.periodBars}
+    >
+      <View style={styles.periodTrack}>
+        <View style={[styles.periodCurrent, { width: `${String(current)}%` as `${number}%` }]} />
+      </View>
+      <View style={styles.periodTrack}>
+        <View style={[styles.periodPrevious, { width: `${String(previous)}%` as `${number}%` }]} />
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   container: { flex: 1 },
   journeyHeader: {
@@ -922,6 +1000,10 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   analysisContent: { gap: spacing.md, padding: spacing.md },
+  periodBars: { gap: spacing.xs, marginVertical: spacing.sm },
+  periodTrack: { height: 5, borderRadius: radius.pill, backgroundColor: colors.border },
+  periodCurrent: { height: 5, borderRadius: radius.pill, backgroundColor: financeTheme.accent },
+  periodPrevious: { height: 5, borderRadius: radius.pill, backgroundColor: colors.textMuted },
   analysisState: { flex: 1, justifyContent: "center", padding: spacing.lg },
   summary: {
     gap: spacing.xs,

@@ -11,7 +11,7 @@ const screens = [
 void test("Finance forms accept human-readable amounts while preserving precise API amounts", async () => {
   for (const screen of screens) {
     const source = await readFile(screen, "utf8");
-    assert.match(source, /majorAmountToMinor/);
+    assert.match(source, /majorAmountToMinor|financeMinorAmount/);
     assert.doesNotMatch(source, /placeholder="[^"]*unité mineure/i);
   }
 });
