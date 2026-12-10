@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
-import mansaPrimaryMark from "../../assets/mansa-primary-mark.png";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ClientRuntime } from "../api/client-session";
 import {
   formatMinorAmount,
@@ -12,6 +11,7 @@ import { loadBalanceVisibility, saveBalanceVisibility } from "../api/wallet-pref
 import { ContentState } from "../components/ContentState";
 import { HomeAppearanceBackdrop } from "../components/HomeAppearanceBackdrop";
 import { HomeWidgetEditor } from "../components/HomeWidgetEditor";
+import { HomeCardsRail } from "../components/HomeCardsRail";
 import {
   HOME_WIDGETS,
   defaultHomeWidgets,
@@ -62,11 +62,13 @@ function HomeQuickAction({
   icon,
   label,
   onPress,
+  primary = false,
 }: {
   accessibilityHint: string;
   icon: MansaIconName;
   label: string;
   onPress: () => void;
+  primary?: boolean;
 }) {
   return (
     <MotionPressable
@@ -75,8 +77,12 @@ function HomeQuickAction({
       onPress={onPress}
       style={styles.quickAction}
     >
-      <View style={styles.quickActionGlyph}>
-        <MansaIcon color={foundation.textPrimary} name={icon} size={20} />
+      <View style={[styles.quickActionGlyph, primary ? styles.quickActionPrimary : null]}>
+        <MansaIcon
+          color={primary ? foundation.canvas : foundation.textPrimary}
+          name={icon}
+          size={20}
+        />
       </View>
       <Text numberOfLines={1} style={styles.quickActionLabel}>
         {label}
@@ -108,12 +114,14 @@ function HomeJourneyTile({
       <View style={styles.journeyIcon}>
         <MansaIcon color={home.accent} name={icon} size={18} />
       </View>
-      <Text numberOfLines={1} style={styles.journeyLabel}>
-        {label}
-      </Text>
-      <Text numberOfLines={2} style={styles.journeyCaption}>
-        {caption}
-      </Text>
+      <View style={styles.journeyCopy}>
+        <Text numberOfLines={1} style={styles.journeyLabel}>
+          {label}
+        </Text>
+        <Text numberOfLines={wide ? 2 : 1} style={styles.journeyCaption}>
+          {caption}
+        </Text>
+      </View>
     </MotionPressable>
   );
 }
@@ -122,6 +130,7 @@ type HomeProps = ClientRuntime & {
   appearance: HomeAppearance;
   onCustomize: () => void;
   onOpenCards: () => void;
+  onOpenCard: (cardId: string) => void;
   onOpenDocuments: () => void;
   onOpenFinance: (view: "Budgets" | "Coffres" | "Crédit & Projets") => void;
   onOpenMansaPlus: () => void;
@@ -156,6 +165,7 @@ function HomeContent({
   connectionState,
   onOpenHistory,
   onOpenCards,
+  onOpenCard,
   onOpenDocuments,
   onOpenFinance,
   onOpenMansaPlus,
@@ -178,6 +188,7 @@ function HomeContent({
   const [widgets, setWidgets] = useState(defaultHomeWidgets);
   const [layoutKey, setLayoutKey] = useState<string | null>(null);
   const [editingWidgets, setEditingWidgets] = useState(false);
+  const [bannerPreviewVisible, setBannerPreviewVisible] = useState(true);
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
   const mounted = useRef(true);
@@ -297,18 +308,16 @@ function HomeContent({
   return (
     <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
       <View style={styles.brandRow}>
-        <Image
-          accessibilityLabel="Logo Mansa"
-          resizeMode="contain"
-          source={mansaPrimaryMark}
-          style={styles.brandMark}
-        />
-        <View style={styles.brandCopy}>
-          <Text accessibilityRole="header" style={styles.title}>
-            Bonjour
-          </Text>
-          <Text style={styles.subtitle}>Votre vue d’ensemble</Text>
-        </View>
+        <Text accessibilityRole="header" style={styles.brandTitle}>
+          Mansa
+        </Text>
+        <MotionPressable
+          accessibilityLabel="Personnaliser cet espace"
+          onPress={onCustomize}
+          style={styles.customize}
+        >
+          <Text style={styles.customizeText}>Personnaliser</Text>
+        </MotionPressable>
       </View>
 
       {snapshot === null ? null : (
@@ -318,9 +327,19 @@ function HomeContent({
               ? `Solde disponible ${formatMinorAmount(snapshot.balance.availableBalance, snapshot.balance.currencyCode)}`
               : "Solde disponible masqué"
           }
-          style={[styles.balanceSurface, appearance.kind === "photo" ? styles.photoBalance : null]}
+          style={[
+            styles.balanceSurface,
+            appearance.kind !== "obsidian" ? styles.styledBalance : null,
+            appearance.kind === "photo" ? styles.photoBalance : null,
+          ]}
         >
-          <HomeAppearanceBackdrop appearance={appearance} />
+          {appearance.kind === "sahel" ? (
+            <View pointerEvents="none" style={styles.sahelTint}>
+              <HomeAppearanceBackdrop appearance={appearance} />
+            </View>
+          ) : (
+            <HomeAppearanceBackdrop appearance={appearance} />
+          )}
           <View style={styles.balanceTopLine}>
             <Text style={styles.eyebrow}>SOLDE DISPONIBLE</Text>
             <HomeIconAction
@@ -378,20 +397,13 @@ function HomeContent({
         </View>
       )}
 
-      <MotionPressable
-        accessibilityLabel="Personnaliser cet espace"
-        onPress={onCustomize}
-        style={styles.customize}
-      >
-        <Text style={styles.customizeText}>Personnaliser cet espace</Text>
-      </MotionPressable>
-
       <View style={styles.quickActions}>
         <HomeQuickAction
           accessibilityHint="Ouvre le transfert vers un utilisateur Mansa"
           icon="transfer"
           label="Envoyer"
           onPress={onOpenTransfer}
+          primary
         />
         <HomeQuickAction
           accessibilityHint="Ouvre la demande d’argent adressée à un contact Mansa"
@@ -408,7 +420,7 @@ function HomeContent({
         <HomeQuickAction
           accessibilityHint="Ouvre les cartes et l’historique du wallet"
           icon="finance"
-          label="Wallet"
+          label="Comptes"
           onPress={onOpenHistory}
         />
       </View>
@@ -455,7 +467,7 @@ function HomeContent({
 
       {snapshot === null && error !== null ? null : snapshot === null ||
         snapshot.history.length === 0 ? (
-        <ContentState message="Aucune écriture comptabilisée pour ce wallet." state="empty" />
+        <Text style={styles.emptyActivity}>Aucune opération pour le moment.</Text>
       ) : (
         <View style={styles.activityList}>
           {snapshot.history.slice(0, 6).map((entry, index) => (
@@ -511,24 +523,51 @@ function HomeContent({
         </View>
       )}
 
-      <View style={styles.sectionHeader}>
-        <View>
-          <Text accessibilityRole="header" style={styles.heading}>
-            Votre écosystème
-          </Text>
-          <Text style={styles.sectionCaption}>Pilotez chaque partie de votre quotidien Mansa</Text>
+      <HomeCardsRail
+        session={session}
+        connectionState={connectionState}
+        onOpenCards={onOpenCards}
+        onOpenCard={onOpenCard}
+      />
+      {__DEV__ && bannerPreviewVisible ? (
+        <View style={styles.bannerPreview}>
+          <View style={styles.bannerGlyph}>
+            <MansaIcon name="sparkle" color={home.accent} size={16} />
+          </View>
+          <View style={styles.bannerCopy}>
+            <Text style={styles.bannerKicker}>APERÇU · DÉMO</Text>
+            <Text style={styles.bannerTitle}>Un espace à votre façon</Text>
+            <Text style={styles.bannerCaption}>
+              Choisissez les raccourcis qui vous sont utiles.
+            </Text>
+          </View>
+          <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel="Masquer l’aperçu de bannière"
+            style={styles.bannerDismiss}
+            onPress={() => {
+              setBannerPreviewVisible(false);
+            }}
+          >
+            <Text style={styles.bannerDismissLabel}>×</Text>
+          </MotionPressable>
         </View>
+      ) : null}
+      <View style={styles.sectionHeader}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          Raccourcis
+        </Text>
+        <MotionPressable
+          accessibilityLabel="Organiser les widgets"
+          disabled={layoutKey === null}
+          onPress={() => {
+            setEditingWidgets(true);
+          }}
+          style={styles.sectionLink}
+        >
+          <Text style={styles.sectionLinkText}>Organiser</Text>
+        </MotionPressable>
       </View>
-      <MotionPressable
-        accessibilityLabel="Organiser les widgets"
-        disabled={layoutKey === null}
-        onPress={() => {
-          setEditingWidgets(true);
-        }}
-        style={styles.customize}
-      >
-        <Text style={styles.customizeText}>Organiser les widgets</Text>
-      </MotionPressable>
       {widgets.some(({ visible }) => visible) ? null : (
         <ContentState
           message="Tous vos widgets sont masqués. Vous pouvez en afficher à nouveau depuis Organiser les widgets."
@@ -581,15 +620,22 @@ const styles = StyleSheet.create({
   container: {
     backgroundColor: foundation.canvas,
     flexGrow: 1,
-    gap: spacing.lg,
+    gap: spacing.md,
     padding: spacing.md,
     paddingBottom: spacing.xxl,
   },
-  brandRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm, minHeight: 56 },
-  brandMark: { height: 48, width: 48 },
-  brandCopy: { flex: 1, gap: 1 },
-  title: { color: foundation.textPrimary, fontSize: 23, fontWeight: "700", letterSpacing: -0.5 },
-  subtitle: { color: foundation.textSecondary, fontSize: 13, fontWeight: "500" },
+  brandRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    minHeight: 44,
+  },
+  brandTitle: {
+    color: foundation.textPrimary,
+    fontSize: 17,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+  },
   iconAction: {
     alignItems: "center",
     backgroundColor: foundation.raisedSurface,
@@ -601,17 +647,15 @@ const styles = StyleSheet.create({
     width: 40,
   },
   balanceSurface: {
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    gap: spacing.md,
+    gap: spacing.xs,
     overflow: "hidden",
-    padding: spacing.md,
+    paddingBottom: spacing.sm,
   },
-  photoBalance: { justifyContent: "flex-end", minHeight: 235 },
+  styledBalance: { paddingHorizontal: spacing.sm, borderRadius: radius.md },
+  sahelTint: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, opacity: 0.3 },
+  photoBalance: { justifyContent: "flex-end", minHeight: 156, padding: spacing.sm },
   customize: { alignSelf: "flex-start", justifyContent: "center", minHeight: 44 },
-  customizeText: { color: home.accent, fontSize: 13, fontWeight: "700" },
+  customizeText: { color: foundation.textSecondary, fontSize: 12, fontWeight: "600" },
   balanceTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   eyebrow: {
     color: foundation.textSecondary,
@@ -619,7 +663,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     letterSpacing: 1.15,
   },
-  balance: { color: foundation.textPrimary, fontSize: 32, fontWeight: "700", letterSpacing: -1.2 },
+  balance: { color: foundation.textPrimary, fontSize: 39, fontWeight: "700", letterSpacing: -1.6 },
   balanceDivider: { backgroundColor: foundation.border, height: StyleSheet.hairlineWidth },
   balanceDetails: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
   balanceDetail: { flex: 1, gap: 3 },
@@ -636,18 +680,22 @@ const styles = StyleSheet.create({
   },
   updatedAt: { color: foundation.textSecondary, fontSize: 11, fontWeight: "500" },
   quickActions: { flexDirection: "row", gap: spacing.sm, justifyContent: "space-between" },
-  quickAction: { alignItems: "center", flex: 1, gap: spacing.sm },
+  quickAction: { alignItems: "center", flex: 1, gap: spacing.xs },
   quickActionGlyph: {
     alignItems: "center",
     backgroundColor: foundation.raisedSurface,
     borderColor: foundation.border,
     borderRadius: radius.pill,
     borderWidth: 1,
-    height: 48,
+    height: 44,
     justifyContent: "center",
-    width: 48,
+    width: 44,
   },
   quickActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
+  quickActionPrimary: {
+    backgroundColor: foundation.textPrimary,
+    borderColor: foundation.textPrimary,
+  },
   sectionHeader: { alignItems: "flex-end", flexDirection: "row", justifyContent: "space-between" },
   heading: {
     color: foundation.textPrimary,
@@ -658,19 +706,39 @@ const styles = StyleSheet.create({
   sectionCaption: { color: foundation.textTertiary, fontSize: 12, marginTop: 2 },
   sectionLink: { paddingBottom: 2, paddingLeft: spacing.sm, paddingTop: spacing.sm },
   sectionLinkText: { color: home.accent, fontSize: 13, fontWeight: "800" },
-  activityList: {
+  activityList: { overflow: "hidden" },
+  bannerPreview: {
+    alignItems: "center",
     backgroundColor: foundation.surface,
-    borderColor: foundation.border,
     borderRadius: radius.md,
-    borderWidth: 1,
-    overflow: "hidden",
+    borderColor: foundation.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+    paddingLeft: spacing.sm,
   },
+  bannerGlyph: {
+    width: 30,
+    height: 30,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: foundation.raisedSurface,
+  },
+  bannerCopy: { flex: 1, gap: 2 },
+  bannerKicker: { color: home.accent, fontSize: 9, fontWeight: "800", letterSpacing: 0.9 },
+  bannerTitle: { color: foundation.textPrimary, fontSize: 14, fontWeight: "700" },
+  bannerCaption: { color: foundation.textSecondary, fontSize: 11 },
+  bannerDismiss: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
+  bannerDismissLabel: { color: foundation.textSecondary, fontSize: 22 },
+  emptyActivity: { color: foundation.textSecondary, fontSize: 13, paddingVertical: spacing.sm },
   activity: {
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm,
-    minHeight: 66,
-    padding: spacing.md,
+    minHeight: 51,
+    paddingVertical: spacing.xs,
   },
   activityWithDivider: { borderColor: foundation.border, borderTopWidth: StyleSheet.hairlineWidth },
   activityDirection: {
@@ -701,25 +769,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
   },
   utilityActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
-  journeyGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  journeyContainer: { width: "48%" },
+  journeyGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginHorizontal: -spacing.xs,
+    rowGap: spacing.xs,
+  },
+  journeyContainer: { paddingHorizontal: spacing.xs, width: "50%" },
   journeyWide: { width: "100%" },
   journeyTile: {
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    gap: 4,
-    minHeight: 112,
-    padding: spacing.sm,
+    alignItems: "center",
+    borderBottomColor: foundation.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: spacing.xs,
+    minHeight: 53,
+    paddingVertical: spacing.xs,
   },
+  journeyCopy: { flex: 1, gap: 2 },
   journeyIcon: {
     alignItems: "center",
     backgroundColor: "rgba(207, 164, 87, 0.10)",
     borderRadius: radius.pill,
     height: 32,
     justifyContent: "center",
-    marginBottom: 2,
     width: 32,
   },
   journeyLabel: { color: foundation.textPrimary, fontSize: 13, fontWeight: "700" },

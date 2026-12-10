@@ -14,6 +14,16 @@ import { parseStoredSession } from "../src/api/session-record";
 
 const tokens = { accessToken: "access-one", refreshToken: "refresh-one", expiresIn: 900 };
 
+void test("login distinguishes a validation failure from a bad password and a server failure", () => {
+  const message = (status: number) =>
+    authenticationErrorMessage(new AuthApiError("Internal detail", status), "login");
+  assert.match(message(400), /12 à 128/u);
+  assert.match(message(401), /incorrect/u);
+  assert.match(message(403), /refusé/u);
+  assert.match(message(500), /erreur/u);
+  assert.doesNotMatch([400, 401, 403, 500].map(message).join(" "), /Internal detail/u);
+});
+
 void test("recovery refuses incomplete responses and exposes only the opaque identifier", async () => {
   const challengeId = "00000000-0000-4000-8000-000000000001";
   const response =

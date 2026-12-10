@@ -34,6 +34,15 @@ export function authenticationErrorMessage(error: unknown, action: "login" | "re
   if (action === "login" && error.status === 401) {
     return "Adresse e-mail ou mot de passe incorrect.";
   }
+  if (action === "login" && error.status === 400) {
+    return "Demande de connexion invalide. Vérifiez le format de l’adresse e-mail et la longueur du mot de passe (12 à 128 caractères).";
+  }
+  if (action === "login" && error.status === 403) {
+    return "Le serveur a refusé la connexion à cet espace.";
+  }
+  if (action === "login" && error.status >= 500) {
+    return "Le serveur a rencontré une erreur pendant la connexion.";
+  }
   if (action === "register" && error.status === 400) {
     return "Vérifiez les informations saisies. Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule et un chiffre.";
   }

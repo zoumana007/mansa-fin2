@@ -86,7 +86,7 @@ function WalletPanel({ wallet }: { wallet: ClientWalletContext }) {
   );
 }
 
-type Props = ClientRuntime & { onBack: () => void };
+type Props = ClientRuntime & { onBack: () => void; initialCardId?: string | null };
 type CardsDetail =
   | { kind: "guide" }
   | { kind: "card"; id: string }
@@ -95,7 +95,11 @@ type CardsDetail =
 export function CardsScreen(runtime: Props) {
   return (
     <CardsJourney
-      key={JSON.stringify([runtime.session?.apiBaseUrl, runtime.session?.payerWalletId])}
+      key={JSON.stringify([
+        runtime.session?.apiBaseUrl,
+        runtime.session?.payerWalletId,
+        runtime.initialCardId,
+      ])}
       {...runtime}
     />
   );
@@ -108,7 +112,9 @@ function CardsJourney(runtime: Props) {
   const [loading, setLoading] = useState(true);
   const [reloadKey, setReloadKey] = useState(0);
   const [walletError, setWalletError] = useState(false);
-  const [detail, setDetail] = useState<CardsDetail | null>(null);
+  const [detail, setDetail] = useState<CardsDetail | null>(() =>
+    runtime.initialCardId == null ? null : { kind: "card", id: runtime.initialCardId },
+  );
 
   useEffect(() => {
     let cancelled = false;

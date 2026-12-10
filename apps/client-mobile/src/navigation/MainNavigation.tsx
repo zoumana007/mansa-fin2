@@ -166,6 +166,7 @@ export function MainNavigation({
   const [clientProfile, setClientProfile] = useState<ClientProfile | null>(null);
   const [searchReturnTo, setSearchReturnTo] = useState<Tab>("Accueil");
   const [featureReturnTo, setFeatureReturnTo] = useState<Tab>("Accueil");
+  const [initialCardId, setInitialCardId] = useState<string | null>(null);
   const [cashReturnTo, setCashReturnTo] = useState<Tab | "Search">("Services");
   const [mansaPlusJourney, setMansaPlusJourney] = useState<MansaPlusDestination | null>(null);
   const [appearance, setAppearance] = useState<{ scope: string; value: HomeAppearance } | null>(
@@ -236,6 +237,7 @@ export function MainNavigation({
   };
 
   const openFeature = (view: "Cartes" | "MansaPoints" | "MesServices", returnTo: Tab) => {
+    setInitialCardId(null);
     setFeatureReturnTo(returnTo);
     setActive(view);
   };
@@ -445,6 +447,10 @@ export function MainNavigation({
               onOpenCards={() => {
                 openFeature("Cartes", "Accueil");
               }}
+              onOpenCard={(id) => {
+                openFeature("Cartes", "Accueil");
+                setInitialCardId(id);
+              }}
               onOpenDocuments={() => {
                 setActive("Documents");
               }}
@@ -578,6 +584,7 @@ export function MainNavigation({
               onBack={() => {
                 setActive(featureReturnTo);
               }}
+              initialCardId={initialCardId}
             />
           ) : active === "MansaPoints" ? (
             <LoyaltyScreen
