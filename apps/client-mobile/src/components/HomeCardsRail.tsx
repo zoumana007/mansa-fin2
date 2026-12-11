@@ -21,6 +21,7 @@ export function HomeCardsRail({
 }) {
   const { width } = useWindowDimensions();
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (session === null || connectionState !== "online") return;
     let active = true;
@@ -47,7 +48,7 @@ export function HomeCardsRail({
     return () => {
       active = false;
     };
-  }, [session, connectionState]);
+  }, [session, connectionState, attempt]);
   const online = session !== null && connectionState === "online";
   const cards = online && load.state === "ready" ? load.cards : [];
   const cardWidth = Math.max(100, Math.min(290, width - spacing.md * 2 - 44));
@@ -68,13 +69,30 @@ export function HomeCardsRail({
         </MotionPressable>
       </View>
       {cards.length === 0 ? (
-        <Text accessibilityLiveRegion="polite" style={styles.caption}>
-          {!online || load.state === "unavailable"
-            ? "Aperçu des cartes indisponible."
-            : load.state === "loading"
-              ? "Chargement des cartes…"
-              : "Aucune carte enregistrée."}
-        </Text>
+        <View style={styles.statusRow}>
+          <Text accessibilityLiveRegion="polite" style={[styles.caption, styles.statusCopy]}>
+            {!online
+              ? "Reconnectez-vous pour afficher vos cartes."
+              : load.state === "unavailable"
+                ? "Impossible de charger vos cartes."
+                : load.state === "loading"
+                  ? "Chargement des cartes…"
+                  : "Aucune carte enregistrée."}
+          </Text>
+          {online && load.state === "unavailable" ? (
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel="Réessayer de charger les cartes"
+              onPress={() => {
+                setLoad({ state: "loading" });
+                setAttempt((value) => value + 1);
+              }}
+              style={styles.link}
+            >
+              <Text style={styles.linkText}>Réessayer</Text>
+            </MotionPressable>
+          ) : null}
+        </View>
       ) : (
         <ScrollView
           horizontal
@@ -122,6 +140,8 @@ const styles = StyleSheet.create({
   link: { justifyContent: "center", minHeight: 44 },
   linkText: { color: visual.spaces.home.accent, fontSize: 13, fontWeight: "700" },
   caption: { color: f.textSecondary, fontSize: 13 },
+  statusRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  statusCopy: { flex: 1 },
   rail: { gap: spacing.sm },
   card: {
     flexDirection: "row",
