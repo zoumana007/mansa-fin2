@@ -152,15 +152,6 @@ export function TransferQuickSheet({
             <Text accessibilityRole="header" style={styles.title}>
               Nouveau paiement
             </Text>
-            <GlassActionButton
-              accessibilityHint="Ouvre le paiement par QR"
-              accessibilityLabel="Scanner un QR"
-              onPress={() => {
-                onSelect("Payer");
-              }}
-            >
-              <MansaIcon color={visual.spaces.transfers.accent} name="cards" />
-            </GlassActionButton>
           </View>
           <View style={styles.search}>
             <MansaIcon color={colors.textMuted} name="search" />
@@ -175,6 +166,17 @@ export function TransferQuickSheet({
               style={styles.input}
               value={query}
             />
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel="Ouvrir le paiement par QR"
+              onPress={() => {
+                cancelLookup();
+                onSelect("Payer");
+              }}
+              style={styles.searchQr}
+            >
+              <Text style={styles.searchQrLabel}>QR</Text>
+            </MotionPressable>
           </View>
           <ScrollView
             contentContainerStyle={styles.content}
@@ -341,7 +343,7 @@ const styles = StyleSheet.create({
   sheetHeader: {
     alignItems: "center",
     flexDirection: "row",
-    justifyContent: "space-between",
+    gap: spacing.sm,
     padding: spacing.md,
   },
   title: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
@@ -357,6 +359,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
   },
   input: { color: colors.text, flex: 1, minHeight: 48 },
+  searchQr: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
+  searchQrLabel: { color: visual.spaces.transfers.accent, fontWeight: "800" },
   content: { gap: spacing.md, padding: spacing.md },
   introBody: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   sectionTitle: {

@@ -66,6 +66,7 @@ export function ClipboardFeedback({ status }: { status: CopyStatus }) {
       <Animated.View
         style={[
           styles.capsule,
+          status === "copied" ? styles.copiedCapsule : styles.failedCapsule,
           reduced
             ? null
             : {
@@ -90,17 +91,30 @@ export function ClipboardFeedback({ status }: { status: CopyStatus }) {
 }
 
 const styles = StyleSheet.create({
-  overlay: { position: "absolute", bottom: spacing.lg, left: 0, right: 0, alignItems: "center" },
+  overlay: {
+    position: "absolute",
+    bottom: spacing.lg,
+    left: 0,
+    right: 0,
+    alignItems: "center",
+    zIndex: 2,
+  },
   capsule: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
-    backgroundColor: colors.surfaceGlass,
-    borderWidth: 1,
-    borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 28,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
+  },
+  copiedCapsule: {
+    backgroundColor: "rgba(17, 34, 29, 0.96)",
+    borderColor: "rgba(66, 197, 152, 0.55)",
+  },
+  failedCapsule: {
+    backgroundColor: "rgba(37, 24, 27, 0.96)",
+    borderColor: "rgba(238, 106, 106, 0.55)",
   },
   label: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   icon: { fontSize: typography.body, fontWeight: "800" },
