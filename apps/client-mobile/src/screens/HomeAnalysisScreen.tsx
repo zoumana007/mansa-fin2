@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ScrollView, StyleSheet, Text, View, type DimensionValue } from "react-native";
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type DimensionValue,
+} from "react-native";
 import Svg, { Circle, Path, Polyline } from "react-native-svg";
 
 import type { ClientRuntime } from "../api/client-session";
@@ -16,6 +24,7 @@ import {
 import { formatMinorAmount } from "../api/wallet";
 import { loadBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
+import { ClientModal } from "../components/ClientModal";
 import { MansaIcon } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
@@ -647,6 +656,10 @@ function SpendingWorldMap({
   forceDemo?: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
+  const [mapExpanded, setMapExpanded] = useState(false);
+  const [mapRevision, setMapRevision] = useState(0);
+  const [mapZoom, setMapZoom] = useState(1);
+  const { width } = useWindowDimensions();
   const [preview, setPreview] = useState(false);
   const demo = __DEV__ && (forceDemo || preview);
   const entries = demo ? demoCountries : data.state === "ready" ? data.value : noCountries;
@@ -664,6 +677,22 @@ function SpendingWorldMap({
   const selectedCode =
     selected !== null && groups.has(selected) ? selected : groups.keys().next().value;
   const selectedEntries = selectedCode === undefined ? [] : (groups.get(selectedCode) ?? []);
+  const mapPaths = (interactive: boolean) =>
+    worldCountries.map((country) => {
+      const code = country.code;
+      const active = code !== null && groups.has(code);
+      return (
+        <Path
+          key={country.name}
+          d={country.path}
+          fillRule="evenodd"
+          {...(active && interactive ? { onPress: () => setSelected(code) } : {})}
+          fill={active ? (code === selectedCode ? home.accent : "#886735") : "#252B36"}
+          stroke={code === selectedCode ? "#F5D99F" : "#101522"}
+          strokeWidth={0.8}
+        />
+      );
+    });
 
   return (
     <View style={styles.mapSurface}>
@@ -690,35 +719,128 @@ function SpendingWorldMap({
           ? "Cinq destinations d’exemple. Aucun de ces montants ne provient de votre compte."
           : "30 derniers jours · Pays indiqué sur le reçu, sans localisation. Montants hors frais."}
       </Text>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
+      <MotionPressable
+        accessibilityRole="button"
+        accessibilityLabel="Ouvrir la carte du monde en plein écran"
+        onPress={() => {
+          setMapZoom(1);
+          setMapExpanded(true);
+        }}
         style={styles.worldCanvas}
       >
-        <Svg width="100%" height="100%" viewBox="0 0 720 360">
-          {worldCountries.map((country) => {
-            const code = country.code;
-            const active = code !== null && groups.has(code);
-            return (
-              <Path
-                key={country.name}
-                d={country.path}
-                fillRule="evenodd"
-                {...(active
-                  ? {
-                      onPress: () => {
-                        setSelected(code);
-                      },
-                    }
-                  : {})}
-                fill={active ? (code === selectedCode ? home.accent : "#886735") : "#252B36"}
-                stroke={code === selectedCode ? "#F5D99F" : "#101522"}
-                strokeWidth={0.8}
-              />
-            );
-          })}
-        </Svg>
-      </View>
+        <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+          <Svg width="100%" height="100%" viewBox="0 0 720 360">
+            {mapPaths(false)}
+          </Svg>
+        </View>
+        <Text style={styles.mapExpandLabel}>Agrandir la carte ↗</Text>
+      </MotionPressable>
+      {mapExpanded ? (
+        <ClientModal
+          visible
+          onRequestClose={() => setMapExpanded(false)}
+          presentationStyle="fullScreen"
+        >
+          <View style={styles.mapModal}>
+            <View style={styles.mapDataRow}>
+              <Text accessibilityRole="header" style={styles.mapCountry}>
+                {demo ? "Carte du monde · Démo" : "Carte du monde"}
+              </Text>
+              <MotionPressable
+                accessibilityRole="button"
+                onPress={() => setMapExpanded(false)}
+                style={styles.mapPreview}
+              >
+                <Text style={styles.mapPreviewLabel}>Fermer</Text>
+              </MotionPressable>
+            </View>
+            <Text style={styles.mapBody}>
+              {Platform.OS === "ios"
+                ? "Pincez pour zoomer, puis glissez pour explorer."
+                : "Utilisez les commandes pour agrandir ou réduire la carte."}
+            </Text>
+            <ScrollView
+              key={mapRevision}
+              style={styles.mapViewport}
+              contentContainerStyle={styles.mapViewportContent}
+              minimumZoomScale={1}
+              maximumZoomScale={5}
+              pinchGestureEnabled
+              centerContent
+              zoomScale={Platform.OS === "ios" ? mapZoom : 1}
+            >
+              <Svg
+                width={Math.max(1, width - spacing.md * 2)}
+                height={Math.max(1, width - spacing.md * 2) / 2}
+                viewBox={
+                  Platform.OS === "ios"
+                    ? "0 0 720 360"
+                    : `${360 - 360 / mapZoom} ${180 - 180 / mapZoom} ${720 / mapZoom} ${360 / mapZoom}`
+                }
+              >
+                {mapPaths(true)}
+              </Svg>
+            </ScrollView>
+            <View style={styles.mapDataRow}>
+              <MotionPressable
+                accessibilityRole="button"
+                accessibilityLabel="Réduire le zoom"
+                onPress={() => setMapZoom((value) => Math.max(1, value - 0.5))}
+                style={styles.mapPreview}
+              >
+                <Text style={styles.mapPreviewLabel}>− Zoom</Text>
+              </MotionPressable>
+              <MotionPressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setMapZoom(1);
+                  setMapRevision((value) => value + 1);
+                }}
+                style={styles.mapPreview}
+              >
+                <Text style={styles.mapPreviewLabel}>Vue mondiale</Text>
+              </MotionPressable>
+              <MotionPressable
+                accessibilityRole="button"
+                accessibilityLabel="Agrandir le zoom"
+                onPress={() => setMapZoom((value) => Math.min(5, value + 0.5))}
+                style={styles.mapPreview}
+              >
+                <Text style={styles.mapPreviewLabel}>+ Zoom</Text>
+              </MotionPressable>
+            </View>
+            <Text accessibilityLiveRegion="polite" style={styles.mapCountry}>
+              {selectedCode === undefined ? "Aucune dépense par pays" : countryName(selectedCode)}
+            </Text>
+            {selectedEntries.map((entry) => (
+              <Text key={entry.currencyCode} style={styles.mapBody}>
+                {entry.count} paiements QR ·{" "}
+                {balanceVisible
+                  ? formatMinorAmount(entry.amount, entry.currencyCode)
+                  : "Montant masqué"}
+              </Text>
+            ))}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={styles.mapCountryRail}
+              contentContainerStyle={styles.currencyList}
+            >
+              {[...groups.keys()].map((code) => (
+                <MotionPressable
+                  key={code}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: code === selectedCode }}
+                  onPress={() => setSelected(code)}
+                  style={[styles.currency, code === selectedCode ? styles.currencyActive : null]}
+                >
+                  <Text style={styles.mapTitle}>{countryName(code)}</Text>
+                </MotionPressable>
+              ))}
+            </ScrollView>
+          </View>
+        </ClientModal>
+      ) : null}
       {!demo && data.state === "pending" ? (
         <EmptyInsight label="Chargement des pays indiqués sur vos reçus…" />
       ) : null}
@@ -1019,6 +1141,25 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     width: "100%",
   },
+  mapExpandLabel: {
+    alignSelf: "flex-end",
+    color: foundation.textPrimary,
+    backgroundColor: foundation.raisedSurface,
+    padding: spacing.xs,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  mapModal: {
+    flex: 1,
+    backgroundColor: foundation.canvas,
+    gap: spacing.sm,
+    padding: spacing.md,
+    paddingTop: spacing.xxl,
+    paddingBottom: spacing.xl,
+  },
+  mapViewport: { flex: 1, backgroundColor: "#0D111A", borderRadius: radius.md },
+  mapViewportContent: { flexGrow: 1, justifyContent: "center" },
+  mapCountryRail: { flexGrow: 0 },
   mapPreview: { justifyContent: "center", minHeight: 44, paddingHorizontal: spacing.xs },
   mapPreviewLabel: { color: home.accent, fontSize: 13, fontWeight: "700" },
   mapCountry: { color: foundation.textPrimary, fontSize: 20, fontWeight: "800" },
