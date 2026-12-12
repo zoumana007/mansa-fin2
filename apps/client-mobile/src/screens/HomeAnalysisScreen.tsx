@@ -55,6 +55,7 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
   const [requestedCurrency, setRequestedCurrency] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [balanceVisible, setBalanceVisible] = useState(false);
+  const [demoDashboard, setDemoDashboard] = useState(false);
   useEffect(() => {
     let active = true;
     void loadBalanceVisibility().then((visible) => {
@@ -140,7 +141,20 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
         </View>
       </View>
 
-      {runtime.session === null ? (
+      {__DEV__ ? (
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={() => setDemoDashboard((value) => !value)}
+          style={styles.refresh}
+        >
+          <Text style={styles.chartLabel}>
+            {demoDashboard ? "Revenir à mes données" : "Ouvrir l’analyse de démonstration"}
+          </Text>
+        </MotionPressable>
+      ) : null}
+      {__DEV__ && demoDashboard ? (
+        <DemoAnalysis />
+      ) : runtime.session === null ? (
         <ContentState
           message="Connectez-vous pour consulter votre analyse personnelle."
           state="empty"
@@ -379,18 +393,121 @@ const demoCountries: readonly ClientHomeSpendingCountry[] = [
   { countryCode: "MA", currencyCode: "MAD", amount: "28400", count: 3 },
 ];
 
+const demoCategories = [
+  { name: "Logement", amount: 140000, color: "#CAA86B" },
+  { name: "Courses", amount: 62000, color: "#82AADE" },
+  { name: "Transport", amount: 38500, color: "#68BBAA" },
+  { name: "Sorties", amount: 34500, color: "#B59AD3" },
+  { name: "Abonnements", amount: 15000, color: "#D3947C" },
+] as const;
+const demoSubscriptions = [
+  { name: "Studio Lune", amount: 7500 },
+  { name: "Sonora Démo", amount: 4500 },
+  { name: "Nuage Démo", amount: 3000 },
+] as const;
+const demoSavings = [
+  { name: "Coussin d’urgence", saved: 85000, goal: 150000 },
+  { name: "Voyage", saved: 42000, goal: 120000 },
+  { name: "Projet équipement", saved: 26000, goal: 80000 },
+] as const;
+const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
+
+function DemoAnalysis() {
+  const [paused, setPaused] = useState<readonly string[]>([]);
+  const income = 425000;
+  const spent = demoCategories.reduce((total, category) => total + category.amount, 0);
+  return (
+    <>
+      <View style={styles.hero}>
+        <Text style={styles.heroKicker}>DÉMO · DONNÉES FICTIVES</Text>
+        <Text style={styles.heroTitle}>Votre mois en un coup d’œil</Text>
+        <Text style={styles.heroBody}>Ces chiffres et actions ne touchent aucun compte.</Text>
+      </View>
+      <Section title="Entrées et sorties">
+        <Insight label="Entrées" value={demoAmount(income)} />
+        <Insight label="Dépenses" value={demoAmount(spent)} />
+        <Insight label="Entrées moins dépenses" value={demoAmount(income - spent)} />
+        <Insight
+          label="Évolution des dépenses"
+          value={`${demoAmount(320000 - spent)} de moins que le mois précédent`}
+        />
+        <Insight
+          label="Dépenses partagées"
+          value={`${demoAmount(36000)} inclus dans les dépenses · 3 partages`}
+        />
+      </Section>
+      <Section title="Où est parti l’argent ?">
+        <View
+          accessible
+          accessibilityLabel="Répartition des dépenses, détaillée dans la liste ci-dessous"
+          style={styles.demoBreakdown}
+        >
+          {demoCategories.map(({ name, amount, color }) => (
+            <View key={name} style={{ flex: amount, backgroundColor: color }} />
+          ))}
+        </View>
+        {demoCategories.map(({ name, amount }) => (
+          <Insight key={name} label={name} value={demoAmount(amount)} />
+        ))}
+      </Section>
+      <Section title="Dépenses dans le monde">
+        <SpendingWorldMap balanceVisible data={pending} currency={undefined} forceDemo />
+      </Section>
+      <Section title="Abonnements fictifs">
+        {demoSubscriptions.map(({ name, amount }) => {
+          const isPaused = paused.includes(name);
+          return (
+            <View key={name} style={styles.mapDataRow}>
+              <Text style={styles.mapBody}>
+                {name} · {demoAmount(amount)}/mois
+              </Text>
+              <MotionPressable
+                accessibilityRole="button"
+                accessibilityLabel={`${isPaused ? "Réactiver" : "Suspendre"} ${name} (démo)`}
+                onPress={() =>
+                  setPaused((current) =>
+                    current.includes(name)
+                      ? current.filter((value) => value !== name)
+                      : [...current, name],
+                  )
+                }
+                style={styles.mapPreview}
+              >
+                <Text style={styles.mapPreviewLabel}>{isPaused ? "Réactiver" : "Suspendre"}</Text>
+              </MotionPressable>
+            </View>
+          );
+        })}
+      </Section>
+      <Section title="Objectifs d’épargne fictifs">
+        {demoSavings.map(({ name, saved, goal }) => (
+          <View key={name} style={styles.insightStack}>
+            <Insight label={name} value={`${demoAmount(saved)} / ${demoAmount(goal)}`} />
+            <View style={styles.demoBreakdown}>
+              <View style={{ flex: saved, backgroundColor: home.accent }} />
+              <View style={{ flex: goal - saved, backgroundColor: foundation.raisedSurface }} />
+            </View>
+          </View>
+        ))}
+      </Section>
+    </>
+  );
+}
+
 function SpendingWorldMap({
   balanceVisible,
   data,
   currency,
+  forceDemo = false,
 }: {
   balanceVisible: boolean;
   data: Load<ClientHomeSpendingCountry[]>;
   currency: string | undefined;
+  forceDemo?: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState(false);
-  const demo = __DEV__ && preview;
+  const demo = __DEV__ && (forceDemo || preview);
   const entries = demo ? demoCountries : data.state === "ready" ? data.value : noCountries;
   const mapCurrency = demo ? undefined : currency;
   const groups = useMemo(() => {
@@ -413,7 +530,7 @@ function SpendingWorldMap({
         <Text style={styles.mapTitle}>
           {demo ? "DÉMO · Données fictives" : "Paiements QR par pays"}
         </Text>
-        {__DEV__ ? (
+        {__DEV__ && !forceDemo ? (
           <MotionPressable
             accessibilityRole="button"
             accessibilityState={{ selected: demo }}
@@ -553,6 +670,7 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  demoBreakdown: { height: 8, borderRadius: radius.pill, overflow: "hidden", flexDirection: "row" },
   container: {
     backgroundColor: foundation.canvas,
     flexGrow: 1,
