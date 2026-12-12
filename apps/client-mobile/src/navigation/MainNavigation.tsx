@@ -3,7 +3,7 @@ import type { SharedRequestEntry } from "../api/payment-request-link";
 import { StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { HomeScreen } from "../screens/HomeScreen";
-import { HomeAnalysisScreen } from "../screens/HomeAnalysisScreen";
+import { HomeAnalysisScreen, type HomeMapReturn } from "../screens/HomeAnalysisScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
@@ -133,7 +133,7 @@ export function MainNavigation({
     runtime.startPhoneVerification ? "ContactVerification" : "Accueil",
   );
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
-  const [activityAnalysisCountry, setActivityAnalysisCountry] = useState<string | null>(null);
+  const [activityAnalysisMap, setActivityAnalysisMap] = useState<HomeMapReturn | null>(null);
   const [activityExpenseFocus, setActivityExpenseFocus] = useState<string | null>(null);
   const [activityExpenseFlow, setActivityExpenseFlow] = useState<{ request: string | null } | null>(
     null,
@@ -225,7 +225,7 @@ export function MainNavigation({
   };
 
   const openActivity = (entryId: string | null = null, expenseReference: string | null = null) => {
-    setActivityAnalysisCountry(null);
+    setActivityAnalysisMap(null);
     setActivityEntryId(entryId);
     setActivityExpenseFocus(expenseReference);
     setActivityExpenseFlow(null);
@@ -521,7 +521,7 @@ export function MainNavigation({
               onBack={() => {
                 setActivityEntryId(null);
                 setActivityExpenseFocus(null);
-                setActive(activityAnalysisCountry === null ? "Accueil" : "HomeAnalysis");
+                setActive(activityAnalysisMap === null ? "Accueil" : "HomeAnalysis");
               }}
               onOpenSupport={(draft) => {
                 setSupportDraft(draft);
@@ -540,13 +540,13 @@ export function MainNavigation({
           ) : active === "HomeAnalysis" ? (
             <HomeAnalysisScreen
               {...runtime}
-              initialCountry={activityAnalysisCountry}
-              onOpenActivity={(entryId, countryCode) => {
+              initialMap={activityAnalysisMap}
+              onOpenActivity={(entryId, map) => {
                 openActivity(entryId);
-                setActivityAnalysisCountry(countryCode);
+                setActivityAnalysisMap(map);
               }}
               onBack={() => {
-                setActivityAnalysisCountry(null);
+                setActivityAnalysisMap(null);
                 setActive("Accueil");
               }}
             />

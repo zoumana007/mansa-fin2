@@ -13,6 +13,24 @@ import {
   selectHomeAnalysisCurrency,
 } from "../src/utils/home-analysis";
 
+test("returning from a mapped payment restores the country and map viewport", () => {
+  const analysis = readFileSync(
+    new URL("../src/screens/HomeAnalysisScreen.tsx", import.meta.url),
+    "utf8",
+  );
+  const navigation = readFileSync(
+    new URL("../src/navigation/MainNavigation.tsx", import.meta.url),
+    "utf8",
+  );
+  assert.match(analysis, /onOpenActivity\?\.\(entry\.entryId, \{/);
+  assert.match(analysis, /zoom: nativeZoom\.current/);
+  assert.match(analysis, /offset: nativeOffset\.current/);
+  assert.match(analysis, /useState\(initialMap\?\.zoom \?\? 1\)/);
+  assert.match(analysis, /contentOffset=\{initialOffset\}/);
+  assert.match(navigation, /initialMap=\{activityAnalysisMap\}/);
+  assert.match(navigation, /openActivity\(entryId\);\s*setActivityAnalysisMap\(map\);/);
+});
+
 const payload = {
   previousStart: "2026-12-31T12:00:00.000Z",
   currentStart: "2027-01-30T12:00:00.000Z",

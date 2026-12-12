@@ -39,10 +39,18 @@ const visual = canonicalMansaClientVisualDirection;
 const foundation = visual.foundations;
 const home = visual.spaces.home;
 
+export type HomeMapReturn = {
+  countryCode: string;
+  expanded: boolean;
+  zoom: number;
+  center: { x: number; y: number };
+  offset: { x: number; y: number };
+  currency: string | null;
+};
 type Props = ClientRuntime & {
   onBack: () => void;
-  onOpenActivity?: (entryId: string, countryCode: string) => void;
-  initialCountry?: string | null;
+  onOpenActivity?: (entryId: string, map: HomeMapReturn) => void;
+  initialMap?: HomeMapReturn | null;
 };
 type Load<T> = { state: "pending" } | { state: "failed" } | { state: "ready"; value: T };
 const pending = { state: "pending" } as const;
@@ -62,13 +70,15 @@ export function HomeAnalysisScreen(props: Props) {
   );
 }
 
-function HomeAnalysisJourney({ onBack, onOpenActivity, initialCountry, ...runtime }: Props) {
+function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }: Props) {
   const [analysis, setAnalysis] = useState<Load<ClientHomeAnalysis>>(pending);
   const [subscriptions, setSubscriptions] = useState<Load<ClientSubscriptionCandidate[]>>(pending);
   const [unusual, setUnusual] = useState<Load<ClientUnusualMerchantSpending[]>>(pending);
   const [countryPayments, setCountryPayments] =
     useState<Load<ClientHomeSpendingCountry[]>>(pending);
-  const [requestedCurrency, setRequestedCurrency] = useState<string | null>(null);
+  const [requestedCurrency, setRequestedCurrency] = useState<string | null>(
+    initialMap?.currency ?? null,
+  );
   const [reload, setReload] = useState(0);
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [demoDashboard, setDemoDashboard] = useState(false);
@@ -440,7 +450,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialCountry, ...runtim
           <Section title="Dépenses dans le monde">
             <SpendingWorldMap
               session={runtime.session}
-              initialCountry={initialCountry ?? null}
+              initialMap={initialMap ?? null}
               onOpenActivity={onOpenActivity}
               data={countryPayments}
               currency={currency}
@@ -683,7 +693,7 @@ function DemoAnalysis() {
 
 function SpendingWorldMap({
   session,
-  initialCountry = null,
+  initialMap = null,
   onOpenActivity,
   balanceVisible,
   data,
@@ -691,20 +701,24 @@ function SpendingWorldMap({
   forceDemo = false,
 }: {
   session?: ClientRuntime["session"];
-  initialCountry?: string | null;
-  onOpenActivity?: ((entryId: string, countryCode: string) => void) | undefined;
+  initialMap?: HomeMapReturn | null;
+  onOpenActivity?: ((entryId: string, map: HomeMapReturn) => void) | undefined;
   balanceVisible: boolean;
   data: Load<ClientHomeSpendingCountry[]>;
   currency: string | undefined;
   forceDemo?: boolean;
 }) {
-  const [selected, setSelected] = useState<string | null>(initialCountry);
-  const [mapExpanded, setMapExpanded] = useState(false);
-  const [detailCountry, setDetailCountry] = useState<string | null>(initialCountry);
+  const [selected, setSelected] = useState<string | null>(initialMap?.countryCode ?? null);
+  const [mapExpanded, setMapExpanded] = useState(initialMap?.expanded ?? false);
+  const [detailCountry, setDetailCountry] = useState<string | null>(
+    initialMap?.countryCode ?? null,
+  );
   const [mapRevision, setMapRevision] = useState(0);
-  const [mapZoom, setMapZoom] = useState(1);
-  const [mapCenter, setMapCenter] = useState({ x: 360, y: 180 });
-  const nativeZoom = useRef(1);
+  const [mapZoom, setMapZoom] = useState(initialMap?.zoom ?? 1);
+  const [mapCenter, setMapCenter] = useState(initialMap?.center ?? { x: 360, y: 180 });
+  const [initialOffset, setInitialOffset] = useState(initialMap?.offset ?? { x: 0, y: 0 });
+  const nativeZoom = useRef(initialMap?.zoom ?? 1);
+  const nativeOffset = useRef(initialMap?.offset ?? { x: 0, y: 0 });
   const drag = useRef<{ x: number; y: number; distance: number } | null>(null);
   const { width } = useWindowDimensions();
   const mapWidth = Math.max(1, width - spacing.md * 2);
@@ -736,6 +750,8 @@ function SpendingWorldMap({
   };
   const resetMap = () => {
     nativeZoom.current = 1;
+    nativeOffset.current = { x: 0, y: 0 };
+    setInitialOffset(nativeOffset.current);
     setMapZoom(1);
     setMapCenter({ x: 360, y: 180 });
     setMapRevision((value) => value + 1);
@@ -887,7 +903,14 @@ function SpendingWorldMap({
                     disabled={onOpenActivity === undefined}
                     onPress={() => {
                       setMapExpanded(false);
-                      onOpenActivity?.(entry.entryId, selectedCode);
+                      onOpenActivity?.(entry.entryId, {
+                        countryCode: selectedCode,
+                        expanded: mapExpanded,
+                        zoom: nativeZoom.current,
+                        center: mapCenter,
+                        offset: nativeOffset.current,
+                        currency: currency ?? null,
+                      });
                     }}
                     style={styles.countrySpendRow}
                   >
@@ -997,8 +1020,10 @@ function SpendingWorldMap({
                 pinchGestureEnabled
                 centerContent
                 zoomScale={mapZoom}
+                contentOffset={initialOffset}
                 onScroll={(event) => {
                   nativeZoom.current = event.nativeEvent.zoomScale ?? nativeZoom.current;
+                  nativeOffset.current = event.nativeEvent.contentOffset;
                 }}
                 scrollEventThrottle={32}
               >
