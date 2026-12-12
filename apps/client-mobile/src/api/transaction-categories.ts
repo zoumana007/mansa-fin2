@@ -54,15 +54,19 @@ export interface ClientHomeCountryPayment {
   amount: string;
 }
 
+export type HomeMapDays = 7 | 30 | 90 | 365;
+const countryMapQuery = (days: HomeMapDays) => (days === 30 ? "" : `?days=${days}`);
+
 export async function getClientHomeCountryPayments(
   session: ClientSession,
   countryCode: string,
   fetcher?: typeof fetch,
+  days: HomeMapDays = 30,
 ) {
   if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error("Pays invalide.");
   const response = await request<unknown>(
     session,
-    `/v1/transaction-categories/summary/home/countries/${countryCode}/payments`,
+    `/v1/transaction-categories/summary/home/countries/${countryCode}/payments${countryMapQuery(days)}`,
     "GET",
     undefined,
     fetcher,
@@ -238,10 +242,11 @@ export async function getClientHomeAnalysis(session: ClientSession, fetcher?: ty
 export async function getClientHomeSpendingCountries(
   session: ClientSession,
   fetcher?: typeof fetch,
+  days: HomeMapDays = 30,
 ) {
   const response = await request<unknown>(
     session,
-    "/v1/transaction-categories/summary/home/countries",
+    `/v1/transaction-categories/summary/home/countries${countryMapQuery(days)}`,
     "GET",
     undefined,
     fetcher,

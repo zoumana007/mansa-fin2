@@ -4,6 +4,10 @@ import { BudgetService } from "../budget/budget.service.js";
 import { PrismaService } from "../database/prisma.service.js";
 
 const comparisonWindowMs = 30 * 24 * 60 * 60 * 1_000;
+function countryMapWindow(now: Date, days = "30") {
+  if (!["7", "30", "90", "365"].includes(days)) throw new BadRequestException("Invalid map period");
+  return { gte: new Date(now.getTime() - Number(days) * 86_400_000), lt: now };
+}
 interface AnalysisRange {
   gte: Date;
   lt: Date;
@@ -78,9 +82,9 @@ export class TransactionCategoryService {
     };
   }
 
-  async homeSpendingCountries(userId: string, now = new Date()) {
+  async homeSpendingCountries(userId: string, now = new Date(), days?: string) {
     await this.guard(userId);
-    const start = new Date(now.getTime() - comparisonWindowMs);
+    const range = countryMapWindow(now, days);
     const rows = await this.prisma.paymentReceipt.groupBy({
       by: ["countryCode", "currencyCode"],
       where: {
@@ -91,7 +95,7 @@ export class TransactionCategoryService {
           payerWallet: { ownerUserId: userId },
           status: "COMPLETED",
           merchantQrCode: { status: "CONSUMED" },
-          ledgerTransaction: { status: "POSTED", effectiveAt: { gte: start, lt: now } },
+          ledgerTransaction: { status: "POSTED", effectiveAt: range },
         },
       },
       _count: { _all: true },
@@ -112,10 +116,10 @@ export class TransactionCategoryService {
     );
   }
 
-  async homeCountryPayments(userId: string, countryCode: string, now = new Date()) {
+  async homeCountryPayments(userId: string, countryCode: string, now = new Date(), days?: string) {
     await this.guard(userId);
     if (!/^[A-Z]{2}$/.test(countryCode)) throw new BadRequestException("Invalid country code");
-    const range = { gte: new Date(now.getTime() - comparisonWindowMs), lt: now };
+    const range = countryMapWindow(now, days);
     const receipts = await this.prisma.paymentReceipt.findMany({
       where: {
         countryCode,

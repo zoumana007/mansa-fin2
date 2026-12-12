@@ -20,6 +20,7 @@ import {
   getClientUnusualMerchantSpending,
   type ClientHomeAnalysis,
   type ClientHomeCountryPayment,
+  type HomeMapDays,
   type ClientHomeSpendingCountry,
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
@@ -46,6 +47,7 @@ export type HomeMapReturn = {
   center: { x: number; y: number };
   offset: { x: number; y: number };
   currency: string | null;
+  days: HomeMapDays;
 };
 type Props = ClientRuntime & {
   onBack: () => void;
@@ -76,6 +78,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
   const [unusual, setUnusual] = useState<Load<ClientUnusualMerchantSpending[]>>(pending);
   const [countryPayments, setCountryPayments] =
     useState<Load<ClientHomeSpendingCountry[]>>(pending);
+  const [mapDays, setMapDays] = useState<HomeMapDays>(initialMap?.days ?? 30);
   const [requestedCurrency, setRequestedCurrency] = useState<string | null>(
     initialMap?.currency ?? null,
   );
@@ -109,13 +112,28 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
         });
     };
     load(getClientHomeAnalysis(runtime.session), setAnalysis);
-    load(getClientHomeSpendingCountries(runtime.session), setCountryPayments);
     load(getClientSubscriptionCandidates(runtime.session), setSubscriptions);
     load(getClientUnusualMerchantSpending(runtime.session), setUnusual);
     return () => {
       cancelled = true;
     };
   }, [reload, runtime.connectionState, runtime.session]);
+  useEffect(() => {
+    if (runtime.session === null || runtime.connectionState !== "online") return;
+    let active = true;
+    setCountryPayments(pending);
+    void getClientHomeSpendingCountries(runtime.session, undefined, mapDays).then(
+      (value) => {
+        if (active) setCountryPayments({ state: "ready", value });
+      },
+      () => {
+        if (active) setCountryPayments(failed);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [mapDays, reload, runtime.connectionState, runtime.session]);
 
   const snapshot = analysis.state === "ready" ? analysis.value : null;
   const { currencies, currency } = useMemo(
@@ -453,6 +471,12 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
               initialMap={initialMap ?? null}
               onOpenActivity={onOpenActivity}
               data={countryPayments}
+              days={mapDays}
+              onChangeDays={(value) => {
+                if (value === mapDays) return;
+                setCountryPayments(pending);
+                setMapDays(value);
+              }}
               currency={currency}
               balanceVisible={balanceVisible}
             />
@@ -698,6 +722,8 @@ function SpendingWorldMap({
   balanceVisible,
   data,
   currency,
+  days = 30,
+  onChangeDays,
   forceDemo = false,
 }: {
   session?: ClientRuntime["session"];
@@ -706,6 +732,8 @@ function SpendingWorldMap({
   balanceVisible: boolean;
   data: Load<ClientHomeSpendingCountry[]>;
   currency: string | undefined;
+  days?: HomeMapDays;
+  onChangeDays?: (days: HomeMapDays) => void;
   forceDemo?: boolean;
 }) {
   const [selected, setSelected] = useState<string | null>(initialMap?.countryCode ?? null);
@@ -806,26 +834,31 @@ function SpendingWorldMap({
   const [recent, setRecent] = useState<{
     code: string;
     session: ClientRuntime["session"];
+    days: HomeMapDays;
     result: Load<ClientHomeCountryPayment[]>;
   } | null>(null);
   useEffect(() => {
     if (demo || !selectedDetailOpen || selectedCode === undefined || session == null) return;
     let active = true;
     setRecent(null);
-    void getClientHomeCountryPayments(session, selectedCode).then(
+    void getClientHomeCountryPayments(session, selectedCode, undefined, days).then(
       (value) => {
-        if (active) setRecent({ code: selectedCode, session, result: { state: "ready", value } });
+        if (active)
+          setRecent({ code: selectedCode, session, days, result: { state: "ready", value } });
       },
       () => {
-        if (active) setRecent({ code: selectedCode, session, result: failed });
+        if (active) setRecent({ code: selectedCode, session, days, result: failed });
       },
     );
     return () => {
       active = false;
     };
-  }, [demo, selectedCode, selectedDetailOpen, session]);
+  }, [days, demo, selectedCode, selectedDetailOpen, session]);
   const recentForCountry =
-    recent !== null && recent.code === selectedCode && recent.session === session
+    recent !== null &&
+    recent.code === selectedCode &&
+    recent.session === session &&
+    recent.days === days
       ? recent.result
       : pending;
   const selectedSummary =
@@ -853,7 +886,7 @@ function SpendingWorldMap({
         {selectedDetailOpen ? (
           <>
             <Text style={styles.mapBody}>
-              {demo ? "Période fictive · novembre" : "30 derniers jours · montants hors frais"}
+              {demo ? "Période fictive · novembre" : `${days} derniers jours · montants hors frais`}
             </Text>
             {selectedEntries.map((entry) => (
               <View key={entry.currencyCode} style={styles.mapDataRow}>
@@ -910,6 +943,7 @@ function SpendingWorldMap({
                         center: mapCenter,
                         offset: nativeOffset.current,
                         currency: currency ?? null,
+                        days,
                       });
                     }}
                     style={styles.countrySpendRow}
@@ -949,6 +983,27 @@ function SpendingWorldMap({
         />
       );
     });
+  const periodSelector =
+    demo || onChangeDays === undefined ? null : (
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Période de la carte"
+        style={styles.currencyList}
+      >
+        {([7, 30, 90, 365] as const).map((value) => (
+          <MotionPressable
+            key={value}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: days === value }}
+            accessibilityLabel={`${value} derniers jours`}
+            onPress={() => onChangeDays(value)}
+            style={[styles.currency, days === value ? styles.currencyActive : null]}
+          >
+            <Text style={styles.mapTitle}>{value === 365 ? "1 an" : `${value} j`}</Text>
+          </MotionPressable>
+        ))}
+      </View>
+    );
 
   return (
     <View style={styles.mapSurface}>
@@ -973,8 +1028,9 @@ function SpendingWorldMap({
       <Text style={styles.mapBody}>
         {demo
           ? "Cinq destinations d’exemple. Aucun de ces montants ne provient de votre compte."
-          : "30 derniers jours · Pays indiqué sur le reçu, sans localisation. Montants hors frais."}
+          : `${days} derniers jours · Pays indiqué sur le reçu. Montants hors frais.`}
       </Text>
+      {periodSelector}
       <MotionPressable
         accessibilityRole="button"
         accessibilityLabel="Ouvrir la carte du monde en plein écran"
@@ -1010,6 +1066,7 @@ function SpendingWorldMap({
               </MotionPressable>
             </View>
             <Text style={styles.mapBody}>Pincez pour zoomer, puis glissez pour explorer.</Text>
+            {periodSelector}
             {Platform.OS === "ios" ? (
               <ScrollView
                 key={mapRevision}

@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, Req } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Get,
+  Header,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  Req,
+} from "@nestjs/common";
 import { IsIn, IsString, Length } from "class-validator";
 import { RequireAuthenticated } from "../security/access.decorators.js";
 import type { AuthenticatedRequest } from "../security/authenticated-request.js";
@@ -27,16 +37,22 @@ export class TransactionCategoryController {
   }
   @Get("summary/home/countries")
   @Header("Cache-Control", "private, no-store")
-  homeSpendingCountries(@Req() request: AuthenticatedRequest) {
-    return this.categories.homeSpendingCountries(request.authentication.userId);
+  homeSpendingCountries(@Req() request: AuthenticatedRequest, @Query("days") days?: string) {
+    return this.categories.homeSpendingCountries(request.authentication.userId, undefined, days);
   }
   @Get("summary/home/countries/:countryCode/payments")
   @Header("Cache-Control", "private, no-store")
   homeCountryPayments(
     @Param("countryCode") countryCode: string,
     @Req() request: AuthenticatedRequest,
+    @Query("days") days?: string,
   ) {
-    return this.categories.homeCountryPayments(request.authentication.userId, countryCode);
+    return this.categories.homeCountryPayments(
+      request.authentication.userId,
+      countryCode,
+      undefined,
+      days,
+    );
   }
   @Get("summary/periods") periodComparison(@Req() request: AuthenticatedRequest) {
     return this.categories.periodComparison(request.authentication.userId);

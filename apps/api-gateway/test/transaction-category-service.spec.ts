@@ -3,6 +3,25 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
+void test("map accepts a bounded yearly window and rejects unsupported periods", async () => {
+  const now = new Date("2027-03-01T12:00:00.000Z");
+  let query: unknown;
+  const service = new TransactionCategoryService(
+    {
+      paymentReceipt: {
+        groupBy: (value: unknown) => {
+          query = value;
+          return Promise.resolve([]);
+        },
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  await assert.rejects(service.homeSpendingCountries("owner", now, "9999"), /Invalid map period/);
+  assert.equal(query, undefined);
+  await service.homeSpendingCountries("owner", now, "365");
+  assert.match(JSON.stringify(query), /2026-03-01T12:00:00.000Z/);
+});
 void test("country detail returns only the exact payer debit entry for a scoped QR receipt", async () => {
   const now = new Date("2027-03-01T12:00:00.000Z");
   let scope: unknown;
