@@ -17,6 +17,7 @@ import { ContentState } from "../components/ContentState";
 import { QrScanner } from "../components/QrScanner";
 import { getClientProfileOverview, type ClientProfile } from "../api/profile";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import type { PendingQrPayment } from "../api/pending-qr-record";
 import { closePendingQr, loadPendingQr, submitPendingQr } from "../services/pending-qr-payment";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
@@ -349,7 +350,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
           state="empty"
         />
       ) : null}
-      <GlassPanel accentColor={qrTheme.accent}>
+      <View style={styles.intro}>
         <Text accessibilityRole="header" style={styles.title}>
           Payer par QR
         </Text>
@@ -359,7 +360,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
             avant toute confirmation.
           </Text>
         ) : null}
-      </GlassPanel>
+      </View>
       {resolved === null ? (
         <>
           <View style={styles.qrActions}>
@@ -479,8 +480,10 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
   );
 }
 
+const f = visual.foundations;
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.md, padding: spacing.md },
+  intro: { gap: spacing.xs, paddingVertical: spacing.xs },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 24 },
@@ -496,12 +499,12 @@ const styles = StyleSheet.create({
   qrFrame: { backgroundColor: "#F7F9FC", borderRadius: radius.lg, padding: spacing.md },
   personalHandle: { color: qrTheme.accent, fontSize: typography.body, fontWeight: "800" },
   input: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: qrTheme.accent,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
-    minHeight: 120,
+    minHeight: 80,
     padding: spacing.md,
     textAlignVertical: "top",
   },
