@@ -3,6 +3,37 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
+void test("map lists completed internal transfers separately from merchant spending", async () => {
+  let where: unknown;
+  const service = new TransactionCategoryService(
+    {
+      transfer: {
+        groupBy: (query: { where: unknown }) => {
+          where = query.where;
+          return Promise.resolve([
+            {
+              countryCode: "ML",
+              currencyCode: "XOF",
+              _sum: { amount: 1000n },
+              _count: { _all: 1 },
+            },
+          ]);
+        },
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(
+    await service.homeSpendingCountries("owner", new Date("2027-03-01"), "7", "transfers"),
+    [{ countryCode: "ML", currencyCode: "XOF", amount: "1000", count: 1 }],
+  );
+  assert.match(
+    JSON.stringify(where, (_, value: unknown) =>
+      typeof value === "bigint" ? value.toString() : value,
+    ),
+    /"type":"MANSA_TO_MANSA".*"initiatedByUserId":"owner".*"status":"POSTED"/,
+  );
+});
 void test("map accepts a bounded yearly window and rejects unsupported periods", async () => {
   const now = new Date("2027-03-01T12:00:00.000Z");
   let query: unknown;

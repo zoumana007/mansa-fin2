@@ -82,9 +82,32 @@ export class TransactionCategoryService {
     };
   }
 
-  async homeSpendingCountries(userId: string, now = new Date(), days?: string) {
+  async homeSpendingCountries(userId: string, now = new Date(), days?: string, kind = "spending") {
     await this.guard(userId);
     const range = countryMapWindow(now, days);
+    if (kind === "transfers") {
+      // Internal transfers bind both wallets to the same country context at execution.
+      const groups = await this.prisma.transfer.groupBy({
+        by: ["countryCode", "currencyCode"],
+        where: this.countryTransferScope(userId, range),
+        _count: { _all: true },
+        _sum: { amount: true },
+        orderBy: [{ countryCode: "asc" }, { currencyCode: "asc" }],
+      });
+      return groups.flatMap((row) =>
+        row._sum.amount === null || row._sum.amount <= 0n || !/^[A-Z]{2}$/.test(row.countryCode)
+          ? []
+          : [
+              {
+                countryCode: row.countryCode,
+                currencyCode: row.currencyCode,
+                amount: row._sum.amount.toString(),
+                count: row._count._all,
+              },
+            ],
+      );
+    }
+    if (kind !== "spending") throw new BadRequestException("Invalid map activity kind");
     const rows = await this.prisma.paymentReceipt.groupBy({
       by: ["countryCode", "currencyCode"],
       where: {
@@ -123,6 +146,7 @@ export class TransactionCategoryService {
     days?: string,
     page = "0",
     currency?: string,
+    kind = "spending",
   ) {
     await this.guard(userId);
     if (!/^[A-Z]{2}$/.test(countryCode)) throw new BadRequestException("Invalid country code");
@@ -132,6 +156,61 @@ export class TransactionCategoryService {
     )
       throw new BadRequestException("Invalid map history filters");
     const range = countryMapWindow(now, days);
+    if (kind === "transfers") {
+      const transfers = await this.prisma.transfer.findMany({
+        where: {
+          ...this.countryTransferScope(userId, range),
+          countryCode,
+          ...(currency === undefined ? {} : { currencyCode: currency }),
+        },
+        orderBy: [{ payment: { ledgerTransaction: { effectiveAt: "desc" } } }, { id: "desc" }],
+        take: 3,
+        ...(page === "0" ? {} : { skip: Number(page) * 3 }),
+        select: {
+          amount: true,
+          currencyCode: true,
+          recipientHandle: true,
+          senderWallet: { select: { ledgerAccountId: true } },
+          payment: {
+            select: {
+              ledgerTransaction: {
+                select: {
+                  effectiveAt: true,
+                  entries: {
+                    where: {
+                      status: "POSTED",
+                      direction: "DEBIT",
+                      account: { wallet: { ownerUserId: userId } },
+                    },
+                    orderBy: { sequence: "asc" },
+                    select: { id: true, accountId: true },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return transfers.flatMap((transfer) => {
+        const transaction = transfer.payment?.ledgerTransaction;
+        const entry = transaction?.entries.find(
+          ({ accountId }) => accountId === transfer.senderWallet.ledgerAccountId,
+        );
+        return transaction == null || entry === undefined
+          ? []
+          : [
+              {
+                entryId: entry.id,
+                merchantName: `@${transfer.recipientHandle}`,
+                effectiveAt: transaction.effectiveAt.toISOString(),
+                countryCode,
+                currencyCode: transfer.currencyCode,
+                amount: transfer.amount.toString(),
+              },
+            ];
+      });
+    }
+    if (kind !== "spending") throw new BadRequestException("Invalid map activity kind");
     const receipts = await this.prisma.paymentReceipt.findMany({
       where: {
         countryCode,
@@ -191,6 +270,17 @@ export class TransactionCategoryService {
         },
       ];
     });
+  }
+
+  private countryTransferScope(userId: string, range: AnalysisRange) {
+    return {
+      type: "MANSA_TO_MANSA",
+      status: "COMPLETED",
+      initiatedByUserId: userId,
+      senderWallet: { ownerUserId: userId },
+      amount: { gt: 0n },
+      payment: { status: "COMPLETED", ledgerTransaction: { status: "POSTED", effectiveAt: range } },
+    } as const;
   }
 
   private async readCategoryTotals(userId: string, range?: AnalysisRange) {

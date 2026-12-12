@@ -37,8 +37,17 @@ export class TransactionCategoryController {
   }
   @Get("summary/home/countries")
   @Header("Cache-Control", "private, no-store")
-  homeSpendingCountries(@Req() request: AuthenticatedRequest, @Query("days") days?: string) {
-    return this.categories.homeSpendingCountries(request.authentication.userId, undefined, days);
+  homeSpendingCountries(
+    @Req() request: AuthenticatedRequest,
+    @Query("days") days?: string,
+    @Query("kind") kind?: string,
+  ) {
+    return this.categories.homeSpendingCountries(
+      request.authentication.userId,
+      undefined,
+      days,
+      kind,
+    );
   }
   @Get("summary/home/countries/:countryCode/payments")
   @Header("Cache-Control", "private, no-store")
@@ -48,6 +57,7 @@ export class TransactionCategoryController {
     @Query("days") days?: string,
     @Query("page") page?: string,
     @Query("currency") currency?: string,
+    @Query("kind") kind?: string,
   ) {
     return this.categories.homeCountryPayments(
       request.authentication.userId,
@@ -56,6 +66,7 @@ export class TransactionCategoryController {
       days,
       page,
       currency,
+      kind,
     );
   }
   @Get("summary/periods") periodComparison(@Req() request: AuthenticatedRequest) {

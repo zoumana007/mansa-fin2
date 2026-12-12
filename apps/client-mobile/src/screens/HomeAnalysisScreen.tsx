@@ -21,6 +21,7 @@ import {
   type ClientHomeAnalysis,
   type ClientHomeCountryPayment,
   type HomeMapDays,
+  type HomeMapKind,
   type ClientHomeSpendingCountry,
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
@@ -49,6 +50,7 @@ export type HomeMapReturn = {
   currency: string | null;
   days: HomeMapDays;
   historyPage: number;
+  kind: HomeMapKind;
 };
 type Props = ClientRuntime & {
   onBack: () => void;
@@ -80,6 +82,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
   const [countryPayments, setCountryPayments] =
     useState<Load<ClientHomeSpendingCountry[]>>(pending);
   const [mapDays, setMapDays] = useState<HomeMapDays>(initialMap?.days ?? 30);
+  const [mapKind, setMapKind] = useState<HomeMapKind>(initialMap?.kind ?? "spending");
   const [requestedCurrency, setRequestedCurrency] = useState<string | null>(
     initialMap?.currency ?? null,
   );
@@ -123,7 +126,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
     if (runtime.session === null || runtime.connectionState !== "online") return;
     let active = true;
     setCountryPayments(pending);
-    void getClientHomeSpendingCountries(runtime.session, undefined, mapDays).then(
+    void getClientHomeSpendingCountries(runtime.session, undefined, mapDays, mapKind).then(
       (value) => {
         if (active) setCountryPayments({ state: "ready", value });
       },
@@ -134,7 +137,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
     return () => {
       active = false;
     };
-  }, [mapDays, reload, runtime.connectionState, runtime.session]);
+  }, [mapDays, mapKind, reload, runtime.connectionState, runtime.session]);
 
   const snapshot = analysis.state === "ready" ? analysis.value : null;
   const { currencies, currency } = useMemo(
@@ -466,13 +469,19 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
             )}
           </Section>
 
-          <Section title="Dépenses dans le monde">
+          <Section title="Activité dans le monde">
             <SpendingWorldMap
               session={runtime.session}
               initialMap={initialMap ?? null}
               onOpenActivity={onOpenActivity}
               data={countryPayments}
               days={mapDays}
+              kind={mapKind}
+              onChangeKind={(value) => {
+                if (value === mapKind) return;
+                setCountryPayments(pending);
+                setMapKind(value);
+              }}
               onChangeDays={(value) => {
                 if (value === mapDays) return;
                 setCountryPayments(pending);
@@ -724,6 +733,8 @@ function SpendingWorldMap({
   data,
   currency,
   days = 30,
+  kind = "spending",
+  onChangeKind,
   onChangeDays,
   forceDemo = false,
 }: {
@@ -734,6 +745,8 @@ function SpendingWorldMap({
   data: Load<ClientHomeSpendingCountry[]>;
   currency: string | undefined;
   days?: HomeMapDays;
+  kind?: HomeMapKind;
+  onChangeKind?: (kind: HomeMapKind) => void;
   onChangeDays?: (days: HomeMapDays) => void;
   forceDemo?: boolean;
 }) {
@@ -831,8 +844,16 @@ function SpendingWorldMap({
     setDetailCountry(code);
   };
   const selectedCount = countryRows.find(({ code }) => code === selectedCode)?.count ?? 0;
+  const operationLabel = (count: number) =>
+    kind === "transfers" && !demo
+      ? count === 1
+        ? "virement"
+        : "virements"
+      : count === 1
+        ? "paiement QR"
+        : "paiements QR";
   const selectedDetailOpen = selectedCode !== undefined && detailCountry === selectedCode;
-  const historyScope = JSON.stringify([selectedCode, days, mapCurrency]);
+  const historyScope = JSON.stringify([selectedCode, days, mapCurrency, kind]);
   const [historyPosition, setHistoryPosition] = useState(() => ({
     scope:
       initialMap === null
@@ -841,6 +862,7 @@ function SpendingWorldMap({
             initialMap.countryCode,
             initialMap.days,
             initialMap.currency ?? undefined,
+            initialMap.kind,
           ]),
     page: initialMap?.historyPage ?? 0,
   }));
@@ -862,6 +884,7 @@ function SpendingWorldMap({
       days,
       historyPage,
       mapCurrency,
+      kind,
     ).then(
       (value) => {
         if (active)
@@ -884,6 +907,7 @@ function SpendingWorldMap({
     demo,
     historyPage,
     historyScope,
+    kind,
     mapCurrency,
     selectedCode,
     selectedDetailOpen,
@@ -908,8 +932,7 @@ function SpendingWorldMap({
           <View style={styles.countrySpendCopy}>
             <Text style={styles.mapTitle}>{countryName(selectedCode)}</Text>
             <Text style={styles.mapBody}>
-              {selectedCount} {selectedCount === 1 ? "paiement QR" : "paiements QR"} ·{" "}
-              {shareLabel(selectedCount)}
+              {selectedCount} {operationLabel(selectedCount)} · {shareLabel(selectedCount)}
             </Text>
           </View>
           <MansaIcon
@@ -982,6 +1005,7 @@ function SpendingWorldMap({
                         currency: currency ?? null,
                         days,
                         historyPage,
+                        kind,
                       });
                     }}
                     style={styles.countrySpendRow}
@@ -1047,6 +1071,31 @@ function SpendingWorldMap({
         />
       );
     });
+  const kindSelector =
+    demo || onChangeKind === undefined ? null : (
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Type d’activité sur la carte"
+        style={styles.currencyList}
+      >
+        {(
+          [
+            ["spending", "Dépenses"],
+            ["transfers", "Virements"],
+          ] as const
+        ).map(([value, label]) => (
+          <MotionPressable
+            key={value}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: kind === value }}
+            onPress={() => onChangeKind(value)}
+            style={[styles.currency, value === kind ? styles.currencyActive : null]}
+          >
+            <Text style={styles.mapTitle}>{label}</Text>
+          </MotionPressable>
+        ))}
+      </View>
+    );
   const periodSelector =
     demo || onChangeDays === undefined ? null : (
       <View
@@ -1073,7 +1122,11 @@ function SpendingWorldMap({
     <View style={styles.mapSurface}>
       <View style={styles.mapDataRow}>
         <Text style={styles.mapTitle}>
-          {demo ? "DÉMO · Données fictives" : "Paiements QR par pays"}
+          {demo
+            ? "DÉMO · Données fictives"
+            : kind === "transfers"
+              ? "Virements Mansa par pays"
+              : "Paiements QR par pays"}
         </Text>
         {__DEV__ && !forceDemo ? (
           <MotionPressable
@@ -1092,9 +1145,10 @@ function SpendingWorldMap({
       <Text style={styles.mapBody}>
         {demo
           ? "Cinq destinations d’exemple. Aucun de ces montants ne provient de votre compte."
-          : `${days} derniers jours · Pays indiqué sur le reçu. Montants hors frais.`}
+          : `${days} derniers jours · ${kind === "transfers" ? "Pays du portefeuille destinataire" : "Pays indiqué sur le reçu"}. Montants hors frais.`}
       </Text>
       {periodSelector}
+      {kindSelector}
       <MotionPressable
         accessibilityRole="button"
         accessibilityLabel="Ouvrir la carte du monde en plein écran"
@@ -1131,6 +1185,7 @@ function SpendingWorldMap({
             </View>
             <Text style={styles.mapBody}>Pincez pour zoomer, puis glissez pour explorer.</Text>
             {periodSelector}
+            {kindSelector}
             {Platform.OS === "ios" ? (
               <ScrollView
                 key={mapRevision}
@@ -1231,12 +1286,14 @@ function SpendingWorldMap({
         />
       ) : null}
       {!demo && data.state === "ready" && groups.size === 0 ? (
-        <EmptyInsight label="Aucun paiement QR comptabilisé avec reçu pour cette période et cette devise." />
+        <EmptyInsight
+          label={`Aucun ${operationLabel(1)} comptabilisé pour cette période et cette devise.`}
+        />
       ) : null}
       {selectedSummary}
       {groups.size === 0 ? null : (
         <>
-          <Text style={styles.mapBody}>Part du nombre de paiements QR par pays</Text>
+          <Text style={styles.mapBody}>Part du nombre de {operationLabel(2)} par pays</Text>
           <View accessibilityRole="radiogroup">
             {countryRows.map(({ code, count }) => (
               <MotionPressable
@@ -1255,7 +1312,7 @@ function SpendingWorldMap({
                 <View style={styles.countrySpendCopy}>
                   <Text style={styles.mapTitle}>{countryName(code)}</Text>
                   <Text style={styles.mapBody}>
-                    {count} {count === 1 ? "paiement QR" : "paiements QR"}
+                    {count} {operationLabel(count)}
                   </Text>
                 </View>
                 <Text style={styles.countrySpendShare}>

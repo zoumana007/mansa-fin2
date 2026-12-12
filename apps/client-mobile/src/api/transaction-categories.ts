@@ -55,6 +55,7 @@ export interface ClientHomeCountryPayment {
 }
 
 export type HomeMapDays = 7 | 30 | 90 | 365;
+export type HomeMapKind = "spending" | "transfers";
 const countryMapQuery = (days: HomeMapDays) => (days === 30 ? "" : `?days=${days}`);
 
 export async function getClientHomeCountryPayments(
@@ -64,6 +65,7 @@ export async function getClientHomeCountryPayments(
   days: HomeMapDays = 30,
   page = 0,
   currency?: string,
+  kind: HomeMapKind = "spending",
 ) {
   if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error("Pays invalide.");
   if (
@@ -76,6 +78,7 @@ export async function getClientHomeCountryPayments(
   const query = new URLSearchParams(countryMapQuery(days));
   if (page > 0) query.set("page", String(page));
   if (currency !== undefined) query.set("currency", currency);
+  if (kind === "transfers") query.set("kind", kind);
   const search = query.toString();
   const response = await request<unknown>(
     session,
@@ -256,10 +259,14 @@ export async function getClientHomeSpendingCountries(
   session: ClientSession,
   fetcher?: typeof fetch,
   days: HomeMapDays = 30,
+  kind: HomeMapKind = "spending",
 ) {
+  const query = new URLSearchParams(countryMapQuery(days));
+  if (kind === "transfers") query.set("kind", kind);
+  const search = query.toString();
   const response = await request<unknown>(
     session,
-    `/v1/transaction-categories/summary/home/countries${countryMapQuery(days)}`,
+    `/v1/transaction-categories/summary/home/countries${search === "" ? "" : `?${search}`}`,
     "GET",
     undefined,
     fetcher,
