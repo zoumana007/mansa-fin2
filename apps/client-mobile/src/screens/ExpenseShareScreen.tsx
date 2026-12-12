@@ -30,6 +30,7 @@ import { formatMinorAmount, formatWalletAmount, getWalletContext } from "../api/
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
 import { createDocumentRequestGate } from "../utils/document-request-gate";
@@ -861,7 +862,11 @@ function ExpenseShareJourney({
     </>
   );
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      contentContainerStyle={styles.container}
+      indicatorStyle="white"
+      keyboardShouldPersistTaps="handled"
+    >
       <Text accessibilityRole="header" style={styles.title}>
         {trackedExpenseReference === null ? "Partager une dépense" : "Suivre ce partage"}
       </Text>
@@ -923,9 +928,11 @@ function ExpenseShareJourney({
                 : "Reprendre le partage d’origine"}
         </ActionButton>
       )}
-      <Text accessibilityRole="header" style={styles.sourceTitle}>
-        Suivi des partages
-      </Text>
+      {trackedExpenseReference === null ? (
+        <Text accessibilityRole="header" style={styles.sectionTitle}>
+          Suivi des partages
+        </Text>
+      ) : null}
       {trackedExpenseReference !== null ? null : (
         <>
           <TextInput
@@ -976,9 +983,11 @@ function ExpenseShareJourney({
           ["Part d’origine à votre charge", summary.creatorAmount],
         ] as const;
         return (
-          <GlassPanel key={item.publicReference}>
+          <View key={item.publicReference} style={styles.shareSection}>
+            <Text accessibilityRole="header" style={styles.sourceAmount}>
+              {formatMinorAmount(item.totalAmount, item.currencyCode)}
+            </Text>
             <Text style={styles.body}>
-              {formatMinorAmount(item.totalAmount, item.currencyCode)} ·{" "}
               {shareStatus[item.status] ?? item.status} · {item.publicReference}
             </Text>
             <Text style={styles.sourceTitle}>
@@ -1002,7 +1011,7 @@ function ExpenseShareJourney({
                 </Text>
               ))}
             {item.participants.map((participant) => (
-              <View key={participant.id}>
+              <View key={participant.id} style={styles.trackedParticipant}>
                 <Text style={styles.body}>
                   {participant.participantRef} ·{" "}
                   {formatMinorAmount(participant.amount, item.currencyCode)} ·{" "}
@@ -1157,20 +1166,39 @@ function ExpenseShareJourney({
                 </ActionButton>
               </>
             ) : null}
-          </GlassPanel>
+          </View>
         );
       })}
     </ScrollView>
   );
 }
+const f = visual.foundations;
 const styles = StyleSheet.create({
-  container: { gap: spacing.md, padding: spacing.md },
+  container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.md, padding: spacing.md },
+  sectionTitle: { color: f.textPrimary, fontSize: typography.heading, fontWeight: "800" },
+  shareSection: {
+    borderTopColor: f.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+  },
+  trackedParticipant: {
+    borderTopColor: f.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+    paddingTop: spacing.sm,
+  },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body },
   sourceSummary: { gap: spacing.xs },
   sourceLabel: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   sourceTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
-  sourceAmount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  sourceAmount: {
+    color: f.textPrimary,
+    fontSize: typography.heading,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "800",
+  },
   contactRow: {
     alignItems: "center",
     flexDirection: "row",
@@ -1196,7 +1224,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     borderRadius: radius.md,
   },
-  modeSelected: { backgroundColor: colors.surfaceGlass },
+  modeSelected: { backgroundColor: f.raisedSurface },
   participantItem: {
     borderBottomColor: colors.border,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -1204,6 +1232,7 @@ const styles = StyleSheet.create({
   },
   amountColumn: { flex: 1, minWidth: 96, gap: spacing.xs },
   preview: {
+    backgroundColor: f.surface,
     gap: spacing.sm,
     borderRadius: radius.lg,
     borderWidth: 1,
@@ -1213,7 +1242,7 @@ const styles = StyleSheet.create({
   participantComposer: { gap: spacing.sm },
   participantRow: { alignItems: "center", flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   participantAmount: {
-    backgroundColor: colors.surfaceGlass,
+    backgroundColor: f.surface,
     borderColor: colors.border,
     borderRadius: 12,
     borderWidth: 1,
@@ -1222,6 +1251,7 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
   },
   input: {
+    backgroundColor: f.surface,
     borderColor: colors.border,
     borderWidth: 1,
     borderRadius: 12,
