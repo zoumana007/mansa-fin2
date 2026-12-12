@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Platform,
   ScrollView,
@@ -7,6 +7,7 @@ import {
   View,
   useWindowDimensions,
   type DimensionValue,
+  type GestureResponderEvent,
 } from "react-native";
 import Svg, { Circle, Path, Polyline } from "react-native-svg";
 
@@ -659,7 +660,53 @@ function SpendingWorldMap({
   const [mapExpanded, setMapExpanded] = useState(false);
   const [mapRevision, setMapRevision] = useState(0);
   const [mapZoom, setMapZoom] = useState(1);
+  const [mapCenter, setMapCenter] = useState({ x: 360, y: 180 });
+  const nativeZoom = useRef(1);
+  const drag = useRef<{ x: number; y: number; distance: number } | null>(null);
   const { width } = useWindowDimensions();
+  const mapWidth = Math.max(1, width - spacing.md * 2);
+  const updateMapGesture = (event: GestureResponderEvent) => {
+    const [first, second] = event.nativeEvent.touches;
+    if (first === undefined) return;
+    const point =
+      second === undefined
+        ? { x: first.pageX, y: first.pageY, distance: 0 }
+        : {
+            x: (first.pageX + second.pageX) / 2,
+            y: (first.pageY + second.pageY) / 2,
+            distance: Math.hypot(first.pageX - second.pageX, first.pageY - second.pageY),
+          };
+    const previous = drag.current;
+    drag.current = point;
+    if (previous === null || previous.distance > 0 !== point.distance > 0) return;
+    const zoom =
+      point.distance > 0 && previous.distance > 0
+        ? Math.min(5, Math.max(1, nativeZoom.current * (point.distance / previous.distance)))
+        : nativeZoom.current;
+    nativeZoom.current = zoom;
+    setMapZoom(zoom);
+    const scale = 720 / (mapWidth * zoom);
+    setMapCenter(({ x, y }) => ({
+      x: Math.max(360 / zoom, Math.min(720 - 360 / zoom, x - (point.x - previous.x) * scale)),
+      y: Math.max(180 / zoom, Math.min(360 - 180 / zoom, y - (point.y - previous.y) * scale)),
+    }));
+  };
+  const resetMap = () => {
+    nativeZoom.current = 1;
+    setMapZoom(1);
+    setMapCenter({ x: 360, y: 180 });
+    setMapRevision((value) => value + 1);
+  };
+  const adjustMapZoom = (change: number) => {
+    const zoom = Math.min(5, Math.max(1, nativeZoom.current + change));
+    nativeZoom.current = zoom;
+    setMapZoom(zoom);
+    if (Platform.OS !== "ios")
+      setMapCenter(({ x, y }) => ({
+        x: Math.max(360 / zoom, Math.min(720 - 360 / zoom, x)),
+        y: Math.max(180 / zoom, Math.min(360 - 180 / zoom, y)),
+      }));
+  };
   const [preview, setPreview] = useState(false);
   const demo = __DEV__ && (forceDemo || preview);
   const entries = demo ? demoCountries : data.state === "ready" ? data.value : noCountries;
@@ -730,7 +777,7 @@ function SpendingWorldMap({
         accessibilityRole="button"
         accessibilityLabel="Ouvrir la carte du monde en plein écran"
         onPress={() => {
-          setMapZoom(1);
+          resetMap();
           setMapExpanded(true);
         }}
         style={styles.worldCanvas}
@@ -760,48 +807,60 @@ function SpendingWorldMap({
                 <Text style={styles.mapPreviewLabel}>Fermer</Text>
               </MotionPressable>
             </View>
-            <Text style={styles.mapBody}>
-              {Platform.OS === "ios"
-                ? "Pincez pour zoomer, puis glissez pour explorer."
-                : "Utilisez les commandes pour agrandir ou réduire la carte."}
-            </Text>
-            <ScrollView
-              key={mapRevision}
-              style={styles.mapViewport}
-              contentContainerStyle={styles.mapViewportContent}
-              minimumZoomScale={1}
-              maximumZoomScale={5}
-              pinchGestureEnabled
-              centerContent
-              zoomScale={Platform.OS === "ios" ? mapZoom : 1}
-            >
-              <Svg
-                width={Math.max(1, width - spacing.md * 2)}
-                height={Math.max(1, width - spacing.md * 2) / 2}
-                viewBox={
-                  Platform.OS === "ios"
-                    ? "0 0 720 360"
-                    : `${360 - 360 / mapZoom} ${180 - 180 / mapZoom} ${720 / mapZoom} ${360 / mapZoom}`
-                }
+            <Text style={styles.mapBody}>Pincez pour zoomer, puis glissez pour explorer.</Text>
+            {Platform.OS === "ios" ? (
+              <ScrollView
+                key={mapRevision}
+                style={styles.mapViewport}
+                contentContainerStyle={styles.mapViewportContent}
+                minimumZoomScale={1}
+                maximumZoomScale={5}
+                pinchGestureEnabled
+                centerContent
+                zoomScale={mapZoom}
+                onScroll={(event) => {
+                  nativeZoom.current = event.nativeEvent.zoomScale ?? nativeZoom.current;
+                }}
+                scrollEventThrottle={32}
               >
-                {mapPaths(true)}
-              </Svg>
-            </ScrollView>
+                <Svg width={mapWidth} height={mapWidth / 2} viewBox="0 0 720 360">
+                  {mapPaths(true)}
+                </Svg>
+              </ScrollView>
+            ) : (
+              <View
+                style={[styles.mapViewport, styles.mapViewportContent]}
+                onMoveShouldSetResponderCapture={() => true}
+                onResponderGrant={updateMapGesture}
+                onResponderMove={updateMapGesture}
+                onResponderRelease={() => {
+                  drag.current = null;
+                }}
+                onResponderTerminate={() => {
+                  drag.current = null;
+                }}
+              >
+                <Svg
+                  width={mapWidth}
+                  height={mapWidth / 2}
+                  viewBox={`${mapCenter.x - 360 / mapZoom} ${mapCenter.y - 180 / mapZoom} ${720 / mapZoom} ${360 / mapZoom}`}
+                >
+                  {mapPaths(true)}
+                </Svg>
+              </View>
+            )}
             <View style={styles.mapDataRow}>
               <MotionPressable
                 accessibilityRole="button"
                 accessibilityLabel="Réduire le zoom"
-                onPress={() => setMapZoom((value) => Math.max(1, value - 0.5))}
+                onPress={() => adjustMapZoom(-0.5)}
                 style={styles.mapPreview}
               >
-                <Text style={styles.mapPreviewLabel}>− Zoom</Text>
+                <Text style={styles.mapPreviewLabel}>−</Text>
               </MotionPressable>
               <MotionPressable
                 accessibilityRole="button"
-                onPress={() => {
-                  setMapZoom(1);
-                  setMapRevision((value) => value + 1);
-                }}
+                onPress={resetMap}
                 style={styles.mapPreview}
               >
                 <Text style={styles.mapPreviewLabel}>Vue mondiale</Text>
@@ -809,10 +868,10 @@ function SpendingWorldMap({
               <MotionPressable
                 accessibilityRole="button"
                 accessibilityLabel="Agrandir le zoom"
-                onPress={() => setMapZoom((value) => Math.min(5, value + 0.5))}
+                onPress={() => adjustMapZoom(0.5)}
                 style={styles.mapPreview}
               >
-                <Text style={styles.mapPreviewLabel}>+ Zoom</Text>
+                <Text style={styles.mapPreviewLabel}>+</Text>
               </MotionPressable>
             </View>
             <Text accessibilityLiveRegion="polite" style={styles.mapCountry}>
@@ -1187,7 +1246,13 @@ const styles = StyleSheet.create({
   mapViewport: { flex: 1, backgroundColor: "#0D111A", borderRadius: radius.md },
   mapViewportContent: { flexGrow: 1, justifyContent: "center" },
   mapCountryRail: { flexGrow: 0 },
-  mapPreview: { justifyContent: "center", minHeight: 44, paddingHorizontal: spacing.xs },
+  mapPreview: {
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 44,
+    minWidth: 44,
+    paddingHorizontal: spacing.xs,
+  },
   mapPreviewLabel: { color: home.accent, fontSize: 13, fontWeight: "700" },
   mapCountry: { color: foundation.textPrimary, fontSize: 20, fontWeight: "800" },
   mapDataRow: {
