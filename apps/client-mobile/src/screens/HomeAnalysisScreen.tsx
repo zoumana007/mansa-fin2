@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ScrollView, StyleSheet, Text, View, type DimensionValue } from "react-native";
-import Svg, { Path } from "react-native-svg";
+import Svg, { Circle, Path, Polyline } from "react-native-svg";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -145,10 +145,10 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
         <MotionPressable
           accessibilityRole="button"
           onPress={() => setDemoDashboard((value) => !value)}
-          style={styles.refresh}
+          style={styles.demoEntry}
         >
-          <Text style={styles.chartLabel}>
-            {demoDashboard ? "Revenir à mes données" : "Ouvrir l’analyse de démonstration"}
+          <Text style={styles.demoEntryLabel}>
+            {demoDashboard ? "Revenir à mes données" : "Voir les graphiques de démo"}
           </Text>
         </MotionPressable>
       ) : null}
@@ -411,6 +411,7 @@ const demoSavings = [
   { name: "Projet équipement", saved: 26000, goal: 80000 },
 ] as const;
 const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
+const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
 
 function DemoAnalysis() {
   const [paused, setPaused] = useState<readonly string[]>([]);
@@ -419,11 +420,24 @@ function DemoAnalysis() {
   return (
     <>
       <View style={styles.hero}>
+        <Text style={styles.demoWordmark}>MANSA</Text>
         <Text style={styles.heroKicker}>DÉMO · DONNÉES FICTIVES</Text>
         <Text style={styles.heroTitle}>Votre mois en un coup d’œil</Text>
         <Text style={styles.heroBody}>Ces chiffres et actions ne touchent aucun compte.</Text>
       </View>
       <Section title="Entrées et sorties">
+        <View
+          accessible
+          accessibilityLabel="Les entrées dépassent les dépenses. Montants ci-dessous."
+          style={styles.insightStack}
+        >
+          <View style={styles.demoBreakdown}>
+            <View style={{ flex: 1, backgroundColor: foundation.positive }} />
+          </View>
+          <View style={styles.demoBreakdown}>
+            <View style={{ width: `${(spent / income) * 100}%`, backgroundColor: home.accent }} />
+          </View>
+        </View>
         <Insight label="Entrées" value={demoAmount(income)} />
         <Insight label="Dépenses" value={demoAmount(spent)} />
         <Insight label="Entrées moins dépenses" value={demoAmount(income - spent)} />
@@ -436,15 +450,58 @@ function DemoAnalysis() {
           value={`${demoAmount(36000)} inclus dans les dépenses · 3 partages`}
         />
       </Section>
+      <Section title="Évolution du mois">
+        <View
+          accessible
+          accessibilityLabel={`Dépenses cumulées : ${demoWeekly.map(demoAmount).join(", ")}`}
+          style={styles.demoChart}
+        >
+          <Svg width="100%" height={100} viewBox="0 0 300 100">
+            <Polyline
+              points={demoWeekly
+                .map((value, index) => `${8 + index * 71},${92 - (value / spent) * 80}`)
+                .join(" ")}
+              fill="none"
+              stroke={home.accent}
+              strokeWidth={3}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
+        </View>
+        <Insight label="Dépenses cumulées · fin du mois" value={demoAmount(spent)} />
+      </Section>
       <Section title="Où est parti l’argent ?">
         <View
           accessible
           accessibilityLabel="Répartition des dépenses, détaillée dans la liste ci-dessous"
-          style={styles.demoBreakdown}
+          style={styles.demoRing}
         >
-          {demoCategories.map(({ name, amount, color }) => (
-            <View key={name} style={{ flex: amount, backgroundColor: color }} />
-          ))}
+          <Svg width={132} height={132} viewBox="0 0 132 132">
+            {demoCategories.map(({ name, amount, color }, index) => {
+              const track = 2 * Math.PI * 50;
+              const length = (amount / spent) * track;
+              const offset =
+                (demoCategories.slice(0, index).reduce((sum, item) => sum + item.amount, 0) /
+                  spent) *
+                track;
+              return (
+                <Circle
+                  key={name}
+                  cx={66}
+                  cy={66}
+                  r={50}
+                  fill="none"
+                  stroke={color}
+                  strokeWidth={13}
+                  strokeDasharray={`${length - 3} ${track - length + 3}`}
+                  strokeDashoffset={-offset}
+                  rotation={-90}
+                  origin="66, 66"
+                />
+              );
+            })}
+          </Svg>
         </View>
         {demoCategories.map(({ name, amount }) => (
           <Insight key={name} label={name} value={demoAmount(amount)} />
@@ -670,6 +727,21 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  demoEntry: {
+    backgroundColor: foundation.primaryCta,
+    borderRadius: radius.md,
+    minHeight: 48,
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+  },
+  demoEntryLabel: { color: foundation.primaryCtaText, fontWeight: "800" },
+  demoWordmark: { color: home.accent, fontWeight: "900", letterSpacing: 4, fontSize: 13 },
+  demoChart: {
+    backgroundColor: foundation.raisedSurface,
+    borderRadius: radius.md,
+    padding: spacing.sm,
+  },
+  demoRing: { alignItems: "center" },
   demoBreakdown: { height: 8, borderRadius: radius.pill, overflow: "hidden", flexDirection: "row" },
   container: {
     backgroundColor: foundation.canvas,
