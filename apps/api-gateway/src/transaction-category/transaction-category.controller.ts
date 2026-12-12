@@ -30,6 +30,14 @@ export class TransactionCategoryController {
   homeSpendingCountries(@Req() request: AuthenticatedRequest) {
     return this.categories.homeSpendingCountries(request.authentication.userId);
   }
+  @Get("summary/home/countries/:countryCode/payments")
+  @Header("Cache-Control", "private, no-store")
+  homeCountryPayments(
+    @Param("countryCode") countryCode: string,
+    @Req() request: AuthenticatedRequest,
+  ) {
+    return this.categories.homeCountryPayments(request.authentication.userId, countryCode);
+  }
   @Get("summary/periods") periodComparison(@Req() request: AuthenticatedRequest) {
     return this.categories.periodComparison(request.authentication.userId);
   }

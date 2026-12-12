@@ -3,6 +3,64 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
+void test("country detail returns only the exact payer debit entry for a scoped QR receipt", async () => {
+  const now = new Date("2027-03-01T12:00:00.000Z");
+  let scope: unknown;
+  const service = new TransactionCategoryService(
+    {
+      paymentReceipt: {
+        findMany: (query: { where: unknown; take: number }) => {
+          scope = query.where;
+          assert.equal(query.take, 3);
+          return Promise.resolve([
+            {
+              amount: 150n,
+              currencyCode: "XOF",
+              merchantProfile: { tradeName: "Démo" },
+              payment: {
+                payerWallet: { ledgerAccountId: "payer-wallet" },
+                ledgerTransaction: {
+                  effectiveAt: now,
+                  entries: [
+                    { id: "unrelated", accountId: "other-wallet" },
+                    { id: "exact-entry", accountId: "payer-wallet" },
+                  ],
+                },
+              },
+            },
+          ]);
+        },
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  await assert.rejects(service.homeCountryPayments("owner", "SN/FR", now), /Invalid country code/);
+  assert.deepEqual(await service.homeCountryPayments("owner", "SN", now), [
+    {
+      entryId: "exact-entry",
+      merchantName: "Démo",
+      effectiveAt: now.toISOString(),
+      currencyCode: "XOF",
+      amount: "150",
+    },
+  ]);
+  assert.deepEqual(scope, {
+    countryCode: "SN",
+    payerUserId: "owner",
+    status: "ISSUED",
+    amount: { gt: 0n },
+    payment: {
+      initiatedByUserId: "owner",
+      payerWallet: { ownerUserId: "owner" },
+      status: "COMPLETED",
+      merchantQrCode: { status: "CONSUMED" },
+      ledgerTransaction: {
+        status: "POSTED",
+        effectiveAt: { gte: new Date("2027-01-30T12:00:00.000Z"), lt: now },
+      },
+    },
+  });
+});
 void test("map groups only the owner's posted QR receipts without returning coordinates or receipt identifiers", async () => {
   const now = new Date("2027-03-01T12:00:00.000Z");
   let grouped: unknown;

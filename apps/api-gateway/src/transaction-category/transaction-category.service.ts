@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable } from "@nestjs/common";
 import { CapabilityDecisionService } from "../capability/capability-decision.service.js";
 import { BudgetService } from "../budget/budget.service.js";
 import { PrismaService } from "../database/prisma.service.js";
@@ -110,6 +110,69 @@ export class TransactionCategoryService {
             },
           ],
     );
+  }
+
+  async homeCountryPayments(userId: string, countryCode: string, now = new Date()) {
+    await this.guard(userId);
+    if (!/^[A-Z]{2}$/.test(countryCode)) throw new BadRequestException("Invalid country code");
+    const range = { gte: new Date(now.getTime() - comparisonWindowMs), lt: now };
+    const receipts = await this.prisma.paymentReceipt.findMany({
+      where: {
+        countryCode,
+        payerUserId: userId,
+        status: "ISSUED",
+        amount: { gt: 0n },
+        payment: {
+          initiatedByUserId: userId,
+          payerWallet: { ownerUserId: userId },
+          status: "COMPLETED",
+          merchantQrCode: { status: "CONSUMED" },
+          ledgerTransaction: { status: "POSTED", effectiveAt: range },
+        },
+      },
+      orderBy: [{ payment: { ledgerTransaction: { effectiveAt: "desc" } } }, { id: "desc" }],
+      take: 3,
+      select: {
+        amount: true,
+        currencyCode: true,
+        merchantProfile: { select: { tradeName: true } },
+        payment: {
+          select: {
+            payerWallet: { select: { ledgerAccountId: true } },
+            ledgerTransaction: {
+              select: {
+                effectiveAt: true,
+                entries: {
+                  where: {
+                    status: "POSTED",
+                    direction: "DEBIT",
+                    account: { wallet: { ownerUserId: userId } },
+                  },
+                  orderBy: { sequence: "asc" },
+                  select: { id: true, accountId: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    return receipts.flatMap((receipt) => {
+      const transaction = receipt.payment.ledgerTransaction;
+      const entry = transaction?.entries.find(
+        ({ accountId }) => accountId === receipt.payment.payerWallet.ledgerAccountId,
+      );
+      if (transaction === null || entry === undefined) return [];
+      return [
+        {
+          entryId: entry.id,
+          merchantName: receipt.merchantProfile.tradeName,
+          effectiveAt: transaction.effectiveAt.toISOString(),
+          currencyCode: receipt.currencyCode,
+          amount: receipt.amount.toString(),
+        },
+      ];
+    });
   }
 
   private async readCategoryTotals(userId: string, range?: AnalysisRange) {
