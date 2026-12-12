@@ -845,13 +845,17 @@ function SpendingWorldMap({
   };
   const selectedCount = countryRows.find(({ code }) => code === selectedCode)?.count ?? 0;
   const operationLabel = (count: number) =>
-    kind === "transfers" && !demo
+    kind === "all" && !demo
       ? count === 1
-        ? "virement"
-        : "virements"
-      : count === 1
-        ? "paiement QR"
-        : "paiements QR";
+        ? "opération"
+        : "opérations"
+      : kind === "transfers" && !demo
+        ? count === 1
+          ? "virement"
+          : "virements"
+        : count === 1
+          ? "paiement QR"
+          : "paiements QR";
   const selectedDetailOpen = selectedCode !== undefined && detailCountry === selectedCode;
   const historyScope = JSON.stringify([selectedCode, days, mapCurrency, kind]);
   const [historyPosition, setHistoryPosition] = useState(() => ({
@@ -1014,6 +1018,11 @@ function SpendingWorldMap({
                       <Text style={styles.mapTitle}>{entry.merchantName}</Text>
                       <Text style={styles.mapBody}>
                         {rangeDate.format(new Date(entry.effectiveAt))}
+                        {entry.activityKind === undefined
+                          ? ""
+                          : entry.activityKind === "transfers"
+                            ? " · Virement Mansa"
+                            : " · Paiement QR"}
                       </Text>
                     </View>
                     <Text style={styles.mapTitle}>
@@ -1039,7 +1048,10 @@ function SpendingWorldMap({
                     <Text style={styles.mapBody}>Page {historyPage + 1}</Text>
                     <MotionPressable
                       accessibilityRole="button"
-                      disabled={(historyPage + 1) * 3 >= selectedCount || historyPage >= 9999}
+                      disabled={
+                        (historyPage + 1) * 3 >= selectedCount ||
+                        historyPage >= (kind === "all" ? 99 : 9999)
+                      }
                       onPress={() =>
                         setHistoryPosition({ scope: historyScope, page: historyPage + 1 })
                       }
@@ -1080,6 +1092,7 @@ function SpendingWorldMap({
       >
         {(
           [
+            ["all", "Tout"],
             ["spending", "Dépenses"],
             ["transfers", "Virements"],
           ] as const
@@ -1124,9 +1137,11 @@ function SpendingWorldMap({
         <Text style={styles.mapTitle}>
           {demo
             ? "DÉMO · Données fictives"
-            : kind === "transfers"
-              ? "Virements Mansa par pays"
-              : "Paiements QR par pays"}
+            : kind === "all"
+              ? "Paiements QR et virements Mansa"
+              : kind === "transfers"
+                ? "Virements Mansa par pays"
+                : "Paiements QR par pays"}
         </Text>
         {__DEV__ && !forceDemo ? (
           <MotionPressable
@@ -1145,7 +1160,7 @@ function SpendingWorldMap({
       <Text style={styles.mapBody}>
         {demo
           ? "Cinq destinations d’exemple. Aucun de ces montants ne provient de votre compte."
-          : `${days} derniers jours · ${kind === "transfers" ? "Pays du portefeuille destinataire" : "Pays indiqué sur le reçu"}. Montants hors frais.`}
+          : `${days} derniers jours · ${kind === "all" ? "Pays du reçu ou du portefeuille destinataire" : kind === "transfers" ? "Pays du portefeuille destinataire" : "Pays indiqué sur le reçu"}. Montants hors frais.`}
       </Text>
       {periodSelector}
       {kindSelector}

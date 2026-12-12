@@ -3,6 +3,33 @@ import { test } from "node:test";
 import { ConflictException } from "@nestjs/common";
 import { TransactionCategoryService } from "../src/transaction-category/transaction-category.service.js";
 const enabled = { allowed: true, servicingEnabled: true };
+void test("combined map sums country activity only within the same currency", async () => {
+  const service = new TransactionCategoryService(
+    {
+      paymentReceipt: {
+        groupBy: () =>
+          Promise.resolve([
+            { countryCode: "ML", currencyCode: "XOF", _sum: { amount: 10n }, _count: { _all: 1 } },
+            { countryCode: "ML", currencyCode: "EUR", _sum: { amount: 20n }, _count: { _all: 1 } },
+          ]),
+      },
+      transfer: {
+        groupBy: () =>
+          Promise.resolve([
+            { countryCode: "ML", currencyCode: "XOF", _sum: { amount: 30n }, _count: { _all: 2 } },
+          ]),
+      },
+    } as never,
+    { evaluateForClient: () => Promise.resolve(enabled) } as never,
+  );
+  assert.deepEqual(
+    await service.homeSpendingCountries("owner", new Date("2027-03-01"), "30", "all"),
+    [
+      { countryCode: "ML", currencyCode: "XOF", amount: "40", count: 3 },
+      { countryCode: "ML", currencyCode: "EUR", amount: "20", count: 1 },
+    ],
+  );
+});
 void test("map lists completed internal transfers separately from merchant spending", async () => {
   let where: unknown;
   const service = new TransactionCategoryService(

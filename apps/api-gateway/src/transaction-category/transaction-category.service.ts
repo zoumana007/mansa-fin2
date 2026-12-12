@@ -82,9 +82,36 @@ export class TransactionCategoryService {
     };
   }
 
-  async homeSpendingCountries(userId: string, now = new Date(), days?: string, kind = "spending") {
+  async homeSpendingCountries(
+    userId: string,
+    now = new Date(),
+    days?: string,
+    kind = "spending",
+  ): Promise<{ countryCode: string; currencyCode: string; amount: string; count: number }[]> {
     await this.guard(userId);
     const range = countryMapWindow(now, days);
+    if (kind === "all") {
+      const [spending, transfers] = await Promise.all([
+        this.homeSpendingCountries(userId, now, days, "spending"),
+        this.homeSpendingCountries(userId, now, days, "transfers"),
+      ]);
+      const combined = new Map<string, (typeof spending)[number]>();
+      for (const row of [...spending, ...transfers]) {
+        const key = `${row.countryCode}:${row.currencyCode}`;
+        const previous = combined.get(key);
+        combined.set(
+          key,
+          previous === undefined
+            ? row
+            : {
+                ...row,
+                amount: (BigInt(previous.amount) + BigInt(row.amount)).toString(),
+                count: previous.count + row.count,
+              },
+        );
+      }
+      return [...combined.values()];
+    }
     if (kind === "transfers") {
       // Internal transfers bind both wallets to the same country context at execution.
       const groups = await this.prisma.transfer.groupBy({
@@ -147,7 +174,17 @@ export class TransactionCategoryService {
     page = "0",
     currency?: string,
     kind = "spending",
-  ) {
+    take = 3,
+  ): Promise<
+    {
+      entryId: string;
+      merchantName: string;
+      effectiveAt: string;
+      currencyCode: string;
+      amount: string;
+      activityKind?: "spending" | "transfers";
+    }[]
+  > {
     await this.guard(userId);
     if (!/^[A-Z]{2}$/.test(countryCode)) throw new BadRequestException("Invalid country code");
     if (
@@ -156,6 +193,38 @@ export class TransactionCategoryService {
     )
       throw new BadRequestException("Invalid map history filters");
     const range = countryMapWindow(now, days);
+    if (kind === "all") {
+      const start = Number(page) * 3;
+      if (start >= 300) throw new BadRequestException("Combined history page limit exceeded");
+      const [spending, transfers] = await Promise.all([
+        this.homeCountryPayments(
+          userId,
+          countryCode,
+          now,
+          days,
+          "0",
+          currency,
+          "spending",
+          start + 3,
+        ),
+        this.homeCountryPayments(
+          userId,
+          countryCode,
+          now,
+          days,
+          "0",
+          currency,
+          "transfers",
+          start + 3,
+        ),
+      ]);
+      return [
+        ...spending.map((item) => ({ ...item, activityKind: "spending" as const })),
+        ...transfers.map((item) => ({ ...item, activityKind: "transfers" as const })),
+      ]
+        .sort((a, b) => b.effectiveAt.localeCompare(a.effectiveAt))
+        .slice(start, start + 3);
+    }
     if (kind === "transfers") {
       const transfers = await this.prisma.transfer.findMany({
         where: {
@@ -164,7 +233,7 @@ export class TransactionCategoryService {
           ...(currency === undefined ? {} : { currencyCode: currency }),
         },
         orderBy: [{ payment: { ledgerTransaction: { effectiveAt: "desc" } } }, { id: "desc" }],
-        take: 3,
+        take,
         ...(page === "0" ? {} : { skip: Number(page) * 3 }),
         select: {
           amount: true,
@@ -203,7 +272,6 @@ export class TransactionCategoryService {
                 entryId: entry.id,
                 merchantName: `@${transfer.recipientHandle}`,
                 effectiveAt: transaction.effectiveAt.toISOString(),
-                countryCode,
                 currencyCode: transfer.currencyCode,
                 amount: transfer.amount.toString(),
               },
@@ -227,7 +295,7 @@ export class TransactionCategoryService {
         },
       },
       orderBy: [{ payment: { ledgerTransaction: { effectiveAt: "desc" } } }, { id: "desc" }],
-      take: 3,
+      take,
       ...(page === "0" ? {} : { skip: Number(page) * 3 }),
       select: {
         amount: true,

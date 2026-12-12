@@ -47,6 +47,7 @@ export interface ClientHomeSpendingCountry {
   count: number;
 }
 export interface ClientHomeCountryPayment {
+  activityKind?: "spending" | "transfers";
   entryId: string;
   merchantName: string;
   effectiveAt: string;
@@ -55,7 +56,7 @@ export interface ClientHomeCountryPayment {
 }
 
 export type HomeMapDays = 7 | 30 | 90 | 365;
-export type HomeMapKind = "spending" | "transfers";
+export type HomeMapKind = "spending" | "transfers" | "all";
 const countryMapQuery = (days: HomeMapDays) => (days === 30 ? "" : `?days=${days}`);
 
 export async function getClientHomeCountryPayments(
@@ -78,7 +79,7 @@ export async function getClientHomeCountryPayments(
   const query = new URLSearchParams(countryMapQuery(days));
   if (page > 0) query.set("page", String(page));
   if (currency !== undefined) query.set("currency", currency);
-  if (kind === "transfers") query.set("kind", kind);
+  if (kind !== "spending") query.set("kind", kind);
   const search = query.toString();
   const response = await request<unknown>(
     session,
@@ -96,6 +97,9 @@ export async function getClientHomeCountryPayments(
       effectiveAt,
       currencyCode: analysisField(row, "currencyCode", /^[A-Z]{3}$/),
       amount: analysisField(row, "amount", /^[1-9]\d{0,39}$/),
+      ...(row.activityKind === "spending" || row.activityKind === "transfers"
+        ? { activityKind: row.activityKind }
+        : {}),
     };
   });
   if (
@@ -262,7 +266,7 @@ export async function getClientHomeSpendingCountries(
   kind: HomeMapKind = "spending",
 ) {
   const query = new URLSearchParams(countryMapQuery(days));
-  if (kind === "transfers") query.set("kind", kind);
+  if (kind !== "spending") query.set("kind", kind);
   const search = query.toString();
   const response = await request<unknown>(
     session,
