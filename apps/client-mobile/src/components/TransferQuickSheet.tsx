@@ -16,6 +16,8 @@ import { canonicalMansaClientVisualDirection as visual } from "../theme/canonica
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { MansaIcon, type MansaIconName } from "./MansaIcon";
 import { ClipboardFeedback, useClipboardFeedback } from "./ClipboardFeedback";
+import Svg, { Path } from "react-native-svg";
+import { worldCountries } from "../maps/world-countries";
 
 const quickActions: readonly { label: string; icon: MansaIconName; view: PaymentView }[] = [
   { label: "Scanner", icon: "cards", view: "Payer" },
@@ -53,6 +55,9 @@ export function TransferQuickSheet({
   const [unavailableMode, setUnavailableMode] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const clipboard = useClipboardFeedback();
+  const [mapOpen, setMapOpen] = useState(false);
+  const [countryQuery, setCountryQuery] = useState("");
+  const [destination, setDestination] = useState<{ code: string; name: string } | null>(null);
   const lookup = useRef<symbol | null>(null);
   const cancelLookup = () => {
     lookup.current = null;
@@ -291,6 +296,89 @@ export function TransferQuickSheet({
                 lancé.
               </Text>
             )}
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: mapOpen }}
+              onPress={() => setMapOpen((current) => !current)}
+              style={styles.modePill}
+            >
+              <MansaIcon color={visual.spaces.transfers.accent} name="globe" size={20} />
+              <Text style={styles.modeText}>Explorer les destinations</Text>
+              <MansaIcon color={f.textSecondary} name={mapOpen ? "chevronDown" : "chevronRight"} />
+            </MotionPressable>
+            {mapOpen ? (
+              <View style={styles.mapSection}>
+                <Text accessibilityRole="header" style={styles.sectionTitle}>
+                  Carte du monde
+                </Text>
+                <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                  <Svg width="100%" height={180} viewBox="0 0 720 360">
+                    {worldCountries.map(({ code, name, path }) => (
+                      <Path
+                        key={name}
+                        d={path}
+                        fillRule="evenodd"
+                        fill={
+                          code !== null && code === destination?.code
+                            ? visual.spaces.transfers.accent
+                            : f.raisedSurface
+                        }
+                        stroke={f.textTertiary}
+                        strokeWidth={0.65}
+                        {...(code !== null && /^[A-Z]{2}$/u.test(code)
+                          ? { onPress: () => setDestination({ code, name }) }
+                          : {})}
+                      />
+                    ))}
+                  </Svg>
+                </View>
+                <TextInput
+                  accessibilityLabel="Rechercher une destination sur la carte"
+                  placeholder="Nom ou code du pays"
+                  placeholderTextColor={f.textSecondary}
+                  onChangeText={setCountryQuery}
+                  style={styles.mapSearch}
+                  value={countryQuery}
+                />
+                {countryQuery.trim() === ""
+                  ? null
+                  : worldCountries
+                      .filter(
+                        ({ code, name }) =>
+                          code !== null &&
+                          /^[A-Z]{2}$/u.test(code) &&
+                          (code === countryQuery.trim().toUpperCase() ||
+                            name.toLowerCase().includes(countryQuery.trim().toLowerCase())),
+                      )
+                      .slice(0, 5)
+                      .map(({ code, name }) =>
+                        code === null ? null : (
+                          <MotionPressable
+                            key={name}
+                            accessibilityRole="button"
+                            onPress={() => {
+                              setDestination({ code, name });
+                              setCountryQuery("");
+                            }}
+                            style={styles.modePill}
+                          >
+                            <Text style={styles.modeText}>
+                              {name} · {code}
+                            </Text>
+                          </MotionPressable>
+                        ),
+                      )}
+                <Text accessibilityLiveRegion="polite" style={styles.introBody}>
+                  {destination === null
+                    ? "Touchez un pays pour l’explorer."
+                    : `${destination.name} · ${destination.code}`}
+                </Text>
+                <Text style={styles.introBody}>
+                  Repère géographique uniquement. La carte ne confirme ni la disponibilité d’un
+                  virement ni ses frais.
+                </Text>
+              </View>
+            ) : null}
             <View style={styles.profileCard}>
               {initials === null ? (
                 <View style={styles.profileFallback}>
@@ -455,6 +543,19 @@ const styles = StyleSheet.create({
   },
   shortcutLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
   modeRail: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -spacing.xs },
+  mapSection: {
+    backgroundColor: f.surface,
+    borderRadius: radius.md,
+    gap: spacing.xs,
+    padding: spacing.sm,
+  },
+  mapSearch: {
+    color: f.textPrimary,
+    backgroundColor: f.raisedSurface,
+    borderRadius: radius.md,
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
+  },
   modeCell: { width: "50%", paddingHorizontal: spacing.xs },
   modePill: {
     alignItems: "center",
