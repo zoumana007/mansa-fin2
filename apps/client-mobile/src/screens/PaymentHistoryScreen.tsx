@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getPaymentReceipt, getPaymentsOverview } from "../api/payments";
 import type { ClientPayment, ClientPaymentReceipt, PaymentsOverview } from "../api/payments";
@@ -12,6 +12,7 @@ import { SupportScreen } from "./SupportScreen";
 import { buildTransactionSupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import {
   buildTransactionDetail,
   canOfferMerchantBlocking,
@@ -387,10 +388,13 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           );
           const detail = buildTransactionDetail(payment, paymentReceipt);
           return (
-            <GlassPanel
-              accentColor={paymentHistoryTheme.accent}
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityHint="Ouvre le détail du paiement"
+              disabled={loading}
               key={payment.id}
-              style={styles.card}
+              onPress={() => void openTransaction(payment)}
+              style={styles.paymentRow}
             >
               <View style={styles.listHeader}>
                 <View style={styles.miniAvatar}>
@@ -401,7 +405,12 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                 <View style={styles.flex}>
                   <Text style={styles.heading}>{detail.title}</Text>
                   <Text style={styles.body}>
-                    {detail.paymentMethod} · {new Date(detail.date).toLocaleDateString()}
+                    {detail.paymentMethod} ·{" "}
+                    {new Date(detail.date).toLocaleDateString("fr-FR", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
                   </Text>
                 </View>
                 <Text style={styles.amount}>
@@ -410,15 +419,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               </View>
               <Text style={styles.body}>Statut : {payment.status}</Text>
               <Text style={styles.body}>Référence : {payment.publicReference}</Text>
-              <ActionButton
-                accessibilityHint={`Ouvre le détail de ${detail.title}`}
-                disabled={loading}
-                onPress={() => void openTransaction(payment)}
-                variant="secondary"
-              >
-                Voir le détail
-              </ActionButton>
-            </GlassPanel>
+            </MotionPressable>
           );
         })
       )}
@@ -445,6 +446,7 @@ function DetailRow({
   );
 }
 
+const f = visual.foundations;
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
   flex: { flex: 1 },
@@ -464,6 +466,13 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing.sm,
   },
+  paymentRow: {
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+    minHeight: 44,
+    paddingVertical: spacing.sm,
+  },
   heroCard: { alignItems: "center" },
   summaryCard: { alignItems: "flex-start" },
   avatar: {
@@ -479,9 +488,7 @@ const styles = StyleSheet.create({
   avatarText: { color: colors.text, fontSize: typography.title, fontWeight: "900" },
   miniAvatar: {
     alignItems: "center",
-    backgroundColor: paymentHistoryTheme.glow,
-    borderColor: paymentHistoryTheme.accent,
-    borderWidth: 1,
+    backgroundColor: f.raisedSurface,
     borderRadius: 22,
     height: 44,
     justifyContent: "center",
@@ -515,8 +522,8 @@ const styles = StyleSheet.create({
   },
   noticeTitle: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   search: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: paymentHistoryTheme.accent,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderWidth: 1,
     borderRadius: radius.md,
     color: colors.text,
