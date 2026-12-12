@@ -185,8 +185,8 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
           </MotionPressable>
 
           <View style={styles.hero}>
-            <Text style={styles.heroKicker}>VOTRE RYTHME FINANCIER</Text>
-            <Text style={styles.heroTitle}>Comprendre avant de décider.</Text>
+            <Text style={styles.heroKicker}>ANALYSE PERSONNELLE</Text>
+            <Text style={styles.heroTitle}>Vos dépenses</Text>
             <Text style={styles.heroBody}>
               Consultez vos débits comptabilisés par devise, sans conversion ni cumul entre devises.
             </Text>
@@ -435,8 +435,10 @@ const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
 
 function DemoAnalysis() {
   const [paused, setPaused] = useState<readonly string[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const income = 425000;
   const spent = demoCategories.reduce((total, category) => total + category.amount, 0);
+  const focusedCategory = demoCategories.find(({ name }) => name === selectedCategory);
   return (
     <>
       <View style={styles.hero}>
@@ -494,10 +496,10 @@ function DemoAnalysis() {
       <Section title="Où est parti l’argent ?">
         <View
           accessible
-          accessibilityLabel="Répartition des dépenses, détaillée dans la liste ci-dessous"
+          accessibilityLabel={`${focusedCategory?.name ?? "Total des dépenses"} : ${demoAmount(focusedCategory?.amount ?? spent)}`}
           style={styles.demoRing}
         >
-          <Svg width={132} height={132} viewBox="0 0 132 132">
+          <Svg width={180} height={180} viewBox="0 0 132 132">
             {demoCategories.map(({ name, amount, color }, index) => {
               const track = 2 * Math.PI * 50;
               const length = (amount / spent) * track;
@@ -513,6 +515,7 @@ function DemoAnalysis() {
                   r={50}
                   fill="none"
                   stroke={color}
+                  opacity={focusedCategory === undefined || focusedCategory.name === name ? 1 : 0.3}
                   strokeWidth={13}
                   strokeDasharray={`${length - 3} ${track - length + 3}`}
                   strokeDashoffset={-offset}
@@ -522,19 +525,32 @@ function DemoAnalysis() {
               );
             })}
           </Svg>
+          <View pointerEvents="none" style={styles.ringCaption}>
+            <Text style={styles.mapBody}>{focusedCategory?.name ?? "TOTAL"}</Text>
+            <Text style={styles.ringAmount}>{demoAmount(focusedCategory?.amount ?? spent)}</Text>
+          </View>
         </View>
         <Text style={styles.mapBody}>
           Chaque part est calculée sur {demoAmount(spent)} de dépenses fictives.
         </Text>
         {demoCategories.map(({ name, amount, color }) => (
-          <View key={name} style={styles.demoCategoryRow}>
+          <MotionPressable
+            key={name}
+            accessibilityRole="button"
+            accessibilityState={{ selected: selectedCategory === name }}
+            onPress={() => setSelectedCategory((current) => (current === name ? null : name))}
+            style={[
+              styles.demoCategoryRow,
+              selectedCategory === name ? styles.demoCategoryActive : null,
+            ]}
+          >
             <View accessible={false} style={[styles.demoCategoryDot, { backgroundColor: color }]} />
             <Text style={styles.chartLabel}>{name}</Text>
             <Text style={styles.chartValue}>
               {demoAmount(amount)} ·{" "}
               {((amount / spent) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %
             </Text>
-          </View>
+          </MotionPressable>
         ))}
       </Section>
       <Section title="Dépenses dans le monde">
@@ -771,7 +787,20 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     padding: spacing.sm,
   },
-  demoRing: { alignItems: "center" },
+  demoRing: { alignItems: "center", justifyContent: "center" },
+  ringCaption: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 4,
+  },
+  ringAmount: {
+    color: foundation.textPrimary,
+    fontSize: 16,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  demoCategoryActive: { backgroundColor: foundation.raisedSurface },
   demoBreakdown: { height: 8, borderRadius: radius.pill, overflow: "hidden", flexDirection: "row" },
   container: {
     backgroundColor: foundation.canvas,
