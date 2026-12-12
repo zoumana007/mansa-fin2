@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { MotionPressable } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import { getPaymentReceipt, getPaymentsOverview } from "../api/payments";
 import type { ClientPayment, ClientPaymentReceipt, PaymentsOverview } from "../api/payments";
@@ -11,7 +11,7 @@ import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButt
 import { SupportScreen } from "./SupportScreen";
 import { buildTransactionSupportDraft } from "../utils/transaction-support";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
-import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { colors, radius, spacing, typography } from "../theme/tokens";
 import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import {
   buildTransactionDetail,
@@ -24,7 +24,17 @@ interface SelectedTransaction {
   payment: ClientPayment;
   receipt: ClientPaymentReceipt | null;
 }
-const paymentHistoryTheme = clientSpaceThemes.home;
+const paymentHistoryTheme = visual.spaces.transfers;
+
+function paymentDateTime(value: string) {
+  return new Date(value).toLocaleString("fr-FR", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime) {
   const [overview, setOverview] = useState<PaymentsOverview | null>(null);
@@ -125,15 +135,15 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           <Text accessibilityRole="header" style={styles.title}>
             Besoin d’aide ?
           </Text>
-          <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.summaryCard}>
+          <View style={[styles.card, styles.summaryCard]}>
             <Text style={styles.label}>{detail.paymentMethod}</Text>
             <Text style={styles.heading}>{detail.title}</Text>
             <Text style={styles.amount}>
               {formatMinorAmount(detail.amount, detail.currencyCode)}
             </Text>
-            <Text style={styles.body}>{new Date(detail.date).toLocaleString()}</Text>
+            <Text style={styles.body}>{paymentDateTime(detail.date)}</Text>
             <Text style={styles.body}>Référence : {detail.reference}</Text>
-          </GlassPanel>
+          </View>
 
           {helpReason === null ? (
             <>
@@ -143,11 +153,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                 en dernier recours.
               </Text>
               {reasons.map((reason) => (
-                <GlassPanel
-                  accentColor={paymentHistoryTheme.accent}
-                  key={reason.code}
-                  style={styles.card}
-                >
+                <View key={reason.code} style={styles.card}>
                   <Text style={styles.heading}>{reason.label}</Text>
                   <Text style={styles.body}>{reason.description}</Text>
                   <Text style={styles.code}>Code : {reason.code}</Text>
@@ -160,11 +166,11 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                   >
                     Continuer
                   </ActionButton>
-                </GlassPanel>
+                </View>
               ))}
             </>
           ) : (
-            <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
+            <View style={styles.card}>
               <Text style={styles.label}>Motif sélectionné</Text>
               <Text style={styles.heading}>{helpReason.label}</Text>
               <Text style={styles.body}>{helpReason.description}</Text>
@@ -212,7 +218,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               >
                 Changer de motif
               </ActionButton>
-            </GlassPanel>
+            </View>
           )}
 
           <ActionButton
@@ -235,7 +241,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           Détail de la transaction
         </Text>
         {error === null ? null : <ContentState message={error} state="error" />}
-        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.heroCard}>
+        <View style={styles.heroCard}>
           <View style={styles.avatar}>
             <Text style={styles.avatarText}>{detail.title.slice(0, 1).toUpperCase()}</Text>
           </View>
@@ -244,10 +250,10 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
             {formatMinorAmount(detail.amount, detail.currencyCode)}
           </Text>
           <Text style={styles.status}>{detail.status}</Text>
-          <Text style={styles.body}>{new Date(detail.date).toLocaleString()}</Text>
-        </GlassPanel>
+          <Text style={styles.body}>{paymentDateTime(detail.date)}</Text>
+        </View>
 
-        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
+        <View style={styles.card}>
           <Text style={styles.sectionTitle}>Paiement</Text>
           <DetailRow label="Méthode" value={detail.paymentMethod} />
           <DetailRow label="Référence" value={detail.reference} selectable />
@@ -267,16 +273,16 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           {detail.supportReference === null ? null : (
             <DetailRow label="Réf. assistance" value={detail.supportReference} selectable />
           )}
-        </GlassPanel>
+        </View>
 
-        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
+        <View style={styles.card}>
           <Text style={styles.sectionTitle}>Suivi</Text>
           {detail.lifecycle.map((event) => (
             <View key={`${event.label}-${event.at}`} style={styles.timelineRow}>
               <View style={styles.timelineDot} />
               <View style={styles.flex}>
                 <Text style={styles.headingSmall}>{event.label}</Text>
-                <Text style={styles.body}>{new Date(event.at).toLocaleString()}</Text>
+                <Text style={styles.body}>{paymentDateTime(event.at)}</Text>
               </View>
             </View>
           ))}
@@ -290,10 +296,10 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
               ))}
             </View>
           )}
-        </GlassPanel>
+        </View>
 
         {selected.receipt === null ? null : (
-          <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
+          <View style={styles.card}>
             <Text style={styles.sectionTitle}>Reçu MANSA</Text>
             <DetailRow label="Reçu" value={selected.receipt.reference} selectable />
             <DetailRow label="Statut" value={selected.receipt.status} />
@@ -313,10 +319,10 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
                 receiptId={selected.receipt.id}
               />
             ) : null}
-          </GlassPanel>
+          </View>
         )}
 
-        <GlassPanel accentColor={paymentHistoryTheme.accent} style={styles.card}>
+        <View style={styles.card}>
           <Text style={styles.sectionTitle}>Gérer</Text>
           <Text style={styles.body}>
             Catégorie, notes, pièces jointes, partage de dépense, tags, confidentialité, favoris,
@@ -331,7 +337,7 @@ export function PaymentHistoryScreen({ connectionState, session }: ClientRuntime
           >
             Obtenir de l’aide
           </ActionButton>
-        </GlassPanel>
+        </View>
 
         <ActionButton
           accessibilityHint="Retourne à la liste des paiements"
@@ -448,7 +454,7 @@ function DetailRow({
 
 const f = visual.foundations;
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.md, padding: spacing.md },
   flex: { flex: 1 },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
@@ -456,7 +462,12 @@ const styles = StyleSheet.create({
   headingSmall: { color: colors.text, fontSize: typography.caption, fontWeight: "800" },
   label: { color: colors.textMuted, fontSize: typography.caption },
   amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
-  amountLarge: { color: colors.text, fontSize: typography.title, fontWeight: "900" },
+  amountLarge: {
+    color: f.textPrimary,
+    fontSize: typography.title,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "900",
+  },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   code: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
@@ -464,7 +475,10 @@ const styles = StyleSheet.create({
   warning: { color: colors.text, fontSize: typography.caption, fontWeight: "700", lineHeight: 20 },
   proof: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
   card: {
+    borderTopColor: f.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
     gap: spacing.sm,
+    paddingTop: spacing.md,
   },
   paymentRow: {
     borderBottomColor: f.border,
@@ -473,13 +487,11 @@ const styles = StyleSheet.create({
     minHeight: 44,
     paddingVertical: spacing.sm,
   },
-  heroCard: { alignItems: "center" },
+  heroCard: { alignItems: "center", gap: spacing.xs, paddingVertical: spacing.md },
   summaryCard: { alignItems: "flex-start" },
   avatar: {
     alignItems: "center",
-    backgroundColor: paymentHistoryTheme.glow,
-    borderColor: paymentHistoryTheme.accent,
-    borderWidth: 1,
+    backgroundColor: f.raisedSurface,
     borderRadius: 36,
     height: 72,
     justifyContent: "center",
@@ -498,8 +510,8 @@ const styles = StyleSheet.create({
   listHeader: { alignItems: "center", flexDirection: "row", gap: spacing.md },
   detailRow: {
     alignItems: "flex-start",
-    borderBottomColor: colors.background,
-    borderBottomWidth: 1,
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: spacing.xs,
     paddingVertical: spacing.sm,
   },
@@ -513,8 +525,8 @@ const styles = StyleSheet.create({
     width: 12,
   },
   notice: {
-    backgroundColor: paymentHistoryTheme.glow,
-    borderColor: paymentHistoryTheme.accent,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderWidth: 1,
     borderRadius: radius.md,
     gap: spacing.xs,
