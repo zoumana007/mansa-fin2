@@ -265,6 +265,44 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                     );
                   })()
                 )}
+                {comparison === undefined || !balanceVisible
+                  ? null
+                  : (() => {
+                      const current = BigInt(comparison.currentAmount);
+                      const previous = current - BigInt(comparison.differenceAmount);
+                      const scale = current > previous ? current : previous;
+                      return (
+                        <View style={styles.periodChart}>
+                          {(
+                            [
+                              ["Cette période", current],
+                              ["Période précédente", previous],
+                            ] as const
+                          ).map(([label, amount], index) => (
+                            <View key={label} style={styles.chartRow}>
+                              <View style={styles.chartCopy}>
+                                <Text style={styles.chartLabel}>{label}</Text>
+                                <Text style={styles.chartValue}>
+                                  {displayAmount(amount.toString(), comparison.currencyCode)}
+                                </Text>
+                              </View>
+                              <View accessible={false} style={styles.track}>
+                                <View
+                                  style={[
+                                    styles.fill,
+                                    {
+                                      width: `${scale === 0n ? 0 : Number((amount * 10000n) / scale) / 100}%`,
+                                      backgroundColor:
+                                        index === 0 ? home.accent : foundation.textTertiary,
+                                    },
+                                  ]}
+                                />
+                              </View>
+                            </View>
+                          ))}
+                        </View>
+                      );
+                    })()}
               </Section>
 
               <Section title="Répartition des dépenses">
@@ -899,6 +937,12 @@ const styles = StyleSheet.create({
   chartSurface: {
     gap: spacing.md,
   },
+  periodChart: {
+    backgroundColor: foundation.surface,
+    borderRadius: radius.md,
+    gap: spacing.sm,
+    padding: spacing.md,
+  },
   chartRow: {
     borderBottomColor: foundation.border,
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -930,10 +974,6 @@ const styles = StyleSheet.create({
   },
   fill: { backgroundColor: home.accent, borderRadius: radius.pill, height: "100%" },
   listSurface: {
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
     overflow: "hidden",
   },
   listRow: {
@@ -943,7 +983,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
     minHeight: 58,
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.xs,
   },
   merchantMark: {
     alignItems: "center",
@@ -957,12 +997,10 @@ const styles = StyleSheet.create({
   listAmount: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
   insightStack: { gap: spacing.sm },
   insight: {
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
+    borderBottomColor: foundation.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 3,
-    padding: spacing.md,
+    paddingVertical: spacing.sm,
   },
   insightLabel: { color: home.accent, fontSize: 11, fontWeight: "800" },
   insightValue: { color: foundation.textPrimary, fontSize: 13, fontWeight: "600" },
@@ -975,7 +1013,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   worldCanvas: {
-    aspectRatio: 2,
+    aspectRatio: 1.8,
     backgroundColor: "#0D111A",
     borderRadius: radius.sm,
     overflow: "hidden",
