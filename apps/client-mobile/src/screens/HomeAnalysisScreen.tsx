@@ -48,6 +48,7 @@ export type HomeMapReturn = {
   offset: { x: number; y: number };
   currency: string | null;
   days: HomeMapDays;
+  historyPage: number;
 };
 type Props = ClientRuntime & {
   onBack: () => void;
@@ -831,34 +832,68 @@ function SpendingWorldMap({
   };
   const selectedCount = countryRows.find(({ code }) => code === selectedCode)?.count ?? 0;
   const selectedDetailOpen = selectedCode !== undefined && detailCountry === selectedCode;
+  const historyScope = JSON.stringify([selectedCode, days, mapCurrency]);
+  const [historyPosition, setHistoryPosition] = useState(() => ({
+    scope:
+      initialMap === null
+        ? ""
+        : JSON.stringify([
+            initialMap.countryCode,
+            initialMap.days,
+            initialMap.currency ?? undefined,
+          ]),
+    page: initialMap?.historyPage ?? 0,
+  }));
+  const historyPage = historyPosition.scope === historyScope ? historyPosition.page : 0;
   const [recent, setRecent] = useState<{
-    code: string;
+    scope: string;
+    page: number;
     session: ClientRuntime["session"];
-    days: HomeMapDays;
     result: Load<ClientHomeCountryPayment[]>;
   } | null>(null);
   useEffect(() => {
     if (demo || !selectedDetailOpen || selectedCode === undefined || session == null) return;
     let active = true;
     setRecent(null);
-    void getClientHomeCountryPayments(session, selectedCode, undefined, days).then(
+    void getClientHomeCountryPayments(
+      session,
+      selectedCode,
+      undefined,
+      days,
+      historyPage,
+      mapCurrency,
+    ).then(
       (value) => {
         if (active)
-          setRecent({ code: selectedCode, session, days, result: { state: "ready", value } });
+          setRecent({
+            scope: historyScope,
+            page: historyPage,
+            session,
+            result: { state: "ready", value },
+          });
       },
       () => {
-        if (active) setRecent({ code: selectedCode, session, days, result: failed });
+        if (active) setRecent({ scope: historyScope, page: historyPage, session, result: failed });
       },
     );
     return () => {
       active = false;
     };
-  }, [days, demo, selectedCode, selectedDetailOpen, session]);
+  }, [
+    days,
+    demo,
+    historyPage,
+    historyScope,
+    mapCurrency,
+    selectedCode,
+    selectedDetailOpen,
+    session,
+  ]);
   const recentForCountry =
     recent !== null &&
-    recent.code === selectedCode &&
+    recent.scope === historyScope &&
     recent.session === session &&
-    recent.days === days
+    recent.page === historyPage
       ? recent.result
       : pending;
   const selectedSummary =
@@ -927,9 +962,11 @@ function SpendingWorldMap({
                 Paiements indisponibles. Repliez puis rouvrez la fiche pour réessayer.
               </Text>
             ) : (
-              recentForCountry.value
-                .filter((entry) => mapCurrency === undefined || entry.currencyCode === mapCurrency)
-                .map((entry) => (
+              <>
+                {recentForCountry.value.length === 0 ? (
+                  <Text style={styles.mapBody}>Aucun paiement sur cette page.</Text>
+                ) : null}
+                {recentForCountry.value.map((entry) => (
                   <MotionPressable
                     key={entry.entryId}
                     accessibilityRole="button"
@@ -944,6 +981,7 @@ function SpendingWorldMap({
                         offset: nativeOffset.current,
                         currency: currency ?? null,
                         days,
+                        historyPage,
                       });
                     }}
                     style={styles.countrySpendRow}
@@ -961,7 +999,33 @@ function SpendingWorldMap({
                     </Text>
                     <MansaIcon name="chevronRight" size={16} color="#A1C7FF" />
                   </MotionPressable>
-                ))
+                ))}
+                {historyPage > 0 || selectedCount > 3 ? (
+                  <View style={styles.mapDataRow}>
+                    <MotionPressable
+                      accessibilityRole="button"
+                      disabled={historyPage === 0}
+                      onPress={() =>
+                        setHistoryPosition({ scope: historyScope, page: historyPage - 1 })
+                      }
+                      style={styles.mapPreview}
+                    >
+                      <Text style={styles.mapPreviewLabel}>Précédent</Text>
+                    </MotionPressable>
+                    <Text style={styles.mapBody}>Page {historyPage + 1}</Text>
+                    <MotionPressable
+                      accessibilityRole="button"
+                      disabled={(historyPage + 1) * 3 >= selectedCount || historyPage >= 9999}
+                      onPress={() =>
+                        setHistoryPosition({ scope: historyScope, page: historyPage + 1 })
+                      }
+                      style={styles.mapPreview}
+                    >
+                      <Text style={styles.mapPreviewLabel}>Suivant</Text>
+                    </MotionPressable>
+                  </View>
+                ) : null}
+              </>
             )}
           </>
         ) : null}

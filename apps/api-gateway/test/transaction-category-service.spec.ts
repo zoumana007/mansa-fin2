@@ -25,11 +25,13 @@ void test("map accepts a bounded yearly window and rejects unsupported periods",
 void test("country detail returns only the exact payer debit entry for a scoped QR receipt", async () => {
   const now = new Date("2027-03-01T12:00:00.000Z");
   let scope: unknown;
+  let skip: number | undefined;
   const service = new TransactionCategoryService(
     {
       paymentReceipt: {
-        findMany: (query: { where: unknown; take: number }) => {
+        findMany: (query: { where: unknown; take: number; skip?: number }) => {
           scope = query.where;
+          skip = query.skip;
           assert.equal(query.take, 3);
           return Promise.resolve([
             {
@@ -79,6 +81,13 @@ void test("country detail returns only the exact payer debit entry for a scoped 
       },
     },
   });
+  await service.homeCountryPayments("owner", "SN", now, "90", "2", "XOF");
+  assert.equal(skip, 6);
+  assert.equal((scope as { currencyCode: string }).currencyCode, "XOF");
+  await assert.rejects(
+    service.homeCountryPayments("owner", "SN", now, "30", "-1"),
+    /Invalid map history filters/,
+  );
 });
 void test("map groups only the owner's posted QR receipts without returning coordinates or receipt identifiers", async () => {
   const now = new Date("2027-03-01T12:00:00.000Z");

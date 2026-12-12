@@ -116,9 +116,21 @@ export class TransactionCategoryService {
     );
   }
 
-  async homeCountryPayments(userId: string, countryCode: string, now = new Date(), days?: string) {
+  async homeCountryPayments(
+    userId: string,
+    countryCode: string,
+    now = new Date(),
+    days?: string,
+    page = "0",
+    currency?: string,
+  ) {
     await this.guard(userId);
     if (!/^[A-Z]{2}$/.test(countryCode)) throw new BadRequestException("Invalid country code");
+    if (
+      !/^(0|[1-9]\d{0,3})$/.test(page) ||
+      (currency !== undefined && !/^[A-Z]{3}$/.test(currency))
+    )
+      throw new BadRequestException("Invalid map history filters");
     const range = countryMapWindow(now, days);
     const receipts = await this.prisma.paymentReceipt.findMany({
       where: {
@@ -126,6 +138,7 @@ export class TransactionCategoryService {
         payerUserId: userId,
         status: "ISSUED",
         amount: { gt: 0n },
+        ...(currency === undefined ? {} : { currencyCode: currency }),
         payment: {
           initiatedByUserId: userId,
           payerWallet: { ownerUserId: userId },
@@ -136,6 +149,7 @@ export class TransactionCategoryService {
       },
       orderBy: [{ payment: { ledgerTransaction: { effectiveAt: "desc" } } }, { id: "desc" }],
       take: 3,
+      ...(page === "0" ? {} : { skip: Number(page) * 3 }),
       select: {
         amount: true,
         currencyCode: true,

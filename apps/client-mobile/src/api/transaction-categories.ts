@@ -62,11 +62,24 @@ export async function getClientHomeCountryPayments(
   countryCode: string,
   fetcher?: typeof fetch,
   days: HomeMapDays = 30,
+  page = 0,
+  currency?: string,
 ) {
   if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error("Pays invalide.");
+  if (
+    !Number.isInteger(page) ||
+    page < 0 ||
+    page > 9999 ||
+    (currency !== undefined && !/^[A-Z]{3}$/.test(currency))
+  )
+    throw new Error("Filtres invalides.");
+  const query = new URLSearchParams(countryMapQuery(days));
+  if (page > 0) query.set("page", String(page));
+  if (currency !== undefined) query.set("currency", currency);
+  const search = query.toString();
   const response = await request<unknown>(
     session,
-    `/v1/transaction-categories/summary/home/countries/${countryCode}/payments${countryMapQuery(days)}`,
+    `/v1/transaction-categories/summary/home/countries/${countryCode}/payments${search === "" ? "" : `?${search}`}`,
     "GET",
     undefined,
     fetcher,

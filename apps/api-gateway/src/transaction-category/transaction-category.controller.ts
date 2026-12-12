@@ -46,12 +46,16 @@ export class TransactionCategoryController {
     @Param("countryCode") countryCode: string,
     @Req() request: AuthenticatedRequest,
     @Query("days") days?: string,
+    @Query("page") page?: string,
+    @Query("currency") currency?: string,
   ) {
     return this.categories.homeCountryPayments(
       request.authentication.userId,
       countryCode,
       undefined,
       days,
+      page,
+      currency,
     );
   }
   @Get("summary/periods") periodComparison(@Req() request: AuthenticatedRequest) {
