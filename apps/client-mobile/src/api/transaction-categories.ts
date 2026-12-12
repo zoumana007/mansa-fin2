@@ -46,6 +46,45 @@ export interface ClientHomeSpendingCountry {
   amount: string;
   count: number;
 }
+export interface ClientHomeCountryPayment {
+  entryId: string;
+  merchantName: string;
+  effectiveAt: string;
+  currencyCode: string;
+  amount: string;
+}
+
+export async function getClientHomeCountryPayments(
+  session: ClientSession,
+  countryCode: string,
+  fetcher?: typeof fetch,
+) {
+  if (!/^[A-Z]{2}$/.test(countryCode)) throw new Error("Pays invalide.");
+  const response = await request<unknown>(
+    session,
+    `/v1/transaction-categories/summary/home/countries/${countryCode}/payments`,
+    "GET",
+    undefined,
+    fetcher,
+  );
+  const payments = analysisList<ClientHomeCountryPayment>(response, (row) => {
+    const effectiveAt = analysisField(row, "effectiveAt", /^\d{4}-\d{2}-\d{2}T/);
+    if (!Number.isFinite(Date.parse(effectiveAt))) throw new Error("Date de paiement invalide.");
+    return {
+      entryId: analysisField(row, "entryId", /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i),
+      merchantName: analysisField(row, "merchantName", /^.{1,200}$/u),
+      effectiveAt,
+      currencyCode: analysisField(row, "currencyCode", /^[A-Z]{3}$/),
+      amount: analysisField(row, "amount", /^[1-9]\d{0,39}$/),
+    };
+  });
+  if (
+    payments.length > 3 ||
+    new Set(payments.map(({ entryId }) => entryId)).size !== payments.length
+  )
+    throw new Error("Liste de paiements invalide.");
+  return payments;
+}
 export interface ClientSubscriptionCandidate {
   merchantId: string;
   merchantName: string;

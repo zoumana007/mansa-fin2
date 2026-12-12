@@ -133,6 +133,7 @@ export function MainNavigation({
     runtime.startPhoneVerification ? "ContactVerification" : "Accueil",
   );
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
+  const [activityAnalysisCountry, setActivityAnalysisCountry] = useState<string | null>(null);
   const [activityExpenseFocus, setActivityExpenseFocus] = useState<string | null>(null);
   const [activityExpenseFlow, setActivityExpenseFlow] = useState<{ request: string | null } | null>(
     null,
@@ -224,6 +225,7 @@ export function MainNavigation({
   };
 
   const openActivity = (entryId: string | null = null, expenseReference: string | null = null) => {
+    setActivityAnalysisCountry(null);
     setActivityEntryId(entryId);
     setActivityExpenseFocus(expenseReference);
     setActivityExpenseFlow(null);
@@ -519,7 +521,7 @@ export function MainNavigation({
               onBack={() => {
                 setActivityEntryId(null);
                 setActivityExpenseFocus(null);
-                setActive("Accueil");
+                setActive(activityAnalysisCountry === null ? "Accueil" : "HomeAnalysis");
               }}
               onOpenSupport={(draft) => {
                 setSupportDraft(draft);
@@ -538,7 +540,13 @@ export function MainNavigation({
           ) : active === "HomeAnalysis" ? (
             <HomeAnalysisScreen
               {...runtime}
+              initialCountry={activityAnalysisCountry}
+              onOpenActivity={(entryId, countryCode) => {
+                openActivity(entryId);
+                setActivityAnalysisCountry(countryCode);
+              }}
               onBack={() => {
+                setActivityAnalysisCountry(null);
                 setActive("Accueil");
               }}
             />

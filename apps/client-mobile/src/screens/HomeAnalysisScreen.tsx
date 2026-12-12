@@ -14,10 +14,12 @@ import Svg, { Circle, Path, Polyline } from "react-native-svg";
 import type { ClientRuntime } from "../api/client-session";
 import {
   getClientHomeAnalysis,
+  getClientHomeCountryPayments,
   getClientHomeSpendingCountries,
   getClientSubscriptionCandidates,
   getClientUnusualMerchantSpending,
   type ClientHomeAnalysis,
+  type ClientHomeCountryPayment,
   type ClientHomeSpendingCountry,
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
@@ -37,7 +39,11 @@ const visual = canonicalMansaClientVisualDirection;
 const foundation = visual.foundations;
 const home = visual.spaces.home;
 
-type Props = ClientRuntime & { onBack: () => void };
+type Props = ClientRuntime & {
+  onBack: () => void;
+  onOpenActivity?: (entryId: string, countryCode: string) => void;
+  initialCountry?: string | null;
+};
 type Load<T> = { state: "pending" } | { state: "failed" } | { state: "ready"; value: T };
 const pending = { state: "pending" } as const;
 const failed = { state: "failed" } as const;
@@ -56,7 +62,7 @@ export function HomeAnalysisScreen(props: Props) {
   );
 }
 
-function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
+function HomeAnalysisJourney({ onBack, onOpenActivity, initialCountry, ...runtime }: Props) {
   const [analysis, setAnalysis] = useState<Load<ClientHomeAnalysis>>(pending);
   const [subscriptions, setSubscriptions] = useState<Load<ClientSubscriptionCandidate[]>>(pending);
   const [unusual, setUnusual] = useState<Load<ClientUnusualMerchantSpending[]>>(pending);
@@ -433,6 +439,9 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
 
           <Section title="Dépenses dans le monde">
             <SpendingWorldMap
+              session={runtime.session}
+              initialCountry={initialCountry ?? null}
+              onOpenActivity={onOpenActivity}
               data={countryPayments}
               currency={currency}
               balanceVisible={balanceVisible}
@@ -673,19 +682,25 @@ function DemoAnalysis() {
 }
 
 function SpendingWorldMap({
+  session,
+  initialCountry = null,
+  onOpenActivity,
   balanceVisible,
   data,
   currency,
   forceDemo = false,
 }: {
+  session?: ClientRuntime["session"];
+  initialCountry?: string | null;
+  onOpenActivity?: ((entryId: string, countryCode: string) => void) | undefined;
   balanceVisible: boolean;
   data: Load<ClientHomeSpendingCountry[]>;
   currency: string | undefined;
   forceDemo?: boolean;
 }) {
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialCountry);
   const [mapExpanded, setMapExpanded] = useState(false);
-  const [detailCountry, setDetailCountry] = useState<string | null>(null);
+  const [detailCountry, setDetailCountry] = useState<string | null>(initialCountry);
   const [mapRevision, setMapRevision] = useState(0);
   const [mapZoom, setMapZoom] = useState(1);
   const [mapCenter, setMapCenter] = useState({ x: 360, y: 180 });
@@ -772,6 +787,31 @@ function SpendingWorldMap({
   };
   const selectedCount = countryRows.find(({ code }) => code === selectedCode)?.count ?? 0;
   const selectedDetailOpen = selectedCode !== undefined && detailCountry === selectedCode;
+  const [recent, setRecent] = useState<{
+    code: string;
+    session: ClientRuntime["session"];
+    result: Load<ClientHomeCountryPayment[]>;
+  } | null>(null);
+  useEffect(() => {
+    if (demo || !selectedDetailOpen || selectedCode === undefined || session == null) return;
+    let active = true;
+    setRecent(null);
+    void getClientHomeCountryPayments(session, selectedCode).then(
+      (value) => {
+        if (active) setRecent({ code: selectedCode, session, result: { state: "ready", value } });
+      },
+      () => {
+        if (active) setRecent({ code: selectedCode, session, result: failed });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [demo, selectedCode, selectedDetailOpen, session]);
+  const recentForCountry =
+    recent !== null && recent.code === selectedCode && recent.session === session
+      ? recent.result
+      : pending;
   const selectedSummary =
     selectedCode === undefined ? null : (
       <View style={styles.countryDetail}>
@@ -831,11 +871,40 @@ function SpendingWorldMap({
                   );
                 })}
               </>
-            ) : (
+            ) : recentForCountry.state === "pending" ? (
+              <Text style={styles.mapBody}>Chargement des derniers paiements…</Text>
+            ) : recentForCountry.state === "failed" ? (
               <Text style={styles.mapBody}>
-                Cette vue affiche le récapitulatif du pays. Les paiements individuels ne sont pas
-                encore disponibles ici.
+                Paiements indisponibles. Repliez puis rouvrez la fiche pour réessayer.
               </Text>
+            ) : (
+              recentForCountry.value
+                .filter((entry) => mapCurrency === undefined || entry.currencyCode === mapCurrency)
+                .map((entry) => (
+                  <MotionPressable
+                    key={entry.entryId}
+                    accessibilityRole="button"
+                    disabled={onOpenActivity === undefined}
+                    onPress={() => {
+                      setMapExpanded(false);
+                      onOpenActivity?.(entry.entryId, selectedCode);
+                    }}
+                    style={styles.countrySpendRow}
+                  >
+                    <View style={styles.countrySpendCopy}>
+                      <Text style={styles.mapTitle}>{entry.merchantName}</Text>
+                      <Text style={styles.mapBody}>
+                        {rangeDate.format(new Date(entry.effectiveAt))}
+                      </Text>
+                    </View>
+                    <Text style={styles.mapTitle}>
+                      {balanceVisible
+                        ? formatMinorAmount(entry.amount, entry.currencyCode)
+                        : "Montant masqué"}
+                    </Text>
+                    <MansaIcon name="chevronRight" size={16} color="#A1C7FF" />
+                  </MotionPressable>
+                ))
             )}
           </>
         ) : null}

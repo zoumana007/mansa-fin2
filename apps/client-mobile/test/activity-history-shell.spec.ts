@@ -50,6 +50,7 @@ void test("payment history renders authenticated transaction details and receipt
   assert.match(source, /getPaymentsOverview/);
   assert.match(source, /getPaymentReceipt/);
   assert.match(source, /Preuve de vérification disponible/);
-  assert.match(source, /GlassPanel/);
+  assert.match(source, /Détail de la transaction/);
+  assert.match(source, /openTransaction\(payment\)/);
   assert.match(source, /buildTransactionSupportDraft/);
 });
