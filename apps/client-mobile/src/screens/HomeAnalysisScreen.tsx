@@ -677,6 +677,13 @@ function SpendingWorldMap({
   const selectedCode =
     selected !== null && groups.has(selected) ? selected : groups.keys().next().value;
   const selectedEntries = selectedCode === undefined ? [] : (groups.get(selectedCode) ?? []);
+  const countryRows = [...groups]
+    .map(([code, payments]) => ({
+      code,
+      count: payments.reduce((total, entry) => total + entry.count, 0),
+    }))
+    .sort((a, b) => b.count - a.count);
+  const totalPayments = countryRows.reduce((total, row) => total + row.count, 0);
   const mapPaths = (interactive: boolean) =>
     worldCountries.map((country) => {
       const code = country.code;
@@ -687,8 +694,8 @@ function SpendingWorldMap({
           d={country.path}
           fillRule="evenodd"
           {...(active && interactive ? { onPress: () => setSelected(code) } : {})}
-          fill={active ? (code === selectedCode ? home.accent : "#886735") : "#252B36"}
-          stroke={code === selectedCode ? "#F5D99F" : "#101522"}
+          fill={active ? (code === selectedCode ? "#E97973" : "#753D40") : "#252B36"}
+          stroke={active && code === selectedCode ? "#FFC4BC" : "#101522"}
           strokeWidth={0.8}
         />
       );
@@ -733,7 +740,6 @@ function SpendingWorldMap({
             {mapPaths(false)}
           </Svg>
         </View>
-        <Text style={styles.mapExpandLabel}>Agrandir la carte ↗</Text>
       </MotionPressable>
       {mapExpanded ? (
         <ClientModal
@@ -860,25 +866,35 @@ function SpendingWorldMap({
       )}
       {groups.size === 0 ? null : (
         <>
-          <View accessibilityRole="radiogroup" style={styles.currencyList}>
-            {[...groups.keys()].map((code) => (
+          <Text style={styles.mapBody}>Part du nombre de paiements QR par pays</Text>
+          <View accessibilityRole="radiogroup">
+            {countryRows.map(({ code, count }) => (
               <MotionPressable
                 key={code}
-                accessibilityLabel={countryName(code)}
                 accessibilityRole="radio"
                 accessibilityState={{ selected: code === selectedCode }}
                 onPress={() => {
                   setSelected(code);
                 }}
-                style={[styles.currency, code === selectedCode ? styles.currencyActive : null]}
+                style={[
+                  styles.countrySpendRow,
+                  code === selectedCode ? styles.countrySpendActive : null,
+                ]}
               >
-                <Text
-                  style={[
-                    styles.chartLabel,
-                    code === selectedCode ? styles.currencyTextActive : null,
-                  ]}
-                >
-                  {countryName(code)}
+                <View accessible={false} style={styles.countrySpendDot} />
+                <View style={styles.countrySpendCopy}>
+                  <Text style={styles.mapTitle}>{countryName(code)}</Text>
+                  <Text style={styles.mapBody}>
+                    {count} {count === 1 ? "paiement QR" : "paiements QR"}
+                  </Text>
+                </View>
+                <Text style={styles.countrySpendShare}>
+                  {totalPayments === 0
+                    ? "—"
+                    : (count / totalPayments).toLocaleString("fr-FR", {
+                        style: "percent",
+                        maximumFractionDigits: 1,
+                      })}
                 </Text>
               </MotionPressable>
             ))}
@@ -1141,13 +1157,24 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     width: "100%",
   },
-  mapExpandLabel: {
-    alignSelf: "flex-end",
+  countrySpendRow: {
+    minHeight: 52,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    paddingVertical: spacing.xs,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: foundation.border,
+  },
+  countrySpendActive: { backgroundColor: foundation.raisedSurface },
+  countrySpendDot: { width: 8, height: 8, borderRadius: radius.pill, backgroundColor: "#E97973" },
+  countrySpendCopy: { flex: 1, gap: 2 },
+  countrySpendShare: {
     color: foundation.textPrimary,
-    backgroundColor: foundation.raisedSurface,
-    padding: spacing.xs,
-    fontSize: 12,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
   mapModal: {
     flex: 1,
