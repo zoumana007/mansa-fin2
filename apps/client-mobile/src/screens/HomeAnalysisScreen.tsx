@@ -658,6 +658,7 @@ function SpendingWorldMap({
 }) {
   const [selected, setSelected] = useState<string | null>(null);
   const [mapExpanded, setMapExpanded] = useState(false);
+  const [detailCountry, setDetailCountry] = useState<string | null>(null);
   const [mapRevision, setMapRevision] = useState(0);
   const [mapZoom, setMapZoom] = useState(1);
   const [mapCenter, setMapCenter] = useState({ x: 360, y: 180 });
@@ -731,6 +732,55 @@ function SpendingWorldMap({
     }))
     .sort((a, b) => b.count - a.count);
   const totalPayments = countryRows.reduce((total, row) => total + row.count, 0);
+  const shareLabel = (count: number) =>
+    totalPayments === 0
+      ? "—"
+      : (count / totalPayments).toLocaleString("fr-FR", {
+          style: "percent",
+          maximumFractionDigits: 1,
+        });
+  const chooseCountry = (code: string) => {
+    setSelected(code);
+    setDetailCountry(code);
+  };
+  const selectedCount = countryRows.find(({ code }) => code === selectedCode)?.count ?? 0;
+  const selectedDetailOpen = selectedCode !== undefined && detailCountry === selectedCode;
+  const selectedSummary =
+    selectedCode === undefined ? null : (
+      <View style={styles.countryDetail}>
+        <MotionPressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: selectedDetailOpen }}
+          onPress={() => setDetailCountry(selectedDetailOpen ? null : selectedCode)}
+          style={styles.countryDetailHeader}
+        >
+          <View style={styles.countrySpendCopy}>
+            <Text style={styles.mapTitle}>{countryName(selectedCode)}</Text>
+            <Text style={styles.mapBody}>
+              {selectedCount} {selectedCount === 1 ? "paiement QR" : "paiements QR"} ·{" "}
+              {shareLabel(selectedCount)}
+            </Text>
+          </View>
+          <MansaIcon
+            color="#A1C7FF"
+            name={selectedDetailOpen ? "chevronDown" : "chevronRight"}
+            size={18}
+          />
+        </MotionPressable>
+        {selectedDetailOpen
+          ? selectedEntries.map((entry) => (
+              <View key={entry.currencyCode} style={styles.mapDataRow}>
+                <Text style={styles.mapBody}>{entry.currencyCode}</Text>
+                <Text style={styles.mapTitle}>
+                  {balanceVisible
+                    ? formatMinorAmount(entry.amount, entry.currencyCode)
+                    : "Montant masqué"}
+                </Text>
+              </View>
+            ))
+          : null}
+      </View>
+    );
   const mapPaths = (interactive: boolean) =>
     worldCountries.map((country) => {
       const code = country.code;
@@ -740,9 +790,9 @@ function SpendingWorldMap({
           key={country.name}
           d={country.path}
           fillRule="evenodd"
-          {...(active && interactive ? { onPress: () => setSelected(code) } : {})}
-          fill={active ? (code === selectedCode ? "#E97973" : "#753D40") : "#252B36"}
-          stroke={active && code === selectedCode ? "#FFC4BC" : "#101522"}
+          {...(active && interactive ? { onPress: () => chooseCountry(code) } : {})}
+          fill={active ? (code === selectedCode ? "#6A9DE8" : "#385477") : "#222D40"}
+          stroke={active && code === selectedCode ? "#A1C7FF" : "#111B2C"}
           strokeWidth={0.8}
         />
       );
@@ -874,17 +924,7 @@ function SpendingWorldMap({
                 <Text style={styles.mapPreviewLabel}>+</Text>
               </MotionPressable>
             </View>
-            <Text accessibilityLiveRegion="polite" style={styles.mapCountry}>
-              {selectedCode === undefined ? "Aucune dépense par pays" : countryName(selectedCode)}
-            </Text>
-            {selectedEntries.map((entry) => (
-              <Text key={entry.currencyCode} style={styles.mapBody}>
-                {entry.count} paiements QR ·{" "}
-                {balanceVisible
-                  ? formatMinorAmount(entry.amount, entry.currencyCode)
-                  : "Montant masqué"}
-              </Text>
-            ))}
+            {selectedSummary ?? <Text style={styles.mapBody}>Aucune dépense par pays</Text>}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -896,7 +936,7 @@ function SpendingWorldMap({
                   key={code}
                   accessibilityRole="button"
                   accessibilityState={{ selected: code === selectedCode }}
-                  onPress={() => setSelected(code)}
+                  onPress={() => chooseCountry(code)}
                   style={[styles.currency, code === selectedCode ? styles.currencyActive : null]}
                 >
                   <Text style={styles.mapTitle}>{countryName(code)}</Text>
@@ -918,11 +958,7 @@ function SpendingWorldMap({
       {!demo && data.state === "ready" && groups.size === 0 ? (
         <EmptyInsight label="Aucun paiement QR comptabilisé avec reçu pour cette période et cette devise." />
       ) : null}
-      {selectedCode === undefined ? null : (
-        <Text accessibilityLiveRegion="polite" style={styles.mapCountry}>
-          {countryName(selectedCode)}
-        </Text>
-      )}
+      {selectedSummary}
       {groups.size === 0 ? null : (
         <>
           <Text style={styles.mapBody}>Part du nombre de paiements QR par pays</Text>
@@ -933,7 +969,7 @@ function SpendingWorldMap({
                 accessibilityRole="radio"
                 accessibilityState={{ selected: code === selectedCode }}
                 onPress={() => {
-                  setSelected(code);
+                  chooseCountry(code);
                 }}
                 style={[
                   styles.countrySpendRow,
@@ -964,18 +1000,6 @@ function SpendingWorldMap({
               le représenter.
             </Text>
           )}
-          {selectedEntries.map((entry) => (
-            <View key={entry.currencyCode} style={styles.mapDataRow}>
-              <Text style={styles.mapBody}>
-                {entry.count} {entry.count === 1 ? "paiement QR" : "paiements QR"}
-              </Text>
-              <Text style={styles.mapTitle}>
-                {balanceVisible
-                  ? formatMinorAmount(entry.amount, entry.currencyCode)
-                  : "Montant masqué"}
-              </Text>
-            </View>
-          ))}
         </>
       )}
       <Text style={styles.mapBody}>Fond de carte : Natural Earth, frontières indicatives.</Text>
@@ -1227,6 +1251,19 @@ const styles = StyleSheet.create({
     borderBottomColor: foundation.border,
   },
   countrySpendActive: { backgroundColor: foundation.raisedSurface },
+  countryDetail: {
+    backgroundColor: "#142238",
+    borderRadius: radius.md,
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingBottom: spacing.xs,
+  },
+  countryDetailHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 52,
+  },
   countrySpendDot: { width: 8, height: 8, borderRadius: radius.pill, backgroundColor: "#E97973" },
   countrySpendCopy: { flex: 1, gap: 2 },
   countrySpendShare: {
