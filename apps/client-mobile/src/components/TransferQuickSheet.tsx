@@ -247,12 +247,10 @@ export function TransferQuickSheet({
                 </MotionPressable>
               ))}
             </View>
-            <Text style={styles.sectionTitle}>Moyens de paiement</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.modeRail}
-            >
+            <Text accessibilityRole="header" style={styles.sectionTitle}>
+              Moyens de paiement
+            </Text>
+            <View style={styles.modeRail}>
               {paymentModes.map((mode) => (
                 <MotionPressable
                   accessibilityHint={`Prépare un paiement ${mode}`}
@@ -269,7 +267,7 @@ export function TransferQuickSheet({
                   <Text style={styles.modeText}>{mode}</Text>
                 </MotionPressable>
               ))}
-            </ScrollView>
+            </View>
             {unavailableMode === null ? null : (
               <Text accessibilityLiveRegion="polite" style={styles.introBody}>
                 {unavailableMode} : aucun parcours actif depuis ce raccourci. Aucun paiement n’a été
@@ -419,7 +417,7 @@ const styles = StyleSheet.create({
     width: 46,
   },
   shortcutLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
-  modeRail: { gap: spacing.sm, paddingRight: spacing.lg },
+  modeRail: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
   modePill: {
     backgroundColor: f.surface,
     borderColor: f.border,
