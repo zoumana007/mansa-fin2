@@ -56,6 +56,7 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
   const [reload, setReload] = useState(0);
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [demoDashboard, setDemoDashboard] = useState(false);
+  const [showAllCategories, setShowAllCategories] = useState(false);
   useEffect(() => {
     let active = true;
     void loadBalanceVisibility().then((visible) => {
@@ -271,14 +272,19 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                   <EmptyInsight label="Ajoutez des catégories à vos opérations pour voir votre répartition." />
                 ) : (
                   <View style={styles.chartSurface}>
-                    {categories.slice(0, 6).map((item) => (
+                    <Text style={styles.mapBody}>
+                      Débits comptabilisés sur 30 jours. Chaque pourcentage représente la part du
+                      total dans cette devise.
+                    </Text>
+                    {(showAllCategories ? categories : categories.slice(0, 6)).map((item) => (
                       <View key={`${item.category}-${item.currencyCode}`} style={styles.chartRow}>
                         <View style={styles.chartCopy}>
-                          <Text numberOfLines={1} style={styles.chartLabel}>
-                            {item.category}
-                          </Text>
+                          <Text style={styles.chartLabel}>{item.category}</Text>
                           <Text style={styles.chartValue}>
                             {displayAmount(item.amount, item.currencyCode)}
+                            {balanceVisible
+                              ? ` · ${item.shareBasisPoints === 0 && item.amount !== "0" ? "< 0,01" : (item.shareBasisPoints / 100).toLocaleString("fr-FR")} %`
+                              : ""}
                           </Text>
                         </View>
                         {!balanceVisible ? null : (
@@ -300,6 +306,20 @@ function HomeAnalysisJourney({ onBack, ...runtime }: Props) {
                         )}
                       </View>
                     ))}
+                    {categories.length > 6 ? (
+                      <MotionPressable
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: showAllCategories }}
+                        onPress={() => setShowAllCategories((value) => !value)}
+                        style={styles.mapPreview}
+                      >
+                        <Text style={styles.mapPreviewLabel}>
+                          {showAllCategories
+                            ? "Afficher moins"
+                            : `Voir les ${categories.length} catégories`}
+                        </Text>
+                      </MotionPressable>
+                    ) : null}
                   </View>
                 )}
               </Section>
@@ -503,8 +523,18 @@ function DemoAnalysis() {
             })}
           </Svg>
         </View>
-        {demoCategories.map(({ name, amount }) => (
-          <Insight key={name} label={name} value={demoAmount(amount)} />
+        <Text style={styles.mapBody}>
+          Chaque part est calculée sur {demoAmount(spent)} de dépenses fictives.
+        </Text>
+        {demoCategories.map(({ name, amount, color }) => (
+          <View key={name} style={styles.demoCategoryRow}>
+            <View accessible={false} style={[styles.demoCategoryDot, { backgroundColor: color }]} />
+            <Text style={styles.chartLabel}>{name}</Text>
+            <Text style={styles.chartValue}>
+              {demoAmount(amount)} ·{" "}
+              {((amount / spent) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %
+            </Text>
+          </View>
         ))}
       </Section>
       <Section title="Dépenses dans le monde">
@@ -838,14 +868,23 @@ const styles = StyleSheet.create({
   deltaText: { color: foundation.textPrimary, fontSize: 12, fontWeight: "800" },
   deltaCaption: { color: foundation.textTertiary, fontSize: 10, marginTop: 1 },
   chartSurface: {
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
     gap: spacing.md,
-    padding: spacing.md,
   },
-  chartRow: { gap: spacing.xs },
+  chartRow: {
+    borderBottomColor: foundation.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+    paddingBottom: spacing.sm,
+  },
+  demoCategoryRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    borderBottomColor: foundation.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingVertical: spacing.sm,
+  },
+  demoCategoryDot: { borderRadius: radius.pill, height: 8, width: 8 },
   chartCopy: {
     alignItems: "baseline",
     flexDirection: "row",
