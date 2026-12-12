@@ -15,6 +15,7 @@ import { colors, radius, spacing, typography } from "../theme/tokens";
 import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { MansaIcon, type MansaIconName } from "./MansaIcon";
+import { ClipboardFeedback, useClipboardFeedback } from "./ClipboardFeedback";
 
 const quickActions: readonly { label: string; icon: MansaIconName; view: PaymentView }[] = [
   { label: "Scanner", icon: "cards", view: "Payer" },
@@ -28,6 +29,14 @@ const quickActions: readonly { label: string; icon: MansaIconName; view: Payment
 ];
 
 const paymentModes = ["Mansa", "Mobile Money", "Banque", "Carte", "Groupe", "Lien"] as const;
+const modeIcons: Record<(typeof paymentModes)[number], MansaIconName> = {
+  Mansa: "transfer",
+  "Mobile Money": "services",
+  Banque: "finance",
+  Carte: "cards",
+  Groupe: "profile",
+  Lien: "share",
+};
 export function TransferQuickSheet({
   onClose,
   onSelect,
@@ -43,6 +52,7 @@ export function TransferQuickSheet({
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [unavailableMode, setUnavailableMode] = useState<string | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
+  const clipboard = useClipboardFeedback();
   const lookup = useRef<symbol | null>(null);
   const cancelLookup = () => {
     lookup.current = null;
@@ -255,6 +265,8 @@ export function TransferQuickSheet({
                 <MotionPressable
                   accessibilityHint={`Prépare un paiement ${mode}`}
                   accessibilityLabel={`Payer avec ${mode}`}
+                  accessibilityRole="button"
+                  containerStyle={styles.modeCell}
                   key={mode}
                   onPress={() => {
                     if (mode === "Groupe" || mode === "Mansa") {
@@ -264,6 +276,11 @@ export function TransferQuickSheet({
                   }}
                   style={styles.modePill}
                 >
+                  <MansaIcon
+                    color={visual.spaces.transfers.accent}
+                    name={modeIcons[mode]}
+                    size={18}
+                  />
                   <Text style={styles.modeText}>{mode}</Text>
                 </MotionPressable>
               ))}
@@ -295,6 +312,23 @@ export function TransferQuickSheet({
               <View style={styles.mansaBadge}>
                 <Text style={styles.mansaBadgeText}>M</Text>
               </View>
+              {profile === null ? null : (
+                <MotionPressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Copier mon identifiant Mansa"
+                  onPress={() => void clipboard.copy(`@${profile.username}`)}
+                  style={styles.copyButton}
+                >
+                  <View
+                    accessible={false}
+                    importantForAccessibility="no-hide-descendants"
+                    style={styles.copyGlyph}
+                  >
+                    <View style={[styles.copySquare, styles.copyBack]} />
+                    <View style={[styles.copySquare, styles.copyFront]} />
+                  </View>
+                </MotionPressable>
+              )}
             </View>
             <Text style={styles.sectionTitle}>Vos destinataires</Text>
             <MotionPressable
@@ -310,6 +344,9 @@ export function TransferQuickSheet({
               </Text>
             </MotionPressable>
           </ScrollView>
+          {clipboard.notice === null ? null : (
+            <ClipboardFeedback key={clipboard.notice.version} status={clipboard.notice.status} />
+          )}
         </Animated.View>
       </View>
     </Modal>
@@ -417,18 +454,30 @@ const styles = StyleSheet.create({
     width: 46,
   },
   shortcutLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
-  modeRail: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  modeRail: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -spacing.xs },
+  modeCell: { width: "50%", paddingHorizontal: spacing.xs },
   modePill: {
-    backgroundColor: f.surface,
-    borderColor: f.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
+    alignItems: "center",
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 48,
     paddingVertical: spacing.sm,
   },
-  modeText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
+  modeText: { color: f.textPrimary, flex: 1, fontSize: typography.caption, fontWeight: "700" },
+  copyButton: {
+    alignItems: "center",
+    backgroundColor: f.raisedSurface,
+    borderRadius: radius.md,
+    justifyContent: "center",
+    height: 44,
+    width: 44,
+  },
+  copyGlyph: { height: 19, width: 19 },
+  copySquare: { position: "absolute", width: 13, height: 14, borderRadius: 3, borderWidth: 1.5 },
+  copyBack: { top: 0, right: 0, borderColor: f.textSecondary },
+  copyFront: { bottom: 0, left: 0, backgroundColor: f.raisedSurface, borderColor: f.textPrimary },
   profileCard: {
     alignItems: "center",
     borderBottomColor: f.border,
