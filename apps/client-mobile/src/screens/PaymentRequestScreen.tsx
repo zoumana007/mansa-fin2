@@ -17,6 +17,7 @@ import type { ClientPaymentRequest } from "../api/transfers";
 import type { ClientPaymentRequestQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
 import { GlassPanel } from "@mansa/mobile-ui";
+import { ActionButton as SharedActionButton } from "@mansa/mobile-ui/action-button";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { ClipboardFeedback, useClipboardFeedback } from "../components/ClipboardFeedback";
@@ -26,6 +27,7 @@ import { QrScanner } from "../components/QrScanner";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import {
   buildPaymentRequestIntent,
   type PaymentRequestIntent,
@@ -584,46 +586,17 @@ function PaymentRequestJourney({
     <ScrollView
       ref={container}
       contentContainerStyle={styles.container}
+      indicatorStyle="white"
       keyboardShouldPersistTaps="handled"
     >
-      <GlassPanel accentColor={requestTheme.accent}>
+      <View style={styles.intro}>
         <Text accessibilityRole="header" style={styles.title}>
           Demander de l’argent
         </Text>
         <Text style={styles.body}>
-          Le destinataire choisit toujours d’accepter ou de refuser. Cette demande ne peut jamais
-          débiter son wallet automatiquement.
+          Une demande ne peut jamais débiter automatiquement le compte du destinataire.
         </Text>
-      </GlassPanel>
-      <ActionButton
-        accessibilityHint="Lit un QR de demande sans autoriser de paiement"
-        disabled={loading || refreshing}
-        onPress={() => {
-          setScanningRequest(true);
-        }}
-        variant="secondary"
-      >
-        Scanner une demande
-      </ActionButton>
-      <TextInput
-        accessibilityLabel="Lien ou référence de demande reçue"
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!loading && !refreshing}
-        onChangeText={setSharedLink}
-        placeholder="Coller un lien ou une référence"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={sharedLink}
-      />
-      <ActionButton
-        accessibilityHint="Consulte la demande partagée sans effectuer de paiement"
-        disabled={loading || refreshing || sharedLink.trim().length === 0}
-        onPress={() => void openSharedRequest(sharedLink)}
-        variant="secondary"
-      >
-        Ouvrir la demande
-      </ActionButton>
+      </View>
       <Text style={styles.label}>Identifiant Mansa (facultatif)</Text>
       <TextInput
         accessibilityLabel="Identifiant de la personne sollicitée"
@@ -644,9 +617,9 @@ function PaymentRequestJourney({
         keyboardType="decimal-pad"
         editable={!loading && creationToRetry === null}
         onChangeText={setAmount}
-        placeholder="Ex. 5 000,00 ou montant libre"
+        placeholder="Montant libre"
         placeholderTextColor={colors.textMuted}
-        style={styles.input}
+        style={[styles.input, styles.amountInput]}
         value={amount}
       />
       <Text style={styles.label}>Motif facultatif</Text>
@@ -667,7 +640,7 @@ function PaymentRequestJourney({
             : `Durée actuelle : ${formatRequestDuration(expiryPolicy.requestDays)}. La date d’expiration sera confirmée à la création.`}
         </Text>
       ) : null}
-      <ActionButton
+      <SharedActionButton
         accessibilityHint="Crée une demande qui nécessitera toujours l’accord du payeur"
         disabled={
           loading ||
@@ -676,13 +649,14 @@ function PaymentRequestJourney({
           (creationToRetry === null && wallet === null)
         }
         onPress={() => void (creationToRetry === null ? submit() : sendCreation(creationToRetry))}
+        palette={requestButtonPalette}
       >
         {creationToRetry === null
           ? "Créer la demande"
           : creationClosurePending
             ? "Clôturer le suivi"
             : "Réessayer la même demande"}
-      </ActionButton>
+      </SharedActionButton>
       {creationToRetry === null || creationClosurePending ? null : (
         <ActionButton
           accessibilityHint="Consulte Mansa sans renvoyer la demande"
@@ -715,6 +689,40 @@ function PaymentRequestJourney({
         <ContentState message="Vérification sécurisée par Mansa…" state="loading" />
       ) : null}
       {error === null ? null : <ContentState message={error} state="error" />}
+      <View style={styles.received}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          Ouvrir une demande reçue
+        </Text>
+        <TextInput
+          accessibilityLabel="Lien ou référence de demande reçue"
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!loading && !refreshing}
+          onChangeText={setSharedLink}
+          placeholder="Coller un lien ou une référence"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={sharedLink}
+        />
+        <ActionButton
+          accessibilityHint="Consulte la demande partagée sans effectuer de paiement"
+          disabled={loading || refreshing || sharedLink.trim().length === 0}
+          onPress={() => void openSharedRequest(sharedLink)}
+          variant="secondary"
+        >
+          Ouvrir la demande
+        </ActionButton>
+        <ActionButton
+          accessibilityHint="Lit un QR de demande sans autoriser de paiement"
+          disabled={loading || refreshing}
+          onPress={() => {
+            setScanningRequest(true);
+          }}
+          variant="secondary"
+        >
+          Scanner une demande
+        </ActionButton>
+      </View>
       {journal === "error" ? (
         <ContentState
           message="Le stockage sécurisé est indisponible. Aucun paiement de demande ne peut être lancé."
@@ -1036,22 +1044,40 @@ function PaymentRequestJourney({
   );
 }
 
+const f = visual.foundations;
+const requestButtonPalette = {
+  primary: f.primaryCta,
+  primaryText: f.primaryCtaText,
+  border: f.border,
+  text: f.textPrimary,
+};
 const styles = StyleSheet.create({
   requestSurface: { flex: 1 },
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.sm, padding: spacing.md },
+  intro: { gap: spacing.xs, paddingBottom: spacing.sm },
+  received: {
+    borderTopColor: f.border,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+    paddingTop: spacing.md,
+  },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   label: { color: colors.textMuted, fontSize: typography.caption },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
-  note: { color: requestTheme.accent, fontSize: typography.caption, lineHeight: 20 },
+  note: { color: f.textSecondary, fontSize: typography.caption, lineHeight: 20 },
   input: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: requestTheme.accent,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderRadius: radius.md,
     borderWidth: 1,
-    color: colors.text,
-    padding: spacing.md,
+    color: f.textPrimary,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
+  amountInput: { fontSize: 24, fontVariant: ["tabular-nums"], fontWeight: "700" },
   card: {
     gap: spacing.sm,
   },

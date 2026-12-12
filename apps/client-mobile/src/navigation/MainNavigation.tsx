@@ -475,9 +475,6 @@ export function MainNavigation({
               onOpenRequest={() => {
                 openTransferView("Demander");
               }}
-              onOpenProfile={() => {
-                setActive("Profil");
-              }}
             />
           ) : active === "Virements" ? (
             <PaymentsScreen

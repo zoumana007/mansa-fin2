@@ -140,7 +140,6 @@ type HomeProps = ClientRuntime & {
   onOpenRequest: () => void;
   onOpenTransfer: () => void;
   onOpenServices: () => void;
-  onOpenProfile: () => void;
 };
 
 export function HomeScreen(props: HomeProps) {
@@ -171,7 +170,6 @@ function HomeContent({
   onOpenMansaPlus,
   onOpenActivity,
   onOpenPayment,
-  onOpenProfile,
   onOpenRequest,
   onOpenTransfer,
   onOpenServices,
@@ -306,7 +304,7 @@ function HomeContent({
     return <ContentState message="Chargement du wallet confirmé par Mansa…" state="loading" />;
 
   return (
-    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView contentContainerStyle={styles.container} indicatorStyle="white">
       <View style={styles.brandRow}>
         <Text accessibilityRole="header" style={styles.brandTitle}>
           Mansa
@@ -447,15 +445,16 @@ function HomeContent({
       )}
 
       <View style={styles.sectionHeader}>
-        <View>
+        <View style={styles.activityHeading}>
           <Text accessibilityRole="header" style={styles.heading}>
             Activité
           </Text>
           <Text style={styles.sectionCaption}>Vos dernières opérations confirmées</Text>
         </View>
         <MotionPressable
+          accessibilityRole="button"
           accessibilityHint="Ouvre l’activité complète du wallet"
-          accessibilityLabel="Tout afficher"
+          accessibilityLabel="Afficher toute l’activité"
           onPress={() => {
             onOpenActivity();
           }}
@@ -465,8 +464,9 @@ function HomeContent({
         </MotionPressable>
       </View>
 
-      {snapshot === null && error !== null ? null : snapshot === null ||
-        snapshot.history.length === 0 ? (
+      {snapshot === null ? (
+        <Text style={styles.emptyActivity}>L’activité n’a pas pu être chargée.</Text>
+      ) : snapshot.history.length === 0 ? (
         <Text style={styles.emptyActivity}>Aucune opération pour le moment.</Text>
       ) : (
         <View style={styles.activityList}>
@@ -558,6 +558,7 @@ function HomeContent({
           Raccourcis
         </Text>
         <MotionPressable
+          accessibilityRole="button"
           accessibilityLabel="Organiser les widgets"
           disabled={layoutKey === null}
           onPress={() => {
@@ -600,18 +601,6 @@ function HomeContent({
           }}
         />
       ) : null}
-
-      <View style={styles.utilityRow}>
-        <MotionPressable
-          accessibilityHint="Ouvre le profil et les réglages de sécurité"
-          accessibilityLabel="Profil et sécurité"
-          onPress={onOpenProfile}
-          style={styles.utilityAction}
-        >
-          <MansaIcon color={foundation.textSecondary} name="profile" size={17} />
-          <Text style={styles.utilityActionLabel}>Profil et sécurité</Text>
-        </MotionPressable>
-      </View>
     </ScrollView>
   );
 }
@@ -704,7 +693,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   sectionCaption: { color: foundation.textTertiary, fontSize: 12, marginTop: 2 },
-  sectionLink: { paddingBottom: 2, paddingLeft: spacing.sm, paddingTop: spacing.sm },
+  sectionLink: { justifyContent: "center", minHeight: 44, paddingLeft: spacing.sm },
   sectionLinkText: { color: home.accent, fontSize: 13, fontWeight: "800" },
   activityList: { overflow: "hidden" },
   bannerPreview: {
@@ -732,6 +721,7 @@ const styles = StyleSheet.create({
   bannerCaption: { color: foundation.textSecondary, fontSize: 11 },
   bannerDismiss: { width: 44, height: 44, alignItems: "center", justifyContent: "center" },
   bannerDismissLabel: { color: foundation.textSecondary, fontSize: 22 },
+  activityHeading: { flex: 1 },
   emptyActivity: { color: foundation.textSecondary, fontSize: 13, paddingVertical: spacing.sm },
   activity: {
     alignItems: "center",
@@ -755,20 +745,6 @@ const styles = StyleSheet.create({
   activityDate: { color: foundation.textTertiary, fontSize: 12, fontWeight: "500" },
   credit: { color: foundation.positive, fontSize: 13, fontWeight: "800" },
   debit: { color: foundation.textPrimary, fontSize: 13, fontWeight: "800" },
-  utilityRow: { flexDirection: "row", gap: spacing.sm },
-  utilityAction: {
-    alignItems: "center",
-    borderColor: foundation.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    flex: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-    justifyContent: "center",
-    minHeight: 42,
-    paddingHorizontal: spacing.sm,
-  },
-  utilityActionLabel: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
   journeyGrid: {
     flexDirection: "row",
     flexWrap: "wrap",

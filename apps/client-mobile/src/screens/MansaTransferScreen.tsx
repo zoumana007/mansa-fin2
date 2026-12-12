@@ -20,12 +20,14 @@ import {
 } from "../api/transfers";
 import type { ClientTransfer, MansaTransferQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
-import { GlassPanel, useReducedMotion } from "@mansa/mobile-ui";
+import { useReducedMotion } from "@mansa/mobile-ui";
+import { ActionButton as SharedActionButton } from "@mansa/mobile-ui/action-button";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { OperationReceiptPdfButton } from "../components/OperationReceiptPdfButton";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import {
   assertTransferMatchesIntent,
   confirmedTransferReceipt,
@@ -480,12 +482,12 @@ function MansaTransferJourney({
 
   if (quote !== null)
     return (
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={styles.draft} indicatorStyle="white">
         <Text accessibilityRole="header" style={styles.title}>
           Confirmer le transfert
         </Text>
-        <View style={styles.card}>
-          <Text style={styles.label}>Destinataire vérifié</Text>
+        <View style={styles.reviewSection}>
+          <Text style={styles.label}>Destinataire</Text>
           <Text style={styles.heading}>
             {quote.recipient.firstName} {quote.recipient.lastNameMasked}
           </Text>
@@ -498,8 +500,8 @@ function MansaTransferJourney({
               : "Identité non vérifiée : le transfert ne peut pas être confirmé."}
           </Text>
         </View>
-        <View style={styles.card}>
-          <Text style={styles.label}>Montant</Text>
+        <View style={styles.reviewSection}>
+          <Text style={styles.label}>Montant envoyé</Text>
           <Text style={styles.amount}>{formatMinorAmount(quote.amount, quote.currencyCode)}</Text>
           <Text style={styles.body}>
             Frais : {formatMinorAmount(quote.feeAmount, quote.currencyCode)}
@@ -510,9 +512,6 @@ function MansaTransferJourney({
             </Text>
           ) : null}
           <Text style={styles.body}>
-            Total débité : {formatMinorAmount(quote.totalDebit, quote.currencyCode)}
-          </Text>
-          <Text style={styles.body}>
             Solde disponible :{" "}
             {formatMinorAmount(quote.senderWallet.availableBalance, quote.currencyCode)}
           </Text>
@@ -522,6 +521,12 @@ function MansaTransferJourney({
           {message.trim().length === 0 ? null : (
             <Text style={styles.body}>Motif : {message.trim()}</Text>
           )}
+        </View>
+        <View style={styles.reviewTotal}>
+          <Text style={styles.body}>Total débité</Text>
+          <Text style={styles.reviewTotalValue}>
+            {formatMinorAmount(quote.totalDebit, quote.currencyCode)}
+          </Text>
         </View>
         {!quote.recipient.verified ? (
           <ContentState
@@ -546,15 +551,17 @@ function MansaTransferJourney({
           Mansa authentifiée.
         </Text>
         {error === null ? null : <ContentState message={error} state="error" />}
-        <ActionButton
+        <SharedActionButton
           accessibilityHint="Confirme et exécute le transfert affiché"
           disabled={!restored || !quote.canProceed || !quote.recipient.verified}
           onPress={() => void confirm()}
+          palette={draftButtonPalette}
         >
           Confirmer le transfert
-        </ActionButton>
-        <ActionButton
+        </SharedActionButton>
+        <SharedActionButton
           accessibilityHint="Retourne à la saisie sans effectuer de transfert"
+          palette={draftButtonPalette}
           onPress={() => {
             setQuote(null);
             setIdempotencyKey("");
@@ -563,70 +570,83 @@ function MansaTransferJourney({
           variant="secondary"
         >
           Modifier
-        </ActionButton>
+        </SharedActionButton>
       </ScrollView>
     );
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <GlassPanel>
+    <ScrollView
+      contentContainerStyle={styles.draft}
+      indicatorStyle="white"
+      keyboardShouldPersistTaps="handled"
+    >
+      <View style={styles.draftIntro}>
         <Text accessibilityRole="header" style={styles.title}>
           Envoyer à un compte Mansa
         </Text>
         <Text style={styles.body}>
           Le bénéficiaire, le solde et les frais seront vérifiés avant toute confirmation.
         </Text>
-      </GlassPanel>
-      <Text style={styles.label}>Identifiant Mansa ou nom d’utilisateur</Text>
-      <TextInput
-        accessibilityLabel="Identifiant du destinataire"
-        editable={!quoting}
-        autoCapitalize="none"
-        autoCorrect={false}
-        onChangeText={(value) => {
-          invalidateDraftQuote();
-          setRecipientHandle(value);
-        }}
-        placeholder="mansa_… ou utilisateur"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={recipientHandle}
-      />
-      <Text style={styles.label}>Montant en {walletCurrency ?? "devise du wallet"}</Text>
-      <TextInput
-        accessibilityLabel={`Montant du transfert en ${walletCurrency ?? "devise du wallet"}`}
-        editable={!quoting}
-        keyboardType="decimal-pad"
-        onChangeText={(value) => {
-          invalidateDraftQuote();
-          setAmount(value);
-        }}
-        placeholder="Ex. 5 000,00"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={amount}
-      />
-      <Text style={styles.label}>Motif facultatif</Text>
-      <TextInput
-        accessibilityLabel="Motif du transfert"
-        editable={!quoting}
-        maxLength={280}
-        onChangeText={(value) => {
-          invalidateDraftQuote();
-          setMessage(value);
-        }}
-        placeholder="Motif"
-        placeholderTextColor={colors.textMuted}
-        style={styles.input}
-        value={message}
-      />
-      <ActionButton
+      </View>
+      <View style={styles.field}>
+        <Text style={styles.label}>Destinataire</Text>
+        <TextInput
+          accessibilityLabel="Identifiant du destinataire"
+          editable={!quoting}
+          autoCapitalize="none"
+          autoCorrect={false}
+          onChangeText={(value) => {
+            invalidateDraftQuote();
+            setRecipientHandle(value);
+          }}
+          placeholder="mansa_… ou utilisateur"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={recipientHandle}
+        />
+      </View>
+      <View style={styles.field}>
+        <Text style={styles.label}>
+          Montant{walletCurrency === null ? "" : ` · ${walletCurrency}`}
+        </Text>
+        <TextInput
+          accessibilityLabel={`Montant du transfert en ${walletCurrency ?? "devise du wallet"}`}
+          editable={!quoting}
+          keyboardType="decimal-pad"
+          onChangeText={(value) => {
+            invalidateDraftQuote();
+            setAmount(value);
+          }}
+          placeholder="0"
+          placeholderTextColor={colors.textMuted}
+          style={[styles.input, styles.amountInput]}
+          value={amount}
+        />
+      </View>
+      <View style={styles.field}>
+        <Text style={styles.label}>Motif · Facultatif</Text>
+        <TextInput
+          accessibilityLabel="Motif du transfert"
+          editable={!quoting}
+          maxLength={280}
+          onChangeText={(value) => {
+            invalidateDraftQuote();
+            setMessage(value);
+          }}
+          placeholder="Motif"
+          placeholderTextColor={colors.textMuted}
+          style={styles.input}
+          value={message}
+        />
+      </View>
+      <SharedActionButton
         accessibilityHint="Vérifie le transfert sans débiter le wallet"
         disabled={!restored || quoting}
         onPress={() => void preview()}
+        palette={draftButtonPalette}
       >
         {quoting ? "Vérification…" : "Prévisualiser"}
-      </ActionButton>
+      </SharedActionButton>
       {error === null ? null : <ContentState message={error} state="error" />}
     </ScrollView>
   );
@@ -664,8 +684,43 @@ function ConfirmedTransferMark() {
   );
 }
 
+const f = visual.foundations;
+const draftButtonPalette = {
+  primary: f.primaryCta,
+  primaryText: f.primaryCtaText,
+  border: f.border,
+  text: f.textPrimary,
+};
 const styles = StyleSheet.create({
   container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  draft: {
+    backgroundColor: f.canvas,
+    flexGrow: 1,
+    gap: spacing.md,
+    padding: spacing.md,
+    paddingBottom: spacing.xl,
+  },
+  draftIntro: { gap: spacing.xs, paddingVertical: spacing.xs },
+  field: { gap: spacing.xs },
+  reviewSection: {
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+    paddingBottom: spacing.md,
+  },
+  reviewTotal: {
+    alignItems: "baseline",
+    columnGap: spacing.sm,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+  },
+  reviewTotalValue: {
+    color: f.textPrimary,
+    fontSize: typography.heading,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "800",
+  },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
   amount: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
@@ -693,11 +748,20 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
   },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderRadius: radius.md,
     borderWidth: 1,
-    color: colors.text,
-    padding: spacing.md,
+    color: f.textPrimary,
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  amountInput: {
+    color: f.textPrimary,
+    fontSize: 28,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "700",
+    minHeight: 60,
   },
 });

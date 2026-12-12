@@ -7,7 +7,8 @@ import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { ContentState } from "../components/ContentState";
-import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { MansaTransferScreen } from "./MansaTransferScreen";
 import { PaymentRequestScreen } from "./PaymentRequestScreen";
@@ -33,7 +34,8 @@ export type PaymentView =
   | "Transferts"
   | "Conversations";
 
-const transferTheme = clientSpaceThemes.transfers;
+const transferTheme = visual.spaces.transfers;
+const foundation = visual.foundations;
 const paymentViews = ["Payer", "Paiements"] as const satisfies readonly PaymentView[];
 const transferViews = [
   "Payer",
@@ -230,6 +232,7 @@ export function PaymentsScreen({
         contentContainerStyle={styles.switcher}
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={styles.switcherViewport}
       >
         {views.map((item) => (
           <MotionPressable
@@ -256,7 +259,7 @@ export function PaymentsScreen({
             style={[styles.option, view === item ? styles.selected : null]}
           >
             <MansaIcon
-              color={view === item ? transferTheme.accent : colors.textMuted}
+              color={view === item ? transferTheme.accent : foundation.textSecondary}
               name={paymentViewIcons[item]}
               size={18}
             />
@@ -412,30 +415,31 @@ export function PaymentsScreen({
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
+  container: { backgroundColor: foundation.canvas, flex: 1 },
+  switcherViewport: { flexGrow: 0 },
   switcher: {
     flexDirection: "row",
-    gap: spacing.sm,
+    gap: spacing.xs,
     paddingBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.xs,
   },
   option: {
     alignItems: "center",
-    backgroundColor: "rgba(24, 38, 36, 0.72)",
-    borderColor: "rgba(244, 248, 245, 0.14)",
+    backgroundColor: foundation.surface,
+    borderColor: foundation.border,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.xs,
-    minHeight: 42,
-    paddingHorizontal: spacing.md,
+    minHeight: 44,
+    paddingHorizontal: spacing.sm,
     paddingVertical: spacing.sm,
   },
   selected: {
-    backgroundColor: transferTheme.glow,
-    borderColor: transferTheme.accent,
+    backgroundColor: foundation.raisedSurface,
+    borderColor: transferTheme.ambientGlow,
   },
-  text: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
-  selectedText: { color: transferTheme.accent, fontWeight: "800" },
+  text: { color: foundation.textSecondary, fontSize: typography.caption, fontWeight: "700" },
+  selectedText: { color: foundation.textPrimary, fontWeight: "800" },
 });

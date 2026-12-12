@@ -31,6 +31,7 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { SupportScreen } from "./SupportScreen";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 
 const scheduledTheme = clientSpaceThemes.transfers;
 const statusLabels: Record<string, string> = {
@@ -312,15 +313,15 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
       />
     );
   return (
-    <ScrollView ref={content} contentContainerStyle={styles.container}>
-      <GlassPanel accentColor={scheduledTheme.accent} style={styles.intro}>
+    <ScrollView ref={content} contentContainerStyle={styles.container} indicatorStyle="white">
+      <View style={styles.intro}>
         <Text accessibilityRole="header" style={styles.title}>
           Virements planifiés
         </Text>
         <Text style={styles.body}>Chaque exécution est vérifiée par Mansa avant débit.</Text>
-      </GlassPanel>
+      </View>
       {scheduleUnavailable || refreshing ? null : (
-        <GlassPanel accentColor={scheduledTheme.accent} style={styles.calendarPanel}>
+        <View style={styles.calendarPanel}>
           <Text accessibilityRole="header" style={styles.calendarTitle}>
             Prochaines échéances
           </Text>
@@ -331,20 +332,27 @@ function ScheduledTransferJourney({ connectionState, session }: ClientRuntime) {
             <Text style={styles.body}>Aucune programmation active.</Text>
           ) : (
             upcoming.map(({ item, overdue }) => (
-              <ActionButton
+              <MotionPressable
                 key={item.publicReference}
-                variant="secondary"
+                accessibilityRole="button"
                 accessibilityHint="Ouvre les exécutions enregistrées pour cette programmation"
+                style={styles.upcomingRow}
                 onPress={() => {
                   openHistory(item.publicReference);
                 }}
               >
-                {formatScheduledExecution(item.nextExecutionAt)} · @{item.recipientHandle}
-                {overdue ? " · Échéance à vérifier" : ""}
-              </ActionButton>
+                <View style={styles.upcomingCopy}>
+                  <Text style={styles.heading}>@{item.recipientHandle}</Text>
+                  <Text style={styles.body}>{formatScheduledExecution(item.nextExecutionAt)}</Text>
+                  {overdue ? <Text style={styles.body}>Échéance à vérifier</Text> : null}
+                </View>
+                <Text accessible={false} style={styles.upcomingChevron}>
+                  ›
+                </Text>
+              </MotionPressable>
             ))
           )}
-        </GlassPanel>
+        </View>
       )}
       {historyReference === null ? null : (
         <GlassPanel style={styles.calendarPanel} accentColor={scheduledTheme.accent}>
@@ -742,8 +750,20 @@ function dateKey(value: Date) {
   return `${String(year)}-${month}-${day}`;
 }
 
+const f = visual.foundations;
 const styles = StyleSheet.create({
-  container: { gap: spacing.md, padding: spacing.md },
+  container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.md, padding: spacing.md },
+  upcomingRow: {
+    alignItems: "center",
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexDirection: "row",
+    gap: spacing.sm,
+    minHeight: 52,
+    paddingVertical: spacing.xs,
+  },
+  upcomingCopy: { flex: 1, gap: 2 },
+  upcomingChevron: { color: visual.spaces.transfers.accent, fontSize: 24 },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
   body: { color: colors.textMuted, fontSize: typography.body },
@@ -751,8 +771,8 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   input: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: scheduledTheme.accent,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderWidth: 1,
     borderRadius: radius.md,
     color: colors.text,

@@ -12,6 +12,7 @@ import {
 import { getWalletContext } from "../api/wallet";
 import { quickTransferRecipient } from "../utils/quick-transfer-recipient";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import type { PaymentView } from "../screens/PaymentsScreen";
 import { MansaIcon, type MansaIconName } from "./MansaIcon";
 
@@ -149,7 +150,7 @@ export function TransferQuickSheet({
               <MansaIcon color={colors.text} name="close" />
             </GlassActionButton>
             <Text accessibilityRole="header" style={styles.title}>
-              Nouveau transfert
+              Nouveau paiement
             </Text>
             <GlassActionButton
               accessibilityHint="Ouvre le paiement par QR"
@@ -158,7 +159,7 @@ export function TransferQuickSheet({
                 onSelect("Payer");
               }}
             >
-              <MansaIcon color={colors.accent} name="cards" />
+              <MansaIcon color={visual.spaces.transfers.accent} name="cards" />
             </GlassActionButton>
           </View>
           <View style={styles.search}>
@@ -180,13 +181,6 @@ export function TransferQuickSheet({
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
           >
-            <View style={styles.intro}>
-              <Text style={styles.eyebrow}>VIREMENTS</Text>
-              <Text style={styles.introTitle}>Envoyer ou demander</Text>
-              <Text style={styles.introBody}>
-                Commencez par un contact, un identifiant Mansa ou un numéro.
-              </Text>
-            </View>
             <MotionPressable
               accessibilityHint={
                 enteredHandle !== null
@@ -205,7 +199,7 @@ export function TransferQuickSheet({
               style={styles.primaryAction}
             >
               <View style={styles.primaryActionIcon}>
-                <MansaIcon color={colors.primaryText} name="transfer" />
+                <MansaIcon color={visual.foundations.primaryCtaText} name="transfer" />
               </View>
               <View style={styles.actionCopy}>
                 <Text style={styles.primaryActionTitle}>
@@ -322,12 +316,13 @@ export function TransferQuickSheet({
   );
 }
 
+const f = visual.foundations;
 const styles = StyleSheet.create({
   backdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
   dismiss: { ...StyleSheet.absoluteFill },
   sheet: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: f.canvas,
+    borderColor: f.border,
     borderRadius: radius.lg,
     borderWidth: 1,
     flex: 1,
@@ -347,35 +342,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
-    padding: spacing.lg,
+    padding: spacing.md,
   },
   title: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   search: {
     alignItems: "center",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: f.raisedSurface,
+    borderColor: f.border,
     borderRadius: radius.pill,
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.sm,
-    marginHorizontal: spacing.lg,
+    marginHorizontal: spacing.md,
     paddingHorizontal: spacing.md,
   },
   input: { color: colors.text, flex: 1, minHeight: 48 },
-  content: { gap: spacing.md, padding: spacing.lg },
-  intro: { gap: spacing.xs, paddingBottom: spacing.xs },
-  eyebrow: {
-    color: colors.accent,
-    fontSize: typography.caption,
-    fontWeight: "800",
-    letterSpacing: 1.1,
-  },
-  introTitle: {
-    color: colors.text,
-    fontSize: typography.title,
-    fontWeight: "800",
-    letterSpacing: -0.3,
-  },
+  content: { gap: spacing.md, padding: spacing.md },
   introBody: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   sectionTitle: {
     color: colors.textMuted,
@@ -385,20 +367,20 @@ const styles = StyleSheet.create({
   },
   primaryAction: {
     alignItems: "center",
-    backgroundColor: colors.primary,
-    borderColor: "rgba(255, 255, 255, 0.2)",
+    backgroundColor: f.primaryCta,
+    borderColor: f.border,
     borderRadius: radius.lg,
     borderWidth: 1,
     flexDirection: "row",
     gap: spacing.sm,
-    minHeight: 70,
+    minHeight: 60,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   primaryActionIcon: {
     alignItems: "center",
-    backgroundColor: "rgba(255, 255, 255, 0.18)",
-    borderColor: "rgba(255, 255, 255, 0.2)",
+    backgroundColor: "rgba(16, 18, 22, 0.06)",
+    borderColor: "rgba(16, 18, 22, 0.10)",
     borderRadius: radius.pill,
     borderWidth: 1,
     height: 40,
@@ -406,15 +388,15 @@ const styles = StyleSheet.create({
     width: 40,
   },
   actionCopy: { flex: 1, gap: 1 },
-  primaryActionTitle: { color: colors.primaryText, fontSize: typography.body, fontWeight: "800" },
+  primaryActionTitle: { color: f.primaryCtaText, fontSize: typography.body, fontWeight: "800" },
   primaryActionDetail: {
-    color: colors.primaryText,
+    color: f.primaryCtaText,
     fontSize: typography.caption,
     lineHeight: 17,
     opacity: 0.82,
   },
   primaryActionChevron: {
-    color: colors.primaryText,
+    color: f.primaryCtaText,
     fontSize: 28,
     fontWeight: "300",
     lineHeight: 28,
@@ -424,8 +406,8 @@ const styles = StyleSheet.create({
   shortcut: { alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xs },
   shortcutIcon: {
     alignItems: "center",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
+    backgroundColor: f.raisedSurface,
+    borderColor: f.border,
     borderRadius: radius.pill,
     borderWidth: 1,
     height: 46,
@@ -435,23 +417,23 @@ const styles = StyleSheet.create({
   shortcutLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "700" },
   modeRail: { gap: spacing.sm, paddingRight: spacing.lg },
   modePill: {
-    backgroundColor: "rgba(255, 255, 255, 0.085)",
-    borderColor: "rgba(255, 255, 255, 0.15)",
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderRadius: radius.pill,
     borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
   modeText: { color: colors.text, fontSize: typography.caption, fontWeight: "700" },
   profileCard: {
     alignItems: "center",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: spacing.md,
-    padding: spacing.md,
+    paddingVertical: spacing.sm,
   },
   profileText: { flex: 1 },
   profileFallback: {
@@ -476,12 +458,11 @@ const styles = StyleSheet.create({
   },
   mansaBadgeText: { color: colors.primaryText, fontWeight: "800" },
   destinationCard: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: spacing.xs,
-    padding: spacing.lg,
+    minHeight: 44,
+    paddingVertical: spacing.sm,
   },
   destinationTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   destinationText: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },

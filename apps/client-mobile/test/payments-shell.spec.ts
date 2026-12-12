@@ -63,7 +63,7 @@ test("transfer space exposes connected accessible routes and Control unavailabil
   assert.match(source, /accessibilityRole="tab"/);
   assert.match(source, /decision\.clientMessage/);
   assert.match(source, /<TransferQuickSheet/);
-  assert.match(source, /clientSpaceThemes\.transfers/);
+  assert.match(source, /visual\.spaces\.transfers/);
   assert.match(source, /onSendToRecipient/);
   assert.match(source, /onRequestFromRecipient/);
   assert.match(source, /onSplitExpenseGroup/);
