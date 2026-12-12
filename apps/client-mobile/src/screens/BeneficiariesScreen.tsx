@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { GlassPanel } from "@mansa/mobile-ui";
 import type { ClientRuntime } from "../api/client-session";
 import type { MansaPhoneContact } from "../api/profile";
 import {
@@ -15,6 +14,7 @@ import { getWalletContext } from "../api/wallet";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 type Props = ClientRuntime & { onSendToRecipient: (recipientHandle: string) => void };
 
 export function BeneficiariesScreen(props: Props) {
@@ -96,8 +96,8 @@ function BeneficiaryList({ session, connectionState, onSendToRecipient }: Props)
     }, "Modification non confirmée. Actualisez avant de réessayer.");
   const disabled = busy || listState !== "ready";
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <GlassPanel>
+    <ScrollView contentContainerStyle={styles.container} indicatorStyle="white">
+      <View style={styles.intro}>
         <Text accessibilityRole="header" style={styles.title}>
           Bénéficiaires
         </Text>
@@ -105,7 +105,7 @@ function BeneficiaryList({ session, connectionState, onSendToRecipient }: Props)
           Recherchez vos contacts déjà sur Mansa. Le répertoire n’est ni enregistré ni partagé avec
           un tiers.
         </Text>
-      </GlassPanel>
+      </View>
       <ActionButton
         accessibilityHint="Vérifie la liste de vos bénéficiaires avec Mansa"
         disabled={busy || listState === "loading"}
@@ -303,24 +303,24 @@ function BeneficiaryList({ session, connectionState, onSendToRecipient }: Props)
   );
 }
 
+const f = visual.foundations;
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.md, padding: spacing.md },
+  intro: { gap: spacing.xs, paddingVertical: spacing.xs },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   heading: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
-  status: { color: colors.focus, fontSize: typography.caption, fontWeight: "800" },
+  status: { color: visual.spaces.transfers.accent, fontSize: typography.caption, fontWeight: "800" },
   card: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: spacing.sm,
-    padding: spacing.lg,
+    paddingVertical: spacing.md,
   },
   input: {
-    backgroundColor: colors.surface,
-    borderColor: colors.border,
+    backgroundColor: f.surface,
+    borderColor: f.border,
     borderRadius: radius.md,
     borderWidth: 1,
     color: colors.text,
