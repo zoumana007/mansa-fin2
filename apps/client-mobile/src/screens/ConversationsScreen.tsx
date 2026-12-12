@@ -45,6 +45,7 @@ import {
   ensureConversationCryptoReady,
 } from "../security/payment-conversation-crypto";
 import { colors, radius, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 
 function conversationTitle(conversation: PaymentConversation) {
   if (conversation.kind === "GROUP") return conversation.expenseGroup?.name ?? "Groupe de dépenses";
@@ -998,6 +999,7 @@ function ConversationExpenseCard({ expense }: { expense: ConversationExpense }) 
   );
 }
 
+const f = visual.foundations;
 const styles = StyleSheet.create({
   expenseProgress: { gap: spacing.xs, paddingVertical: spacing.xs },
   expenseProgressTrack: {
@@ -1036,24 +1038,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "rgba(255,255,255,0.12)",
   },
-  list: { gap: spacing.sm, padding: spacing.md },
+  list: { backgroundColor: f.canvas, flexGrow: 1, padding: spacing.md },
   heading: { gap: 4, paddingBottom: spacing.sm },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   copy: { color: colors.textMuted, fontSize: typography.body },
   error: { color: colors.danger, fontSize: typography.caption },
   row: {
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.055)",
-    borderColor: "rgba(255,255,255,0.10)",
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    borderBottomColor: f.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: spacing.sm,
-    padding: spacing.md,
+    minHeight: 60,
+    paddingVertical: spacing.sm,
   },
   avatar: {
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.09)",
+    backgroundColor: f.raisedSurface,
     borderRadius: radius.pill,
     height: 38,
     justifyContent: "center",
