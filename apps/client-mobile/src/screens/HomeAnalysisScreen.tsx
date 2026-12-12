@@ -460,6 +460,33 @@ const demoCountries: readonly ClientHomeSpendingCountry[] = [
   { countryCode: "FR", currencyCode: "EUR", amount: "6450", count: 2 },
   { countryCode: "MA", currencyCode: "MAD", amount: "28400", count: 3 },
 ];
+const demoCountryPayments: Partial<Record<string, readonly (readonly [string, string, string])[]>> =
+  {
+    ML: [
+      ["Marché Indigo", "28 nov.", "8200"],
+      ["Café Atlas", "23 nov.", "3100"],
+      ["Atelier Baobab", "19 nov.", "6900"],
+    ],
+    SN: [
+      ["Épicerie Horizon", "27 nov.", "8500"],
+      ["Café Sillage", "22 nov.", "4500"],
+      ["Librairie Nacre", "16 nov.", "6000"],
+    ],
+    CI: [
+      ["Cantine Mosaïque", "25 nov.", "6250"],
+      ["Marché Soleil", "20 nov.", "7500"],
+      ["Café Dune", "14 nov.", "3000"],
+    ],
+    FR: [
+      ["Maison Nuage", "26 nov.", "3900"],
+      ["Épicerie Plume", "17 nov.", "2550"],
+    ],
+    MA: [
+      ["Atelier Safran", "28 nov.", "12400"],
+      ["Café Azur", "21 nov.", "8000"],
+      ["Marché Sable", "15 nov.", "8000"],
+    ],
+  };
 
 const demoCategories = [
   { name: "Logement", amount: 140000, color: "#CAA86B" },
@@ -767,8 +794,12 @@ function SpendingWorldMap({
             size={18}
           />
         </MotionPressable>
-        {selectedDetailOpen
-          ? selectedEntries.map((entry) => (
+        {selectedDetailOpen ? (
+          <>
+            <Text style={styles.mapBody}>
+              {demo ? "Période fictive · novembre" : "30 derniers jours · montants hors frais"}
+            </Text>
+            {selectedEntries.map((entry) => (
               <View key={entry.currencyCode} style={styles.mapDataRow}>
                 <Text style={styles.mapBody}>{entry.currencyCode}</Text>
                 <Text style={styles.mapTitle}>
@@ -777,8 +808,37 @@ function SpendingWorldMap({
                     : "Montant masqué"}
                 </Text>
               </View>
-            ))
-          : null}
+            ))}
+            {demo ? (
+              <>
+                <Text accessibilityRole="header" style={styles.mapTitle}>
+                  Derniers paiements fictifs
+                </Text>
+                {(demoCountryPayments[selectedCode] ?? []).map(([merchant, date, amount]) => {
+                  const currencyCode = selectedEntries[0]?.currencyCode;
+                  return (
+                    <View key={merchant} style={styles.countrySpendRow}>
+                      <View style={styles.countrySpendCopy}>
+                        <Text style={styles.mapTitle}>{merchant}</Text>
+                        <Text style={styles.mapBody}>{date}</Text>
+                      </View>
+                      <Text style={styles.mapTitle}>
+                        {balanceVisible && currencyCode !== undefined
+                          ? formatMinorAmount(amount, currencyCode)
+                          : "Montant masqué"}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </>
+            ) : (
+              <Text style={styles.mapBody}>
+                Cette vue affiche le récapitulatif du pays. Les paiements individuels ne sont pas
+                encore disponibles ici.
+              </Text>
+            )}
+          </>
+        ) : null}
       </View>
     );
   const mapPaths = (interactive: boolean) =>
