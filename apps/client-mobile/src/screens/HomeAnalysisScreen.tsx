@@ -371,6 +371,13 @@ const countryShapes = new Map(
 );
 const countryName = (code: string) => mapNames?.of(code) ?? countryShapes.get(code) ?? code;
 const noCountries: readonly ClientHomeSpendingCountry[] = [];
+const demoCountries: readonly ClientHomeSpendingCountry[] = [
+  { countryCode: "ML", currencyCode: "XOF", amount: "48200", count: 8 },
+  { countryCode: "SN", currencyCode: "XOF", amount: "23500", count: 4 },
+  { countryCode: "CI", currencyCode: "XOF", amount: "16750", count: 3 },
+  { countryCode: "FR", currencyCode: "EUR", amount: "6450", count: 2 },
+  { countryCode: "MA", currencyCode: "MAD", amount: "28400", count: 3 },
+];
 
 function SpendingWorldMap({
   balanceVisible,
@@ -382,26 +389,48 @@ function SpendingWorldMap({
   currency: string | undefined;
 }) {
   const [selected, setSelected] = useState<string | null>(null);
-  const entries = data.state === "ready" ? data.value : noCountries;
+  const [preview, setPreview] = useState(false);
+  const demo = __DEV__ && preview;
+  const entries = demo ? demoCountries : data.state === "ready" ? data.value : noCountries;
+  const mapCurrency = demo ? undefined : currency;
   const groups = useMemo(() => {
     const groups = new Map<string, ClientHomeSpendingCountry[]>();
     for (const entry of entries) {
-      if (currency !== undefined && entry.currencyCode !== currency) continue;
+      if (mapCurrency !== undefined && entry.currencyCode !== mapCurrency) continue;
       const current = groups.get(entry.countryCode);
       if (current === undefined) groups.set(entry.countryCode, [entry]);
       else current.push(entry);
     }
     return groups;
-  }, [currency, entries]);
+  }, [mapCurrency, entries]);
   const selectedCode =
     selected !== null && groups.has(selected) ? selected : groups.keys().next().value;
   const selectedEntries = selectedCode === undefined ? [] : (groups.get(selectedCode) ?? []);
 
   return (
     <View style={styles.mapSurface}>
-      <Text style={styles.mapTitle}>Paiements QR par pays · 30 derniers jours</Text>
+      <View style={styles.mapDataRow}>
+        <Text style={styles.mapTitle}>
+          {demo ? "DÉMO · Données fictives" : "Paiements QR par pays"}
+        </Text>
+        {__DEV__ ? (
+          <MotionPressable
+            accessibilityRole="button"
+            accessibilityState={{ selected: demo }}
+            onPress={() => {
+              setSelected(null);
+              setPreview((current) => !current);
+            }}
+            style={styles.mapPreview}
+          >
+            <Text style={styles.mapPreviewLabel}>{demo ? "Mes données" : "Voir la démo"}</Text>
+          </MotionPressable>
+        ) : null}
+      </View>
       <Text style={styles.mapBody}>
-        Pays indiqué sur le reçu, sans localisation de l’appareil. Montants hors frais.
+        {demo
+          ? "Cinq destinations d’exemple. Aucun de ces montants ne provient de votre compte."
+          : "30 derniers jours · Pays indiqué sur le reçu, sans localisation. Montants hors frais."}
       </Text>
       <View
         accessibilityElementsHidden
@@ -424,26 +453,31 @@ function SpendingWorldMap({
                       },
                     }
                   : {})}
-                fill={active ? (code === selectedCode ? home.accent : "#74572F") : "#272B31"}
-                stroke={foundation.canvas}
+                fill={active ? (code === selectedCode ? home.accent : "#886735") : "#252B36"}
+                stroke={code === selectedCode ? "#F5D99F" : "#101522"}
                 strokeWidth={0.8}
               />
             );
           })}
         </Svg>
       </View>
-      {data.state === "pending" ? (
+      {!demo && data.state === "pending" ? (
         <EmptyInsight label="Chargement des pays indiqués sur vos reçus…" />
       ) : null}
-      {data.state === "failed" ? (
+      {!demo && data.state === "failed" ? (
         <ContentState
           message="Les données de la carte sont indisponibles. Actualisez l’analyse pour réessayer."
           state="error"
         />
       ) : null}
-      {data.state === "ready" && groups.size === 0 ? (
+      {!demo && data.state === "ready" && groups.size === 0 ? (
         <EmptyInsight label="Aucun paiement QR comptabilisé avec reçu pour cette période et cette devise." />
       ) : null}
+      {selectedCode === undefined ? null : (
+        <Text accessibilityLiveRegion="polite" style={styles.mapCountry}>
+          {countryName(selectedCode)}
+        </Text>
+      )}
       {groups.size === 0 ? null : (
         <>
           <View accessibilityRole="radiogroup" style={styles.currencyList}>
@@ -684,11 +718,14 @@ const styles = StyleSheet.create({
   },
   worldCanvas: {
     aspectRatio: 2,
-    backgroundColor: foundation.canvas,
+    backgroundColor: "#0D111A",
     borderRadius: radius.sm,
     overflow: "hidden",
     width: "100%",
   },
+  mapPreview: { justifyContent: "center", minHeight: 44, paddingHorizontal: spacing.xs },
+  mapPreviewLabel: { color: home.accent, fontSize: 13, fontWeight: "700" },
+  mapCountry: { color: foundation.textPrimary, fontSize: 20, fontWeight: "800" },
   mapDataRow: {
     alignItems: "center",
     flexDirection: "row",
