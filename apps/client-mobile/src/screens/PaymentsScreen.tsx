@@ -7,7 +7,7 @@ import type { ClientRuntime } from "../api/client-session";
 import { getClientCapabilities, type ClientCapabilityDecision } from "../api/capabilities";
 import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { ContentState } from "../components/ContentState";
-import { radius, spacing, typography } from "../theme/tokens";
+import { spacing, typography } from "../theme/tokens";
 import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { MansaTransferScreen } from "./MansaTransferScreen";
@@ -416,20 +416,21 @@ export function PaymentsScreen({
 
 const styles = StyleSheet.create({
   container: { backgroundColor: foundation.canvas, flex: 1 },
-  switcherViewport: { flexGrow: 0 },
+  switcherViewport: {
+    borderBottomColor: foundation.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    flexGrow: 0,
+  },
   switcher: {
     flexDirection: "row",
     gap: spacing.xs,
-    paddingBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingTop: spacing.xs,
   },
   option: {
     alignItems: "center",
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.pill,
-    borderWidth: 1,
+    borderBottomColor: "transparent",
+    borderBottomWidth: 2,
     flexDirection: "row",
     gap: spacing.xs,
     minHeight: 44,
@@ -437,8 +438,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   selected: {
-    backgroundColor: foundation.raisedSurface,
-    borderColor: transferTheme.ambientGlow,
+    borderBottomColor: transferTheme.accent,
   },
   text: { color: foundation.textSecondary, fontSize: typography.caption, fontWeight: "700" },
   selectedText: { color: foundation.textPrimary, fontWeight: "800" },

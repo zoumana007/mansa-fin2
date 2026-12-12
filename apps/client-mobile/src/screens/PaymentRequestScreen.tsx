@@ -16,7 +16,7 @@ import {
 import type { ClientPaymentRequest } from "../api/transfers";
 import type { ClientPaymentRequestQuote } from "../api/transfers";
 import { formatMinorAmount, getWalletContext } from "../api/wallet";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ActionButton as SharedActionButton } from "@mansa/mobile-ui/action-button";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
@@ -788,13 +788,24 @@ function PaymentRequestJourney({
           <Text style={styles.qrCaption}>
             Le QR et le lien portent uniquement la référence de cette demande Mansa.
           </Text>
-          <ActionButton
-            accessibilityHint="Copie uniquement le lien de la demande Mansa"
-            onPress={() => void clipboard.copy(createdLink)}
-            variant="secondary"
-          >
-            Copier le lien
-          </ActionButton>
+          <View style={styles.copyRow}>
+            <Text style={styles.copyLabel}>Lien de la demande</Text>
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityLabel="Copier le lien de la demande"
+              onPress={() => void clipboard.copy(createdLink)}
+              style={styles.copyButton}
+            >
+              <View
+                accessible={false}
+                importantForAccessibility="no-hide-descendants"
+                style={styles.copyGlyph}
+              >
+                <View style={styles.copyBack} />
+                <View style={styles.copyFront} />
+              </View>
+            </MotionPressable>
+          </View>
           <ActionButton
             accessibilityHint="Ouvre les options de partage du téléphone avec la référence Mansa"
             onPress={() => {
@@ -1055,6 +1066,40 @@ const styles = StyleSheet.create({
   requestSurface: { flex: 1 },
   container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.sm, padding: spacing.md },
   intro: { gap: spacing.xs, paddingBottom: spacing.sm },
+  copyRow: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
+  copyLabel: { color: f.textPrimary, flex: 1, fontSize: typography.body },
+  copyButton: {
+    alignItems: "center",
+    backgroundColor: f.raisedSurface,
+    borderColor: f.border,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    height: 44,
+    justifyContent: "center",
+    width: 44,
+  },
+  copyGlyph: { height: 19, width: 19 },
+  copyBack: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    width: 13,
+    height: 14,
+    borderRadius: 3,
+    borderColor: f.textSecondary,
+    borderWidth: 1.5,
+  },
+  copyFront: {
+    position: "absolute",
+    bottom: 0,
+    left: 0,
+    width: 13,
+    height: 14,
+    backgroundColor: f.raisedSurface,
+    borderRadius: 3,
+    borderColor: f.textPrimary,
+    borderWidth: 1.5,
+  },
   received: {
     borderTopColor: f.border,
     borderTopWidth: StyleSheet.hairlineWidth,
