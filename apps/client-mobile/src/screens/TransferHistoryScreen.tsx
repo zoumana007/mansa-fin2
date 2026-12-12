@@ -8,7 +8,8 @@ import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { OperationReceiptPreviewButton } from "../components/OperationReceiptPreviewButton";
 import { readTransferHistory } from "../services/transfer-history";
-import { colors, radius, spacing, typography } from "../theme/tokens";
+import { colors, spacing, typography } from "../theme/tokens";
+import { canonicalMansaClientVisualDirection as visual } from "../theme/canonical-visual-direction";
 
 type Props = ClientRuntime & { onReconfirmReviewedTransfer: (transfer: ClientTransfer) => void };
 
@@ -173,17 +174,27 @@ function TransferHistory({ connectionState, onReconfirmReviewedTransfer, session
 }
 
 const styles = StyleSheet.create({
-  container: { flexGrow: 1, gap: spacing.lg, padding: spacing.lg },
+  container: {
+    backgroundColor: visual.foundations.canvas,
+    flexGrow: 1,
+    gap: spacing.md,
+    padding: spacing.md,
+  },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
   notice: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
   card: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    gap: spacing.sm,
-    padding: spacing.lg,
+    borderBottomColor: visual.foundations.border,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
+    paddingBottom: spacing.md,
   },
   label: { color: colors.textMuted, fontSize: typography.caption },
   heading: { color: colors.text, fontSize: typography.heading, fontWeight: "700" },
-  amount: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
+  amount: {
+    color: visual.foundations.textPrimary,
+    fontSize: typography.heading,
+    fontVariant: ["tabular-nums"],
+    fontWeight: "800",
+  },
   body: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 20 },
 });
