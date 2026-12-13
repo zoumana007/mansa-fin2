@@ -52,14 +52,14 @@ export function claimDeferredHomePhoto(scope: Scope) {
   return photo;
 }
 
-async function location(scope: Scope) {
+async function location(scope: Scope, surface: "home" | "finance" = "home") {
   const hash = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
     JSON.stringify([scope.apiBaseUrl.replace(/\/$/, ""), scope.payerWalletId]),
   );
   return {
-    key: `mansa.home.appearance.v1.${hash}`,
-    directory: new Directory(Paths.document, "mansa-home", hash),
+    key: `mansa.${surface}.appearance.v1.${hash}`,
+    directory: new Directory(Paths.document, `mansa-${surface}`, hash),
   };
 }
 
@@ -107,8 +107,8 @@ export async function pickHomePhoto() {
   }
 }
 
-export async function loadHomeAppearance(scope: Scope): Promise<HomeAppearance> {
-  const { key, directory } = await location(scope);
+export async function loadHomeAppearance(scope: Scope, surface: "home" | "finance" = "home"): Promise<HomeAppearance> {
+  const { key, directory } = await location(scope, surface);
   const prefs = parseHomeAppearance(await SecureStore.getItemAsync(key));
   if (prefs.kind !== "photo") return prefs;
   const { file: fileName, ...framing } = prefs;
@@ -121,8 +121,9 @@ export async function loadHomeAppearance(scope: Scope): Promise<HomeAppearance> 
 export async function saveHomeAppearance(
   scope: Scope,
   appearance: HomeAppearance,
+  surface: "home" | "finance" = "home",
 ): Promise<HomeAppearance> {
-  const { key, directory } = await location(scope);
+  const { key, directory } = await location(scope, surface);
   const previous = parseHomeAppearance(await SecureStore.getItemAsync(key));
   const oldFile = previous.kind === "photo" ? new File(directory, previous.file) : null;
   let result = appearance;

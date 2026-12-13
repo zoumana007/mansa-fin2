@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { randomUUID } from "expo-crypto";
 import type { DimensionValue } from "react-native";
 
@@ -20,7 +20,9 @@ import { ContentState } from "../components/ContentState";
 import { DateField } from "../components/DateField";
 import { FinanceActionSheet } from "../components/FinanceActionSheet";
 import { SavingsVaultDetailsSheet } from "../components/SavingsVaultDetailsSheet";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, useReducedMotion } from "@mansa/mobile-ui";
+import { MansaIcon } from "../components/MansaIcon";
+import { useClientMotionSettings } from "../components/ClientMotionPreferences";
 import { colors, radius, spacing, typography } from "../theme/tokens";
 import {
   createSavingsJourney,
@@ -46,6 +48,14 @@ export function SavingsVaultsScreen(props: ClientRuntime) {
 }
 
 function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
+  const [celebration, setCelebration] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
+  const motion = useClientMotionSettings();
+  useEffect(() => {
+    if (celebration === null) return;
+    const timer = setTimeout(() => setCelebration(null), 4200);
+    return () => clearTimeout(timer);
+  }, [celebration]);
   const [vaults, setVaults] = useState<ClientSavingsVault[] | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -135,7 +145,10 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     setLoadError(null);
     try {
       const result = await listClientSavingsVaults(session);
-      if (current()) setVaults(result);
+      if (current()) {
+        setVaults(result);
+        return result;
+      }
     } catch {
       if (current()) {
         setVaults(null);
@@ -144,6 +157,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
     } finally {
       if (current()) setLoading(false);
     }
+    return undefined;
   }, [connectionState, session, requests]);
 
   useEffect(() => {
@@ -246,6 +260,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
       if (!current()) return;
       assertSavingsWalletScope(wallet, vault.wallet);
       const body = { walletId: wallet.id, amount: minor };
+      let confirmed = false;
       if (direction === "withdraw" && vault.withdrawalPolicy === "OWNER_APPROVAL") {
         await submitCommand(
           { kind: "request", currencyCode: vault.wallet.currencyCode, vaultId: vault.id, body },
@@ -262,7 +277,10 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
             direction,
             currencyCode: vault.wallet.currencyCode,
           });
-          if (current() && result.confirmed !== null) await flow.acknowledge(result.confirmed.id);
+          if (current() && result.confirmed !== null) {
+            await flow.acknowledge(result.confirmed.id);
+            confirmed = true;
+          }
         } finally {
           if (current()) await restoreMovement();
         }
@@ -274,7 +292,15 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
           ? "Demande de retrait transmise. Aucun retrait n’est confirmé à ce stade."
           : "Mouvement confirmé par Mansa. Actualisation du solde…",
       );
-      await load();
+      const refreshed = await load();
+      const updated = refreshed?.find(item => item.id === vault.id);
+      if (current() && confirmed && direction === "fund" && updated && vault.targetAmount !== null &&
+          updated.targetAmount === vault.targetAmount && BigInt(vault.targetAmount) > 0n &&
+          BigInt(vault.balance) < BigInt(vault.targetAmount) && BigInt(updated.balance) >= BigInt(vault.targetAmount)) {
+        setCelebration(updated.title);
+        if (motion?.preferences.vibration === true)
+          void import("expo-haptics").then(({ notificationAsync, NotificationFeedbackType }) => notificationAsync(NotificationFeedbackType.Success)).catch(() => undefined);
+      }
     });
   };
 
@@ -420,6 +446,7 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
   if (connectionState !== "online")
     return <ContentState message="Les coffres nécessitent une connexion." state="empty" />;
   return (
+    <>
     <ScrollView contentContainerStyle={styles.container}>
       <Text style={styles.title}>Coffres d’épargne</Text>
       <GlassPanel>
@@ -928,6 +955,17 @@ function SavingsVaultsContent({ session, connectionState }: ClientRuntime) {
       })}
       {error === null ? null : <Text style={styles.error}>{error}</Text>}
     </ScrollView>
+    <Modal visible={celebration !== null} transparent animationType={reducedMotion ? "none" : "fade"} onRequestClose={() => setCelebration(null)}>
+      <View style={styles.celebrationBackdrop}>
+        <View accessibilityViewIsModal style={styles.celebrationCard}>
+          <MansaIcon name="sparkle" color="#69C5A3" size={30} />
+          <Text accessibilityRole="header" style={styles.title}>Objectif atteint</Text>
+          <Text style={styles.subtitle}>{celebration}</Text>
+          <ActionButton accessibilityHint="Ferme le message et revient aux coffres" onPress={() => setCelebration(null)}>Continuer</ActionButton>
+        </View>
+      </View>
+    </Modal>
+    </>
   );
 }
 
@@ -939,6 +977,8 @@ function describeSavingsError(caught: unknown) {
 }
 
 const styles = StyleSheet.create({
+  celebrationBackdrop: { flex: 1, justifyContent: "center", alignItems: "center", padding: spacing.lg, backgroundColor: "rgba(0,0,0,0.28)" },
+  celebrationCard: { width: "100%", maxWidth: 310, backgroundColor: colors.surface, borderRadius: radius.lg, padding: spacing.lg, gap: spacing.sm, alignItems: "center" },
   frequencyRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   frequencyChoice: {
     borderColor: colors.border,

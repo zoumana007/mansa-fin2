@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { loadHomeAppearance, pickHomePhoto, saveHomeAppearance } from "../services/home-appearance-device";
+import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import type { ClientRuntime } from "../api/client-session";
@@ -8,22 +10,17 @@ import { CLIENT_CAPABILITY_KEYS } from "../api/capability-keys";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { PaymentHistoryScreen } from "./PaymentHistoryScreen";
 import { WalletHistoryScreen } from "./WalletHistoryScreen";
+import { HomeAnalysisScreen } from "./HomeAnalysisScreen";
 import {
   decideClientSubscriptionCandidate,
   getClientSubscriptionOverview,
   getClientSubscriptionPriceChanges,
-  getClientMerchantSpendingSummary,
-  getClientSpendingPeriodComparison,
   getClientSpendingSummary,
   getClientSubscriptionCandidates,
-  getClientUnusualMerchantSpending,
-  type ClientMerchantSpendingTotal,
   type ClientSpendingCategoryTotal,
-  type ClientSpendingPeriodComparison,
   type ClientSubscriptionCandidate,
   type ClientSubscriptionOverview,
   type ClientSubscriptionPriceChange,
-  type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
 import {
   formatMinorAmount,
@@ -43,18 +40,6 @@ import { withDocumentRequestDeadline } from "../api/document-request-deadline";
 import type { ClientSession } from "../api/client-session";
 import { ActionButton } from "../components/ActionButton";
 import { FinanceWorldMap } from "../components/FinanceWorldMap";
-import { comparisonWidths, financeComparison } from "../utils/finance-comparison";
-
-function formatBasisPoints(value: string) {
-  try {
-    const amount = BigInt(value);
-    const whole = amount / 100n;
-    const fraction = (amount % 100n).toString().padStart(2, "0");
-    return `${whole.toString()},${fraction} %`;
-  } catch {
-    return "hausse non chiffrée";
-  }
-}
 
 export type FinanceView =
   | "Aperçu"
@@ -98,16 +83,10 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
   const [financeRetry, setFinanceRetry] = useState(0);
   const [capabilityUnavailable, setCapabilityUnavailable] = useState(false);
   const [summaryUnavailable, setSummaryUnavailable] = useState(false);
-  const [summaryReady, setSummaryReady] = useState(false);
   const [analysisIncomplete, setAnalysisIncomplete] = useState(false);
   const [balanceUnavailable, setBalanceUnavailable] = useState(false);
   const [capabilities, setCapabilities] = useState<Record<string, ClientCapabilityDecision>>({});
   const [spendingSummary, setSpendingSummary] = useState<ClientSpendingCategoryTotal[]>([]);
-  const [periodComparison, setPeriodComparison] = useState<ClientSpendingPeriodComparison[]>([]);
-  const [comparisonState, setComparisonState] = useState<"loading" | "ready" | "unavailable">(
-    "loading",
-  );
-  const [merchantSummary, setMerchantSummary] = useState<ClientMerchantSpendingTotal[]>([]);
   const [subscriptionCandidates, setSubscriptionCandidates] = useState<
     ClientSubscriptionCandidate[]
   >([]);
@@ -117,7 +96,6 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
   const [subscriptionPriceChanges, setSubscriptionPriceChanges] = useState<
     ClientSubscriptionPriceChange[]
   >([]);
-  const [unusualSpending, setUnusualSpending] = useState<ClientUnusualMerchantSpending[]>([]);
 
   useEffect(() => {
     setView(initialView);
@@ -169,19 +147,16 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
       !analysisEnabled
     ) {
       setSpendingSummary([]);
-      setSummaryReady(false);
       return;
     }
     let cancelled = false;
     setSummaryUnavailable(false);
-    setSummaryReady(false);
     setAnalysisIncomplete(false);
     void readFinance(session, getClientSpendingSummary)
       .then((summary) => {
         if (!cancelled) {
           sumSpendingByCurrency(summary);
           setSpendingSummary(summary);
-          setSummaryReady(true);
         }
       })
       .catch(() => {
@@ -207,25 +182,9 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
         });
     }
     if (showAnalysis) {
-      setComparisonState("loading");
-      setPeriodComparison([]);
-      void readFinance(session, getClientSpendingPeriodComparison)
-        .then(financeComparison)
-        .then((rows) => {
-          if (cancelled) return;
-          setPeriodComparison(rows);
-          setComparisonState("ready");
-        })
-        .catch(() => {
-          if (cancelled) return;
-          setComparisonState("unavailable");
-          setAnalysisIncomplete(true);
-        });
-      panel(getClientMerchantSpendingSummary, setMerchantSummary);
       panel(getClientSubscriptionCandidates, setSubscriptionCandidates);
       panel(getClientSubscriptionOverview, setSubscriptionOverview);
       panel(getClientSubscriptionPriceChanges, setSubscriptionPriceChanges);
-      panel(getClientUnusualMerchantSpending, setUnusualSpending);
     }
     return () => {
       cancelled = true;
@@ -276,7 +235,7 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
 
   return (
     <View style={styles.container}>
-      {view === "Aperçu" || view === "Tontine" ? null : (
+      {view === "Aperçu" || view === "Tontine" || view === "Analyse" ? null : (
         <View style={styles.journeyHeader}>
           <GlassActionButton
             accentColor={financeTheme.accent}
@@ -298,6 +257,8 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
       <ClientMotionFrame kind="detail" route={view}>
         {view === "Aperçu" ? (
           <FinanceOverview
+            key={JSON.stringify([runtime.session?.apiBaseUrl, runtime.session?.payerWalletId])}
+            appearanceScope={runtime.session}
             capabilities={capabilities}
             balanceVisible={balanceVisible}
             balanceUnavailable={balanceUnavailable || !online}
@@ -322,17 +283,15 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
           />
         ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
+            runtime={runtime}
+            onBack={() => setView("Aperçu")}
+            onManage={(view) => setView(view === "savings" ? "Coffres" : "Budgets")}
             decision={analysis}
             capabilityUnavailable={capabilityUnavailable || !online}
             balanceVisible={balanceVisible}
-            summaryReady={summaryReady}
             summaryUnavailable={summaryUnavailable}
             analysisIncomplete={analysisIncomplete}
             onRetry={retryFinance}
-            merchantSummary={merchantSummary}
-            periodComparison={periodComparison}
-            comparisonState={comparisonState}
-            spendingSummary={spendingSummary}
             subscriptionCandidates={subscriptionCandidates}
             subscriptionOverview={subscriptionOverview}
             subscriptionPriceChanges={subscriptionPriceChanges}
@@ -358,7 +317,6 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
                   setAnalysisIncomplete(true);
                 });
             }}
-            unusualSpending={unusualSpending}
           />
         ) : view === "Abonnements" ? (
           <ClientSubscriptionsScreen {...runtime} />
@@ -381,6 +339,7 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
 }
 
 function FinanceOverview({
+  appearanceScope,
   capabilities,
   balanceVisible,
   balanceUnavailable,
@@ -391,6 +350,7 @@ function FinanceOverview({
   spendingSummary,
   walletBalance,
 }: {
+  appearanceScope: ClientRuntime["session"];
   capabilities: Record<string, ClientCapabilityDecision>;
   balanceVisible: boolean;
   balanceUnavailable: boolean;
@@ -401,6 +361,38 @@ function FinanceOverview({
   spendingSummary: ClientSpendingCategoryTotal[];
   walletBalance: WalletBalance | null;
 }) {
+  const [appearance, setAppearance] = useState<HomeAppearance>(defaultHomeAppearance);
+  const [editAppearance, setEditAppearance] = useState(false);
+  const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const [savingAppearance, setSavingAppearance] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (appearanceScope !== null) void loadHomeAppearance(appearanceScope, "finance").then(value => {
+      if (active) setAppearance(value);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [appearanceScope]);
+  const applyAppearance = async (choice: "obsidian" | "sahel" | "photo") => {
+    if (appearanceScope === null || savingAppearance) return;
+    setSavingAppearance(true);
+    setAppearanceError(null);
+    let photo: Awaited<ReturnType<typeof pickHomePhoto>> = null;
+    try {
+      if (choice === "photo") {
+        photo = await pickHomePhoto();
+        if (photo === null) return;
+        setAppearance(await saveHomeAppearance(appearanceScope, photo.appearance, "finance"));
+      } else {
+        setAppearance(await saveHomeAppearance(appearanceScope, { kind: choice }, "finance"));
+      }
+      setEditAppearance(false);
+    } catch {
+      setAppearanceError("Impossible d’enregistrer ce fond. Choisissez une image JPEG ou PNG de 8 Mo maximum.");
+    } finally {
+      photo?.dispose();
+      setSavingAppearance(false);
+    }
+  };
   const spendingTotals = sumSpendingByCurrency(spendingSummary);
   const displayAmount = (
     amount: string,
@@ -475,7 +467,11 @@ function FinanceOverview({
 
   return (
     <ScrollView contentContainerStyle={styles.overviewContent}>
-      <GlassPanel accentColor={financeTheme.accent} style={styles.balancePanel}>
+      <View style={[styles.balancePanel, styles.financeCover, appearance.kind === "sahel" ? styles.financeCoverWarm : null]}>
+        {appearance.kind === "photo" ? <>
+          <Image accessible={false} source={{ uri: appearance.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.financeCoverShade]} />
+        </> : null}
         <View style={styles.balancePanelHeader}>
           <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
           <GlassActionButton
@@ -525,7 +521,14 @@ function FinanceOverview({
           <Text style={styles.balanceActionText}>Voir le wallet</Text>
           <MansaIcon color={financeTheme.accent} name="chevronDown" size={18} />
         </MotionPressable>
-      </GlassPanel>
+        {appearanceScope === null ? null : <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: editAppearance }} onPress={() => setEditAppearance(value => !value)} style={styles.balanceAction}>
+          <Text style={styles.balanceActionText}>Personnaliser le fond</Text><MansaIcon name="sparkle" color={colors.text} size={16} />
+        </MotionPressable>}
+      </View>
+      {editAppearance ? <View style={styles.financeCoverOptions}>
+        {([["obsidian", "Graphite"], ["sahel", "Sable"], ["photo", "Importer une photo"]] as const).map(([id, label]) => <MotionPressable key={id} accessibilityRole="button" accessibilityState={{ selected: appearance.kind === id }} disabled={savingAppearance} onPress={() => void applyAppearance(id)} style={styles.balanceAction}><Text style={styles.balanceActionText}>{label}</Text></MotionPressable>)}
+      </View> : null}
+      {appearanceError ? <Text accessibilityLiveRegion="polite" style={styles.summaryText}>{appearanceError}</Text> : null}
 
       <View style={styles.overviewHeading}>
         <Text accessibilityRole="header" style={styles.overviewTitle}>
@@ -640,34 +643,29 @@ function FinanceMarketsScreen() {
 }
 
 function FinanceAnalysisScreen({
+  runtime,
+  onBack,
+  onManage,
   decision,
   capabilityUnavailable,
   balanceVisible,
-  summaryReady,
   summaryUnavailable,
   analysisIncomplete,
   onRetry,
-  merchantSummary,
-  periodComparison,
-  comparisonState,
-  spendingSummary,
   subscriptionCandidates,
   subscriptionOverview,
   subscriptionPriceChanges,
   onSubscriptionDecision,
-  unusualSpending,
 }: {
+  runtime: ClientRuntime;
+  onBack: () => void;
+  onManage: (view: "savings" | "budget") => void;
   decision: ClientCapabilityDecision | undefined;
   capabilityUnavailable: boolean;
   balanceVisible: boolean;
-  summaryReady: boolean;
   summaryUnavailable: boolean;
   analysisIncomplete: boolean;
   onRetry: () => void;
-  merchantSummary: ClientMerchantSpendingTotal[];
-  periodComparison: ClientSpendingPeriodComparison[];
-  comparisonState: "loading" | "ready" | "unavailable";
-  spendingSummary: ClientSpendingCategoryTotal[];
   subscriptionCandidates: ClientSubscriptionCandidate[];
   subscriptionOverview: ClientSubscriptionOverview[];
   subscriptionPriceChanges: ClientSubscriptionPriceChange[];
@@ -676,9 +674,7 @@ function FinanceAnalysisScreen({
     currencyCode: string,
     decision: "CONFIRMED" | "IGNORED",
   ) => void;
-  unusualSpending: ClientUnusualMerchantSpending[];
 }) {
-  const [currency, setCurrency] = useState<string | null>(null);
   if (capabilityUnavailable) {
     return (
       <View accessibilityLiveRegion="polite" style={styles.analysisState}>
@@ -707,23 +703,11 @@ function FinanceAnalysisScreen({
   }
   const displayAmount = (amount: string, currencyCode: string) =>
     balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
-  const selectedCurrency = periodComparison.some((item) => item.currencyCode === currency)
-    ? currency
-    : null;
   return (
-    <ScrollView contentContainerStyle={styles.analysisContent}>
-      <GlassPanel accentColor={financeTheme.accent} style={styles.summary}>
-        <Text accessibilityRole="header" style={styles.summaryTitle}>
-          Analyse financière
-        </Text>
-        <Text style={styles.summaryText}>
-          Synthèses calculées à partir de vos opérations catégorisées.
-        </Text>
-        {!balanceVisible ? (
-          <Text style={styles.summaryText}>Les montants sont masqués.</Text>
-        ) : null}
+    <HomeAnalysisScreen {...runtime} scope="finance" onBack={onBack} onManageFinance={onManage} financeSubscriptionDetails={
+      <>
         {summaryUnavailable || analysisIncomplete ? (
-          <>
+          <GlassPanel style={styles.summary}>
             <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
               Certaines données n’ont pas pu être chargées.
             </Text>
@@ -734,93 +718,8 @@ function FinanceAnalysisScreen({
             >
               Actualiser l’analyse
             </ActionButton>
-          </>
+          </GlassPanel>
         ) : null}
-      </GlassPanel>
-      <GlassPanel style={styles.summary}>
-        <Text style={styles.summaryTitle}>Dépenses catégorisées</Text>
-        {summaryUnavailable ? (
-          <Text style={styles.summaryText}>Données indisponibles.</Text>
-        ) : !summaryReady ? (
-          <Text style={styles.summaryText}>Chargement des dépenses…</Text>
-        ) : spendingSummary.length === 0 ? (
-          <Text style={styles.summaryText}>Aucune dépense catégorisée pour le moment.</Text>
-        ) : (
-          spendingSummary.map((item) => (
-            <Text key={`${item.category}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.category} · {displayAmount(item.amount, item.currencyCode)}
-            </Text>
-          ))
-        )}
-      </GlassPanel>
-      {comparisonState !== "ready" || periodComparison.length === 0 ? (
-        <GlassPanel style={styles.summary}>
-          <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
-          <Text accessibilityLiveRegion="polite" style={styles.summaryText}>
-            {comparisonState === "loading"
-              ? "Chargement de la comparaison…"
-              : comparisonState === "unavailable"
-                ? "Comparaison indisponible."
-                : "Aucune donnée à comparer sur ces périodes."}
-          </Text>
-        </GlassPanel>
-      ) : (
-        <GlassPanel style={styles.summary}>
-          <Text style={styles.summaryTitle}>Évolution des dépenses</Text>
-          {periodComparison.length < 2 ? null : (
-            <View accessibilityRole="tablist" style={styles.marketTabs}>
-              {[null, ...periodComparison.map(({ currencyCode }) => currencyCode)].map((code) => (
-                <MotionPressable
-                  key={code ?? "all"}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: code === selectedCurrency }}
-                  style={[styles.marketTab, code === selectedCurrency && styles.marketTabSelected]}
-                  onPress={() => {
-                    setCurrency(code);
-                  }}
-                >
-                  <Text style={styles.marketTabText}>{code ?? "Toutes les devises"}</Text>
-                </MotionPressable>
-              ))}
-            </View>
-          )}
-          {periodComparison
-            .filter(
-              ({ currencyCode }) => selectedCurrency === null || currencyCode === selectedCurrency,
-            )
-            .map((item) => (
-              <View key={item.currencyCode}>
-                {balanceVisible ? <FinancePeriodBars item={item} /> : null}
-                <Text style={styles.summaryText}>
-                  30 derniers jours : {displayAmount(item.currentAmount, item.currencyCode)} ·
-                  période précédente : {displayAmount(item.previousAmount, item.currencyCode)} ·
-                  écart :{" "}
-                  {balanceVisible ? (item.differenceAmount.startsWith("-") ? "−" : "+") : ""}
-                  {displayAmount(
-                    item.differenceAmount.startsWith("-")
-                      ? item.differenceAmount.slice(1)
-                      : item.differenceAmount,
-                    item.currencyCode,
-                  )}
-                </Text>
-                <Text style={styles.summaryText}>
-                  Moyenne par jour : {displayAmount(item.averageDailyAmount, item.currencyCode)}{" "}
-                  (arrondie à l’unité mineure)
-                </Text>
-              </View>
-            ))}
-        </GlassPanel>
-      )}
-      {merchantSummary.length === 0 ? null : (
-        <GlassPanel style={styles.summary}>
-          <Text style={styles.summaryTitle}>Dépenses chez les marchands Mansa</Text>
-          {merchantSummary.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {displayAmount(item.amount, item.currencyCode)}
-            </Text>
-          ))}
-        </GlassPanel>
-      )}
       {subscriptionCandidates.length === 0 &&
       subscriptionOverview.length === 0 &&
       subscriptionPriceChanges.length === 0 ? null : (
@@ -882,45 +781,15 @@ function FinanceAnalysisScreen({
           ))}
         </GlassPanel>
       )}
-      {unusualSpending.length === 0 ? null : (
-        <GlassPanel accentColor={colors.warning} style={styles.summary}>
-          <Text style={styles.summaryTitle}>Dépenses inhabituelles détectées</Text>
-          <Text style={styles.summaryText}>
-            Signal informatif basé sur trois paiements précédents chez le même marchand. Ce n’est
-            pas une alerte de fraude.
-          </Text>
-          {unusualSpending.map((item) => (
-            <Text key={`${item.merchantId}-${item.currencyCode}`} style={styles.summaryText}>
-              {item.merchantName} · {displayAmount(item.amount, item.currencyCode)} au lieu
-              d’environ {displayAmount(item.typicalAmount, item.currencyCode)} · hausse de{" "}
-              {balanceVisible ? formatBasisPoints(item.increaseBasisPoints) : "••••••"}
-            </Text>
-          ))}
-        </GlassPanel>
-      )}
-    </ScrollView>
+      </>
+    } />
   );
 }
-
-function FinancePeriodBars({ item }: { item: ClientSpendingPeriodComparison }) {
-  const [current, previous] = comparisonWidths(item.currentAmount, item.previousAmount);
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={styles.periodBars}
-    >
-      <View style={styles.periodTrack}>
-        <View style={[styles.periodCurrent, { width: `${String(current)}%` as `${number}%` }]} />
-      </View>
-      <View style={styles.periodTrack}>
-        <View style={[styles.periodPrevious, { width: `${String(previous)}%` as `${number}%` }]} />
-      </View>
-    </View>
-  );
-}
-
 const styles = StyleSheet.create({
+  financeCover: { backgroundColor: "#181B20", borderRadius: radius.lg, overflow: "hidden" },
+  financeCoverWarm: { backgroundColor: "#392F28" },
+  financeCoverShade: { backgroundColor: "rgba(10,12,16,0.77)" },
+  financeCoverOptions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
   container: { flex: 1 },
   journeyHeader: {
     alignItems: "center",

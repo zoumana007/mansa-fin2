@@ -541,6 +541,9 @@ export function MainNavigation({
             <HomeAnalysisScreen
               {...runtime}
               initialMap={activityAnalysisMap}
+              onOpenFinance={() => openFinanceView("Analyse")}
+              onOpenHistory={(entryId) => openActivity(entryId)}
+              onOpenShare={(reference) => openActivity(null, reference)}
               onOpenActivity={(entryId, map) => {
                 openActivity(entryId);
                 setActivityAnalysisMap(map);
