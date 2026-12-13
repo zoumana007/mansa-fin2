@@ -323,13 +323,13 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
           )}
           {snapshot === null ? null : (
             <>
-              {comparison === undefined ? null : (
-                <Section title="Par rapport à la période précédente">
+              {comparison === undefined || !balanceVisible ? null : (
+                <Section title="Évolution sur 30 jours">
                   {(() => {
                     const delta = BigInt(comparison.differenceAmount);
                     return (
                       <View style={styles.periodRow}>
-                        {!balanceVisible ? null : (
+                        {
                           <View
                             style={[
                               styles.delta,
@@ -341,9 +341,11 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                                 ? "Stable"
                                 : `${delta > 0n ? "+" : "−"}${formatMinorAmount((delta < 0n ? -delta : delta).toString(), comparison.currencyCode)}`}
                             </Text>
-                            <Text style={styles.deltaCaption}>vs les 30 jours précédents</Text>
+                            <Text style={styles.deltaCaption}>
+                              par rapport aux 30 jours précédents
+                            </Text>
                           </View>
-                        )}
+                        }
                       </View>
                     );
                   })()}
@@ -361,7 +363,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                                 ["Période précédente", previous],
                               ] as const
                             ).map(([label, amount], index) => (
-                              <View key={label} style={styles.chartRow}>
+                              <View key={label} style={styles.periodChartRow}>
                                 <View style={styles.chartCopy}>
                                   <Text style={styles.chartLabel}>{label}</Text>
                                   <Text style={styles.chartValue}>
@@ -374,8 +376,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                                       styles.fill,
                                       {
                                         width: `${scale === 0n ? 0 : Number((amount * 10000n) / scale) / 100}%`,
-                                        backgroundColor:
-                                          index === 0 ? home.accent : foundation.textTertiary,
+                                        backgroundColor: index === 0 ? "#8DB8F3" : "#596D89",
                                       },
                                     ]}
                                   />
@@ -388,7 +389,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                 </Section>
               )}
 
-              <Section title="Répartition des dépenses">
+              <Section title="Où va votre argent ?">
                 {categories.length === 0 ? (
                   <EmptyInsight label="Ajoutez des catégories à vos opérations pour voir votre répartition." />
                 ) : (
@@ -400,7 +401,9 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                     {(showAllCategories ? categories : categories.slice(0, 6)).map((item) => (
                       <View key={`${item.category}-${item.currencyCode}`} style={styles.chartRow}>
                         <View style={styles.chartCopy}>
-                          <Text style={styles.chartLabel}>{item.category}</Text>
+                          <Text style={[styles.chartLabel, styles.categoryName]}>
+                            {item.category}
+                          </Text>
                           <Text style={styles.chartValue}>
                             {displayAmount(item.amount, item.currencyCode)}
                             {balanceVisible
@@ -1497,9 +1500,9 @@ const styles = StyleSheet.create({
     borderColor: foundation.border,
     borderRadius: radius.pill,
     borderWidth: 1,
-    height: 42,
+    height: 44,
     justifyContent: "center",
-    width: 42,
+    width: 44,
   },
   topCopy: { flex: 1, gap: 1 },
   currencyList: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
@@ -1544,6 +1547,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
   },
   periodRow: { paddingBottom: spacing.xs },
+  periodChartRow: { gap: spacing.xs },
   delta: {
     alignSelf: "flex-start",
     borderRadius: radius.pill,
@@ -1553,7 +1557,7 @@ const styles = StyleSheet.create({
   deltaWarning: { backgroundColor: "rgba(207, 164, 87, 0.14)" },
   deltaPositive: { backgroundColor: "rgba(66, 197, 152, 0.12)" },
   deltaText: { color: foundation.textPrimary, fontSize: 12, fontWeight: "800" },
-  deltaCaption: { color: foundation.textTertiary, fontSize: 10, marginTop: 1 },
+  deltaCaption: { color: foundation.textSecondary, fontSize: 11 },
   chartSurface: {
     gap: spacing.md,
   },
@@ -1585,7 +1589,13 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   chartLabel: { color: foundation.textPrimary, flex: 1, fontSize: 13, fontWeight: "600" },
-  chartValue: { color: foundation.textSecondary, fontSize: 12, fontWeight: "700" },
+  categoryName: { textTransform: "capitalize", fontSize: 14 },
+  chartValue: {
+    color: foundation.textSecondary,
+    fontSize: 12,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
   track: {
     backgroundColor: foundation.raisedSurface,
     borderRadius: radius.pill,
