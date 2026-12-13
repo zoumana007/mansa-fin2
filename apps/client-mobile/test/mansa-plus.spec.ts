@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { getMansaPlusRuntime, parseMansaPlusRuntime } from "../src/api/mansa-plus";
+import { isMansaPlusRuntimeSectionCollection } from "../../api-gateway/src/mansa-plus/mansa-plus-runtime";
 import type { ClientSession } from "../src/api/client-session";
 
 const session: ClientSession = {
@@ -22,6 +23,26 @@ const capability = {
   clientPresentation: "STANDARD",
   clientMessage: null,
 };
+
+void test("published editorial media accepts a public HTTPS image, not a local or credentialed URL", () => {
+  const runtime = (imageUrl: string) => ({
+    schemaVersion: 1, state: "READY", capability, message: "ready",
+    snapshot: { status: "PUBLISHED", appSurface: "CLIENT_MOBILE", version: 1,
+      sections: [{
+        sectionId: "partners", componentType: "PARTNER_GRID", placementKey: "partners", position: 0,
+        contentVersion: 1, emptyBehavior: "COLLAPSE", trackingKey: "partners",
+        items: [{ id: "lounge", title: "Lounge", destination: "LOUNGES", imageUrl }],
+      }],
+    },
+  });
+  const good = "https://images.example.test/lounge.webp";
+  assert.equal(parseMansaPlusRuntime(runtime(good)).snapshot?.sections[0]?.items[0]?.imageUrl, good);
+  assert.equal(isMansaPlusRuntimeSectionCollection(runtime(good).snapshot.sections), true);
+  for (const url of ["file:///tmp/x.png", "http://images.example.test/x.png", "https://user@images.example.test/x.png", "https://127.0.0.1/x.png", "https://images.example.test/x.svg", "https://images.example.test/x.png?secret=test"]) {
+    assert.throws(() => parseMansaPlusRuntime(runtime(url)));
+    assert.equal(isMansaPlusRuntimeSectionCollection(runtime(url).snapshot.sections), false);
+  }
+});
 
 void test("Mansa+ runtime uses the authenticated endpoint", async () => {
   let requestUrl = "";

@@ -12,6 +12,7 @@ import {
 import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
 import { ClientModal as Modal } from "../components/ClientModal";
 import { useClientSheetDrag } from "../components/useClientSheetDrag";
+import { PlusEditorialImage } from "../components/PlusEditorialImage";
 
 import type { ClientRuntime } from "../api/client-session";
 import {
@@ -79,7 +80,7 @@ const catalogueJourneys: readonly {
   { destination: "EVENTS", icon: "ticket", title: "Événements" },
   { destination: "TRAVEL_INSURANCE", icon: "shield", title: "Assurance voyage" },
   { destination: "EXPERIENCES", icon: "sparkle", title: "Expériences" },
-  { destination: "PARTNERS", icon: "profile", title: "Partenaires" },
+  { destination: "PARTNERS", icon: "profile", title: "Marché des partenaires" },
 ];
 const catalogueGroups = [
   { title: "Fidélité et avantages", destinations: ["POINTS", "GIFT_CARDS", "PARTNERS"] },
@@ -275,6 +276,7 @@ function SectionItem({
         variant === "mini" && styles.miniCard,
       ]}
     >
+      {variant === "mini" ? null : <PlusEditorialImage destination={item.destination} imageUrl={item.imageUrl} />}
       <View style={styles.itemTopLine}>
         <View style={styles.itemIcon}>
           <ItemIcon item={item} />

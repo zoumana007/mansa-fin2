@@ -71,6 +71,7 @@ export interface MansaPlusRuntimeItem {
   id: string;
   title: string;
   subtitle?: string;
+  imageUrl?: string;
   badge?: string;
   destination?: MansaPlusDestination;
   pointsLabel?: string;
@@ -104,6 +105,7 @@ function isItem(value: unknown): value is MansaPlusRuntimeItem {
     return false;
   return (
     (value.subtitle === undefined || typeof value.subtitle === "string") &&
+    (value.imageUrl === undefined || (typeof value.imageUrl === "string" && value.imageUrl.length <= 512 && /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}\/[a-z0-9/._~-]+\.(?:png|jpe?g|webp)$/i.test(value.imageUrl))) &&
     (value.badge === undefined || typeof value.badge === "string") &&
     (value.bannerKind === undefined ||
       value.bannerKind === "PROMOTION" ||

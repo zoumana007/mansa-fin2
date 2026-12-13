@@ -154,6 +154,7 @@ type HomeProps = ClientRuntime & {
   onOpenDocuments: () => void;
   onOpenFinance: (view: "Budgets" | "Coffres" | "Crédit & Projets") => void;
   onOpenMansaPlus: () => void;
+  onOpenMarketplace: () => void;
   onOpenHistory: () => void;
   onOpenActivity: (entryId?: string) => void;
   onOpenPayment: () => void;
@@ -191,6 +192,7 @@ function HomeContent({
   onOpenDocuments,
   onOpenFinance,
   onOpenMansaPlus,
+  onOpenMarketplace,
   onOpenActivity,
   onOpenPayment,
   onOpenRequest,
@@ -454,10 +456,10 @@ function HomeContent({
                   {entry.transaction.description || entry.label}
                 </Text>
                 <Text style={styles.activityDate}>
-                  {homeActivityDate(entry.transaction.effectiveAt)}
+                  {entry.operation?.kind === "TRANSFER" ? (entry.direction === "CREDIT" ? "Virement reçu" : "Virement envoyé") : entry.operation?.kind === "PAYMENT" ? "Paiement" : "Opération"}
                 </Text>
               </View>
-              <Text
+              <View style={styles.activityAmountColumn}><Text
                 accessibilityLabel={balanceVisible ? undefined : "Montant masqué"}
                 style={
                   !balanceVisible
@@ -469,7 +471,7 @@ function HomeContent({
               >
                 {balanceVisible ? (entry.direction === "CREDIT" ? "+" : "−") : ""}
                 {amount(entry.amount, entry.currencyCode, entry.exactAmount)}
-              </Text>
+              </Text><Text style={styles.activityDate}>{homeActivityDate(entry.transaction.effectiveAt)}</Text></View>
             </MotionPressable>
           ))}
         </View>
@@ -482,6 +484,11 @@ function HomeContent({
           <View style={styles.bannerPill}><Text style={styles.bannerPillText}>Découvrir</Text></View>
         </View>
         <View pointerEvents="none" style={styles.bannerCard}><MansaIcon name="sparkle" color={home.accent} size={23} /><Text style={styles.bannerKicker}>MANSA+</Text></View>
+      </MotionPressable>
+      <MotionPressable accessibilityRole="button" onPress={onOpenMarketplace} style={styles.identityNotice}>
+        <MansaIcon name="services" color={home.accent} size={22} />
+        <View style={styles.activityText}><Text style={styles.activityTitle}>Marché des partenaires</Text><Text style={styles.activityDate}>Offres publiées dans Mansa+</Text></View>
+        <MansaIcon name="chevronRight" color={foundation.textSecondary} size={17} />
       </MotionPressable>
       <View style={styles.sectionHeader}>
         <Text accessibilityRole="header" style={styles.heading}>
@@ -766,6 +773,7 @@ const styles = StyleSheet.create({
   creditDot: { backgroundColor: "rgba(66, 197, 152, 0.10)" },
   debitDot: { backgroundColor: "rgba(255, 255, 255, 0.06)" },
   activityText: { flex: 1, gap: 3 },
+  activityAmountColumn: { alignItems: "flex-end", gap: 3 },
   activityTitle: { color: foundation.textPrimary, fontSize: 14, fontWeight: "700" },
   activityDate: { color: foundation.textTertiary, fontSize: 12, fontWeight: "500" },
   credit: { color: foundation.positive, fontSize: 13, fontWeight: "800" },

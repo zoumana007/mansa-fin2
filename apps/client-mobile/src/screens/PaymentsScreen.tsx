@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { ClientModal } from "../components/ClientModal";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
@@ -38,6 +38,7 @@ export type PaymentView =
   | "Conversations";
 
 const transferTheme = visual.spaces.transfers;
+const transferEarth = require("../../assets/transfer-earth-v1.jpg") as ImageSourcePropType;
 const foundation = visual.foundations;
 const paymentViews = ["Payer", "Paiements"] as const satisfies readonly PaymentView[];
 const transferViews = [
@@ -443,6 +444,10 @@ function TransfersOverview({ session, connectionState, onNew, onOpen, onConversa
   onConversation: (reference: string) => void;
 }) {
   const [recent, setRecent] = useState<PaymentConversation[]>([]);
+  const [bannerWidth, setBannerWidth] = useState(0);
+  const [bannerIndex, setBannerIndex] = useState(0);
+  const [dismissedInternational, setDismissedInternational] = useState(false);
+  const bannerScroll = useRef<ScrollView>(null);
   useEffect(() => {
     let active = true;
     setRecent([]);
@@ -462,10 +467,25 @@ function TransfersOverview({ session, connectionState, onNew, onOpen, onConversa
       </MotionPressable>)}
       </ScrollView>
     </View>
-    <MotionPressable accessibilityRole="button" onPress={() => onNew("international")} style={styles.transferBanner}>
-      <View style={styles.rowCopy}><Text style={styles.bannerTitle}>Envoyer à l’étranger ?</Text><Text style={styles.text}>Explorez les destinations et les moyens de paiement Mansa.</Text></View>
-      <MansaIcon name="globe" color={transferTheme.accent} size={72} />
-    </MotionPressable>
+    <View onLayout={event => setBannerWidth(event.nativeEvent.layout.width)}>
+      {bannerWidth > 0 ? <ScrollView ref={bannerScroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={event => setBannerIndex(Math.round(event.nativeEvent.contentOffset.x / bannerWidth))}>
+        {!dismissedInternational ? <View style={[styles.transferBanner, { width: bannerWidth }]}>
+          <Image accessible={false} source={transferEarth} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          <MotionPressable accessibilityRole="button" onPress={() => onNew("international")} style={styles.bannerBody}>
+            <Text style={styles.bannerTitle}>Vous envoyez à l’étranger ?</Text>
+            <Text style={styles.bannerCaption}>Explorez les destinations et les moyens de paiement.</Text>
+          </MotionPressable>
+          <MotionPressable accessibilityRole="button" accessibilityLabel="Masquer la bannière internationale" onPress={() => { setDismissedInternational(true); setBannerIndex(0); }} style={styles.bannerClose}><MansaIcon name="close" color={foundation.textPrimary} size={17} /></MotionPressable>
+        </View> : null}
+        <MotionPressable accessibilityRole="button" onPress={() => onOpen("Dépenses")} style={[styles.transferBanner, styles.shareBanner, { width: bannerWidth }]}>
+          <View style={styles.bannerBody}><Text style={styles.bannerTitle}>Partagez une dépense</Text><Text style={styles.bannerCaption}>Répartissez le montant et suivez les remboursements.</Text></View>
+          <MansaIcon name="share" color={transferTheme.accent} size={47} />
+        </MotionPressable>
+      </ScrollView> : null}
+      {!dismissedInternational ? <View style={styles.bannerDots}>{[0, 1].map(index => <MotionPressable key={index} accessibilityRole="button" accessibilityLabel={index === 0 ? "Bannière internationale" : "Bannière dépenses partagées"} accessibilityState={{ selected: bannerIndex === index }} onPress={() => {
+        bannerScroll.current?.scrollTo({ x: index * bannerWidth }); setBannerIndex(index);
+      }} style={styles.bannerDotButton}><View style={[styles.bannerDot, bannerIndex === index && styles.bannerDotActive]} /></MotionPressable>)}</View> : null}
+    </View>
     <View style={styles.group}>
       {recent.map(item => {
         const name = item.expenseGroup?.name || item.participants[0]?.user.profile?.firstName || "Conversation Mansa";
@@ -496,7 +516,15 @@ const styles = StyleSheet.create({
   paymentRailCard: { paddingVertical: spacing.md },
   paymentRail: { gap: spacing.sm, paddingTop: spacing.sm },
   railTitle: { color: foundation.textSecondary, fontSize: typography.body, fontWeight: "700" },
-  transferBanner: { backgroundColor: foundation.surface, borderRadius: 24, padding: spacing.md, flexDirection: "row", alignItems: "center", gap: spacing.sm, minHeight: 112 },
+  transferBanner: { backgroundColor: "#0D1729", borderRadius: 24, overflow: "hidden", flexDirection: "row", alignItems: "center", minHeight: 124 },
+  shareBanner: { paddingRight: spacing.md, backgroundColor: foundation.surface },
+  bannerBody: { flex: 1, padding: spacing.md, paddingRight: "27%", minHeight: 124, justifyContent: "center" },
+  bannerCaption: { color: "#D4DEEC", fontSize: 13, lineHeight: 18 },
+  bannerClose: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(12,18,26,0.65)", justifyContent: "center", alignItems: "center", position: "absolute", right: 7, top: 7 },
+  bannerDots: { flexDirection: "row", justifyContent: "center" },
+  bannerDotButton: { width: 36, height: 34, justifyContent: "center", alignItems: "center" },
+  bannerDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: foundation.raisedSurface },
+  bannerDotActive: { backgroundColor: transferTheme.accent },
   bannerTitle: { color: foundation.textPrimary, fontSize: 19, fontWeight: "700", marginBottom: 4 },
   shortcut: { minWidth: 75, alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xs },
   shortcutIcon: { width: 48, height: 48, borderRadius: 24, alignItems: "center", justifyContent: "center", backgroundColor: foundation.raisedSurface },

@@ -515,6 +515,10 @@ export function MainNavigation({
               onOpenMansaPlus={() => {
                 setActive("Mansa+");
               }}
+              onOpenMarketplace={() => {
+                setActive("Mansa+");
+                setMansaPlusJourney("PARTNERS");
+              }}
               onOpenActivity={(entryId) => {
                 openActivity(entryId ?? null);
               }}
@@ -611,6 +615,8 @@ export function MainNavigation({
             />
           ) : mansaPlusJourney !== null ? (
             <MansaPlusJourneyScreen
+              key={JSON.stringify([mansaPlusJourney, appearanceScope])}
+              {...runtime}
               destination={mansaPlusJourney}
               onBack={() => {
                 setMansaPlusJourney(null);

@@ -129,6 +129,7 @@ export function MansaPlusWorkspace({ session }: { session: ControlSession }) {
             }}
           />
           <label htmlFor="plus-sections">Sections JSON validées</label>
+          <p>Pour remplacer un visuel de présentation, ajoutez <code>imageUrl</code> à l’élément concerné : une image publique HTTPS au format JPEG, PNG ou WebP, sans paramètres.</p>
           <textarea
             id="plus-sections"
             required
