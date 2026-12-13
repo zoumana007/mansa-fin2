@@ -62,7 +62,7 @@ export type HomeMapReturn = {
   historyPage: number;
   kind: HomeMapKind;
 };
-type AnalysisModule = "overview" | "spending" | "world" | "subscriptions" | "savings" | "income" | "budget" | "shared" | "insights";
+type AnalysisModule = "overview" | "spending" | "world" | "subscriptions" | "savings" | "income" | "budget" | "shared" | "insights" | "forecast" | "recap" | "calendar";
 const analysisModules = [
   ["overview", "Vue globale"],
   ["spending", "Dépenses"],
@@ -73,6 +73,9 @@ const analysisModules = [
   ["budget", "Budgets"],
   ["shared", "Dépenses partagées"],
   ["insights", "Insights"],
+  ["forecast", "Prévisions"],
+  ["recap", "Récapitulatif"],
+  ["calendar", "Calendrier"],
 ] as const;
 type Props = ClientRuntime & {
   onBack: () => void;
@@ -122,6 +125,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
   const [showAllCategories, setShowAllCategories] = useState(false);
   const [categoryChart, setCategoryChart] = useState<"bars" | "ring">("ring");
   const [categoryFocus, setCategoryFocus] = useState<string | null>(null);
+  const [expandedSubscription, setExpandedSubscription] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void loadBalanceVisibility().then((visible) => {
@@ -331,18 +335,6 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
             </View>
           ) : null}
 
-          {analysisModule === "overview" ? (
-            <Section title="Explorer">
-              <View style={styles.summaryGrid}>
-                {([["spending", "◔", "Dépenses", "Par catégorie"], ["world", "◎", "Dans le monde", "Par pays"], ["subscriptions", "↻", "Abonnements", "Paiements récurrents"]] as const).map(([value, glyph, label, subtitle]) => (
-                  <MotionPressable key={value} accessibilityRole="button" onPress={() => selectModule(value)} style={styles.summaryTile}>
-                    <View style={styles.chartCopy}><Text style={styles.explorerGlyph}>{glyph}</Text><Text style={styles.heroBody}>↗</Text></View>
-                    <Text style={styles.mapTitle}>{label}</Text><Text style={styles.heroBody}>{subtitle}</Text>
-                  </MotionPressable>
-                ))}
-              </View>
-            </Section>
-          ) : null}
           {analysis.state === "pending" ? (
             <ContentState message="Préparation de votre analyse personnelle…" state="loading" />
           ) : null}
@@ -454,6 +446,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                             fraction: item.shareBasisPoints / 10000,
                             color: categoryPalette[index % categoryPalette.length] ?? home.accent,
                           }))}
+                          onSelect={(key) => setCategoryFocus(current => current === key ? null : key)}
                           selected={selectedCategory === undefined ? null : categoryFocus}
                           label={selectedCategory?.category ?? "Total sur la période"}
                           amount={
@@ -584,6 +577,53 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
             </>
           )}
 
+          {analysisModule === "overview" ? (
+            <Section title="Explorer">
+              <View style={styles.summaryGrid}>
+                {explorerItems.map(([value, glyph, label, subtitle]) => (
+                  <MotionPressable key={value} accessibilityRole="button" onPress={() => selectModule(value)} style={styles.summaryTile}>
+                    <View style={styles.chartCopy}><Text style={styles.explorerGlyph}>{glyph}</Text><Text style={styles.heroBody}>↗</Text></View>
+                    <Text style={styles.mapTitle}>{label}</Text><Text style={styles.heroBody}>{subtitle}</Text>
+                  </MotionPressable>
+                ))}
+              </View>
+            </Section>
+          ) : null}
+          {analysisModule === "overview" && comparison !== undefined && balanceVisible ? (
+            <MotionPressable accessibilityRole="button" onPress={() => selectModule("insights")} style={styles.summaryTile}>
+              <Text style={styles.heroKicker}>MANSA INSIGHTS · ›</Text>
+              <Text style={styles.summaryAmount}>{BigInt(comparison.differenceAmount) <= 0n ? "Dépenses maîtrisées" : "Dépenses en hausse"}</Text>
+              <Text style={styles.heroBody}>Comprendre les variations de votre activité</Text>
+            </MotionPressable>
+          ) : null}
+          {analysisModule === "income" || analysisModule === "savings" || analysisModule === "budget" || analysisModule === "shared" ? (
+            <Section title={analysisModules.find(([key]) => key === analysisModule)?.[1] ?? "Analyse"}>
+              <View style={styles.demoOverviewHero}>
+                <Text style={styles.heroBody}>Données non disponibles dans cette analyse</Text>
+                <Text style={styles.summaryAmount}>—</Text>
+                <Text style={styles.heroBody}>Cette vue nécessite une source de données dédiée. Aucun montant fictif n’est affiché.</Text>
+              </View>
+            </Section>
+          ) : null}
+          {analysisModule === "forecast" || analysisModule === "recap" || analysisModule === "insights" ? (
+            <Section title={analysisModules.find(([key]) => key === analysisModule)?.[1] ?? "Analyse"}>
+              {comparison === undefined || !balanceVisible ? <EmptyInsight label="Aucune donnée visible pour cette période." /> : (
+                <View style={styles.demoOverviewHero}>
+                  <Text style={styles.heroBody}>{analysisModule === "forecast" ? "Projection indicative sur 30 jours au rythme actuel" : "Dépenses sur 30 jours"}</Text>
+                  <Text style={styles.spendHeroAmount}>{displayAmount(analysisModule === "forecast" ? (BigInt(comparison.averageDailyAmount) * 30n).toString() : comparison.currentAmount, comparison.currencyCode)}</Text>
+                  <Insight label="Moyenne quotidienne" value={displayAmount(comparison.averageDailyAmount, comparison.currencyCode)} />
+                  <Insight label="Période précédente" value={displayAmount(comparison.previousAmount, comparison.currencyCode)} />
+                  {analysisModule === "forecast" ? <Text style={styles.heroBody}>Estimation linéaire, pas une prédiction ni un engagement.</Text> : null}
+                </View>
+              )}
+              {analysisModule === "insights" ? visibleUnusual.map(item => <Insight key={item.merchantId + item.chargedAt} label={item.merchantName} value={displayAmount(item.amount, item.currencyCode)} />) : null}
+            </Section>
+          ) : null}
+          {analysisModule === "calendar" ? (
+            <Section title="Calendrier des paiements attendus">
+              {visibleSubscriptions.length === 0 ? <EmptyInsight label="Aucun paiement récurrent disponible." /> : visibleSubscriptions.slice().sort((a,b) => a.nextExpectedAt.localeCompare(b.nextExpectedAt)).map(item => <Insight key={item.merchantId + item.currencyCode} label={rangeDate.format(new Date(item.nextExpectedAt)) + " · " + item.merchantName} value={displayAmount(item.amount, item.currencyCode)} />)}
+            </Section>
+          ) : null}
           {analysisModule === "subscriptions" ? (
             <Section title="Paiements récurrents">
               {subscriptions.state === "failed" ? (
@@ -602,13 +642,15 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                 <EmptyInsight label="Les abonnements et variations inhabituelles apparaîtront lorsque le moteur les identifiera avec un niveau de confiance suffisant." />
               ) : (
                 <View style={styles.insightStack}>
-                  {visibleSubscriptions.slice(0, 2).map((item) => (
-                    <Insight
-                      key={`subscription-${item.merchantId}-${item.currencyCode}`}
-                      label="Abonnement détecté"
-                      value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
-                    />
-                  ))}
+                  {visibleSubscriptions.map((item) => {
+                    const key = item.merchantId + item.currencyCode;
+                    return <MotionPressable key={key} accessibilityRole="button" accessibilityState={{ expanded: expandedSubscription === key }} onPress={() => setExpandedSubscription(current => current === key ? null : key)} style={styles.summaryTile}>
+                      <View style={styles.chartCopy}><Text style={styles.mapTitle}>{item.merchantName}</Text><Text style={styles.heroKicker}>›</Text></View>
+                      <Text style={styles.summaryAmount}>{displayAmount(item.amount, item.currencyCode)}</Text>
+                      <Text style={styles.heroBody}>Mensuel · Détecté</Text>
+                      {expandedSubscription === key ? <Text style={styles.heroBody}>Prochaine échéance estimée : {rangeDate.format(new Date(item.nextExpectedAt))}</Text> : null}
+                    </MotionPressable>;
+                  })}
                   {visibleUnusual.slice(0, 2).map((item) => (
                     <Insight
                       key={`unusual-${item.merchantId}-${item.currencyCode}-${item.chargedAt}`}
@@ -760,8 +802,10 @@ function CategoryRing({
   selected,
   label,
   amount,
+  onSelect,
 }: {
   rows: readonly { key: string; fraction: number; color: string }[];
+  onSelect?: (key: string) => void;
   selected: string | null;
   label: string;
   amount: string;
@@ -794,7 +838,8 @@ function CategoryRing({
               fill="none"
               stroke={color}
               opacity={selected === null || selected === key ? 1 : 0.25}
-              strokeWidth={12}
+              strokeWidth={selected === key ? 16 : 12}
+              onPress={() => onSelect?.(key)}
               strokeDasharray={`${arc} ${circumference - arc}`}
               strokeDashoffset={-offset}
               rotation={-90}
@@ -815,6 +860,10 @@ function CategoryRing({
   );
 }
 
+const explorerItems = [
+  ["spending", "◔", "Dépenses", "Par catégorie"], ["world", "◎", "Dans le monde", "Par pays"], ["subscriptions", "↻", "Abonnements", "Paiements récurrents"], ["savings", "◉", "Objectifs", "Épargne"], ["budget", "▤", "Budgets", "Suivi des limites"], ["shared", "♧", "Dépenses partagées", "Vue collective"], ["insights", "✧", "Insights", "Variations"], ["forecast", "↗", "Prévisions", "Projection"], ["calendar", "▦", "Calendrier", "Échéances"], ["recap", "▥", "Récapitulatif", "Bilan financier"],
+] as const;
+
 function AnalysisModuleTabs({
   selected,
   onSelect,
@@ -833,7 +882,7 @@ function AnalysisModuleTabs({
       style={styles.moduleViewport}
     >
       {analysisModules
-        .filter(([value]) => demo || ["overview", "spending", "world", "subscriptions"].includes(value))
+        .filter(([value]) => ["overview", "spending", "income", "world", "subscriptions"].includes(value) || (demo && value === "savings"))
         .map(([value, label]) => (
           <MotionPressable
             key={value}
@@ -977,6 +1026,10 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
                 ["savings", "◉", "Objectifs", demoAmount(153000)],
                 ["budget", "▤", "Budgets", "Suivre vos limites"],
                 ["shared", "♧", "Dépenses partagées", "3 partages"],
+                ["insights", "✧", "Insights", "Variations"],
+                ["forecast", "↗", "Prévisions", "Projection"],
+                ["calendar", "▦", "Calendrier", "Échéances"],
+                ["recap", "▥", "Récapitulatif", "Bilan"],
               ] as const).map(([value, glyph, label, subtitle]) => (
                 <MotionPressable key={value} accessibilityRole="button" onPress={() => onSelect(value)} style={styles.summaryTile}>
                   <View style={styles.chartCopy}><Text style={styles.explorerGlyph}>{glyph}</Text><Text style={styles.heroBody}>↗</Text></View>
@@ -987,6 +1040,15 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
             </View>
           </Section>
         </>
+      ) : null}
+      {module === "forecast" || module === "recap" || module === "calendar" ? (
+        <Section title={analysisModules.find(([key]) => key === module)?.[1] ?? "Analyse"}>
+          <View style={styles.demoOverviewHero}>
+            <Text style={styles.heroBody}>{module === "calendar" ? "Engagements mensuels fictifs" : module === "forecast" ? "Projection illustrative sur 30 jours" : "Bilan du mois fictif"}</Text>
+            <Text style={styles.spendHeroAmount}>{demoAmount(module === "calendar" ? 15000 : module === "forecast" ? spent : income - spent)}</Text>
+            {module === "calendar" ? demoSubscriptions.map(item => <Insight key={item.name} label={item.name} value={demoAmount(item.amount)} />) : <Insight label="Dépenses du mois" value={demoAmount(spent)} />}
+          </View>
+        </Section>
       ) : null}
       {module === "income" ? (
         <Section title="Revenus">
