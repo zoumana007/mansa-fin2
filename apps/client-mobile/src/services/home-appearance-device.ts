@@ -52,7 +52,9 @@ export function claimDeferredHomePhoto(scope: Scope) {
   return photo;
 }
 
-async function location(scope: Scope, surface: "home" | "finance" = "home") {
+type AppearanceSurface = "home" | "finance" | "profile";
+
+async function location(scope: Scope, surface: AppearanceSurface = "home") {
   const hash = await Crypto.digestStringAsync(
     Crypto.CryptoDigestAlgorithm.SHA256,
     JSON.stringify([scope.apiBaseUrl.replace(/\/$/, ""), scope.payerWalletId]),
@@ -107,7 +109,7 @@ export async function pickHomePhoto() {
   }
 }
 
-export async function loadHomeAppearance(scope: Scope, surface: "home" | "finance" = "home"): Promise<HomeAppearance> {
+export async function loadHomeAppearance(scope: Scope, surface: AppearanceSurface = "home"): Promise<HomeAppearance> {
   const { key, directory } = await location(scope, surface);
   const prefs = parseHomeAppearance(await SecureStore.getItemAsync(key));
   if (prefs.kind !== "photo") return prefs;
@@ -121,7 +123,7 @@ export async function loadHomeAppearance(scope: Scope, surface: "home" | "financ
 export async function saveHomeAppearance(
   scope: Scope,
   appearance: HomeAppearance,
-  surface: "home" | "finance" = "home",
+  surface: AppearanceSurface = "home",
 ): Promise<HomeAppearance> {
   const { key, directory } = await location(scope, surface);
   const previous = parseHomeAppearance(await SecureStore.getItemAsync(key));

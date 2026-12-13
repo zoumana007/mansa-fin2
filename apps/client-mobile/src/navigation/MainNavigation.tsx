@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
-import { StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { HomeScreen } from "../screens/HomeScreen";
 import { HomeAnalysisScreen, type HomeMapReturn } from "../screens/HomeAnalysisScreen";
@@ -40,7 +40,7 @@ import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import { HomeAppearanceEditor } from "../components/HomeAppearanceEditor";
-import { loadHomeAppearance } from "../services/home-appearance-device";
+import { loadHomeAppearance, pickHomePhoto, saveHomeAppearance } from "../services/home-appearance-device";
 import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { JiniPullShell } from "../components/JiniPullShell";
@@ -192,6 +192,38 @@ export function MainNavigation({
   const apiBaseUrl = runtime.session?.apiBaseUrl;
   const payerWalletId = runtime.session?.payerWalletId;
   const appearanceScope = JSON.stringify([apiBaseUrl, payerWalletId]);
+  const [avatar, setAvatar] = useState<{ scope: string; uri: string } | null>(null);
+  const choosingAvatar = useRef(false);
+  const avatarRevision = useRef(0);
+  useEffect(() => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined) return;
+    let active = true;
+    const revision = avatarRevision.current;
+    void loadHomeAppearance({ apiBaseUrl, payerWalletId }, "profile").then(value => {
+      if (active && avatarRevision.current === revision)
+        setAvatar(value.kind === "photo" ? { scope: appearanceScope, uri: value.uri } : null);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [apiBaseUrl, appearanceScope, payerWalletId]);
+  const addAvatar = async () => {
+    if (apiBaseUrl === undefined || payerWalletId === undefined || choosingAvatar.current) return;
+    choosingAvatar.current = true;
+    let picked: Awaited<ReturnType<typeof pickHomePhoto>> = null;
+    try {
+      picked = await pickHomePhoto();
+      if (picked === null) return;
+      const saved = await saveHomeAppearance({ apiBaseUrl, payerWalletId }, picked.appearance, "profile");
+      if (saved.kind === "photo") {
+        avatarRevision.current++;
+        setAvatar({ scope: appearanceScope, uri: saved.uri });
+      }
+    } catch {
+      Alert.alert("Photo non enregistrée", "Choisissez une image JPEG ou PNG de 8 Mo maximum.");
+    } finally {
+      picked?.dispose();
+      choosingAvatar.current = false;
+    }
+  };
   const homeAppearance =
     appearance?.scope === appearanceScope ? appearance.value : defaultHomeAppearance;
   const openAppearance = () => {
@@ -369,6 +401,8 @@ export function MainNavigation({
     isPrimaryTab(active) && mansaPlusJourney === null ? (
       <ClientSpaceHeader
         {...(headerProfileInitials === undefined ? {} : { profileInitials: headerProfileInitials })}
+        {...(avatar?.scope === appearanceScope ? { profilePhoto: avatar.uri } : {})}
+        {...(runtime.session === null ? {} : { onAddProfilePhoto: () => void addAvatar() })}
         onOpenProfile={() => {
           setActive("Profil");
         }}

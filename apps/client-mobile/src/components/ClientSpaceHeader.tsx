@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from "react-native";
 import { GlassActionButton, MotionPressable } from "@mansa/mobile-ui";
 import { MansaIcon, type MansaIconName } from "./MansaIcon";
+import { HomeProfileAvatar } from "./HomeProfileAvatar";
 import {
   clientSpaceThemes,
   colors,
@@ -18,6 +19,8 @@ export interface ClientSpaceHeaderAction {
 
 export function ClientSpaceHeader({
   profileInitials,
+  profilePhoto,
+  onAddProfilePhoto,
   onOpenProfile,
   onOpenSearch,
   primaryAction,
@@ -26,6 +29,8 @@ export function ClientSpaceHeader({
 }: {
   /** Initiales issues du profil authentifié ; aucun avatar fictif n'est affiché. */
   profileInitials?: string;
+  profilePhoto?: string;
+  onAddProfilePhoto?: () => void;
   onOpenProfile: () => void;
   onOpenSearch: () => void;
   primaryAction: ClientSpaceHeaderAction;
@@ -35,14 +40,14 @@ export function ClientSpaceHeader({
   const theme = clientSpaceThemes[space];
   return (
     <View style={styles.container}>
-      <GlassActionButton
+      {space === "home" ? <HomeProfileAvatar initials={profileInitials} photo={profilePhoto} onProfile={onOpenProfile} onPhoto={onAddProfilePhoto} /> : <GlassActionButton
         accentColor={theme.accent}
         accessibilityLabel="Ouvrir mon profil Mansa"
         onPress={onOpenProfile}
         shape="circle"
       >
         {profileInitials ?? <MansaIcon color={theme.accent} name="profile" />}
-      </GlassActionButton>
+      </GlassActionButton>}
       <View style={styles.searchContainer}>
         <MotionPressable
           accessibilityHint="Ouvre la recherche dans l’application Mansa"
@@ -52,7 +57,7 @@ export function ClientSpaceHeader({
         >
           <MansaIcon color={theme.accent} name="search" size={19} />
           <Text numberOfLines={1} style={styles.searchText}>
-            Rechercher
+            {space === "home" ? "Rechercher dans MANSA" : "Rechercher"}
           </Text>
         </MotionPressable>
       </View>
