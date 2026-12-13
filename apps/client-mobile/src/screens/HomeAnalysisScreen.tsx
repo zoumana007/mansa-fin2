@@ -92,6 +92,8 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [demoDashboard, setDemoDashboard] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(false);
+  const [categoryChart, setCategoryChart] = useState<"bars" | "ring">("bars");
+  const [categoryFocus, setCategoryFocus] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
     void loadBalanceVisibility().then((visible) => {
@@ -162,6 +164,9 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
   );
   const comparison = insight?.comparison;
   const categories = insight?.categories ?? [];
+  const selectedCategory = categories.find(
+    (item) => JSON.stringify([item.category, item.currencyCode]) === categoryFocus,
+  );
   const merchants = insight?.merchants ?? [];
   const visibleSubscriptions =
     subscriptions.state === "ready"
@@ -394,42 +399,119 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                   <EmptyInsight label="Ajoutez des catégories à vos opérations pour voir votre répartition." />
                 ) : (
                   <View style={styles.chartSurface}>
+                    {balanceVisible ? (
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Présentation des catégories"
+                        style={styles.currencyList}
+                      >
+                        {(
+                          [
+                            ["bars", "Barres"],
+                            ["ring", "Anneau"],
+                          ] as const
+                        ).map(([value, label]) => (
+                          <MotionPressable
+                            key={value}
+                            accessibilityRole="radio"
+                            accessibilityState={{ selected: categoryChart === value }}
+                            onPress={() => setCategoryChart(value)}
+                            style={[
+                              styles.currency,
+                              value === categoryChart ? styles.currencyActive : null,
+                            ]}
+                          >
+                            <Text style={styles.mapTitle}>{label}</Text>
+                          </MotionPressable>
+                        ))}
+                      </View>
+                    ) : null}
+                    {balanceVisible && categoryChart === "ring" ? (
+                      <CategoryRing
+                        rows={categories.map((item, index) => ({
+                          key: JSON.stringify([item.category, item.currencyCode]),
+                          fraction: item.shareBasisPoints / 10000,
+                          color: categoryPalette[index % categoryPalette.length] ?? home.accent,
+                        }))}
+                        selected={selectedCategory === undefined ? null : categoryFocus}
+                        label={selectedCategory?.category ?? "Total sur la période"}
+                        amount={
+                          selectedCategory !== undefined
+                            ? displayAmount(selectedCategory.amount, selectedCategory.currencyCode)
+                            : comparison === undefined
+                              ? "—"
+                              : displayAmount(comparison.currentAmount, comparison.currencyCode)
+                        }
+                      />
+                    ) : null}
                     <Text style={styles.mapBody}>
                       Débits comptabilisés sur 30 jours. Chaque pourcentage représente la part du
                       total dans cette devise.
                     </Text>
-                    {(showAllCategories ? categories : categories.slice(0, 6)).map((item) => (
-                      <View key={`${item.category}-${item.currencyCode}`} style={styles.chartRow}>
-                        <View style={styles.chartCopy}>
-                          <Text style={[styles.chartLabel, styles.categoryName]}>
-                            {item.category}
-                          </Text>
-                          <Text style={styles.chartValue}>
-                            {displayAmount(item.amount, item.currencyCode)}
-                            {balanceVisible
-                              ? ` · ${item.shareBasisPoints === 0 && item.amount !== "0" ? "< 0,01" : (item.shareBasisPoints / 100).toLocaleString("fr-FR")} %`
-                              : ""}
-                          </Text>
-                        </View>
-                        {!balanceVisible ? null : (
-                          <View
-                            accessible
-                            accessibilityLabel={`${item.category} : ${item.shareBasisPoints === 0 && item.amount !== "0" ? "moins de 0,01" : String(item.shareBasisPoints / 100)} pour cent des débits catégorisés ou non catégorisés de cette devise`}
-                            style={styles.track}
+                    {(showAllCategories ? categories : categories.slice(0, 6)).map(
+                      (item, index) => {
+                        const key = JSON.stringify([item.category, item.currencyCode]);
+                        const isSelected = categoryFocus === key;
+                        return (
+                          <MotionPressable
+                            key={key}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: isSelected }}
+                            disabled={!balanceVisible}
+                            onPress={() =>
+                              setCategoryFocus((current) => (current === key ? null : key))
+                            }
+                            style={[
+                              styles.chartRow,
+                              isSelected && balanceVisible ? styles.demoCategoryActive : null,
+                            ]}
                           >
-                            <View
-                              style={[
-                                styles.fill,
-                                {
-                                  width:
-                                    `${String(item.shareBasisPoints / 100)}%` as DimensionValue,
-                                },
-                              ]}
-                            />
-                          </View>
-                        )}
-                      </View>
-                    ))}
+                            <View style={styles.chartCopy}>
+                              {balanceVisible ? (
+                                <View
+                                  accessible={false}
+                                  style={[
+                                    styles.demoCategoryDot,
+                                    {
+                                      backgroundColor:
+                                        categoryPalette[index % categoryPalette.length],
+                                    },
+                                  ]}
+                                />
+                              ) : null}
+                              <Text style={[styles.chartLabel, styles.categoryName]}>
+                                {item.category}
+                              </Text>
+                              <Text style={styles.chartValue}>
+                                {displayAmount(item.amount, item.currencyCode)}
+                                {balanceVisible
+                                  ? ` · ${item.shareBasisPoints === 0 && item.amount !== "0" ? "< 0,01" : (item.shareBasisPoints / 100).toLocaleString("fr-FR")} %`
+                                  : ""}
+                              </Text>
+                            </View>
+                            {!balanceVisible || categoryChart !== "bars" ? null : (
+                              <View
+                                accessible
+                                accessibilityLabel={`${item.category} : ${item.shareBasisPoints === 0 && item.amount !== "0" ? "moins de 0,01" : String(item.shareBasisPoints / 100)} pour cent des débits catégorisés ou non catégorisés de cette devise`}
+                                style={styles.track}
+                              >
+                                <View
+                                  style={[
+                                    styles.fill,
+                                    {
+                                      width:
+                                        `${String(item.shareBasisPoints / 100)}%` as DimensionValue,
+                                      backgroundColor:
+                                        categoryPalette[index % categoryPalette.length],
+                                    },
+                                  ]}
+                                />
+                              </View>
+                            )}
+                          </MotionPressable>
+                        );
+                      },
+                    )}
                     {categories.length > 6 ? (
                       <MotionPressable
                         accessibilityRole="button"
@@ -609,10 +691,72 @@ const demoSavings = [
 ] as const;
 const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
 const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
+const categoryPalette = ["#CAA86B", "#82AADE", "#68BBAA", "#B59AD3", "#D3947C"] as const;
+
+function CategoryRing({
+  rows,
+  selected,
+  label,
+  amount,
+}: {
+  rows: readonly { key: string; fraction: number; color: string }[];
+  selected: string | null;
+  label: string;
+  amount: string;
+}) {
+  const circumference = 2 * Math.PI * 50;
+  let running = 0;
+  return (
+    <View accessible accessibilityLabel={`${label} : ${amount}`} style={styles.demoRing}>
+      <Svg width={180} height={180} viewBox="0 0 132 132">
+        <Circle
+          cx={66}
+          cy={66}
+          r={50}
+          fill="none"
+          stroke={foundation.raisedSurface}
+          strokeWidth={12}
+        />
+        {rows.map(({ key, fraction, color }) => {
+          const length = Math.min(1 - running, fraction);
+          if (length <= 0) return null;
+          const offset = running * circumference;
+          running += length;
+          const arc = length * circumference;
+          return (
+            <Circle
+              key={key}
+              cx={66}
+              cy={66}
+              r={50}
+              fill="none"
+              stroke={color}
+              opacity={selected === null || selected === key ? 1 : 0.25}
+              strokeWidth={12}
+              strokeDasharray={`${arc} ${circumference - arc}`}
+              strokeDashoffset={-offset}
+              rotation={-90}
+              origin="66, 66"
+            />
+          );
+        })}
+      </Svg>
+      <View pointerEvents="none" style={styles.ringCaption}>
+        <Text numberOfLines={1} style={styles.ringLabel}>
+          {label}
+        </Text>
+        <Text numberOfLines={1} adjustsFontSizeToFit style={styles.ringAmount}>
+          {amount}
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 function DemoAnalysis() {
   const [paused, setPaused] = useState<readonly string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
+  const [demoWeek, setDemoWeek] = useState(4);
   const income = 425000;
   const spent = demoCategories.reduce((total, category) => total + category.amount, 0);
   const focusedCategory = demoCategories.find(({ name }) => name === selectedCategory);
@@ -666,9 +810,38 @@ function DemoAnalysis() {
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            <Circle
+              cx={8 + demoWeek * 71}
+              cy={92 - ((demoWeekly[demoWeek] ?? spent) / spent) * 80}
+              r={5}
+              fill={home.accent}
+              stroke={foundation.canvas}
+              strokeWidth={2}
+            />
           </Svg>
         </View>
-        <Insight label="Dépenses cumulées · fin du mois" value={demoAmount(spent)} />
+        <View
+          accessibilityRole="radiogroup"
+          accessibilityLabel="Étape du mois fictif"
+          style={styles.currencyList}
+        >
+          {demoWeekly.map((value, index) => (
+            <MotionPressable
+              key={index}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: demoWeek === index }}
+              accessibilityLabel={`${index === 0 ? "Début" : `Semaine ${index}`} : ${demoAmount(value)}`}
+              onPress={() => setDemoWeek(index)}
+              style={[styles.currency, demoWeek === index ? styles.currencyActive : null]}
+            >
+              <Text style={styles.mapTitle}>{index === 0 ? "Début" : `S${index}`}</Text>
+            </MotionPressable>
+          ))}
+        </View>
+        <Insight
+          label="Dépenses cumulées au point sélectionné"
+          value={demoAmount(demoWeekly[demoWeek] ?? spent)}
+        />
       </Section>
       <Section title="Où est parti l’argent ?">
         <View
@@ -1472,6 +1645,7 @@ const styles = StyleSheet.create({
     padding: spacing.sm,
   },
   demoRing: { alignItems: "center", justifyContent: "center" },
+  ringLabel: { color: foundation.textSecondary, maxWidth: 105, fontSize: 11 },
   ringCaption: {
     ...StyleSheet.absoluteFill,
     alignItems: "center",
