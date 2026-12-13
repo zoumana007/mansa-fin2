@@ -10,6 +10,8 @@ export type MansaIconName =
   | "calendar"
   | "camera"
   | "qr"
+  | "savings"
+  | "target"
   | "send"
   | "cards"
   | "chevronLeft"
@@ -59,6 +61,12 @@ export function MansaIcon({
           <Path {...props} d="m3.5 10 8.5-7 8.5 7" />
           <Path {...props} d="M5.5 9.5V21h13V9.5" />
           <Path {...props} d="M9.5 21v-6h5v6" />
+        </>
+      ) : name === "savings" ? (
+        <Path {...props} d="M4 13H2v3h3l1 3h3l.6-2h5l.8 2H18l1.5-4A5 5 0 0 0 16 7l-4.5-2v3C7 8 4 9.5 4 13Zm13-1.5h.1M20 12h1.5L22 9" />
+      ) : name === "target" ? (
+        <>
+          <Path {...props} d="M20 12a8 8 0 1 1-8-8m3.3 5.2a4.5 4.5 0 1 1-4-1.6M12 12l8-8m-4 0h4v4" />
         </>
       ) : name === "qr" ? (
         <Path {...props} d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h3v3h3v3h-3M20 14v.1M14 20v.1" />

@@ -33,28 +33,28 @@ export const canonicalMansaClientVisualDirection = {
   spaces: {
     home: {
       label: "Accueil",
-      accent: "#CFA457",
-      ambientGlow: "rgba(207, 164, 87, 0.14)",
+      accent: "#F2CE7A",
+      ambientGlow: "rgba(242, 206, 122, 0.15)",
     },
     transfers: {
       label: "Virements",
-      accent: "#80AEEA",
-      ambientGlow: "rgba(128, 174, 234, 0.12)",
+      accent: "#90CCFF",
+      ambientGlow: "rgba(144, 204, 255, 0.14)",
     },
     finance: {
       label: "Finances",
-      accent: "#45BD98",
-      ambientGlow: "rgba(69, 189, 152, 0.12)",
+      accent: "#74DEC5",
+      ambientGlow: "rgba(116, 222, 197, 0.14)",
     },
     plus: {
       label: "Mansa+",
-      accent: "#A989D4",
-      ambientGlow: "rgba(169, 137, 212, 0.12)",
+      accent: "#C6ADFF",
+      ambientGlow: "rgba(198, 173, 255, 0.14)",
     },
     services: {
       label: "Services",
-      accent: "#D7A684",
-      ambientGlow: "rgba(215, 166, 132, 0.12)",
+      accent: "#FFBD9B",
+      ambientGlow: "rgba(255, 189, 155, 0.14)",
     },
   } satisfies Record<MansaClientSpace, { label: string; accent: string; ambientGlow: string }>,
   componentPrinciples: {

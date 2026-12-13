@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import Svg, { Defs, LinearGradient, Path, Stop } from "react-native-svg";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { ClientModal } from "../components/ClientModal";
 import { getClientProfileOverview, type ClientKycStatus } from "../api/profile";
@@ -121,8 +121,14 @@ function HomeJourneyTile({
       containerStyle={[styles.journeyContainer, wide ? styles.journeyWide : null]}
       style={styles.journeyTile}
     >
+      <View style={StyleSheet.absoluteFill} pointerEvents="none">
+        <Svg width="100%" height="100%">
+          <Defs><LinearGradient id="widgetGlass" x1="0%" y1="0%" x2="95%" y2="100%"><Stop offset="0" stopColor="#252930" /><Stop offset="1" stopColor="#17191E" /></LinearGradient></Defs>
+          <Rect width="100%" height="100%" fill="url(#widgetGlass)" />
+        </Svg>
+      </View>
       <View style={styles.journeyIcon}>
-        <MansaIcon color={home.accent} name={icon} size={18} />
+        <MansaIcon color={foundation.textPrimary} name={icon} size={22} />
       </View>
       <View style={styles.journeyCopy}>
         <Text numberOfLines={2} style={styles.journeyLabel}>
@@ -508,12 +514,12 @@ function HomeContent({
               <HomeJourneyTile
                 key={widget.id}
                 caption={widgetCaption(widget.id, definition.caption, widgetCounts[widget.id])}
-                icon={definition.icon}
+                icon={widget.id === "vaults" ? "savings" : widget.id === "projects" ? "target" : definition.icon}
                 label={widget.id === "vaults" ? "Épargne" : widget.id === "projects" ? "Objectifs" : definition.label}
                 onPress={openWidget[widget.id]}
                 wide={widget.size === "wide"}
                 progress={balanceVisible ? widgetProgress[widget.id] : undefined}
-                tone={widget.id === "budgets" ? "#A684F0" : widget.id === "vaults" ? "#52B8E8" : "#47C98E"}
+                tone={widget.id === "budgets" ? "#9257ED" : widget.id === "vaults" ? "#28B8ED" : "#19C777"}
               />
             );
           })}
@@ -617,8 +623,8 @@ const styles = StyleSheet.create({
   bannerPill: { alignSelf: "flex-start", marginTop: 6, backgroundColor: foundation.primaryCta, borderRadius: radius.pill, paddingVertical: 6, paddingHorizontal: 12 },
   bannerPillText: { color: foundation.primaryCtaText, fontWeight: "700" },
   widgetProgress: { flexDirection: "row", alignItems: "center", gap: 5 },
-  widgetTrack: { flex: 1, height: 5, borderRadius: 5, backgroundColor: foundation.raisedSurface, overflow: "hidden" },
-  widgetFill: { height: 5, borderRadius: 5, backgroundColor: home.accent },
+  widgetTrack: { flex: 1, height: 7, borderRadius: 5, backgroundColor: "#353940", overflow: "hidden" },
+  widgetFill: { height: 7, borderRadius: 5, backgroundColor: home.accent },
   moreScreen: { flex: 1, backgroundColor: foundation.canvas },
   moreClose: { alignItems: "flex-end", paddingHorizontal: spacing.md },
   moreContent: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
@@ -774,6 +780,7 @@ const styles = StyleSheet.create({
   journeyWide: { width: "100%" },
   journeyTile: {
     alignItems: "stretch",
+    overflow: "hidden",
     backgroundColor: foundation.surface,
     borderColor: foundation.border,
     borderWidth: StyleSheet.hairlineWidth,
