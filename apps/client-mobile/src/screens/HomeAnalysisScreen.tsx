@@ -30,6 +30,7 @@ import { formatMinorAmount } from "../api/wallet";
 import { loadBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
 import { ClientModal } from "../components/ClientModal";
+import { useClientMotionSettings } from "../components/ClientMotionPreferences";
 import { MansaIcon } from "../components/MansaIcon";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { canonicalMansaClientVisualDirection } from "../theme/canonical-visual-direction";
@@ -38,8 +39,17 @@ import { resolveHomeAnalysisCurrencies, selectHomeAnalysisCurrency } from "../ut
 import { worldCountries } from "../maps/world-countries";
 
 const visual = canonicalMansaClientVisualDirection;
-const foundation = visual.foundations;
-const home = visual.spaces.home;
+const foundation = {
+  ...visual.foundations,
+  canvas: "#09090B",
+  surface: "#19191D",
+  raisedSurface: "#232328",
+  textPrimary: "#F5F5F7",
+  textSecondary: "#A1A1AA",
+  positive: "#69C5A3",
+  danger: "#D96B72",
+};
+const home = { ...visual.spaces.home, accent: "#C5AE82" };
 
 export type HomeMapReturn = {
   countryCode: string;
@@ -52,6 +62,14 @@ export type HomeMapReturn = {
   historyPage: number;
   kind: HomeMapKind;
 };
+type AnalysisModule = "overview" | "spending" | "world" | "subscriptions" | "savings";
+const analysisModules = [
+  ["overview", "Vue globale"],
+  ["spending", "Dépenses"],
+  ["world", "International"],
+  ["subscriptions", "Abonnements"],
+  ["savings", "Épargne"],
+] as const;
 type Props = ClientRuntime & {
   onBack: () => void;
   onOpenActivity?: (entryId: string, map: HomeMapReturn) => void;
@@ -77,7 +95,13 @@ export function HomeAnalysisScreen(props: Props) {
 
 function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }: Props) {
   const analysisScroll = useRef<ScrollView>(null);
-  const mapPosition = useRef(0);
+  const [analysisModule, setAnalysisModule] = useState<AnalysisModule>(
+    initialMap == null ? "overview" : "world",
+  );
+  const selectModule = (value: AnalysisModule) => {
+    setAnalysisModule(value);
+    analysisScroll.current?.scrollTo({ y: 0, animated: false });
+  };
   const [analysis, setAnalysis] = useState<Load<ClientHomeAnalysis>>(pending);
   const [subscriptions, setSubscriptions] = useState<Load<ClientSubscriptionCandidate[]>>(pending);
   const [unusual, setUnusual] = useState<Load<ClientUnusualMerchantSpending[]>>(pending);
@@ -196,7 +220,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
         <View style={styles.topCopy}>
           <Text style={styles.eyebrow}>MANSA / ACCUEIL</Text>
           <Text accessibilityRole="header" style={styles.title}>
-            {demoDashboard ? "Analyse · Démo" : "Vos dépenses"}
+            Analyse
           </Text>
         </View>
         {!demoDashboard && runtime.session !== null && runtime.connectionState === "online" ? (
@@ -215,14 +239,23 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
       {__DEV__ && demoDashboard ? (
         <MotionPressable
           accessibilityRole="button"
-          onPress={() => setDemoDashboard((value) => !value)}
-          style={styles.demoEntry}
+          onPress={() => {
+            setDemoDashboard(false);
+            selectModule("overview");
+          }}
+          style={styles.demoModeRow}
         >
-          <Text style={styles.demoEntryLabel}>Revenir à mes données</Text>
+          <Text style={styles.demoModeBadge}>Mode démo</Text>
+          <Text style={styles.mapPreviewLabel}>Mes données</Text>
         </MotionPressable>
       ) : null}
+      <AnalysisModuleTabs
+        selected={analysisModule}
+        onSelect={selectModule}
+        demo={__DEV__ && demoDashboard}
+      />
       {__DEV__ && demoDashboard ? (
-        <DemoAnalysis />
+        <DemoAnalysis module={analysisModule} />
       ) : runtime.session === null ? (
         <ContentState
           message="Connectez-vous pour consulter votre analyse personnelle."
@@ -235,62 +268,64 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
         />
       ) : (
         <>
-          <View style={styles.spendHero}>
-            <View pointerEvents="none" style={styles.spendHeroOrbit}>
-              <Svg width={190} height={180} viewBox="0 0 190 180">
-                {[42, 62, 82].map((r) => (
-                  <Circle
-                    key={r}
-                    cx={127}
-                    cy={70}
-                    r={r}
-                    fill="none"
-                    stroke="#A7C6F0"
-                    strokeOpacity={0.12}
-                  />
-                ))}
-              </Svg>
+          {analysisModule === "overview" || analysisModule === "spending" ? (
+            <View style={styles.spendHero}>
+              <View pointerEvents="none" style={styles.spendHeroOrbit}>
+                <Svg width={190} height={180} viewBox="0 0 190 180">
+                  {[42, 62, 82].map((r) => (
+                    <Circle
+                      key={r}
+                      cx={127}
+                      cy={70}
+                      r={r}
+                      fill="none"
+                      stroke="#A7C6F0"
+                      strokeOpacity={0.12}
+                    />
+                  ))}
+                </Svg>
+              </View>
+              <Text style={styles.spendHeroLabel}>DÉBITS COMPTABILISÉS</Text>
+              <Text style={styles.spendHeroAmount}>
+                {comparison === undefined
+                  ? "—"
+                  : displayAmount(comparison.currentAmount, comparison.currencyCode)}
+              </Text>
+              <Text style={styles.heroBody}>
+                {snapshot === null
+                  ? "30 derniers jours"
+                  : `${rangeDate.format(new Date(snapshot.currentStart))} – ${rangeDate.format(new Date(snapshot.end))} · UTC`}
+              </Text>
+              {snapshot !== null && comparison === undefined ? (
+                <Text style={styles.heroBody}>Aucun débit comptabilisé sur cette période.</Text>
+              ) : null}
             </View>
-            <Text style={styles.spendHeroLabel}>DÉBITS COMPTABILISÉS</Text>
-            <Text style={styles.spendHeroAmount}>
-              {comparison === undefined
-                ? "—"
-                : displayAmount(comparison.currentAmount, comparison.currencyCode)}
-            </Text>
-            <Text style={styles.heroBody}>
-              {snapshot === null
-                ? "30 derniers jours"
-                : `${rangeDate.format(new Date(snapshot.currentStart))} – ${rangeDate.format(new Date(snapshot.end))} · UTC`}
-            </Text>
-            {snapshot !== null && comparison === undefined ? (
-              <Text style={styles.heroBody}>Aucun débit comptabilisé sur cette période.</Text>
-            ) : null}
-          </View>
-          <View style={styles.spendActions}>
-            <MotionPressable
-              accessibilityRole="button"
-              onPress={() =>
-                analysisScroll.current?.scrollTo({ y: mapPosition.current, animated: false })
-              }
-              style={styles.spendAction}
-            >
-              <MansaIcon color="#A1C7FF" name="globe" size={18} />
-              <Text style={styles.spendActionText}>Carte du monde</Text>
-            </MotionPressable>
-            {__DEV__ ? (
+          ) : null}
+          {analysisModule === "overview" ? (
+            <View style={styles.spendActions}>
               <MotionPressable
                 accessibilityRole="button"
-                onPress={() => {
-                  setDemoDashboard(true);
-                  analysisScroll.current?.scrollTo({ y: 0, animated: false });
-                }}
+                onPress={() => selectModule("world")}
                 style={styles.spendAction}
               >
-                <MansaIcon color={home.accent} name="activity" size={18} />
-                <Text style={styles.spendActionText}>Graphiques de démo</Text>
+                <MansaIcon color="#A1C7FF" name="globe" size={18} />
+                <Text style={styles.spendActionText}>Carte du monde</Text>
               </MotionPressable>
-            ) : null}
-          </View>
+              {__DEV__ ? (
+                <MotionPressable
+                  accessibilityRole="button"
+                  onPress={() => {
+                    setDemoDashboard(true);
+                    selectModule("overview");
+                  }}
+                  style={styles.spendAction}
+                >
+                  <MansaIcon color={home.accent} name="activity" size={18} />
+                  <Text style={styles.spendActionText}>Graphiques de démo</Text>
+                </MotionPressable>
+              ) : null}
+            </View>
+          ) : null}
 
           {analysis.state === "pending" ? (
             <ContentState message="Préparation de votre analyse personnelle…" state="loading" />
@@ -326,7 +361,8 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
               ))}
             </View>
           )}
-          {snapshot === null ? null : (
+          {snapshot === null ||
+          (analysisModule !== "overview" && analysisModule !== "spending") ? null : (
             <>
               {comparison === undefined || !balanceVisible ? null : (
                 <Section title="Évolution sur 30 jours">
@@ -394,143 +430,148 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                 </Section>
               )}
 
-              <Section title="Où va votre argent ?">
-                {categories.length === 0 ? (
-                  <EmptyInsight label="Ajoutez des catégories à vos opérations pour voir votre répartition." />
-                ) : (
-                  <View style={styles.chartSurface}>
-                    {balanceVisible ? (
-                      <View
-                        accessibilityRole="radiogroup"
-                        accessibilityLabel="Présentation des catégories"
-                        style={styles.currencyList}
-                      >
-                        {(
-                          [
-                            ["bars", "Barres"],
-                            ["ring", "Anneau"],
-                          ] as const
-                        ).map(([value, label]) => (
-                          <MotionPressable
-                            key={value}
-                            accessibilityRole="radio"
-                            accessibilityState={{ selected: categoryChart === value }}
-                            onPress={() => setCategoryChart(value)}
-                            style={[
-                              styles.currency,
-                              value === categoryChart ? styles.currencyActive : null,
-                            ]}
-                          >
-                            <Text style={styles.mapTitle}>{label}</Text>
-                          </MotionPressable>
-                        ))}
-                      </View>
-                    ) : null}
-                    {balanceVisible && categoryChart === "ring" ? (
-                      <CategoryRing
-                        rows={categories.map((item, index) => ({
-                          key: JSON.stringify([item.category, item.currencyCode]),
-                          fraction: item.shareBasisPoints / 10000,
-                          color: categoryPalette[index % categoryPalette.length] ?? home.accent,
-                        }))}
-                        selected={selectedCategory === undefined ? null : categoryFocus}
-                        label={selectedCategory?.category ?? "Total sur la période"}
-                        amount={
-                          selectedCategory !== undefined
-                            ? displayAmount(selectedCategory.amount, selectedCategory.currencyCode)
-                            : comparison === undefined
-                              ? "—"
-                              : displayAmount(comparison.currentAmount, comparison.currencyCode)
-                        }
-                      />
-                    ) : null}
-                    <Text style={styles.mapBody}>
-                      Débits comptabilisés sur 30 jours. Chaque pourcentage représente la part du
-                      total dans cette devise.
-                    </Text>
-                    {(showAllCategories ? categories : categories.slice(0, 6)).map(
-                      (item, index) => {
-                        const key = JSON.stringify([item.category, item.currencyCode]);
-                        const isSelected = categoryFocus === key;
-                        return (
-                          <MotionPressable
-                            key={key}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: isSelected }}
-                            disabled={!balanceVisible}
-                            onPress={() =>
-                              setCategoryFocus((current) => (current === key ? null : key))
-                            }
-                            style={[
-                              styles.chartRow,
-                              isSelected && balanceVisible ? styles.demoCategoryActive : null,
-                            ]}
-                          >
-                            <View style={styles.chartCopy}>
-                              {balanceVisible ? (
-                                <View
-                                  accessible={false}
-                                  style={[
-                                    styles.demoCategoryDot,
-                                    {
-                                      backgroundColor:
-                                        categoryPalette[index % categoryPalette.length],
-                                    },
-                                  ]}
-                                />
-                              ) : null}
-                              <Text style={[styles.chartLabel, styles.categoryName]}>
-                                {item.category}
-                              </Text>
-                              <Text style={styles.chartValue}>
-                                {displayAmount(item.amount, item.currencyCode)}
-                                {balanceVisible
-                                  ? ` · ${item.shareBasisPoints === 0 && item.amount !== "0" ? "< 0,01" : (item.shareBasisPoints / 100).toLocaleString("fr-FR")} %`
-                                  : ""}
-                              </Text>
-                            </View>
-                            {!balanceVisible || categoryChart !== "bars" ? null : (
-                              <View
-                                accessible
-                                accessibilityLabel={`${item.category} : ${item.shareBasisPoints === 0 && item.amount !== "0" ? "moins de 0,01" : String(item.shareBasisPoints / 100)} pour cent des débits catégorisés ou non catégorisés de cette devise`}
-                                style={styles.track}
-                              >
-                                <View
-                                  style={[
-                                    styles.fill,
-                                    {
-                                      width:
-                                        `${String(item.shareBasisPoints / 100)}%` as DimensionValue,
-                                      backgroundColor:
-                                        categoryPalette[index % categoryPalette.length],
-                                    },
-                                  ]}
-                                />
+              {analysisModule === "spending" ? (
+                <Section title="Où va votre argent ?">
+                  {categories.length === 0 ? (
+                    <EmptyInsight label="Ajoutez des catégories à vos opérations pour voir votre répartition." />
+                  ) : (
+                    <View style={styles.chartSurface}>
+                      {balanceVisible ? (
+                        <View
+                          accessibilityRole="radiogroup"
+                          accessibilityLabel="Présentation des catégories"
+                          style={styles.currencyList}
+                        >
+                          {(
+                            [
+                              ["bars", "Barres"],
+                              ["ring", "Anneau"],
+                            ] as const
+                          ).map(([value, label]) => (
+                            <MotionPressable
+                              key={value}
+                              accessibilityRole="radio"
+                              accessibilityState={{ selected: categoryChart === value }}
+                              onPress={() => setCategoryChart(value)}
+                              style={[
+                                styles.currency,
+                                value === categoryChart ? styles.currencyActive : null,
+                              ]}
+                            >
+                              <Text style={styles.mapTitle}>{label}</Text>
+                            </MotionPressable>
+                          ))}
+                        </View>
+                      ) : null}
+                      {balanceVisible && categoryChart === "ring" ? (
+                        <CategoryRing
+                          rows={categories.map((item, index) => ({
+                            key: JSON.stringify([item.category, item.currencyCode]),
+                            fraction: item.shareBasisPoints / 10000,
+                            color: categoryPalette[index % categoryPalette.length] ?? home.accent,
+                          }))}
+                          selected={selectedCategory === undefined ? null : categoryFocus}
+                          label={selectedCategory?.category ?? "Total sur la période"}
+                          amount={
+                            selectedCategory !== undefined
+                              ? displayAmount(
+                                  selectedCategory.amount,
+                                  selectedCategory.currencyCode,
+                                )
+                              : comparison === undefined
+                                ? "—"
+                                : displayAmount(comparison.currentAmount, comparison.currencyCode)
+                          }
+                        />
+                      ) : null}
+                      <Text style={styles.mapBody}>
+                        Débits comptabilisés sur 30 jours. Chaque pourcentage représente la part du
+                        total dans cette devise.
+                      </Text>
+                      {(showAllCategories ? categories : categories.slice(0, 6)).map(
+                        (item, index) => {
+                          const key = JSON.stringify([item.category, item.currencyCode]);
+                          const isSelected = categoryFocus === key;
+                          return (
+                            <MotionPressable
+                              key={key}
+                              accessibilityRole="button"
+                              accessibilityState={{ selected: isSelected }}
+                              disabled={!balanceVisible}
+                              onPress={() =>
+                                setCategoryFocus((current) => (current === key ? null : key))
+                              }
+                              style={[
+                                styles.chartRow,
+                                isSelected && balanceVisible ? styles.demoCategoryActive : null,
+                              ]}
+                            >
+                              <View style={styles.chartCopy}>
+                                {balanceVisible ? (
+                                  <View
+                                    accessible={false}
+                                    style={[
+                                      styles.demoCategoryDot,
+                                      {
+                                        backgroundColor:
+                                          categoryPalette[index % categoryPalette.length],
+                                      },
+                                    ]}
+                                  />
+                                ) : null}
+                                <Text style={[styles.chartLabel, styles.categoryName]}>
+                                  {item.category}
+                                </Text>
+                                <Text style={styles.chartValue}>
+                                  {displayAmount(item.amount, item.currencyCode)}
+                                  {balanceVisible
+                                    ? ` · ${item.shareBasisPoints === 0 && item.amount !== "0" ? "< 0,01" : (item.shareBasisPoints / 100).toLocaleString("fr-FR")} %`
+                                    : ""}
+                                </Text>
                               </View>
-                            )}
-                          </MotionPressable>
-                        );
-                      },
-                    )}
-                    {categories.length > 6 ? (
-                      <MotionPressable
-                        accessibilityRole="button"
-                        accessibilityState={{ expanded: showAllCategories }}
-                        onPress={() => setShowAllCategories((value) => !value)}
-                        style={styles.mapPreview}
-                      >
-                        <Text style={styles.mapPreviewLabel}>
-                          {showAllCategories
-                            ? "Afficher moins"
-                            : `Voir les ${categories.length} catégories`}
-                        </Text>
-                      </MotionPressable>
-                    ) : null}
-                  </View>
-                )}
-              </Section>
+                              {!balanceVisible || categoryChart !== "bars" ? null : (
+                                <View
+                                  accessible
+                                  accessibilityLabel={`${item.category} : ${item.shareBasisPoints === 0 && item.amount !== "0" ? "moins de 0,01" : String(item.shareBasisPoints / 100)} pour cent des débits catégorisés ou non catégorisés de cette devise`}
+                                  style={styles.track}
+                                >
+                                  <View
+                                    style={[
+                                      styles.fill,
+                                      {
+                                        width:
+                                          `${String(item.shareBasisPoints / 100)}%` as DimensionValue,
+                                        backgroundColor:
+                                          categoryPalette[index % categoryPalette.length],
+                                      },
+                                    ]}
+                                  />
+                                </View>
+                              )}
+                            </MotionPressable>
+                          );
+                        },
+                      )}
+                      {categories.length > 6 ? (
+                        <MotionPressable
+                          accessibilityRole="button"
+                          accessibilityState={{ expanded: showAllCategories }}
+                          onPress={() => setShowAllCategories((value) => !value)}
+                          style={styles.mapPreview}
+                        >
+                          <Text style={styles.mapPreviewLabel}>
+                            {showAllCategories
+                              ? "Afficher moins"
+                              : `Voir les ${categories.length} catégories`}
+                          </Text>
+                        </MotionPressable>
+                      ) : null}
+                    </View>
+                  )}
+                </Section>
+              ) : null}
 
-              {merchants.length === 0 ? null : (
+              {analysisModule !== "spending" || merchants.length === 0 ? null : (
                 <Section title="Commerçants principaux">
                   {merchants.length === 0 ? (
                     <EmptyInsight label="Les commerçants apparaîtront lorsque leurs opérations seront enrichies." />
@@ -559,69 +600,69 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
             </>
           )}
 
-          <Section title="À surveiller">
-            {subscriptions.state === "failed" ? (
-              <EmptyInsight label="Les abonnements détectés n’ont pas pu être chargés." />
-            ) : null}
-            {unusual.state === "failed" ? (
-              <EmptyInsight label="Les variations de dépenses n’ont pas pu être chargées." />
-            ) : null}
-            {subscriptions.state === "pending" || unusual.state === "pending" ? (
-              <EmptyInsight label="Recherche des observations récentes…" />
-            ) : null}
-            {subscriptions.state === "ready" &&
-            unusual.state === "ready" &&
-            visibleSubscriptions.length === 0 &&
-            visibleUnusual.length === 0 ? (
-              <EmptyInsight label="Les abonnements et variations inhabituelles apparaîtront lorsque le moteur les identifiera avec un niveau de confiance suffisant." />
-            ) : (
-              <View style={styles.insightStack}>
-                {visibleSubscriptions.slice(0, 2).map((item) => (
-                  <Insight
-                    key={`subscription-${item.merchantId}-${item.currencyCode}`}
-                    label="Abonnement détecté"
-                    value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
-                  />
-                ))}
-                {visibleUnusual.slice(0, 2).map((item) => (
-                  <Insight
-                    key={`unusual-${item.merchantId}-${item.currencyCode}-${item.chargedAt}`}
-                    label="Variation à examiner"
-                    value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
-                  />
-                ))}
-              </View>
-            )}
-          </Section>
-
-          <View
-            onLayout={(event) => {
-              mapPosition.current = event.nativeEvent.layout.y;
-            }}
-          >
-            <Section title="Activité dans le monde">
-              <SpendingWorldMap
-                session={runtime.session}
-                initialMap={initialMap ?? null}
-                onOpenActivity={onOpenActivity}
-                data={countryPayments}
-                days={mapDays}
-                kind={mapKind}
-                onChangeKind={(value) => {
-                  if (value === mapKind) return;
-                  setCountryPayments(pending);
-                  setMapKind(value);
-                }}
-                onChangeDays={(value) => {
-                  if (value === mapDays) return;
-                  setCountryPayments(pending);
-                  setMapDays(value);
-                }}
-                currency={currency}
-                balanceVisible={balanceVisible}
-              />
+          {analysisModule === "subscriptions" ? (
+            <Section title="Paiements récurrents">
+              {subscriptions.state === "failed" ? (
+                <EmptyInsight label="Les abonnements détectés n’ont pas pu être chargés." />
+              ) : null}
+              {unusual.state === "failed" ? (
+                <EmptyInsight label="Les variations de dépenses n’ont pas pu être chargées." />
+              ) : null}
+              {subscriptions.state === "pending" || unusual.state === "pending" ? (
+                <EmptyInsight label="Recherche des observations récentes…" />
+              ) : null}
+              {subscriptions.state === "ready" &&
+              unusual.state === "ready" &&
+              visibleSubscriptions.length === 0 &&
+              visibleUnusual.length === 0 ? (
+                <EmptyInsight label="Les abonnements et variations inhabituelles apparaîtront lorsque le moteur les identifiera avec un niveau de confiance suffisant." />
+              ) : (
+                <View style={styles.insightStack}>
+                  {visibleSubscriptions.slice(0, 2).map((item) => (
+                    <Insight
+                      key={`subscription-${item.merchantId}-${item.currencyCode}`}
+                      label="Abonnement détecté"
+                      value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
+                    />
+                  ))}
+                  {visibleUnusual.slice(0, 2).map((item) => (
+                    <Insight
+                      key={`unusual-${item.merchantId}-${item.currencyCode}-${item.chargedAt}`}
+                      label="Variation à examiner"
+                      value={`${item.merchantName} · ${displayAmount(item.amount, item.currencyCode)}`}
+                    />
+                  ))}
+                </View>
+              )}
             </Section>
-          </View>
+          ) : null}
+
+          {analysisModule === "world" ? (
+            <View>
+              <Section title="Activité dans le monde">
+                <SpendingWorldMap
+                  session={runtime.session}
+                  initialMap={initialMap ?? null}
+                  onOpenActivity={onOpenActivity}
+                  data={countryPayments}
+                  days={mapDays}
+                  kind={mapKind}
+                  onChangeKind={(value) => {
+                    if (value === mapKind) return;
+                    setCountryPayments(pending);
+                    setMapKind(value);
+                  }}
+                  onChangeDays={(value) => {
+                    if (value === mapDays) return;
+                    setCountryPayments(pending);
+                    setMapDays(value);
+                  }}
+                  currency={currency}
+                  balanceVisible={balanceVisible}
+                />
+              </Section>
+            </View>
+          ) : null}
         </>
       )}
     </ScrollView>
@@ -753,196 +794,303 @@ function CategoryRing({
   );
 }
 
-function DemoAnalysis() {
+function AnalysisModuleTabs({
+  selected,
+  onSelect,
+  demo,
+}: {
+  selected: AnalysisModule;
+  onSelect: (module: AnalysisModule) => void;
+  demo: boolean;
+}) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      accessibilityRole="tablist"
+      contentContainerStyle={styles.moduleTabs}
+      style={styles.moduleViewport}
+    >
+      {analysisModules
+        .filter(([value]) => value !== "savings" || demo)
+        .map(([value, label]) => (
+          <MotionPressable
+            key={value}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: selected === value }}
+            onPress={() => onSelect(value)}
+            style={[styles.moduleTab, selected === value ? styles.moduleTabActive : null]}
+          >
+            <Text
+              style={[styles.moduleLabel, selected === value ? styles.moduleLabelActive : null]}
+            >
+              {label}
+            </Text>
+          </MotionPressable>
+        ))}
+    </ScrollView>
+  );
+}
+
+function DemoAnalysis({ module }: { module: AnalysisModule }) {
   const [paused, setPaused] = useState<readonly string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [demoWeek, setDemoWeek] = useState(4);
+  const demoWeekRef = useRef(4);
+  const chartWidth = useRef(0);
+  const motion = useClientMotionSettings();
+  const chooseWeek = (index: number) => {
+    if (demoWeekRef.current === index) return;
+    demoWeekRef.current = index;
+    setDemoWeek(index);
+    if (motion?.preferences.vibration === true)
+      void import("expo-haptics")
+        .then(({ selectionAsync }) => selectionAsync())
+        .catch(() => undefined);
+  };
+  const scrubWeek = (event: GestureResponderEvent) => {
+    if (chartWidth.current <= 0) return;
+    chooseWeek(
+      Math.max(0, Math.min(4, Math.round((event.nativeEvent.locationX / chartWidth.current) * 4))),
+    );
+  };
   const income = 425000;
   const spent = demoCategories.reduce((total, category) => total + category.amount, 0);
   const focusedCategory = demoCategories.find(({ name }) => name === selectedCategory);
   return (
     <>
-      <View style={styles.hero}>
-        <Text style={styles.demoWordmark}>MANSA</Text>
-        <Text style={styles.heroKicker}>DÉMO · DONNÉES FICTIVES</Text>
-        <Text style={styles.heroTitle}>Votre mois en un coup d’œil</Text>
-        <Text style={styles.heroBody}>Ces chiffres et actions ne touchent aucun compte.</Text>
-      </View>
-      <Section title="Entrées et sorties">
-        <View
-          accessible
-          accessibilityLabel="Les entrées dépassent les dépenses. Montants ci-dessous."
-          style={styles.insightStack}
-        >
-          <View style={styles.demoBreakdown}>
-            <View style={{ flex: 1, backgroundColor: foundation.positive }} />
+      {module === "overview" ? (
+        <>
+          <View style={styles.demoOverviewHero}>
+            <Text style={styles.eyebrow}>PÉRIODE D’EXEMPLE · XOF</Text>
+            <Text style={styles.heroBody}>Entrées moins dépenses</Text>
+            <Text style={styles.spendHeroAmount}>+{demoAmount(income - spent)}</Text>
+            <Text style={styles.demoPositive}>9,4 % de dépenses en moins</Text>
           </View>
-          <View style={styles.demoBreakdown}>
-            <View style={{ width: `${(spent / income) * 100}%`, backgroundColor: home.accent }} />
-          </View>
-        </View>
-        <Insight label="Entrées" value={demoAmount(income)} />
-        <Insight label="Dépenses" value={demoAmount(spent)} />
-        <Insight label="Entrées moins dépenses" value={demoAmount(income - spent)} />
-        <Insight
-          label="Évolution des dépenses"
-          value={`${demoAmount(320000 - spent)} de moins que le mois précédent`}
-        />
-        <Insight
-          label="Dépenses partagées"
-          value={`${demoAmount(36000)} inclus dans les dépenses · 3 partages`}
-        />
-      </Section>
-      <Section title="Évolution du mois">
-        <View
-          accessible
-          accessibilityLabel={`Dépenses cumulées : ${demoWeekly.map(demoAmount).join(", ")}`}
-          style={styles.demoChart}
-        >
-          <Svg width="100%" height={100} viewBox="0 0 300 100">
-            <Polyline
-              points={demoWeekly
-                .map((value, index) => `${8 + index * 71},${92 - (value / spent) * 80}`)
-                .join(" ")}
-              fill="none"
-              stroke={home.accent}
-              strokeWidth={3}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-            <Circle
-              cx={8 + demoWeek * 71}
-              cy={92 - ((demoWeekly[demoWeek] ?? spent) / spent) * 80}
-              r={5}
-              fill={home.accent}
-              stroke={foundation.canvas}
-              strokeWidth={2}
-            />
-          </Svg>
-        </View>
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Étape du mois fictif"
-          style={styles.currencyList}
-        >
-          {demoWeekly.map((value, index) => (
-            <MotionPressable
-              key={index}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: demoWeek === index }}
-              accessibilityLabel={`${index === 0 ? "Début" : `Semaine ${index}`} : ${demoAmount(value)}`}
-              onPress={() => setDemoWeek(index)}
-              style={[styles.currency, demoWeek === index ? styles.currencyActive : null]}
+          <Section title="Entrées et sorties">
+            <View
+              accessible
+              accessibilityLabel="Les entrées dépassent les dépenses. Montants ci-dessous."
+              style={styles.insightStack}
             >
-              <Text style={styles.mapTitle}>{index === 0 ? "Début" : `S${index}`}</Text>
+              <View style={styles.demoBreakdown}>
+                <View style={{ flex: 1, backgroundColor: foundation.positive }} />
+              </View>
+              <View style={styles.demoBreakdown}>
+                <View
+                  style={{ width: `${(spent / income) * 100}%`, backgroundColor: home.accent }}
+                />
+              </View>
+            </View>
+            <Insight label="Entrées" value={demoAmount(income)} />
+            <Insight label="Dépenses" value={demoAmount(spent)} />
+            <Insight label="Entrées moins dépenses" value={demoAmount(income - spent)} />
+            <Insight
+              label="Évolution des dépenses"
+              value={`${demoAmount(320000 - spent)} de moins que le mois précédent`}
+            />
+            <Insight
+              label="Dépenses partagées"
+              value={`${demoAmount(36000)} inclus dans les dépenses · 3 partages`}
+            />
+          </Section>
+        </>
+      ) : null}
+      {module === "overview" || module === "spending" ? (
+        <Section title="Évolution du mois">
+          <View
+            accessible
+            accessibilityLabel={`Dépenses cumulées : ${demoWeekly.map(demoAmount).join(", ")}`}
+            style={styles.demoChart}
+            onLayout={(event) => {
+              chartWidth.current = event.nativeEvent.layout.width;
+            }}
+            onStartShouldSetResponder={() => true}
+            onResponderGrant={scrubWeek}
+            onResponderMove={scrubWeek}
+          >
+            <View pointerEvents="none">
+              <Svg width="100%" height={100} viewBox="0 0 300 100">
+                <Polyline
+                  points={demoWeekly
+                    .map((value, index) => `${8 + index * 71},${92 - (value / spent) * 80}`)
+                    .join(" ")}
+                  fill="none"
+                  stroke={home.accent}
+                  strokeWidth={3}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                <Circle
+                  cx={8 + demoWeek * 71}
+                  cy={92 - ((demoWeekly[demoWeek] ?? spent) / spent) * 80}
+                  r={5}
+                  fill={home.accent}
+                  stroke={foundation.canvas}
+                  strokeWidth={2}
+                />
+              </Svg>
+            </View>
+          </View>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Étape du mois fictif"
+            style={styles.currencyList}
+          >
+            {demoWeekly.map((value, index) => (
+              <MotionPressable
+                key={index}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: demoWeek === index }}
+                accessibilityLabel={`${index === 0 ? "Début" : `Semaine ${index}`} : ${demoAmount(value)}`}
+                onPress={() => chooseWeek(index)}
+                style={[styles.currency, demoWeek === index ? styles.currencyActive : null]}
+              >
+                <Text style={styles.mapTitle}>{index === 0 ? "Début" : `S${index}`}</Text>
+              </MotionPressable>
+            ))}
+          </View>
+          <Insight
+            label="Dépenses cumulées au point sélectionné"
+            value={demoAmount(demoWeekly[demoWeek] ?? spent)}
+          />
+        </Section>
+      ) : null}
+      {module === "spending" ? (
+        <Section title="Où est parti l’argent ?">
+          <View
+            accessible
+            accessibilityLabel={`${focusedCategory?.name ?? "Total des dépenses"} : ${demoAmount(focusedCategory?.amount ?? spent)}`}
+            style={styles.demoRing}
+          >
+            <Svg width={180} height={180} viewBox="0 0 132 132">
+              {demoCategories.map(({ name, amount, color }, index) => {
+                const track = 2 * Math.PI * 50;
+                const length = (amount / spent) * track;
+                const offset =
+                  (demoCategories.slice(0, index).reduce((sum, item) => sum + item.amount, 0) /
+                    spent) *
+                  track;
+                return (
+                  <Circle
+                    key={name}
+                    cx={66}
+                    cy={66}
+                    r={50}
+                    fill="none"
+                    stroke={color}
+                    opacity={
+                      focusedCategory === undefined || focusedCategory.name === name ? 1 : 0.3
+                    }
+                    strokeWidth={13}
+                    strokeDasharray={`${length - 3} ${track - length + 3}`}
+                    strokeDashoffset={-offset}
+                    rotation={-90}
+                    origin="66, 66"
+                  />
+                );
+              })}
+            </Svg>
+            <View pointerEvents="none" style={styles.ringCaption}>
+              <Text style={styles.mapBody}>{focusedCategory?.name ?? "TOTAL"}</Text>
+              <Text style={styles.ringAmount}>{demoAmount(focusedCategory?.amount ?? spent)}</Text>
+            </View>
+          </View>
+          <Text style={styles.mapBody}>
+            Chaque part est calculée sur {demoAmount(spent)} de dépenses fictives.
+          </Text>
+          {demoCategories.map(({ name, amount, color }) => (
+            <MotionPressable
+              key={name}
+              accessibilityRole="button"
+              accessibilityState={{ selected: selectedCategory === name }}
+              onPress={() => setSelectedCategory((current) => (current === name ? null : name))}
+              style={[
+                styles.demoCategoryRow,
+                selectedCategory === name ? styles.demoCategoryActive : null,
+              ]}
+            >
+              <View
+                accessible={false}
+                style={[styles.demoCategoryDot, { backgroundColor: color }]}
+              />
+              <Text style={styles.chartLabel}>{name}</Text>
+              <Text style={styles.chartValue}>
+                {demoAmount(amount)} ·{" "}
+                {((amount / spent) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %
+              </Text>
             </MotionPressable>
           ))}
-        </View>
-        <Insight
-          label="Dépenses cumulées au point sélectionné"
-          value={demoAmount(demoWeekly[demoWeek] ?? spent)}
-        />
-      </Section>
-      <Section title="Où est parti l’argent ?">
-        <View
-          accessible
-          accessibilityLabel={`${focusedCategory?.name ?? "Total des dépenses"} : ${demoAmount(focusedCategory?.amount ?? spent)}`}
-          style={styles.demoRing}
-        >
-          <Svg width={180} height={180} viewBox="0 0 132 132">
-            {demoCategories.map(({ name, amount, color }, index) => {
-              const track = 2 * Math.PI * 50;
-              const length = (amount / spent) * track;
-              const offset =
-                (demoCategories.slice(0, index).reduce((sum, item) => sum + item.amount, 0) /
-                  spent) *
-                track;
-              return (
-                <Circle
-                  key={name}
-                  cx={66}
-                  cy={66}
-                  r={50}
-                  fill="none"
-                  stroke={color}
-                  opacity={focusedCategory === undefined || focusedCategory.name === name ? 1 : 0.3}
-                  strokeWidth={13}
-                  strokeDasharray={`${length - 3} ${track - length + 3}`}
-                  strokeDashoffset={-offset}
-                  rotation={-90}
-                  origin="66, 66"
-                />
-              );
-            })}
-          </Svg>
-          <View pointerEvents="none" style={styles.ringCaption}>
-            <Text style={styles.mapBody}>{focusedCategory?.name ?? "TOTAL"}</Text>
-            <Text style={styles.ringAmount}>{demoAmount(focusedCategory?.amount ?? spent)}</Text>
-          </View>
-        </View>
-        <Text style={styles.mapBody}>
-          Chaque part est calculée sur {demoAmount(spent)} de dépenses fictives.
-        </Text>
-        {demoCategories.map(({ name, amount, color }) => (
-          <MotionPressable
-            key={name}
-            accessibilityRole="button"
-            accessibilityState={{ selected: selectedCategory === name }}
-            onPress={() => setSelectedCategory((current) => (current === name ? null : name))}
-            style={[
-              styles.demoCategoryRow,
-              selectedCategory === name ? styles.demoCategoryActive : null,
-            ]}
-          >
-            <View accessible={false} style={[styles.demoCategoryDot, { backgroundColor: color }]} />
-            <Text style={styles.chartLabel}>{name}</Text>
-            <Text style={styles.chartValue}>
-              {demoAmount(amount)} ·{" "}
-              {((amount / spent) * 100).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} %
+        </Section>
+      ) : null}
+      {module === "world" ? (
+        <Section title="Dépenses dans le monde">
+          <SpendingWorldMap balanceVisible data={pending} currency={undefined} forceDemo />
+        </Section>
+      ) : null}
+      {module === "subscriptions" ? (
+        <Section title="Abonnements fictifs">
+          <View style={styles.demoOverviewHero}>
+            <Text style={styles.eyebrow}>ENGAGEMENTS MENSUELS</Text>
+            <Text style={styles.spendHeroAmount}>
+              {demoAmount(
+                demoSubscriptions
+                  .filter(({ name }) => !paused.includes(name))
+                  .reduce((sum, item) => sum + item.amount, 0),
+              )}
             </Text>
-          </MotionPressable>
-        ))}
-      </Section>
-      <Section title="Dépenses dans le monde">
-        <SpendingWorldMap balanceVisible data={pending} currency={undefined} forceDemo />
-      </Section>
-      <Section title="Abonnements fictifs">
-        {demoSubscriptions.map(({ name, amount }) => {
-          const isPaused = paused.includes(name);
-          return (
-            <View key={name} style={styles.mapDataRow}>
-              <Text style={styles.mapBody}>
-                {name} · {demoAmount(amount)}/mois
-              </Text>
-              <MotionPressable
-                accessibilityRole="button"
-                accessibilityLabel={`${isPaused ? "Réactiver" : "Suspendre"} ${name} (démo)`}
-                onPress={() =>
-                  setPaused((current) =>
-                    current.includes(name)
-                      ? current.filter((value) => value !== name)
-                      : [...current, name],
-                  )
-                }
-                style={styles.mapPreview}
-              >
-                <Text style={styles.mapPreviewLabel}>{isPaused ? "Réactiver" : "Suspendre"}</Text>
-              </MotionPressable>
-            </View>
-          );
-        })}
-      </Section>
-      <Section title="Objectifs d’épargne fictifs">
-        {demoSavings.map(({ name, saved, goal }) => (
-          <View key={name} style={styles.insightStack}>
-            <Insight label={name} value={`${demoAmount(saved)} / ${demoAmount(goal)}`} />
-            <View style={styles.demoBreakdown}>
-              <View style={{ flex: saved, backgroundColor: home.accent }} />
-              <View style={{ flex: goal - saved, backgroundColor: foundation.raisedSurface }} />
-            </View>
+            <Text style={styles.heroBody}>
+              La suspension est simulée. Elle ne résilie aucun abonnement.
+            </Text>
           </View>
-        ))}
-      </Section>
+          {demoSubscriptions.map(({ name, amount }) => {
+            const isPaused = paused.includes(name);
+            return (
+              <View key={name} style={styles.mapDataRow}>
+                <Text style={styles.mapBody}>
+                  {name} · {demoAmount(amount)}/mois
+                </Text>
+                <MotionPressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${isPaused ? "Réactiver" : "Suspendre"} ${name} (démo)`}
+                  onPress={() =>
+                    setPaused((current) =>
+                      current.includes(name)
+                        ? current.filter((value) => value !== name)
+                        : [...current, name],
+                    )
+                  }
+                  style={styles.mapPreview}
+                >
+                  <Text style={styles.mapPreviewLabel}>{isPaused ? "Réactiver" : "Suspendre"}</Text>
+                </MotionPressable>
+              </View>
+            );
+          })}
+        </Section>
+      ) : null}
+      {module === "savings" ? (
+        <Section title="Objectifs d’épargne fictifs">
+          <View style={styles.demoOverviewHero}>
+            <Text style={styles.eyebrow}>TOTAL MIS DE CÔTÉ</Text>
+            <Text style={styles.spendHeroAmount}>
+              {demoAmount(demoSavings.reduce((sum, goal) => sum + goal.saved, 0))}
+            </Text>
+          </View>
+          {demoSavings.map(({ name, saved, goal }) => (
+            <View key={name} style={styles.insightStack}>
+              <Insight label={name} value={`${demoAmount(saved)} / ${demoAmount(goal)}`} />
+              <Text style={styles.mapBody}>
+                {Math.round((saved / goal) * 100)} % · Reste {demoAmount(goal - saved)}
+              </Text>
+              <View style={styles.demoBreakdown}>
+                <View style={{ flex: saved, backgroundColor: home.accent }} />
+                <View style={{ flex: goal - saved, backgroundColor: foundation.raisedSurface }} />
+              </View>
+            </View>
+          ))}
+        </Section>
+      ) : null}
     </>
   );
 }
@@ -1601,6 +1749,41 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  demoOverviewHero: {
+    backgroundColor: "#19191D",
+    borderRadius: radius.lg,
+    padding: 20,
+    gap: spacing.sm,
+  },
+  demoPositive: { color: "#69C5A3", fontSize: 14, fontWeight: "700" },
+  demoModeRow: {
+    minHeight: 44,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  demoModeBadge: {
+    color: "#C5AE82",
+    backgroundColor: "#19191D",
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  moduleTabs: { flexDirection: "row", gap: spacing.sm },
+  moduleViewport: { flexGrow: 0 },
+  moduleTab: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: spacing.sm,
+    borderBottomWidth: 2,
+    borderBottomColor: "transparent",
+  },
+  moduleTabActive: { borderBottomColor: "#C5AE82" },
+  moduleLabel: { color: "#A1A1AA", fontSize: 14, fontWeight: "600" },
+  moduleLabelActive: { color: "#F5F5F7", fontWeight: "800" },
   spendHero: {
     overflow: "hidden",
     backgroundColor: "#111D30",
@@ -1664,7 +1847,7 @@ const styles = StyleSheet.create({
     backgroundColor: foundation.canvas,
     flexGrow: 1,
     gap: spacing.xl,
-    padding: spacing.md,
+    padding: 20,
     paddingBottom: spacing.xxl,
   },
   topBar: { alignItems: "center", flexDirection: "row", gap: spacing.sm },
