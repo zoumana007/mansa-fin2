@@ -15,7 +15,7 @@ void test("home cards sit after Activity and use only masked summaries and the e
   assert.ok(rail);
   assert.ok(navigation);
   assert.ok(wallet);
-  assert.match(home, /Tout afficher[\s\S]*<HomeCardsRail[\s\S]*Raccourcis/u);
+  assert.match(home, /Tout afficher[\s\S]*>Plus de liberté avec Mansa\+<[\s\S]*Widgets[\s\S]*<HomeCardsRail/u);
   assert.match(rail, /getCardsRuntime\(session\)/u);
   assert.match(rail, /cardId, displayName, last4/u);
   assert.doesNotMatch(rail, /expiryLabel|sensitiveDataAvailable|cardNumber|cvv/iu);

@@ -458,6 +458,9 @@ export function MainNavigation({
               {...runtime}
               key={appearanceScope}
               appearance={homeAppearance}
+              onOpenFunding={() => openCashNetwork("Accueil")}
+              onOpenScheduled={() => openTransferView("Planifiés")}
+              onOpenIdentity={(status) => { setKycStatus(status); setActive("KYC"); }}
               onCustomize={openAppearance}
               onOpenHistory={() => {
                 openFinanceView("Wallet");
