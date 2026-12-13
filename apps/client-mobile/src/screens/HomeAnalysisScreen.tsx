@@ -26,6 +26,8 @@ import {
   type ClientSubscriptionCandidate,
   type ClientUnusualMerchantSpending,
 } from "../api/transaction-categories";
+import { listClientSavingsVaults, type ClientSavingsVault } from "../api/savings";
+import { listClientBudgets, getClientBudgetUsage, type ClientBudget, type ClientBudgetUsage } from "../api/budgets";
 import { formatMinorAmount } from "../api/wallet";
 import { loadBalanceVisibility } from "../api/wallet-preferences";
 import { ContentState } from "../components/ContentState";
@@ -120,6 +122,10 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
     initialMap?.currency ?? null,
   );
   const [reload, setReload] = useState(0);
+  const [vaults, setVaults] = useState<Load<ClientSavingsVault[]>>(pending);
+  const [budgets, setBudgets] = useState<Load<ClientBudget[]>>(pending);
+  const [budgetUsage, setBudgetUsage] = useState<Load<ClientBudgetUsage[]>>(pending);
+  const [expandedGoal, setExpandedGoal] = useState<string | null>(null);
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [demoDashboard, setDemoDashboard] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(false);
@@ -152,6 +158,9 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
         });
     };
     load(getClientHomeAnalysis(runtime.session), setAnalysis);
+    load(listClientSavingsVaults(runtime.session), setVaults);
+    load(listClientBudgets(runtime.session), setBudgets);
+    load(getClientBudgetUsage(runtime.session), setBudgetUsage);
     load(getClientSubscriptionCandidates(runtime.session), setSubscriptions);
     load(getClientUnusualMerchantSpending(runtime.session), setUnusual);
     return () => {
@@ -596,13 +605,40 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
               <Text style={styles.heroBody}>Comprendre les variations de votre activité</Text>
             </MotionPressable>
           ) : null}
-          {analysisModule === "income" || analysisModule === "savings" || analysisModule === "budget" || analysisModule === "shared" ? (
+          {analysisModule === "income" || analysisModule === "shared" ? (
             <Section title={analysisModules.find(([key]) => key === analysisModule)?.[1] ?? "Analyse"}>
               <View style={styles.demoOverviewHero}>
                 <Text style={styles.heroBody}>Données non disponibles dans cette analyse</Text>
                 <Text style={styles.summaryAmount}>—</Text>
                 <Text style={styles.heroBody}>Cette vue nécessite une source de données dédiée. Aucun montant fictif n’est affiché.</Text>
               </View>
+            </Section>
+          ) : null}
+          {analysisModule === "savings" ? (
+            <Section title="Mes objectifs">
+              {vaults.state !== "ready" ? <EmptyInsight label={vaults.state === "pending" ? "Chargement des objectifs…" : "Objectifs indisponibles."} /> : vaults.value.length === 0 ? <EmptyInsight label="Aucun coffre à analyser." /> : vaults.value.map(item => (
+                <MotionPressable key={item.id} accessibilityRole="button" accessibilityState={{ expanded: expandedGoal === item.id }} onPress={() => setExpandedGoal(current => current === item.id ? null : item.id)} style={styles.summaryTile}>
+                  <View style={styles.chartCopy}><Text style={styles.mapTitle}>{item.title}</Text><Text style={styles.heroKicker}>›</Text></View>
+                  <Text style={styles.summaryAmount}>{displayAmount(item.balance, item.wallet.currencyCode)}</Text>
+                  {item.targetAmount !== null && balanceVisible ? <AnalysisProgress value={item.balance} target={item.targetAmount} /> : null}
+                  <Text style={styles.heroBody}>{item.targetAmount === null ? "Sans objectif chiffré" : "Objectif : " + displayAmount(item.targetAmount, item.wallet.currencyCode)}</Text>
+                  {expandedGoal === item.id ? <Text style={styles.heroBody}>{item.targetDate === null ? "Sans échéance" : "Échéance : " + rangeDate.format(new Date(item.targetDate))} · {item.status === "ACTIVE" ? "Actif" : item.status === "PAUSED" ? "En pause" : "Archivé"}</Text> : null}
+                </MotionPressable>
+              ))}
+            </Section>
+          ) : null}
+          {analysisModule === "budget" ? (
+            <Section title="Mes budgets">
+              {budgets.state !== "ready" ? <EmptyInsight label={budgets.state === "pending" ? "Chargement des budgets…" : "Budgets indisponibles."} /> : budgets.value.length === 0 ? <EmptyInsight label="Aucun budget à analyser." /> : budgets.value.map(item => {
+                const usage = budgetUsage.state === "ready" ? budgetUsage.value.find(value => value.budgetId === item.id) : undefined;
+                return <MotionPressable key={item.id} accessibilityRole="button" accessibilityState={{ expanded: expandedGoal === item.id }} onPress={() => setExpandedGoal(current => current === item.id ? null : item.id)} style={styles.summaryTile}>
+                  <View style={styles.chartCopy}><Text style={styles.mapTitle}>{item.title}</Text><Text style={styles.heroKicker}>›</Text></View>
+                  <Text style={styles.summaryAmount}>{usage === undefined ? "—" : displayAmount(usage.spentAmount, item.currencyCode)}</Text>
+                  {usage !== undefined && balanceVisible ? <AnalysisProgress value={usage.spentAmount} target={item.limitAmount} warning={usage.exceeded} /> : null}
+                  <Text style={styles.heroBody}>Limite : {displayAmount(item.limitAmount, item.currencyCode)}</Text>
+                  {expandedGoal === item.id ? <Text style={styles.heroBody}>{usage === undefined ? "Utilisation indisponible" : "Reste : " + displayAmount(usage.remainingAmount, item.currencyCode)}</Text> : null}
+                </MotionPressable>;
+              })}
             </Section>
           ) : null}
           {analysisModule === "forecast" || analysisModule === "recap" || analysisModule === "insights" ? (
@@ -759,6 +795,16 @@ const demoSavings = [
 const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
 const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
 const categoryPalette = ["#CAA86B", "#82AADE", "#68BBAA", "#B59AD3", "#D3947C"] as const;
+
+function AnalysisProgress({ value, target, warning = false }: { value: string; target: string; warning?: boolean }) {
+  const limit = BigInt(target);
+  const ratio = limit > 0n ? BigInt(value) * 100n / limit : 0n;
+  const percent = Number(ratio > 100n ? 100n : ratio < 0n ? 0n : ratio);
+  return <View style={styles.insightStack}>
+    <Text style={styles.heroBody}>{ratio.toString()} %</Text>
+    <View style={styles.track}><View style={[styles.fill, { width: `${percent}%`, backgroundColor: warning ? foundation.danger : foundation.positive }]} /></View>
+  </View>;
+}
 
 function PeriodComparison({ current, difference, currency }: { current: string; difference: string; currency: string }) {
   const [selected, setSelected] = useState(1);
