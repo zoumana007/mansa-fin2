@@ -81,6 +81,12 @@ const catalogueJourneys: readonly {
   { destination: "EXPERIENCES", icon: "sparkle", title: "Expériences" },
   { destination: "PARTNERS", icon: "profile", title: "Partenaires" },
 ];
+const catalogueGroups = [
+  { title: "Fidélité et avantages", destinations: ["POINTS", "GIFT_CARDS", "PARTNERS"] },
+  { title: "Préparer un voyage", destinations: ["TRAVEL", "FLIGHTS", "ESIM", "TRAVEL_INSURANCE"] },
+  { title: "À l’aéroport", destinations: ["LOUNGES", "FAST_TRACK"] },
+  { title: "Sorties et expériences", destinations: ["EVENTS", "EXPERIENCES"] },
+] as const satisfies readonly { title: string; destinations: readonly MansaPlusDestination[] }[];
 
 function MansaPlusCatalogue({
   message,
@@ -97,20 +103,19 @@ function MansaPlusCatalogue({
         </View>
         <Text style={styles.heroEyebrow}>MANSA+</Text>
         <Text accessibilityRole="header" style={styles.heroTitle}>
-          Vos univers, un par un.
+          Voyages, points et avantages
         </Text>
         <Text style={styles.heroBody}>
-          Découvrez les parcours avant leur activation. Les offres, disponibilités et opérations
-          s’afficheront uniquement lorsqu’elles seront publiées et autorisées.
+          Retrouvez les services Mansa+ par usage, du départ en voyage aux avantages du quotidien.
         </Text>
       </GlassPanel>
       <View style={styles.catalogueNotice}>
         <Text style={styles.catalogueNoticeText}>{message}</Text>
       </View>
-      <View style={styles.section}>
-        <Text style={styles.eyebrow}>DÉCOUVRIR</Text>
+      {catalogueGroups.map(group => <View key={group.title} style={styles.section}>
+        <Text accessibilityRole="header" style={styles.catalogueHeading}>{group.title}</Text>
         <View style={styles.miniGrid}>
-          {catalogueJourneys.map((journey) => (
+          {catalogueJourneys.filter(journey => (group.destinations as readonly MansaPlusDestination[]).includes(journey.destination)).map((journey) => (
             <MotionPressable
               accessibilityHint={`Ouvre le parcours ${journey.title}`}
               accessibilityLabel={journey.title}
@@ -124,11 +129,11 @@ function MansaPlusCatalogue({
                 <MansaIcon color={plusTheme.accent} name={journey.icon} size={20} />
               </View>
               <Text style={styles.catalogueTitle}>{journey.title}</Text>
-              <Text style={styles.catalogueCaption}>Découvrir</Text>
+              <MansaIcon color={colors.textMuted} name="chevronRight" size={16} />
             </MotionPressable>
           ))}
         </View>
-      </View>
+      </View>)}
       <Text style={styles.catalogueFooter}>
         Aucun point, avantage, partenaire ou offre n’est simulé. Les éléments concrets viennent
         uniquement d’un snapshot publié et éligible pour votre pays.
@@ -798,18 +803,20 @@ const styles = StyleSheet.create({
   },
   catalogueNoticeText: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   catalogueTile: {
+    alignItems: "center",
+    flexDirection: "row",
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
     flexGrow: 1,
     gap: spacing.sm,
-    minHeight: 132,
-    minWidth: "47%",
-    padding: spacing.md,
+    minHeight: 60,
+    minWidth: "100%",
+    padding: spacing.sm,
   },
-  catalogueTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
-  catalogueCaption: { color: plusTheme.accent, fontSize: typography.caption, fontWeight: "800" },
+  catalogueTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800", flex: 1 },
+  catalogueHeading: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   catalogueFooter: {
     color: colors.textMuted,
     fontSize: typography.caption,

@@ -72,7 +72,17 @@ const plannedUniverses: readonly { category: ServiceCategory; description: strin
   { category: "INSURANCE", description: "Contrats, échéances, documents et assistance autorisés." },
 ];
 
-function ServicesCataloguePreview({ message }: { message: string }) {
+function ServicesShortcuts({ onNavigate }: { onNavigate: (destination: ServicesDestination) => void }) {
+  return <View style={styles.section}>
+    <Text accessibilityRole="header" style={styles.sectionTitle}>Accès rapides</Text>
+    <View style={styles.shortcutRail}>{([["CASH_NETWORK", "Dépôts et retraits", "finance"], ["ACTIVITY", "Activité", "activity"], ["SUPPORT", "Assistance", "message"]] as const).map(([id, label, icon]) =>
+      <MotionPressable key={id} accessibilityRole="button" onPress={() => onNavigate(id)} style={styles.shortcutCell}>
+        <MansaIcon name={icon} color={servicesTheme.accent} size={23} /><Text style={styles.chipText}>{label}</Text>
+      </MotionPressable>)}</View>
+  </View>;
+}
+
+function ServicesCataloguePreview({ message, onNavigate }: { message: string; onNavigate: (destination: ServicesDestination) => void }) {
   const [selectedCategory, setSelectedCategory] = useState<ServiceCategory | null>(null);
   const selected =
     plannedUniverses.find((universe) => universe.category === selectedCategory) ?? null;
@@ -135,6 +145,7 @@ function ServicesCataloguePreview({ message }: { message: string }) {
       <View style={styles.previewMessage}>
         <Text style={styles.caption}>{message}</Text>
       </View>
+      <ServicesShortcuts onNavigate={onNavigate} />
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Univers Services</Text>
         <View style={styles.previewGrid}>
@@ -256,7 +267,6 @@ export function ServicesScreen({
   onNavigate,
   ...runtime
 }: ClientRuntime & { onNavigate: (destination: ServicesDestination) => void }) {
-  void onNavigate;
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
   const [data, setData] = useState<ServicesRuntime | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -363,12 +373,12 @@ export function ServicesScreen({
 
   if (data === null)
     return (
-      <ServicesCataloguePreview message="Le catalogue Services est en cours de préparation." />
+      <ServicesCataloguePreview message="Le catalogue Services est en cours de préparation." onNavigate={onNavigate} />
     );
-  if (data.state === "UNAVAILABLE") return <ServicesCataloguePreview message={data.message} />;
+  if (data.state === "UNAVAILABLE") return <ServicesCataloguePreview message={data.message} onNavigate={onNavigate} />;
 
   if (data.state === "EMPTY" || data.snapshot === null) {
-    return <ServicesCataloguePreview message={data.message} />;
+    return <ServicesCataloguePreview message={data.message} onNavigate={onNavigate} />;
   }
 
   return (
@@ -378,9 +388,10 @@ export function ServicesScreen({
           Services
         </Text>
         <Text style={styles.caption}>
-          Catalogue v{data.snapshot.version} · {data.snapshot.countryCode}
+          Vos démarches, factures et services disponibles dans votre pays.
         </Text>
       </View>
+      <ServicesShortcuts onNavigate={onNavigate} />
 
       <ScrollView
         horizontal
@@ -412,8 +423,10 @@ export function ServicesScreen({
         ))}
       </ScrollView>
 
-      <View style={styles.grid}>
-        {filteredServices.map((service) => (
+      {visibleCategories.filter(category => filteredServices.some(service => service.category === category)).map(category => <View key={category} style={styles.section}>
+        <Text accessibilityRole="header" style={styles.sectionTitle}>{categoryLabels[category]}</Text>
+        <View style={styles.grid}>
+        {filteredServices.filter(service => service.category === category).map((service) => (
           <MotionPressable
             accessibilityHint="Ouvre les informations et capacités publiées de ce service"
             accessibilityLabel={`${service.name}, ${service.organizationName}`}
@@ -444,6 +457,7 @@ export function ServicesScreen({
           </MotionPressable>
         ))}
       </View>
+      </View>)}
 
       {filteredServices.length === 0 ? (
         <ContentState message="Aucun service dans cette catégorie." state="empty" />
@@ -453,6 +467,8 @@ export function ServicesScreen({
 }
 
 const styles = StyleSheet.create({
+  shortcutRail: { flexDirection: "row", gap: spacing.sm },
+  shortcutCell: { flex: 1, minHeight: 66, justifyContent: "center", alignItems: "center", gap: spacing.xs, padding: spacing.xs, backgroundColor: colors.surfaceGlass, borderRadius: radius.md },
   container: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
   centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
   skeleton: {
@@ -493,8 +509,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.lg,
+    gap: spacing.xs,
+    padding: spacing.md,
   },
   itemTitle: { color: colors.text, flex: 1, fontSize: typography.body, fontWeight: "800" },
   rowBetween: {

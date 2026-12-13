@@ -6,6 +6,7 @@ import { ClientModal } from "../components/ClientModal";
 import { getClientProfileOverview, type ClientKycStatus } from "../api/profile";
 import { getClientBudgetUsage, listClientBudgets } from "../api/budgets";
 import { listClientSavingsVaults } from "../api/savings";
+import { listClientProjects } from "../api/projects";
 import type { ClientRuntime } from "../api/client-session";
 import {
   formatWalletAmount,
@@ -103,6 +104,7 @@ function HomeJourneyTile({
   onPress,
   wide,
   progress,
+  tone,
 }: {
   caption: string;
   icon: MansaIconName;
@@ -110,6 +112,7 @@ function HomeJourneyTile({
   onPress: () => void;
   wide: boolean;
   progress?: number | undefined;
+  tone?: string | undefined;
 }) {
   return (
     <MotionPressable
@@ -130,7 +133,7 @@ function HomeJourneyTile({
         </Text>
       </View>
       {progress === undefined ? null : <View style={styles.widgetProgress} accessibilityLabel={`Progression : ${progress} pour cent`}>
-        <View style={styles.widgetTrack}><View style={[styles.widgetFill, { width: `${Math.min(100, progress)}%` }]} /></View>
+        <View style={styles.widgetTrack}><View style={[styles.widgetFill, { width: `${Math.min(100, progress)}%`, backgroundColor: tone ?? home.accent }]} /></View>
         <Text style={styles.journeyCaption}>{progress} %</Text>
       </View>}
     </MotionPressable>
@@ -204,25 +207,32 @@ function HomeContent({
   const [layoutKey, setLayoutKey] = useState<string | null>(null);
   const [editingWidgets, setEditingWidgets] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [fundingOpen, setFundingOpen] = useState(false);
   const [kyc, setKyc] = useState<ClientKycStatus | null>(null);
   const [widgetProgress, setWidgetProgress] = useState<Partial<Record<HomeWidgetId, number>>>({});
+  const [widgetCounts, setWidgetCounts] = useState<Partial<Record<HomeWidgetId, number>>>({});
   useEffect(() => {
     if (session === null || connectionState !== "online") return;
     let active = true;
     void getClientProfileOverview(session).then(value => { if (active) setKyc(value.kyc); }).catch(() => undefined);
     if (balanceVisible) {
-      void Promise.allSettled([Promise.all([getClientBudgetUsage(session), listClientBudgets(session)]), listClientSavingsVaults(session)] as const).then(([budget, vault]) => {
+      void Promise.allSettled([Promise.all([getClientBudgetUsage(session), listClientBudgets(session)]), listClientSavingsVaults(session), listClientProjects(session)] as const).then(([budget, vault, projects]) => {
         if (!active) return;
         const currency = snapshot?.balance.currencyCode;
         if (!currency) return;
-        const budgetIds = new Set(budget.status === "fulfilled" ? budget.value[1].filter(row => row.currencyCode === currency).map(row => row.id) : []);
+        const budgetIds = new Set(budget.status === "fulfilled" ? budget.value[1].filter(row => row.currencyCode === currency && row.status === "ACTIVE" && row.scope === "CATEGORY").map(row => row.id) : []);
         const budgetRows = budget.status === "fulfilled" ? budget.value[0].filter(row => budgetIds.has(row.budgetId)) : [];
         const vaultRows = vault.status === "fulfilled" ? vault.value.filter(row => row.wallet.currencyCode === currency && row.status !== "ARCHIVED" && row.targetAmount !== null) : [];
         const rate = (used: bigint, target: bigint) => target <= 0n ? undefined : Number(used * 100n / target > 999n ? 999n : used * 100n / target < 0n ? 0n : used * 100n / target);
         const budgetRate = rate(budgetRows.reduce((total, row) => total + BigInt(row.spentAmount), 0n), budgetRows.reduce((total, row) => total + BigInt(row.limitAmount), 0n));
         const vaultRate = rate(vaultRows.reduce((total, row) => total + BigInt(row.balance), 0n), vaultRows.reduce((total, row) => total + BigInt(row.targetAmount ?? "0"), 0n));
-        setWidgetProgress({ ...(budgetRate === undefined ? {} : { budgets: budgetRate }), ...(vaultRate === undefined ? {} : { vaults: vaultRate }) });
-      });
+        const projectRows = projects.status === "fulfilled" && Array.isArray(projects.value)
+          ? projects.value.filter(row => row?.currencyCode === currency && ["ACTIVE", "PAUSED", "COMPLETED"].includes(row.status) &&
+            /^\d{1,39}$/.test(row.currentAmount) && /^[1-9]\d{0,38}$/.test(row.targetAmount)) : [];
+        const projectRate = rate(projectRows.reduce((total, row) => total + BigInt(row.currentAmount), 0n), projectRows.reduce((total, row) => total + BigInt(row.targetAmount), 0n));
+        setWidgetProgress({ ...(budgetRate === undefined ? {} : { budgets: budgetRate }), ...(vaultRate === undefined ? {} : { vaults: vaultRate }), ...(projectRate === undefined ? {} : { projects: projectRate }) });
+        setWidgetCounts({ ...(budget.status === "fulfilled" ? { budgets: budgetIds.size } : {}), ...(vault.status === "fulfilled" ? { vaults: vaultRows.length } : {}), ...(projects.status === "fulfilled" ? { projects: projectRows.length } : {}) });
+      }).catch(() => { if (active) { setWidgetProgress({}); setWidgetCounts({}); } });
     } else setWidgetProgress({});
     return () => { active = false; };
   }, [session, connectionState, balanceVisible, snapshot?.balance.currencyCode]);
@@ -355,7 +365,7 @@ function HomeContent({
         </View>
         <View style={styles.quickActions}>
           <HomeQuickAction accessibilityHint="Ouvre le virement Mansa" icon="send" label="Transférer" onPress={onOpenTransfer} />
-          <HomeQuickAction accessibilityHint="Ouvre les options de dépôt disponibles" icon="plus" label="Ajouter" onPress={onOpenFunding} />
+          <HomeQuickAction accessibilityHint="Ouvre les options de dépôt disponibles" icon="plus" label="Ajouter" onPress={() => setFundingOpen(true)} />
           <HomeQuickAction accessibilityHint="Ouvre le paiement QR Mansa" icon="qr" label="Payer" onPress={onOpenPayment} />
           <HomeQuickAction accessibilityHint="Affiche les autres actions de l’accueil" icon="more" label="Plus" onPress={() => setMoreOpen(true)} />
         </View>
@@ -497,12 +507,13 @@ function HomeContent({
             return definition === undefined ? null : (
               <HomeJourneyTile
                 key={widget.id}
-                caption={definition.caption}
+                caption={widgetCaption(widget.id, definition.caption, widgetCounts[widget.id])}
                 icon={definition.icon}
-                label={definition.label}
+                label={widget.id === "vaults" ? "Épargne" : widget.id === "projects" ? "Objectifs" : definition.label}
                 onPress={openWidget[widget.id]}
                 wide={widget.size === "wide"}
                 progress={balanceVisible ? widgetProgress[widget.id] : undefined}
+                tone={widget.id === "budgets" ? "#A684F0" : widget.id === "vaults" ? "#52B8E8" : "#47C98E"}
               />
             );
           })}
@@ -515,7 +526,7 @@ function HomeContent({
             <Text accessibilityRole="header" style={styles.moreTitle}>Que souhaitez-vous faire ?</Text>
             <HomeActionGroup close={() => setMoreOpen(false)} actions={[
               ["Transférer de l’argent", "Envoyer depuis votre compte Mansa", "send", onOpenTransfer],
-              ["Ajouter de l’argent", "Consulter les options de dépôt", "plus", onOpenFunding],
+              ["Ajouter de l’argent", "Consulter les options de dépôt", "plus", () => setFundingOpen(true)],
               ["Payer", "Scanner un QR Mansa", "qr", onOpenPayment],
               ["Demander de l’argent", "Envoyer une demande à un contact", "profile", onOpenRequest],
             ]} />
@@ -536,6 +547,20 @@ function HomeContent({
           </ScrollView>
         </SafeAreaView>
       </ClientModal> : null}
+      {fundingOpen ? <ClientModal visible presentationStyle="fullScreen" onRequestClose={() => setFundingOpen(false)}>
+        <SafeAreaView style={styles.moreScreen}>
+          <View style={styles.moreClose}><HomeIconAction accessibilityLabel="Fermer Ajouter de l’argent" accessibilityHint="Revient à l’accueil" icon="close" onPress={() => setFundingOpen(false)} /></View>
+          <ScrollView contentContainerStyle={styles.moreContent}>
+            <Text accessibilityRole="header" style={styles.moreTitle}>Ajouter de l’argent</Text>
+            <Text style={styles.accountLabel}>Compte personnel{snapshot ? ` · ${snapshot.balance.currencyCode}` : ""}</Text>
+            <Text style={styles.activityDate}>Choisissez comment alimenter votre compte.</Text>
+            <HomeActionGroup close={() => setFundingOpen(false)} actions={[
+              ["Dépôt en espèces", "Voir les agents Mansa et les conditions du dépôt", "finance", onOpenFunding],
+              ["Recevoir d’un contact Mansa", "Envoyer une demande de paiement", "profile", onOpenRequest],
+            ]} />
+          </ScrollView>
+        </SafeAreaView>
+      </ClientModal> : null}
       {editingWidgets ? (
         <HomeWidgetEditor
           initial={widgets}
@@ -547,6 +572,12 @@ function HomeContent({
       ) : null}
     </ScrollView>
   );
+}
+
+function widgetCaption(id: HomeWidgetId, fallback: string, count: number | undefined) {
+  if (count === undefined) return fallback;
+  const noun = id === "budgets" ? "catégorie" : id === "vaults" ? "objectif" : id === "projects" ? "projet" : null;
+  return noun === null ? fallback : `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 function homeActivityDate(value: string) {
@@ -748,13 +779,13 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.md,
     gap: spacing.xs,
-    minHeight: 108,
-    padding: spacing.xs,
+    minHeight: 100,
+    padding: spacing.sm,
   },
   journeyCopy: { flex: 1, gap: 2 },
   journeyIcon: {
     alignItems: "center",
-    backgroundColor: "rgba(207, 164, 87, 0.10)",
+    backgroundColor: "transparent",
     borderRadius: radius.pill,
     height: 32,
     justifyContent: "center",

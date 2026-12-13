@@ -19,11 +19,11 @@ export function HomeProfileAvatar({ initials, photo, onProfile, onPhoto }: {
     reveal.setValue(reduced ? 1 : 0);
     if (reduced) return;
     const ring = Animated.loop(Animated.timing(orbit, {
-      toValue: 1, duration: 8400, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
+      toValue: 1, duration: 3300, easing: Easing.linear, useNativeDriver: true, isInteraction: false,
     }));
     ring.start();
     const entrance = canAdd ? Animated.timing(reveal, {
-      toValue: 1, delay: 500, duration: 340, easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false,
+      toValue: 1, delay: 240, duration: 260, easing: Easing.out(Easing.cubic), useNativeDriver: true, isInteraction: false,
     }) : null;
     entrance?.start();
     return () => { ring.stop(); entrance?.stop(); };

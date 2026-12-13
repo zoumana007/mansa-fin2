@@ -25,7 +25,7 @@ test("client shell keeps exactly five distinct accessible spaces", async () => {
   assert.match(header, /accentColor=\{theme\.accent\}/);
   assert.match(header, /backgroundColor: colors\.background/);
   assert.match(navigation, /getClientProfileOverview\(runtime\.session\)/);
-  assert.match(header, /profileInitials \?\? <MansaIcon color=\{theme\.accent\} name="profile"/);
+  assert.match(header, /<HomeProfileAvatar initials=\{profileInitials\} photo=\{profilePhoto\}/);
   assert.doesNotMatch(header, />\s*M\s*</);
   assert.deepEqual(Object.keys(clientSpaceThemes), MANSA_CLIENT_SPACES);
   for (const key of MANSA_CLIENT_SPACES) {

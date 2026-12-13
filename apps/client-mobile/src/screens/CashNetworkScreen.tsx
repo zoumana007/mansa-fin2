@@ -37,18 +37,20 @@ const cashTheme = clientSpaceThemes.services;
 
 export function CashNetworkScreen({
   connectionState,
+  initialMode = "WITHDRAWAL",
   onBack,
   onOpenActivity,
   onOpenSupport,
   session,
 }: ClientRuntime & {
+  initialMode?: "DEPOSIT" | "WITHDRAWAL";
   onBack: () => void;
   onOpenActivity: () => void;
   onOpenSupport: () => void;
 }) {
   const [wallet, setWallet] = useState<ClientWalletContext | null>(null);
   const [directory, setDirectory] = useState<ClientCashAgentDirectory | null>(null);
-  const [mode, setMode] = useState<"DEPOSIT" | "WITHDRAWAL">("WITHDRAWAL");
+  const [mode, setMode] = useState<"DEPOSIT" | "WITHDRAWAL">(initialMode);
   const [amount, setAmount] = useState("");
   const [quote, setQuote] = useState<ClientCashFeeQuote | null>(null);
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
@@ -249,7 +251,7 @@ export function CashNetworkScreen({
   return (
     <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
       <ActionButton
-        accessibilityHint="Retourne à la recherche Mansa"
+        accessibilityHint="Revient à l’écran précédent"
         onPress={onBack}
         variant="secondary"
       >

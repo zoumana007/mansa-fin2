@@ -14,8 +14,9 @@ test("home dashboard keeps authoritative balance controls and connected shortcut
   assert.match(source, /canonicalMansaClientVisualDirection/);
   assert.match(source, /setVisibility\(!balanceVisible\)/);
   assert.match(source, /void load\(\)/);
-  for (const callback of ["onOpenPayment", "onOpenTransfer", "onOpenFunding", "onOpenHistory"])
+  for (const callback of ["onOpenPayment", "onOpenTransfer", "onOpenHistory"])
     assert.match(source, new RegExp(`onPress=\\{${callback}\\}`));
+  assert.match(source, /"Dépôt en espèces"[^\n]+onOpenFunding/);
   assert.match(source, /"Demander de l’argent"[^\n]+onOpenRequest/);
   assert.match(source, /"Virement programmé"[^\n]+onOpenScheduled/);
   assert.match(source, /onOpenActivity\(entry\.id\)/);

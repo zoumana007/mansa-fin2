@@ -631,6 +631,7 @@ export function MainNavigation({
             />
           ) : active === "CashNetwork" ? (
             <CashNetworkScreen
+              initialMode={cashReturnTo === "Accueil" ? "DEPOSIT" : "WITHDRAWAL"}
               {...runtime}
               onBack={() => {
                 setActive(cashReturnTo);

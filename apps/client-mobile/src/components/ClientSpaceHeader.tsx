@@ -40,14 +40,7 @@ export function ClientSpaceHeader({
   const theme = clientSpaceThemes[space];
   return (
     <View style={styles.container}>
-      {space === "home" ? <HomeProfileAvatar initials={profileInitials} photo={profilePhoto} onProfile={onOpenProfile} onPhoto={onAddProfilePhoto} /> : <GlassActionButton
-        accentColor={theme.accent}
-        accessibilityLabel="Ouvrir mon profil Mansa"
-        onPress={onOpenProfile}
-        shape="circle"
-      >
-        {profileInitials ?? <MansaIcon color={theme.accent} name="profile" />}
-      </GlassActionButton>}
+      <HomeProfileAvatar initials={profileInitials} photo={profilePhoto} onProfile={onOpenProfile} onPhoto={onAddProfilePhoto} />
       <View style={styles.searchContainer}>
         <MotionPressable
           accessibilityHint="Ouvre la recherche dans l’application Mansa"
