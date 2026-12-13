@@ -358,6 +358,11 @@ export function MainNavigation({
   };
 
   const handleMansaPlusNavigate = (destination: MansaPlusDestination) => {
+    if (destination === "POINTS") {
+      setMansaPlusJourney(null);
+      openFeature("MansaPoints", "Mansa+");
+      return;
+    }
     if (destination === "ACTIVITY") {
       openActivity();
       return;

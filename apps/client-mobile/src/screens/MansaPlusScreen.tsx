@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +11,7 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { GlassPanel, MotionPressable, useReducedMotion } from "@mansa/mobile-ui";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { ClientModal as Modal } from "../components/ClientModal";
 import { useClientSheetDrag } from "../components/useClientSheetDrag";
 import { PlusEditorialImage } from "../components/PlusEditorialImage";
@@ -65,94 +67,240 @@ const iconForKey: Record<MansaPlusIconKey, MansaIconName> = {
   OTHER: "plus",
 };
 
-const catalogueJourneys: readonly {
-  destination: MansaPlusDestination;
-  icon: MansaIconName;
+const products: readonly {
   title: string;
+  icon: MansaIconName;
+  destination: MansaPlusDestination;
 }[] = [
-  { destination: "POINTS", icon: "sparkle", title: "Points" },
-  { destination: "TRAVEL", icon: "globe", title: "Voyages" },
-  { destination: "FLIGHTS", icon: "globe", title: "Vols" },
-  { destination: "ESIM", icon: "cards", title: "eSIM" },
-  { destination: "GIFT_CARDS", icon: "cards", title: "Cartes cadeaux" },
-  { destination: "LOUNGES", icon: "services", title: "Lounges" },
-  { destination: "FAST_TRACK", icon: "ticket", title: "Fast Track" },
-  { destination: "EVENTS", icon: "ticket", title: "Événements" },
-  { destination: "TRAVEL_INSURANCE", icon: "shield", title: "Assurance voyage" },
-  { destination: "EXPERIENCES", icon: "sparkle", title: "Expériences" },
-  { destination: "PARTNERS", icon: "profile", title: "Marché des partenaires" },
+  { title: "Miles", icon: "send", destination: "FLIGHTS" },
+  { title: "Séjours", icon: "home", destination: "TRAVEL" },
+  { title: "eSIM", icon: "cards", destination: "ESIM" },
+  { title: "Magasins", icon: "services", destination: "PARTNERS" },
+  { title: "Cartes cadeaux", icon: "ticket", destination: "GIFT_CARDS" },
+  { title: "Lounges", icon: "globe", destination: "LOUNGES" },
+  { title: "Mansa Points", icon: "sparkle", destination: "POINTS" },
+  { title: "Pass coupe-file", icon: "chevronRight", destination: "FAST_TRACK" },
+  { title: "Expériences", icon: "calendar", destination: "EXPERIENCES" },
+  { title: "Événements", icon: "ticket", destination: "EVENTS" },
+  { title: "Assurance voyage", icon: "shield", destination: "TRAVEL_INSURANCE" },
 ];
-const catalogueGroups = [
-  { title: "Fidélité et avantages", destinations: ["POINTS", "GIFT_CARDS", "PARTNERS"] },
-  { title: "Préparer un voyage", destinations: ["TRAVEL", "FLIGHTS", "ESIM", "TRAVEL_INSURANCE"] },
-  { title: "À l’aéroport", destinations: ["LOUNGES", "FAST_TRACK"] },
-  { title: "Sorties et expériences", destinations: ["EVENTS", "EXPERIENCES"] },
-] as const satisfies readonly { title: string; destinations: readonly MansaPlusDestination[] }[];
 
-function MansaPlusCatalogue({
-  message,
-  onNavigate,
+const historyLabels = {
+  EARN: "Points gagnés",
+  REDEEM: "Points utilisés",
+  EXPIRE: "Points expirés",
+  REVERSE: "Annulation",
+  ADJUST: "Ajustement",
+  TRANSFER_IN: "Points reçus",
+  TRANSFER_OUT: "Points transférés",
+  LOCK: "Points bloqués",
+  UNLOCK: "Points débloqués",
+} as const;
+
+const historyStatuses = {
+  PENDING: "En attente",
+  POSTED: "Confirmé",
+  REVERSED: "Annulé",
+  BLOCKED: "Bloqué",
+} as const;
+
+function PlusLanding({
   membership,
+  publishedHero,
+  onNavigate,
+  banners,
+  campaigns,
+  afterProducts,
+  productsSection,
+  onOpenItem,
 }: {
-  message: string;
+  membership: ClientLoyaltyMembership | null;
+  publishedHero: MansaPlusItem | undefined;
   onNavigate: (destination: MansaPlusDestination) => void;
-  membership?: ClientLoyaltyMembership | null;
+  banners: ReactNode;
+  campaigns: ReactNode;
+  afterProducts: ReactNode;
+  productsSection: MansaPlusSection | undefined;
+  onOpenItem: (item: MansaPlusItem) => void;
 }) {
-  const reducedMotion = useReducedMotion();
+  const [expanded, setExpanded] = useState(false);
+  const [allHistory, setAllHistory] = useState(false);
   const scroll = useRef<ScrollView>(null);
-  const offsets = useRef<Record<string, number>>({});
-  const [picked, setPicked] = useState<string | null>(null);
+  const reducedMotion = useReducedMotion();
+  const productOffset = useRef(0);
+  const history = [...(membership?.history ?? [])].sort((a, b) =>
+    b.createdAt.localeCompare(a.createdAt),
+  );
+  const controls = productsSection?.items ?? [];
+  const productEntries = productsSection
+    ? controls.map((item) => ({
+        key: item.id,
+        title: item.title,
+        icon: item.iconKey
+          ? iconForKey[item.iconKey]
+          : (products.find((product) => product.destination === item.destination)?.icon ??
+            ("services" as const)),
+        press: () =>
+          item.destination && isActionable(item) ? onNavigate(item.destination) : onOpenItem(item),
+      }))
+    : products.map((product) => ({
+        key: product.destination,
+        title: product.title,
+        icon: product.icon,
+        press: () => onNavigate(product.destination),
+      }));
+
+  const jumpToProducts = (showAll: boolean) => {
+    if (showAll) setExpanded(true);
+    scroll.current?.scrollTo({ y: productOffset.current, animated: !reducedMotion });
+  };
+
   return (
-    <ScrollView ref={scroll} contentContainerStyle={styles.container} stickyHeaderIndices={[1]} showsVerticalScrollIndicator={false}>
-      <View>
-      {membership ? <ClientLoyaltyHero membership={membership} /> :
-      <GlassPanel accentColor={plusTheme.accent} style={styles.catalogueHero}>
-        <Text style={styles.heroEyebrow}>MANSA+</Text>
-        <Text accessibilityRole="header" style={styles.heroTitle}>
-          Mansa Points
+    <ScrollView
+      ref={scroll}
+      contentContainerStyle={styles.container}
+      showsVerticalScrollIndicator={false}
+    >
+      <View style={styles.landingHero}>
+        <View pointerEvents="none" style={styles.heroGlow} accessible={false}>
+          <Svg width="100%" height="100%">
+            <Defs>
+              <LinearGradient id="plusHeroGlow" x1="20%" y1="0%" x2="75%" y2="100%">
+                <Stop offset="0" stopColor="#6139AF" stopOpacity={0.65} />
+                <Stop offset="0.62" stopColor="#352B81" stopOpacity={0.4} />
+                <Stop offset="1" stopColor="#252055" stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            <Rect width="100%" height="100%" fill="url(#plusHeroGlow)" />
+          </Svg>
+        </View>
+        <Text style={styles.landingLabel}>
+          {membership?.program.name ?? publishedHero?.title ?? "Mansa Points"}
         </Text>
-        <Text style={styles.heroBody}>
-          Voyages, marques et expériences, au même endroit.
+        <Text accessibilityRole="header" style={styles.landingBalance}>
+          {membership?.points.balance ?? "—"}
         </Text>
-      </GlassPanel>}
-      </View>
-      <View style={styles.stickyDirectory}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.directoryRail}>
-          {(["Points", "Marques", "Voyages", "Aéroport", "Expériences"] as const).map((label, index) =>
-            <MotionPressable key={label} accessibilityRole="button" accessibilityState={{ selected: picked === label }} onPress={() => {
-              if (index === 0) { onNavigate("POINTS"); return; }
-              setPicked(label);
-              const target = catalogueGroups[index - 1];
-              if (target) scroll.current?.scrollTo({ y: Math.max(0, (offsets.current[target.title] ?? 0) - 48), animated: !reducedMotion });
-            }} style={[styles.chip, picked === label && styles.chipSelected]}><Text style={styles.chipText}>{label}</Text></MotionPressable>)}
-        </ScrollView>
-      </View>
-      <View style={styles.catalogueNotice}>
-        <Text style={styles.catalogueNoticeText}>{message}</Text>
-      </View>
-      {catalogueGroups.map(group => <View key={group.title} style={styles.section} onLayout={event => { offsets.current[group.title] = event.nativeEvent.layout.y; }}>
-        <Text accessibilityRole="header" style={styles.catalogueHeading}>{group.title}</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.directoryRail}>
-          {catalogueJourneys.filter(journey => (group.destinations as readonly MansaPlusDestination[]).includes(journey.destination)).map((journey) => (
+        <Text style={styles.landingLead}>
+          {membership ? "Mansa Points" : "Solde de points indisponible"}
+        </Text>
+        {publishedHero?.subtitle ? (
+          <Text style={styles.landingLead}>{publishedHero.subtitle}</Text>
+        ) : null}
+        {membership && membership.points.pendingBalance !== "0" ? (
+          <Text style={styles.landingLead}>{membership.points.pendingBalance} pts en attente</Text>
+        ) : null}
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={() => onNavigate("POINTS")}
+          style={styles.landingPill}
+        >
+          <Text style={styles.landingButtonText}>Mes Mansa Points</Text>
+        </MotionPressable>
+        <View style={styles.landingActions}>
+          {(
+            [
+              ["Gagner", "plus", () => onNavigate("POINTS")],
+              ["Utiliser", "transfer", () => onNavigate("PARTNERS")],
+              ["Avantages", "sparkle", () => jumpToProducts(false)],
+              ["Plus", "more", () => jumpToProducts(true)],
+            ] as const
+          ).map(([label, icon, press]) => (
             <MotionPressable
-              accessibilityHint={`Ouvre le parcours ${journey.title}`}
-              accessibilityLabel={journey.title}
-              key={journey.destination}
-              onPress={() => {
-                onNavigate(journey.destination);
-              }}
-              style={styles.catalogueTile}
+              key={label}
+              accessibilityRole="button"
+              onPress={press}
+              style={styles.landingAction}
+              containerStyle={styles.actionCell}
             >
-              <PlusEditorialImage destination={journey.destination} compact />
-              <Text style={styles.catalogueTitle}>{journey.title}</Text>
+              <View style={styles.roundAction}>
+                <MansaIcon name={icon} color={colors.text} size={25} />
+              </View>
+              <Text style={styles.landingButtonText}>{label}</Text>
             </MotionPressable>
           ))}
-        </ScrollView>
-      </View>)}
-      <Text style={styles.catalogueFooter}>
-        Aucun point, avantage, partenaire ou offre n’est simulé. Les éléments concrets viennent
-        uniquement d’un snapshot publié et éligible pour votre pays.
-      </Text>
+        </View>
+      </View>
+      {banners}
+      {productEntries.length ? (
+        <View
+          style={styles.landingPanel}
+          onLayout={(event) => {
+            productOffset.current = event.nativeEvent.layout.y;
+          }}
+        >
+          <Text accessibilityRole="header" style={styles.landingSectionTitle}>
+            Produits
+          </Text>
+          <View style={styles.productGrid}>
+            {productEntries.slice(0, expanded ? undefined : 8).map((product) => (
+              <MotionPressable
+                key={product.key}
+                accessibilityRole="button"
+                onPress={product.press}
+                style={styles.productCell}
+                containerStyle={styles.productColumn}
+              >
+                <View style={styles.productIcon}>
+                  <MansaIcon name={product.icon} color={colors.text} size={29} />
+                </View>
+                <Text style={styles.productLabel}>{product.title}</Text>
+              </MotionPressable>
+            ))}
+          </View>
+          {productEntries.length > 8 ? (
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded }}
+              onPress={() => setExpanded((value) => !value)}
+              style={styles.showMore}
+            >
+              <Text style={styles.landingButtonText}>
+                {expanded ? "Afficher moins" : "Afficher plus"}
+              </Text>
+            </MotionPressable>
+          ) : null}
+        </View>
+      ) : null}
+      {campaigns}
+      {membership ? (
+        <View style={styles.landingPanel}>
+          <Text accessibilityRole="header" style={styles.landingSectionTitle}>
+            Transactions
+          </Text>
+          {history.length === 0 ? (
+            <Text style={styles.landingLead}>Aucune transaction de points pour le moment.</Text>
+          ) : (
+            history.slice(0, allHistory ? undefined : 1).map((entry) => (
+              <View key={entry.id} style={styles.historyRow}>
+                <View style={styles.historyIcon}>
+                  <MansaIcon name="sparkle" color={colors.text} size={20} />
+                </View>
+                <View style={styles.historyCopy}>
+                  <Text style={styles.landingButtonText}>{historyLabels[entry.type]}</Text>
+                  <Text style={styles.historyDetail}>
+                    {new Date(entry.createdAt).toLocaleDateString("fr-FR")} ·{" "}
+                    {historyStatuses[entry.status]}
+                  </Text>
+                </View>
+                <Text style={styles.landingButtonText}>{entry.amount} pts</Text>
+              </View>
+            ))
+          )}
+          {history.length > 1 ? (
+            <MotionPressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: allHistory }}
+              style={styles.showMore}
+              onPress={() => setAllHistory((value) => !value)}
+            >
+              <Text style={styles.landingButtonText}>
+                {allHistory ? "Afficher moins" : "Tout afficher"}
+              </Text>
+            </MotionPressable>
+          ) : null}
+        </View>
+      ) : null}
+      {afterProducts}
     </ScrollView>
   );
 }
@@ -290,7 +438,9 @@ function SectionItem({
         variant === "mini" && styles.miniCard,
       ]}
     >
-      {variant === "mini" ? null : <PlusEditorialImage destination={item.destination} imageUrl={item.imageUrl} />}
+      {variant === "mini" ? null : (
+        <PlusEditorialImage destination={item.destination} imageUrl={item.imageUrl} />
+      )}
       <View style={styles.itemTopLine}>
         <View style={styles.itemIcon}>
           <ItemIcon item={item} />
@@ -364,39 +514,6 @@ function LoyaltyHero({
           ))}
         </ScrollView>
       )}
-    </GlassPanel>
-  );
-}
-
-function ClientLoyaltyHero({ membership }: { membership: ClientLoyaltyMembership }) {
-  const { points, program } = membership;
-  return (
-    <GlassPanel accentColor={plusTheme.accent} style={styles.hero}>
-      <View style={styles.heroTopLine}>
-        <View>
-          <Text style={styles.heroEyebrow}>FIDÉLITÉ</Text>
-          <Text accessibilityRole="header" style={styles.heroTitle}>
-            {program.name}
-          </Text>
-        </View>
-        <View style={styles.heroIcon}>
-          <MansaIcon color={plusTheme.accent} name="sparkle" size={24} />
-        </View>
-      </View>
-      <Text style={styles.heroPoints}>{points.balance} points</Text>
-      {points.pendingBalance === "0" ? null : (
-        <Text style={styles.heroBody}>
-          {points.pendingBalance} point{points.pendingBalance === "1" ? "" : "s"} en attente
-        </Text>
-      )}
-      {points.nextExpiration === null ? null : (
-        <Text style={styles.caption}>
-          Expiration la plus proche : {new Date(points.nextExpiration).toLocaleDateString("fr-FR")}
-        </Text>
-      )}
-      <Text style={styles.caption}>
-        Solde issu du journal de fidélité · ce n’est pas un solde wallet.
-      </Text>
     </GlassPanel>
   );
 }
@@ -526,6 +643,50 @@ function MansaPlusSectionRenderer({
   }
   if (section.componentType === "LOYALTY_HERO")
     return <LoyaltyHero items={section.items} onNavigate={onNavigate} />;
+  if (
+    section.componentType === "PARTNER_GRID" ||
+    section.componentType === "PARTNER_HORIZONTAL_RAIL"
+  ) {
+    return (
+      <View style={styles.landingPanel}>
+        <Text accessibilityRole="header" style={styles.landingSectionTitle}>
+          Marques populaires
+        </Text>
+        <View style={styles.brandGrid}>
+          {section.items.map((item) => (
+            <MotionPressable
+              key={item.id}
+              accessibilityRole="button"
+              onPress={() => {
+                if (item.destination && isActionable(item)) onNavigate(item.destination);
+                else onOpenItem(item);
+              }}
+              style={styles.brandCard}
+              containerStyle={styles.brandColumn}
+            >
+              <View style={styles.brandLogo}>
+                {item.imageUrl ? (
+                  <Image
+                    resizeMode="cover"
+                    source={{ uri: item.imageUrl }}
+                    style={StyleSheet.absoluteFill}
+                  />
+                ) : (
+                  <ItemIcon item={item} size={24} />
+                )}
+              </View>
+              <Text numberOfLines={1} style={styles.productLabel}>
+                {item.title}
+              </Text>
+              {item.pointsLabel || item.badge ? (
+                <Text style={styles.brandBadge}>{item.pointsLabel ?? item.badge}</Text>
+              ) : null}
+            </MotionPressable>
+          ))}
+        </View>
+      </View>
+    );
+  }
   if (section.componentType === "DISCOVERY_CHIP_ROW" || section.componentType === "FILTER_CHIP_ROW")
     return <DiscoveryChips onNavigate={onNavigate} section={section} />;
 
@@ -559,7 +720,6 @@ function MansaPlusSectionRenderer({
   }
   const isMiniGrid =
     section.componentType === "MINI_PRODUCT_GRID" || section.componentType === "PRIMARY_ACTION_ROW";
-  const horizontal = section.componentType === "PARTNER_HORIZONTAL_RAIL";
   const items = section.items.map((item) => (
     <SectionItem
       item={item}
@@ -573,17 +733,7 @@ function MansaPlusSectionRenderer({
   return (
     <View style={styles.section}>
       <Text style={styles.eyebrow}>{section.placementKey.replaceAll("_", " ")}</Text>
-      {horizontal ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.horizontalRail}
-        >
-          {items}
-        </ScrollView>
-      ) : (
-        <View style={isMiniGrid ? styles.miniGrid : styles.grid}>{items}</View>
-      )}
+      <View style={isMiniGrid ? styles.miniGrid : styles.grid}>{items}</View>
     </View>
   );
 }
@@ -605,7 +755,6 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
   const [loyalty, setLoyalty] = useState<ClientLoyaltyRuntime | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [compactHeader, setCompactHeader] = useState(false);
   const [selectedItem, setSelectedItem] = useState<MansaPlusItem | null>(null);
   const [hidePromotions, setHidePromotions] = useState(true);
   const [preferencesKey, setPreferencesKey] = useState<string | null>(null);
@@ -614,7 +763,6 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
   const saving = useRef(false);
   const apiBaseUrl = runtime.session?.apiBaseUrl;
   const payerWalletId = runtime.session?.payerWalletId;
-
   useEffect(() => {
     if (apiBaseUrl === undefined || payerWalletId === undefined) return;
     let active = true;
@@ -733,115 +881,220 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
         </ActionButton>
       </View>
     );
-  if (data === null || data.state === "UNAVAILABLE") {
-    return (
-      <MansaPlusCatalogue
-        message={data?.message ?? "Mansa+ est en cours de préparation."}
-        onNavigate={onNavigate}
-        membership={pointsMembership}
-      />
-    );
-  }
-  if (data.state === "EMPTY" || data.snapshot === null) {
-    return <MansaPlusCatalogue message={data.message} onNavigate={onNavigate} membership={pointsMembership} />;
-  }
+  const visibleSections = sections.flatMap((section) => {
+    const visible = selectMansaPlusBanners(section, hidePromotions);
+    return visible ? [visible] : [];
+  });
+  const renderSection = (section: MansaPlusSection) => (
+    <MansaPlusSectionRenderer
+      key={section.sectionId}
+      onNavigate={onNavigate}
+      onOpenItem={setSelectedItem}
+      section={section}
+    />
+  );
+  const productSection = visibleSections.find(
+    (section) => section.componentType === "MINI_PRODUCT_GRID",
+  );
+  const heroSection = visibleSections.find((section) => section.componentType === "LOYALTY_HERO");
+  const publishedBanners = visibleSections.filter(
+    (section) => section.componentType === "SMART_BANNER_CAROUSEL" && section.items.length > 0,
+  );
+  const partnerTypes = new Set(["PARTNER_GRID", "PARTNER_HORIZONTAL_RAIL"]);
+  const campaigns = visibleSections.filter(
+    (section) => section.componentType === "CAMPAIGN_PROGRESS_CARD",
+  );
+  const rest = visibleSections.filter(
+    (section) =>
+      section !== productSection &&
+      section !== heroSection &&
+      !publishedBanners.includes(section) &&
+      !campaigns.includes(section),
+  );
   return (
-    <ScrollView
-      contentContainerStyle={styles.container}
-      stickyHeaderIndices={[1]}
-      onScroll={(event) => {
-        setCompactHeader(event.nativeEvent.contentOffset.y > 86);
-      }}
-      scrollEventThrottle={32}
-    >
-      <View>{pointsMembership === null ? <Text style={styles.heroTitle}>Mansa+</Text> : <ClientLoyaltyHero membership={pointsMembership} />}</View>
-      <View style={styles.stickyDirectory}>
-        <View style={styles.compactHeader}>
-          <Text style={styles.compactHeaderText}>{compactHeader ? "Mansa+" : "Découvrir"}</Text>
-          <MotionPressable accessibilityRole="button" onPress={() => onNavigate("POINTS")} style={styles.chip}><Text style={styles.chipText}>Mansa Points</Text></MotionPressable>
-        </View>
-      </View>
-      {hasPromotions ? (
-        <View style={styles.promotionSetting}>
-          <View style={styles.promotionCopy}>
-            <Text style={styles.itemTitle}>Bannières promotionnelles</Text>
-            <Text style={styles.body}>Les informations importantes restent visibles.</Text>
-          </View>
-          <Switch
-            accessibilityLabel="Afficher les bannières promotionnelles"
-            disabled={preferencesKey === null || preferenceSaving}
-            value={!hidePromotions}
-            onValueChange={(visible) => {
-              void updatePromotions(!visible);
-            }}
-          />
-        </View>
-      ) : null}
-      {hasPromotions && preferenceError ? (
-        <ContentState
-          message="Le réglage des promotions est indisponible sur cet appareil."
-          state="error"
-        />
-      ) : null}
-      {sections
-        .map((section) => selectMansaPlusBanners(section, hidePromotions))
-        .map((section) =>
-          section === null ? null : (
-            <MansaPlusSectionRenderer
-              key={section.sectionId}
-              onNavigate={onNavigate}
-              onOpenItem={setSelectedItem}
-              section={section}
+    <>
+      <PlusLanding
+        membership={pointsMembership}
+        publishedHero={heroSection?.items[0]}
+        productsSection={productSection}
+        onOpenItem={setSelectedItem}
+        onNavigate={onNavigate}
+        banners={
+          publishedBanners.length > 0 ? (
+            publishedBanners.map(renderSection)
+          ) : (
+            <MansaPlusBannerRail
+              items={products
+                .filter((product) =>
+                  ["TRAVEL", "EXPERIENCES", "PARTNERS"].includes(product.destination),
+                )
+                .map((product) => ({
+                  id: product.destination,
+                  element: (
+                    <MotionPressable
+                      accessibilityRole="button"
+                      onPress={() => onNavigate(product.destination)}
+                      style={styles.editorialBanner}
+                    >
+                      <Text style={styles.landingButtonText}>{product.title}</Text>
+                      <View style={styles.editorialArt}>
+                        <PlusEditorialImage destination={product.destination} compact />
+                      </View>
+                    </MotionPressable>
+                  ),
+                }))}
             />
-          ),
-        )}
-      <Text style={styles.freshness}>Contenu publié · version {data.snapshot.version}</Text>
+          )
+        }
+        campaigns={campaigns.map(renderSection)}
+        afterProducts={
+          <>
+            {rest.filter((section) => partnerTypes.has(section.componentType)).map(renderSection)}
+            {rest.filter((section) => !partnerTypes.has(section.componentType)).map(renderSection)}
+            {data?.state !== "READY" ? (
+              <Text style={styles.freshness}>
+                {data?.message ??
+                  "Les offres s’affichent à partir d’un snapshot publié et éligible."}{" "}
+                Aucun point, avantage, partenaire ou offre n’est simulé.
+              </Text>
+            ) : null}
+            {hasPromotions ? (
+              <View style={styles.promotionSetting}>
+                <View style={styles.promotionCopy}>
+                  <Text style={styles.itemTitle}>Bannières promotionnelles</Text>
+                  <Text style={styles.body}>Les informations importantes restent visibles.</Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Afficher les bannières promotionnelles"
+                  disabled={preferencesKey === null || preferenceSaving}
+                  value={!hidePromotions}
+                  onValueChange={(visible) => {
+                    void updatePromotions(!visible);
+                  }}
+                />
+              </View>
+            ) : null}
+            {hasPromotions && preferenceError ? (
+              <ContentState
+                message="Le réglage des promotions est indisponible sur cet appareil."
+                state="error"
+              />
+            ) : null}
+          </>
+        }
+      />
       {selectedItem === null ? null : (
-        <MansaPlusItemSheet
-          item={selectedItem}
-          onClose={() => {
-            setSelectedItem(null);
-          }}
-        />
+        <MansaPlusItemSheet item={selectedItem} onClose={() => setSelectedItem(null)} />
       )}
-    </ScrollView>
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { gap: spacing.sm, padding: spacing.md, paddingBottom: spacing.xl },
-  stickyDirectory: { backgroundColor: colors.background, paddingVertical: spacing.xs, zIndex: 2 },
-  directoryRail: { gap: spacing.sm },
-  centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
-  skeleton: { backgroundColor: plusTheme.glow, borderRadius: radius.lg, opacity: 0.72 },
-  emptyHero: { alignItems: "flex-start", gap: spacing.md, padding: spacing.xl },
-  catalogueHero: { gap: spacing.xs, padding: spacing.md },
-  catalogueNotice: {
-    backgroundColor: plusTheme.glow,
-    borderColor: colors.border,
+  heroGlow: { position: "absolute", top: -16, bottom: 0, left: -16, right: -16 },
+  brandGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start", gap: 5 },
+  brandColumn: { width: "32%" },
+  brandCard: {
+    flex: 1,
+    padding: 9,
+    gap: 8,
+    minHeight: 103,
+    alignItems: "center",
     borderRadius: radius.lg,
-    borderWidth: 1,
-    padding: spacing.md,
+    backgroundColor: "rgba(0,0,0,0.16)",
   },
-  catalogueNoticeText: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
-  catalogueTile: {
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    gap: spacing.xs,
-    minHeight: 120,
-    width: 130,
-    padding: 5,
+  brandLogo: {
+    width: 49,
+    height: 49,
+    borderRadius: radius.pill,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  catalogueTitle: { color: colors.text, fontSize: typography.caption, fontWeight: "800", paddingHorizontal: spacing.xs },
-  catalogueHeading: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
-  catalogueFooter: {
-    color: colors.textMuted,
-    fontSize: typography.caption,
-    lineHeight: 19,
+  brandBadge: {
+    color: colors.text,
+    fontSize: 11,
+    fontWeight: "700",
+    backgroundColor: "rgba(255,255,255,0.13)",
+    borderRadius: radius.pill,
+    paddingVertical: 3,
+    paddingHorizontal: 7,
+  },
+  landingHero: { alignItems: "center", paddingTop: 38, gap: 7, paddingBottom: 16 },
+  landingLabel: { color: colors.text, fontSize: 17, fontWeight: "600", textAlign: "center" },
+  landingBalance: {
+    color: colors.text,
+    fontSize: 56,
+    fontWeight: "800",
+    letterSpacing: -2,
     textAlign: "center",
   },
+  landingLead: { color: colors.textMuted, fontSize: 14, textAlign: "center" },
+  landingPill: {
+    backgroundColor: "rgba(255,255,255,0.17)",
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: radius.pill,
+    marginTop: 14,
+  },
+  landingActions: { flexDirection: "row", alignSelf: "stretch", marginTop: 17 },
+  actionCell: { flex: 1 },
+  landingAction: { alignItems: "center", gap: 8, minHeight: 72 },
+  roundAction: {
+    backgroundColor: "rgba(255,255,255,0.15)",
+    width: 49,
+    height: 49,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  landingButtonText: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  landingPanel: {
+    gap: 14,
+    borderRadius: radius.lg,
+    padding: 14,
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  landingSectionTitle: { color: colors.textMuted, fontSize: 16, fontWeight: "600" },
+  productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
+  productColumn: { width: "25%" },
+  productCell: { alignItems: "center", gap: 5, paddingHorizontal: 2 },
+  productIcon: {
+    width: "79%",
+    maxWidth: 68,
+    aspectRatio: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 16,
+    backgroundColor: "rgba(255,255,255,0.11)",
+  },
+  productLabel: { color: colors.text, fontSize: 12, fontWeight: "600", textAlign: "center" },
+  showMore: { alignItems: "center", padding: 12, minHeight: 44 },
+  historyRow: { flexDirection: "row", gap: 10, alignItems: "center" },
+  historyIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#6154ca",
+  },
+  historyCopy: { flex: 1 },
+  historyDetail: { color: colors.textMuted, fontSize: 12, marginTop: 3 },
+  editorialBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingLeft: 16,
+    borderRadius: radius.lg,
+    overflow: "hidden",
+    backgroundColor: "rgba(255,255,255,0.08)",
+  },
+  editorialArt: { width: "44%" },
+  container: { gap: spacing.sm, padding: spacing.md, paddingBottom: spacing.xl },
+  centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
+  skeleton: { backgroundColor: plusTheme.glow, borderRadius: radius.lg, opacity: 0.72 },
   hero: { gap: spacing.xs, overflow: "hidden", padding: spacing.md },
   heroTopLine: { alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" },
   heroEyebrow: {
@@ -887,7 +1140,6 @@ const styles = StyleSheet.create({
   },
   sectionTitle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   body: { color: colors.textMuted, fontSize: typography.body, lineHeight: 21 },
-  caption: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   chips: { gap: spacing.sm, paddingRight: spacing.lg },
   chip: {
     backgroundColor: colors.surfaceGlass,
@@ -901,7 +1153,6 @@ const styles = StyleSheet.create({
   chipSelected: { backgroundColor: plusTheme.glow, borderColor: plusTheme.accent },
   chipText: { color: colors.textMuted, fontSize: typography.caption, fontWeight: "700" },
   chipTextSelected: { color: colors.text },
-  horizontalRail: { gap: spacing.md, paddingRight: spacing.lg },
   bannerRail: { gap: spacing.md },
   promotionSetting: { alignItems: "center", flexDirection: "row", gap: spacing.md },
   promotionCopy: { flex: 1 },
@@ -951,15 +1202,7 @@ const styles = StyleSheet.create({
   pageDot: { backgroundColor: colors.border, borderRadius: radius.pill, height: 5, width: 5 },
   pageDotActive: { backgroundColor: plusTheme.accent, width: 16 },
   pageTarget: { alignItems: "center", justifyContent: "center", minHeight: 44, minWidth: 44 },
-  compactHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 42,
-  },
-  compactHeaderText: { color: colors.text, fontSize: typography.heading, fontWeight: "900" },
   freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" },
-  safeActions: { gap: spacing.sm },
   sheetBackdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
   sheetDismiss: { ...StyleSheet.absoluteFill },
   itemSheet: {
