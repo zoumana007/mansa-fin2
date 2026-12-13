@@ -255,7 +255,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
         demo={__DEV__ && demoDashboard}
       />
       {__DEV__ && demoDashboard ? (
-        <DemoAnalysis module={analysisModule} />
+        <DemoAnalysis module={analysisModule} onSelect={selectModule} />
       ) : runtime.session === null ? (
         <ContentState
           message="Connectez-vous pour consulter votre analyse personnelle."
@@ -279,7 +279,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                       cy={70}
                       r={r}
                       fill="none"
-                      stroke="#A7C6F0"
+                      stroke={home.accent}
                       strokeOpacity={0.12}
                     />
                   ))}
@@ -308,7 +308,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                 onPress={() => selectModule("world")}
                 style={styles.spendAction}
               >
-                <MansaIcon color="#A1C7FF" name="globe" size={18} />
+                <MansaIcon color={home.accent} name="globe" size={18} />
                 <Text style={styles.spendActionText}>Carte du monde</Text>
               </MotionPressable>
               {__DEV__ ? (
@@ -417,7 +417,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                                       styles.fill,
                                       {
                                         width: `${scale === 0n ? 0 : Number((amount * 10000n) / scale) / 100}%`,
-                                        backgroundColor: index === 0 ? "#8DB8F3" : "#596D89",
+                                        backgroundColor: index === 0 ? home.accent : "#66666E",
                                       },
                                     ]}
                                   />
@@ -832,7 +832,7 @@ function AnalysisModuleTabs({
   );
 }
 
-function DemoAnalysis({ module }: { module: AnalysisModule }) {
+function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: (module: AnalysisModule) => void }) {
   const [paused, setPaused] = useState<readonly string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [demoWeek, setDemoWeek] = useState(4);
@@ -882,8 +882,16 @@ function DemoAnalysis({ module }: { module: AnalysisModule }) {
                 />
               </View>
             </View>
-            <Insight label="Entrées" value={demoAmount(income)} />
-            <Insight label="Dépenses" value={demoAmount(spent)} />
+            <View style={styles.summaryGrid}>
+              <View style={styles.summaryTile}>
+                <Text style={styles.demoPositive}>↙ Revenus</Text>
+                <Text style={styles.summaryAmount}>{demoAmount(income)}</Text>
+              </View>
+              <MotionPressable accessibilityRole="button" onPress={() => onSelect("spending")} style={styles.summaryTile}>
+                <Text style={styles.heroBody}>↗ Dépenses</Text>
+                <Text style={styles.summaryAmount}>{demoAmount(spent)}</Text>
+              </MotionPressable>
+            </View>
             <Insight label="Entrées moins dépenses" value={demoAmount(income - spent)} />
             <Insight
               label="Évolution des dépenses"
@@ -954,6 +962,18 @@ function DemoAnalysis({ module }: { module: AnalysisModule }) {
             label="Dépenses cumulées au point sélectionné"
             value={demoAmount(demoWeekly[demoWeek] ?? spent)}
           />
+        </Section>
+      ) : null}
+      {module === "overview" ? (
+        <Section title="Explorer">
+          <View style={styles.summaryGrid}>
+            {analysisModules.filter(([value]) => value !== "overview").map(([value, label]) => (
+              <MotionPressable key={value} accessibilityRole="button" onPress={() => onSelect(value)} style={styles.summaryTile}>
+                <Text style={styles.heroBody}>↗</Text>
+                <Text style={styles.mapTitle}>{label}</Text>
+              </MotionPressable>
+            ))}
+          </View>
         </Section>
       ) : null}
       {module === "spending" ? (
@@ -1310,7 +1330,7 @@ function SpendingWorldMap({
             </Text>
           </View>
           <MansaIcon
-            color="#A1C7FF"
+            color={home.accent}
             name={selectedDetailOpen ? "chevronDown" : "chevronRight"}
             size={18}
           />
@@ -1400,7 +1420,7 @@ function SpendingWorldMap({
                         ? formatMinorAmount(entry.amount, entry.currencyCode)
                         : "Montant masqué"}
                     </Text>
-                    <MansaIcon name="chevronRight" size={16} color="#A1C7FF" />
+                    <MansaIcon name="chevronRight" size={16} color={home.accent} />
                   </MotionPressable>
                 ))}
                 {historyPage > 0 || selectedCount > 3 ? (
@@ -1749,6 +1769,9 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  summaryTile: { flexBasis: "46%", flexGrow: 1, backgroundColor: foundation.surface, borderRadius: radius.lg, padding: 16, gap: 8, minHeight: 88 },
+  summaryAmount: { color: foundation.textPrimary, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   demoOverviewHero: {
     backgroundColor: "#19191D",
     borderRadius: radius.lg,
@@ -1786,15 +1809,15 @@ const styles = StyleSheet.create({
   moduleLabelActive: { color: "#F5F5F7", fontWeight: "800" },
   spendHero: {
     overflow: "hidden",
-    backgroundColor: "#111D30",
-    borderColor: "#253955",
+    backgroundColor: foundation.surface,
+    borderColor: foundation.border,
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.xs,
   },
   spendHeroOrbit: { position: "absolute", right: 0, top: 0 },
-  spendHeroLabel: { color: "#A1C7FF", fontSize: 11, letterSpacing: 1.5, fontWeight: "800" },
+  spendHeroLabel: { color: home.accent, fontSize: 11, letterSpacing: 1.5, fontWeight: "800" },
   spendHeroAmount: {
     color: foundation.textPrimary,
     fontSize: 38,
@@ -1823,7 +1846,7 @@ const styles = StyleSheet.create({
   demoEntryLabel: { color: foundation.primaryCtaText, fontWeight: "800" },
   demoWordmark: { color: home.accent, fontWeight: "900", letterSpacing: 4, fontSize: 13 },
   demoChart: {
-    backgroundColor: foundation.raisedSurface,
+    backgroundColor: foundation.canvas,
     borderRadius: radius.md,
     padding: spacing.sm,
   },
@@ -2001,7 +2024,7 @@ const styles = StyleSheet.create({
   },
   worldCanvas: {
     aspectRatio: 1.8,
-    backgroundColor: "#0D111A",
+    backgroundColor: "#111114",
     borderRadius: radius.sm,
     overflow: "hidden",
     width: "100%",
@@ -2018,7 +2041,7 @@ const styles = StyleSheet.create({
   },
   countrySpendActive: { backgroundColor: foundation.raisedSurface },
   countryDetail: {
-    backgroundColor: "#142238",
+    backgroundColor: foundation.raisedSurface,
     borderRadius: radius.md,
     gap: spacing.xs,
     paddingHorizontal: spacing.sm,
@@ -2046,7 +2069,7 @@ const styles = StyleSheet.create({
     paddingTop: spacing.xxl,
     paddingBottom: spacing.xl,
   },
-  mapViewport: { flex: 1, backgroundColor: "#0D111A", borderRadius: radius.md },
+  mapViewport: { flex: 1, backgroundColor: "#111114", borderRadius: radius.md },
   mapViewportContent: { flexGrow: 1, justifyContent: "center" },
   mapCountryRail: { flexGrow: 0 },
   mapPreview: {
