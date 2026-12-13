@@ -6,6 +6,7 @@ import { AppState, Linking, StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 import { ConnectionBanner } from "../components/ConnectionBanner";
 import { MainNavigation } from "../navigation/MainNavigation";
+import { parsePersonalTransferLink, type SharedRecipientEntry } from "../api/personal-transfer-link";
 import { OnboardingScreen, type OnboardingContext } from "../screens/OnboardingScreen";
 import { colors } from "../theme/tokens";
 import type { PersistedClientSession } from "../api/client-session";
@@ -54,9 +55,13 @@ export function ClientApp({
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [sharedRequest, setSharedRequest] = useState<SharedRequestEntry | null>(null);
+  const [sharedRecipient, setSharedRecipient] = useState<SharedRecipientEntry | null>(null);
   const sharedRequestSequence = useRef(0);
   const consumeSharedRequest = useCallback((id: number) => {
     setSharedRequest((current) => (current?.id === id ? null : current));
+  }, []);
+  const consumeSharedRecipient = useCallback((id: number) => {
+    setSharedRecipient(current => current?.id === id ? null : current);
   }, []);
 
   useEffect(() => {
@@ -65,9 +70,17 @@ export function ClientApp({
     const enqueue = (url: string) => {
       if (!active) return;
       const reference = parseIncomingPaymentRequestUrl(url);
-      if (reference === null) return;
+      const handle = reference === null ? parsePersonalTransferLink(url) : null;
+      if (reference === null && handle === null) return;
       receivedLiveLink = true;
-      setSharedRequest({ id: ++sharedRequestSequence.current, reference });
+      const id = ++sharedRequestSequence.current;
+      if (reference !== null) {
+        setSharedRecipient(null);
+        setSharedRequest({ id, reference });
+      } else if (handle !== null) {
+        setSharedRequest(null);
+        setSharedRecipient({ id, handle });
+      }
     };
     const subscription = Linking.addEventListener("url", ({ url }) => {
       enqueue(url);
@@ -163,6 +176,7 @@ export function ClientApp({
     lockVersion.current += 1;
     setStartPhoneVerification(false);
     setSharedRequest(null);
+    setSharedRecipient(null);
     setAuthView("login");
     setOnboardingComplete(true);
     setSessionError(null);
@@ -297,6 +311,8 @@ export function ClientApp({
         connectionState={connectionState}
         onLogout={signOut}
         sharedRequest={sharedRequest}
+        sharedRecipient={sharedRecipient}
+        onConsumeSharedRecipient={consumeSharedRecipient}
         onConsumeSharedRequest={consumeSharedRequest}
         session={session}
         startPhoneVerification={startPhoneVerification}

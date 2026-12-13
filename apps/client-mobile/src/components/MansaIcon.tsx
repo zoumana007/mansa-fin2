@@ -8,6 +8,7 @@ import Svg, { Circle, Path, Rect } from "react-native-svg";
 export type MansaIconName =
   | "activity"
   | "calendar"
+  | "camera"
   | "cards"
   | "chevronLeft"
   | "chevronRight"
@@ -56,6 +57,11 @@ export function MansaIcon({
           <Path {...props} d="m3.5 10 8.5-7 8.5 7" />
           <Path {...props} d="M5.5 9.5V21h13V9.5" />
           <Path {...props} d="M9.5 21v-6h5v6" />
+        </>
+      ) : name === "camera" ? (
+        <>
+          <Path {...props} d="M4.5 7h3l1.5-2h6l1.5 2h3A1.5 1.5 0 0 1 21 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5v-10A1.5 1.5 0 0 1 4.5 7Z" />
+          <Circle {...props} cx="12" cy="13" r="3.5" />
         </>
       ) : name === "transfer" ? (
         <>

@@ -6,6 +6,7 @@ import { HomeScreen } from "../screens/HomeScreen";
 import { HomeAnalysisScreen, type HomeMapReturn } from "../screens/HomeAnalysisScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
 import type { PaymentView } from "../screens/PaymentsScreen";
+import type { SharedRecipientEntry } from "../api/personal-transfer-link";
 import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { SessionScreen } from "../screens/SessionScreen";
 import { SecurityCenterScreen } from "../screens/SecurityCenterScreen";
@@ -122,12 +123,16 @@ function profileInitials(profile: ClientProfile | null): string | undefined {
 
 export function MainNavigation({
   sharedRequest,
+  sharedRecipient,
+  onConsumeSharedRecipient,
   onConsumeSharedRequest,
   ...runtime
 }: ClientRuntime & {
   onLogout: () => Promise<void>;
   startPhoneVerification?: boolean;
   sharedRequest?: SharedRequestEntry | null;
+  sharedRecipient?: SharedRecipientEntry | null;
+  onConsumeSharedRecipient?: (id: number) => void;
   onConsumeSharedRequest?: (id: number) => void;
 }) {
   const [active, setActive] = useState<ViewName>(
@@ -142,6 +147,15 @@ export function MainNavigation({
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Aperçu");
+  const [linkedRecipient, setLinkedRecipient] = useState<string | null>(null);
+  useEffect(() => {
+    if (!sharedRecipient || active === "ContactVerification") return;
+    setLinkedRecipient(sharedRecipient.handle);
+    setTransferView("Envoyer");
+    setTransferViewRequestKey(current => current + 1);
+    setActive("Virements");
+    onConsumeSharedRecipient?.(sharedRecipient.id);
+  }, [active, sharedRecipient, onConsumeSharedRecipient]);
   const [notificationRequestReference, setNotificationRequestReference] = useState<string | null>(
     null,
   );
@@ -218,6 +232,7 @@ export function MainNavigation({
   }, [runtime.connectionState, runtime.session]);
 
   const openTransferView = (view: PaymentView) => {
+    setLinkedRecipient(null);
     setNotificationRequestReference(null);
     setActivityExpenseFlow(null);
     setTransferView(view);
@@ -404,8 +419,8 @@ export function MainNavigation({
         secondaryAction={
           active === "Virements"
             ? {
-                accessibilityLabel: "Ouvrir un nouveau paiement ou virement",
-                icon: "plus",
+                accessibilityLabel: "Caméra · Payer ou recevoir par QR",
+                icon: "camera",
                 onPress: () => {
                   setTransferQuickSheetRequestKey((current) => current + 1);
                 },
@@ -484,6 +499,7 @@ export function MainNavigation({
               {...runtime}
               expenseShareSource={expenseShareSource}
               initialView={transferView}
+              initialTransferRecipient={linkedRecipient}
               notificationRequestReference={notificationRequestReference}
               onClearNotificationRequest={() => {
                 setNotificationRequestReference(null);

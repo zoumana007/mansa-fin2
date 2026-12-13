@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { Share, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import type { ClientRuntime } from "../api/client-session";
 import { formatMinorAmount } from "../api/wallet";
@@ -11,7 +12,10 @@ import {
   resolveMerchantQr,
 } from "../api/qr-payment";
 import type { CompletedQrPayment, ResolvedMerchantQr } from "../api/qr-payment";
-import { GlassPanel } from "@mansa/mobile-ui";
+import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
+import { MansaIcon } from "../components/MansaIcon";
+import { ClipboardFeedback, useClipboardFeedback } from "../components/ClipboardFeedback";
+import { parsePersonalTransferLink } from "../api/personal-transfer-link";
 import { ActionButton } from "../components/ActionButton";
 import { ContentState } from "../components/ContentState";
 import { QrScanner } from "../components/QrScanner";
@@ -25,16 +29,65 @@ import { OperationReceiptPreviewButton } from "../components/OperationReceiptPre
 
 const qrTheme = clientSpaceThemes.transfers;
 
-export function QrPaymentScreen(props: ClientRuntime) {
+type QrProps = ClientRuntime & { onClose?: () => void; onRecipient?: (handle: string) => void; allowPay?: boolean };
+
+export function QrPaymentScreen({ onClose, allowPay = true, ...props }: QrProps) {
+  const [tab, setTab] = useState<"Payer" | "Recevoir">("Payer");
+  const Frame = onClose ? SafeAreaView : View;
   return (
-    <QrPaymentJourney
-      key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])}
-      {...props}
-    />
+    <Frame style={styles.qrScreen}>
+      <View style={styles.qrHeader}>
+        {onClose ? <MotionPressable accessibilityRole="button" accessibilityLabel="Fermer le QR" onPress={onClose} style={styles.circleButton}><MansaIcon name="close" color={colors.text} size={24} /></MotionPressable> : <View style={styles.headerSpacer} />}
+        <View accessibilityRole="tablist" style={styles.qrSegments}>
+          {(["Payer", "Recevoir"] as const).map(item => <MotionPressable key={item} accessibilityRole="tab" accessibilityState={{ selected: tab === item }} onPress={() => setTab(item)} style={[styles.qrSegment, tab === item && styles.qrSegmentSelected]}><Text style={styles.segmentText}>{item}</Text></MotionPressable>)}
+        </View>
+        <View style={styles.headerSpacer} />
+      </View>
+      {allowPay ? <View style={tab === "Payer" ? styles.qrBody : styles.hidden}>
+        <QrPaymentJourney key={JSON.stringify([props.session?.apiBaseUrl, props.session?.payerWalletId])} {...props} scannerVisible={tab === "Payer"} startScanning={onClose !== undefined} />
+      </View> : tab === "Payer" ? <ContentState state="empty" message="Le paiement QR n’est pas disponible pour ce compte." /> : null}
+      {tab === "Recevoir" ? <ReceiveQr {...props} /> : null}
+    </Frame>
   );
 }
 
-function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
+function ReceiveQr({ connectionState, session }: ClientRuntime) {
+  const [profile, setProfile] = useState<ClientProfile | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const [shareError, setShareError] = useState(false);
+  const clipboard = useClipboardFeedback();
+  useEffect(() => {
+    let active = true;
+    setProfile(null);
+    setLoaded(false);
+    if (session !== null && connectionState === "online") void getClientProfileOverview(session).then(
+      overview => { if (active) { setProfile(overview.profile); setLoaded(true); } },
+      () => { if (active) setLoaded(true); },
+    );
+    return () => { active = false; };
+  }, [session, connectionState]);
+  const handle = profile?.username;
+  if (!handle) return <ContentState message={session !== null && connectionState === "online" && !loaded ? "Chargement de votre QR Mansa…" : "Votre QR nécessite un profil Mansa connecté."} state={session !== null && connectionState === "online" && !loaded ? "loading" : "empty"} />;
+  const link = `mansa://transfer/${handle}`;
+  return <ScrollView contentContainerStyle={styles.receiveContent}>
+    <View style={styles.personalQrCard}>
+      <View accessibilityLabel="QR personnel Mansa" style={styles.qrFrame}>
+        <QRCode backgroundColor="#F7F9FC" color="#101828" size={182} value={link} />
+      </View>
+      <MotionPressable accessibilityRole="button" accessibilityLabel="Copier mon identifiant Mansa" onPress={() => void clipboard.copy(`@${handle}`)} style={styles.handleRow}>
+        <Text style={styles.personalHandle}>@{handle}</Text><MansaIcon name="cards" color={colors.text} size={17} />
+      </MotionPressable>
+      <Text style={styles.receiveNote}>Partagez votre QR pour qu’un utilisateur Mansa vous retrouve et puisse vous envoyer de l’argent.</Text>
+      <MotionPressable accessibilityRole="button" onPress={() => { setShareError(false); void Share.share({ message: link }).catch(() => setShareError(true)); }} style={styles.sharePill}>
+        <MansaIcon name="share" color="#101828" size={19} /><Text style={styles.shareLabel}>Partager le lien</Text>
+      </MotionPressable>
+      {shareError ? <Text style={styles.body}>Le partage n’a pas pu être ouvert.</Text> : null}
+    </View>
+    {clipboard.notice ? <ClipboardFeedback key={clipboard.notice.version} status={clipboard.notice.status} /> : null}
+  </ScrollView>;
+}
+
+function QrPaymentJourney({ connectionState, session, onRecipient, scannerVisible, startScanning }: ClientRuntime & { onRecipient?: ((handle: string) => void) | undefined; scannerVisible: boolean; startScanning: boolean }) {
   const [qrPayload, setQrPayload] = useState("");
   const [resolved, setResolved] = useState<ResolvedMerchantQr | null>(null);
   const [completed, setCompleted] = useState<CompletedQrPayment | null>(null);
@@ -47,10 +100,8 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
   const [closure, setClosure] = useState<PendingQrPayment | null>(null);
   const [journal, setJournal] = useState<"loading" | "ready" | "error">("loading");
   const inFlight = useRef(false);
-  const [scanning, setScanning] = useState(false);
+  const [scanning, setScanning] = useState(startScanning);
   const [error, setError] = useState<string | null>(null);
-  const [profile, setProfile] = useState<ClientProfile | null>(null);
-  const [showPersonalQr, setShowPersonalQr] = useState(false);
   const apiBaseUrl = session?.apiBaseUrl;
   const payerWalletId = session?.payerWalletId;
 
@@ -73,21 +124,6 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     };
   }, [apiBaseUrl, payerWalletId]);
 
-  useEffect(() => {
-    if (session === null || connectionState !== "online") return;
-    let active = true;
-    void getClientProfileOverview(session)
-      .then((overview) => {
-        if (active) setProfile(overview.profile);
-      })
-      .catch(() => {
-        if (active) setProfile(null);
-      });
-    return () => {
-      active = false;
-    };
-  }, [connectionState, session]);
-
   if (session === null)
     return <ContentState message="Connectez-vous pour effectuer un paiement QR." state="empty" />;
 
@@ -108,6 +144,11 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
     if (inFlight.current || uncertain || journal !== "ready") return;
     if (!canUseQrPayment(connectionState, true)) {
       setError("Un paiement QR doit être validé en ligne par Mansa.");
+      return;
+    }
+    const personalHandle = parsePersonalTransferLink(candidate);
+    if (personalHandle && onRecipient) {
+      onRecipient(personalHandle);
       return;
     }
     const normalized = normalizeMerchantQrPayload(candidate);
@@ -268,7 +309,7 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
         ) : null}
       </ScrollView>
     );
-  if (scanning)
+  if (scanning && scannerVisible)
     return (
       <QrScanner
         onCancel={() => {
@@ -363,45 +404,6 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
       </View>
       {resolved === null ? (
         <>
-          <View style={styles.qrActions}>
-            <ActionButton
-              accessibilityHint="Affiche votre QR Mansa personnel"
-              onPress={() => {
-                setShowPersonalQr((current) => !current);
-              }}
-              variant="secondary"
-            >
-              {showPersonalQr ? "Masquer mon QR" : "Afficher mon QR"}
-            </ActionButton>
-          </View>
-          {!showPersonalQr ? null : profile === null ? (
-            <ContentState
-              message="Votre QR personnel sera disponible dès que votre profil Mansa aura été chargé."
-              state="loading"
-            />
-          ) : (
-            <GlassPanel accentColor={qrTheme.accent} style={styles.personalQrCard}>
-              <Text style={styles.label}>MON QR MANSA</Text>
-              <View accessibilityLabel="QR personnel Mansa" style={styles.qrFrame}>
-                <QRCode
-                  backgroundColor="#F7F9FC"
-                  color="#101828"
-                  size={188}
-                  value={`mansa://transfer/${profile.username}`}
-                />
-              </View>
-              <Text style={styles.heading}>
-                {profile.firstName} {profile.lastName}
-              </Text>
-              <Text selectable style={styles.personalHandle}>
-                @{profile.username}
-              </Text>
-              <Text style={styles.body}>
-                Ce QR partage uniquement votre identifiant Mansa public. Il ne contient ni solde, ni
-                jeton, ni donnée bancaire.
-              </Text>
-            </GlassPanel>
-          )}
           <ActionButton
             accessibilityHint="Ouvre la caméra pour scanner un QR commerçant"
             disabled={connectionState !== "online"}
@@ -482,6 +484,21 @@ function QrPaymentJourney({ connectionState, session }: ClientRuntime) {
 
 const f = visual.foundations;
 const styles = StyleSheet.create({
+  qrScreen: { flex: 1, backgroundColor: f.canvas },
+  qrBody: { flex: 1 },
+  hidden: { display: "none" },
+  qrHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: spacing.sm },
+  circleButton: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: f.raisedSurface },
+  headerSpacer: { width: 44 },
+  qrSegments: { flexDirection: "row", backgroundColor: f.surface, padding: 3, borderRadius: 26 },
+  qrSegment: { paddingHorizontal: spacing.md, minHeight: 40, alignItems: "center", justifyContent: "center", borderRadius: 22 },
+  qrSegmentSelected: { backgroundColor: f.raisedSurface },
+  segmentText: { color: f.textPrimary, fontSize: typography.body, fontWeight: "700" },
+  receiveContent: { flexGrow: 1, padding: spacing.lg, justifyContent: "center" },
+  receiveNote: { color: f.textSecondary, textAlign: "center", lineHeight: 22 },
+  handleRow: { minHeight: 44, flexDirection: "row", gap: spacing.xs, alignItems: "center" },
+  sharePill: { minHeight: 46, paddingHorizontal: spacing.lg, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: 24, backgroundColor: "#F7F9FC" },
+  shareLabel: { color: "#101828", fontSize: typography.body, fontWeight: "700" },
   container: { backgroundColor: f.canvas, flexGrow: 1, gap: spacing.md, padding: spacing.md },
   intro: { gap: spacing.xs, paddingVertical: spacing.xs },
   title: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
@@ -494,10 +511,9 @@ const styles = StyleSheet.create({
   card: {
     gap: spacing.sm,
   },
-  qrActions: { alignItems: "flex-start" },
-  personalQrCard: { alignItems: "center", gap: spacing.sm, paddingVertical: spacing.lg },
+  personalQrCard: { alignItems: "center", gap: spacing.md, paddingHorizontal: spacing.md, paddingVertical: spacing.xl, borderRadius: 26, borderWidth: StyleSheet.hairlineWidth, borderColor: f.border, backgroundColor: f.surface },
   qrFrame: { backgroundColor: "#F7F9FC", borderRadius: radius.lg, padding: spacing.md },
-  personalHandle: { color: qrTheme.accent, fontSize: typography.body, fontWeight: "800" },
+  personalHandle: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   input: {
     backgroundColor: f.surface,
     borderColor: f.border,

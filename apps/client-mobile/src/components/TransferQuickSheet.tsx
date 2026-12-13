@@ -43,19 +43,21 @@ export function TransferQuickSheet({
   onClose,
   onSelect,
   onSendToRecipient,
+  initialMode,
   ...runtime
 }: ClientRuntime & {
   onClose: () => void;
   onSelect: (view: PaymentView) => void;
   onSendToRecipient: (recipientHandle: string) => void;
+  initialMode?: "Mobile Money" | "Banque" | "Carte" | "international";
 }) {
   const [profile, setProfile] = useState<ClientProfile | null>(null);
   const [query, setQuery] = useState("");
   const [lookupError, setLookupError] = useState<string | null>(null);
-  const [unavailableMode, setUnavailableMode] = useState<string | null>(null);
+  const [unavailableMode, setUnavailableMode] = useState<string | null>(initialMode === "international" ? null : initialMode ?? null);
   const [lookingUp, setLookingUp] = useState(false);
   const clipboard = useClipboardFeedback();
-  const [mapOpen, setMapOpen] = useState(false);
+  const [mapOpen, setMapOpen] = useState(initialMode === "international");
   const [countryQuery, setCountryQuery] = useState("");
   const [destination, setDestination] = useState<{ code: string; name: string } | null>(null);
   const lookup = useRef<symbol | null>(null);
