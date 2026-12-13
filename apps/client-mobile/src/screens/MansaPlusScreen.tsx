@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Animated,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -37,6 +36,7 @@ import { ContentState } from "../components/ContentState";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 import { bannerPage, selectMansaPlusBanners } from "../utils/mansa-plus-banners";
+import { mansaPlusLabels } from "../utils/mansa-plus-labels";
 import {
   bannerPreferencesKey,
   loadBannerPreference,
@@ -72,18 +72,91 @@ const products: readonly {
   icon: MansaIconName;
   destination: MansaPlusDestination;
 }[] = [
-  { title: "Miles", icon: "send", destination: "FLIGHTS" },
-  { title: "Séjours", icon: "home", destination: "TRAVEL" },
+  { title: mansaPlusLabels.FLIGHTS, icon: "send", destination: "FLIGHTS" },
+  { title: mansaPlusLabels.TRAVEL, icon: "home", destination: "TRAVEL" },
   { title: "eSIM", icon: "cards", destination: "ESIM" },
-  { title: "Magasins", icon: "services", destination: "PARTNERS" },
+  { title: mansaPlusLabels.PARTNERS, icon: "services", destination: "PARTNERS" },
   { title: "Cartes cadeaux", icon: "ticket", destination: "GIFT_CARDS" },
   { title: "Lounges", icon: "globe", destination: "LOUNGES" },
   { title: "Mansa Points", icon: "sparkle", destination: "POINTS" },
-  { title: "Pass coupe-file", icon: "chevronRight", destination: "FAST_TRACK" },
+  { title: mansaPlusLabels.FAST_TRACK, icon: "chevronRight", destination: "FAST_TRACK" },
   { title: "Expériences", icon: "calendar", destination: "EXPERIENCES" },
   { title: "Événements", icon: "ticket", destination: "EVENTS" },
   { title: "Assurance voyage", icon: "shield", destination: "TRAVEL_INSURANCE" },
 ];
+
+const spotlight = [
+  {
+    destination: "TRAVEL",
+    kicker: "L’ESCAPADE",
+    title: "Changer d’air",
+    description: "Voyages et séjours",
+  },
+  {
+    destination: "EXPERIENCES",
+    kicker: "LES DÉCOUVERTES",
+    title: "Sortir de l’ordinaire",
+    description: "Expériences et événements",
+  },
+  {
+    destination: "GIFT_CARDS",
+    kicker: "LE PETIT GESTE",
+    title: "Offrir autrement",
+    description: "Cartes cadeaux",
+  },
+] as const;
+
+const showcaseExamples = [
+  {
+    destination: "TRAVEL",
+    title: "Maison Naya",
+    description: "Exemple d’une offre de séjour proposée par un partenaire.",
+  },
+  {
+    destination: "GIFT_CARDS",
+    title: "Atelier Kora",
+    description: "Exemple d’une carte cadeau proposée par une boutique partenaire.",
+  },
+] as const;
+
+const showcaseTypes = new Set(["PARTNER_GRID", "PARTNER_HORIZONTAL_RAIL", "REWARD_OFFER_CARD"]);
+
+function ShowcaseCard({
+  title,
+  description,
+  label,
+  destination,
+  imageUrl,
+  onPress,
+}: {
+  title: string;
+  description?: string | undefined;
+  label?: string | undefined;
+  destination?: MansaPlusDestination | undefined;
+  imageUrl?: string | undefined;
+  onPress?: (() => void) | undefined;
+}) {
+  const content = (
+    <>
+      <PlusEditorialImage destination={destination ?? "PARTNERS"} imageUrl={imageUrl} />
+      <View style={styles.showcaseCopy}>
+        {label ? <Text style={styles.editorialKicker}>{label}</Text> : null}
+        <View style={styles.showcaseTitleRow}>
+          <Text style={styles.showcaseTitle}>{title}</Text>
+          {onPress ? <MansaIcon name="chevronRight" size={18} color={colors.accent} /> : null}
+        </View>
+        {description ? <Text style={styles.body}>{description}</Text> : null}
+      </View>
+    </>
+  );
+  return onPress ? (
+    <MotionPressable accessibilityRole="button" onPress={onPress} style={styles.showcaseCard}>
+      {content}
+    </MotionPressable>
+  ) : (
+    <View style={styles.showcaseCard}>{content}</View>
+  );
+}
 
 const historyLabels = {
   EARN: "Points gagnés",
@@ -166,9 +239,9 @@ function PlusLanding({
           <Svg width="100%" height="100%">
             <Defs>
               <LinearGradient id="plusHeroGlow" x1="20%" y1="0%" x2="75%" y2="100%">
-                <Stop offset="0" stopColor="#6139AF" stopOpacity={0.65} />
-                <Stop offset="0.62" stopColor="#352B81" stopOpacity={0.4} />
-                <Stop offset="1" stopColor="#252055" stopOpacity={0} />
+                <Stop offset="0" stopColor={colors.accent} stopOpacity={0.17} />
+                <Stop offset="0.62" stopColor={colors.surfaceRaised} />
+                <Stop offset="1" stopColor={colors.surface} />
               </LinearGradient>
             </Defs>
             <Rect width="100%" height="100%" fill="url(#plusHeroGlow)" />
@@ -194,7 +267,7 @@ function PlusLanding({
           onPress={() => onNavigate("POINTS")}
           style={styles.landingPill}
         >
-          <Text style={styles.landingButtonText}>Mes Mansa Points</Text>
+          <Text style={styles.pointsLink}>Mes points ›</Text>
         </MotionPressable>
         <View style={styles.landingActions}>
           {(
@@ -419,6 +492,31 @@ function SectionItem({
   const actionable = isActionable(item);
   const availability =
     item.availability === undefined ? undefined : availabilityLabel[item.availability];
+  if (variant === "banner") {
+    return (
+      <MotionPressable
+        accessibilityRole="button"
+        onPress={() => {
+          if (item.destination !== undefined && actionable) onNavigate(item.destination);
+          else onOpenItem(item);
+        }}
+        style={styles.editorialBanner}
+      >
+        <View style={styles.editorialCopy}>
+          <Text style={styles.editorialKicker}>{item.badge ?? availability ?? "À LA UNE"}</Text>
+          <Text style={styles.editorialTitle}>{item.title}</Text>
+          {item.subtitle ? <Text style={styles.historyDetail}>{item.subtitle}</Text> : null}
+        </View>
+        <View style={styles.editorialArt}>
+          <PlusEditorialImage
+            destination={item.destination ?? "PARTNERS"}
+            imageUrl={item.imageUrl}
+            compact
+          />
+        </View>
+      </MotionPressable>
+    );
+  }
   return (
     <MotionPressable
       accessibilityHint={
@@ -432,11 +530,7 @@ function SectionItem({
         if (item.destination !== undefined && actionable) onNavigate(item.destination);
         else onOpenItem(item);
       }}
-      style={[
-        styles.itemCard,
-        variant === "banner" && styles.bannerCard,
-        variant === "mini" && styles.miniCard,
-      ]}
+      style={[styles.itemCard, variant === "mini" && styles.miniCard]}
     >
       {variant === "mini" ? null : (
         <PlusEditorialImage destination={item.destination} imageUrl={item.imageUrl} />
@@ -643,50 +737,6 @@ function MansaPlusSectionRenderer({
   }
   if (section.componentType === "LOYALTY_HERO")
     return <LoyaltyHero items={section.items} onNavigate={onNavigate} />;
-  if (
-    section.componentType === "PARTNER_GRID" ||
-    section.componentType === "PARTNER_HORIZONTAL_RAIL"
-  ) {
-    return (
-      <View style={styles.landingPanel}>
-        <Text accessibilityRole="header" style={styles.landingSectionTitle}>
-          Marques populaires
-        </Text>
-        <View style={styles.brandGrid}>
-          {section.items.map((item) => (
-            <MotionPressable
-              key={item.id}
-              accessibilityRole="button"
-              onPress={() => {
-                if (item.destination && isActionable(item)) onNavigate(item.destination);
-                else onOpenItem(item);
-              }}
-              style={styles.brandCard}
-              containerStyle={styles.brandColumn}
-            >
-              <View style={styles.brandLogo}>
-                {item.imageUrl ? (
-                  <Image
-                    resizeMode="cover"
-                    source={{ uri: item.imageUrl }}
-                    style={StyleSheet.absoluteFill}
-                  />
-                ) : (
-                  <ItemIcon item={item} size={24} />
-                )}
-              </View>
-              <Text numberOfLines={1} style={styles.productLabel}>
-                {item.title}
-              </Text>
-              {item.pointsLabel || item.badge ? (
-                <Text style={styles.brandBadge}>{item.pointsLabel ?? item.badge}</Text>
-              ) : null}
-            </MotionPressable>
-          ))}
-        </View>
-      </View>
-    );
-  }
   if (section.componentType === "DISCOVERY_CHIP_ROW" || section.componentType === "FILTER_CHIP_ROW")
     return <DiscoveryChips onNavigate={onNavigate} section={section} />;
 
@@ -900,7 +950,6 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
   const publishedBanners = visibleSections.filter(
     (section) => section.componentType === "SMART_BANNER_CAROUSEL" && section.items.length > 0,
   );
-  const partnerTypes = new Set(["PARTNER_GRID", "PARTNER_HORIZONTAL_RAIL"]);
   const campaigns = visibleSections.filter(
     (section) => section.componentType === "CAMPAIGN_PROGRESS_CARD",
   );
@@ -911,6 +960,13 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
       !publishedBanners.includes(section) &&
       !campaigns.includes(section),
   );
+  const showcaseItems = [
+    ...new Map(
+      rest
+        .filter((section) => showcaseTypes.has(section.componentType))
+        .flatMap((section) => section.items.map((item) => [item.id, item] as const)),
+    ).values(),
+  ];
   return (
     <>
       <PlusLanding
@@ -924,38 +980,72 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
             publishedBanners.map(renderSection)
           ) : (
             <MansaPlusBannerRail
-              items={products
-                .filter((product) =>
-                  ["TRAVEL", "EXPERIENCES", "PARTNERS"].includes(product.destination),
-                )
-                .map((product) => ({
-                  id: product.destination,
-                  element: (
-                    <MotionPressable
-                      accessibilityRole="button"
-                      onPress={() => onNavigate(product.destination)}
-                      style={styles.editorialBanner}
-                    >
-                      <Text style={styles.landingButtonText}>{product.title}</Text>
-                      <View style={styles.editorialArt}>
-                        <PlusEditorialImage destination={product.destination} compact />
-                      </View>
-                    </MotionPressable>
-                  ),
-                }))}
+              items={spotlight.map((product) => ({
+                id: product.destination,
+                element: (
+                  <MotionPressable
+                    accessibilityRole="button"
+                    onPress={() => onNavigate(product.destination)}
+                    style={styles.editorialBanner}
+                  >
+                    <View style={styles.editorialCopy}>
+                      <Text style={styles.editorialKicker}>{product.kicker}</Text>
+                      <Text style={styles.editorialTitle}>{product.title}</Text>
+                      <Text style={styles.historyDetail}>{product.description}</Text>
+                    </View>
+                    <View style={styles.editorialArt}>
+                      <PlusEditorialImage destination={product.destination} compact />
+                    </View>
+                  </MotionPressable>
+                ),
+              }))}
             />
           )
         }
         campaigns={campaigns.map(renderSection)}
         afterProducts={
           <>
-            {rest.filter((section) => partnerTypes.has(section.componentType)).map(renderSection)}
-            {rest.filter((section) => !partnerTypes.has(section.componentType)).map(renderSection)}
+            <View style={styles.section}>
+              <Text style={styles.editorialKicker}>LA VITRINE MANSA+</Text>
+              <Text accessibilityRole="header" style={styles.sectionTitle}>
+                Offres et marques
+              </Text>
+              {showcaseItems.length ? (
+                showcaseItems.map((item) => (
+                  <ShowcaseCard
+                    key={item.id}
+                    title={item.title}
+                    description={item.subtitle}
+                    label={
+                      item.pointsLabel ??
+                      item.badge ??
+                      availabilityLabel[item.availability ?? "AVAILABLE"]
+                    }
+                    destination={item.destination}
+                    imageUrl={item.imageUrl}
+                    onPress={() => {
+                      if (item.destination && isActionable(item)) onNavigate(item.destination);
+                      else setSelectedItem(item);
+                    }}
+                  />
+                ))
+              ) : (
+                <>
+                  <Text style={styles.body}>
+                    Aperçu de la vitrine. Ces exemples ne sont pas disponibles à l’achat.
+                  </Text>
+                  {showcaseExamples.map((example) => (
+                    <ShowcaseCard key={example.title} {...example} label="EXEMPLE FICTIF" />
+                  ))}
+                </>
+              )}
+            </View>
+            {rest.filter((section) => !showcaseTypes.has(section.componentType)).map(renderSection)}
             {data?.state !== "READY" ? (
               <Text style={styles.freshness}>
                 {data?.message ??
                   "Les offres s’affichent à partir d’un snapshot publié et éligible."}{" "}
-                Aucun point, avantage, partenaire ou offre n’est simulé.
+                Aucun point, avantage, partenaire ou offre n’est simulé comme contenu actif.
               </Text>
             ) : null}
             {hasPromotions ? (
@@ -991,82 +1081,63 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
 }
 
 const styles = StyleSheet.create({
-  heroGlow: { position: "absolute", top: -16, bottom: 0, left: -16, right: -16 },
-  brandGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-start", gap: 5 },
-  brandColumn: { width: "32%" },
-  brandCard: {
-    flex: 1,
-    padding: 9,
-    gap: 8,
-    minHeight: 103,
+  heroGlow: { position: "absolute", top: 0, bottom: 0, left: 0, right: 0 },
+  landingHero: {
     alignItems: "center",
-    borderRadius: radius.lg,
-    backgroundColor: "rgba(0,0,0,0.16)",
-  },
-  brandLogo: {
-    width: 49,
-    height: 49,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    paddingTop: 16,
+    gap: 3,
+    paddingBottom: 9,
     overflow: "hidden",
-    alignItems: "center",
-    justifyContent: "center",
+    borderRadius: radius.lg,
+    borderColor: colors.border,
+    borderWidth: StyleSheet.hairlineWidth,
+    backgroundColor: colors.surface,
   },
-  brandBadge: {
-    color: colors.text,
-    fontSize: 11,
-    fontWeight: "700",
-    backgroundColor: "rgba(255,255,255,0.13)",
-    borderRadius: radius.pill,
-    paddingVertical: 3,
-    paddingHorizontal: 7,
-  },
-  landingHero: { alignItems: "center", paddingTop: 38, gap: 7, paddingBottom: 16 },
-  landingLabel: { color: colors.text, fontSize: 17, fontWeight: "600", textAlign: "center" },
+  landingLabel: { color: colors.text, fontSize: 14, fontWeight: "600", textAlign: "center" },
   landingBalance: {
     color: colors.text,
-    fontSize: 56,
+    fontSize: 42,
     fontWeight: "800",
     letterSpacing: -2,
     textAlign: "center",
   },
-  landingLead: { color: colors.textMuted, fontSize: 14, textAlign: "center" },
+  landingLead: { color: colors.textMuted, fontSize: 12, textAlign: "center" },
   landingPill: {
-    backgroundColor: "rgba(255,255,255,0.17)",
-    paddingHorizontal: 22,
-    paddingVertical: 11,
+    paddingHorizontal: 14,
+    minHeight: 44,
+    justifyContent: "center",
     borderRadius: radius.pill,
-    marginTop: 14,
   },
-  landingActions: { flexDirection: "row", alignSelf: "stretch", marginTop: 17 },
+  pointsLink: { color: colors.accent, fontSize: 13, fontWeight: "700" },
+  landingActions: { flexDirection: "row", alignSelf: "stretch", paddingHorizontal: 5 },
   actionCell: { flex: 1 },
-  landingAction: { alignItems: "center", gap: 8, minHeight: 72 },
+  landingAction: { alignItems: "center", gap: 4, minHeight: 55 },
   roundAction: {
-    backgroundColor: "rgba(255,255,255,0.15)",
-    width: 49,
-    height: 49,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    width: 40,
+    height: 40,
     borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
   },
-  landingButtonText: { color: colors.text, fontSize: 15, fontWeight: "600" },
+  landingButtonText: { color: colors.text, fontSize: 13, fontWeight: "600" },
   landingPanel: {
-    gap: 14,
+    gap: 9,
     borderRadius: radius.lg,
-    padding: 14,
-    backgroundColor: "rgba(255,255,255,0.08)",
+    padding: 12,
+    backgroundColor: colors.surface,
   },
   landingSectionTitle: { color: colors.textMuted, fontSize: 16, fontWeight: "600" },
-  productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 14 },
+  productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 10 },
   productColumn: { width: "25%" },
   productCell: { alignItems: "center", gap: 5, paddingHorizontal: 2 },
   productIcon: {
     width: "79%",
-    maxWidth: 68,
+    maxWidth: 49,
     aspectRatio: 1,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 16,
+    borderRadius: 13,
     backgroundColor: "rgba(255,255,255,0.11)",
   },
   productLabel: { color: colors.text, fontSize: 12, fontWeight: "600", textAlign: "center" },
@@ -1078,7 +1149,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#6154ca",
+    backgroundColor: colors.surfaceRaised,
   },
   historyCopy: { flex: 1 },
   historyDetail: { color: colors.textMuted, fontSize: 12, marginTop: 3 },
@@ -1086,12 +1157,36 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingLeft: 16,
+    padding: 9,
+    paddingLeft: 13,
+    gap: 9,
     borderRadius: radius.lg,
     overflow: "hidden",
-    backgroundColor: "rgba(255,255,255,0.08)",
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
   },
-  editorialArt: { width: "44%" },
+  editorialArt: { width: "41%" },
+  editorialCopy: { flex: 1, gap: 4 },
+  editorialKicker: { color: colors.accent, fontSize: 10, fontWeight: "800", letterSpacing: 1.15 },
+  editorialTitle: { color: colors.text, fontSize: 18, fontWeight: "800", letterSpacing: -0.5 },
+  showcaseCard: {
+    overflow: "hidden",
+    padding: 7,
+    borderRadius: radius.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceRaised,
+  },
+  showcaseCopy: { padding: 9, gap: 5 },
+  showcaseTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  showcaseTitle: {
+    color: colors.text,
+    flex: 1,
+    fontSize: 21,
+    fontWeight: "800",
+    letterSpacing: -0.4,
+  },
   container: { gap: spacing.sm, padding: spacing.md, paddingBottom: spacing.xl },
   centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
   skeleton: { backgroundColor: plusTheme.glow, borderRadius: radius.lg, opacity: 0.72 },
@@ -1167,7 +1262,6 @@ const styles = StyleSheet.create({
     minWidth: 196,
     padding: spacing.sm,
   },
-  bannerCard: { minHeight: 170, width: "100%" },
   miniCard: { flexGrow: 1, minHeight: 136, minWidth: "47%", padding: spacing.md },
   itemTopLine: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   itemIcon: {

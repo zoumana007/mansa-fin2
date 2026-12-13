@@ -10,6 +10,7 @@ import {
 import type { ClientRuntime } from "../api/client-session";
 import { PlusEditorialImage } from "../components/PlusEditorialImage";
 import { DateField } from "../components/DateField";
+import { mansaPlusLabels } from "../utils/mansa-plus-labels";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
 
@@ -93,7 +94,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
       "Les avantages s’afficheront dès qu’ils auront été publiés et que votre compte sera éligible.",
   },
   TRAVEL: {
-    title: "Séjours",
+    title: mansaPlusLabels.TRAVEL,
     eyebrow: "MANSA+",
     icon: "globe",
     description:
@@ -108,7 +109,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
       "Les disponibilités, prix et réservations apparaîtront après activation d’un fournisseur autorisé.",
   },
   FLIGHTS: {
-    title: "Miles",
+    title: mansaPlusLabels.FLIGHTS,
     eyebrow: "MANSA+",
     icon: "globe",
     description:
@@ -164,7 +165,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
       "Les accès ne peuvent être proposés que lorsque les disponibilités du fournisseur sont vérifiées.",
   },
   FAST_TRACK: {
-    title: "Pass coupe-file",
+    title: mansaPlusLabels.FAST_TRACK,
     eyebrow: "VOYAGE",
     icon: "ticket",
     description:
@@ -216,7 +217,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
       "Les expériences ne seront proposées qu’après publication et contrôle de leur source partenaire.",
   },
   PARTNERS: {
-    title: "Magasins",
+    title: mansaPlusLabels.PARTNERS,
     eyebrow: "MANSA+",
     icon: "profile",
     description:

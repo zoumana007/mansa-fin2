@@ -16,6 +16,20 @@ void test("Mansa+ uses skeletons rather than a blocking spinner", async () => {
   assert.doesNotMatch(source, /ActivityIndicator/);
 });
 
+void test("the showcase separates published cards from non-actionable examples", async () => {
+  const source = await readFile(screenUrl, "utf8");
+  assert.match(source, /showcaseItems\.length/);
+  assert.match(source, /REWARD_OFFER_CARD/);
+  assert.match(source, /Ces exemples ne sont pas disponibles à l’achat/);
+  const exampleRender = source.slice(
+    source.indexOf("showcaseExamples.map"),
+    source.indexOf('label="EXEMPLE FICTIF"') + 23,
+  );
+  assert.match(exampleRender, /EXEMPLE FICTIF/);
+  assert.doesNotMatch(exampleRender, /onPress=/);
+  assert.match(source, /stopColor=\{colors\.accent\}/);
+});
+
 void test("Mansa+ keeps campaigns and genuine activity between products and the published catalogue", async () => {
   const source = await readFile(screenUrl, "utf8");
   const landing = source.slice(
