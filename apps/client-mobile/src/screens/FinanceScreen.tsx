@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { loadHomeAppearance, pickHomePhoto, saveHomeAppearance } from "../services/home-appearance-device";
 import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
 import { GlassActionButton, GlassPanel, MotionPressable } from "@mansa/mobile-ui";
@@ -54,7 +54,7 @@ export type FinanceView =
   | "Tontine";
 
 const financeTheme = clientSpaceThemes.finance;
-type FinanceProps = ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number };
+type FinanceProps = ClientRuntime & { initialView?: FinanceView; viewRequestKey?: number; onNavigate?: (view: FinanceView) => void };
 
 export function FinanceScreen(props: FinanceProps) {
   return (
@@ -76,7 +76,7 @@ function readFinance<T>(
   );
 }
 
-function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: FinanceProps) {
+function FinanceJourney({ initialView = "Wallet", viewRequestKey, onNavigate, ...runtime }: FinanceProps) {
   const [view, setView] = useState<FinanceView>(initialView);
   const [walletBalance, setWalletBalance] = useState<WalletBalance | null>(null);
   const [balanceVisible, setBalanceVisible] = useState(false);
@@ -264,7 +264,7 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
             balanceUnavailable={balanceUnavailable || !online}
             summaryUnavailable={summaryUnavailable}
             onRetry={retryFinance}
-            onOpen={setView}
+            onOpen={(next) => next === "Analyse" && onNavigate ? onNavigate(next) : setView(next)}
             onSetBalanceVisible={(visible) => {
               setBalanceVisible(visible);
               void saveBalanceVisibility(visible).catch(() => {
@@ -284,8 +284,8 @@ function FinanceJourney({ initialView = "Wallet", viewRequestKey, ...runtime }: 
         ) : view === "Analyse" ? (
           <FinanceAnalysisScreen
             runtime={runtime}
-            onBack={() => setView("Aperçu")}
-            onManage={(view) => setView(view === "savings" ? "Coffres" : "Budgets")}
+            onBack={() => onNavigate ? onNavigate("Aperçu") : setView("Aperçu")}
+            onManage={(view) => (onNavigate ?? setView)(view === "savings" ? "Coffres" : "Budgets")}
             decision={analysis}
             capabilityUnavailable={capabilityUnavailable || !online}
             balanceVisible={balanceVisible}
@@ -361,6 +361,8 @@ function FinanceOverview({
   spendingSummary: ClientSpendingCategoryTotal[];
   walletBalance: WalletBalance | null;
 }) {
+  const { height } = useWindowDimensions();
+  const balanceHeroHeight = Math.min(480, Math.max(330, Math.round(height * 0.47)));
   const [appearance, setAppearance] = useState<HomeAppearance>(defaultHomeAppearance);
   const [editAppearance, setEditAppearance] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
@@ -399,6 +401,8 @@ function FinanceOverview({
     currencyCode: string,
     exact?: WalletBalance["exactAccountingBalance"],
   ) => (balanceVisible ? formatWalletAmount(amount, currencyCode, exact) : "••••••");
+  const balanceText = walletBalance === null ? "" : displayAmount(walletBalance.availableBalance, walletBalance.currencyCode);
+  const balanceParts = balanceVisible ? /^([−-]?\d[\d \u00a0\u202f]*?)(,\d+)?([ \u00a0\u202f]+[^\d]+)$/.exec(balanceText) : null;
   const entries: {
     description: string;
     icon: MansaIconName;
@@ -466,14 +470,14 @@ function FinanceOverview({
   ];
 
   return (
-    <ScrollView contentContainerStyle={styles.overviewContent}>
-      <View style={[styles.balancePanel, styles.financeCover, appearance.kind === "sahel" ? styles.financeCoverWarm : null]}>
+    <View style={[styles.financeBackdrop, appearance.kind === "sahel" ? styles.financeCoverWarm : null]}>
         {appearance.kind === "photo" ? <>
           <Image accessible={false} source={{ uri: appearance.uri }} style={StyleSheet.absoluteFill} resizeMode="cover" />
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.financeCoverShade]} />
         </> : null}
+    <ScrollView contentContainerStyle={styles.overviewContent}>
+      <View style={[styles.balancePanel, { minHeight: balanceHeroHeight }]}>
         <View style={styles.balancePanelHeader}>
-          <Text style={styles.balanceLabel}>SOLDE DISPONIBLE</Text>
           <GlassActionButton
             accentColor={financeTheme.accent}
             accessibilityHint="Masque ou affiche les montants sur cet appareil"
@@ -485,6 +489,8 @@ function FinanceOverview({
             <MansaIcon color={financeTheme.accent} name={balanceVisible ? "eyeOff" : "eye"} />
           </GlassActionButton>
         </View>
+        <View style={styles.balanceFocus}>
+        <Text style={styles.balanceLabel}>Solde disponible{walletBalance === null ? "" : ` · ${walletBalance.currencyCode}`}</Text>
         {walletBalance === null ? (
           <Text style={styles.balanceUnavailable}>
             {balanceUnavailable
@@ -493,8 +499,8 @@ function FinanceOverview({
           </Text>
         ) : (
           <>
-            <Text style={styles.balanceValue}>
-              {displayAmount(walletBalance.availableBalance, walletBalance.currencyCode)}
+            <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.45} accessibilityLabel={balanceVisible ? balanceText : "Montant masqué"} style={styles.balanceValue}>
+              {balanceParts ? <>{balanceParts[1]}<Text style={styles.balanceValueSuffix}>{balanceParts[2]}{balanceParts[3]}</Text></> : balanceText}
             </Text>
             <View style={styles.balanceDetails}>
               <Text style={styles.balanceDetail}>
@@ -511,25 +517,29 @@ function FinanceOverview({
             </View>
           </>
         )}
+        </View>
+        <View style={styles.balanceControls}>
         <MotionPressable
           accessibilityLabel="Ouvrir le wallet"
           onPress={() => {
             onOpen("Wallet");
           }}
-          style={styles.balanceAction}
+          style={styles.balanceAccountPill}
         >
-          <Text style={styles.balanceActionText}>Voir le wallet</Text>
-          <MansaIcon color={financeTheme.accent} name="chevronDown" size={18} />
+          <Text style={styles.balanceAccountLabel}>Voir le compte</Text>
+          <MansaIcon color={colors.text} name="chevronRight" size={17} />
         </MotionPressable>
         {appearanceScope === null ? null : <MotionPressable accessibilityRole="button" accessibilityState={{ expanded: editAppearance }} onPress={() => setEditAppearance(value => !value)} style={styles.balanceAction}>
           <Text style={styles.balanceActionText}>Personnaliser le fond</Text><MansaIcon name="sparkle" color={colors.text} size={16} />
         </MotionPressable>}
+        </View>
       </View>
       {editAppearance ? <View style={styles.financeCoverOptions}>
         {([["obsidian", "Graphite"], ["sahel", "Sable"], ["photo", "Importer une photo"]] as const).map(([id, label]) => <MotionPressable key={id} accessibilityRole="button" accessibilityState={{ selected: appearance.kind === id }} disabled={savingAppearance} onPress={() => void applyAppearance(id)} style={styles.balanceAction}><Text style={styles.balanceActionText}>{label}</Text></MotionPressable>)}
       </View> : null}
       {appearanceError ? <Text accessibilityLiveRegion="polite" style={styles.summaryText}>{appearanceError}</Text> : null}
 
+      <View style={styles.financeDirectory}>
       <View style={styles.overviewHeading}>
         <Text accessibilityRole="header" style={styles.overviewTitle}>
           Gérer mes finances
@@ -577,13 +587,15 @@ function FinanceOverview({
                       {entry.status ?? entry.description}
                     </Text>
                   </View>
-                  <MansaIcon color={colors.textMuted} name="chevronDown" size={16} />
+                  <MansaIcon color={colors.textMuted} name="chevronRight" size={16} />
                 </MotionPressable>
               ))}
           </View>
         </View>
       ))}
+      </View>
     </ScrollView>
+    </View>
   );
 }
 
@@ -675,31 +687,24 @@ function FinanceAnalysisScreen({
     decision: "CONFIRMED" | "IGNORED",
   ) => void;
 }) {
+  const analysisStatus = (message: string, retry = false) => (
+    <View accessibilityLiveRegion="polite" style={styles.analysisState}>
+      <MotionPressable accessibilityRole="button" onPress={onBack} style={styles.balanceAction}>
+        <MansaIcon name="chevronLeft" color={colors.text} size={19} /><Text style={styles.balanceActionText}>Retour à Finances</Text>
+      </MotionPressable>
+      <Text accessibilityRole="header" style={styles.journeyTitle}>Analyse</Text>
+      <Text style={styles.summaryText}>{message}</Text>
+      {retry ? <ActionButton accessibilityHint="Revérifie l’accès à l’analyse" onPress={onRetry}>Réessayer</ActionButton> : null}
+    </View>
+  );
   if (capabilityUnavailable) {
-    return (
-      <View accessibilityLiveRegion="polite" style={styles.analysisState}>
-        <Text style={styles.summaryText}>Analyse indisponible pour le moment.</Text>
-        <ActionButton accessibilityHint="Revérifie l’accès à l’analyse" onPress={onRetry}>
-          Réessayer
-        </ActionButton>
-      </View>
-    );
+    return analysisStatus("Analyse indisponible pour le moment.", true);
   }
   if (decision === undefined) {
-    return (
-      <View accessibilityLiveRegion="polite" style={styles.analysisState}>
-        <Text style={styles.summaryText}>Chargement de l’analyse…</Text>
-      </View>
-    );
+    return analysisStatus("Chargement de l’analyse…");
   }
   if (!decision.visible || !decision.allowed) {
-    return (
-      <View accessibilityLiveRegion="polite" style={styles.analysisState}>
-        <Text style={styles.summaryText}>
-          {decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte."}
-        </Text>
-      </View>
-    );
+    return analysisStatus(decision.clientMessage ?? "L’analyse financière n’est pas disponible pour votre compte.");
   }
   const displayAmount = (amount: string, currencyCode: string) =>
     balanceVisible ? formatMinorAmount(amount, currencyCode) : "••••••";
@@ -786,9 +791,9 @@ function FinanceAnalysisScreen({
   );
 }
 const styles = StyleSheet.create({
-  financeCover: { backgroundColor: "#181B20", borderRadius: radius.lg, overflow: "hidden" },
+  financeBackdrop: { flex: 1, backgroundColor: "#13181B" },
   financeCoverWarm: { backgroundColor: "#392F28" },
-  financeCoverShade: { backgroundColor: "rgba(10,12,16,0.77)" },
+  financeCoverShade: { backgroundColor: "rgba(10,12,16,0.54)" },
   financeCoverOptions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.sm },
   container: { flex: 1 },
   journeyHeader: {
@@ -807,17 +812,23 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     marginTop: 2,
   },
-  overviewContent: { gap: spacing.md, padding: spacing.md, paddingBottom: spacing.xl },
-  balancePanel: { gap: spacing.sm, padding: spacing.lg },
+  overviewContent: { flexGrow: 1, gap: spacing.md },
+  balancePanel: { position: "relative", paddingHorizontal: spacing.lg, paddingTop: 58, paddingBottom: spacing.sm },
+  financeDirectory: { backgroundColor: "rgba(14,17,20,0.92)", borderTopLeftRadius: radius.lg, borderTopRightRadius: radius.lg, flexGrow: 1, padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
   balancePanelHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
+    position: "absolute",
+    right: spacing.lg,
+    top: spacing.sm,
   },
-  balanceLabel: { color: colors.textMuted, fontSize: 11, fontWeight: "800", letterSpacing: 1.1 },
-  balanceValue: { color: colors.text, fontSize: typography.title, fontWeight: "800" },
-  balanceUnavailable: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22 },
-  balanceDetails: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  balanceFocus: { flex: 1, justifyContent: "center", alignItems: "center", gap: spacing.xs, paddingVertical: spacing.md },
+  balanceControls: { alignItems: "center", gap: spacing.xs },
+  balanceAccountPill: { minHeight: 46, flexDirection: "row", alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.lg, gap: spacing.xs, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: radius.pill },
+  balanceAccountLabel: { color: colors.text, fontSize: typography.body, fontWeight: "700" },
+  balanceLabel: { color: colors.text, fontSize: 15, fontWeight: "500", textAlign: "center" },
+  balanceValue: { color: colors.text, fontSize: 64, fontWeight: "800", letterSpacing: -2, fontVariant: ["tabular-nums"], textAlign: "center", width: "100%" },
+  balanceValueSuffix: { fontSize: 29, letterSpacing: -0.5 },
+  balanceUnavailable: { color: colors.textMuted, fontSize: typography.body, lineHeight: 22, textAlign: "center" },
+  balanceDetails: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: spacing.sm },
   balanceDetail: { color: colors.textMuted, fontSize: typography.caption },
   balanceAction: {
     alignItems: "center",
@@ -833,7 +844,7 @@ const styles = StyleSheet.create({
   overviewHeading: { gap: 3, paddingHorizontal: spacing.xs },
   overviewTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   overviewSubtitle: { color: colors.textMuted, fontSize: typography.caption },
-  overviewGrid: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  overviewGrid: { borderRadius: radius.md, backgroundColor: "rgba(255,255,255,0.035)", paddingHorizontal: spacing.sm },
   section: { gap: spacing.sm },
   sectionTitle: {
     color: colors.textMuted,
@@ -842,16 +853,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xs,
   },
   overviewEntry: {
-    alignItems: "flex-start",
-    backgroundColor: "rgba(24, 38, 36, 0.72)",
-    borderColor: "rgba(244, 248, 245, 0.14)",
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    flexGrow: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    borderBottomColor: "rgba(244, 248, 245, 0.13)",
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: spacing.sm,
-    minHeight: 150,
-    minWidth: "47%",
-    padding: spacing.md,
+    minHeight: 62,
+    paddingVertical: spacing.sm,
   },
   overviewEntryIcon: {
     alignItems: "center",
@@ -861,7 +869,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 42,
   },
-  overviewEntryCopy: { gap: 3 },
+  overviewEntryCopy: { flex: 1, gap: 3 },
   overviewEntryTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800" },
   overviewEntryDescription: {
     color: colors.textMuted,

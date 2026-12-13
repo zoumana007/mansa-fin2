@@ -91,7 +91,8 @@ type ViewName =
   | "LoyaltyPrograms"
   | "MesServices"
   | "CashNetwork"
-  | "HomeAnalysis";
+  | "HomeAnalysis"
+  | "FinanceAnalysis";
 
 type JiniDestination = "Activity" | "Support" | "Virements" | "Finances" | "Mansa+" | "Services";
 
@@ -140,7 +141,7 @@ export function MainNavigation({
   );
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
   const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
-  const [transferView, setTransferView] = useState<PaymentView>("Envoyer");
+  const [transferView, setTransferView] = useState<PaymentView>("Aperçu");
   const [notificationRequestReference, setNotificationRequestReference] = useState<string | null>(
     null,
   );
@@ -235,7 +236,7 @@ export function MainNavigation({
   const openFinanceView = (view: FinanceView) => {
     setFinanceView(view);
     setFinanceViewRequestKey((current) => current + 1);
-    setActive("Finances");
+    setActive(view === "Analyse" ? "FinanceAnalysis" : "Finances");
   };
 
   const openFeature = (view: "Cartes" | "MansaPoints" | "MesServices", returnTo: Tab) => {
@@ -507,11 +508,13 @@ export function MainNavigation({
               quickSheetRequestKey={transferQuickSheetRequestKey}
               viewRequestKey={transferViewRequestKey}
             />
-          ) : active === "Finances" ? (
+          ) : active === "Finances" || active === "FinanceAnalysis" ? (
             <FinanceScreen
+              key={active}
               {...runtime}
               initialView={financeView}
               viewRequestKey={financeViewRequestKey}
+              onNavigate={openFinanceView}
             />
           ) : active === "Activity" ? (
             <ActivityScreen
@@ -756,7 +759,7 @@ export function MainNavigation({
             />
           )}
         </ClientMotionFrame>
-        <View accessibilityRole="tablist" style={styles.tabs}>
+        {active === "FinanceAnalysis" ? null : <View accessibilityRole="tablist" style={styles.tabs}>
           {tabDefinitions.map((tab) => {
             const selected = active === tab.label;
             const theme = clientSpaceThemes[tab.space];
@@ -769,7 +772,7 @@ export function MainNavigation({
                 key={tab.label}
                 onPress={() => {
                   setMansaPlusJourney(null);
-                  if (tab.label === "Virements") openTransferView("Envoyer");
+                  if (tab.label === "Virements") openTransferView("Aperçu");
                   else if (tab.label === "Finances") openFinanceView("Aperçu");
                   else setActive(tab.label);
                 }}
@@ -788,7 +791,7 @@ export function MainNavigation({
               </MotionPressable>
             );
           })}
-        </View>
+        </View>}
       </View>
       {appearanceEditor !== appearanceScope ||
       appearance?.scope !== appearanceScope ||

@@ -1364,12 +1364,12 @@ const styles = StyleSheet.create({
   detailSheet: {
     maxHeight: "95%",
     backgroundColor: colors.surfaceRaised,
-    borderColor: activityTheme.accent,
+    borderColor: colors.border,
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.lg,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+    padding: spacing.md,
   },
   detailHeader: { alignItems: "center", flexDirection: "row", justifyContent: "space-between" },
   actionPopover: {

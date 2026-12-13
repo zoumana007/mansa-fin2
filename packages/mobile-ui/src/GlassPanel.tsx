@@ -23,8 +23,8 @@ export function GlassPanel({
         accentColor === undefined
           ? null
           : {
-              backgroundColor: withOpacity(accentColor, 0.075),
-              borderColor: withOpacity(accentColor, 0.42),
+              backgroundColor: withOpacity(accentColor, 0.045),
+              borderColor: withOpacity(accentColor, 0.22),
             },
         style,
       ]}
@@ -51,18 +51,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    elevation: 3,
+    borderWidth: StyleSheet.hairlineWidth,
     overflow: "hidden",
-    padding: spacing.lg,
-    shadowColor: "#000000",
-    shadowOffset: { height: 12, width: 0 },
-    shadowOpacity: 0.1,
-    shadowRadius: 18,
+    padding: spacing.md,
   },
   highlight: {
-    backgroundColor: "rgba(255, 255, 255, 0.12)",
-    height: 1,
+    backgroundColor: "rgba(255, 255, 255, 0.07)",
+    height: StyleSheet.hairlineWidth,
     left: spacing.md,
     position: "absolute",
     right: spacing.md,

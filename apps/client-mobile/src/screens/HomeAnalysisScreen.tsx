@@ -694,11 +694,13 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, scope = "home
           ) : null}
           {analysisModule === "calendar" ? (
             <Section title="Calendrier des paiements attendus">
+              {balanceVisible ? <ExpectedPaymentsChart items={visibleSubscriptions} /> : null}
               {visibleSubscriptions.length === 0 ? <EmptyInsight label="Aucun paiement récurrent disponible." /> : visibleSubscriptions.slice().sort((a,b) => a.nextExpectedAt.localeCompare(b.nextExpectedAt)).map(item => <Insight key={item.merchantId + item.currencyCode} label={rangeDate.format(new Date(item.nextExpectedAt)) + " · " + item.merchantName} value={displayAmount(item.amount, item.currencyCode)} />)}
             </Section>
           ) : null}
           {analysisModule === "subscriptions" ? (
             <Section title="Paiements récurrents">
+              {balanceVisible ? <ExpectedPaymentsChart items={visibleSubscriptions} /> : null}
               {subscriptions.state === "ready" && balanceVisible && visibleSubscriptions.length > 0 ? <SubscriptionSummary items={visibleSubscriptions} onCalendar={() => selectModule("calendar")} /> : null}
 
               {subscriptions.state === "failed" ? (
@@ -1126,6 +1128,48 @@ function ChartTicks({ labels, trend = false }: { labels: readonly string[]; tren
   return <View style={[styles.axisLabels, trend ? styles.trendTicks : null]}>{labels.map((label, index) => <Text key={index} style={styles.axisText}>{label}</Text>)}</View>;
 }
 
+function ExpectedPaymentsChart({ items }: { items: readonly Pick<ClientSubscriptionCandidate, "currencyCode" | "amount" | "nextExpectedAt">[] }) {
+  const [picked, setPicked] = useState<{ currency: string; index: number } | null>(null);
+  const day = 86_400_000;
+  const start = utcToday();
+  const dated = items.filter(item => Date.parse(item.nextExpectedAt) >= start && Date.parse(item.nextExpectedAt) < start + 30 * day);
+  const currencies = [...new Set(dated.map(item => item.currencyCode))];
+  return <>{currencies.map(currency => {
+    const offsets = [0, 7, 14, 21, 29];
+    const totals = offsets.map(offset => dated.reduce((sum, item) =>
+      item.currencyCode === currency && Date.parse(item.nextExpectedAt) < start + (offset + 1) * day
+        ? sum + BigInt(item.amount) : sum, 0n));
+    const max = totals[4] ?? 0n;
+    if (max <= 0n) return null;
+    const selected = picked?.currency === currency ? picked.index : 4;
+    const x = (index: number) => 8 + (offsets[index] ?? 0) * 284 / 29;
+    const y = (index: number) => 92 - Number((totals[index] ?? 0n) * 8000n / max) / 100;
+    const date = (index: number) => rangeDate.format(new Date(start + (offsets[index] ?? 0) * day));
+    return <View key={currency} style={styles.goalTile}>
+      <Text accessibilityRole="header" style={styles.mapTitle}>Paiements attendus · 30 jours</Text>
+      <Text accessibilityLiveRegion="polite" style={styles.summaryAmount}>{formatMinorAmount((totals[selected] ?? 0n).toString(), currency)}</Text>
+      <Text style={styles.heroBody}>Estimés d’après les échéances détectées · cumul au {date(selected)}</Text>
+      <Text style={[styles.axisTitle, styles.trendAxisTitle]}>Montant cumulé · {currency}</Text>
+      <View style={styles.trendPlot}>
+        <View style={styles.demoChart}>
+          <Svg width="100%" height={100} viewBox="0 0 300 100" preserveAspectRatio="none">
+            {[12, 32, 52, 72, 92].map(tick => <Path key={tick} d={`M8 ${tick} H292`} stroke={foundation.border} />)}
+            <Polyline points={totals.map((_, index) => `${x(index)},${y(index)}`).join(" ")} fill="none" stroke={foundation.positive} strokeWidth={2.5} />
+            <Circle cx={x(selected)} cy={y(selected)} r={4} fill={foundation.positive} />
+          </Svg>
+        </View>
+        <ChartTicks trend labels={[4n, 3n, 2n, 1n, 0n].map(tick => formatMinorAmount((max * tick / 4n).toString(), currency))} />
+      </View>
+      <View style={styles.trendAxisLabels}>{offsets.map((offset, index) =>
+        <MotionPressable key={offset} accessibilityRole="button" accessibilityState={{ selected: index === selected }} onPress={() => setPicked({ currency, index })} style={styles.trendTickButton}>
+          <Text style={[styles.axisText, index === selected ? { color: foundation.positive } : null]}>{date(index)}</Text>
+        </MotionPressable>)}</View>
+    </View>;
+  })}</>;
+}
+
+const utcToday = () => Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`);
+
 function AnalysisModuleTabs({
   selected,
   onSelect,
@@ -1380,6 +1424,9 @@ function DemoAnalysis({ module, onSelect, onOpenFinance }: { module: AnalysisMod
       ) : null}
       {module === "subscriptions" ? (
         <Section title="Abonnements fictifs">
+          <ExpectedPaymentsChart items={demoSubscriptions.flatMap(({ name, amount }, index) => paused.includes(name) ? [] : [{
+            currencyCode: "XOF", amount: String(amount), nextExpectedAt: new Date(utcToday() + (5 + index * 8) * 86_400_000).toISOString(),
+          }])} />
           <View style={styles.demoOverviewHero}>
             <Text style={styles.eyebrow}>ENGAGEMENTS MENSUELS</Text>
             <Text style={styles.spendHeroAmount}>

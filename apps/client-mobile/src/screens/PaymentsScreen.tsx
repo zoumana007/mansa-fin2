@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import type { ClientRuntime } from "../api/client-session";
@@ -18,12 +18,13 @@ import { TransferHistoryScreen } from "./TransferHistoryScreen";
 import { ScheduledTransfersScreen } from "./ScheduledTransfersScreen";
 import { ExpenseShareScreen } from "./ExpenseShareScreen";
 import { TransferQuickSheet } from "../components/TransferQuickSheet";
-import type { ClientTransfer } from "../api/transfers";
+import { getClientBeneficiaries, type ClientBeneficiary, type ClientTransfer } from "../api/transfers";
 import type { WalletHistoryEntry } from "../api/wallet";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { ConversationsScreen } from "./ConversationsScreen";
 
 export type PaymentView =
+  | "Aperçu"
   | "Payer"
   | "Envoyer"
   | "Demander"
@@ -38,6 +39,7 @@ const transferTheme = visual.spaces.transfers;
 const foundation = visual.foundations;
 const paymentViews = ["Payer", "Paiements"] as const satisfies readonly PaymentView[];
 const transferViews = [
+  "Aperçu",
   "Payer",
   "Envoyer",
   "Demander",
@@ -48,6 +50,7 @@ const transferViews = [
   "Transferts",
 ] as const satisfies readonly PaymentView[];
 const paymentViewIcons: Record<PaymentView, MansaIconName> = {
+  Aperçu: "chevronLeft",
   Payer: "cards",
   Envoyer: "transfer",
   Demander: "plus",
@@ -94,7 +97,7 @@ export function PaymentsScreen({
   notificationRequestReference?: string | null;
   onClearNotificationRequest?: () => void;
 }) {
-  const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Envoyer";
+  const defaultInitialView: PaymentView = mode === "payment" ? "Payer" : "Aperçu";
   const views: readonly PaymentView[] = mode === "payment" ? paymentViews : transferViews;
   const initialView =
     requestedInitialView !== undefined && views.includes(requestedInitialView)
@@ -227,7 +230,7 @@ export function PaymentsScreen({
   const decision = decisions[capabilityKey];
   return (
     <View style={styles.container}>
-      <ScrollView
+      {view === "Aperçu" ? null : <ScrollView
         accessibilityRole="tablist"
         contentContainerStyle={styles.switcher}
         horizontal
@@ -266,9 +269,16 @@ export function PaymentsScreen({
             <Text style={[styles.text, view === item ? styles.selectedText : null]}>{item}</Text>
           </MotionPressable>
         ))}
-      </ScrollView>
+      </ScrollView>}
       <ClientMotionFrame kind="detail" route={view}>
-        {runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
+        {view === "Aperçu" ? (
+          <TransfersOverview {...runtime}
+            canReadBeneficiaries={capabilitiesLoaded && decisions[CLIENT_CAPABILITY_KEYS.beneficiaries]?.allowed === true && decisions[CLIENT_CAPABILITY_KEYS.beneficiaries]?.visible === true}
+            onNew={() => setQuickSheetOpen(true)}
+            onOpen={setView}
+            onRecipient={(handle) => { setSelectedRecipientHandle(handle); setReviewedTransfer(null); setView("Envoyer"); }}
+          />
+        ) : runtime.session !== null && runtime.connectionState === "online" && !capabilitiesLoaded ? (
           <ContentState message="Vérification de la disponibilité des services…" state="loading" />
         ) : decision !== undefined && (!decision.visible || !decision.allowed) ? (
           <ContentState
@@ -414,7 +424,80 @@ export function PaymentsScreen({
   );
 }
 
+function TransfersOverview({ session, connectionState, canReadBeneficiaries, onNew, onOpen, onRecipient }: ClientRuntime & {
+  canReadBeneficiaries: boolean;
+  onNew: () => void;
+  onOpen: (view: PaymentView) => void;
+  onRecipient: (handle: string) => void;
+}) {
+  const [recipients, setRecipients] = useState<ClientBeneficiary[]>([]);
+  const [query, setQuery] = useState("");
+  useEffect(() => {
+    let active = true;
+    setRecipients([]);
+    if (session !== null && connectionState === "online" && canReadBeneficiaries)
+      void getClientBeneficiaries(session).then(items => { if (active) setRecipients(items); }).catch(() => undefined);
+    return () => { active = false; };
+  }, [session, connectionState, canReadBeneficiaries]);
+  const matching = recipients.flatMap(item => {
+    const profile = item.recipient.profile;
+    if (profile === null || item.status !== "ACTIVE") return [];
+    const name = item.nickname || profile.firstName || profile.username;
+    return `${name} ${profile.username} ${profile.mansaIdentifier}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())
+      ? [{ id: item.id, name, username: profile.username, handle: profile.mansaIdentifier }] : [];
+  }).slice(0, 6);
+  return <ScrollView contentContainerStyle={styles.overview} keyboardShouldPersistTaps="handled">
+    <Text accessibilityRole="header" style={styles.overviewTitle}>Virements</Text>
+    <View style={styles.recipientSearch}>
+      <MansaIcon name="search" color={foundation.textSecondary} size={19} />
+      <TextInput value={query} onChangeText={setQuery} accessibilityLabel="Rechercher un bénéficiaire enregistré" placeholder="Rechercher un bénéficiaire" placeholderTextColor={foundation.textSecondary} autoCorrect={false} style={styles.recipientInput} />
+    </View>
+    <MotionPressable accessibilityRole="button" onPress={onNew} style={styles.newPayment}>
+      <MansaIcon name="plus" color={foundation.canvas} size={22} />
+      <Text style={styles.newPaymentText}>Nouveau paiement</Text>
+    </MotionPressable>
+    <View style={styles.shortcuts}>
+      {([["Demander", "Demander"], ["Planifiés", "Planifiés"], ["Conversations", "Discussions"], ["Dépenses", "Partager"]] as const).map(([view, label]) => <MotionPressable key={view} accessibilityRole="button" onPress={() => onOpen(view)} style={styles.shortcut}>
+        <View style={styles.shortcutIcon}><MansaIcon name={paymentViewIcons[view]} color={foundation.textPrimary} size={22} /></View>
+        <Text style={styles.shortcutText}>{label}</Text>
+      </MotionPressable>)}
+    </View>
+    <Text accessibilityRole="header" style={styles.groupTitle}>Bénéficiaires</Text>
+    <View style={styles.group}>
+      {matching.map(item => <MotionPressable key={item.id} accessibilityRole="button" onPress={() => onRecipient(item.handle)} style={styles.listRow}>
+        <View style={styles.shortcutIcon}><Text style={styles.groupTitle}>{item.name.slice(0, 2).toLocaleUpperCase()}</Text></View>
+        <View style={styles.rowCopy}><Text style={styles.groupTitle}>{item.name}</Text><Text style={styles.text}>@{item.username}</Text></View>
+        <MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
+      </MotionPressable>)}
+      {query.trim() !== "" && matching.length === 0 ? <Text style={styles.emptySearch}>Aucun bénéficiaire enregistré ne correspond.</Text> : null}
+      <MotionPressable accessibilityRole="button" onPress={() => onOpen("Bénéficiaires")} style={styles.listRow}>
+        <Text style={[styles.groupTitle, styles.rowCopy]}>Tous les bénéficiaires</Text><MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
+      </MotionPressable>
+    </View>
+    <Text accessibilityRole="header" style={styles.groupTitle}>Historique et outils</Text>
+    <View style={styles.group}>{([["Transferts", "Historique des virements"], ["Payer", "Scanner un QR"]] as const).map(([view, label]) =>
+      <MotionPressable key={view} accessibilityRole="button" onPress={() => onOpen(view)} style={styles.listRow}>
+        <MansaIcon name={paymentViewIcons[view]} color={transferTheme.accent} size={20} /><Text style={[styles.groupTitle, styles.rowCopy]}>{label}</Text><MansaIcon name="chevronRight" color={foundation.textSecondary} size={18} />
+      </MotionPressable>)}</View>
+  </ScrollView>;
+}
+
 const styles = StyleSheet.create({
+  overview: { padding: spacing.md, paddingBottom: spacing.xl, gap: spacing.md },
+  overviewTitle: { color: foundation.textPrimary, fontSize: 36, fontWeight: "800", letterSpacing: -1 },
+  recipientSearch: { flexDirection: "row", alignItems: "center", gap: spacing.sm, backgroundColor: foundation.surface, borderRadius: 24, paddingHorizontal: spacing.md },
+  recipientInput: { flex: 1, minHeight: 48, color: foundation.textPrimary, fontSize: typography.body },
+  newPayment: { flexDirection: "row", alignItems: "center", justifyContent: "center", minHeight: 50, backgroundColor: foundation.primaryCta, borderRadius: 25, gap: spacing.xs },
+  newPaymentText: { color: foundation.primaryCtaText, fontSize: typography.body, fontWeight: "800" },
+  shortcuts: { flexDirection: "row", gap: spacing.xs },
+  shortcut: { flex: 1, alignItems: "center", gap: spacing.xs, paddingVertical: spacing.xs },
+  shortcutIcon: { width: 42, height: 42, borderRadius: 21, alignItems: "center", justifyContent: "center", backgroundColor: foundation.raisedSurface },
+  shortcutText: { color: foundation.textPrimary, fontSize: typography.caption, textAlign: "center" },
+  groupTitle: { color: foundation.textPrimary, fontSize: typography.body, fontWeight: "700" },
+  group: { backgroundColor: foundation.surface, borderRadius: 18, paddingHorizontal: spacing.md },
+  listRow: { flexDirection: "row", minHeight: 54, paddingVertical: spacing.xs, alignItems: "center", gap: spacing.sm, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: foundation.border },
+  rowCopy: { flex: 1 },
+  emptySearch: { color: foundation.textSecondary, paddingVertical: spacing.md },
   container: { backgroundColor: foundation.canvas, flex: 1 },
   switcherViewport: {
     borderBottomColor: foundation.border,
