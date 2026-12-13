@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
-import { Alert, StyleSheet, Text, View } from "react-native";
-import { MotionPressable } from "@mansa/mobile-ui";
+import { Alert, StyleSheet, View } from "react-native";
 import { HomeScreen } from "../screens/HomeScreen";
 import { HomeAnalysisScreen, type HomeMapReturn } from "../screens/HomeAnalysisScreen";
 import { PaymentsScreen } from "../screens/PaymentsScreen";
@@ -38,11 +37,12 @@ import {
 import { MyServicesScreen } from "../screens/MyServicesScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
+import { ClientSpaceTabBar } from "../components/ClientSpaceTabBar";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
 import { HomeAppearanceEditor } from "../components/HomeAppearanceEditor";
 import { loadHomeAppearance, pickHomePhoto, saveHomeAppearance } from "../services/home-appearance-device";
 import { defaultHomeAppearance, type HomeAppearance } from "../theme/home-appearance";
-import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
+import type { MansaIconName } from "../components/MansaIcon";
 import { JiniPullShell } from "../components/JiniPullShell";
 import type { ClientRuntime } from "../api/client-session";
 import type { JiniClientRoute } from "../api/jini";
@@ -51,10 +51,7 @@ import type { ServicesDestination } from "../api/services";
 import type { WalletHistoryEntry } from "../api/wallet";
 import type { TransactionSupportDraft } from "../utils/transaction-support";
 import {
-  clientSpaceThemes,
   colors,
-  radius,
-  spacing,
   type ClientSpaceVisualKey,
 } from "../theme/tokens";
 
@@ -820,39 +817,16 @@ export function MainNavigation({
             />
           )}
         </ClientMotionFrame>
-        {active === "FinanceAnalysis" ? null : <View accessibilityRole="tablist" style={styles.tabs}>
-          {tabDefinitions.map((tab) => {
-            const selected = active === tab.label;
-            const theme = clientSpaceThemes[tab.space];
-            return (
-              <MotionPressable
-                accessibilityLabel={tab.label}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                containerStyle={styles.tabContainer}
-                key={tab.label}
-                onPress={() => {
-                  setMansaPlusJourney(null);
-                  if (tab.label === "Virements") openTransferView("Aperçu");
-                  else if (tab.label === "Finances") openFinanceView("Aperçu");
-                  else setActive(tab.label);
-                }}
-                style={[
-                  styles.tab,
-                  selected ? { backgroundColor: theme.glow, borderColor: colors.border } : null,
-                ]}
-              >
-                <MansaIcon color={selected ? theme.accent : colors.textMuted} name={tab.icon} />
-                <Text style={[styles.tabText, selected ? { color: theme.accent } : null]}>
-                  {tab.label}
-                </Text>
-                <View
-                  style={[styles.tabIndicator, selected ? { backgroundColor: theme.accent } : null]}
-                />
-              </MotionPressable>
-            );
-          })}
-        </View>}
+        {active === "FinanceAnalysis" ? null : <ClientSpaceTabBar
+          tabs={tabDefinitions}
+          active={active}
+          onSelect={tab => {
+            setMansaPlusJourney(null);
+            if (tab.label === "Virements") openTransferView("Aperçu");
+            else if (tab.label === "Finances") openFinanceView("Aperçu");
+            else setActive(tab.label);
+          }}
+        />}
       </View>
       {appearanceEditor !== appearanceScope ||
       appearance?.scope !== appearanceScope ||
@@ -876,32 +850,4 @@ export function MainNavigation({
 
 const styles = StyleSheet.create({
   container: { backgroundColor: colors.background, flex: 1 },
-  tabs: {
-    alignSelf: "stretch",
-    backgroundColor: colors.surfaceGlass,
-    borderColor: colors.border,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    flexDirection: "row",
-    gap: 3,
-    marginBottom: spacing.xs,
-    marginHorizontal: spacing.xs,
-    minHeight: 54,
-    padding: 3,
-  },
-  tab: {
-    alignItems: "center",
-    alignSelf: "stretch",
-    borderColor: "transparent",
-    borderRadius: radius.md,
-    borderWidth: 1,
-    flex: 1,
-    gap: 3,
-    justifyContent: "center",
-    margin: 0,
-    paddingHorizontal: 2,
-  },
-  tabContainer: { flex: 1 },
-  tabIndicator: { backgroundColor: "transparent", borderRadius: radius.pill, height: 2, width: 12 },
-  tabText: { color: colors.textMuted, fontSize: 10, fontWeight: "800", letterSpacing: 0.1 },
 });

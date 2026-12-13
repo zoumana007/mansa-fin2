@@ -92,30 +92,47 @@ const catalogueGroups = [
 function MansaPlusCatalogue({
   message,
   onNavigate,
+  membership,
 }: {
   message: string;
   onNavigate: (destination: MansaPlusDestination) => void;
+  membership?: ClientLoyaltyMembership | null;
 }) {
+  const reducedMotion = useReducedMotion();
+  const scroll = useRef<ScrollView>(null);
+  const offsets = useRef<Record<string, number>>({});
+  const [picked, setPicked] = useState<string | null>(null);
   return (
-    <ScrollView contentContainerStyle={styles.container}>
+    <ScrollView ref={scroll} contentContainerStyle={styles.container} stickyHeaderIndices={[1]} showsVerticalScrollIndicator={false}>
+      <View>
+      {membership ? <ClientLoyaltyHero membership={membership} /> :
       <GlassPanel accentColor={plusTheme.accent} style={styles.catalogueHero}>
-        <View style={styles.heroIcon}>
-          <MansaIcon color={plusTheme.accent} name="sparkle" size={24} />
-        </View>
         <Text style={styles.heroEyebrow}>MANSA+</Text>
         <Text accessibilityRole="header" style={styles.heroTitle}>
-          Voyages, points et avantages
+          Mansa Points
         </Text>
         <Text style={styles.heroBody}>
-          Retrouvez les services Mansa+ par usage, du départ en voyage aux avantages du quotidien.
+          Voyages, marques et expériences, au même endroit.
         </Text>
-      </GlassPanel>
+      </GlassPanel>}
+      </View>
+      <View style={styles.stickyDirectory}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.directoryRail}>
+          {(["Points", "Marques", "Voyages", "Aéroport", "Expériences"] as const).map((label, index) =>
+            <MotionPressable key={label} accessibilityRole="button" accessibilityState={{ selected: picked === label }} onPress={() => {
+              if (index === 0) { onNavigate("POINTS"); return; }
+              setPicked(label);
+              const target = catalogueGroups[index - 1];
+              if (target) scroll.current?.scrollTo({ y: Math.max(0, (offsets.current[target.title] ?? 0) - 48), animated: !reducedMotion });
+            }} style={[styles.chip, picked === label && styles.chipSelected]}><Text style={styles.chipText}>{label}</Text></MotionPressable>)}
+        </ScrollView>
+      </View>
       <View style={styles.catalogueNotice}>
         <Text style={styles.catalogueNoticeText}>{message}</Text>
       </View>
-      {catalogueGroups.map(group => <View key={group.title} style={styles.section}>
+      {catalogueGroups.map(group => <View key={group.title} style={styles.section} onLayout={event => { offsets.current[group.title] = event.nativeEvent.layout.y; }}>
         <Text accessibilityRole="header" style={styles.catalogueHeading}>{group.title}</Text>
-        <View style={styles.miniGrid}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.directoryRail}>
           {catalogueJourneys.filter(journey => (group.destinations as readonly MansaPlusDestination[]).includes(journey.destination)).map((journey) => (
             <MotionPressable
               accessibilityHint={`Ouvre le parcours ${journey.title}`}
@@ -126,14 +143,11 @@ function MansaPlusCatalogue({
               }}
               style={styles.catalogueTile}
             >
-              <View style={styles.itemIcon}>
-                <MansaIcon color={plusTheme.accent} name={journey.icon} size={20} />
-              </View>
+              <PlusEditorialImage destination={journey.destination} compact />
               <Text style={styles.catalogueTitle}>{journey.title}</Text>
-              <MansaIcon color={colors.textMuted} name="chevronRight" size={16} />
             </MotionPressable>
           ))}
-        </View>
+        </ScrollView>
       </View>)}
       <Text style={styles.catalogueFooter}>
         Aucun point, avantage, partenaire ou offre n’est simulé. Les éléments concrets viennent
@@ -724,25 +738,29 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
       <MansaPlusCatalogue
         message={data?.message ?? "Mansa+ est en cours de préparation."}
         onNavigate={onNavigate}
+        membership={pointsMembership}
       />
     );
   }
   if (data.state === "EMPTY" || data.snapshot === null) {
-    return <MansaPlusCatalogue message={data.message} onNavigate={onNavigate} />;
+    return <MansaPlusCatalogue message={data.message} onNavigate={onNavigate} membership={pointsMembership} />;
   }
   return (
     <ScrollView
       contentContainerStyle={styles.container}
+      stickyHeaderIndices={[1]}
       onScroll={(event) => {
         setCompactHeader(event.nativeEvent.contentOffset.y > 86);
       }}
       scrollEventThrottle={32}
     >
-      <View style={[styles.compactHeader, compactHeader && styles.compactHeaderVisible]}>
-        <Text style={styles.compactHeaderText}>Mansa+</Text>
-        <Text style={styles.compactVersion}>v{data.snapshot.version}</Text>
+      <View>{pointsMembership === null ? <Text style={styles.heroTitle}>Mansa+</Text> : <ClientLoyaltyHero membership={pointsMembership} />}</View>
+      <View style={styles.stickyDirectory}>
+        <View style={styles.compactHeader}>
+          <Text style={styles.compactHeaderText}>{compactHeader ? "Mansa+" : "Découvrir"}</Text>
+          <MotionPressable accessibilityRole="button" onPress={() => onNavigate("POINTS")} style={styles.chip}><Text style={styles.chipText}>Mansa Points</Text></MotionPressable>
+        </View>
       </View>
-      {pointsMembership === null ? null : <ClientLoyaltyHero membership={pointsMembership} />}
       {hasPromotions ? (
         <View style={styles.promotionSetting}>
           <View style={styles.promotionCopy}>
@@ -791,11 +809,13 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
 }
 
 const styles = StyleSheet.create({
-  container: { gap: spacing.lg, padding: spacing.lg, paddingBottom: spacing.xxl },
+  container: { gap: spacing.sm, padding: spacing.md, paddingBottom: spacing.xl },
+  stickyDirectory: { backgroundColor: colors.background, paddingVertical: spacing.xs, zIndex: 2 },
+  directoryRail: { gap: spacing.sm },
   centered: { flex: 1, gap: spacing.md, justifyContent: "center", padding: spacing.lg },
   skeleton: { backgroundColor: plusTheme.glow, borderRadius: radius.lg, opacity: 0.72 },
   emptyHero: { alignItems: "flex-start", gap: spacing.md, padding: spacing.xl },
-  catalogueHero: { gap: spacing.sm, padding: spacing.xl },
+  catalogueHero: { gap: spacing.xs, padding: spacing.md },
   catalogueNotice: {
     backgroundColor: plusTheme.glow,
     borderColor: colors.border,
@@ -805,19 +825,16 @@ const styles = StyleSheet.create({
   },
   catalogueNoticeText: { color: colors.textMuted, fontSize: typography.caption, lineHeight: 19 },
   catalogueTile: {
-    alignItems: "center",
-    flexDirection: "row",
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
     borderWidth: 1,
-    flexGrow: 1,
-    gap: spacing.sm,
-    minHeight: 60,
-    minWidth: "100%",
-    padding: spacing.sm,
+    gap: spacing.xs,
+    minHeight: 120,
+    width: 130,
+    padding: 5,
   },
-  catalogueTitle: { color: colors.text, fontSize: typography.body, fontWeight: "800", flex: 1 },
+  catalogueTitle: { color: colors.text, fontSize: typography.caption, fontWeight: "800", paddingHorizontal: spacing.xs },
   catalogueHeading: { color: colors.text, fontSize: typography.heading, fontWeight: "800" },
   catalogueFooter: {
     color: colors.textMuted,
@@ -825,7 +842,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     textAlign: "center",
   },
-  hero: { gap: spacing.md, overflow: "hidden", padding: spacing.xl },
+  hero: { gap: spacing.xs, overflow: "hidden", padding: spacing.md },
   heroTopLine: { alignItems: "flex-start", flexDirection: "row", justifyContent: "space-between" },
   heroEyebrow: {
     color: plusTheme.accent,
@@ -894,10 +911,10 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    gap: spacing.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: spacing.xs,
     minWidth: 196,
-    padding: spacing.lg,
+    padding: spacing.sm,
   },
   bannerCard: { minHeight: 170, width: "100%" },
   miniCard: { flexGrow: 1, minHeight: 136, minWidth: "47%", padding: spacing.md },
@@ -938,13 +955,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexDirection: "row",
     justifyContent: "space-between",
-    maxHeight: 0,
-    opacity: 0,
-    overflow: "hidden",
+    minHeight: 42,
   },
-  compactHeaderVisible: { maxHeight: 32, opacity: 1 },
   compactHeaderText: { color: colors.text, fontSize: typography.heading, fontWeight: "900" },
-  compactVersion: { color: colors.textMuted, fontSize: typography.caption },
   freshness: { color: colors.textMuted, fontSize: typography.caption, textAlign: "center" },
   safeActions: { gap: spacing.sm },
   sheetBackdrop: { backgroundColor: colors.scrim, flex: 1, justifyContent: "flex-end" },
