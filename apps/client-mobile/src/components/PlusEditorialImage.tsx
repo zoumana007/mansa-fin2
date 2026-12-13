@@ -10,12 +10,12 @@ const tiles: Partial<Record<MansaPlusDestination, number>> = {
   EVENTS: 6, EXPERIENCES: 7, TRAVEL_INSURANCE: 8, PARTNERS: 7, POINTS: 4,
 };
 
-export function PlusEditorialImage({ destination, imageUrl }: { destination?: MansaPlusDestination | undefined; imageUrl?: string | undefined }) {
+export function PlusEditorialImage({ destination, imageUrl, compact = false }: { destination?: MansaPlusDestination | undefined; imageUrl?: string | undefined; compact?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   const tile = destination === undefined ? undefined : tiles[destination];
   if (!imageUrl && tile === undefined) return null;
-  return <View style={styles.cover} accessible={false} onLayout={({ nativeEvent: { layout } }) => {
+  return <View style={[styles.cover, compact && styles.compact]} accessible={false} onLayout={({ nativeEvent: { layout } }) => {
     setSize(current => current.width === layout.width && current.height === layout.height ? current : { width: layout.width, height: layout.height });
   }}>
     {imageUrl && failedUrl !== imageUrl
@@ -36,4 +36,5 @@ function EditorialTile({ tile, width, height }: { tile: number; width: number; h
 
 const styles = StyleSheet.create({
   cover: { height: 154, borderRadius: 16, overflow: "hidden", backgroundColor: "#252331" },
+  compact: { height: 84, borderRadius: 10 },
 });

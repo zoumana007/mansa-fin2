@@ -618,6 +618,7 @@ export function MainNavigation({
               key={JSON.stringify([mansaPlusJourney, appearanceScope])}
               {...runtime}
               destination={mansaPlusJourney}
+              onBrowse={handleMansaPlusNavigate}
               onBack={() => {
                 setMansaPlusJourney(null);
                 setActive("Mansa+");
@@ -880,18 +881,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceGlass,
     borderColor: colors.border,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    elevation: 4,
+    borderWidth: StyleSheet.hairlineWidth,
     flexDirection: "row",
     gap: 3,
     marginBottom: spacing.xs,
     marginHorizontal: spacing.xs,
-    minHeight: 66,
-    padding: 4,
-    shadowColor: "#000000",
-    shadowOffset: { height: -8, width: 0 },
-    shadowOpacity: 0.12,
-    shadowRadius: 18,
+    minHeight: 54,
+    padding: 3,
   },
   tab: {
     alignItems: "center",

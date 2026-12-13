@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
+import Svg, { Defs, LinearGradient, Path, Rect, Stop } from "react-native-svg";
 import { GlassPanel, MotionPressable } from "@mansa/mobile-ui";
 
 import {
@@ -25,6 +26,36 @@ import {
 } from "../utils/card-presentation";
 
 const cardsTheme = clientSpaceThemes.home;
+
+function CardPreview({ digital }: { digital: boolean }) {
+  const accent = digital ? "#92C9FF" : "#E8C379";
+  return <View style={styles.previewFace} accessibilityLabel={digital ? "Illustration de carte virtuelle Mansa" : "Illustration de carte physique Mansa"}>
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <Svg width="100%" height="100%" viewBox="0 0 340 190" preserveAspectRatio="none">
+        <Defs><LinearGradient id="cardPreviewLight" x1="0%" y1="0%" x2="100%" y2="100%">
+          <Stop offset="0" stopColor="#0E121A" /><Stop offset="0.66" stopColor={digital ? "#1B3351" : "#32302C"} /><Stop offset="1" stopColor="#0D1014" />
+        </LinearGradient></Defs>
+        <Rect width={340} height={190} fill="url(#cardPreviewLight)" />
+        <Path d="M75 199C120 75 188 150 232 64C260 11 301 8 365 1M105 199C150 90 212 135 252 63C283 15 309 11 365 9" fill="none" stroke={accent} strokeOpacity={0.38} strokeWidth={2} />
+      </Svg>
+    </View>
+    <View style={styles.rowBetween}><Text style={[styles.previewBrand, { color: accent }]}>MANSA</Text><Text style={styles.previewTag}>APERÇU</Text></View>
+    <MansaIcon name={digital ? "cards" : "finance"} color={accent} size={29} />
+    <Text style={styles.previewLabel}>{digital ? "Carte virtuelle" : "Carte physique"}</Text>
+  </View>;
+}
+
+function CardShowcase({ onGuide }: { onGuide: () => void }) {
+  const [digital, setDigital] = useState(false);
+  return <View style={styles.stack}>
+    <View accessibilityRole="tablist" style={styles.previewOptions}>
+      {([false, true] as const).map(value => <MotionPressable key={String(value)} accessibilityRole="tab" accessibilityState={{ selected: digital === value }} onPress={() => setDigital(value)} style={[styles.previewOption, digital === value && styles.previewOptionSelected]}><Text style={styles.cardTitle}>{value ? "Virtuelle" : "Physique"}</Text></MotionPressable>)}
+    </View>
+    <CardPreview digital={digital} />
+    <Text style={styles.caption}>{digital ? "Pensée pour les paiements en ligne." : "Pensée pour les paiements en magasin."} Cet aperçu n’est pas une carte émise.</Text>
+    <ActionButton variant="secondary" accessibilityHint="Consulte les usages et les contrôles sans commander de carte" onPress={onGuide}>Découvrir les cartes et contrôles</ActionButton>
+  </View>;
+}
 
 function CardSummary({ card }: { card: ClientCardSummary }) {
   return (
@@ -187,11 +218,12 @@ function CardsJourney(runtime: Props) {
             Cartes & portefeuille
           </Text>
           <Text style={styles.subtitle}>
-            Financement réel, cartes uniquement via un émetteur autorisé
+            Vos cartes et les modèles Mansa
           </Text>
         </View>
       </View>
 
+      {cards.length === 0 && products.length === 0 ? <CardShowcase onGuide={openGuide} /> : null}
       {runtime.connectionState !== "online" ? null : wallet !== null ? (
         <WalletPanel wallet={wallet} />
       ) : walletError ? (
@@ -233,13 +265,6 @@ function CardsJourney(runtime: Props) {
                   vérifié n’est pas connecté.
                 </Text>
               </GlassPanel>
-              <ActionButton
-                variant="secondary"
-                accessibilityHint="Présentation des types de cartes et des contrôles, sans commande"
-                onPress={openGuide}
-              >
-                Découvrir les cartes et contrôles
-              </ActionButton>
               <GlassPanel accentColor={cardsTheme.accent}>
                 <Text style={styles.sectionTitle}>Parcours prévu</Text>
                 <Text style={styles.caption}>
@@ -387,6 +412,13 @@ function CardsJourney(runtime: Props) {
 }
 
 const styles = StyleSheet.create({
+  previewFace: { aspectRatio: 1.79, borderRadius: 19, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: spacing.md, justifyContent: "space-between", backgroundColor: "#151820" },
+  previewBrand: { fontSize: 17, fontWeight: "900", letterSpacing: 3 },
+  previewTag: { color: colors.textMuted, fontSize: 10, fontWeight: "800", letterSpacing: 1 },
+  previewLabel: { color: colors.text, fontSize: 17, fontWeight: "700" },
+  previewOptions: { flexDirection: "row", gap: spacing.xs, padding: 3, borderRadius: 22, backgroundColor: colors.surface },
+  previewOption: { flex: 1, alignItems: "center", justifyContent: "center", minHeight: 40, borderRadius: 20 },
+  previewOptionSelected: { backgroundColor: colors.surfaceRaised },
   detailPage: { backgroundColor: colors.background, flex: 1 },
   stack: { gap: spacing.sm },
   content: { gap: spacing.md, padding: spacing.lg, paddingBottom: spacing.xxl },

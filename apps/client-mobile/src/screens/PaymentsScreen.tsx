@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SharedRequestEntry } from "../api/payment-request-link";
-import { Image, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { Image, ScrollView, StyleSheet, Text, View, useWindowDimensions, type ImageSourcePropType } from "react-native";
 import { ClientModal } from "../components/ClientModal";
 import { MotionPressable } from "@mansa/mobile-ui";
 import { ClientMotionFrame } from "../components/ClientMotionFrame";
@@ -444,7 +444,9 @@ function TransfersOverview({ session, connectionState, onNew, onOpen, onConversa
   onConversation: (reference: string) => void;
 }) {
   const [recent, setRecent] = useState<PaymentConversation[]>([]);
-  const [bannerWidth, setBannerWidth] = useState(0);
+  const { width } = useWindowDimensions();
+  const [measuredBanner, setBannerWidth] = useState(0);
+  const bannerWidth = measuredBanner || Math.max(1, width - spacing.md * 2);
   const [bannerIndex, setBannerIndex] = useState(0);
   const [dismissedInternational, setDismissedInternational] = useState(false);
   const bannerScroll = useRef<ScrollView>(null);
@@ -467,10 +469,10 @@ function TransfersOverview({ session, connectionState, onNew, onOpen, onConversa
       </MotionPressable>)}
       </ScrollView>
     </View>
-    <View onLayout={event => setBannerWidth(event.nativeEvent.layout.width)}>
+    <View style={styles.bannerViewport} onLayout={event => setBannerWidth(event.nativeEvent.layout.width)}>
       {bannerWidth > 0 ? <ScrollView ref={bannerScroll} horizontal pagingEnabled showsHorizontalScrollIndicator={false} onMomentumScrollEnd={event => setBannerIndex(Math.round(event.nativeEvent.contentOffset.x / bannerWidth))}>
         {!dismissedInternational ? <View style={[styles.transferBanner, { width: bannerWidth }]}>
-          <Image accessible={false} source={transferEarth} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          <Image accessible={false} source={transferEarth} style={[styles.bannerEarth, { width: bannerWidth, height: 126 }]} resizeMode="stretch" />
           <MotionPressable accessibilityRole="button" onPress={() => onNew("international")} style={styles.bannerBody}>
             <Text style={styles.bannerTitle}>Vous envoyez à l’étranger ?</Text>
             <Text style={styles.bannerCaption}>Explorez les destinations et les moyens de paiement.</Text>
@@ -517,6 +519,8 @@ const styles = StyleSheet.create({
   paymentRail: { gap: spacing.sm, paddingTop: spacing.sm },
   railTitle: { color: foundation.textSecondary, fontSize: typography.body, fontWeight: "700" },
   transferBanner: { backgroundColor: "#0D1729", borderRadius: 24, overflow: "hidden", flexDirection: "row", alignItems: "center", minHeight: 124 },
+  bannerViewport: { alignSelf: "stretch" },
+  bannerEarth: { position: "absolute", right: 0, bottom: 0 },
   shareBanner: { paddingRight: spacing.md, backgroundColor: foundation.surface },
   bannerBody: { flex: 1, padding: spacing.md, paddingRight: "27%", minHeight: 124, justifyContent: "center" },
   bannerCaption: { color: "#D4DEEC", fontSize: 13, lineHeight: 18 },

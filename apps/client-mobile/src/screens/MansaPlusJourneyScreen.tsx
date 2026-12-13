@@ -239,15 +239,18 @@ const fieldsByDestination: Partial<Record<MansaPlusDestination, readonly string[
   TRAVEL_INSURANCE: ["Pays de destination", "Date de départ", "Date de retour"],
   PARTNERS: ["Rechercher une offre"],
 };
+const discoveryDestinations = ["LOUNGES", "TRAVEL", "FLIGHTS", "ESIM", "GIFT_CARDS", "FAST_TRACK", "EVENTS", "EXPERIENCES", "TRAVEL_INSURANCE"] as const;
 
 export function MansaPlusJourneyScreen({
   destination,
   onBack,
+  onBrowse,
   session,
   connectionState,
 }: {
   destination: MansaPlusDestination;
   onBack: () => void;
+  onBrowse: (destination: MansaPlusDestination) => void;
 } & ClientRuntime) {
   const journey = journeys[destination];
   const [selectedTab, setSelectedTab] = useState(0);
@@ -301,7 +304,11 @@ export function MansaPlusJourneyScreen({
         <Text style={styles.topTitle}>Mansa+</Text>
         <View style={styles.topSpacer} />
       </View>
-      <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.hero}>
+      {destination === "PARTNERS" ? <View style={styles.marketIntro}>
+        <Text style={styles.eyebrow}>MANSA+</Text>
+        <Text accessibilityRole="header" style={styles.title}>Le marché des partenaires</Text>
+        <Text style={styles.description}>Explorez par univers ou recherchez une offre publiée.</Text>
+      </View> : <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.hero}>
         <PlusEditorialImage destination={destination} imageUrl={publishedImage} />
         <View style={styles.icon}>
           <MansaIcon color={clientSpaceThemes.plus.accent} name={journey.icon} size={25} />
@@ -311,7 +318,7 @@ export function MansaPlusJourneyScreen({
           {journey.title}
         </Text>
         <Text style={styles.description}>{journey.description}</Text>
-      </GlassPanel>
+      </GlassPanel>}
       <View accessibilityRole="tablist" style={styles.tabs}>
         {journey.tabs.map((tab, index) => (
           <MotionPressable
@@ -337,7 +344,7 @@ export function MansaPlusJourneyScreen({
         </GlassPanel>
       ) : (
         <>
-          <View style={styles.section}>
+          {destination === "PARTNERS" ? null : <View style={styles.section}>
             <Text style={styles.sectionTitle}>Votre parcours</Text>
             {journey.stages.map((stage, index) => (
               <View key={stage} style={styles.stage}>
@@ -345,14 +352,14 @@ export function MansaPlusJourneyScreen({
                 <Text style={styles.stageText}>{stage}</Text>
               </View>
             ))}
-          </View>
+          </View>}
           {journeyCriteria.length === 0 ? null : (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>{destination === "PARTNERS" ? "Marché des partenaires" : "Préparer votre recherche"}</Text>
+              {destination === "PARTNERS" ? null : <><Text style={styles.sectionTitle}>Préparer votre recherche</Text>
               <Text style={styles.criteriaCaption}>
                 Ces choix restent sur votre appareil tant qu’aucune recherche autorisée n’est
                 lancée.
-              </Text>
+              </Text></>}
               {(fieldsByDestination[destination] ?? []).map(label => <View key={label} style={styles.criterion}>
                 <Text style={styles.criterionLabel}>{label}</Text>
                 <TextInput accessibilityLabel={label} value={values[label] ?? ""} onChangeText={value => {
@@ -405,6 +412,17 @@ export function MansaPlusJourneyScreen({
             </View>
           )}
           {destination === "PARTNERS" ? <View style={styles.section}>
+            <Text accessibilityRole="header" style={styles.sectionTitle}>Explorer les univers</Text>
+            <View style={styles.marketGrid}>{discoveryDestinations.map(next => {
+              const info = journeys[next];
+              if (!info) return null;
+              return <MotionPressable key={next} accessibilityRole="button" onPress={() => onBrowse(next)} style={styles.marketTile} containerStyle={styles.marketCell}>
+                <PlusEditorialImage destination={next} compact />
+                <View style={styles.marketTileCopy}><Text numberOfLines={2} style={styles.marketTileTitle}>{info.title}</Text><MansaIcon name="chevronRight" color={colors.textMuted} size={16} /></View>
+              </MotionPressable>;
+            })}</View>
+          </View> : null}
+          {destination === "PARTNERS" ? <View style={styles.section}>
             <Text accessibilityRole="header" style={styles.sectionTitle}>Offres publiées</Text>
             {offers.length === 0 ? <Text style={styles.noticeText}>{catalogueState === "loading" ? "Chargement des offres…" : catalogueState === "unavailable" ? "Catalogue des partenaires indisponible." : "Aucune offre n’a été publiée pour votre compte."}</Text> : null}
             {offers.length > 0 && matchingOffers.length === 0 ? <Text style={styles.noticeText}>Aucune offre ne correspond à ces critères.</Text> : null}
@@ -434,6 +452,12 @@ export function MansaPlusJourneyScreen({
 }
 
 const styles = StyleSheet.create({
+  marketIntro: { paddingVertical: spacing.xs, gap: spacing.xs },
+  marketGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", rowGap: spacing.sm },
+  marketCell: { width: "48.5%" },
+  marketTile: { backgroundColor: colors.surface, borderRadius: radius.md, gap: spacing.xs, overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, padding: 5 },
+  marketTileCopy: { flexDirection: "row", alignItems: "center", gap: spacing.xs, minHeight: 40, paddingHorizontal: spacing.xs },
+  marketTileTitle: { flex: 1, color: colors.text, fontSize: 13, fontWeight: "700" },
   field: { minHeight: 46, paddingHorizontal: spacing.sm, color: colors.text, borderRadius: radius.md, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surface },
   reviewButton: { backgroundColor: colors.text, minHeight: 45, borderRadius: radius.pill, alignItems: "center", justifyContent: "center" },
   reviewLabel: { color: colors.background, fontWeight: "800" },

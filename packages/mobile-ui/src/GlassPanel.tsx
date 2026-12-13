@@ -23,8 +23,8 @@ export function GlassPanel({
         accentColor === undefined
           ? null
           : {
-              backgroundColor: withOpacity(accentColor, 0.045),
-              borderColor: withOpacity(accentColor, 0.22),
+              backgroundColor: withOpacity(accentColor, 0.025),
+              borderColor: withOpacity(accentColor, 0.15),
             },
         style,
       ]}
