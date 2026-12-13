@@ -76,6 +76,8 @@ export function HomeAnalysisScreen(props: Props) {
 }
 
 function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }: Props) {
+  const analysisScroll = useRef<ScrollView>(null);
+  const mapPosition = useRef(0);
   const [analysis, setAnalysis] = useState<Load<ClientHomeAnalysis>>(pending);
   const [subscriptions, setSubscriptions] = useState<Load<ClientSubscriptionCandidate[]>>(pending);
   const [unusual, setUnusual] = useState<Load<ClientUnusualMerchantSpending[]>>(pending);
@@ -173,7 +175,11 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
       : [];
 
   return (
-    <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
+    <ScrollView
+      ref={analysisScroll}
+      contentContainerStyle={styles.container}
+      indicatorStyle="white"
+    >
       <View style={styles.topBar}>
         <MotionPressable
           accessibilityLabel="Retour à l’accueil"
@@ -183,22 +189,31 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
           <MansaIcon color={foundation.textPrimary} name="chevronLeft" size={20} />
         </MotionPressable>
         <View style={styles.topCopy}>
-          <Text style={styles.eyebrow}>ACCUEIL</Text>
+          <Text style={styles.eyebrow}>MANSA / ACCUEIL</Text>
           <Text accessibilityRole="header" style={styles.title}>
-            Analyse
+            {demoDashboard ? "Analyse · Démo" : "Vos dépenses"}
           </Text>
         </View>
+        {!demoDashboard && runtime.session !== null && runtime.connectionState === "online" ? (
+          <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel="Actualiser l’analyse"
+            disabled={analysis.state === "pending"}
+            onPress={() => setReload((value) => value + 1)}
+            style={styles.roundAction}
+          >
+            <MansaIcon color={home.accent} name="refresh" size={18} />
+          </MotionPressable>
+        ) : null}
       </View>
 
-      {__DEV__ ? (
+      {__DEV__ && demoDashboard ? (
         <MotionPressable
           accessibilityRole="button"
           onPress={() => setDemoDashboard((value) => !value)}
           style={styles.demoEntry}
         >
-          <Text style={styles.demoEntryLabel}>
-            {demoDashboard ? "Revenir à mes données" : "Voir les graphiques de démo"}
-          </Text>
+          <Text style={styles.demoEntryLabel}>Revenir à mes données</Text>
         </MotionPressable>
       ) : null}
       {__DEV__ && demoDashboard ? (
@@ -215,29 +230,61 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
         />
       ) : (
         <>
-          <MotionPressable
-            accessibilityLabel="Actualiser l’analyse"
-            disabled={
-              analysis.state === "pending" ||
-              subscriptions.state === "pending" ||
-              unusual.state === "pending" ||
-              countryPayments.state === "pending"
-            }
-            onPress={() => {
-              setReload((n) => n + 1);
-            }}
-            style={styles.refresh}
-          >
-            <MansaIcon color={home.accent} name="activity" size={17} />
-            <Text style={styles.chartLabel}>Actualiser</Text>
-          </MotionPressable>
-
-          <View style={styles.hero}>
-            <Text style={styles.heroKicker}>ANALYSE PERSONNELLE</Text>
-            <Text style={styles.heroTitle}>Vos dépenses</Text>
-            <Text style={styles.heroBody}>
-              Consultez vos débits comptabilisés par devise, sans conversion ni cumul entre devises.
+          <View style={styles.spendHero}>
+            <View pointerEvents="none" style={styles.spendHeroOrbit}>
+              <Svg width={190} height={180} viewBox="0 0 190 180">
+                {[42, 62, 82].map((r) => (
+                  <Circle
+                    key={r}
+                    cx={127}
+                    cy={70}
+                    r={r}
+                    fill="none"
+                    stroke="#A7C6F0"
+                    strokeOpacity={0.12}
+                  />
+                ))}
+              </Svg>
+            </View>
+            <Text style={styles.spendHeroLabel}>DÉBITS COMPTABILISÉS</Text>
+            <Text style={styles.spendHeroAmount}>
+              {comparison === undefined
+                ? "—"
+                : displayAmount(comparison.currentAmount, comparison.currencyCode)}
             </Text>
+            <Text style={styles.heroBody}>
+              {snapshot === null
+                ? "30 derniers jours"
+                : `${rangeDate.format(new Date(snapshot.currentStart))} – ${rangeDate.format(new Date(snapshot.end))} · UTC`}
+            </Text>
+            {snapshot !== null && comparison === undefined ? (
+              <Text style={styles.heroBody}>Aucun débit comptabilisé sur cette période.</Text>
+            ) : null}
+          </View>
+          <View style={styles.spendActions}>
+            <MotionPressable
+              accessibilityRole="button"
+              onPress={() =>
+                analysisScroll.current?.scrollTo({ y: mapPosition.current, animated: false })
+              }
+              style={styles.spendAction}
+            >
+              <MansaIcon color="#A1C7FF" name="globe" size={18} />
+              <Text style={styles.spendActionText}>Carte du monde</Text>
+            </MotionPressable>
+            {__DEV__ ? (
+              <MotionPressable
+                accessibilityRole="button"
+                onPress={() => {
+                  setDemoDashboard(true);
+                  analysisScroll.current?.scrollTo({ y: 0, animated: false });
+                }}
+                style={styles.spendAction}
+              >
+                <MansaIcon color={home.accent} name="activity" size={18} />
+                <Text style={styles.spendActionText}>Graphiques de démo</Text>
+              </MotionPressable>
+            ) : null}
           </View>
 
           {analysis.state === "pending" ? (
@@ -276,24 +323,12 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
           )}
           {snapshot === null ? null : (
             <>
-              <Section title="30 derniers jours">
-                <Text style={styles.periodLabel}>
-                  {rangeDate.format(new Date(snapshot.currentStart))} –{" "}
-                  {rangeDate.format(new Date(snapshot.end))} · UTC
-                </Text>
-                {comparison === undefined ? (
-                  <EmptyInsight label="Aucun débit comptabilisé pour la période analysée." />
-                ) : (
-                  (() => {
+              {comparison === undefined ? null : (
+                <Section title="Par rapport à la période précédente">
+                  {(() => {
                     const delta = BigInt(comparison.differenceAmount);
                     return (
                       <View style={styles.periodRow}>
-                        <View style={styles.periodMain}>
-                          <Text style={styles.periodAmount}>
-                            {displayAmount(comparison.currentAmount, comparison.currencyCode)}
-                          </Text>
-                          <Text style={styles.periodLabel}>débits comptabilisés</Text>
-                        </View>
                         {!balanceVisible ? null : (
                           <View
                             style={[
@@ -311,47 +346,47 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                         )}
                       </View>
                     );
-                  })()
-                )}
-                {comparison === undefined || !balanceVisible
-                  ? null
-                  : (() => {
-                      const current = BigInt(comparison.currentAmount);
-                      const previous = current - BigInt(comparison.differenceAmount);
-                      const scale = current > previous ? current : previous;
-                      return (
-                        <View style={styles.periodChart}>
-                          {(
-                            [
-                              ["Cette période", current],
-                              ["Période précédente", previous],
-                            ] as const
-                          ).map(([label, amount], index) => (
-                            <View key={label} style={styles.chartRow}>
-                              <View style={styles.chartCopy}>
-                                <Text style={styles.chartLabel}>{label}</Text>
-                                <Text style={styles.chartValue}>
-                                  {displayAmount(amount.toString(), comparison.currencyCode)}
-                                </Text>
+                  })()}
+                  {comparison === undefined || !balanceVisible
+                    ? null
+                    : (() => {
+                        const current = BigInt(comparison.currentAmount);
+                        const previous = current - BigInt(comparison.differenceAmount);
+                        const scale = current > previous ? current : previous;
+                        return (
+                          <View style={styles.periodChart}>
+                            {(
+                              [
+                                ["Cette période", current],
+                                ["Période précédente", previous],
+                              ] as const
+                            ).map(([label, amount], index) => (
+                              <View key={label} style={styles.chartRow}>
+                                <View style={styles.chartCopy}>
+                                  <Text style={styles.chartLabel}>{label}</Text>
+                                  <Text style={styles.chartValue}>
+                                    {displayAmount(amount.toString(), comparison.currencyCode)}
+                                  </Text>
+                                </View>
+                                <View accessible={false} style={styles.track}>
+                                  <View
+                                    style={[
+                                      styles.fill,
+                                      {
+                                        width: `${scale === 0n ? 0 : Number((amount * 10000n) / scale) / 100}%`,
+                                        backgroundColor:
+                                          index === 0 ? home.accent : foundation.textTertiary,
+                                      },
+                                    ]}
+                                  />
+                                </View>
                               </View>
-                              <View accessible={false} style={styles.track}>
-                                <View
-                                  style={[
-                                    styles.fill,
-                                    {
-                                      width: `${scale === 0n ? 0 : Number((amount * 10000n) / scale) / 100}%`,
-                                      backgroundColor:
-                                        index === 0 ? home.accent : foundation.textTertiary,
-                                    },
-                                  ]}
-                                />
-                              </View>
-                            </View>
-                          ))}
-                        </View>
-                      );
-                    })()}
-              </Section>
+                            ))}
+                          </View>
+                        );
+                      })()}
+                </Section>
+              )}
 
               <Section title="Répartition des dépenses">
                 {categories.length === 0 ? (
@@ -410,27 +445,32 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                 )}
               </Section>
 
-              <Section title="Commerçants principaux">
-                {merchants.length === 0 ? (
-                  <EmptyInsight label="Les commerçants apparaîtront lorsque leurs opérations seront enrichies." />
-                ) : (
-                  <View style={styles.listSurface}>
-                    {merchants.slice(0, 4).map((item) => (
-                      <View key={`${item.merchantId}-${item.currencyCode}`} style={styles.listRow}>
-                        <View style={styles.merchantMark}>
-                          <MansaIcon color={home.accent} name="activity" size={16} />
+              {merchants.length === 0 ? null : (
+                <Section title="Commerçants principaux">
+                  {merchants.length === 0 ? (
+                    <EmptyInsight label="Les commerçants apparaîtront lorsque leurs opérations seront enrichies." />
+                  ) : (
+                    <View style={styles.listSurface}>
+                      {merchants.slice(0, 4).map((item) => (
+                        <View
+                          key={`${item.merchantId}-${item.currencyCode}`}
+                          style={styles.listRow}
+                        >
+                          <View style={styles.merchantMark}>
+                            <MansaIcon color={home.accent} name="activity" size={16} />
+                          </View>
+                          <Text numberOfLines={1} style={styles.listTitle}>
+                            {item.merchantName}
+                          </Text>
+                          <Text style={styles.listAmount}>
+                            {displayAmount(item.amount, item.currencyCode)}
+                          </Text>
                         </View>
-                        <Text numberOfLines={1} style={styles.listTitle}>
-                          {item.merchantName}
-                        </Text>
-                        <Text style={styles.listAmount}>
-                          {displayAmount(item.amount, item.currencyCode)}
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                )}
-              </Section>
+                      ))}
+                    </View>
+                  )}
+                </Section>
+              )}
             </>
           )}
 
@@ -469,28 +509,34 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
             )}
           </Section>
 
-          <Section title="Activité dans le monde">
-            <SpendingWorldMap
-              session={runtime.session}
-              initialMap={initialMap ?? null}
-              onOpenActivity={onOpenActivity}
-              data={countryPayments}
-              days={mapDays}
-              kind={mapKind}
-              onChangeKind={(value) => {
-                if (value === mapKind) return;
-                setCountryPayments(pending);
-                setMapKind(value);
-              }}
-              onChangeDays={(value) => {
-                if (value === mapDays) return;
-                setCountryPayments(pending);
-                setMapDays(value);
-              }}
-              currency={currency}
-              balanceVisible={balanceVisible}
-            />
-          </Section>
+          <View
+            onLayout={(event) => {
+              mapPosition.current = event.nativeEvent.layout.y;
+            }}
+          >
+            <Section title="Activité dans le monde">
+              <SpendingWorldMap
+                session={runtime.session}
+                initialMap={initialMap ?? null}
+                onOpenActivity={onOpenActivity}
+                data={countryPayments}
+                days={mapDays}
+                kind={mapKind}
+                onChangeKind={(value) => {
+                  if (value === mapKind) return;
+                  setCountryPayments(pending);
+                  setMapKind(value);
+                }}
+                onChangeDays={(value) => {
+                  if (value === mapDays) return;
+                  setCountryPayments(pending);
+                  setMapDays(value);
+                }}
+                currency={currency}
+                balanceVisible={balanceVisible}
+              />
+            </Section>
+          </View>
         </>
       )}
     </ScrollView>
@@ -1379,6 +1425,35 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  spendHero: {
+    overflow: "hidden",
+    backgroundColor: "#111D30",
+    borderColor: "#253955",
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: radius.lg,
+    padding: spacing.lg,
+    gap: spacing.xs,
+  },
+  spendHeroOrbit: { position: "absolute", right: 0, top: 0 },
+  spendHeroLabel: { color: "#A1C7FF", fontSize: 11, letterSpacing: 1.5, fontWeight: "800" },
+  spendHeroAmount: {
+    color: foundation.textPrimary,
+    fontSize: 38,
+    fontWeight: "800",
+    letterSpacing: -1.2,
+    fontVariant: ["tabular-nums"],
+  },
+  spendActions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  spendAction: {
+    minHeight: 44,
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    backgroundColor: foundation.raisedSurface,
+    borderRadius: radius.pill,
+  },
+  spendActionText: { color: foundation.textPrimary, fontSize: 13, fontWeight: "700" },
   demoEntry: {
     backgroundColor: foundation.primaryCta,
     borderRadius: radius.md,
@@ -1426,15 +1501,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 42,
   },
-  topCopy: { gap: 1 },
-  refresh: {
-    alignSelf: "flex-start",
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-    minHeight: 44,
-    paddingHorizontal: spacing.sm,
-  },
+  topCopy: { flex: 1, gap: 1 },
   currencyList: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   currency: {
     alignItems: "center",
@@ -1476,22 +1543,7 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     paddingVertical: spacing.sm,
   },
-  periodRow: {
-    backgroundColor: foundation.surface,
-    borderColor: foundation.border,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
-  periodMain: { gap: 2 },
-  periodAmount: {
-    color: foundation.textPrimary,
-    fontSize: 23,
-    fontWeight: "700",
-    letterSpacing: -0.55,
-  },
-  periodLabel: { color: foundation.textSecondary, fontSize: 12 },
+  periodRow: { paddingBottom: spacing.xs },
   delta: {
     alignSelf: "flex-start",
     borderRadius: radius.pill,
