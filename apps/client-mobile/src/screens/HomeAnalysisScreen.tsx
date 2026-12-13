@@ -120,7 +120,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
   const [balanceVisible, setBalanceVisible] = useState(false);
   const [demoDashboard, setDemoDashboard] = useState(false);
   const [showAllCategories, setShowAllCategories] = useState(false);
-  const [categoryChart, setCategoryChart] = useState<"bars" | "ring">("bars");
+  const [categoryChart, setCategoryChart] = useState<"bars" | "ring">("ring");
   const [categoryFocus, setCategoryFocus] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -289,7 +289,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                   ))}
                 </Svg>
               </View>
-              <Text style={styles.spendHeroLabel}>DÉBITS COMPTABILISÉS</Text>
+              <Text style={styles.spendHeroLabel}>DÉPENSES SUR LA PÉRIODE</Text>
               <Text style={styles.spendHeroAmount}>
                 {comparison === undefined
                   ? "—"
@@ -331,6 +331,18 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
             </View>
           ) : null}
 
+          {analysisModule === "overview" ? (
+            <Section title="Explorer">
+              <View style={styles.summaryGrid}>
+                {([["spending", "◔", "Dépenses", "Par catégorie"], ["world", "◎", "Dans le monde", "Par pays"], ["subscriptions", "↻", "Abonnements", "Paiements récurrents"]] as const).map(([value, glyph, label, subtitle]) => (
+                  <MotionPressable key={value} accessibilityRole="button" onPress={() => selectModule(value)} style={styles.summaryTile}>
+                    <View style={styles.chartCopy}><Text style={styles.explorerGlyph}>{glyph}</Text><Text style={styles.heroBody}>↗</Text></View>
+                    <Text style={styles.mapTitle}>{label}</Text><Text style={styles.heroBody}>{subtitle}</Text>
+                  </MotionPressable>
+                ))}
+              </View>
+            </Section>
+          ) : null}
           {analysis.state === "pending" ? (
             <ContentState message="Préparation de votre analyse personnelle…" state="loading" />
           ) : null}
@@ -369,7 +381,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
           (analysisModule !== "overview" && analysisModule !== "spending") ? null : (
             <>
               {comparison === undefined || !balanceVisible ? null : (
-                <Section title="Évolution sur 30 jours">
+                <Section title="Comparaison des dépenses">
                   {(() => {
                     const delta = BigInt(comparison.differenceAmount);
                     return (
@@ -397,39 +409,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                   {comparison === undefined || !balanceVisible
                     ? null
                     : (() => {
-                        const current = BigInt(comparison.currentAmount);
-                        const previous = current - BigInt(comparison.differenceAmount);
-                        const scale = current > previous ? current : previous;
-                        return (
-                          <View style={styles.periodChart}>
-                            {(
-                              [
-                                ["Cette période", current],
-                                ["Période précédente", previous],
-                              ] as const
-                            ).map(([label, amount], index) => (
-                              <View key={label} style={styles.periodChartRow}>
-                                <View style={styles.chartCopy}>
-                                  <Text style={styles.chartLabel}>{label}</Text>
-                                  <Text style={styles.chartValue}>
-                                    {displayAmount(amount.toString(), comparison.currencyCode)}
-                                  </Text>
-                                </View>
-                                <View accessible={false} style={styles.track}>
-                                  <View
-                                    style={[
-                                      styles.fill,
-                                      {
-                                        width: `${scale === 0n ? 0 : Number((amount * 10000n) / scale) / 100}%`,
-                                        backgroundColor: index === 0 ? home.accent : "#66666E",
-                                      },
-                                    ]}
-                                  />
-                                </View>
-                              </View>
-                            ))}
-                          </View>
-                        );
+                        return <PeriodComparison current={comparison.currentAmount} difference={comparison.differenceAmount} currency={comparison.currencyCode} />;
                       })()}
                 </Section>
               )}
@@ -737,6 +717,43 @@ const demoSavings = [
 const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
 const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
 const categoryPalette = ["#CAA86B", "#82AADE", "#68BBAA", "#B59AD3", "#D3947C"] as const;
+
+function PeriodComparison({ current, difference, currency }: { current: string; difference: string; currency: string }) {
+  const [selected, setSelected] = useState(1);
+  const values = [BigInt(current) - BigInt(difference), BigInt(current)];
+  const max = values.reduce((highest, value) => value > highest ? value : highest, 0n);
+  const scale = max > 0n ? max : 1n;
+  const labels = ["30 j précédents", "30 j actuels"];
+  const motion = useClientMotionSettings();
+  const select = (index: number) => {
+    setSelected(index);
+    if (motion?.preferences.vibration === true)
+      void import("expo-haptics").then(({ selectionAsync }) => selectionAsync()).catch(() => undefined);
+  };
+  return (
+    <View style={styles.periodChart}>
+      <Text style={styles.heroBody}>{labels[selected]}</Text>
+      <Text style={styles.summaryAmount}>{formatMinorAmount((values[selected] ?? 0n).toString(), currency)}</Text>
+      <View style={styles.comparisonPlot}>
+        <View style={styles.axisLabels}>
+          {[4n, 3n, 2n, 1n, 0n].map(tick => <Text key={String(tick)} style={styles.axisText}>{formatMinorAmount((max * tick / 4n).toString(), currency)}</Text>)}
+        </View>
+        <View style={styles.plotBody}>
+          <View pointerEvents="none" style={styles.gridLines}>
+            {[0, 1, 2, 3, 4].map(tick => <View key={tick} style={styles.gridLine} />)}
+          </View>
+          {values.map((value, index) => (
+            <MotionPressable key={index} accessibilityRole="button" accessibilityState={{ selected: selected === index }} accessibilityLabel={`${labels[index]} : ${formatMinorAmount(value.toString(), currency)}`} onPress={() => select(index)} style={styles.plotColumn}>
+              <View style={[styles.plotBar, { height: `${Number((value > 0n ? value : 0n) * 10000n / scale) / 100}%`, backgroundColor: selected === index ? home.accent : "#62626B" }]} />
+            </MotionPressable>
+          ))}
+        </View>
+      </View>
+      <View style={styles.plotLegend}>{labels.map((label, index) => <MotionPressable key={label} accessibilityRole="button" onPress={() => select(index)} style={styles.legendItem}><Text style={[styles.axisText, selected === index ? { color: home.accent } : null]}>{label}</Text></MotionPressable>)}</View>
+      <Text style={styles.heroBody}>Totaux de deux périodes, et non une évolution quotidienne.</Text>
+    </View>
+  );
+}
 
 function CategoryRing({
   rows,
@@ -1791,6 +1808,17 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  comparisonPlot: { height: 156, flexDirection: "row", gap: 12 },
+  axisLabels: { justifyContent: "space-between", paddingVertical: 0 },
+  axisText: { color: foundation.textSecondary, fontSize: 10, fontVariant: ["tabular-nums"] },
+  plotBody: { flex: 1, flexDirection: "row", gap: 16 },
+  gridLines: { ...StyleSheet.absoluteFillObject, justifyContent: "space-between" },
+  gridLine: { height: StyleSheet.hairlineWidth, backgroundColor: foundation.border },
+  plotColumn: { flex: 1, justifyContent: "flex-end", alignItems: "center" },
+  plotBar: { width: "62%", borderTopLeftRadius: 9, borderTopRightRadius: 9 },
+  plotLegend: { flexDirection: "row", justifyContent: "flex-end", gap: 12 },
+  legendItem: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
+
   overviewBalance: { gap: 8, paddingVertical: 8 },
   explorerGlyph: { color: foundation.textPrimary, fontSize: 26, fontWeight: "400" },
   summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
@@ -1825,10 +1853,11 @@ const styles = StyleSheet.create({
     minHeight: 44,
     justifyContent: "center",
     paddingHorizontal: spacing.sm,
-    borderBottomWidth: 2,
+    borderRadius: radius.pill,
+    borderBottomWidth: 0,
     borderBottomColor: "transparent",
   },
-  moduleTabActive: { borderBottomColor: "#C5AE82" },
+  moduleTabActive: { backgroundColor: foundation.raisedSurface, borderBottomColor: "transparent" },
   moduleLabel: { color: "#A1A1AA", fontSize: 14, fontWeight: "600" },
   moduleLabelActive: { color: "#F5F5F7", fontWeight: "800" },
   spendHero: {
