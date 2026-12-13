@@ -62,13 +62,17 @@ export type HomeMapReturn = {
   historyPage: number;
   kind: HomeMapKind;
 };
-type AnalysisModule = "overview" | "spending" | "world" | "subscriptions" | "savings";
+type AnalysisModule = "overview" | "spending" | "world" | "subscriptions" | "savings" | "income" | "budget" | "shared" | "insights";
 const analysisModules = [
   ["overview", "Vue globale"],
   ["spending", "Dépenses"],
   ["world", "International"],
   ["subscriptions", "Abonnements"],
   ["savings", "Épargne"],
+  ["income", "Revenus"],
+  ["budget", "Budgets"],
+  ["shared", "Dépenses partagées"],
+  ["insights", "Insights"],
 ] as const;
 type Props = ClientRuntime & {
   onBack: () => void;
@@ -812,7 +816,7 @@ function AnalysisModuleTabs({
       style={styles.moduleViewport}
     >
       {analysisModules
-        .filter(([value]) => value !== "savings" || demo)
+        .filter(([value]) => demo || ["overview", "spending", "world", "subscriptions"].includes(value))
         .map(([value, label]) => (
           <MotionPressable
             key={value}
@@ -834,6 +838,7 @@ function AnalysisModuleTabs({
 
 function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: (module: AnalysisModule) => void }) {
   const [paused, setPaused] = useState<readonly string[]>([]);
+  const [detail, setDetail] = useState<string | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [demoWeek, setDemoWeek] = useState(4);
   const demoWeekRef = useRef(4);
@@ -860,52 +865,15 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
   return (
     <>
       {module === "overview" ? (
-        <>
-          <View style={styles.demoOverviewHero}>
-            <Text style={styles.eyebrow}>PÉRIODE D’EXEMPLE · XOF</Text>
-            <Text style={styles.heroBody}>Entrées moins dépenses</Text>
-            <Text style={styles.spendHeroAmount}>+{demoAmount(income - spent)}</Text>
-            <Text style={styles.demoPositive}>9,4 % de dépenses en moins</Text>
-          </View>
-          <Section title="Entrées et sorties">
-            <View
-              accessible
-              accessibilityLabel="Les entrées dépassent les dépenses. Montants ci-dessous."
-              style={styles.insightStack}
-            >
-              <View style={styles.demoBreakdown}>
-                <View style={{ flex: 1, backgroundColor: foundation.positive }} />
-              </View>
-              <View style={styles.demoBreakdown}>
-                <View
-                  style={{ width: `${(spent / income) * 100}%`, backgroundColor: home.accent }}
-                />
-              </View>
-            </View>
-            <View style={styles.summaryGrid}>
-              <View style={styles.summaryTile}>
-                <Text style={styles.demoPositive}>↙ Revenus</Text>
-                <Text style={styles.summaryAmount}>{demoAmount(income)}</Text>
-              </View>
-              <MotionPressable accessibilityRole="button" onPress={() => onSelect("spending")} style={styles.summaryTile}>
-                <Text style={styles.heroBody}>↗ Dépenses</Text>
-                <Text style={styles.summaryAmount}>{demoAmount(spent)}</Text>
-              </MotionPressable>
-            </View>
-            <Insight label="Entrées moins dépenses" value={demoAmount(income - spent)} />
-            <Insight
-              label="Évolution des dépenses"
-              value={`${demoAmount(320000 - spent)} de moins que le mois précédent`}
-            />
-            <Insight
-              label="Dépenses partagées"
-              value={`${demoAmount(36000)} inclus dans les dépenses · 3 partages`}
-            />
-          </Section>
-        </>
+        <View style={styles.overviewBalance}>
+          <Text style={styles.title}>Décembre</Text>
+          <Text style={styles.heroBody}>Votre bilan financier · Démo</Text>
+          <Text style={styles.spendHeroAmount}>+{demoAmount(income - spent)}</Text>
+          <Text style={styles.demoPositive}>Vos revenus dépassent vos dépenses.</Text>
+        </View>
       ) : null}
       {module === "overview" || module === "spending" ? (
-        <Section title="Évolution du mois">
+        <Section title={module === "overview" ? "Évolution des dépenses" : "Évolution du mois"}>
           <View
             accessible
             accessibilityLabel={`Dépenses cumulées : ${demoWeekly.map(demoAmount).join(", ")}`}
@@ -919,6 +887,8 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
           >
             <View pointerEvents="none">
               <Svg width="100%" height={100} viewBox="0 0 300 100">
+                <Path d="M8 92 L79 75 L150 54 L221 32 L292 12 L292 100 L8 100 Z" fill={home.accent} opacity={0.10} />
+                <Path d={`M${8 + demoWeek * 71} 0 V100`} stroke={home.accent} strokeOpacity={0.35} strokeDasharray="3 4" />
                 <Polyline
                   points={demoWeekly
                     .map((value, index) => `${8 + index * 71},${92 - (value / spent) * 80}`)
@@ -965,15 +935,63 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
         </Section>
       ) : null}
       {module === "overview" ? (
-        <Section title="Explorer">
+        <>
           <View style={styles.summaryGrid}>
-            {analysisModules.filter(([value]) => value !== "overview").map(([value, label]) => (
-              <MotionPressable key={value} accessibilityRole="button" onPress={() => onSelect(value)} style={styles.summaryTile}>
-                <Text style={styles.heroBody}>↗</Text>
-                <Text style={styles.mapTitle}>{label}</Text>
-              </MotionPressable>
-            ))}
+            <MotionPressable accessibilityRole="button" onPress={() => onSelect("income")} style={styles.summaryTile}>
+              <Text style={styles.demoPositive}>↙ Revenus</Text>
+              <Text style={styles.summaryAmount}>{demoAmount(income)}</Text>
+            </MotionPressable>
+            <MotionPressable accessibilityRole="button" onPress={() => onSelect("spending")} style={styles.summaryTile}>
+              <Text style={styles.heroBody}>↗ Dépenses</Text>
+              <Text style={styles.summaryAmount}>{demoAmount(spent)}</Text>
+            </MotionPressable>
           </View>
+          <MotionPressable accessibilityRole="button" onPress={() => onSelect("insights")} style={styles.summaryTile}>
+            <Text style={styles.heroKicker}>✧ MANSA INSIGHTS                         ›</Text>
+            <Text style={styles.summaryAmount}>{demoAmount(320000 - spent)} économisés</Text>
+            <Text style={styles.heroBody}>Vous avez moins dépensé que le mois précédent.</Text>
+          </MotionPressable>
+          <Section title="Explorer">
+            <View style={styles.summaryGrid}>
+              {([
+                ["spending", "◔", "Dépenses", "Par catégorie"],
+                ["world", "◎", "Dans le monde", "5 pays"],
+                ["subscriptions", "↻", "Abonnements", "3 actifs"],
+                ["savings", "◉", "Objectifs", demoAmount(153000)],
+                ["budget", "▤", "Budgets", "Suivre vos limites"],
+                ["shared", "♧", "Dépenses partagées", "3 partages"],
+              ] as const).map(([value, glyph, label, subtitle]) => (
+                <MotionPressable key={value} accessibilityRole="button" onPress={() => onSelect(value)} style={styles.summaryTile}>
+                  <View style={styles.chartCopy}><Text style={styles.explorerGlyph}>{glyph}</Text><Text style={styles.heroBody}>↗</Text></View>
+                  <Text style={styles.mapTitle}>{label}</Text>
+                  <Text style={styles.heroBody}>{subtitle}</Text>
+                </MotionPressable>
+              ))}
+            </View>
+          </Section>
+        </>
+      ) : null}
+      {module === "income" ? (
+        <Section title="Revenus">
+          <View style={styles.demoOverviewHero}><Text style={styles.heroBody}>Total des entrées · Démo</Text><Text style={styles.spendHeroAmount}>{demoAmount(income)}</Text></View>
+          <Insight label="Bilan après dépenses" value={demoAmount(income - spent)} />
+        </Section>
+      ) : null}
+      {module === "budget" ? (
+        <Section title="Budgets">
+          <View style={styles.demoOverviewHero}><Text style={styles.heroBody}>Dépenses du mois · Démo</Text><Text style={styles.spendHeroAmount}>{demoAmount(spent)}</Text><Text style={styles.heroBody}>Aucune limite de budget renseignée dans cet exemple.</Text></View>
+          <MotionPressable accessibilityRole="button" onPress={() => onSelect("spending")} style={styles.summaryTile}><Text style={styles.mapTitle}>Voir les catégories de dépenses ›</Text></MotionPressable>
+        </Section>
+      ) : null}
+      {module === "shared" ? (
+        <Section title="Dépenses partagées">
+          <View style={styles.demoOverviewHero}><Text style={styles.heroBody}>Inclus dans les dépenses · Démo</Text><Text style={styles.spendHeroAmount}>{demoAmount(36000)}</Text><Text style={styles.heroBody}>3 partages</Text></View>
+        </Section>
+      ) : null}
+      {module === "insights" ? (
+        <Section title="MANSA Insights">
+          <View style={styles.demoOverviewHero}><Text style={styles.demoPositive}>9,4 % de dépenses en moins</Text><Text style={styles.spendHeroAmount}>{demoAmount(30000)}</Text><Text style={styles.heroBody}>Comparaison avec le mois précédent · Démo</Text></View>
+          <MotionPressable accessibilityRole="button" onPress={() => onSelect("spending")} style={styles.summaryTile}><Text style={styles.mapTitle}>Comprendre mes dépenses ›</Text></MotionPressable>
         </Section>
       ) : null}
       {module === "spending" ? (
@@ -1002,7 +1020,8 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
                     opacity={
                       focusedCategory === undefined || focusedCategory.name === name ? 1 : 0.3
                     }
-                    strokeWidth={13}
+                    strokeWidth={focusedCategory?.name === name ? 17 : 13}
+                    onPress={() => setSelectedCategory((current) => current === name ? null : name)}
                     strokeDasharray={`${length - 3} ${track - length + 3}`}
                     strokeDashoffset={-offset}
                     rotation={-90}
@@ -1098,8 +1117,10 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
             </Text>
           </View>
           {demoSavings.map(({ name, saved, goal }) => (
-            <View key={name} style={styles.insightStack}>
-              <Insight label={name} value={`${demoAmount(saved)} / ${demoAmount(goal)}`} />
+            <MotionPressable key={name} accessibilityRole="button" accessibilityState={{ expanded: detail === name }} onPress={() => setDetail(current => current === name ? null : name)} style={styles.summaryTile}>
+              <View style={styles.chartCopy}><Text style={styles.mapTitle}>{name}</Text><Text style={styles.heroKicker}>{Math.round(saved / goal * 100)} % ›</Text></View>
+              <Text style={styles.summaryAmount}>{demoAmount(saved)}</Text>
+              <Text style={styles.heroBody}>Objectif : {demoAmount(goal)}</Text>
               <Text style={styles.mapBody}>
                 {Math.round((saved / goal) * 100)} % · Reste {demoAmount(goal - saved)}
               </Text>
@@ -1107,7 +1128,8 @@ function DemoAnalysis({ module, onSelect }: { module: AnalysisModule; onSelect: 
                 <View style={{ flex: saved, backgroundColor: home.accent }} />
                 <View style={{ flex: goal - saved, backgroundColor: foundation.raisedSurface }} />
               </View>
-            </View>
+              {detail === name ? <Text style={styles.heroBody}>Montant restant à épargner : {demoAmount(goal - saved)}</Text> : null}
+            </MotionPressable>
           ))}
         </Section>
       ) : null}
@@ -1769,8 +1791,10 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  overviewBalance: { gap: 8, paddingVertical: 8 },
+  explorerGlyph: { color: foundation.textPrimary, fontSize: 26, fontWeight: "400" },
   summaryGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
-  summaryTile: { flexBasis: "46%", flexGrow: 1, backgroundColor: foundation.surface, borderRadius: radius.lg, padding: 16, gap: 8, minHeight: 88 },
+  summaryTile: { flexBasis: "46%", flexGrow: 1, backgroundColor: foundation.surface, borderRadius: radius.lg, padding: 16, gap: 8, minHeight: 112 },
   summaryAmount: { color: foundation.textPrimary, fontSize: 20, fontWeight: "700", fontVariant: ["tabular-nums"] },
   demoOverviewHero: {
     backgroundColor: "#19191D",
