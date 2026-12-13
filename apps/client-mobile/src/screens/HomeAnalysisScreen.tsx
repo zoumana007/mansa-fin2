@@ -616,12 +616,15 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
           ) : null}
           {analysisModule === "savings" ? (
             <Section title="Mes objectifs">
+              {vaults.state === "ready" && balanceVisible ? <SavingsAllocation vaults={vaults.value} /> : null}
               {vaults.state !== "ready" ? <EmptyInsight label={vaults.state === "pending" ? "Chargement des objectifs…" : "Objectifs indisponibles."} /> : vaults.value.length === 0 ? <EmptyInsight label="Aucun coffre à analyser." /> : vaults.value.map(item => (
                 <MotionPressable key={item.id} accessibilityRole="button" accessibilityState={{ expanded: expandedGoal === item.id }} onPress={() => setExpandedGoal(current => current === item.id ? null : item.id)} style={styles.summaryTile}>
                   <View style={styles.chartCopy}><Text style={styles.mapTitle}>{item.title}</Text><Text style={styles.heroKicker}>›</Text></View>
-                  <Text style={styles.summaryAmount}>{displayAmount(item.balance, item.wallet.currencyCode)}</Text>
-                  {item.targetAmount !== null && balanceVisible ? <AnalysisProgress value={item.balance} target={item.targetAmount} /> : null}
-                  <Text style={styles.heroBody}>{item.targetAmount === null ? "Sans objectif chiffré" : "Objectif : " + displayAmount(item.targetAmount, item.wallet.currencyCode)}</Text>
+                  <View style={styles.goalRow}>
+                    {item.targetAmount !== null && balanceVisible ? <GoalRing value={item.balance} target={item.targetAmount} /> : null}
+                    <View style={styles.goalCopy}><Text style={styles.summaryAmount}>{displayAmount(item.balance, item.wallet.currencyCode)}</Text>
+                    <Text style={styles.heroBody}>{item.targetAmount === null ? "Sans objectif chiffré" : "Objectif : " + displayAmount(item.targetAmount, item.wallet.currencyCode)}</Text></View>
+                  </View>
                   {expandedGoal === item.id ? <Text style={styles.heroBody}>{item.targetDate === null ? "Sans échéance" : "Échéance : " + rangeDate.format(new Date(item.targetDate))} · {item.status === "ACTIVE" ? "Actif" : item.status === "PAUSED" ? "En pause" : "Archivé"}</Text> : null}
                 </MotionPressable>
               ))}
@@ -634,7 +637,7 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
                 return <MotionPressable key={item.id} accessibilityRole="button" accessibilityState={{ expanded: expandedGoal === item.id }} onPress={() => setExpandedGoal(current => current === item.id ? null : item.id)} style={styles.summaryTile}>
                   <View style={styles.chartCopy}><Text style={styles.mapTitle}>{item.title}</Text><Text style={styles.heroKicker}>›</Text></View>
                   <Text style={styles.summaryAmount}>{usage === undefined ? "—" : displayAmount(usage.spentAmount, item.currencyCode)}</Text>
-                  {usage !== undefined && balanceVisible ? <AnalysisProgress value={usage.spentAmount} target={item.limitAmount} warning={usage.exceeded} /> : null}
+                  {usage !== undefined && balanceVisible ? <BudgetGauge value={usage.spentAmount} target={item.limitAmount} warning={usage.exceeded} /> : null}
                   <Text style={styles.heroBody}>Limite : {displayAmount(item.limitAmount, item.currencyCode)}</Text>
                   {expandedGoal === item.id ? <Text style={styles.heroBody}>{usage === undefined ? "Utilisation indisponible" : "Reste : " + displayAmount(usage.remainingAmount, item.currencyCode)}</Text> : null}
                 </MotionPressable>;
@@ -795,6 +798,49 @@ const demoSavings = [
 const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
 const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
 const categoryPalette = ["#CAA86B", "#82AADE", "#68BBAA", "#B59AD3", "#D3947C"] as const;
+
+function SavingsAllocation({ vaults }: { vaults: ClientSavingsVault[] }) {
+  const active = vaults.filter(item => item.status !== "ARCHIVED");
+  const currencies = [...new Set(active.map(item => item.wallet.currencyCode))];
+  return <>{currencies.map(currency => {
+    const rows = active.filter(item => item.wallet.currencyCode === currency);
+    const total = rows.reduce((sum, item) => sum + BigInt(item.balance), 0n);
+    return <View key={currency} style={styles.summaryTile}>
+      <Text style={styles.heroBody}>Épargne constituée · {currency}</Text>
+      <Text style={styles.spendHeroAmount}>{formatMinorAmount(total.toString(), currency)}</Text>
+      {total > 0n ? <View style={styles.allocationTrack}>{rows.filter(item => BigInt(item.balance) > 0n).map((item, index) => <View key={item.id} style={{ flex: Number(BigInt(item.balance) * 100000n / total), backgroundColor: categoryPalette[index % categoryPalette.length], borderRadius: 5 }} />)}</View> : null}
+      {rows.map((item, index) => <View key={item.id} style={styles.chartCopy}><Text style={styles.heroBody}>{item.title}</Text><Text style={styles.mapTitle}>{total > 0n ? Number(BigInt(item.balance) * 1000n / total) / 10 : 0} %</Text></View>)}
+    </View>;
+  })}</>;
+}
+
+function GoalRing({ value, target, warning = false }: { value: string; target: string; warning?: boolean }) {
+  const limit = BigInt(target);
+  const ratio = limit > 0n ? BigInt(value) * 100n / limit : 0n;
+  const percent = Number(ratio > 100n ? 100n : ratio < 0n ? 0n : ratio);
+  const circumference = 2 * Math.PI * 26;
+  return <View style={styles.goalRing}>
+    <Svg width={76} height={76} viewBox="0 0 64 64">
+      <Circle cx={32} cy={32} r={26} fill="none" stroke={foundation.raisedSurface} strokeWidth={5} />
+      {percent > 0 ? <Circle cx={32} cy={32} r={26} fill="none" stroke={warning ? foundation.danger : home.accent} strokeWidth={5} strokeLinecap="round" strokeDasharray={`${circumference * percent / 100} ${circumference}`} rotation={-90} origin="32, 32" /> : null}
+    </Svg>
+    <View pointerEvents="none" style={styles.goalRingCaption}><Text style={styles.mapTitle}>{ratio.toString()} %</Text></View>
+  </View>;
+}
+
+function BudgetGauge({ value, target, warning }: { value: string; target: string; warning: boolean }) {
+  const limit = BigInt(target);
+  const ratio = limit > 0n ? BigInt(value) * 100n / limit : 0n;
+  const fraction = Number(ratio > 100n ? 100n : ratio < 0n ? 0n : ratio) / 100;
+  const length = Math.PI * 90;
+  return <View style={{ alignItems: "center" }}>
+    <Svg width={220} height={116} viewBox="0 0 220 116">
+      <Path d="M20 105 A90 90 0 0 1 200 105" fill="none" stroke={foundation.raisedSurface} strokeWidth={12} strokeLinecap="round" />
+      {fraction > 0 ? <Path d="M20 105 A90 90 0 0 1 200 105" fill="none" stroke={warning ? foundation.danger : home.accent} strokeWidth={12} strokeLinecap="round" strokeDasharray={`${length * fraction} ${length}`} /> : null}
+    </Svg>
+    <View style={{ position: "absolute", bottom: 8, alignItems: "center" }}><Text style={styles.summaryAmount}>{ratio.toString()} %</Text><Text style={styles.heroBody}>du budget utilisé</Text></View>
+  </View>;
+}
 
 function AnalysisProgress({ value, target, warning = false }: { value: string; target: string; warning?: boolean }) {
   const limit = BigInt(target);
@@ -1916,6 +1962,11 @@ function Insight({ label, value }: { label: string; value: string }) {
 }
 
 const styles = StyleSheet.create({
+  goalRing: { width: 76, height: 76 },
+  goalRingCaption: { ...StyleSheet.absoluteFillObject, alignItems: "center", justifyContent: "center" },
+  goalRow: { flexDirection: "row", alignItems: "center", gap: 14 },
+  goalCopy: { flex: 1, gap: 6 },
+  allocationTrack: { flexDirection: "row", height: 30, gap: 3 },
   comparisonPlot: { height: 156, flexDirection: "row", gap: 12 },
   axisLabels: { justifyContent: "space-between", paddingVertical: 0 },
   axisText: { color: foundation.textSecondary, fontSize: 10, fontVariant: ["tabular-nums"] },
