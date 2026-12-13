@@ -665,6 +665,8 @@ function HomeAnalysisJourney({ onBack, onOpenActivity, initialMap, ...runtime }:
           ) : null}
           {analysisModule === "subscriptions" ? (
             <Section title="Paiements récurrents">
+              {subscriptions.state === "ready" && balanceVisible && visibleSubscriptions.length > 0 ? <SubscriptionSummary items={visibleSubscriptions} onCalendar={() => selectModule("calendar")} /> : null}
+
               {subscriptions.state === "failed" ? (
                 <EmptyInsight label="Les abonnements détectés n’ont pas pu être chargés." />
               ) : null}
@@ -798,6 +800,22 @@ const demoSavings = [
 const demoAmount = (value: number) => formatMinorAmount(String(value), "XOF");
 const demoWeekly = [0, 62000, 138500, 217000, 290000] as const;
 const categoryPalette = ["#CAA86B", "#82AADE", "#68BBAA", "#B59AD3", "#D3947C"] as const;
+
+function SubscriptionSummary({ items, onCalendar }: { items: ClientSubscriptionCandidate[]; onCalendar: () => void }) {
+  const currencies = [...new Set(items.map(item => item.currencyCode))];
+  return <>{currencies.map(currency => {
+    const rows = items.filter(item => item.currencyCode === currency);
+    const total = rows.reduce((sum, item) => sum + BigInt(item.amount), 0n);
+    return <View key={currency} style={styles.summaryTile}>
+      <Text style={styles.heroBody}>Coût mensuel estimé · {rows.length} paiements détectés</Text>
+      <Text style={styles.spendHeroAmount}>{formatMinorAmount(total.toString(), currency)}</Text>
+      <Text style={styles.heroBody}>Sur un an : {formatMinorAmount((total * 12n).toString(), currency)}</Text>
+      {total > 0n ? <View style={styles.allocationTrack}>{rows.map((item, index) => <View key={item.merchantId} style={{ flex: Number(BigInt(item.amount) * 100000n / total), backgroundColor: categoryPalette[index % categoryPalette.length], borderRadius: 5 }} />)}</View> : null}
+      {rows.map((item, index) => <View key={item.merchantId} style={styles.chartCopy}><View style={[styles.demoCategoryDot, { backgroundColor: categoryPalette[index % categoryPalette.length] }]} /><Text style={styles.categoryName}>{item.merchantName}</Text><Text style={styles.mapTitle}>{formatMinorAmount(item.amount, currency)}</Text></View>)}
+      <MotionPressable accessibilityRole="button" onPress={onCalendar} style={styles.mapPreview}><Text style={styles.mapPreviewLabel}>Voir les prochaines échéances ›</Text></MotionPressable>
+    </View>;
+  })}</>;
+}
 
 function SavingsAllocation({ vaults }: { vaults: ClientSavingsVault[] }) {
   const active = vaults.filter(item => item.status !== "ARCHIVED");
