@@ -34,7 +34,6 @@ import {
   ClientGlobalSearchScreen,
   type ClientSearchDestination,
 } from "../screens/ClientGlobalSearchScreen";
-import { MyServicesScreen } from "../screens/MyServicesScreen";
 import { CashNetworkScreen } from "../screens/CashNetworkScreen";
 import { ClientSpaceHeader } from "../components/ClientSpaceHeader";
 import { ClientSpaceTabBar } from "../components/ClientSpaceTabBar";
@@ -73,11 +72,14 @@ type ViewName =
   | "Profil"
   | "SecurityCenter"
   | "Notifications"
+  | "ServicesNotifications"
   | "NotificationPreferences"
+  | "ServicesNotificationPreferences"
   | "KYC"
   | "EditProfile"
   | "Privacy"
   | "Documents"
+  | "ServicesDocuments"
   | "Addresses"
   | "BillingProfile"
   | "Support"
@@ -136,13 +138,14 @@ export function MainNavigation({
     runtime.startPhoneVerification ? "ContactVerification" : "Accueil",
   );
   const [activityEntryId, setActivityEntryId] = useState<string | null>(null);
+  const [activityReturnTo, setActivityReturnTo] = useState<"Accueil" | "Services">("Accueil");
   const [activityAnalysisMap, setActivityAnalysisMap] = useState<HomeMapReturn | null>(null);
   const [activityExpenseFocus, setActivityExpenseFocus] = useState<string | null>(null);
   const [activityExpenseFlow, setActivityExpenseFlow] = useState<{ request: string | null } | null>(
     null,
   );
   const [supportDraft, setSupportDraft] = useState<TransactionSupportDraft | null>(null);
-  const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil">("Profil");
+  const [supportReturnTo, setSupportReturnTo] = useState<"Activity" | "Profil" | "Services">("Profil");
   const [transferView, setTransferView] = useState<PaymentView>("Aperçu");
   const [linkedRecipient, setLinkedRecipient] = useState<string | null>(null);
   useEffect(() => {
@@ -270,7 +273,8 @@ export function MainNavigation({
     setActive("Virements");
   };
 
-  const openActivity = (entryId: string | null = null, expenseReference: string | null = null) => {
+  const openActivity = (entryId: string | null = null, expenseReference: string | null = null, returnTo: "Accueil" | "Services" = "Accueil") => {
+    setActivityReturnTo(returnTo);
     setActivityAnalysisMap(null);
     setActivityEntryId(entryId);
     setActivityExpenseFocus(expenseReference);
@@ -300,7 +304,7 @@ export function MainNavigation({
     setActive("CashNetwork");
   };
 
-  const openSupport = (returnTo: "Activity" | "Profil" = "Profil") => {
+  const openSupport = (returnTo: "Activity" | "Profil" | "Services" = "Profil") => {
     setSupportDraft(null);
     setSupportReturnTo(returnTo);
     setActive("Support");
@@ -388,7 +392,7 @@ export function MainNavigation({
 
   const handleServicesNavigate = (destination: ServicesDestination) => {
     if (destination === "ACTIVITY") {
-      openActivity();
+      openActivity(null, null, "Services");
       return;
     }
     if (destination === "CASH_NETWORK") {
@@ -396,7 +400,7 @@ export function MainNavigation({
       return;
     }
     if (destination === "SUPPORT") {
-      openSupport();
+      openSupport("Services");
       return;
     }
     setActive("Services");
@@ -404,7 +408,7 @@ export function MainNavigation({
 
   const headerProfileInitials = profileInitials(clientProfile);
   const header =
-    isPrimaryTab(active) && mansaPlusJourney === null ? (
+    isPrimaryTab(active) && active !== "Services" && mansaPlusJourney === null ? (
       <ClientSpaceHeader
         {...(headerProfileInitials === undefined ? {} : { profileInitials: headerProfileInitials })}
         {...(avatar?.scope === appearanceScope ? { profilePhoto: avatar.uri } : {})}
@@ -440,19 +444,11 @@ export function MainNavigation({
                       openFinanceView("Analyse");
                     },
                   }
-                : active === "Mansa+"
-                  ? {
+                : {
                       accessibilityLabel: "Ouvrir Mansa Points",
                       icon: "plus",
                       onPress: () => {
                         openFeature("MansaPoints", "Mansa+");
-                      },
-                    }
-                  : {
-                      accessibilityLabel: "Ouvrir mes services",
-                      icon: "services",
-                      onPress: () => {
-                        openFeature("MesServices", "Services");
                       },
                     }
         }
@@ -498,8 +494,8 @@ export function MainNavigation({
               {...runtime}
               key={appearanceScope}
               appearance={homeAppearance}
-              onOpenFunding={() => openCashNetwork("Accueil")}
-              onOpenScheduled={() => openTransferView("Planifiés")}
+              onOpenFunding={() => { openCashNetwork("Accueil"); }}
+              onOpenScheduled={() => { openTransferView("Planifiés"); }}
               onOpenIdentity={(status) => { setKycStatus(status); setActive("KYC"); }}
               onCustomize={openAppearance}
               onOpenHistory={() => {
@@ -587,7 +583,7 @@ export function MainNavigation({
               onBack={() => {
                 setActivityEntryId(null);
                 setActivityExpenseFocus(null);
-                setActive(activityAnalysisMap === null ? "Accueil" : "HomeAnalysis");
+                setActive(activityAnalysisMap === null ? activityReturnTo : "HomeAnalysis");
               }}
               onOpenSupport={(draft) => {
                 setSupportDraft(draft);
@@ -607,9 +603,9 @@ export function MainNavigation({
             <HomeAnalysisScreen
               {...runtime}
               initialMap={activityAnalysisMap}
-              onOpenFinance={() => openFinanceView("Analyse")}
-              onOpenHistory={(entryId) => openActivity(entryId)}
-              onOpenShare={(reference) => openActivity(null, reference)}
+              onOpenFinance={() => { openFinanceView("Analyse"); }}
+              onOpenHistory={(entryId) => { openActivity(entryId); }}
+              onOpenShare={(reference) => { openActivity(null, reference); }}
               onOpenActivity={(entryId, map) => {
                 openActivity(entryId);
                 setActivityAnalysisMap(map);
@@ -633,7 +629,7 @@ export function MainNavigation({
           ) : active === "Mansa+" ? (
             <MansaPlusScreen {...runtime} onNavigate={handleMansaPlusNavigate} />
           ) : active === "Services" ? (
-            <ServicesScreen {...runtime} onNavigate={handleServicesNavigate} onOpenMyServices={() => openFeature("MesServices", "Services")} />
+            <ServicesScreen {...runtime} onNavigate={handleServicesNavigate} onOpenDocuments={() => { setActive("ServicesDocuments"); }} onOpenNotifications={() => { setActive("ServicesNotifications"); }} />
           ) : active === "Search" ? (
             <ClientGlobalSearchScreen
               onBack={() => {
@@ -682,15 +678,7 @@ export function MainNavigation({
               }}
             />
           ) : active === "MesServices" ? (
-            <MyServicesScreen
-              {...runtime}
-              onBack={() => {
-                setActive("Services");
-              }}
-              onExplore={() => {
-                setActive("Services");
-              }}
-            />
+            <ServicesScreen {...runtime} initialPage="my" onNavigate={handleServicesNavigate} onOpenDocuments={() => { setActive("ServicesDocuments"); }} onOpenNotifications={() => { setActive("ServicesNotifications"); }} />
           ) : active === "Profil" ? (
             <SessionScreen
               {...runtime}
@@ -742,11 +730,11 @@ export function MainNavigation({
                 setActive("Profil");
               }}
             />
-          ) : active === "Documents" ? (
+          ) : active === "Documents" || active === "ServicesDocuments" ? (
             <FinancialDocumentsScreen
               {...runtime}
               onBack={() => {
-                setActive("Profil");
+                setActive(active === "ServicesDocuments" ? "Services" : "Profil");
               }}
             />
           ) : active === "Addresses" ? (
@@ -788,7 +776,7 @@ export function MainNavigation({
                 setActive("Accueil");
               }}
             />
-          ) : active === "Notifications" ? (
+          ) : active === "Notifications" || active === "ServicesNotifications" ? (
             <NotificationsScreen
               {...runtime}
               onOpenPaymentRequest={(reference) => {
@@ -799,24 +787,24 @@ export function MainNavigation({
                 openActivity(null, reference);
               }}
               onBack={() => {
-                setActive("Accueil");
+                setActive(active === "ServicesNotifications" ? "Services" : "Accueil");
               }}
               onOpenPreferences={() => {
-                setActive("NotificationPreferences");
+                setActive(active === "ServicesNotifications" ? "ServicesNotificationPreferences" : "NotificationPreferences");
               }}
             />
-          ) : active === "NotificationPreferences" ? (
+          ) : active === "NotificationPreferences" || active === "ServicesNotificationPreferences" ? (
             <NotificationPreferencesScreen
               {...runtime}
               onBack={() => {
-                setActive("Profil");
+                setActive(active === "ServicesNotificationPreferences" ? "ServicesNotifications" : "Profil");
               }}
             />
           ) : (
             <SupportScreen
               {...runtime}
               backLabel={
-                supportReturnTo === "Activity" ? "Retour à l’activité" : "Retour au profil"
+                supportReturnTo === "Activity" ? "Retour à l’activité" : supportReturnTo === "Services" ? "Retour aux Services" : "Retour au profil"
               }
               {...(supportDraft === null ? {} : { initialDraft: supportDraft })}
               onBack={() => {

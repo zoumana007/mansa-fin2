@@ -41,6 +41,16 @@ export type MansaIconName =
   | "plane"
   | "fast"
   | "heart"
+  | "civic"
+  | "vehicle"
+  | "education"
+  | "receipt"
+  | "bus"
+  | "train"
+  | "water"
+  | "wifi"
+  | "television"
+  | "electric"
   | "ticket"
   | "transfer";
 
@@ -63,7 +73,42 @@ export function MansaIcon({
 
   return (
     <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
-      {name === "sim" ? (
+      {name === "civic" ? (
+        <Path {...props} d="M3 9h18L12 3 3 9Zm2 11h14M3 22h18M6 9v8m4-8v8m4-8v8m4-8v8M4 17h16" />
+      ) : name === "vehicle" ? (
+        <Path
+          {...props}
+          d="m5 10 1.6-4a2 2 0 0 1 1.9-1.3h7a2 2 0 0 1 1.9 1.3l1.6 4m-14 0h14l2 3v5H3v-5l2-3Zm1 8v2m12-2v2M6.5 14h2m7 0h2"
+        />
+      ) : name === "education" ? (
+        <Path {...props} d="m2 9 10-5 10 5-10 5L2 9Zm4 2v5c3 3 9 3 12 0v-5m3-1v6" />
+      ) : name === "receipt" ? (
+        <Path {...props} d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Zm3 5h6m-6 4h6m-6 4h3" />
+      ) : name === "bus" ? (
+        <Path
+          {...props}
+          d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v11H4V7Zm0 5h16M8 18v2m8-2v2M8 15h.1m7.9 0h.1"
+        />
+      ) : name === "train" ? (
+        <Path
+          {...props}
+          d="M6 7a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H9a3 3 0 0 1-3-3V7Zm0 5h12m-9 6-2 3m8-3 2 3M9 15h.1m5.9 0h.1"
+        />
+      ) : name === "water" ? (
+        <Path
+          {...props}
+          d="M12 3c-3 4.1-6 7.3-6 11a6 6 0 0 0 12 0c0-3.7-3-6.9-6-11Zm-3 11c0 1.7 1.1 3 2.5 3.4"
+        />
+      ) : name === "wifi" ? (
+        <Path
+          {...props}
+          d="M3 8a14 14 0 0 1 18 0M6 12a9.5 9.5 0 0 1 12 0m-9 4a5 5 0 0 1 6 0m-3 4h.1"
+        />
+      ) : name === "television" ? (
+        <Path {...props} d="M3 7h18v12H3zm5-4 4 4 4-4M7 21h10" />
+      ) : name === "electric" ? (
+        <Path {...props} d="m13 2-8 12h6l-1 8 9-12h-6l1-8Z" />
+      ) : name === "sim" ? (
         <Path
           {...props}
           d="M7 3h7l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm2 9h6v5H9zm3 0v5"
