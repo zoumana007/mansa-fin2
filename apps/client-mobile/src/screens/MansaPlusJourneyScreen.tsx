@@ -10,6 +10,8 @@ import {
 import type { ClientRuntime } from "../api/client-session";
 import { PlusEditorialImage } from "../components/PlusEditorialImage";
 import { DateField } from "../components/DateField";
+import { PlusChoiceField } from "../components/PlusChoiceField";
+import { normalizePlusQuery, plusFieldChoices, plusPreview } from "../utils/mansa-plus-preview";
 import { mansaPlusLabels } from "../utils/mansa-plus-labels";
 import { MansaIcon, type MansaIconName } from "../components/MansaIcon";
 import { clientSpaceThemes, colors, radius, spacing, typography } from "../theme/tokens";
@@ -82,6 +84,24 @@ const criteriaByDestination: Partial<Record<MansaPlusDestination, readonly Journ
 };
 
 const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
+  DONATIONS: {
+    title: "Dons",
+    eyebrow: "SOLIDARITÉ",
+    icon: "target",
+    description: "Découvrez les causes à soutenir.",
+    tabs: ["Associations", "Contributions"],
+    stages: ["Cause", "Montant", "Confirmation"],
+    providerNote: "Une contribution réelle doit être vérifiée et confirmée avant envoi.",
+  },
+  POINTS_POCKET: {
+    title: "Poche de points",
+    eyebrow: "MANSA POINTS",
+    icon: "sparkle",
+    description: "Retrouvez les récompenses et le suivi de votre poche.",
+    tabs: [],
+    stages: ["Récompenses", "Historique"],
+    providerNote: "La démonstration n’affiche et ne modifie aucun solde.",
+  },
   POINTS: {
     title: "Mansa Points",
     eyebrow: "FIDÉLITÉ",
@@ -99,7 +119,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
     icon: "globe",
     description:
       "Préparez un séjour : destination, dates, voyageurs, recherche, conditions et réservations.",
-    tabs: ["Découvrir", "Réservations"],
+    tabs: ["Découvrir", "Favoris", "Réservations", "Transferts"],
     stages: [
       "Destination, dates et voyageurs",
       "Résultats et filtres",
@@ -114,7 +134,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
     icon: "globe",
     description:
       "Recherchez par trajet, date et voyageurs ; comparez les conditions avant une réservation confirmée.",
-    tabs: ["Rechercher", "Réservations"],
+    tabs: ["Compagnies", "Rechercher des vols"],
     stages: ["Trajet et dates", "Vols, bagages et conditions", "Paiement, billet et assistance"],
     providerNote:
       "Aucun vol, prix ou disponibilité n’est affiché tant qu’une source vérifiée n’est pas active.",
@@ -125,7 +145,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
     icon: "cards",
     description:
       "Choisissez un pays ou une région, vérifiez la compatibilité puis suivez votre activation et votre consommation.",
-    tabs: ["Découvrir", "Mes eSIM"],
+    tabs: [],
     stages: [
       "Pays, volume et durée",
       "Compatibilité de l’appareil",
@@ -170,7 +190,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
     icon: "ticket",
     description:
       "Préparez un passage prioritaire avec les créneaux, voyageurs et restrictions applicables.",
-    tabs: ["Découvrir", "Réservations"],
+    tabs: [],
     stages: ["Aéroport et trajet", "Créneau et voyageurs", "Voucher, restrictions et assistance"],
     providerNote:
       "Les créneaux et réservations restent indisponibles jusqu’au raccordement d’un partenaire autorisé.",
@@ -222,7 +242,7 @@ const journeys: Partial<Record<MansaPlusDestination, Journey>> = {
     icon: "profile",
     description:
       "Retrouvez les partenaires, leurs avantages, leurs conditions et les offres auxquelles vous êtes éligible.",
-    tabs: ["Découvrir", "Avantages"],
+    tabs: ["Offres", "Exclusivités", "Marques", "Vos articles"],
     stages: ["Marques et catégories", "Éligibilité et conditions", "Avantage, suivi et assistance"],
     providerNote:
       "Les marques et avantages ne s’affichent qu’après validation, publication et ciblage côté Mansa Control.",
@@ -267,6 +287,8 @@ const catalogueTitles: Partial<Record<MansaPlusDestination, string>> = {
   EXPERIENCES: "Expériences à découvrir",
   EVENTS: "Événements à découvrir",
   TRAVEL_INSURANCE: "Couvertures publiées",
+  DONATIONS: "Associations à découvrir",
+  POINTS_POCKET: "Récompenses à la une",
 };
 
 export function MansaPlusJourneyScreen({
@@ -335,7 +357,19 @@ export function MansaPlusJourneyScreen({
   }, [session, connectionState, destination]);
   if (journey === undefined) return null;
   const activeTab = journey.tabs[selectedTab] ?? "Découvrir";
-  const personalTab = selectedTab > 0;
+  const personalTab =
+    selectedTab > 0 &&
+    destination !== "FLIGHTS" &&
+    (destination !== "PARTNERS" || activeTab === "Vos articles");
+  const previewKey = normalizePlusQuery(
+    values["Rechercher une offre"] ?? values["Rechercher une marque"] ?? "",
+  );
+  const previewEntries = (plusPreview[destination] ?? []).filter(
+    ([title, detail], index) =>
+      normalizePlusQuery(`${title} ${detail}`).includes(previewKey) &&
+      (destination !== "FLIGHTS" || (selectedTab === 0 ? index === 0 : index > 0)) &&
+      (destination !== "PARTNERS" || activeTab !== "Exclusivités" || index === 1),
+  );
   const personalTitle = activeTab === "Avantages" ? "Vos avantages" : activeTab;
   const personalDescription =
     activeTab === "Avantages"
@@ -389,10 +423,19 @@ export function MansaPlusJourneyScreen({
           </View>
         )}
         {personalTab ? (
-          <GlassPanel accentColor={clientSpaceThemes.plus.accent} style={styles.notice}>
-            <Text style={styles.noticeTitle}>{personalTitle}</Text>
-            <Text style={styles.noticeText}>{personalDescription}</Text>
-          </GlassPanel>
+          <View style={styles.section}>
+            <GlassPanel accentColor={colors.accent} style={styles.notice}>
+              <Text style={styles.noticeTitle}>{personalTitle}</Text>
+              <Text style={styles.noticeText}>{personalDescription}</Text>
+            </GlassPanel>
+            {offers.length === 0 && plusPreview[destination]?.[0] ? (
+              <View style={styles.offer}>
+                <Text style={styles.eyebrow}>APERÇU · AUCUNE OPÉRATION RÉELLE</Text>
+                <Text style={styles.previewTitle}>{plusPreview[destination][0][0]}</Text>
+                <Text style={styles.noticeText}>{plusPreview[destination][0][1]}</Text>
+              </View>
+            ) : null}
+          </View>
         ) : (
           <>
             {journeyCriteria.length === 0 ? null : (
@@ -457,6 +500,17 @@ export function MansaPlusJourneyScreen({
                         setReview(false);
                       }}
                     />
+                  ) : plusFieldChoices(label).length ? (
+                    <PlusChoiceField
+                      key={label}
+                      label={label}
+                      value={values[label] ?? ""}
+                      onChange={(value) => {
+                        setValues((current) => ({ ...current, [label]: value }));
+                        setReview(false);
+                        setExpandedOffer(null);
+                      }}
+                    />
                   ) : (
                     <View key={label} style={styles.criterion}>
                       <Text style={styles.criterionLabel}>{label}</Text>
@@ -476,9 +530,7 @@ export function MansaPlusJourneyScreen({
                   ),
                 )}
                 {journeyCriteria
-                  .filter(
-                    (criterion) => destination !== "ESIM" || criterion.label !== "Destination",
-                  )
+                  .filter((criterion) => destination !== "ESIM" || criterion.label === "Durée")
                   .map((criterion) => (
                     <View key={criterion.label} style={styles.criterion}>
                       <Text style={styles.criterionLabel}>{criterion.label}</Text>
@@ -549,7 +601,9 @@ export function MansaPlusJourneyScreen({
                 )}
               </View>
             )}
-            {destination !== "PARTNERS" ? (
+            {destination !== "PARTNERS" &&
+            destination !== "ESIM" &&
+            destination !== "FAST_TRACK" ? (
               <PlusEditorialImage destination={destination} imageUrl={publishedImage} />
             ) : null}
             {destination === "PARTNERS" ? (
@@ -586,7 +640,7 @@ export function MansaPlusJourneyScreen({
               <Text accessibilityRole="header" style={styles.sectionTitle}>
                 {catalogueTitles[destination] ?? "Offres publiées"}
               </Text>
-              {offers.length === 0 ? (
+              {offers.length === 0 && previewEntries.length === 0 ? (
                 <Text style={styles.noticeText}>
                   {catalogueState === "loading"
                     ? "Chargement des offres…"
@@ -594,6 +648,38 @@ export function MansaPlusJourneyScreen({
                       ? "Catalogue des partenaires indisponible."
                       : "Aucune offre n’a été publiée pour votre compte."}
                 </Text>
+              ) : null}
+              {offers.length === 0 && previewEntries.length > 0 ? (
+                <>
+                  <Text style={styles.eyebrow}>CATALOGUE DE DÉMONSTRATION</Text>
+                  {previewEntries.map(([title, detail, price]) => (
+                    <MotionPressable
+                      key={title}
+                      accessibilityRole="button"
+                      accessibilityState={{ expanded: expandedOffer === title }}
+                      onPress={() =>
+                        setExpandedOffer((current) => (current === title ? null : title))
+                      }
+                      style={styles.offer}
+                    >
+                      {destination === "ESIM" ||
+                      destination === "FAST_TRACK" ||
+                      activeTab === "Marques" ? null : (
+                        <PlusEditorialImage destination={destination} compact />
+                      )}
+                      <View style={styles.previewLine}>
+                        <Text style={styles.previewTitle}>{title}</Text>
+                        {price ? <Text style={styles.previewPrice}>{price}</Text> : null}
+                      </View>
+                      <Text style={styles.noticeText}>{detail}</Text>
+                      {expandedOffer === title ? (
+                        <Text style={styles.noticeText}>
+                          Aperçu de la fiche · aucun paiement ni réservation ne sera effectué.
+                        </Text>
+                      ) : null}
+                    </MotionPressable>
+                  ))}
+                </>
               ) : null}
               {offers.length > 0 && matchingOffers.length === 0 ? (
                 <Text style={styles.noticeText}>Aucune offre ne correspond à ces critères.</Text>
@@ -610,7 +696,12 @@ export function MansaPlusJourneyScreen({
                     destination={item.destination ?? destination}
                     imageUrl={item.imageUrl}
                   />
-                  <Text style={styles.sectionTitle}>{item.title}</Text>
+                  <View style={styles.previewLine}>
+                    <Text style={styles.previewTitle}>{item.title}</Text>
+                    {item.priceLabel ? (
+                      <Text style={styles.previewPrice}>{item.priceLabel}</Text>
+                    ) : null}
+                  </View>
                   {item.badge ? <Text style={styles.eyebrow}>{item.badge}</Text> : null}
                   {expandedOffer === item.id ? (
                     <Text style={styles.noticeText}>
@@ -627,35 +718,40 @@ export function MansaPlusJourneyScreen({
           </>
         )}
       </ScrollView>
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabBar}
-        contentContainerStyle={styles.tabs}
-        accessibilityRole="tablist"
-      >
-        {journey.tabs.map((tab, index) => (
-          <MotionPressable
-            accessibilityLabel={`Afficher ${tab}`}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: index === selectedTab }}
-            key={tab}
-            onPress={() => {
-              setSelectedTab(index);
-            }}
-            style={[styles.tab, index === selectedTab && styles.tabSelected]}
-          >
-            <Text style={[styles.tabText, index === selectedTab && styles.tabTextSelected]}>
-              {tab}
-            </Text>
-          </MotionPressable>
-        ))}
-      </ScrollView>
+      {journey.tabs.length > 0 ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.tabBar}
+          contentContainerStyle={styles.tabs}
+          accessibilityRole="tablist"
+        >
+          {journey.tabs.map((tab, index) => (
+            <MotionPressable
+              accessibilityLabel={`Afficher ${tab}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: index === selectedTab }}
+              key={tab}
+              onPress={() => {
+                setSelectedTab(index);
+              }}
+              style={[styles.tab, index === selectedTab && styles.tabSelected]}
+            >
+              <Text style={[styles.tabText, index === selectedTab && styles.tabTextSelected]}>
+                {tab}
+              </Text>
+            </MotionPressable>
+          ))}
+        </ScrollView>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  previewLine: { flexDirection: "row", alignItems: "center", gap: 8 },
+  previewTitle: { flex: 1, color: colors.text, fontSize: 16, fontWeight: "700" },
+  previewPrice: { color: colors.accent, fontSize: 14, fontWeight: "700" },
   marketIntro: { paddingVertical: spacing.xs, gap: spacing.xs },
   marketGrid: {
     flexDirection: "row",

@@ -78,9 +78,10 @@ const products: readonly {
   { title: mansaPlusLabels.PARTNERS, icon: "services", destination: "PARTNERS" },
   { title: "Cartes cadeaux", icon: "ticket", destination: "GIFT_CARDS" },
   { title: "Lounges", icon: "globe", destination: "LOUNGES" },
-  { title: "Mansa Points", icon: "sparkle", destination: "POINTS" },
+  { title: "Poche de points", icon: "sparkle", destination: "POINTS_POCKET" },
   { title: mansaPlusLabels.FAST_TRACK, icon: "chevronRight", destination: "FAST_TRACK" },
   { title: "Expériences", icon: "calendar", destination: "EXPERIENCES" },
+  { title: "Dons", icon: "target", destination: "DONATIONS" },
   { title: "Événements", icon: "ticket", destination: "EVENTS" },
   { title: "Assurance voyage", icon: "shield", destination: "TRAVEL_INSURANCE" },
 ];
@@ -314,7 +315,7 @@ function PlusLanding({
                 containerStyle={styles.productColumn}
               >
                 <View style={styles.productIcon}>
-                  <MansaIcon name={product.icon} color={colors.accent} size={18} />
+                  <MansaIcon name={product.icon} color={colors.text} size={27} />
                 </View>
                 <Text style={styles.productLabel}>{product.title}</Text>
               </MotionPressable>
@@ -466,6 +467,7 @@ function MansaPlusItemSheet({ item, onClose }: { item: MansaPlusItem; onClose: (
           {item.pointsLabel === undefined ? null : (
             <Text style={styles.sheetPoints}>{item.pointsLabel}</Text>
           )}
+          {item.priceLabel ? <Text style={styles.sheetPoints}>{item.priceLabel}</Text> : null}
           <Text style={styles.sheetCaption}>
             Les conditions et l’éligibilité sont vérifiées côté serveur avant toute action.
           </Text>
@@ -1017,6 +1019,7 @@ function MansaPlusJourney({ onNavigate, ...runtime }: MansaPlusProps) {
                     title={item.title}
                     description={item.subtitle}
                     label={
+                      item.priceLabel ??
                       item.pointsLabel ??
                       item.badge ??
                       availabilityLabel[item.availability ?? "AVAILABLE"]
@@ -1130,15 +1133,13 @@ const styles = StyleSheet.create({
   landingSectionTitle: { color: colors.textMuted, fontSize: 16, fontWeight: "600" },
   productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 7 },
   productColumn: { width: "25%" },
-  productCell: { alignItems: "center", gap: 4, paddingHorizontal: 2, minHeight: 55 },
+  productCell: { alignItems: "center", gap: 5, paddingHorizontal: 2, minHeight: 76 },
   productIcon: {
-    width: 32,
-    height: 32,
+    width: 54,
+    height: 54,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 10,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
+    borderRadius: 16,
     backgroundColor: colors.surfaceRaised,
   },
   productLabel: {

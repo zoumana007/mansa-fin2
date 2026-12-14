@@ -37,6 +37,28 @@ const prisma = {
   mansaPlusExperienceSnapshot: { findMany: () => Promise.resolve([]) },
 };
 
+void test("Control can publish display-only prices for the new catalogue destinations", () => {
+  const section = {
+    sectionId: "catalogue",
+    componentType: "REWARD_OFFER_CARD",
+    placementKey: "OFFERS",
+    position: 0,
+    contentVersion: 1,
+    emptyBehavior: "COLLAPSE",
+    trackingKey: "offers",
+  };
+  for (const destination of ["DONATIONS", "POINTS_POCKET"]) {
+    const item = { id: destination, title: "Exemple", destination, priceLabel: "À partir de 9 €" };
+    assert.equal(isMansaPlusRuntimeSectionCollection([{ ...section, items: [item] }]), true);
+    for (const priceLabel of [9, "", "   ", "x".repeat(65)]) {
+      assert.equal(
+        isMansaPlusRuntimeSectionCollection([{ ...section, items: [{ ...item, priceLabel }] }]),
+        false,
+      );
+    }
+  }
+});
+
 void test("Mansa+ returns EMPTY without fabricating content when capability is allowed", async () => {
   const capabilities = {
     evaluateForClient: () =>

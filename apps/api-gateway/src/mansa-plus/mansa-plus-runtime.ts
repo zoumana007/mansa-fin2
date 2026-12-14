@@ -39,6 +39,8 @@ export const MANSA_PLUS_DESTINATIONS = [
   "TRAVEL_INSURANCE",
   "EXPERIENCES",
   "PARTNERS",
+  "DONATIONS",
+  "POINTS_POCKET",
 ] as const;
 export type MansaPlusDestination = (typeof MANSA_PLUS_DESTINATIONS)[number];
 
@@ -75,6 +77,8 @@ export interface MansaPlusRuntimeItem {
   badge?: string;
   destination?: MansaPlusDestination;
   pointsLabel?: string;
+  /** Display only, never a quote or a payment authorization. */
+  priceLabel?: string;
   iconKey?: MansaPlusIconKey;
   availability?: MansaPlusAvailability;
   bannerKind?: "PROMOTION" | "NOTICE";
@@ -105,12 +109,21 @@ function isItem(value: unknown): value is MansaPlusRuntimeItem {
     return false;
   return (
     (value.subtitle === undefined || typeof value.subtitle === "string") &&
-    (value.imageUrl === undefined || (typeof value.imageUrl === "string" && value.imageUrl.length <= 512 && /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}\/[a-z0-9/._~-]+\.(?:png|jpe?g|webp)$/i.test(value.imageUrl))) &&
+    (value.imageUrl === undefined ||
+      (typeof value.imageUrl === "string" &&
+        value.imageUrl.length <= 512 &&
+        /^https:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,63}\/[a-z0-9/._~-]+\.(?:png|jpe?g|webp)$/i.test(
+          value.imageUrl,
+        ))) &&
     (value.badge === undefined || typeof value.badge === "string") &&
     (value.bannerKind === undefined ||
       value.bannerKind === "PROMOTION" ||
       value.bannerKind === "NOTICE") &&
     (value.pointsLabel === undefined || typeof value.pointsLabel === "string") &&
+    (value.priceLabel === undefined ||
+      (typeof value.priceLabel === "string" &&
+        value.priceLabel.trim().length > 0 &&
+        value.priceLabel.length <= 64)) &&
     (value.iconKey === undefined ||
       (typeof value.iconKey === "string" && iconKeys.has(value.iconKey))) &&
     (value.availability === undefined ||

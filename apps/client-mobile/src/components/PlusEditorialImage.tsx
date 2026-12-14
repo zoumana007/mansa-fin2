@@ -8,6 +8,7 @@ const editorialAtlas = require("../../assets/mansaplus-editorial-v1.jpg") as Ima
 const tiles: Partial<Record<MansaPlusDestination, number>> = {
   LOUNGES: 0, FLIGHTS: 1, TRAVEL: 2, ESIM: 3, GIFT_CARDS: 4, FAST_TRACK: 5,
   EVENTS: 6, EXPERIENCES: 7, TRAVEL_INSURANCE: 8, PARTNERS: 7, POINTS: 4,
+  DONATIONS: 6, POINTS_POCKET: 4,
 };
 
 export function PlusEditorialImage({ destination, imageUrl, compact = false }: { destination?: MansaPlusDestination | undefined; imageUrl?: string | undefined; compact?: boolean }) {
