@@ -314,7 +314,7 @@ function PlusLanding({
                 containerStyle={styles.productColumn}
               >
                 <View style={styles.productIcon}>
-                  <MansaIcon name={product.icon} color={colors.text} size={29} />
+                  <MansaIcon name={product.icon} color={colors.accent} size={18} />
                 </View>
                 <Text style={styles.productLabel}>{product.title}</Text>
               </MotionPressable>
@@ -1128,19 +1128,26 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   landingSectionTitle: { color: colors.textMuted, fontSize: 16, fontWeight: "600" },
-  productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 10 },
+  productGrid: { flexDirection: "row", flexWrap: "wrap", rowGap: 7 },
   productColumn: { width: "25%" },
-  productCell: { alignItems: "center", gap: 5, paddingHorizontal: 2 },
+  productCell: { alignItems: "center", gap: 4, paddingHorizontal: 2, minHeight: 55 },
   productIcon: {
-    width: "79%",
-    maxWidth: 49,
-    aspectRatio: 1,
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 13,
-    backgroundColor: "rgba(255,255,255,0.11)",
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceRaised,
   },
-  productLabel: { color: colors.text, fontSize: 12, fontWeight: "600", textAlign: "center" },
+  productLabel: {
+    color: colors.text,
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: "500",
+    textAlign: "center",
+  },
   showMore: { alignItems: "center", padding: 12, minHeight: 44 },
   historyRow: { flexDirection: "row", gap: 10, alignItems: "center" },
   historyIcon: {

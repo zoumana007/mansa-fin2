@@ -3,6 +3,15 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 const screenUrl = new URL("../src/screens/MansaPlusScreen.tsx", import.meta.url);
+const journeyUrl = new URL("../src/screens/MansaPlusJourneyScreen.tsx", import.meta.url);
+
+void test("product journeys keep the catalogue scoped and distinguish preparation from booking", async () => {
+  const source = await readFile(journeyUrl, "utf8");
+  assert.match(source, /destination === "PARTNERS" \|\| item\.destination === destination/);
+  assert.match(source, /catalogueTitles\[destination\]/);
+  assert.match(source, /Aucune réservation ni demande n’a été/);
+  assert.match(source, /\["Pays", "Région", "International"\]/);
+});
 
 void test("Mansa+ empty experience never fabricates loyalty data", async () => {
   const source = await readFile(screenUrl, "utf8");
